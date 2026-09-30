@@ -54,11 +54,13 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
     return g
 
 
-def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False) -> Graph:
+def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
+                     tied: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
-    pass e.g. ``Mono.of(depth="-1/2")`` to impose alpha = 1/2.
+    pass e.g. ``Mono.of(depth="-1/2")`` to impose alpha = 1/2. ``tied`` shares the embedding
+    matrix with the output head (used transposed, with an engine-derived multiplier).
     """
     from tensor_engine import Mono
     g = Graph()
@@ -84,7 +86,10 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     m = g.norm(h, "ln_mlp")
     u = g.act(lin(m, d_ff, "W_up"), "gelu", name="act")
     h = g.residual(h, lin(u, d, "W_down"), "res_mlp", scale=branch_scale)
-    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    if tied:
+        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    else:
+        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
 
 

@@ -75,7 +75,9 @@ class GraphModel(torch.nn.Module):
                 continue
             copies = shape.blocks(self.in_block[op]) if op in self.in_block else 1
             for layer in range(copies):
-                self.params[self.key(op.param.name, layer)] = self._init(op, rules[op.param.name], base_std)
+                key = self.key(op.param.name, layer)
+                if key not in self.params:   # shared parameters are created at their first use
+                    self.params[key] = self._init(op, rules[op.param.name], base_std)
 
     @staticmethod
     def key(name: str, layer: int) -> str:
@@ -135,10 +137,17 @@ class GraphModel(torch.nn.Module):
         if op.param is not None:
             w = self.params[self.key(op.param.name, layer)] * self.multiplier(op.param.name)
         if k == "linear":
-            n_in = len(op.param.in_dims)
-            x = xs[0].flatten(-n_in) if n_in > 1 else xs[0]
-            y = x @ w.flatten(len(op.param.out_dims)).flatten(0, len(op.param.out_dims) - 1).T
-            out = y.unflatten(-1, w.shape[:len(op.param.out_dims)]) if len(op.param.out_dims) > 1 else y
+            n_out, n_in = len(op.param.out_dims), len(op.param.in_dims)
+            matrix = w.flatten(n_out).flatten(0, n_out - 1) if n_out > 1 else w.flatten(1)   # (out, in)
+            if op.attrs.get("transpose"):
+                x = xs[0].flatten(-n_out) if n_out > 1 else xs[0]
+                y = x @ matrix
+                out = y.unflatten(-1, w.shape[n_out:]) if n_in > 1 else y
+            else:
+                x = xs[0].flatten(-n_in) if n_in > 1 else xs[0]
+                y = x @ matrix.T
+                out = y.unflatten(-1, w.shape[:n_out]) if n_out > 1 else y
+            out = out * self.factor(op)
         elif k == "bias":
             out = xs[0] + w
         elif k == "act":

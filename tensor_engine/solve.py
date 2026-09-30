@@ -205,8 +205,9 @@ def _objective_order(graph: Graph) -> list[Var]:
     order = []
     for op in graph.ops:
         if op.param is not None:
-            order += [Var("sigma", op.param.name), Var("mu", op.param.name)]
-        elif "factor" in op.attrs and op.attrs["factor"] is None:
+            if Var("sigma", op.param.name) not in order:   # a shared parameter is ordered at its first use
+                order += [Var("sigma", op.param.name), Var("mu", op.param.name)]
+        if "factor" in op.attrs and op.attrs["factor"] is None:
             order.append(Var("alpha", op.output.name))
     return order
 
@@ -356,17 +357,22 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
     grad = _backward(graph, fwd, scales, ctx)
     params = {}
+    uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
     for op in graph.ops:
         if op.param is None:
             continue
         g = grad[op.output]
-        if g is None:
-            ctx.issues.append(f"parameter {op.param.name} does not affect the loss")
+        if g is not None:
+            uses.setdefault(op.param.name, []).append(
+                g + rules.param_activation(op, [fwd[t] for t in op.inputs], assumptions,
+                                           ctx.factor(op) if "factor" in op.attrs else ONE))
+    for name, param in graph.params.items():
+        if name not in uses:
+            ctx.issues.append(f"parameter {name} does not affect the loss")
             continue
-        s = scales[op.param.name]
-        params[op.param.name] = ParamResult(op.param, s.sigma, s.mu, g,
-                                            rules.param_activation(op, [fwd[t] for t in op.inputs], assumptions),
-                                            assumptions.update_alignment)
+        s = scales[name]
+        # A shared parameter's gradient sums its uses; its scale is that of the largest.
+        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, assumptions.update_alignment)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

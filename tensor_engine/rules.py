@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from .exponents import ONE, Mono, frac
-from .graph import BOUNDED_INPUT, Op, total_size
+from .graph import BOUNDED_INPUT, Graph, Op, total_size
 
 
 @dataclass(frozen=True)
@@ -175,7 +175,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     x = xs[0]
     kind = op.kind
     if kind == "linear":
-        return [p.sigma + init_gain(op.param.fan_in) + x]
+        return [p.sigma + init_gain(Graph.fans(op)[0]) + x + ctx.factor(op)]
     if kind == "bias":
         return [x, p.sigma]
     if kind == "act":
@@ -233,9 +233,10 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     mu = p.mu if p else None
     kind = op.kind
     if kind == "linear":
-        fi, fo = op.param.fan_in, op.param.fan_out
-        update = update_gain(fi, fo, a.update_alignment)
-        through_w = _sum(p.sigma, propagation_gain(fi, fo, a), dx)       # W @ dx
+        fi, fo = Graph.fans(op)
+        k = ctx.factor(op)                                                # fused multiplier of this use
+        update = update_gain(fi, fo, a.update_alignment) + k
+        through_w = _sum(p.sigma, propagation_gain(fi, fo, a), dx, k)    # W @ dx
         if ctx.channel == "shared" and through_w is not None:
             ctx.emit("local", through_w)    # a random W rotates a shared change into a local one
             through_w = None
@@ -300,10 +301,12 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     """Gradient scale w.r.t. each input, given gradient scale ``g`` of the output."""
     kind = op.kind
     if kind == "linear":
-        through_init = g + p.sigma + init_gain(op.param.fan_out)     # W^T @ g, CLT over fan_out
+        fo = Graph.fans(op)[1]
+        g = g + factor
+        through_init = g + p.sigma + init_gain(fo)                   # W^T @ g, CLT over fan_out
         if a.gradient_scale != "training":
             return [through_init]
-        return [through_init.max(g + p.mu + op.param.fan_out)]       # + dW^T @ g, aligned
+        return [through_init.max(g + p.mu + fo)]                     # + dW^T @ g, aligned
     if kind in ("bias", "act", "reshape", "stream"):
         return [g]
     if kind == "softmax":
@@ -329,13 +332,14 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     raise NotImplementedError(kind)
 
 
-def param_activation(op: Op, xs: list[Mono], a: Assumptions) -> Mono:
+def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE) -> Mono:
     """Gradient entries of the effective parameter are (output grad) + this.
 
-    A shared (broadcast) vector parameter's gradient sums over its copies.
+    A shared (broadcast) vector parameter's gradient sums over its copies. A multiplier fused
+    into a linear use scales that use's gradient contribution.
     """
     if op.kind == "linear":
-        return xs[0]
+        return xs[0] + factor
     if op.kind in ("bias", "norm"):
         return gradient_sum_gain(_broadcast(op), a)   # times the normalised input / 1
     raise NotImplementedError(op.kind)

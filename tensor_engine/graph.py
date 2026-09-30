@@ -118,10 +118,29 @@ class Graph:
         return self._tensor(name, _dims(dims), None)
 
     # ----- parameterised ops --------------------------------------------------------
-    def linear(self, x: Tensor, out: Dim | tuple[Dim, ...], name: str) -> Tensor:
-        """Contract all of x's dims with a weight matrix of shape ``out + x.dims``."""
-        p = self._param(name, _dims(out), x.dims)
-        return self._op("linear", (x,), p.out_dims, name, param=p)
+    def linear(self, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
+               scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None) -> Tensor:
+        """Contract all of x's dims with a weight matrix of shape ``out + x.dims``.
+
+        ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
+        one; it may be used as declared or transposed (e.g. tied input/output embeddings).
+        ``scale`` is a multiplier fused into this use; ``None`` lets the engine derive it (only
+        meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
+        """
+        out = _dims(out)
+        if shared is None:
+            p = self._param(name, out, x.dims)
+            return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False,
+                            factor=scale, free_axes=free_axes)
+        p = self.params[shared]
+        if (p.out_dims, p.in_dims) == (out, x.dims):
+            transpose = False
+        elif (p.in_dims, p.out_dims) == (out, x.dims):
+            transpose = True
+        else:
+            raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {x.dims} -> {out}")
+        return self._op("linear", (x,), out, name, param=p, transpose=transpose,
+                        factor=scale, free_axes=free_axes)
 
     def bias(self, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None) -> Tensor:
         """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims."""
@@ -249,7 +268,7 @@ class Graph:
 
     def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = ()) -> Param:
         if name in self.params:
-            raise ValueError(f"duplicate parameter {name!r} (weight sharing is not supported yet)")
+            raise ValueError(f"duplicate parameter {name!r} (use linear(..., shared=name) to share weights)")
         p = Param(name, out_dims, in_dims)
         self.params[name] = p
         return p
@@ -260,6 +279,12 @@ class Graph:
         op.output = self._tensor(name, dims, op)
         self.ops.append(op)
         return op.output
+
+    @staticmethod
+    def fans(op: Op) -> tuple[Mono, Mono]:
+        """(fan_in, fan_out) of a linear op as used, i.e. accounting for a transposed shared weight."""
+        p = op.param
+        return (p.fan_out, p.fan_in) if op.attrs.get("transpose") else (p.fan_in, p.fan_out)
 
     @property
     def free_scales(self) -> list[Op]:
