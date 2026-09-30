@@ -53,7 +53,7 @@ def group_of(name: str, matrix: bool) -> str:
 
 
 def train(preset: str, width: float, lr: float, seed: int, steps: int, split, multipliers=None,
-          logit_scale: bool = False, zero_embed: bool = False) -> float:
+          logit_scale: bool = False, zero_embed: bool = False, embed_std: float | None = None) -> float:
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, logit_scale=logit_scale, modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",),
@@ -61,6 +61,7 @@ def train(preset: str, width: float, lr: float, seed: int, steps: int, split, mu
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH), unit=geometry.unit,
+                       base_std={"embed": embed_std} if embed_std else None,
                        seq_len=SEQ - 1 if geometry.unit else None).cuda()
     groups = param_groups(model, lr, 1e-12, optimizer=geometry.optimizer)
     for g in groups:
@@ -96,6 +97,7 @@ def main():
     ap.add_argument("--group-sweep", default="", help="groups to sweep at each preset's best lr, e.g. head,hidden")
     ap.add_argument("--log2-mults", default="-6,-4,-2,0,2")
     ap.add_argument("--zero-embed", action="store_true", help="zero-initialised token embedding (derived as such)")
+    ap.add_argument("--embed-std", type=float, default=None, help="base init std of the token embedding (e.g. 1e-4)")
     args = ap.parse_args()
     split = data()
     lrs = [float(k) for k in args.log2_lrs.split(",")]
@@ -105,7 +107,7 @@ def main():
         for w in (float(x) for x in args.widths.split(",")):
             t0 = time.time()
             losses = np.array([[train(preset, w, 2 ** k, s, args.steps, split, logit_scale=args.logit_scale,
-                                      zero_embed=args.zero_embed)
+                                      zero_embed=args.zero_embed, embed_std=args.embed_std)
                                 for s in range(args.seeds)] for k in lrs])
             row = np.median(losses, axis=1)
             fits = [fit_optimum(lrs, losses[:, s]) for s in range(args.seeds)]

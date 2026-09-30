@@ -90,9 +90,22 @@ with init scale s and Adam lr eta its relative step is eta/s.
 - A multiplier sweep at unit init (up to x4) cannot reproduce that.
 - The engine's maximal-init desideratum (largest stable sigma) picks unit init for embeddings.
   That is wrong at the constant level.
-- **Exact zero init matches 1e-4**: 1.364 (128) and 1.216 (512), traced GPT, same protocol. So the
-  constant-free choice is a zero-initialised embedding, the zero-init case the engine already models
-  (weight = accumulated updates, `init={"embed": "zero"}`). One constant removed.
+- **Exact zero init matches 1e-4** on the traced nanoGPT: 1.364 (128) and 1.216 (512), same
+  protocol.
+- **But it does not carry over to the modern transformer** (RMSNorm, no biases, RoPE;
+  `geometry_presets.py --zero-embed`, rules derived with `init={"embed": "zero"}`):
+
+  | | d_model 128 | d_model 512 |
+  |---|---:|---:|
+  | muP, unit embedding | 1.268 | 1.124 |
+  | muP, zero embedding | 1.399 | 1.159 |
+  | HyperP, unit embedding | 1.201 | 1.066 |
+  | HyperP, zero embedding | 1.295 | 1.064 |
+
+  So "one constant removed" is withdrawn. A likely reason: nanoGPT's LayerNorm biases and learned
+  position embedding give nonzero block outputs from a zero stream, whereas the modern block outputs
+  exactly 0 at step 0. A 1e-4 init on the modern model (running) separates "dead start" from
+  "small scale".
 
 **Head constant: the radius theory is out.** HyperP's head wants a smaller angle with either init:
 - engine init: 2^-3.3 (128) and 2^-3.95 (512);
