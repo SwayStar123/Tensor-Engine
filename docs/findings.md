@@ -27,8 +27,15 @@ rules. Newest first. Each entry says what is established and what is not.
     2^-10 and 2^-9).
 - SOAP's drift is real, as Qiu et al. report (its coordinate check fails; they point to dense
   eigenbasis updates). The stable-rank knob does not explain it: plain lr exponents are the same for
-  rank one and full rank. The effective exponent is ~n^-0.6 beyond the derived rule. Open: a model of
-  SOAP's rotated-Adam action with full-rank statistics.
+  rank one and full rank. The effective exponent is ~n^-0.6 beyond the derived rule.
+- **Mechanism, bracketed.** With full-rank EMA statistics, a single step's rotated gradient is not one
+  entry (rank-one model) but spread out. Adam makes the spread entries O(1) and rotations keep the
+  Frobenius norm, so in the fully dense limit SOAP has Adam's entries and rules (hidden lr ~ 1/n).
+  Running SOAP with Adam's rules (`calculus_transfer --optimizers soap@adam`) gives 2^-7.24 -> 2^-6.65
+  (drift +0.6, overshooting the other way), best loss 0.968 (vs 0.964).
+- So SOAP sits ~65% of the way from the rank-one rule to the dense rule (effective hidden lr
+  ~ n^-0.65). The fix belongs in the calculus: an envelope over a stable-rank axis, as P_eff does for
+  Adam's coherence.
 
 ## 2026-10-01 — Optimizer calculus: any preconditioner's rules from its gradient transform
 
