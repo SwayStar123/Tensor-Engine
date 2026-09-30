@@ -3,6 +3,18 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — LR transfer on a real model, rules traced by the frontend
+
+`experiments/lr_transfer.py` (+ `plot_lr_transfer.py`): nanoGPT-style model (2 layers, fixed
+head size 16, widths 64-512), TinyStories bytes, 1M tokens, Adam with 5% warmup, median of 3 seeds.
+Rules come from tracing the ordinary nn.Module (`tensor_engine.frontend`), applied as param
+groups + re-init relative to width 64.
+- Engine: best lr 2^-6 at every width, bracketed (2^-7 .. 2^-3); loss 1.594 / 1.467 / 1.417 /
+  1.396, monotone in width.
+- Standard (PyTorch default init, one global lr): best lr 2^-6 / 2^-7 / 2^-8 / 2^-9 (halving per
+  width doubling); best loss 1.607 / 1.489 / 1.464 / 1.438 — engine better at every width >= 128.
+Established for this model and budget (3 seeds, x2 lr grid).
+
 ## 2026-09-30 — Correction: single-seed loss comparisons at this scale are within noise
 
 Same config and seed reproduce exactly (deterministic), but seeds differ a lot: the small
