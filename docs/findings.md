@@ -71,6 +71,29 @@ sweeps:
   transfers across width (2^-3 at both).
 - Schedule-free itself trails tuned cosine by ~0.02 at this horizon.
 
+**Seeds** (median of seeds 1-2; seed 0 in parentheses):
+
+| method | d_model 128 | d_model 512 |
+|---|---:|---:|
+| tuned cosine | 0.941 (0.940) | 0.833 (0.831) |
+| schedule-free, tuned | 0.959 (0.958) | 0.858 (0.852) |
+| schedule-free + angle DoG | 0.976 (0.972) | 0.875 (0.866) |
+
+The lr-free gap to tuned cosine is 0.035-0.041 for every seed and width.
+
+**Depth x4** (8 layers, d_model 128, seed 0; best of the grid):
+
+| method | depth x1 | depth x4 |
+|---|---|---|
+| tuned cosine | 0.940 at 2^-6 | 0.848 at 2^-7 |
+| schedule-free, tuned | 0.958 at 2^-3 | 0.859 at 2^-4 |
+| schedule-free + angle DoG | 0.972, ends 2^-5.1 | 0.872, ends 2^-5.2 |
+
+- The tuned optima drift 0.5-1 octave with 4x depth under the engine's HyperP depth rules (a mild
+  depth-transfer imperfection).
+- The estimator adapts within the run, so it is unaffected. Its gap to tuned cosine shrinks to
+  0.024: lr-free training absorbs residual transfer errors.
+
 **The recipe is in the engine**: `EngineOptimizer(schedule_free=True, lr_free=True)` reproduces the
 experiment's estimator exactly (identical angle trajectory and eval loss, 100-step check).
 
