@@ -134,8 +134,10 @@ Presets: mup, unit, hyperp, ngpt, synthesis. Update structure can differ per par
   group (exact rational arithmetic) → render in a chosen gauge.
 - `torch` frontend — trace a real `nn.Module` into the IR and emit a param-group /
   initialization / multiplier config usable directly in training.
-- `parameter_free` — Prodigy/schedule-free-style estimator operating in
-  engine-normalized coordinates (one global O(1) scalar on top of derived ratios).
+- `parameter_free` — built as `EngineOptimizer(lr_free=True)` (angle-space DoG on the hypersphere,
+  momentum-aware), `schedule_free=True` (averaging, also on the sphere), and `CurvatureFeedback`
+  (angle = c t* / (1 - beta) from one Hessian-vector product per ~100 steps). Status and numbers in
+  `docs/findings.md`.
 - `validate` — coordinate checks, width/depth LR-transfer sweeps, per-layer
   function-space learning rates (FSLR) as a gauge-invariant verifier.
 

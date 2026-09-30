@@ -102,7 +102,10 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     @property
     def angle(self) -> float:
-        """The step angle the next step will take (lr_free)."""
+        """The step angle the next step will take (lr_free): the curvature controller's, once it has
+        measured (`CurvatureFeedback`), else the DoG estimate."""
+        if getattr(self, "eta_override", None) is not None:
+            return self.eta_override
         return self.r_max / momentum_walk(self.t + 1, self.walk_beta)
 
     @torch.no_grad()
@@ -158,25 +161,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                         state["x"] = matrix.detach().clone()
                         state["lr_sq"] = 0.0
                 state["t"] += 1
-                g, t = p.grad, state["t"]
-                b1, b2 = group["betas"]
-                if group["direction"] == "muon":
-                    if self.schedule_free:
-                        u = orthogonalise(g.reshape(rows, -1))
-                    else:
-                        state["m"].mul_(group["momentum"]).add_(g)
-                        u = orthogonalise((g + group["momentum"] * state["m"]).reshape(rows, -1))    # Nesterov
-                else:
-                    state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-                    denom = (state["v"] / (1 - b2 ** t)).sqrt() + group["eps"]
-                    if self.schedule_free:
-                        u = g / denom
-                    else:
-                        state["m"].mul_(b1).add_(g, alpha=1 - b1)
-                        u = (state["m"] / (1 - b1 ** t)) / denom
-                    u = u.reshape(rows, -1)
-                if sphere and group["step"] == "normalized":
-                    u = u * state["radius"] / self._norms(u, per, side).clamp_min(1e-12)
+                u = self._direction(group, p, state, p.grad, commit=True)
                 if not self.schedule_free:
                     matrix.sub_(u, alpha=group["lr"])
                     self._retract(matrix, group, state)
@@ -195,6 +180,38 @@ class EngineOptimizer(torch.optim.Optimizer):
                 matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
                 if self.sphere_average != "free":
                     self._retract(matrix, group, state)
+
+    def _direction(self, group, p, state, g: torch.Tensor, commit: bool) -> torch.Tensor:
+        """The update direction (a (fan_out, fan_in) matrix view, sphere-normalised) for gradient g at
+        step state["t"] (already incremented if committing). ``commit`` writes the new moments to state;
+        without it the state is left untouched (a probe of the step the optimizer would take)."""
+        rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
+        t = state["t"] if commit else state["t"] + 1
+        b1, b2 = group["betas"]
+        if group["direction"] == "muon":
+            if self.schedule_free:
+                u = orthogonalise(g.reshape(rows, -1))
+            else:
+                m = state["m"].mul(group["momentum"]).add_(g)
+                u = orthogonalise((g + group["momentum"] * m).reshape(rows, -1))    # Nesterov
+                if commit:
+                    state["m"] = m
+        else:
+            v = state["v"].mul(b2).addcmul_(g, g, value=1 - b2)
+            denom = (v / (1 - b2 ** t)).sqrt() + group["eps"]
+            if self.schedule_free:
+                u = g / denom
+            else:
+                m = state["m"].mul(b1).add_(g, alpha=1 - b1)
+                u = (m / (1 - b1 ** t)) / denom
+                if commit:
+                    state["m"] = m
+            if commit:
+                state["v"] = v
+            u = u.reshape(rows, -1)
+        if group["sphere"] and group["step"] == "normalized":
+            u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
+        return u
 
     @contextlib.contextmanager
     def use_average(self):
@@ -216,3 +233,48 @@ class EngineOptimizer(torch.optim.Optimizer):
             with torch.no_grad():
                 for p, y in saved:
                     p.copy_(y)
+
+
+class CurvatureFeedback:
+    """Sets an lr-free `EngineOptimizer`'s step angle from the curvature along its own update.
+
+    Every ``every`` steps, on a held-out batch (``closure`` returns its loss, differentiable twice),
+    the quadratic-model step along the optimizer's update direction s (per unit of the global angle)
+    is t* = -g.s / s'Hs (one Hessian-vector product). The parameters the loss is evaluated at move
+    (1 - sf_beta) of the step under schedule-free, so the angle is set to c t* / (1 - sf_beta),
+    smoothed in log space. Measured (docs/findings.md): the curvature adapts to the step, and at the
+    best schedule-free angle the loss point moves ~0.5-0.66 t* at every width; c = 0.5-0.7 lands within
+    0.002-0.007 of the tuned angle, c = 1 runs away. Until the first measurement the DoG estimate is used.
+    """
+
+    def __init__(self, optimizer: EngineOptimizer, c: float = 0.5, every: int = 100):
+        if not optimizer.lr_free:
+            raise ValueError("CurvatureFeedback drives an lr_free EngineOptimizer")
+        self.opt, self.c, self.every = optimizer, c, every
+
+    def t_star(self, closure) -> float:
+        opt = self.opt
+        pairs = [(group, ratio, p) for group, ratio in zip(opt.param_groups, opt.ratios) for p in group["params"]
+                 if p in opt.state and opt.state[p]]
+        params = [p for _, _, p in pairs]
+        loss = closure()
+        grads = torch.autograd.grad(loss, params, create_graph=True)
+        with torch.no_grad():
+            s = [-(ratio * opt._direction(group, p, opt.state[p], g.detach(), commit=False)).reshape(p.shape)
+                 for (group, ratio, p), g in zip(pairs, grads)]
+        slope = sum((g * d).sum() for g, d in zip(grads, s))
+        hs = torch.autograd.grad(slope, params, allow_unused=True)
+        curvature = sum((h * d).sum() for h, d in zip(hs, s) if h is not None).item()
+        return -slope.item() / curvature if curvature > 0 else float("inf")
+
+    def maybe_update(self, closure) -> None:
+        """Call before `optimizer.step()`; measures every ``every`` steps."""
+        opt = self.opt
+        if opt.t == 0 or opt.t % self.every:
+            return
+        t_star = self.t_star(closure)
+        if not math.isfinite(t_star) or t_star <= 0:
+            return
+        target = self.c * t_star / ((1 - opt.sf_beta) if opt.schedule_free else 1.0)
+        current = getattr(opt, "eta_override", None)
+        opt.eta_override = target if current is None else math.exp(0.5 * math.log(current) + 0.5 * math.log(target))
