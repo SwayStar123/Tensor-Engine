@@ -6,13 +6,22 @@ See `CLAUDE.md` for the project's goals and design.
 
 ## Status
 
-Width scaling for MLPs and pre-norm transformers: linear, bias, activations,
-norms (incl. per-head QK-norm with gains shared across heads), residual adds,
-GLU products, attention (scaled QK contraction, softmax, value mixing), and
-free multipliers the engine derives (e.g. attention's 1/d). Optimizers: SGD,
-Adam, sign-descent, Muon; gauges: multiplier-free (μP) or unit-init (u-μP).
-Reproduces μP (TP5 Table 3), u-μP, Muon's √(fan_out/fan_in) and Complete(d)P's
-width rules from first principles, with one recorded disagreement (final-norm ε).
+Scaling axes: width, depth (residual streams), sequence length (attention),
+batch size and token budget (SDE-matching rules).
+
+- **Ops:** linear, bias, activations, norms (incl. per-head QK-norm with shared
+  gains), residual streams, GLU products, attention (scaled QK contraction,
+  softmax, value mixing), and free multipliers the engine derives (attention's
+  1/d, the residual branch scale).
+- **Optimizers:** SGD, Adam, sign-descent, Muon, and `Sphere(...)` (fixed-radius
+  weights with relative steps: MuonH/AdamH). Each declares its update's spectral
+  structure. Gauges: multiplier-free (μP) or unit-init (u-μP).
+- **Reproduces from first principles:** μP (TP5 Table 3), u-μP, Muon's
+  √(fan_out/fan_in), CompleteP (α = 1 derived), Complete(d)P's width, depth, batch
+  and duration rules, HyperP's width/depth rules, and μS's need for a norm on
+  attention output under unit scaling.
+- **Disagreements and findings:** recorded in `tests/references.py` and
+  `docs/findings.md`.
 
 ## Usage
 
@@ -38,6 +47,9 @@ paper's table) against the same stability and maximal-update checks.
 python -m pytest
 ```
 
+Validation experiments (small, single GPU) live in `experiments/`; each module's
+docstring says what it tests. For example:
+
 ```bash
-python -m experiments.coord_check_mlp --optimizer adam
+python -m experiments.coord_check --axis depth
 ```
