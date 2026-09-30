@@ -172,6 +172,9 @@ standard modern-transformer parameterizations. So:
 - Depth coherence: the *total* stream change adds incoherently at practical depths because
   propagated changes dominate by a constant; blocks' own updates are coherent as CompleteP assumes
   (see `docs/findings.md`). The crossover is an O(1)-constant question.
+- **Per-group constants** (findings): with engine exponents, per-group lr constants (hidden /
+  embedding / vector) still differ by up to ~5x and are worth ~0.05 nats; they transfer across
+  width. So the lr-free problem is a few scalars, not one, unless the engine predicts them.
 - Prodigy's d is a running max, so an overestimate is permanent; it still needs
   warmup/schedule.
 

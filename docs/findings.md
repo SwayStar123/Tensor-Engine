@@ -3,6 +3,49 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Per-group lr constants matter (~0.05 nats) and transfer across width
+
+Setup: GPT (2 layers, TinyStories bytes, 1M tokens, engine rules traced from the nn.Module).
+
+**Sweep** (`experiments/group_lr.py`, width 128, 2 seeds). One group's lr is multiplied by 2^k
+around the best global base lr 2^-6. Best multipliers:
+- hidden matrices 2^-1.55;
+- embeddings 2^+0.86;
+- vectors (norm gains, biases) 2^-0.45;
+- head: flat, insensitive.
+
+So embeddings want ~2^2.4 and vectors ~2^1.1 the hidden lr.
+
+**Tuned constants help and transfer** (`experiments/group_constants.py`, 3 seeds, global lr grid
+2^-7..2^-4). Median eval loss, best over the grid:
+
+| d_model | one global lr | tuned constants (from width 128) |
+|--------:|--------------:|---------------------------------:|
+|     128 |         1.511 |                            1.452 |
+|     512 |         1.424 |                            1.382 |
+
+- The best global lr stays at 2^-6..2^-5 at both widths, and the basin is wider.
+- Consequence for the central hypothesis (CLAUDE.md): with the engine's exponents, one global
+  scalar is not enough. A few per-group constants (hidden / embedding / vector) are needed. Once
+  set, they transfer across width, as the exponents do.
+
+**Theories of the constants, tested against the sweep** (multiplier vs hidden):
+
+| theory | embed | vector |
+|---|---:|---:|
+| equal per-step relative output change (`relative_update.py`) | +5.5 | +4.9 |
+| equal accumulated relative change over the run (`accumulated_update.py`) | +3.6 | +3.7 |
+| quadratic-model optimal step t* = g.s / s'Hs per group (`curvature_lr.py`), after 200 steps | +3.2 | +0.7 |
+| measured | +2.4 | +1.1 |
+
+- Equal per-step change: wrong.
+- Accumulated change: wrong. Step coherence over the run is similar in every group (4-6 of a
+  possible 22), so it does not explain the gap.
+- Quadratic model: within ~1 octave. Its absolute hidden value (2^-6.6) is also near the swept
+  optimum (2^-7.55). Noisy early in training (after 50 steps: embed +5.3).
+- Hidden layers' outputs end ~5x away from their init values. Init-relative change is not the
+  right yardstick in this regime.
+
 ## 2026-09-30 — Correction: blocks' own updates DO add coherently over depth; no dilution K
 
 This corrects the "K ~ 20-50" entry below. Its coherence measured each block's *total* output
