@@ -3,6 +3,47 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — A near-zero embedding init is an lr schedule in disguise (all of ArchScale's gain)
+
+HyperP optimizer split (`sphere_groups.py --direction hyperp`), 2 seeds; best eval loss over a
+global lr grid:
+
+| init | d_model 128 | d_model 512 |
+|---|---:|---:|
+| engine (unit embedding, head std ~ 1/n) | 1.416 | 1.315 |
+| ArchScale (embeddings std 1e-4, head 0.02) | 1.357 | 1.218 |
+| embeddings 1e-4 only | 1.364 | 1.211 |
+| head 0.02 only | 1.405 | 1.297 |
+
+- The tiny embedding init is essentially the whole gain.
+- With it, the best global lr moves from 2^-6 (128) to 2^-7 (512), so transfer is less clean.
+
+**Explanation (theory, not yet validated).** The embedding feeds a norm, so its scale is pure gauge:
+with init scale s and Adam lr eta its relative step is eta/s.
+- A tiny init is a very large relative lr. It decays by itself as the embedding grows (roughly ~t
+  under coherent Adam steps), so the relative step falls ~1/t: an automatic annealing schedule.
+- A multiplier sweep at unit init (up to x4) cannot reproduce that.
+- The engine's maximal-init desideratum (largest stable sigma) picks unit init for embeddings.
+  That is wrong at the constant level. The constant-free choice to test is exact zero init, which
+  the engine already supports (`init={"embed": "zero"}`).
+
+**Head constant: the radius theory is out.** HyperP's head wants a smaller angle with either init:
+- engine init: 2^-3.3 (128) and 2^-3.95 (512);
+- ArchScale init: 2^-2.74 and 2^-3.59.
+
+A drift of about -0.75 octaves per 4x width, whatever the radius, rules out the "frozen radius sets
+the constant" theory (which predicted a drift of 0 and -2). It suggests the head's lr exponent on
+the sphere is ~n^-0.35..-0.4, between the engine's width-independent AdamH-head rule and the
+n^-1/2 of the sign-update envelope where the head's P_eff << n. Open.
+
+**GraphModel fixes, which affect earlier GraphModel runs:**
+- The engine transformer had no position information: a learned position embedding is added.
+- Free contraction multipliers (attention scale) got base value 1, which with QK-norm made the
+  scores std ~sqrt(head_dim) at init, i.e. near one-hot attention. They now use unit scaling's
+  base constant 1/sqrt(base size summed over).
+- The earlier GraphModel probes (depth coherence, block coherence) ran with near one-hot attention.
+  They measured update coherence rather than loss, but should be rechecked.
+
 ## 2026-09-30 — Equal per-step relative change does not set the constants, on the sphere either
 
 `experiments/sphere_relative.py` (HyperP, engine init) measures each group's relative output
