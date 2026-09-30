@@ -102,7 +102,7 @@ class _Recorder(fx.Interpreter):
 @dataclass
 class Traced:
     graph: Graph
-    widths: tuple[float, float]
+    bases: dict[str, float]                  # base value of each width-like axis
     base_init: dict[str, tuple[str, float]] = field(default_factory=dict)   # name -> ("const"|"normal", value)
     multiplier_names: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
@@ -115,11 +115,13 @@ class Traced:
                 torch_name = f"{prefix}.0.{m.group(2)}"   # every block maps to the representative block
         return self.aliases.get(torch_name, torch_name)
 
-    def ratios(self, width: float, depths: Mapping[str, float] | None = None) -> dict[str, float]:
-        """Axis ratios for a model of this width and these depths (blocks per stack axis; base 1)."""
-        return {"width": width / self.widths[0], **dict(depths or {})}
+    def ratios(self, width: float | Mapping[str, float], depths: Mapping[str, float] | None = None) -> dict[str, float]:
+        """Axis ratios for a model of this width (or these values of several width axes) and these
+        depths (blocks per stack axis; base 1)."""
+        values = width if isinstance(width, Mapping) else {"width": width}
+        return {**{a: values[a] / self.bases[a] for a in self.bases}, **dict(depths or {})}
 
-    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float, base_lr: float,
+    def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, depths: Mapping[str, float] | None = None) -> list[dict]:
         ratios, groups = self.ratios(width, depths), []
         for name, p in model.named_parameters():
@@ -131,7 +133,7 @@ class Traced:
         return groups
 
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float,
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
               depths: Mapping[str, float] | None = None) -> None:
         """Re-initialise with the base model's init (measured at the base width) scaled by the rules."""
         ratios = self.ratios(width, depths)
@@ -147,17 +149,22 @@ class Traced:
             else:
                 p.normal_(0.0, value * scale)
 
-    def set_multipliers(self, factors: Mapping[str, Mono], width: float) -> None:
+    def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
         ratios = self.ratios(width)
         for name in self.multiplier_names:
             _MULTIPLIERS[name] = factors[name].value(ratios)
 
 
-def trace(build: Callable[[float], nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float],
+def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
-          stacks: Mapping[str, str] | None = None) -> Traced:
+          stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
+
+    Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
+    (and ``widths=None``); ``build`` is then called with keyword arguments. The model is built at the
+    base values and once more per axis with only that axis changed, so each tensor dimension gets an
+    exponent along every axis.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
     string: B = batch, T/H/W/S = position, F/C = feature, e.g. {"idx": "BT"} for token ids or
@@ -165,7 +172,14 @@ def trace(build: Callable[[float], nn.Module], example: Callable[[nn.Module], tu
     whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
     {"lm_head": ("width",)} for a tied output head.
     """
-    models = [build(w) for w in widths]
+    if axes is None:
+        axes = {"width": tuple(widths)}
+        call = lambda config: build(config["width"])  # noqa: E731
+    else:
+        call = lambda config: build(**config)  # noqa: E731
+    base = {a: v[0] for a, v in axes.items()}
+    configs = [base] + [{**base, a: v[1]} for a, v in axes.items()]
+    models = [call(c) for c in configs]
     gms = [fx.symbolic_trace(m) for m in models]
     records = []
     for m, gm in zip(models, gms):
@@ -173,23 +187,24 @@ def trace(build: Callable[[float], nn.Module], example: Callable[[nn.Module], tu
         with torch.no_grad():
             rec.run(*example(m))
         records.append(rec.values)
-    builder = _Builder(widths, models, gms, records, layouts, free or {}, dict(stacks or {}))
+    builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}))
     builder.run()
     return builder.result
 
 
 class _Builder:
-    def __init__(self, widths, models, gms, records, layouts, free, stacks):
-        self.widths, self.models, self.gms, self.records = widths, models, gms, records
+    def __init__(self, axes, models, gms, records, layouts, free, stacks):
+        self.axes, self.models, self.gms, self.records = axes, models, gms, records
+        self.axis_ratios = [v[1] / v[0] for v in axes.values()]
         self.layouts, self.free, self.stacks = layouts, free, stacks
         self.stream_input: dict[str, str] = {}     # stack prefix -> name of the node that enters it
         self.streams: dict[str, Value] = {}        # stack prefix -> its stream value
         self.current_stack: str | None = None
         self.g = Graph()
-        self.dims: dict[tuple[int, int], Dim] = {}
+        self.dims: dict[tuple[int, ...], Dim] = {}
         self.values: dict[str, Any] = {}
         self.param_owner: dict[int, str] = {}      # data_ptr -> first parameter name (tied weights)
-        self.traced = Traced(self.g, widths, stacks=dict(stacks))
+        self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
 
@@ -198,27 +213,38 @@ class _Builder:
         return self.traced
 
     # ----- helpers ------------------------------------------------------------------------------
-    def dim(self, a: int, b: int) -> Dim:
-        if (a, b) in self.dims:
-            return self.dims[(a, b)]
-        if a == b:
-            d = self.g.dim(f"f{a}")
-        else:
-            exponent = Fraction(math.log(b / a) / math.log(self.widths[1] / self.widths[0])).limit_denominator(16)
-            d = self.g.dim(f"n{a}", width=exponent)
-        self.dims[(a, b)] = d
+    def exponents(self, values) -> dict[str, Fraction]:
+        """Exponent along each axis from a quantity's value in each build (base first)."""
+        base, out = values[0], {}
+        for (axis, ratio), v in zip(zip(self.axes, self.axis_ratios), values[1:]):
+            if v != base:
+                if base <= 0 or v <= 0:
+                    raise FrontendError(f"cannot scale non-positive quantities {values}")
+                out[axis] = Fraction(math.log(v / base) / math.log(ratio)).limit_denominator(16)
+        return out
+
+    def dim(self, *sizes: int) -> Dim:
+        """The engine dim for an axis with these sizes in each build (base first)."""
+        if sizes in self.dims:
+            return self.dims[sizes]
+        exps = self.exponents(sizes)
+        stem = f"n{sizes[0]}" if exps else f"f{sizes[0]}"
+        name, i = stem, 1
+        while name in self.g.dims:
+            i += 1
+            name = f"{stem}_{i}"
+        d = self.g.dim(name, **exps)
+        self.dims[sizes] = d
         return d
 
-    def factor(self, a: float, b: float) -> Mono:
-        if a == b:
-            return ONE
-        if a <= 0 or b <= 0:
-            raise FrontendError(f"cannot scale by non-positive constants {a}, {b}")
-        exponent = Fraction(math.log(b / a) / math.log(self.widths[1] / self.widths[0])).limit_denominator(16)
-        return Mono.of(width=exponent)
+    def factor(self, *values: float) -> Mono:
+        return Mono.from_dict(self.exponents(values))
 
-    def shapes(self, node) -> tuple[tuple, tuple]:
-        return tuple(self.records[0][node.name].shape), tuple(self.records[1][node.name].shape)
+    def shapes(self, node) -> list[tuple]:
+        return [tuple(r[node.name].shape) for r in self.records]
+
+    def sizes(self, node, k: int) -> tuple[int, ...]:
+        return tuple(s[k] for s in self.shapes(node))
 
     def val(self, arg):
         if not isinstance(arg, fx.Node):
@@ -283,14 +309,15 @@ class _Builder:
     # ----- main loop ----------------------------------------------------------------------------
     def run(self) -> None:
         nodes = [list(gm.graph.nodes) for gm in self.gms]
-        if len(nodes[0]) != len(nodes[1]):
-            raise FrontendError("the two widths trace to different graphs")
+        if len({len(ns) for ns in nodes}) != 1:
+            raise FrontendError("the builds trace to different graphs")
         self.find_stream_inputs(nodes[0])
-        for n1, n2 in zip(*nodes):
-            if (n1.op, n1.target) != (n2.op, n2.target):
-                raise FrontendError(f"the two widths trace differently at {n1.name}")
+        for group in zip(*nodes):
+            n1 = group[0]
+            if any((n.op, n.target, n.name) != (n1.op, n1.target, n1.name) for n in group):
+                raise FrontendError(f"the builds trace differently at {n1.name}")
             self.current_stack = self.stack_of(n1)
-            self.values[n1.name] = self.visit(n1, n2)
+            self.values[n1.name] = self.visit(n1, n1)
         self.current_stack = None
 
     def visit(self, n1, n2):
@@ -308,7 +335,7 @@ class _Builder:
                 self.record_param(n1.target, self.params[0][n1.target])
                 return Value(None, [], "param", param=n1.target)
             return Value(None, [], "const")   # a buffer: a fixed table with O(1) entries
-        r1, r2 = self.records[0][n1.name], self.records[1][n2.name]
+        r1 = self.records[0][n1.name]
         tensor_args = [self.val(a) for a in n1.args if isinstance(a, fx.Node)]
         if tensor_args and all(isinstance(v, Value) and v.kind == "const" for v in tensor_args):
             return Value(None, [], "const")
@@ -319,7 +346,7 @@ class _Builder:
             # integers from size()/shape, tuples from split(): keep python-side values
             if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
                 return self.tuple_value(n1)
-            return (r1, r2)
+            return tuple(r[n1.name] for r in self.records)
         if op == "call_module":
             return self.call_module(n1)
         return self.call_function(n1, n2)
@@ -328,11 +355,10 @@ class _Builder:
         layout = self.layouts.get(n.name)
         if layout is None:
             raise FrontendError(f"no layout given for input {n.name!r}")
-        s1, s2 = self.shapes(n)
         axes = []
-        for letter, a, b in zip(layout, s1, s2):
+        for k, letter in enumerate(layout):
             role = {"B": "batch", "F": "feat", "C": "feat"}.get(letter, "pos")
-            axes.append(Axis(role, self.dim(a, b) if role == "feat" else None))
+            axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None))
         if not self.records[0][n.name].is_floating_point():
             return Value(None, axes, "ids")
         return Value(self.g.input(n.name, self.feat_dims(axes)), axes)
@@ -341,18 +367,18 @@ class _Builder:
     def call_module(self, n) -> Value:
         mod = self.modules[0][n.target]
         x = self.val(n.args[0])
-        s1, s2 = self.shapes(n)
+        s1 = self.shapes(n)[0]
         path = n.target
         if isinstance(mod, nn.Embedding):
-            vocab = self.dim(self.modules[0][n.target].num_embeddings, self.modules[1][n.target].num_embeddings)
+            vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
             ids = self.g.input(n.name + "_ids", vocab)
-            out = self.dim(s1[-1], s2[-1])
+            out = self.dim(*self.sizes(n, -1))
             y = self.param_linear(ids, out, f"{path}.weight", mod.weight, n.name, transpose_storage=True)
             return Value(y, x.axes + [Axis("feat", out)])
         if isinstance(mod, nn.Linear):
             if [a.role for a in x.axes].count("feat") != 1 or x.axes[-1].role != "feat":
                 raise FrontendError(f"{path}: nn.Linear on an input with several feature axes")
-            out = self.dim(s1[-1], s2[-1])
+            out = self.dim(*self.sizes(n, -1))
             y = self.param_linear(x.tensor, out, f"{path}.weight", mod.weight, n.name)
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias, n.name)
@@ -360,9 +386,9 @@ class _Builder:
         if isinstance(mod, nn.Conv2d):
             if mod.groups != 1:
                 raise FrontendError(f"{path}: grouped convolutions are not supported")
-            out = self.dim(s1[1], s2[1])
+            out = self.dim(*self.sizes(n, 1))
             k = int(math.prod(mod.kernel_size))
-            kernel = self.dim(k, k) if (k, k) not in self.dims else self.dims[(k, k)]
+            kernel = self.dim(*([k] * len(self.records)))
             name = f"{path}.weight"
             self.record_param(name, mod.weight)
             y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
@@ -422,7 +448,7 @@ class _Builder:
         if t is multiplier:
             x, name = args[0], n1.args[1]
             self.traced.multiplier_names.append(name)
-            return Value(self.g.scale(x.tensor, None, name=name, free_axes=("width",)), x.axes)
+            return Value(self.g.scale(x.tensor, None, name=name, free_axes=tuple(self.axes)), x.axes)
         if t in ACTIVATION_FUNCTIONS:
             return Value(self.g.act(args[0].tensor, ACTIVATION_FUNCTIONS[t], n1.name), args[0].axes)
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
@@ -509,10 +535,10 @@ class _Builder:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
             return Value(self.g.mul(a.tensor, b.tensor, n.name), a.axes)
         x, c = (a, b) if isinstance(a, Value) else (b, a)
-        c1, c2 = c if isinstance(c, tuple) else (c, c)
+        cs = c if isinstance(c, tuple) else (c,) * len(self.records)
         if divide:
-            c1, c2 = 1 / c1, 1 / c2
-        factor = self.factor(float(c1), float(c2))
+            cs = tuple(1 / v for v in cs)
+        factor = self.factor(*(float(v) for v in cs))
         producer = x.tensor.producer
         # Fuse a constant into the op that just produced x when that op already has a multiplier
         # (a scaled matmul or linear), as fused kernels do; otherwise add a scale op.
@@ -560,8 +586,7 @@ class _Builder:
         a, b = args
         if isinstance(b, Value) and b.kind == "const":
             # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
-            s1, s2 = self.shapes(n)
-            out = self.dim(s1[-1], s2[-1])
+            out = self.dim(*self.sizes(n, -1))
             return Value(self.g.input(n.name, (out,)), a.axes[:-1] + [Axis("feat", out)])
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
         # producing scores over (query position, key position).
@@ -579,13 +604,12 @@ class _Builder:
 
     def sdpa(self, n, args) -> Value:
         q, k, v = args[:3]
-        s1, s2 = self.shapes(n.args[0])
-        head1, head2 = s1[-1], s2[-1]
+        heads = self.sizes(n.args[0], -1)
         scale = n.kwargs.get("scale")
-        c1, c2 = (scale, scale) if scale is not None else (1 / math.sqrt(head1), 1 / math.sqrt(head2))
+        cs = (scale,) * len(heads) if scale is not None else tuple(1 / math.sqrt(h) for h in heads)
         over = q.axes[-1].dim
         scores = self.g.contract(q.tensor, k.tensor, over=over, name=n.name + "_scores",
-                                 scale=self.factor(float(c1), float(c2)))
+                                 scale=self.factor(*(float(v) for v in cs)))
         probs = self.g.softmax(scores, n.name + "_probs")
         return Value(self.g.attend(probs, v.tensor, n.name), q.axes[:-1] + [v.axes[-1]])
 
@@ -595,29 +619,32 @@ class _Builder:
         axis. So splitting heads keeps features, token merge (2x2 positions folded with the
         channels) gives features, and token split (features unfolded next to positions) gives
         positions again."""
-        ins = list(zip(*[tuple(self.records[k][n.args[0].name].shape) for k in (0, 1)]))
-        outs = list(zip(*[tuple(self.records[k][n.name].shape) for k in (0, 1)]))
+        ins = list(zip(*self.shapes(n.args[0])))
+        outs = list(zip(*self.shapes(n)))
+        one = tuple([1] * len(self.records))
+        mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
+        order = lambda p: tuple(reversed(p))              # noqa: E731
         axes, i, j = [], 0, 0
         while i < len(ins) or j < len(outs):
-            if i < len(ins) and ins[i] == (1, 1) and (j >= len(outs) or outs[j] != (1, 1)):
+            if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
                 i += 1
                 continue
-            if j < len(outs) and outs[j] == (1, 1) and (i >= len(ins) or ins[i] != (1, 1)):
+            if j < len(outs) and outs[j] == one and (i >= len(ins) or ins[i] != one):
                 axes.append(Axis("pos"))
                 j += 1
                 continue
             group_in, group_out = [i], [j]
             p_in, p_out = list(ins[i]), list(outs[j])
             while p_in != p_out:
-                if (p_in[1], p_in[0]) < (p_out[1], p_out[0]):
+                if order(p_in) < order(p_out):
                     i += 1
                     group_in.append(i)
-                    p_in = [p_in[0] * ins[i][0], p_in[1] * ins[i][1]]
+                    p_in = mul(p_in, ins[i])
                 else:
                     j += 1
                     group_out.append(j)
-                    p_out = [p_out[0] * outs[j][0], p_out[1] * outs[j][1]]
-            largest = max(group_in, key=lambda k: (ins[k][1], ins[k][0]))
+                    p_out = mul(p_out, outs[j])
+            largest = max(group_in, key=lambda k: order(ins[k]))
             role = x.axes[largest].role
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None) for k in group_out]
             i, j = i + 1, j + 1
@@ -646,14 +673,13 @@ class _Builder:
         return Value(self.g.reshape(x.tensor, new, n.name), axes)
 
     def flatten(self, n, x: Value, start: int) -> Value:
-        s1, s2 = self.shapes(n)
         rest = x.axes[start:]
         feats = [a for a in rest if a.role == "feat"]
         positions = [a for a in rest if a.role == "pos"]
-        sizes_in = [tuple(self.records[i][n.args[0].name].shape)[start:] for i in (0, 1)]
+        sizes_in = [s[start:] for s in self.shapes(n.args[0])]
         if positions and any(sizes_in[0][k] != 1 for k, a in enumerate(rest) if a.role == "pos"):
             raise FrontendError(f"{n.name}: flattening positions into features is not supported")
-        dim = self.dim(s1[-1], s2[-1])
+        dim = self.dim(*self.sizes(n, -1))
         axes = x.axes[:start] + [Axis("feat", dim)]
         if len(feats) == 1 and feats[0].dim == dim:
             return Value(x.tensor, axes)
@@ -670,12 +696,10 @@ class _Builder:
         return Value(x.tensor, axes)
 
     def feature_slice(self, n, x: Value) -> Value:
-        s_in = [tuple(self.records[i][n.args[0].name].shape) for i in (0, 1)]
-        s_out = self.shapes(n)
         axes = list(x.axes)
         for k, a in enumerate(axes):
-            if (s_in[0][k], s_in[1][k]) != (s_out[0][k], s_out[1][k]) and a.role == "feat":
-                axes[k] = Axis("feat", self.dim(s_out[0][k], s_out[1][k]))
+            if self.sizes(n.args[0], k) != self.sizes(n, k) and a.role == "feat":
+                axes[k] = Axis("feat", self.dim(*self.sizes(n, k)))
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
             return Value(x.tensor, axes)
@@ -687,14 +711,12 @@ class _Builder:
         dim %= len(x.axes)
         if x.axes[dim].role != "feat":
             raise FrontendError(f"{n.name}: concatenation along positions is not supported")
-        s1, s2 = self.shapes(n)
         axes = list(x.axes)
-        axes[dim] = Axis("feat", self.dim(s1[dim], s2[dim]))
+        axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
         return Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
 
     def repeat(self, n, x: Value) -> Value:
-        s1, s2 = self.shapes(n)
-        axes = [Axis("feat", self.dim(s1[k], s2[k])) if a.role == "feat" else a for k, a in enumerate(x.axes)]
+        axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat" else a for k, a in enumerate(x.axes)]
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), n.name), axes)
 
     def index(self, n, x: Value, index) -> Value:
@@ -717,11 +739,9 @@ class _Builder:
                     raise FrontendError(f"{n.name}: integer indexing of a feature axis is not supported")
                 i += 1
         axes += x.axes[i:]
-        s_out = self.shapes(n)
         for k, a in enumerate(axes):
-            if a.role == "feat" and a.dim.size != self.dim(s_out[0][k], s_out[1][k]).size or (
-                    a.role == "feat" and self.dims.get((s_out[0][k], s_out[1][k])) is not a.dim):
-                axes[k] = Axis("feat", self.dim(s_out[0][k], s_out[1][k]))
+            if a.role == "feat" and self.dims.get(self.sizes(n, k)) is not a.dim:
+                axes[k] = Axis("feat", self.dim(*self.sizes(n, k)))
         return self.regroup(n, x, axes)
 
     def tuple_value(self, n):
@@ -736,9 +756,8 @@ class _Builder:
             dim %= len(src.axes)
             if src.axes[dim].role != "feat":
                 raise FrontendError(f"{n.name}: splitting along positions is not supported")
-            s1, s2 = self.shapes(n)
             axes = list(src.axes)
-            axes[dim] = Axis("feat", self.dim(s1[dim], s2[dim]))
+            axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
             return Value(self.g.slice(src.tensor, self.feat_dims(axes), n.name), axes)
         if isinstance(container, Value):
             return self.index(n, container, index)

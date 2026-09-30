@@ -143,13 +143,15 @@ class MappingBlock(nn.Module):
 
 
 class HDiT(nn.Module):
-    """Two levels: width w at 16x16 tokens, 2w at 8x8 (32x32 images, patch 2); mapping width w."""
+    """Two levels at 16x16 and 8x8 tokens (32x32 images, patch 2). Widths: ``width`` gives w and 2w,
+    or set ``width_outer`` and ``width_mid`` independently; the mapping network has the outer width."""
 
-    def __init__(self, width: int, d_head: int = 16, image: int = 32, mapping_fixed: bool = False,
-                 depth_outer: int = 1, depth_mid: int = 1):
+    def __init__(self, width: int | None = None, d_head: int = 16, image: int = 32, mapping_fixed: bool = False,
+                 depth_outer: int = 1, depth_mid: int = 1, width_outer: int | None = None, width_mid: int | None = None):
         super().__init__()
-        w0, w1 = width, 2 * width
-        d_map = 64 if mapping_fixed else width
+        w0 = width_outer if width_outer is not None else width
+        w1 = width_mid if width_mid is not None else 2 * width
+        d_map = 64 if mapping_fixed else w0
         grid0, grid1 = image // 2, image // 4
         self.patch_in = TokenMerge(3, w0)
         self.fourier = FourierFeatures(d_map)

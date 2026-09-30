@@ -106,6 +106,23 @@ def hdit_task(steps: int) -> Task:
 TASKS = {"gpt": gpt_task, "cnn": cnn_task, "hdit": hdit_task}
 
 
+def fit_optimum(log2_lrs, losses):
+    """Sub-grid optimum: vertex of a parabola in (log2 lr, log loss) through the minimum and its
+    neighbours (up to two each side). None if the minimum is at the edge of the grid or the fit is
+    not convex."""
+    x, y = np.asarray(log2_lrs, float), np.log(np.asarray(losses, float))
+    finite = np.isfinite(y)
+    if not finite.any():
+        return None
+    i = int(np.nanargmin(np.where(finite, y, np.inf)))
+    if i == 0 or i == len(x) - 1 or not (finite[i - 1] and finite[i + 1]):
+        return None
+    lo, hi = max(0, i - 2), min(len(x), i + 3)
+    keep = [k for k in range(lo, hi) if finite[k]]
+    a, b, _ = np.polyfit(x[keep], y[keep], 2)
+    return float(-b / (2 * a)) if a > 0 else None
+
+
 def train(task, traced, rules, width, lr, seed, param):
     torch.manual_seed(seed)
     model = task.build(width).cuda()
@@ -160,13 +177,14 @@ def main():
         print("width   " + "  ".join(f"2^{math.log2(lr):<5g}" for lr in lrs) + "   best")
         for w in widths:
             t0 = time.time()
-            row = []
-            for lr in lrs:
-                runs = [train(task, traced, rules, w, lr, s, param) for s in range(args.seeds)]
-                row.append(float(np.median(runs)) if all(np.isfinite(runs)) else float("nan"))
-            best = lrs[int(np.nanargmin(row))] if any(np.isfinite(row)) else float("nan")
-            print(f"{w:<7} " + "  ".join(f"{v:7.4f}" for v in row) + f"   2^{math.log2(best):g}   ({time.time() - t0:.0f}s)",
-                  flush=True)
+            per_seed = np.array([[train(task, traced, rules, w, lr, s, param) for s in range(args.seeds)] for lr in lrs])
+            row = [float(np.median(r)) if np.all(np.isfinite(r)) else float("nan") for r in per_seed]
+            log2_lrs = [math.log2(lr) for lr in lrs]
+            fits = [fit_optimum(log2_lrs, per_seed[:, k]) for k in range(args.seeds)]
+            fits = [f for f in fits if f is not None]
+            fitted = (f"fit 2^{np.median(fits):.2f} [{min(fits):.2f}, {max(fits):.2f}]" if len(fits) == args.seeds
+                      else f"fit: optimum at grid edge for {args.seeds - len(fits)} seed(s)")
+            print(f"{w:<7} " + "  ".join(f"{v:7.4f}" for v in row) + f"   {fitted}   ({time.time() - t0:.0f}s)", flush=True)
 
 
 if __name__ == "__main__":

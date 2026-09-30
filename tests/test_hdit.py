@@ -77,3 +77,20 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks():
     assert derive(hdit_graph(), init_independent_of=DEPTHS).coupled == []
     coupled = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS).coupled
     assert coupled and all(c.startswith(("mu[time_in]", "mu[map")) for c in coupled)
+
+
+def test_independent_level_widths_derive_cross_level_rules():
+    """width_outer and width_mid as separate axes: merge (outer -> middle) is a readout along the
+    outer axis and an input layer along the middle axis, so init and lr ~ 1/width_outer; split is the
+    mirror image; each level's own weights see only their own axis; nothing couples."""
+    t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
+              axes={"width_outer": (32, 64), "width_mid": (64, 128)})
+    d = derive(t.graph)
+    r = parameterize(d, Adam())
+    assert d.issues == [] and d.lazy() == {} and d.coupled == []
+    o = lambda p: Mono.of(width_outer=p)  # noqa: E731
+    m = lambda p: Mono.of(width_mid=p)    # noqa: E731
+    assert (r["merge.proj.weight"].init_std, r["merge.proj.weight"].lr) == (o(-1), o(-1))
+    assert (r["split.proj.weight"].init_std, r["split.proj.weight"].lr) == (m(-1), m(-1))
+    assert r["down.0.attn.qkv_proj.weight"].lr == o(-1) and r["mid.0.attn.qkv_proj.weight"].lr == m(-1)
+    assert r["mid.0.attn.norm.linear.weight"].lr == o(-1)       # fan-in: the (outer-width) conditioning
