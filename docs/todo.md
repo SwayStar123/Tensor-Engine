@@ -22,8 +22,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5b. ~~Head angle drift~~: not reproduced on the modern transformer (2^-2.3 at both widths, ~0.005 nats).
 5c. **Angle-space lr-free (HyperP + engine rules)**: momentum-corrected DoG finds the constant-lr
     optimum angle at both widths with no lr (beats tuned constant by 0.01-0.03) but trails tuned
-    cosine by 0.05. Next: the schedule (schedule-free averaging on the sphere, or an
-    estimator-driven decay); depth transfer; longer runs; more seeds.
+    cosine by 0.05. Schedule-free on the sphere + angle DoG: lr-free within 0.03 of tuned cosine at
+    both widths. Next: stability-type criterion for schedule-free's larger optimal angle (DoG lands
+    1-2 octaves low); depth transfer; longer runs; more seeds.
 
 ## P2 — connect to reality
 

@@ -3,6 +3,39 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — Schedule-free on the hypersphere + angle estimator: lr-free within 0.03 of tuned cosine
+
+`EngineOptimizer(schedule_free=True)`: Defazio et al.'s schedule-free, checked against
+`references/schedule_free` (reference weighting: running max of lr, squared). Additions:
+- z, x and y are renormalised to the sphere after every combination (extrinsic mean);
+- a Muon direction for z;
+- the step angle from DoG on z (no momentum, so the random-walk reference is sqrt(t)).
+
+HyperP geometry and engine rules on the modern transformer, 2000 steps, 1 seed; best over bracketed
+sweeps:
+
+| method | d_model 128 | d_model 512 | best angle |
+|---|---:|---:|---|
+| tuned angle + cosine decay | **0.940** | **0.831** | 2^-6 / 2^-7 |
+| schedule-free, tuned angle | 0.958 | 0.852 | 2^-3 / 2^-3 |
+| **schedule-free + angle DoG, no lr** | **0.972** (0.981-0.989 old weighting) | **0.866** (0.864-0.870) | ends 2^-5 |
+| momentum + angle DoG, no lr | 1.000-1.009 | 0.879-0.890 | ends 2^-8 |
+| tuned constant angle, momentum | 1.032 | 0.897 | 2^-8 |
+
+- **The lr-free gap to the best tuned schedule is 0.03 at both widths**, down from 0.05-0.06. The
+  earlier engine-Prodigy trailed a tuned constant lr by 0.11-0.15.
+- The estimator is insensitive to r_eps (3e-3..3e-2, spread < 0.01). Schedule-free's best angle
+  transfers across width (2^-3 at both).
+- Schedule-free itself trails tuned cosine by ~0.02 at this horizon.
+
+**Why the estimator stops short under schedule-free.** At the tuned schedule-free angle, the z path
+has rotated ~pi/2 by the end (theta_T 1.52-1.55), i.e. it is fully decorrelated from init, and the
+coherence statistic is just that saturation. With averaging, the best constant step is the largest
+stable one (Polyak-Ruppert: averaging removes the noise floor), not the edge of coherence. DoG
+targets coherence, so it lands 1-2 octaves low. Next: a stability-type criterion for schedule-free
+(grow until the loss at y stops improving or becomes unstable), or a theory for the saturation
+point.
+
 ## 2026-09-30 — The best angle sits at the "edge of coherence": displacement ~ sqrt(tau) eta sqrt(T)
 
 Setup: HyperP geometry with engine rules on the modern transformer. One scalar is left, the step

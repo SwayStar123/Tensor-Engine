@@ -175,7 +175,8 @@ standard modern-transformer parameterizations. So:
   so ε should be ∝ 1/n. CompleteP's fixed reference code also uses 1/n for it. See
   `tests/references.py`.
 - Batch and duration exponents in HyperP are empirical, not derived.
-- Averaging (schedule-free) on a hypersphere is unsolved.
+- Averaging (schedule-free) on a hypersphere: implemented as the extrinsic mean (renormalise z, x, y);
+  works (findings), but its best angle is set by stability, not the coherence criterion.
 - Depth coherence: the *total* stream change adds incoherently at practical depths because
   propagated changes dominate by a constant; blocks' own updates are coherent as CompleteP assumes
   (see `docs/findings.md`). The crossover is an O(1)-constant question.
