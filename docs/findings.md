@@ -3,6 +3,38 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — Optimizer calculus: any preconditioner's rules from its gradient transform
+
+`tensor_engine/calculus.py`. An optimizer is a transform Q of the gradient. For the rank-one-like
+gradient of a step (G = delta x^T, entry scale g; Qiu et al. 2025), each primitive gives:
+- the entry scale of Q(G), so lr = stored update size - entry;
+- the scale its damping is added to;
+- the structure of its action.
+
+The primitives:
+- `Identity` (SGD);
+- `Elementwise` (Adam, sign, Lion, Adafactor with damping on g^2);
+- `Orthogonal` (Muon);
+- `Kronecker(e_L, e_R, block)` (Shampoo, eigenvalue lambda = ||G||_F^2);
+- `Rotated(left, right, block)` (SOAP).
+
+`Chain(transform)` is an engine optimizer. Vectors use SGD under SGD and Adam otherwise.
+
+**Established** (`tests/test_calculus.py`):
+- `Chain` reproduces the hand-written SGD / Adam / Muon learning rates exactly on the MLP and the
+  deep transformer.
+- The engine derives Qiu et al.'s Table 1 (width, lr and eps) for SGD, Adam, Lion, Muon, Shampoo,
+  Shampoo^2, SOAP (two-sided and left-only) and Adafactor.
+- It derives their blocked Shampoo / SOAP formulas (fixed blocks: Shampoo -> Adam's 1/d_in;
+  Shampoo^2 -> 1/(d_in d_out)).
+- It derives their depth rules: Adam, Muon and SOAP lr have no L factor with eps ~ 1/L; Shampoo eps
+  ~ 1/L^2; Shampoo^2 lr ~ 1/L. The depth rules come from the engine's own gradient scales inside
+  alpha = 1 blocks.
+
+New relative to the hand-written Muon: its Frobenius-normalisation damping is derived,
+eps ~ sqrt(d_in/d_out) / L. Not yet executable in torch (`EngineOptimizer` runs Adam / Muon
+directions), and grafting is not covered.
+
 ## 2026-10-01 — Schedule-free on the hypersphere + angle estimator: lr-free within 0.03 of tuned cosine
 
 `EngineOptimizer(schedule_free=True)`: Defazio et al.'s schedule-free, checked against

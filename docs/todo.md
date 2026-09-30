@@ -44,9 +44,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - Epsilon inside preconditioners (Shampoo/Adafactor): part of item 9. Adam's eps already tracks
   the stored gradient (sqrt(v)), including through envelopes.
 
-9. **Compositional optimizer calculus**: precondition (diag / Kronecker / orthogonalise) ->
-   momentum -> normalise / retract; each transform has a derived gain. Lion, SOAP, Shampoo,
-   Adam+Muon hybrids for free. Momentum over steps is item 1 on the steps axis.
+9. ~~Compositional optimizer calculus~~ (done: `calculus.py`, reproduces Qiu et al. Table 1 + depth +
+   blocking). Remaining: grafting, torch execution of Shampoo/SOAP, replace hand-written classes.
 10. **O(1) constants.** Measured (findings): per-group constants matter (~0.05 nats), differ by up
     to ~5x (embed vs hidden) and transfer across width. Equal-change theories overshoot. The
     greedy quadratic model is within ~1 octave but recovers only ~1/4 of the gain. Open: a theory
