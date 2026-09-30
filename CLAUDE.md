@@ -175,6 +175,8 @@ standard modern-transformer parameterizations. So:
 - **Per-group constants** (findings): with engine exponents, per-group lr constants (hidden /
   embedding / vector) still differ by up to ~5x and are worth ~0.05 nats; they transfer across
   width. So the lr-free problem is a few scalars, not one, unless the engine predicts them.
+  On the hypersphere (HyperP: MuonH hidden, AdamH head) matrix constants nearly collapse; left:
+  head ~4x smaller angle, vectors ~1.5x larger lr (findings).
 - Prodigy's d is a running max, so an overestimate is permanent; it still needs
   warmup/schedule.
 

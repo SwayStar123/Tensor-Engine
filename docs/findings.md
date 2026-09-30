@@ -3,6 +3,40 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Hypersphere optimizers collapse most per-group lr constants
+
+`experiments/sphere_groups.py`. Same protocol as `group_lr.py`: GPT, width 128, 2 seeds, best
+global lr, then one group's lr x 2^k. On the sphere, matrices take a step of lr * ||W|| along the
+normalised direction and are retracted to their init radius, as ArchScale's hyperball. Per-parameter
+lr exponents come from the engine's `Sphere(...)` rules. "hyperp" follows HyperP's code:
+- hidden matrices MuonH;
+- the 2-D head AdamH (it sits in the AdamW group, which applies the hyperball to 2-D params);
+- the token embedding excluded from the sphere (plain Adam);
+- vectors Adam.
+
+Best multiplier per group, in octaves (flat = insensitive):
+
+| setup | loss at x1 | embed | hidden | vector | head |
+|---|---:|---:|---:|---:|---:|
+| engine Adam (muP-style) | 1.518 | +0.86 | -1.55 | -0.45 | flat |
+| MuonH, all matrices | 1.433 | -1.6 (flat) | +0.2 | +0.6 | -2.2 |
+| AdamH, all matrices | 1.576 | -0.8 | -0.3 | +0.8 | flat |
+| HyperP | 1.414 | -0.45 | +0.37 | +0.66 | <= -2 (edge) |
+
+- On the sphere the lr of every matrix is a relative step (an angle), so the groups share units.
+  Embedding, hidden and head constants then agree within ~0.5-1 octave (AdamH). Under HyperP, only
+  the head is off.
+- The loss available from per-group tuning shrinks:
+  - engine Adam: 0.02-0.03 per group, 0.06 combined;
+  - HyperP: < 0.006 for embed / hidden / vector, ~0.024 for the head, which wants a ~4x smaller
+    angle.
+- What remains is a vector-vs-matrix constant of ~+0.6 octaves (vectors on plain Adam), plus the
+  AdamH head.
+- HyperP at one global lr (1.414) beats engine Adam with hand-tuned per-group constants (1.452).
+- Unit scaling's gauge is built in on the sphere (dynamics do not depend on the init/multiplier
+  split). Unit scaling with plain Adam (u-muP) was not tested separately.
+- Not established: 2 seeds only (seed noise ~0.01-0.03), width 128 only.
+
 ## 2026-09-30 — Per-group lr constants matter (~0.05 nats) and transfer across width
 
 Setup: GPT (2 layers, TinyStories bytes, 1M tokens, engine rules traced from the nn.Module).
