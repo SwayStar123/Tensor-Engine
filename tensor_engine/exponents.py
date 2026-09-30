@@ -111,6 +111,43 @@ def mono_max(items: Iterable[Mono]) -> Mono | None:
 
 
 @dataclass(frozen=True)
+class Envelope:
+    """The min (or max) of monomials: a rule that is not a single power law, e.g. a learning rate
+    ~ min(L_outer^-1/2, L_mid^-1/2) for a quantity feeding two residual stacks of independent depth.
+    Supports adding/subtracting monomials and negation (min <-> max)."""
+
+    kind: str                     # "min" or "max"
+    terms: tuple[Mono, ...]
+
+    def value(self, ratios: Mapping[str, float]) -> float:
+        values = [t.value(ratios) for t in self.terms]
+        return min(values) if self.kind == "min" else max(values)
+
+    def __add__(self, other):
+        if isinstance(other, Mono):
+            return Envelope(self.kind, tuple(t + other for t in self.terms))
+        return NotImplemented
+
+    __radd__ = __add__
+
+    def __sub__(self, other):
+        if isinstance(other, Mono):
+            return self + (-other)
+        return NotImplemented
+
+    def __rsub__(self, other):
+        return (-self) + other
+
+    def __neg__(self) -> "Envelope":
+        return Envelope("max" if self.kind == "min" else "min", tuple(-t for t in self.terms))
+
+    def __str__(self) -> str:
+        return f"{self.kind}({', '.join(str(t) for t in self.terms)})"
+
+    __repr__ = __str__
+
+
+@dataclass(frozen=True)
 class Var:
     """An unknown exponent, e.g. ``Var("sigma", "W_in")``."""
 

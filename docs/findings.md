@@ -32,9 +32,13 @@ encoder and decoder stacks scale with `depth_outer`, the middle with `depth_mid`
 - With alpha = 1/2 stacks the mapping network's output reaches every block of every stack, so its lr
   must shrink with both depths: engine gives L_outer^-1/2 L_mid^-1/2 (x 1/n). Mixed alpha = 1 outer /
   1/2 middle: L_mid^-1/2 only.
-- Limitation: axes are solved separately, so every rule is a monomial. The true constraint here is a
-  sum over stacks (binding lr ~ 1/(sqrt L_outer + sqrt L_mid)), which is not a monomial; the product
-  is stable but over-conservative when both stacks deepen together. Posynomial rules would fix it.
+- Resolved (later the same day): axes are solved separately, so each per-axis rule is a monomial and
+  their product is conservative when a quantity feeds several stacks. `derive` now also solves pairs of
+  axes growing together (inits and multipliers held at their per-axis solutions) and reports
+  min(...) "envelope" rules where the learning rate couples: the mapping network gets
+  lr ~ min(L_outer^-1/2, L_mid^-1/2) / n. Only these eight parameters couple; single-stack models and
+  alpha = 1 HDiT have none. Also: with the stacks declared, the frontend traces HDiT's depth directly
+  (`stacks=`), giving each stack's zero-initialised output projections lr ~ 1/L of its own axis.
 
 ## 2026-09-30 — LR transfer on a real model, rules traced by the frontend
 

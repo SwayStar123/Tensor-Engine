@@ -1,7 +1,7 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
 import torch
 
-from tensor_engine import Adam, Mono, derive, parameterize
+from tensor_engine import Adam, Envelope, Mono, derive, parameterize
 from tensor_engine.frontend import trace
 
 from .hdit import HDiT
@@ -46,7 +46,10 @@ def test_shared_conditioning_couples_stack_depths():
     d = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
     r = parameterize(d, Adam())
     assert d.issues == []
-    assert r["time_in"].lr == Mono.of(width=-1, depth_outer="-1/2", depth_mid="-1/2")
+    # min over the two stacks, not the (conservative) product of both depths
+    assert str(r["time_in"].lr) == str(Envelope("min", (Mono.of(width=-1, depth_mid="-1/2"),
+                                                         Mono.of(width=-1, depth_outer="-1/2"))))
+    assert abs(r["time_in"].lr.value({"width": 1, "depth_outer": 16, "depth_mid": 4}) - 0.25) < 1e-12
     assert r["enc.wq"].lr == Mono.of(width=-1, depth_outer="-1/2")
     assert r["mid.wq"].lr == Mono.of(width=-1, depth_mid="-1/2")
     assert r["merge"].lr == r["split"].lr == n(-1)
@@ -66,3 +69,11 @@ def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     for name in ("time_in.weight", "mapping.down_proj.weight", "merge.proj.weight", "split.proj.weight",
                  "down.0.attn.qkv_proj.weight", "mid.0.attn.qkv_proj.weight"):
         assert r[name].lr == n(-1), name
+
+
+def test_couplings_only_where_a_quantity_feeds_several_stacks():
+    from .models import deep_transformer
+    assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
+    assert derive(hdit_graph(), init_independent_of=DEPTHS).coupled == []
+    coupled = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS).coupled
+    assert coupled and all(c.startswith(("mu[time_in]", "mu[map")) for c in coupled)

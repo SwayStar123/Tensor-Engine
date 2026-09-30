@@ -38,7 +38,7 @@ import numpy as np
 from scipy.optimize import linprog
 
 from . import rules
-from .exponents import ONE, Affine, Mono, Var, mono_max
+from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor
 from .rules import Assumptions, ParamScales
 
@@ -77,6 +77,7 @@ class Derivation:
     grad: dict[str, Mono | None]
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
+    coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
 
     def vanishing(self) -> dict[str, Mono]:
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
@@ -218,15 +219,17 @@ def _objective_order(graph: Graph, zero: set[str]) -> list[Var]:
     return order
 
 
-def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str,
+def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | tuple[str, ...],
                 pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
+    """Maximise lexicographically as ``axis`` grows; a tuple of axes grows them together."""
+    axes = (axis,) if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     A = np.zeros((len(rows), len(variables)))
     b = np.zeros(len(rows))
     for r, (expr, _) in enumerate(rows):
         for v, c in expr.coeffs:
             A[r, index[v]] = float(c)
-        b[r] = -float(expr.const.get(axis))
+        b[r] = -float(sum(expr.const.get(a) for a in axes))
     bounds = [(None, None)] * len(variables)
     for v, value in pinned.items():
         if v in index:
@@ -302,22 +305,67 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
-    for axis in axes:
-        pinned = {v: Fraction(0) for v in order if v.kind == "sigma" and axis in init_independent_of}
-        pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
+    def pins(axes_together: tuple[str, ...]) -> dict[Var, Fraction]:
+        if len(axes_together) > 1:
+            # growing axes together: init scales and multipliers keep their per-axis solutions, so
+            # only learning rates can couple (otherwise the pair solve could move one axis's scaling
+            # into an init or a multiplier restricted to the other)
+            return {v: sum(values[v].get(a, Fraction(0)) for a in axes_together) for v in order
+                    if v.kind in ("sigma", "alpha")}
+        pinned = {v: Fraction(0) for v in order if v.kind == "sigma" and axes_together[0] in init_independent_of}
+        pinned.update({Var("sigma", name): m.get(axes_together[0]) for name, m in fixed.items()})
         for op in graph.free_scales:
             free_axes = op.attrs.get("free_axes")
-            if free_axes is not None and axis not in free_axes:
+            if free_axes is not None and not any(a in free_axes for a in axes_together):
                 pinned[Var("alpha", op.output.name)] = Fraction(0)
-        for v, x in _solve_axis(rows, variables, order, axis, pinned).items():
+        return pinned
+
+    for axis in axes:
+        for v, x in _solve_axis(rows, variables, order, axis, pins((axis,))).items():
             values[v][axis] = x
+    envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins)
 
     solved = {}
     for name in graph.params:
         mu = Mono.from_dict(values[Var("mu", name)])
         solved[name] = ParamScales(None if name in zero else Mono.from_dict(values[Var("sigma", name)]), mu, mu)
     factors = {op.output.name: Mono.from_dict(values[Var("alpha", op.output.name)]) for op in graph.free_scales}
-    return evaluate(graph, solved, assumptions, factors)
+    derivation = evaluate(graph, solved, assumptions, factors)
+    # Report envelope rules where the per-axis monomial is only a conservative product. Stability
+    # was checked with the product; the envelope is at least as large on every combination of axes.
+    for (kind, name), env in envelopes.items():
+        if name in derivation.params:
+            r = derivation.params[name]
+            setattr(r, kind, env)
+    derivation.coupled = coupled
+    return derivation
+
+
+def _couplings(graph, rows, variables, order, axes, values, pins):
+    """The optimal exponent of each variable, as a function of how fast the axes grow, is concave
+    and piecewise linear. Growing each axis alone gives a monomial (the product of the single-axis
+    rules). Growing a pair together, with init scales and multipliers held at their per-axis
+    solutions, tests the learning rates: if the pair's value equals the sum, the rule is a monomial;
+    if it equals the larger single-axis value, it is min(a^v_a, b^v_b) — e.g. a quantity feeding two
+    residual stacks. Other values are reported and the product is kept."""
+    envelopes, notes = {}, []
+    for i, a in enumerate(axes):
+        for b in axes[i + 1:]:
+            together = _solve_axis(rows, variables, order, (a, b), pins((a, b)))
+            for v in order:
+                if v.kind != "mu":
+                    continue
+                va, vb, vab = values[v].get(a, Fraction(0)), values[v].get(b, Fraction(0)), together[v]
+                if vab == va + vb:
+                    continue
+                rest = {ax: x for ax, x in values[v].items() if ax not in (a, b)}
+                if vab == max(va, vb) and va < 0 and vb < 0:
+                    envelopes[(v.kind, v.owner)] = Envelope("min", (Mono.from_dict({**rest, a: va}),
+                                                                     Mono.from_dict({**rest, b: vb})))
+                    notes.append(f"{v}: min over {a}, {b} (product {a}^{va} {b}^{vb} would be conservative)")
+                else:
+                    notes.append(f"{v}: {a} and {b} coupled (together {vab}, separately {va} + {vb}); product kept")
+    return envelopes, notes
 
 
 # ----- exact evaluation of a solved (or hand-specified) parameterization ----------------------
