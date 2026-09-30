@@ -37,8 +37,15 @@ weight per coordinate): d 2.3e-3 / 2.9e-3 / 2.0e-3 at 1x-4-block / 4x-4-block / 
 1.963 / 1.513 / 1.495. Not more shape-invariant, and lower (likely pulled down by embedding rows
 of rare tokens that barely receive gradient). It keeps growing through training instead of
 freezing after ~10% of steps, acting like a warmup, which probably explains the near-tie with
-tuned Adam at 16 blocks. Open: the right invariant weighting (or a different scalar estimator
-altogether); single seed throughout.
+tuned Adam at 16 blocks.
+
+**Engine-weighted estimator** (`pooling="engine"`: each group's gradients divided by the engine's
+predicted gradient-entry scale before pooling): final d 3.8e-3 / 3.6e-3 / 2.5e-3 (more consistent
+across shapes) but d starts low and climbs late (1.4e-3 at 10% of training at 4x width); loss
+1.886 / 1.600 / 1.513 — worse than the reference at 4x width. Across all three estimators, how fast
+d reaches a good level early matters more than how groups are weighted. Reweighting the
+Prodigy estimator does not solve the level problem; a different scalar estimator is needed.
+Single seed throughout.
 
 ## 2026-09-30 — Batch-size validation: the sweep sat at the noise/signal crossover
 

@@ -53,9 +53,11 @@ def run(method, graph, d, rules, ratios, data, tokens, lr=None, seed=0):
         for key, p in model.params.items():
             name = key.rsplit("__", 1)[0]
             scale = rules[name].lr.value(ratios) if method.startswith("engine-prodigy") else 1.0
-            groups.append({"params": [p], "scale": scale})
+            grad_scale = d.params[name].grad.value(ratios)   # engine-predicted gradient-entry scale
+            groups.append({"params": [p], "scale": scale, "grad_scale": grad_scale})
         opt = ScaledProdigy(groups, betas=(0.9, 0.99),
-                            pooling="coordinates" if method == "engine-prodigy-pooled" else "gradient")
+                            pooling={"engine-prodigy-pooled": "coordinates",
+                                     "engine-prodigy-weighted": "engine"}.get(method, "gradient"))
     rng = np.random.default_rng(seed)
     steps = tokens // (BATCH * SEQ)
     d_trace = []

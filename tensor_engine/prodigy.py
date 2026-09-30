@@ -28,10 +28,13 @@ class ScaledProdigy(torch.optim.Optimizer):
                  use_bias_correction: bool = False, safeguard_warmup: bool = False,
                  pooling: str = "gradient"):
         """``pooling``: "gradient" is the reference estimator (groups weighted by gradient
-        mass); "coordinates" averages per-tensor estimates with equal weight per coordinate."""
-        if pooling not in ("gradient", "coordinates"):
+        mass); "coordinates" averages per-tensor estimates with equal weight per coordinate;
+        "engine" divides each group's gradients by its engine-predicted gradient-entry scale
+        (group key ``grad_scale``, 1 at the base shape) before pooling, so the weighting does not
+        move with the model's shape."""
+        if pooling not in ("gradient", "coordinates", "engine"):
             raise ValueError(f"unknown pooling {pooling!r}")
-        defaults = dict(lr=lr, betas=betas, beta3=beta3, eps=eps, scale=1.0)
+        defaults = dict(lr=lr, betas=betas, beta3=beta3, eps=eps, scale=1.0, grad_scale=1.0)
         super().__init__(params, defaults)
         self.pooling = pooling
         self.d, self.d_max, self.d0 = d0, d0, d0
@@ -70,6 +73,8 @@ class ScaledProdigy(torch.optim.Optimizer):
                     state["num"] = 0.0
                 flat = grad.flatten()
                 contribution = (d / d0) * dlr * torch.dot(flat, state["p0"] - p.flatten()).item()
+                if self.pooling == "engine":
+                    contribution /= group["grad_scale"]
                 numerator += contribution
                 state["num"] = state["num"] * beta3 + contribution
                 state["exp_avg"].mul_(beta1).add_(grad, alpha=d * (1 - beta1))
@@ -77,6 +82,8 @@ class ScaledProdigy(torch.optim.Optimizer):
                 weight = (d / d0) * (d if self.safeguard_warmup else dlr)
                 state["s"].mul_(beta3).add_(flat, alpha=weight)
                 mass = state["s"].abs().sum().item()
+                if self.pooling == "engine":
+                    mass /= group["grad_scale"]
                 denominator += rho * mass
                 if mass > 0:
                     pooled += p.numel() * state["num"] / (rho * mass)
