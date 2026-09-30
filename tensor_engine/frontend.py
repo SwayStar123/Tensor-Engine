@@ -17,7 +17,10 @@ permute/flatten/contiguous, split/chunk + indexing along features, softmax, q @ 
 probs @ v matmuls, F.scaled_dot_product_attention, mean over positions, pooling, tied
 weights (the same parameter used by two modules), buffers used as fixed tables (e.g. rotary
 cos/sin: multiplying by them keeps the entry scale), negation, feature slicing and
-concatenation, and repeat_interleave of heads (grouped-query attention). Anything else raises an error naming the
+concatenation, and repeat_interleave of heads (grouped-query attention); parameters used
+directly (e.g. a per-head temperature, a lerp factor) as broadcast gains; scalar offsets
+(``1 + x``); F.rms_norm and F.normalize (unit-L2); reshapes that fold positions into features
+and back (token merge / split, patching); matmul with a fixed buffer (Fourier features). Anything else raises an error naming the
 op. Residual depth is not inferred (width only).
 """
 from __future__ import annotations
@@ -61,7 +64,8 @@ class Value:
     """What a traced tensor is to the engine: its graph tensor and the role of each torch axis."""
     tensor: Tensor | None      # None for integer token/position ids (not yet embedded)
     axes: list[Axis]
-    kind: str = "float"        # "float", "ids" or "const" (a fixed buffer, not an activation)
+    kind: str = "float"        # "float", "ids", "const" (a fixed buffer) or "param" (a parameter used directly)
+    param: str | None = None   # parameter name, for kind "param"
 
 
 ACTIVATION_MODULES = {nn.ReLU: "relu", nn.GELU: "gelu", nn.SiLU: "silu", nn.Tanh: "tanh", nn.Sigmoid: "sigmoid",
@@ -231,12 +235,16 @@ class _Builder:
             return None
         if op == "get_attr":
             if n1.target in self.params[0]:
-                raise FrontendError(f"direct parameter use {n1.target!r} is not supported; wrap it in a module")
+                self.record_param(n1.target, self.params[0][n1.target])
+                return Value(None, [], "param", param=n1.target)
             return Value(None, [], "const")   # a buffer: a fixed table with O(1) entries
         r1, r2 = self.records[0][n1.name], self.records[1][n2.name]
         tensor_args = [self.val(a) for a in n1.args if isinstance(a, fx.Node)]
         if tensor_args and all(isinstance(v, Value) and v.kind == "const" for v in tensor_args):
             return Value(None, [], "const")
+        values = [v for v in tensor_args if isinstance(v, Value)]
+        if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
+            return next(v for v in values if v.kind == "param")   # e.g. scale.sqrt()[:, None, None]
         if not isinstance(r1, torch.Tensor):
             # integers from size()/shape, tuples from split(): keep python-side values
             if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
@@ -351,8 +359,22 @@ class _Builder:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
         if t in IDENTITY_FUNCTIONS or (n1.op == "call_method" and t in IDENTITY_METHODS):
             return args[0]
-        if t is operator.neg or t == "neg":
-            return args[0]
+        if t is operator.neg or t == "neg" or t in (torch.cos, torch.sin, torch.log) or t in ("cos", "sin", "log"):
+            return args[0]   # bounded / O(1)-preserving elementwise maps of O(1) inputs
+        if t is torch.lerp:
+            return self.lerp(n1, args)
+        if t is F.rms_norm:
+            x = args[0]
+            count = len(n1.args[1]) if len(n1.args) > 1 else len(n1.kwargs["normalized_shape"])
+            return Value(self.g.norm(x.tensor, n1.name, gain=False, over=self.feat_dims(x.axes)[-count:]), x.axes)
+        if t is F.normalize:
+            x = args[0]
+            dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
+            if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
+                raise FrontendError(f"{n1.name}: F.normalize only over the last (feature) axis")
+            return Value(self.g.norm(x.tensor, n1.name, gain=False, over=(x.axes[dim].dim,), kind="l2"), x.axes)
+        if n1.op == "call_method" and t == "movedim" or t is torch.movedim:
+            return self.movedim(n1, args)
         if t is torch.cat:
             return self.concat(n1, args[0], n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else 0))
         if t in ("repeat_interleave", torch.repeat_interleave):
@@ -387,6 +409,9 @@ class _Builder:
 
     def add(self, n, args) -> Value:
         a, b = args
+        for x, c in ((a, b), (b, a)):
+            if isinstance(x, Value) and isinstance(c, (int, float)) and abs(c) >= 1e-3:
+                return Value(self.g.offset(x.tensor, n.name), x.axes)   # e.g. 1 + scale in AdaNorm
         if not isinstance(b, Value) or b.kind == "const":
             return a
         if not isinstance(a, Value) or a.kind == "const":
@@ -401,6 +426,9 @@ class _Builder:
         for x, c in ((a, b), (b, a)):
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "const":
                 return x   # times a fixed table with O(1) entries (e.g. rotary cos/sin)
+            if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "param":
+                dims = self.broadcast_dims(n, x, c)
+                return Value(self.g.gain(x.tensor, n.name, dims, param_name=c.param), x.axes)
         if isinstance(a, Value) and isinstance(b, Value):
             if divide:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
@@ -419,11 +447,47 @@ class _Builder:
             return x
         return Value(self.g.scale(x.tensor, factor, name=n.name), x.axes)
 
+    def broadcast_dims(self, n, x: Value, p: Value) -> tuple[Dim, ...]:
+        """The feature dims of x a broadcast parameter varies along (torch broadcasting, from the right)."""
+        p_node = next(a for a in n.args if isinstance(a, fx.Node) and self.values.get(a.name) is p)
+        x_node = next(a for a in n.args if isinstance(a, fx.Node) and self.values.get(a.name) is x)
+        p_shape = tuple(self.records[0][p_node.name].shape)
+        x_rank = len(self.records[0][x_node.name].shape)
+        dims = []
+        for k, size in enumerate(p_shape):
+            axis = x.axes[x_rank - len(p_shape) + k]
+            if size != 1:
+                if axis.role != "feat":
+                    raise FrontendError(f"{n.name}: parameter varies along a position axis")
+                dims.append(axis.dim)
+        return tuple(dims)
+
+    def lerp(self, n, args) -> Value:
+        a, b, w = args[:3]
+        if not (isinstance(w, Value) and w.kind == "param"):
+            raise FrontendError(f"{n.name}: lerp weight must be a parameter")
+        return Value(self.g.lerp(a.tensor, b.tensor, n.name, w.param), a.axes)
+
+    def movedim(self, n, args) -> Value:
+        x, src, dst = args[0], n.args[1], n.args[2]
+        order = list(range(len(x.axes)))
+        order.insert(dst % len(order), order.pop(src % len(order)))
+        axes = [x.axes[k] for k in order]
+        new = self.feat_dims(axes)
+        if new == self.feat_dims(x.axes):
+            return Value(x.tensor, axes)
+        return Value(self.g.reshape(x.tensor, new, n.name), axes)
+
     def uses(self, t: Tensor) -> int:
         return sum(t in op.inputs for op in self.g.ops)
 
     def matmul(self, n, args) -> Value:
         a, b = args
+        if isinstance(b, Value) and b.kind == "const":
+            # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
+            s1, s2 = self.shapes(n)
+            out = self.dim(s1[-1], s2[-1])
+            return Value(self.g.input(n.name, (out,)), a.axes[:-1] + [Axis("feat", out)])
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":
@@ -451,37 +515,46 @@ class _Builder:
         return Value(self.g.attend(probs, v.tensor, n.name), q.axes[:-1] + [v.axes[-1]])
 
     def reshape(self, n, x: Value) -> Value:
-        s_in = [tuple(self.records[i][n.args[0].name].shape) for i in (0, 1)]
-        s_out = self.shapes(n)
-        axes, i = [], 0
-        out = list(zip(*s_out))
-        j = 0
-        while j < len(out):
-            if i < len(x.axes) and x.axes[i].role != "feat" and (s_in[0][i], s_in[1][i]) == out[j]:
-                axes.append(x.axes[i])
-                i, j = i + 1, j + 1
+        """Regroup axes. Input and output axes are matched into groups with equal size products
+        (at both widths); each group's output axes take the role of the group's largest input
+        axis. So splitting heads keeps features, token merge (2x2 positions folded with the
+        channels) gives features, and token split (features unfolded next to positions) gives
+        positions again."""
+        ins = list(zip(*[tuple(self.records[k][n.args[0].name].shape) for k in (0, 1)]))
+        outs = list(zip(*[tuple(self.records[k][n.name].shape) for k in (0, 1)]))
+        axes, i, j = [], 0, 0
+        while i < len(ins) or j < len(outs):
+            if i < len(ins) and ins[i] == (1, 1) and (j >= len(outs) or outs[j] != (1, 1)):
+                i += 1
                 continue
-            # a run of feature axes: consume input and output axes until both products match
-            ins, outs = [i], [j]
-            p_in = [s_in[0][i], s_in[1][i]]
-            p_out = [out[j][0], out[j][1]]
+            if j < len(outs) and outs[j] == (1, 1) and (i >= len(ins) or ins[i] != (1, 1)):
+                axes.append(Axis("pos"))
+                j += 1
+                continue
+            group_in, group_out = [i], [j]
+            p_in, p_out = list(ins[i]), list(outs[j])
             while p_in != p_out:
-                if p_in[0] < p_out[0] or (p_in[0] == p_out[0] and p_in[1] < p_out[1]):
+                if (p_in[1], p_in[0]) < (p_out[1], p_out[0]):
                     i += 1
-                    ins.append(i)
-                    p_in = [p_in[0] * s_in[0][i], p_in[1] * s_in[1][i]]
+                    group_in.append(i)
+                    p_in = [p_in[0] * ins[i][0], p_in[1] * ins[i][1]]
                 else:
                     j += 1
-                    outs.append(j)
-                    p_out = [p_out[0] * out[j][0], p_out[1] * out[j][1]]
-            if any(x.axes[k].role != "feat" for k in ins):
-                raise FrontendError(f"{n.name}: reshape mixes positions with features")
-            axes += [Axis("feat", self.dim(*out[k])) for k in outs]
+                    group_out.append(j)
+                    p_out = [p_out[0] * outs[j][0], p_out[1] * outs[j][1]]
+            largest = max(group_in, key=lambda k: (ins[k][1], ins[k][0]))
+            role = x.axes[largest].role
+            axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None) for k in group_out]
             i, j = i + 1, j + 1
+        return self.regroup(n, x, axes)
+
+    def regroup(self, n, x: Value, axes: list[Axis]) -> Value:
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
             return Value(x.tensor, axes)
-        return Value(self.g.reshape(x.tensor, new, n.name), axes)
+        if sum((d.size for d in new), ONE) == x.tensor.size:
+            return Value(self.g.reshape(x.tensor, new, n.name), axes)
+        return Value(self.g.slice(x.tensor, new, n.name), axes)   # e.g. positions folded into features
 
     def permute(self, n, args) -> Value:
         x = args[0]
@@ -549,6 +622,33 @@ class _Builder:
         axes = [Axis("feat", self.dim(s1[k], s2[k])) if a.role == "feat" else a for k, a in enumerate(x.axes)]
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), n.name), axes)
 
+    def index(self, n, x: Value, index) -> Value:
+        """Tensor indexing: None inserts a (size-1, position) axis, an int drops a position axis,
+        a slice keeps an axis (a sliced feature axis becomes a smaller feature)."""
+        items = list(index) if isinstance(index, tuple) else [index]
+        if Ellipsis in items:
+            k = items.index(Ellipsis)
+            fill = len(x.axes) - sum(1 for it in items if it is not None and it is not Ellipsis)
+            items = items[:k] + [slice(None)] * fill + items[k + 1:]
+        axes, i = [], 0
+        for it in items:
+            if it is None:
+                axes.append(Axis("pos"))
+            elif isinstance(it, slice):
+                axes.append(x.axes[i])
+                i += 1
+            else:
+                if x.axes[i].role == "feat":
+                    raise FrontendError(f"{n.name}: integer indexing of a feature axis is not supported")
+                i += 1
+        axes += x.axes[i:]
+        s_out = self.shapes(n)
+        for k, a in enumerate(axes):
+            if a.role == "feat" and a.dim.size != self.dim(s_out[0][k], s_out[1][k]).size or (
+                    a.role == "feat" and self.dims.get((s_out[0][k], s_out[1][k])) is not a.dim):
+                axes[k] = Axis("feat", self.dim(s_out[0][k], s_out[1][k]))
+        return self.regroup(n, x, axes)
+
     def tuple_value(self, n):
         return ("split", n)
 
@@ -566,19 +666,7 @@ class _Builder:
             axes[dim] = Axis("feat", self.dim(s1[dim], s2[dim]))
             return Value(self.g.slice(src.tensor, self.feat_dims(axes), n.name), axes)
         if isinstance(container, Value):
-            # indexing positions (e.g. x[:, -1] or x[:, :t]) keeps the features; dropped axes must be
-            # positions, removed from the last one backwards
-            rank_in = len(self.records[0][n.args[0].name].shape)
-            rank_out = len(self.records[0][n.name].shape)
-            if rank_in == rank_out:
-                return self.feature_slice(n, container)
-            axes = list(container.axes)
-            for _ in range(rank_in - rank_out):
-                k = max(i for i, a in enumerate(axes) if a.role == "pos")
-                axes.pop(k)
-            if len(axes) != rank_out:
-                raise FrontendError(f"{n.name}: unsupported indexing")
-            return Value(container.tensor, axes)
+            return self.index(n, container, index)
         if isinstance(container, tuple):
             return (container[0][index], container[1][index])
         raise FrontendError(f"{n.name}: unsupported indexing")

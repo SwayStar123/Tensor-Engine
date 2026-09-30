@@ -93,7 +93,9 @@ class Derivation:
                 continue
             natural = self.forward[t.name].min(ONE)
             total, own = self.delta[t.name], self.own[t.name]
-            if total is None or not natural.le(total):
+            if total is None:
+                continue   # a function of the inputs only: no parameter can change it
+            if not natural.le(total):
                 result[t.name] = total
             elif own is not None and not natural.le(own):
                 result[t.name] = own

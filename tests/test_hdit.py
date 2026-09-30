@@ -1,0 +1,50 @@
+"""HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
+import torch
+
+from tensor_engine import Adam, Mono, derive, parameterize
+from tensor_engine.frontend import trace
+
+from .hdit import HDiT
+from .models import hdit_graph
+
+n = lambda p: Mono.of(width=p)  # noqa: E731
+DEPTHS = ("depth_outer", "depth_mid")
+
+
+def test_hdit_traces_and_gets_consistent_width_rules():
+    """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
+    scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code."""
+    t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"})
+    d = derive(t.graph)
+    r = parameterize(d, Adam())
+    assert d.issues == [] and d.lazy() == {}
+    for name in ("down.attn.qkv_proj.weight", "mid.ff.down_proj.weight", "merge.proj.weight",
+                 "split.proj.weight", "down.attn.norm.linear.weight", "mapping.up_proj.weight"):
+        assert (r[name].init_std, r[name].lr) == (n("-1/2"), n(-1)), name
+    assert r["patch_in.proj.weight"].lr == Mono()                     # fixed 3x2x2 fan-in
+    assert (r["patch_out.proj.weight"].init_std, r["patch_out.proj.weight"].lr) == (n(-1), n(-1))
+    assert r["down.attn.scale"].lr == Mono() and r["down.attn.scale"].eps == n(-1)   # per-head vector
+    assert r["split.fac"].lr == Mono()
+
+
+def test_each_stack_derives_its_own_branch_scale():
+    d = derive(hdit_graph(), init_independent_of=DEPTHS)
+    assert d.issues == [] and d.lazy() == {}
+    assert d.factors["enc.res_attn"] == d.factors["dec.res_ff"] == Mono.of(depth_outer=-1)
+    assert d.factors["mid.res_attn"] == Mono.of(depth_mid=-1)
+    r = parameterize(d, Adam())
+    assert r["enc.wq"].eps == Mono.of(width=-1, depth_outer=-1)
+    assert r["mid.wq"].eps == Mono.of(width=-1, depth_mid=-1)
+    assert r["time_in"].lr == n(-1)                                   # alpha = 1: no depth factor
+
+
+def test_shared_conditioning_couples_stack_depths():
+    """With alpha = 1/2 stacks, the mapping network's output reaches every block of every stack,
+    so its lr must shrink with both depths; each stack's own weights see only their own depth."""
+    d = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
+    r = parameterize(d, Adam())
+    assert d.issues == []
+    assert r["time_in"].lr == Mono.of(width=-1, depth_outer="-1/2", depth_mid="-1/2")
+    assert r["enc.wq"].lr == Mono.of(width=-1, depth_outer="-1/2")
+    assert r["mid.wq"].lr == Mono.of(width=-1, depth_mid="-1/2")
+    assert r["merge"].lr == r["split"].lr == n(-1)

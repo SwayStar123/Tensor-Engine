@@ -3,6 +3,22 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — HDiT: per-stack depth axes, and shared conditioning couples them
+
+`tests/hdit.py` (fx-traceable HDiT after k-diffusion) traces through the frontend with no issues:
+per-level widths get hidden rules, patch-in input rules, patch-out readout rules, per-head cosine
+temperatures and the lerp factor vector/scalar rules. `tests/models.py::hdit_graph` adds depth: the
+encoder and decoder stacks scale with `depth_outer`, the middle with `depth_mid`.
+- With free branch multipliers each stack derives its own alpha = 1 (1/L of its own axis), and each
+  stack's parameters carry only their own depth in eps. The shared mapping network needs no depth
+  factor (each block's conditioning effect is scaled by 1/L, cancelling the sum over L blocks).
+- With alpha = 1/2 stacks the mapping network's output reaches every block of every stack, so its lr
+  must shrink with both depths: engine gives L_outer^-1/2 L_mid^-1/2 (x 1/n). Mixed alpha = 1 outer /
+  1/2 middle: L_mid^-1/2 only.
+- Limitation: axes are solved separately, so every rule is a monomial. The true constraint here is a
+  sum over stacks (binding lr ~ 1/(sqrt L_outer + sqrt L_mid)), which is not a monomial; the product
+  is stable but over-conservative when both stacks deepen together. Posynomial rules would fix it.
+
 ## 2026-09-30 — LR transfer on a real model, rules traced by the frontend
 
 `experiments/lr_transfer.py` (+ `plot_lr_transfer.py`): nanoGPT-style model (2 layers, fixed

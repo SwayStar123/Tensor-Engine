@@ -148,6 +148,24 @@ class Graph:
         p = self._param(name, _dims(out), x.dims + (kernel,))
         return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel)
 
+    def gain(self, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
+        """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
+        are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
+        p = self.params.get(param_name) if param_name else None
+        if p is None:
+            p = self._param(param_name or name, dims)
+        return self._op("gain", (x,), x.dims, name, param=p)
+
+    def lerp(self, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
+        """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
+        self._same(a, b)
+        p = self.params.get(param_name) or self._param(param_name, dims)
+        return self._op("lerp", (a, b), a.dims, name, param=p)
+
+    def offset(self, x: Tensor, name: str) -> Tensor:
+        """``x + c`` with an O(1) constant c (e.g. the 1 in AdaNorm's ``1 + scale``)."""
+        return self._op("offset", (x,), x.dims, name)
+
     def concat(self, xs: list[Tensor], dims: tuple[Dim, ...], name: str) -> Tensor:
         """Concatenate tensors along features (e.g. the two halves in rotary embeddings)."""
         return self._op("concat", tuple(xs), dims, name)
@@ -167,14 +185,16 @@ class Graph:
         return self._op("bias", (x,), x.dims, name, param=p)
 
     def norm(self, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
-             gain_dims: tuple[Dim, ...] | None = None) -> Tensor:
+             gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms") -> Tensor:
         """RMSNorm/LayerNorm over ``over`` (default: all dims), optionally times a learned gain.
 
         ``gain_dims`` (a suffix of x.dims) shares the gain, e.g. QK-norm gains shared across heads.
         """
         over = self._suffix(x, over)
+        if kind not in ("rms", "l2"):
+            raise ValueError(f"unknown norm kind {kind!r}")
         p = self._param(name, self._suffix(x, gain_dims)) if gain else None
-        return self._op("norm", (x,), x.dims, name, param=p, over=over)
+        return self._op("norm", (x,), x.dims, name, param=p, over=over, norm_kind=kind)
 
     # ----- parameter-free ops -------------------------------------------------------
     def act(self, x: Tensor, fn: str, name: str | None = None) -> Tensor:

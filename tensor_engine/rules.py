@@ -141,6 +141,13 @@ def key_average_gain(keys: Mono, a: Assumptions) -> Mono:
     return keys * (1 - frac(a.value_independence) / 2)
 
 
+def _l2_shift(op: Op) -> Mono:
+    """A unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1)."""
+    if op.kind == "norm" and op.attrs.get("norm_kind") == "l2":
+        return -total_size(op.attrs["over"]) / 2
+    return ONE
+
+
 def _broadcast(op: Op) -> Mono:
     """Size of the dims a vector parameter is shared (broadcast) across."""
     return op.output.size - op.param.fan_out
@@ -183,9 +190,15 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
             _bounded(ctx, op, x, "input")
         return [x]
     if kind == "norm":
-        return [p.sigma] if p else [ONE]
+        return [(p.sigma if p else ONE) + _l2_shift(op)]
     if kind == "add":
         return list(xs)
+    if kind == "gain":
+        return [p.sigma + x]
+    if kind == "lerp":
+        return [xs[0], p.sigma + xs[1], p.sigma + xs[0]]
+    if kind == "offset":
+        return [x, ONE]
     if kind == "mul":
         return [xs[0] + xs[1]]
     if kind == "scale":
@@ -256,7 +269,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         # Using that needs the input scale exactly, not just an upper bound.
         # Its output lies on a sphere, so the change saturates at a full rotation.
         x_exact = ctx.exact(op, x)
-        gain = p.sigma if p else ONE
+        gain = (p.sigma if p else ONE) + _l2_shift(op)
         if dx is None:
             change = None
         elif isinstance(dx, Mono):
@@ -268,6 +281,13 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         return _keep(change, mu)
     if kind == "add":
         return _keep(*dxs)
+    if kind == "gain":
+        return _keep(_sum(p.sigma, dx), _sum(mu, x))
+    if kind == "lerp":
+        (a_, b_), (da, db) = xs, dxs
+        return _keep(da, _sum(p.sigma, db), _sum(p.sigma, da), _sum(mu, a_), _sum(mu, b_))
+    if kind == "offset":
+        return _keep(dx)
     if kind == "mul":
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
     if kind == "scale":
@@ -323,7 +343,13 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     if kind == "residual":
         return [g, g + factor]
     if kind == "norm":
-        return [g + (p.sigma if p else ONE) - xs[0]]
+        return [g + (p.sigma if p else ONE) + _l2_shift(op) - xs[0]]
+    if kind == "gain":
+        return [g + p.sigma]
+    if kind == "lerp":
+        return [g, g + p.sigma]
+    if kind == "offset":
+        return [g]
     if kind == "add":
         return [g, g]
     if kind == "mul":
@@ -350,5 +376,9 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     if op.kind == "linear":
         return xs[0] + factor
     if op.kind in ("bias", "norm"):
-        return gradient_sum_gain(_broadcast(op), a)   # times the normalised input / 1
+        return gradient_sum_gain(_broadcast(op), a) + (_l2_shift(op) if op.kind == "norm" else ONE)
+    if op.kind == "gain":
+        return xs[0] + gradient_sum_gain(_broadcast(op), a)
+    if op.kind == "lerp":
+        return xs[0].max(xs[1]) + gradient_sum_gain(_broadcast(op), a)
     raise NotImplementedError(op.kind)

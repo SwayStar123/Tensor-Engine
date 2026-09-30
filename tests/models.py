@@ -118,3 +118,52 @@ def attention_block(output: str = "plain", unit: bool = False) -> Graph:
     h = g.add(h, g.linear(o, d, "W_o"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
+
+
+def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
+    """HDiT's hourglass with depth: encoder and decoder stacks (depth axis ``depth_outer``) at
+    width w, a middle stack (``depth_mid``) at width 2w, token merge/split between them, a lerp
+    skip, AdaRMSNorm conditioning from a mapping network, cosine-similarity attention with a
+    learned per-head scale, GEGLU feed-forwards. Residual branch multipliers are derived unless
+    given, each free only along its own stack's depth axis.
+    """
+    from tensor_engine import Mono
+    g = Graph()
+    patch, head_dim = g.dim("patch_pixels"), g.dim("head_dim")
+    d_map = g.dim("d_map", width=1)
+    w = {0: g.dim("w0", width=1), 1: g.dim("w1", width=1)}
+    folded = g.dim("w0x4", width=1)                       # 2x2 tokens of width w folded together
+    heads = {0: g.dim("heads0", width=1), 1: g.dim("heads1", width=1)}
+    ff = {0: g.dim("ff0", width=1), 1: g.dim("ff1", width=1)}
+
+    cond = g.norm(g.linear(g.input("fourier", d_map), d_map, "time_in"), "map_in")
+    a, gate = g.linear(g.norm(cond, "map.norm"), d_map, "map.up"), g.linear(g.norm(cond, "map.norm2"), d_map, "map.gate")
+    cond = g.norm(g.add(cond, g.linear(g.mul(a, g.act(gate, "gelu"), "map.geglu"), d_map, "map.down"), "map.res"), "map_out")
+
+    def ada_norm(x, level, name):
+        scale = g.offset(g.linear(cond, w[level], f"{name}.linear"), f"{name}.one_plus")
+        return g.mul(g.norm(x, f"{name}.rms", gain=False), scale, f"{name}.out")
+
+    def layer(h, level, name, branch_scale, axis):
+        a = ada_norm(h, level, f"{name}.attn_norm")
+        q, k, v = (g.linear(a, (heads[level], head_dim), f"{name}.w{c}") for c in "qkv")
+        q = g.gain(g.norm(q, f"{name}.q_l2", gain=False, over=(head_dim,), kind="l2"), f"{name}.q_scaled",
+                   (heads[level],), param_name=f"{name}.scale")
+        k = g.gain(g.norm(k, f"{name}.k_l2", gain=False, over=(head_dim,), kind="l2"), f"{name}.k_scaled",
+                   (heads[level],), param_name=f"{name}.scale")
+        o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name=f"{name}.scores"), f"{name}.probs"), v, f"{name}.attn")
+        o = g.linear(g.reshape(o, (w[level],), f"{name}.merge_heads"), w[level], f"{name}.out_proj")
+        h = g.residual(h, o, f"{name}.res_attn", scale=branch_scale, free_axes=(axis,))
+        m = ada_norm(h, level, f"{name}.ff_norm")
+        u = g.mul(g.linear(m, ff[level], f"{name}.up"), g.act(g.linear(m, ff[level], f"{name}.gate"), "gelu"), f"{name}.geglu")
+        return g.residual(h, g.linear(u, w[level], f"{name}.down"), f"{name}.res_ff", scale=branch_scale, free_axes=(axis,))
+
+    x = g.linear(g.input("patches", patch), w[0], "patch_in")
+    enc = layer(g.stream(x, "enc", depth=Mono.of(depth_outer=1)), 0, "enc", outer_scale, "depth_outer")
+    merged = g.linear(g.slice(enc, (folded,), "fold"), w[1], "merge")
+    mid = layer(g.stream(merged, "mid", depth=Mono.of(depth_mid=1)), 1, "mid", mid_scale, "depth_mid")
+    up = g.slice(g.linear(mid, folded, "split"), (w[0],), "unfold")
+    dec = g.stream(g.lerp(enc, up, "skip", "fac"), "dec", depth=Mono.of(depth_outer=1))
+    dec = layer(dec, 0, "dec", outer_scale, "depth_outer")
+    g.loss(g.linear(g.norm(dec, "out_norm"), patch, "patch_out"))
+    return g
