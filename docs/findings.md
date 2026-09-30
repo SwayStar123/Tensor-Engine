@@ -3,6 +3,42 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Unit-scaling constants derived: init statistics predicted layer by layer
+
+`tensor_engine/constants.py` computes unit scaling's O(1) constants by integrating over the
+assumed input distribution; nothing is fitted:
+- activation RMS by 1-D Gauss-Hermite: relu 0.7071 (exact), gelu 0.6521, silu 0.5965;
+- activation correlation between positions by 2-D quadrature;
+- causal attention's average from the softmax weights of i.i.d. scores.
+
+u-muP fits its attention and gated-SiLU constants empirically.
+
+`GraphModel.predicted_rms` propagates (RMS, rho) through the concrete model at init. rho is the
+mean cross-position cosine, which:
+- non-zero-mean activations create;
+- attention's overlapping causal averages create (queries t, t' share min(t, t') + 1 keys);
+- sums mix;
+- RoPE removes.
+
+**Validation** (`experiments/init_rms.py`, `init_rho.py`; modern transformer, width 128, 4 layers,
+random tokens):
+- RMS is within 7% everywhere. At layer 1, attention is 0.478 measured vs 0.447 predicted. With
+  independence assumed it would be 0.278.
+- Correlations are within +0.01-0.07. For example, attention's rho grows 0.32 -> 0.85 over 4
+  layers; predicted 0.33 -> 0.92.
+- Layer-0 attention with independent values: 0.290 vs 0.278.
+
+**Unit scaling from theory.** `GraphModel(unit=True, seq_len=...)` divides each activation's and
+attention's output (per layer) by its predicted RMS:
+- random tokens: every tensor is unit within 2-4%;
+- text: attention was 1.46, because repeated bytes correlate values. With the corpus's unigram
+  repeat probability sum_b f_b^2 = 0.072 as `input_rho` (a data statistic, like P_eff), attention
+  is 1.09 / 0.97 and activations 0.94 / 1.07. The remaining error is sequential structure beyond
+  unigram repeats.
+
+This replaces the engine's hand-set `value_independence` beta with a computed correlation (not yet
+wired into the exponent engine).
+
 ## 2026-09-30 — A near-zero embedding init is an lr schedule in disguise (all of ArchScale's gain)
 
 HyperP optimizer split (`sphere_groups.py --direction hyperp`), 2 seeds; best eval loss over a

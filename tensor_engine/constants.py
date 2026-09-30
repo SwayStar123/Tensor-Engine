@@ -1,0 +1,108 @@
+"""O(1) constants of unit scaling, computed from the assumed input distribution (never fitted).
+
+The exponent engine says how scales grow; unit scaling also needs the constants, e.g. the RMS of
+silu(z) for a unit Gaussian z, so that every tensor can be made exactly unit at init. Assumptions,
+stated so a mismatch can be traced: pre-activations are Gaussian; the two inputs of a product are
+independent; attention scores at init are i.i.d. Gaussian across keys and values are independent
+across positions (causal attention, query t averages over t + 1 keys).
+
+Correlation across positions: tensors are summarised by (RMS, rho), rho = E<v_t, v_s> / E|v|^2 for
+positions t != s (uncentred cosine). Nonlinearities with a non-zero mean create it, attention's
+overlapping averages create it, sums mix it; see `act_corr` and `attend_out`.
+
+u-muP fits its attention and gated-SiLU constants empirically; here they are integrals.
+"""
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+
+import numpy as np
+
+_NODES, _WEIGHTS = np.polynomial.hermite_e.hermegauss(120)     # probabilists' Hermite: E over N(0, 1)
+_WEIGHTS = _WEIGHTS / _WEIGHTS.sum()
+
+
+def _erf(x):
+    return np.vectorize(math.erf)(x)
+
+
+ACTIVATIONS = {
+    "identity": lambda x: x,
+    "relu": lambda x: np.maximum(x, 0.0),
+    "gelu": lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
+    "silu": lambda x: x / (1.0 + np.exp(-x)),
+    "sigmoid": lambda x: 1.0 / (1.0 + np.exp(-x)),
+    "tanh": np.tanh,
+}
+
+
+def gaussian_mean(f) -> float:
+    """E[f(z)] for z ~ N(0, 1), by Gauss-Hermite quadrature."""
+    return float(np.dot(_WEIGHTS, f(_NODES)))
+
+
+def act_rms(fn: str, input_rms: float = 1.0) -> float:
+    """RMS of fn(x) for x ~ N(0, input_rms^2)."""
+    f = ACTIVATIONS[fn]
+    return math.sqrt(gaussian_mean(lambda z: f(input_rms * z) ** 2))
+
+
+@lru_cache(maxsize=None)
+def _mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
+    """E[sum_k p_k^2] for p = softmax of `keys` i.i.d. N(0, score_rms^2) scores: a fixed-seed numerical
+    integral (Monte Carlo); exact for keys = 1."""
+    if keys == 1:
+        return 1.0
+    rng = np.random.default_rng(0)
+    s = rng.standard_normal((samples, keys)) * score_rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    return float((p ** 2).sum(axis=1).mean())
+
+
+def attend_rms(seq_len: int, score_rms: float, value_rms: float = 1.0) -> float:
+    """RMS of causal attention's output for independent values (see `attend_out`)."""
+    return attend_out(seq_len, score_rms, value_rms, 0.0)[0]
+
+
+# 2-D expectations use a dense trapezoid grid: kinks (relu) defeat Gauss-Hermite in 2-D
+_N2 = np.linspace(-8.0, 8.0, 801)
+_W2 = np.exp(-_N2 ** 2 / 2)
+_W2 = _W2 / _W2.sum()
+
+
+def act_corr(fn: str, input_rms: float, rho: float) -> float:
+    """Uncentred correlation E[f(x) f(y)] / E[f(x)^2] of fn at two positions whose Gaussian inputs
+    (RMS input_rms) have correlation rho (2-D quadrature)."""
+    f = ACTIVATIONS[fn]
+    z1, z2 = np.meshgrid(_N2, _N2, indexing="ij")
+    w = np.outer(_W2, _W2)
+    x = input_rms * z1
+    y = input_rms * (rho * z1 + math.sqrt(max(0.0, 1 - rho * rho)) * z2)
+    return float((w * f(x) * f(y)).sum() / (w * f(x) ** 2).sum())
+
+
+@lru_cache(maxsize=None)
+def attend_moments(seq_len: int, score_rms: float) -> tuple[np.ndarray, np.ndarray]:
+    """(S_t, M_tt') for causal attention with i.i.d. scores: S_t = E[sum_k p_tk^2] (query t with
+    itself, t + 1 keys); M_tt' = E[sum_k p_tk p_t'k] = 1 / (max(t, t') + 1) (different queries' scores
+    are independent; they share min(t, t') + 1 keys, each weighted 1/(t+1) on average)."""
+    S = np.array([_mean_sum_p2(t + 1, score_rms) for t in range(seq_len)])
+    t = np.arange(seq_len)
+    return S, 1.0 / (np.maximum(t[:, None], t[None, :]) + 1)
+
+
+def attend_out(seq_len: int, score_rms: float, value_rms: float, value_rho: float) -> tuple[float, float]:
+    """(RMS, rho) of causal attention's output for values with RMS value_rms and cross-position
+    correlation value_rho. Per query E|o_t|^2 = r^2 P_t, P_t = (1 - rho) S_t + rho; per pair
+    E<o_t, o_t'> = r^2 [(1 - rho) M_tt' + rho]. RMS is over all positions; rho is the mean per-pair
+    cosine (what a per-position norm downstream sees), not a ratio of averages: early queries average
+    few keys and have much larger norms."""
+    S, M = attend_moments(seq_len, round(score_rms, 3))
+    power = (1 - value_rho) * S + value_rho
+    cross = (1 - value_rho) * M + value_rho
+    cos = cross / np.sqrt(power[:, None] * power[None, :])
+    n = len(S)
+    rho = float((cos.sum() - np.trace(cos)) / (n * (n - 1))) if n > 1 else 1.0
+    return value_rms * math.sqrt(float(power.mean())), rho

@@ -59,7 +59,8 @@ def train(preset: str, width: float, lr: float, seed: int, steps: int, split, mu
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH), unit=geometry.unit).cuda()
+    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH), unit=geometry.unit,
+                       seq_len=SEQ - 1 if geometry.unit else None).cuda()
     groups = param_groups(model, lr, 1e-12, optimizer=geometry.optimizer)
     for g in groups:
         name = g["name"].rsplit("__", 1)[0]

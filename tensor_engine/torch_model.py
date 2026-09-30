@@ -63,19 +63,23 @@ def block_ops(graph: Graph) -> dict[str, list[Op]]:
 
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation, rules: Mapping[str, Rule], shape: Shape,
-                 base_std: Mapping[str, float] | None = None, unit: bool = False):
-        """``unit``: unit scaling's gauge also at the base shape: stored matrices start with unit
-        entries and a forward multiplier carries 1/sqrt(base fan-in) (use with the `UnitInit` gauge,
-        whose rules move the width dependence into the multiplier too)."""
+                 base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
+        """``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
+        carries 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the width
+        dependence into the multiplier too); with ``seq_len``, nonlinear ops (activations, attention's
+        average) are also divided by their theoretical init RMS for unit inputs (`constants.py`), so
+        every tensor starts at unit scale."""
         super().__init__()
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
+        self.base_std = dict(base_std or {})
+        self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
         self.base_multiplier = {op.param.name: 1 / math.sqrt(math.prod(shape.base[d.name] for d in op.param.in_dims))
                                 for op in graph.ops if unit and op.kind == "linear"}
         self.blocks = block_ops(graph)
         self.in_block = {op: s for s, ops in self.blocks.items() for op in ops}
         self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
         self.params = torch.nn.ParameterDict()
-        base_std = base_std or {}
+        base_std = self.base_std
         for op in graph.ops:
             if op.param is None:
                 continue
@@ -84,6 +88,114 @@ class GraphModel(torch.nn.Module):
                 key = self.key(op.param.name, layer)
                 if key not in self.params:   # shared parameters are created at their first use
                     self.params[key] = self._init(op, rules[op.param.name], base_std)
+        if unit and seq_len is not None:
+            self.op_scale = self.unit_op_scales(seq_len)
+
+    # ----- init-time scale theory ---------------------------------------------------------------
+    def weight_std(self, op: Op) -> float:
+        """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
+        rule, p = self.rules[op.param.name], op.param
+        if rule.init_std is None:
+            return 0.0
+        base_fan_in = math.prod(self.shape.base[d.name] for d in p.in_dims)
+        base = self.base_std.get(p.name, 1.0 if self.unit else 1 / math.sqrt(base_fan_in))
+        return base * rule.init_std.value(self.shape.ratios) * self.multiplier(p.name)
+
+    def _size(self, dims) -> int:
+        return math.prod(self.shape.size(self.graph, d.name) for d in dims)
+
+    def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
+                      with_rho: bool = False, make_unit: bool = False):
+        """RMS of every tensor at init (block tensors per layer), from the rules and the constants of
+        `constants.py`, under their stated assumptions (Gaussian pre-activations, independent product
+        inputs, i.i.d. scores). Each tensor also carries its cross-position correlation rho, which
+        attention and non-zero-mean nonlinearities create and later layers inherit. One-hot token
+        inputs select one embedding row, so an embedding's output RMS is its weight std;
+        ``input_rho``: the chance two positions hold the same token (default 1/vocab, random tokens).
+        ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
+        ``make_unit``: set each activation's and attention's output scale (per layer) so its predicted
+        output is exactly unit (unit scaling's op constants).
+        Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
+        from .constants import act_corr, act_rms, attend_out
+        state: dict[Tensor, tuple[float, float]] = {}
+        out: dict[str, list] = {}
+        scores: dict[Tensor, float] = {}
+
+        def mix(a, b):   # sum of two independent tensors: RMS and correlation combine by power
+            (ra, pa), (rb, pb) = a, b
+            power = ra * ra + rb * rb
+            return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
+
+        def run(op, layer):
+            xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
+            (x, rho), k = xs[0], op.kind
+            if k == "linear":
+                fi = self._size(op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims)
+                one_hot = op.inputs[0].producer is None
+                y = (self.weight_std(op) * (1.0 if one_hot else x * math.sqrt(fi)) * self.factor(op), rho)
+            elif k in ("bias", "reshape", "stream", "expand"):
+                y = (x, rho)
+            elif k == "rope":
+                y = (x, 0.0)          # a different rotation at every position
+            elif k == "act":
+                y = (act_rms(op.attrs["fn"], x), act_corr(op.attrs["fn"], x, rho))
+            elif k == "norm":
+                gain = self.rules[op.param.name].init_std.value(self.shape.ratios) if op.param is not None else 1.0
+                y = (gain, rho)
+            elif k == "gain":
+                y = (x * self.rules[op.param.name].init_std.value(self.shape.ratios), rho)
+            elif k == "add":
+                y = mix(xs[0], xs[1])
+            elif k == "mul":
+                y = (x * xs[1][0], rho * xs[1][1])
+            elif k == "scale":
+                y = (x * self.factor(op), rho)
+            elif k == "contract":
+                y = (x * xs[1][0] * math.sqrt(self._size(op.attrs["over"])) * self.factor(op), 0.0)
+            elif k == "softmax":
+                scores[op.output] = x
+                y = (float("nan"), 0.0)   # probabilities: not a unit-scale tensor
+            elif k == "attend":
+                y = attend_out(seq_len, scores[op.inputs[0]], xs[1][0], xs[1][1])
+            elif k == "residual" and op.attrs.get("normalized"):
+                y = (1.0, mix(xs[0], (self.factor(op) * xs[1][0], xs[1][1]))[1])
+            elif k == "residual":
+                y = mix(xs[0], (self.factor(op) * xs[1][0], xs[1][1]))
+            else:
+                raise NotImplementedError(k)
+            if make_unit and k in ("act", "attend") and y[0] > 0:
+                self.op_scale[(op, layer)] = 1.0 / y[0]
+            y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])
+            state[op.output] = y
+            out.setdefault(op.output.name, []).append(y if with_rho else y[0])
+
+        for t in self.graph.tensors.values():
+            if t.producer is None:
+                size = self._size(t.dims)
+                state[t] = (1.0, 1.0 / size if input_rho is None else input_rho)
+        done: set[Op] = set()
+        for op in self.graph.ops:
+            if op in done:
+                continue
+            if op in self.in_block:
+                stream = self.graph.tensors[self.in_block[op]]
+                ops = self.blocks[self.in_block[op]]
+                last = [o for o in ops if o.kind == "residual"][-1].output
+                for layer in range(self.shape.blocks(self.in_block[op])):
+                    for block_op in ops:
+                        run(block_op, layer)
+                    state[stream] = state[last]
+                done.update(ops)
+            else:
+                run(op, 0)
+        return out
+
+    def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
+        """Unit scaling's op constants: divide each activation's and attention's output (per layer)
+        by its predicted init RMS, correlations across positions included, so it starts at unit scale."""
+        self.op_scale = {}
+        self.predicted_rms(seq_len, make_unit=True)
+        return self.op_scale
 
     @staticmethod
     def key(name: str, layer: int) -> str:
@@ -221,6 +333,8 @@ class GraphModel(torch.nn.Module):
             out = xs[0] + self.factor(op) * xs[1]
         else:
             raise NotImplementedError(k)
+        if (op, layer) in self.op_scale:
+            out = out * self.op_scale[(op, layer)]
         values[op.output] = out
         if recorded is not None:
             if self._retain and out.requires_grad:
