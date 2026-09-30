@@ -42,7 +42,10 @@ n^-1/2 of the sign-update envelope where the head's P_eff << n. Open.
   scores std ~sqrt(head_dim) at init, i.e. near one-hot attention. They now use unit scaling's
   base constant 1/sqrt(base size summed over).
 - The earlier GraphModel probes (depth coherence, block coherence) ran with near one-hot attention.
-  They measured update coherence rather than loss, but should be rechecked.
+  Rechecked after the fix, and the conclusions stand:
+  - own-update shared fraction c^2 = 0.54-0.59 at every P = 8..2048;
+  - at 64 blocks, coherence 5.7-6.0 of 8 for own updates and 1.2-2.6 for the propagated rest;
+  - the propagated rest dominates at 4-16 blocks.
 
 ## 2026-09-30 — Equal per-step relative change does not set the constants, on the sphere either
 
