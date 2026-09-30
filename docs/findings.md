@@ -3,6 +3,29 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Batch-size validation: the sweep sat at the noise/signal crossover
+
+**Sweep** (`experiments/batch_transfer.py`, results/batch_transfer.txt): d_model 128, 4 blocks,
+TinyStories bytes, 1M tokens, Adam, batches 8-64 sequences of 128, base lr grid x2, one seed.
+- With the engine's noise-regime rule (lr ~ sqrt(B), 1 - beta ~ B, relative to B = 64) the
+  best base lr was 0.008 / 0.016 / 0.008 / 0.008 for B = 8 / 16 / 32 / 64.
+- With no batch rule (same raw lr and betas) the best raw lr was 0.016 / 0.008 / 0.008 /
+  0.008 — no growth with B — and at B = 8 the loss was much better (1.955 vs 2.170): scaling
+  1 - beta down to ~0.0125 at small batch hurt.
+
+**Noise scale** (`experiments/noise_scale.py`, McCandlish two-batch estimator): B_noise ~ 10-30
+sequences (1.2k-4k tokens) over the first 800 steps. The sweep straddles it: B = 8 near/below,
+32-64 well above (signal-dominated), where the engine's own "signal" regime says no batch
+scaling of lr or momentum — consistent with the baseline doing well. So the result does not
+contradict the SDE rules; it shows they only hold well below B_noise and that the regime must be
+chosen from a measured B_noise, not assumed.
+
+**Implication.** Exponents cannot express the crossover. For normalising optimizers the smooth
+form lr_opt ~ 1/sqrt(1 + B_noise/B) (sqrt(B) below, constant above) needs B_noise, a data- and
+training-phase-dependent quantity that can be estimated online from gradient norms at two batch
+sizes — the same kind of online estimate as Prodigy's d. Low-resolution evidence (one seed,
+x2 grid, short budget); a clean test of the sqrt(B) rule needs batches well below B_noise.
+
 ## 2026-09-30 — Hypersphere optimizers: update spectrum decides the rule; HyperP's LM head
 
 The engine now takes the spectral structure of matrix updates from the optimizer: rank-one-like
