@@ -157,7 +157,23 @@ optimizer's update direction at y, on a held-out batch, median over training:
 - At the tuned optimum, y's actual step (1 - beta) eta = 2^-6.3 is ~0.5-0.66 t* at both widths. At
   2^-5 it is ~0.25-0.3 t*.
 - So the feedback eta = c t* / (1 - beta), with c ~ 0.6, has its fixed point near the tuned angle at
-  both widths. Being tested (method "sf-curv").
+  both widths.
+
+**Tested: curvature feedback, lr-free** (method "sf-curv"; angle DoG until the first measurement,
+then t* every 100 steps, smoothed in log space; 2000 steps, seed 0):
+
+| d_model | tuned schedule-free | angle DoG | curv c = 0.5 | c = 0.7 | c = 1.0 |
+|---:|---:|---:|---:|---:|---:|
+| 128 | 0.958 | 0.972 | **0.965** | 0.962 | 0.980 |
+| 512 | 0.852 | 0.866 | **0.854** | 0.858 | 0.878 |
+
+- With no lr, it lands within 0.002-0.007 of the best tuned schedule-free angle at both widths. It
+  ends at 2^-3.4 / 2^-3.3, next to the tuned 2^-3.
+- c = 0.5-0.7 is flat. c = 1 runs away, because t* keeps growing with eta.
+- Cost: one Hessian-vector product per 100 steps.
+- The lr-free recipe (sphere + schedule-free + curvature feedback, c = 1/2) is now 0.023-0.025 behind
+  tuned cosine. That is the sphere-averaging gap, not the estimator.
+
 
 **The recipe is in the engine**: `EngineOptimizer(schedule_free=True, lr_free=True)` reproduces the
 experiment's estimator exactly (identical angle trajectory and eval loss, 100-step check).
