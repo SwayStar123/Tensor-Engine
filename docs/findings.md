@@ -24,8 +24,10 @@ with init scale s and Adam lr eta its relative step is eta/s.
   under coherent Adam steps), so the relative step falls ~1/t: an automatic annealing schedule.
 - A multiplier sweep at unit init (up to x4) cannot reproduce that.
 - The engine's maximal-init desideratum (largest stable sigma) picks unit init for embeddings.
-  That is wrong at the constant level. The constant-free choice to test is exact zero init, which
-  the engine already supports (`init={"embed": "zero"}`).
+  That is wrong at the constant level.
+- **Exact zero init matches 1e-4**: 1.364 (128) and 1.216 (512), traced GPT, same protocol. So the
+  constant-free choice is a zero-initialised embedding, the zero-init case the engine already models
+  (weight = accumulated updates, `init={"embed": "zero"}`). One constant removed.
 
 **Head constant: the radius theory is out.** HyperP's head wants a smaller angle with either init:
 - engine init: 2^-3.3 (128) and 2^-3.95 (512);
