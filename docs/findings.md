@@ -3,6 +3,28 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Prodigy in engine coordinates: d becomes width-invariant; its level is the gap
+
+`tensor_engine/prodigy.py` (ScaledProdigy, identical to reference Prodigy when all scales are 1)
+and `experiments/param_free.py`: engine-initialised CompleteP-style transformer, TinyStories
+bytes, 2M tokens, batch 16x128, 4 blocks, one seed. Eval loss:
+
+| width | Prodigy (d at end) | engine-Prodigy (d at end) | Adam, engine rules, lr tuned at 1x |
+|---|---|---|---|
+| 1x  | 1.882 (5.4e-3) | 1.882 (identical) | 1.737 (lr 8e-3) |
+| 4x  | 1.538 (1.2e-3) | 1.490 (4.6e-3)    | 1.395 |
+| 16x | 1.344 (3.0e-4) | 1.348 (4.6e-3)    | 1.236 |
+
+- Established: in engine coordinates the estimated d is width-invariant (5.4e-3, 4.6e-3, 4.6e-3);
+  plain Prodigy's d falls ~1/width, tracking the hidden matrices that carry most gradient mass,
+  so embeddings and vectors get steps ~width x too small. Tuned Adam transfers across 16x width.
+- Loss: engine-Prodigy better at 4x (-0.05), tied at 16x; within single-seed noise at 16x.
+- Both Prodigy variants trail tuned Adam by 0.11-0.15 nats at every width. The d estimate
+  settles in the first ~10% of steps at ~5e-3 vs the tuned 8e-3: Prodigy's d-hat is a lower
+  bound on the distance to the solution and underestimates the best lr by ~1.5-2x here.
+- So the geometry fixes "which step size for which layer"; the remaining obstacle to lr-free
+  training is the level of the single scalar.
+
 ## 2026-09-30 — Batch-size validation: the sweep sat at the noise/signal crossover
 
 **Sweep** (`experiments/batch_transfer.py`, results/batch_transfer.txt): d_model 128, 4 blocks,
