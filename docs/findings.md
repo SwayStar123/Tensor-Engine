@@ -25,6 +25,21 @@ bytes, 2M tokens, batch 16x128, 4 blocks, one seed. Eval loss:
 - So the geometry fixes "which step size for which layer"; the remaining obstacle to lr-free
   training is the level of the single scalar.
 
+**Depth** (16 blocks, width 1x): tuned Adam's lr is still 8e-3 (the engine's CompleteP depth rules
+transfer), but Prodigy's d drops to 3.5e-3 (loss 1.521 vs Adam 1.488): the underestimate is
+0.68x at 4 blocks and 0.44x at 16, so no single fixed correction would be reliable. (With alpha =
+1 all engine depth ratios are 1, so both Prodigy variants coincide here.) Cause: the reference
+d-hat averages per-group estimates weighted by raw gradient mass, and gradient sizes differ
+between groups by powers of width and depth, so the weighting moves with the model's shape.
+
+**Coordinate-pooled estimator** (`pooling="coordinates"`: per-tensor estimates averaged with equal
+weight per coordinate): d 2.3e-3 / 2.9e-3 / 2.0e-3 at 1x-4-block / 4x-4-block / 1x-16-block, loss
+1.963 / 1.513 / 1.495. Not more shape-invariant, and lower (likely pulled down by embedding rows
+of rare tokens that barely receive gradient). It keeps growing through training instead of
+freezing after ~10% of steps, acting like a warmup, which probably explains the near-tie with
+tuned Adam at 16 blocks. Open: the right invariant weighting (or a different scalar estimator
+altogether); single seed throughout.
+
 ## 2026-09-30 — Batch-size validation: the sweep sat at the noise/signal crossover
 
 **Sweep** (`experiments/batch_transfer.py`, results/batch_transfer.txt): d_model 128, 4 blocks,

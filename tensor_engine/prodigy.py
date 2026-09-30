@@ -25,9 +25,15 @@ import torch
 class ScaledProdigy(torch.optim.Optimizer):
     def __init__(self, params, lr: float = 1.0, betas=(0.9, 0.999), beta3: float | None = None,
                  eps: float = 1e-8, d0: float = 1e-6, d_coef: float = 1.0, growth_rate: float = float("inf"),
-                 use_bias_correction: bool = False, safeguard_warmup: bool = False):
+                 use_bias_correction: bool = False, safeguard_warmup: bool = False,
+                 pooling: str = "gradient"):
+        """``pooling``: "gradient" is the reference estimator (groups weighted by gradient
+        mass); "coordinates" averages per-tensor estimates with equal weight per coordinate."""
+        if pooling not in ("gradient", "coordinates"):
+            raise ValueError(f"unknown pooling {pooling!r}")
         defaults = dict(lr=lr, betas=betas, beta3=beta3, eps=eps, scale=1.0)
         super().__init__(params, defaults)
+        self.pooling = pooling
         self.d, self.d_max, self.d0 = d0, d0, d0
         self.d_numerator = 0.0
         self.d_coef, self.growth_rate = d_coef, growth_rate
@@ -48,6 +54,7 @@ class ScaledProdigy(torch.optim.Optimizer):
 
         numerator = self.d_numerator * beta3
         denominator = 0.0
+        pooled, count = 0.0, 0
         for group in self.param_groups:
             rho = group["scale"]
             for p in group["params"]:
@@ -60,17 +67,30 @@ class ScaledProdigy(torch.optim.Optimizer):
                     state["p0"] = p.detach().flatten().clone()
                     state["exp_avg"] = torch.zeros_like(p)
                     state["exp_avg_sq"] = torch.zeros_like(p)
+                    state["num"] = 0.0
                 flat = grad.flatten()
-                numerator += (d / d0) * dlr * torch.dot(flat, state["p0"] - p.flatten()).item()
+                contribution = (d / d0) * dlr * torch.dot(flat, state["p0"] - p.flatten()).item()
+                numerator += contribution
+                state["num"] = state["num"] * beta3 + contribution
                 state["exp_avg"].mul_(beta1).add_(grad, alpha=d * (1 - beta1))
                 state["exp_avg_sq"].mul_(beta2).addcmul_(grad, grad, value=d * d * (1 - beta2))
                 weight = (d / d0) * (d if self.safeguard_warmup else dlr)
                 state["s"].mul_(beta3).add_(flat, alpha=weight)
-                denominator += rho * state["s"].abs().sum().item()
+                mass = state["s"].abs().sum().item()
+                denominator += rho * mass
+                if mass > 0:
+                    pooled += p.numel() * state["num"] / (rho * mass)
+                    count += p.numel()
 
         if denominator == 0:
             return loss
-        d_hat = self.d_coef * numerator / denominator
+        if self.pooling == "coordinates":
+            # Each tensor's own estimate num_p / (rho_p |s_p|_1), averaged with equal weight per
+            # coordinate: raw gradient magnitudes differ between groups by powers of width and
+            # depth, so weighting by them (the reference estimator) shifts with the model's shape.
+            d_hat = self.d_coef * pooled / count
+        else:
+            d_hat = self.d_coef * numerator / denominator
         if d == d0:
             d = max(d, d_hat)
         self.d_max = max(self.d_max, d_hat)

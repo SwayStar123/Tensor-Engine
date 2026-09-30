@@ -52,9 +52,10 @@ def run(method, graph, d, rules, ratios, data, tokens, lr=None, seed=0):
         groups = []
         for key, p in model.params.items():
             name = key.rsplit("__", 1)[0]
-            scale = rules[name].lr.value(ratios) if method == "engine-prodigy" else 1.0
+            scale = rules[name].lr.value(ratios) if method.startswith("engine-prodigy") else 1.0
             groups.append({"params": [p], "scale": scale})
-        opt = ScaledProdigy(groups, betas=(0.9, 0.99))
+        opt = ScaledProdigy(groups, betas=(0.9, 0.99),
+                            pooling="coordinates" if method == "engine-prodigy-pooled" else "gradient")
     rng = np.random.default_rng(seed)
     steps = tokens // (BATCH * SEQ)
     d_trace = []
@@ -78,6 +79,7 @@ def main():
     ap.add_argument("--depth", type=float, default=2.0)
     ap.add_argument("--tokens", type=int, default=1_000_000)
     ap.add_argument("--adam-lrs", default="0.004,0.008,0.016")
+    ap.add_argument("--methods", default="prodigy,engine-prodigy,engine-prodigy-pooled,adam")
     args = ap.parse_args()
 
     raw = np.frombuffer(open(DATA, "rb").read(), dtype=np.uint8)
@@ -100,7 +102,7 @@ def main():
     for w in widths:
         ratios = {"width": w, "depth": args.depth}
         row = {}
-        for method in ("prodigy", "engine-prodigy", "adam"):
+        for method in args.methods.split(","):
             t0 = time.time()
             if method == "adam" and w == widths[0]:
                 loss, trace = adam[best_lr], []
