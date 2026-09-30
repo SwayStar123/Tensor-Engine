@@ -17,8 +17,14 @@ rules. Newest first. Each entry says what is established and what is not.
   grow ~width^0.93 (median), the token-split projection's change going 0.12 -> 27 from width 32 to 256.
 So standard's stable optimum over 32-128 is a small-width coincidence (its instability had not reached
 the loss-optimal lr yet), and the engine's drift over the same range is most likely finite-width; to
-confirm, sweep widths 256-512. Open: the AdaNorm conditioning linears (zero init + a conditioning vector
-shared across all positions of an image) are not modelled precisely.
+confirm, sweep widths 256-512.
+
+AdaNorm conditioning linears, resolved as finite-width: extending the coordinate check to width 512,
+their per-step changes grow from 32 to 256 and then level off (e.g. 0.217 -> 0.211, 0.278 -> 0.269,
+0.258 -> 0.250 from 256 to 512; the largest, mid.0.ff.norm.linear, 0.315 -> 0.337). A wrong exponent
+would keep growing at a constant rate. Neither zero init (exponent-neutral here) nor the conditioning
+vector being shared across positions (it strengthens the aligned-update assumption and only matters
+along position axes, not width) changes the width rule. Median slope over all modules to 512: +0.03.
 
 ## 2026-09-30 — HDiT: per-stack depth axes, and shared conditioning couples them
 
