@@ -3,6 +3,27 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — HDiT's P_eff saturates with width: muP's 1/n is asymptotically right for Adam
+
+`experiments/peff_hdit.py` measures P_eff after 100 Adam steps. Setup: lr scaled as 1/width from
+2^-9 at 64, which keeps every width healthy (final loss 0.224 -> 0.205).
+
+| d_model | down qkv | down up | mid qkv | merge | split |
+|--------:|---------:|--------:|--------:|------:|------:|
+|      64 |        6 |       7 |      19 |    11 |    10 |
+|     256 |        4 |       9 |      31 |    13 |    15 |
+|    1024 |        5 |      11 |      36 |    16 |    20 |
+|    2048 |        4 |      12 |      37 |    17 |    21 |
+
+- P_eff levels off by 512-1024. Every layer sits in the coherent regime (P_eff << n), where
+  lr ~ sqrt(P_eff)/n. So 1/n is the asymptotic rule.
+- The lr drift measured at widths 64-512 is a finite-width correction from P_eff still growing
+  there: sqrt of a 1.5-2x growth is 0.3-0.5 octaves.
+- The earlier, larger values (6-44 growing to 512) were measured at a fixed lr 2^-9. P_eff depends
+  on the training state, not only on data and architecture.
+- Artifact to avoid: at width 1024 with lr 2^-9 the run stalls (loss 0.96) and P_eff collapses to
+  ~1. A P_eff probe must check the run is healthy.
+
 ## 2026-09-30 — Depth coherence has its own dilution K ~ 20-50; alpha = min(L^-1/2, sqrt(K)/L)
 
 **Measured** (`experiments/depth_dilution.py`). Setup:
@@ -99,7 +120,7 @@ hypothesis was wrong. But P_eff grows with width (64 -> 512: 6 -> 11, 7 -> 18, 1
 10 -> 42), and eta* ~ sqrt(P_eff)/n then raises the best base lr. With the measured P_eff and no fitting,
 the formula predicts drifts of +0.45..+1.10 octaves by layer (merge +0.95, split +1.10, ff +0.73); the
 measured drift is +0.94.
-Open: why P_eff grows with width. In the infinite-width limit the correlations converge to a fixed
+Resolved above (saturates by width 512-1024). Was open: why P_eff grows with width. In the infinite-width limit the correlations converge to a fixed
 kernel, so P_eff should saturate (then muP's 1/n is asymptotically right and this is a finite-width
 correction); if it does not, the engine needs a P_eff-aware rule. Measure P_eff at widths 1024-2048.
 

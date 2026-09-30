@@ -20,18 +20,23 @@ from experiments.lr_transfer import hdit_task
 LAYERS = ["down.0.attn.qkv_proj", "down.0.ff.up_proj", "mid.0.attn.qkv_proj", "merge.proj", "split.proj"]
 
 
-def measure(width: int, steps: int = 0):
+def measure(width: int, steps: int = 0, lr: float = 2 ** -9):
+    """P_eff per layer after ``steps`` Adam steps; returns {layer: (P, P_eff, fan_in, shared mean)}
+    and the mean loss over the last 10 steps (check the run is healthy: a stalled run collapses
+    features and P_eff with them)."""
     task = hdit_task(1)
     torch.manual_seed(0)
     model = HDiT(width).cuda()
-    opt = torch.optim.Adam(model.parameters(), lr=2 ** -9)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
     rng = np.random.default_rng(0)
+    losses = []
     for _ in range(steps):
         inputs, target = task.batch(rng, False)
         loss = task.loss(model(*inputs), target)
         opt.zero_grad()
         loss.backward()
         opt.step()
+        losses.append(loss.item())
     store = {}
     mods = dict(model.named_modules())
     hooks = []
@@ -55,7 +60,7 @@ def measure(width: int, steps: int = 0):
         p_eff = 1.0 / (rg.pow(2) / norm).mean().item()
         shared_mean = (x.mean(0).pow(2).mean() / x.pow(2).mean()).sqrt().item()
         out[name] = (g.shape[0], p_eff, x.shape[1], shared_mean)
-    return out
+    return out, float(np.mean(losses[-10:])) if losses else float("nan")
 
 
 def eta_star(n: float, p_eff: float) -> float:
@@ -65,7 +70,7 @@ def eta_star(n: float, p_eff: float) -> float:
 def main():
     for steps in (100,):
         print(f"\nafter {steps} steps: layer, positions P, P_eff, fan-in n, shared-mean fraction of the input")
-        rows = {w: measure(w, steps) for w in (64, 512)}
+        rows = {w: measure(w, steps)[0] for w in (64, 512)}
         for name in LAYERS:
             (P, pe64, n64, m64), (_, pe512, n512, m512) = rows[64][name], rows[512][name]
             drift = math.log2(8 * eta_star(n512, pe512) / eta_star(n64, pe64))

@@ -17,8 +17,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5. **Probe-measured structural inputs.** The frontend measures P_eff (and its growth with width),
    position correlation beta, gradient noise scale from one forward/backward and annotates the
    IR. Inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
-6. **Measure P_eff at widths 1024-2048** in HDiT: does it saturate (muP asymptotically right) or not?
+6. ~~Measure P_eff at widths 1024-2048~~ (done: saturates by 512-1024; finite-width correction only).
 7. **Validate the final-norm epsilon finding**: large-width run where a constant eps freezes ln_f.
+   Note: ln_f's gradient is ~0.044/n, so a typical eps (1e-8) only binds at n ~ 1e6: the exponent
+   is right but practically harmless unless eps is large. Low priority.
 8. **Validate the batch/token epsilon disagreement** with Complete(d)P (B and D grown together).
 
 ## P3 — larger refactors
