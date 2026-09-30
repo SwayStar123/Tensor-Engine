@@ -134,6 +134,17 @@ The lr-free gap to tuned cosine is 0.035-0.041 for every seed and width.
   sphere, or to the missing weight decay. Open; this caps the current recipe at 0.03-0.05 behind
   cosine.
 
+**Euclidean control: schedule-free's gap is sphere-specific.** muP geometry with Adam, d_model 128,
+2000 steps:
+- tuned cosine: best 0.999 (2^-7);
+- schedule-free: best 0.979 (2^-5), i.e. it *beats* cosine by 0.02, as the paper claims.
+
+On the sphere it trails cosine by 0.018. So the averaging on the sphere is at fault, not schedule-free.
+Sphere + cosine (0.940) is still the best overall. Hypothesis: the Euclidean average of points spread
+over the sphere lies inside the ball (a smaller norm, acting like weight decay or temperature), which
+the extrinsic mean removes by renormalising. Testing `EngineOptimizer(sphere_average="euclidean")`
+(average x keeps its norm) and "free".
+
 **Curvature along schedule-free steps** (`experiments/sf_curvature.py`): t* = -g.s / s'Hs along the
 optimizer's update direction at y, on a held-out batch, median over training:
 
