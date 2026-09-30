@@ -58,7 +58,9 @@ def test_alpha_half_without_init_convention_moves_depth_into_last_weight():
     only each branch's last weight: branch multiplier and that weight's scale are gauge-equivalent."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
     rules = parameterize(d, Adam())
-    assert set(d.lazy()) == {"W_o", "b_o", "W_down", "b_down"}   # only the branch outputs
+    # Branch outputs start small and change by as much (they learn relative to their own
+    # scale); only the biases added to them, which start at unit scale, are lazy.
+    assert set(d.lazy()) == {"b_o", "b_down"}
     assert rules["W_o"].init_std == Mono.of(width="-1/2", depth="-1/2")
     assert rules["W_q"].init_std == Mono.of(width="-1/2")
 

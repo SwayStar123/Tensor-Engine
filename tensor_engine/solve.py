@@ -82,16 +82,20 @@ class Derivation:
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
     def lazy(self) -> dict[str, Mono | None]:
-        """Computed tensors that do not learn: their change per step vanishes, or the part
-        caused by parameter updates does (the layer is then asymptotically linear in its
-        parameters, CompleteP's "lazy" regime)."""
+        """Computed tensors that do not learn: their change per step is small relative to their
+        natural scale (their init scale, capped at 1), either in total or in the part caused
+        by parameter updates (the layer is then asymptotically linear in its parameters,
+        CompleteP's "lazy" regime). Entries: the offending change."""
         result = {}
         for t in self.graph.tensors.values():
             if t.producer is None or t.producer.kind in STREAM_OPS:
                 continue
+            natural = self.forward[t.name].min(ONE)
             total, own = self.delta[t.name], self.own[t.name]
-            if total != ONE or (own is not None and own != ONE):
-                result[t.name] = own if total == ONE else total
+            if total is None or not natural.le(total):
+                result[t.name] = total
+            elif own is not None and not natural.le(own):
+                result[t.name] = own
         return result
 
 
@@ -117,8 +121,9 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
 
 
 class _LPContext(_Channels):
-    def __init__(self, assumptions: Assumptions):
+    def __init__(self, assumptions: Assumptions, known: dict[str, Mono]):
         self.assumptions = assumptions
+        self.known = known   # exact forward scales from the previous solve, by tensor name
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
 
     def le(self, expr, bound: Mono, why: str) -> None:
@@ -128,10 +133,10 @@ class _LPContext(_Channels):
 
     require_le = le
 
-    def exact(self, expr, value: Mono, why: str):
-        # Only an upper bound is known while building the LP; assume the exact value
-        # and verify it when the solution is evaluated.
-        return value
+    def exact(self, op: Op, x):
+        # Only an upper bound is known while building the LP; use the scale found by the
+        # previous solve (unit at first). derive() iterates this to a fixed point.
+        return self.known.get(op.inputs[0].name, ONE)
 
     def factor(self, op: Op):
         fixed = op.attrs["factor"]
@@ -149,23 +154,37 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     return v
 
 
-def _build(graph: Graph, a: Assumptions):
-    ctx = _LPContext(a)
+def _build(graph: Graph, a: Assumptions, known: dict[str, Mono]):
+    ctx = _LPContext(a, known)
     live = {name: ParamScales(Affine.var(Var("sigma", name)), Affine.var(Var("mu", name)))
             for name in graph.params}
     frozen = {name: ParamScales(s.sigma, None) for name, s in live.items()}
     fwd: dict[Tensor, object] = {}
+    exact: dict[Tensor, object] = {}   # exact affine forward scale where every rule on the path is single-term
     change: dict[Tensor, dict] = {}
     for t in graph.tensors.values():
         if t.producer is None:
-            fwd[t], change[t] = ONE, NO_CHANGE
+            fwd[t], exact[t], change[t] = ONE, ONE, NO_CHANGE
 
     for op in graph.ops:
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        fwd[out] = _bound_var(ctx, rules.forward(op, xs, live.get(name), ctx), Var("F", out.name),
-                              f"{out.name} is O(1) at init")
+        forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        exact_inputs = [exact[t] for t in op.inputs]
+        exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
+        exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
+        if out in graph.unit_tensors:
+            # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
+            # Use the exact expression when there is one, else the previous solve's exact scales.
+            if exact[out] is None:
+                fallback = rules.forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx)
+                if len(fallback) != 1:
+                    raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
+                ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
+            else:
+                ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
+        fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
         terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
 
         if op.kind in STREAM_OPS:
@@ -234,8 +253,24 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     """
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
-    rows = _build(graph, assumptions)
+    # Some constraints need *exact* forward scales of other tensors, not the LP's upper
+    # bounds: a norm passes on its input's relative change, and "exactly unit scale" is a
+    # lower bound. Solve with unit scales assumed, then re-solve with the scales found,
+    # until they stop changing.
+    known: dict[str, Mono] = {}
+    for _ in range(MAX_FIXED_POINT_ITERATIONS):
+        derivation = _solve(graph, assumptions, init_independent_of, known)
+        if derivation.forward == known:
+            return derivation
+        known = dict(derivation.forward)
+    raise DerivationError(f"forward scales did not settle between solves; last issues: {derivation.issues}")
 
+
+MAX_FIXED_POINT_ITERATIONS = 10
+
+
+def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known) -> Derivation:
+    rows = _build(graph, assumptions, known)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
@@ -269,10 +304,8 @@ class _EvalContext(_Channels):
         if not expr.le(bound):
             self.issues.append(f"violated: {why} (scale {expr})")
 
-    def exact(self, expr: Mono, value: Mono, why: str) -> Mono:
-        if expr != value:
-            self.issues.append(f"assumption failed: {why} (actual scale {expr})")
-        return expr
+    def exact(self, op: Op, x: Mono) -> Mono:
+        return x
 
     def factor(self, op: Op) -> Mono:
         fixed = op.attrs["factor"]
@@ -351,6 +384,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         xs = [fwd[t] for t in op.inputs]
         fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx))
         ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
+        if out in graph.unit_tensors and fwd[out] != ONE:
+            ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
         if op.kind in STREAM_OPS:
             stream = graph.stream_of(out).name

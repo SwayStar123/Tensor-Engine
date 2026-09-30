@@ -93,12 +93,16 @@ def _dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
 
 
 class Graph:
-    def __init__(self) -> None:
+    def __init__(self, seq: Mono = ONE) -> None:
+        """``seq``: how the number of key positions attention mixes over grows, e.g.
+        ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed)."""
+        self.seq = seq
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
+        self.unit_tensors: list[Tensor] = []
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, **axes: Number) -> Dim:
@@ -176,14 +180,14 @@ class Graph:
                         factor=scale, free_axes=free_axes)
 
     def softmax(self, x: Tensor, name: str) -> Tensor:
-        """Softmax over the (fixed-size, implicit) key positions."""
-        return self._op("softmax", (x,), x.dims, name)
+        """Softmax over the implicit key positions (``self.seq`` of them)."""
+        return self._op("softmax", (x,), x.dims, name, keys=self.seq)
 
     def attend(self, probs: Tensor, v: Tensor, name: str) -> Tensor:
         """Attention-weighted sum of values over key positions; probs broadcast over v's trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
-        return self._op("attend", (probs, v), v.dims, name)
+        return self._op("attend", (probs, v), v.dims, name, keys=self.seq)
 
     # ----- depth ---------------------------------------------------------------------
     def stream(self, x: Tensor, name: str, depth: Mono) -> Tensor:
@@ -212,6 +216,11 @@ class Graph:
         if op is not None and op.kind == "residual":
             return Graph.stream_of(op.inputs[0])
         raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
+
+    def require_unit(self, t: Tensor) -> None:
+        """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
+        unit-scaling desideratum (e.g. for low-precision formats)."""
+        self.unit_tensors.append(t)
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""

@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .exponents import ONE, Mono
+from .exponents import ONE, Mono, frac
 from .graph import BOUNDED_INPUT, Op, total_size
 
 
@@ -59,6 +59,10 @@ class Assumptions:
         (docs/findings.md). Any fixed coherent fraction dominates as L -> infinity at fixed
         batch, so "aligned" is the conservative asymptotic choice; "independent" models many
         independent positions.
+    value_independence: beta in [0, 1]; the values attention averages over T key positions
+        behave like T^beta independent ones. 1 = independent positions; smaller = correlated
+        (repeated tokens, shared context). At init (uniform attention) the output is then
+        ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
     """
 
     update_alignment: str = "aligned"
@@ -67,6 +71,7 @@ class Assumptions:
     gradient_scale: str = "training"
     depth_alignment: str = "aligned"
     local_depth_alignment: str = "aligned"
+    value_independence: str = "1"
 
 
 class Context(Protocol):
@@ -77,7 +82,7 @@ class Context(Protocol):
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
-    def exact(self, expr: Any, value: Mono, why: str) -> Any: ...
+    def exact(self, op: Op, x: Any) -> Any: ...   # exact scale of a norm's input
 
     def factor(self, op: Op) -> Any: ...
 
@@ -113,6 +118,12 @@ def propagation_gain(fi: Mono, fo: Mono, a: Assumptions) -> Mono:
 def gradient_sum_gain(size: Mono, a: Assumptions) -> Mono:
     """Sum over `size` terms in a gradient (e.g. over heads for a shared parameter)."""
     return size if a.gradient_scale == "training" else size / 2
+
+
+def key_average_gain(keys: Mono, a: Assumptions) -> Mono:
+    """Sum over the keys of (1/T-sized weights x values): T^(1 - beta/2) for T^beta
+    effectively independent values."""
+    return keys * (1 - frac(a.value_independence) / 2)
 
 
 def _broadcast(op: Op) -> Mono:
@@ -173,9 +184,11 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         return [xs[0] + xs[1] + (size if a is b else init_gain(size)) + ctx.factor(op)]
     if kind == "softmax":
         _bounded(ctx, op, x, "input")
-        return [ONE]
+        return [-op.attrs["keys"]]                  # T weights summing to 1
     if kind == "attend":
-        return [xs[0] + xs[1]]   # weighted average over fixed key positions
+        # At init the weights are spread over the keys; how much the average shrinks
+        # depends on how independent the values are.
+        return [xs[0] + xs[1] + key_average_gain(op.attrs["keys"], ctx.assumptions)]
     if kind == "residual":
         # At init the L branches are independent, so they add like a random sum (CLT).
         # The stream at a typical layer must not be dominated by them.
@@ -223,8 +236,18 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "norm":
         # A norm divides by its input's scale, so it passes on the *relative* change.
         # Using that needs the input scale exactly, not just an upper bound.
-        x_exact = ctx.exact(x, ONE, f"input of norm {op.output.name} has O(1) scale")
-        return _keep(_sum(p.sigma if p else ONE, dx, -x_exact if dx is not None else None), mu)
+        # Its output lies on a sphere, so the change saturates at a full rotation.
+        x_exact = ctx.exact(op, x)
+        gain = p.sigma if p else ONE
+        if dx is None:
+            change = None
+        elif isinstance(dx, Mono):
+            change = (gain + dx - x_exact).min(gain)
+        elif x_exact == ONE:
+            change = gain + dx
+        else:
+            change = gain   # LP with an input not at unit scale: use the saturated bound
+        return _keep(change, mu)
     if kind == "add":
         return _keep(*dxs)
     if kind == "mul":
@@ -239,9 +262,11 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "softmax":
         if dx is not None:
             _bounded(ctx, op, dx, "input change")
-        return _keep(dx)
+        return _keep(_sum(dx, -op.attrs["keys"]))  # d p_k = p_k (d s_k - <p, d s>)
     if kind == "attend":
-        return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
+        # Learned changes of the weights (or of the values) are aligned with what is
+        # attended to, so they add coherently over keys.
+        return _product_delta(xs[0], dxs[0], xs[1], dxs[1], aligned_gain(op.attrs["keys"], a.activation_alignment))
     if kind == "residual":
         # Summed over the L blocks: updates of different blocks are aligned (backward
         # signals are correlated across layers), so they add coherently (LLN); stream
@@ -264,8 +289,10 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         if a.gradient_scale != "training":
             return [through_init]
         return [through_init.max(g + p.mu + op.param.fan_out)]       # + dW^T @ g, aligned
-    if kind in ("bias", "act", "reshape", "softmax", "stream"):
+    if kind in ("bias", "act", "reshape", "stream"):
         return [g]
+    if kind == "softmax":
+        return [g - op.attrs["keys"]]
     if kind == "residual":
         return [g, g + factor]
     if kind == "norm":
@@ -281,7 +308,9 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     if kind == "attend":
         probs, v = op.inputs
         summed = v.size - probs.size   # d(probs) sums g * v over v's trailing dims
-        return [g + xs[1] + gradient_sum_gain(summed, a), g + xs[0]]
+        keys = op.attrs["keys"]        # d(v) sums weight * g over the queries attending to it
+        over_queries = keys if a.gradient_scale == "training" else key_average_gain(keys, a)
+        return [g + xs[1] + gradient_sum_gain(summed, a), g + xs[0] + over_queries]
     raise NotImplementedError(kind)
 
 

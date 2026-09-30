@@ -1,0 +1,45 @@
+"""Sequence-length axis: attention averaging over T key positions (the muS observation)."""
+import pytest
+
+from tensor_engine import Adam, Assumptions, Mono, derive, parameterize
+
+from .models import attention_block
+
+T = lambda p: Mono.of(seq=p)  # noqa: E731
+
+
+@pytest.mark.parametrize("beta,shrink", [("1", "-1/2"), ("13/20", "-13/40"), ("0", "0")])
+def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
+    """Uniform attention at init averages T values; T^beta independent ones shrink it by T^-beta/2."""
+    d = derive(attention_block(), Assumptions(value_independence=beta))
+    assert d.forward["attn"] == T(shrink)
+    assert d.issues == [] and d.lazy() == {}
+
+
+def test_width_rules_do_not_depend_on_sequence_length():
+    rules = parameterize(derive(attention_block()), Adam())
+    for r in rules.values():
+        assert r.lr.get("seq") == 0 and r.init_std.get("seq") == 0
+
+
+def test_static_unit_scaling_of_attention_costs_learning():
+    """Forcing unit-scale attention output with a static factor needs T^(beta/2), which makes the
+    attention pattern, the values and everything feeding them lazy by T^(-beta/2)."""
+    d = derive(attention_block("scaled", unit=True))
+    assert d.issues == []
+    assert d.factors["attn_scale"] == T("1/2")
+    lazy = d.lazy()
+    assert {"probs", "W_v", "embed"} <= set(lazy)
+    assert lazy["W_v"] == T("-1/2")
+
+
+def test_norm_on_attention_output_gives_unit_scale_without_laziness():
+    for beta in ("1", "13/20"):
+        d = derive(attention_block("norm", unit=True), Assumptions(value_independence=beta))
+        assert d.issues == [] and d.lazy() == {}
+        assert d.forward["attn_norm"] == Mono()
+
+
+def test_fully_correlated_values_need_no_correction():
+    d = derive(attention_block("scaled", unit=True), Assumptions(value_independence="0"))
+    assert d.factors["attn_scale"] == Mono() and d.lazy() == {}

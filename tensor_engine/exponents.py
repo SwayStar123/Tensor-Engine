@@ -75,6 +75,9 @@ class Mono:
         """Componentwise max: an upper bound on a sum of the two scales when every axis grows."""
         return self._combine(other, max)
 
+    def min(self, other: "Mono") -> "Mono":
+        return self._combine(other, min)
+
     def value(self, ratios: Mapping[str, float]) -> float:
         """Numerical factor for concrete axis ratios, e.g. ``{"width": 4096 / 256}``."""
         result = 1.0

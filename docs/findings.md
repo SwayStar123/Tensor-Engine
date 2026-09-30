@@ -3,6 +3,37 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Why unit-scaled attention needs a norm (muS), derived
+
+**Engine result** (`tests/test_sequence.py`, sequence length T as a scaling axis,
+`value_independence` beta: attended values behave like T^beta independent ones). Under muP the
+attention logits vanish at init, so attention is uniform and its output is ~T^(-beta/2) of
+the value scale; learned changes of the pattern stay Theta(1) (they concentrate coherently).
+- muP rules themselves do not depend on T; the shrinking output at init is harmless for
+  learning (nothing lazy).
+- Requiring unit-scale attention output at init with a *static* factor (unit scaling,
+  u-muP-style) forces the factor T^(beta/2), and then the attention pattern, the values and
+  everything upstream feeding them (embedding, norm) must learn T^(-beta/2) too slowly to keep
+  training stable: static unit scaling of attention trades away learning as T grows.
+- A norm on the attention output gives exact unit scale with no laziness, for any beta.
+- Only fully correlated values (beta = 0) avoid the tradeoff.
+
+This is muS's choice of Res-Post-LayerNorm over square-root-softmax / fitted scales, derived
+rather than found empirically, and it explains why they saw the problem as data-dependent: the
+cost depends on beta, which the Zipf finding below shows is data- and training-phase-dependent.
+Established at the level of exponents; not yet validated in training with a T sweep.
+
+## 2026-09-30 — Batch and duration rules from one principle; epsilon disagrees with Complete(d)P
+
+`tensor_engine/sde.py`: fixing the total injected noise and keeping every timescale fixed in
+SDE time derives, from whether the optimizer normalises the gradient: SGD lr ~ B at fixed data
+(linear rule), normalising optimizers lr ~ sqrt(B) (Malladi); lr and coupled weight decay
+~ sqrt(B/D), 1 - beta ~ B/D, AdamLH decay ~ lr^2 (all Complete(d)P). Adam epsilon comes out as
+B^-1/2 with no D factor (it tracks sqrt(v), set by per-step noise), vs Complete(d)P's
+sqrt(D/B), which rests on their empirical "no change when B and D grow together" claim.
+The signal-dominated regime (B above the gradient noise scale) is a separate input: the lr is
+then stability-limited and batch-independent. Not yet validated by sweeps.
+
 ## 2026-09-30 — Gradient correlation across positions is unlearned structure, mostly Zipf early
 
 **Setup** (`experiments/position_correlation.py`): TinyStories as bytes; a ladder of corpora

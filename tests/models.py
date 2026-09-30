@@ -86,3 +86,30 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     h = g.residual(h, lin(u, d, "W_down"), "res_mlp", scale=branch_scale)
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
+
+
+def attention_block(output: str = "plain", unit: bool = False) -> Graph:
+    """One pre-norm attention block over a growing number of positions (seq axis).
+
+    output: "plain" (attention output straight into W_o), "scaled" (times a free multiplier
+    allowed to depend on sequence length), or "norm" (RMSNorm on the attention output).
+    unit: require the tensor entering W_o to be exactly unit scale at init (unit scaling).
+    """
+    from tensor_engine import Mono
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    if output == "scaled":
+        o = g.scale(o, name="attn_scale", free_axes=("seq",))
+    elif output == "norm":
+        o = g.norm(o, "attn_norm", gain=False)
+    if unit:
+        g.require_unit(o)
+    h = g.add(h, g.linear(o, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
