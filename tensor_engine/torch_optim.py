@@ -54,7 +54,7 @@ class EngineOptimizer(torch.optim.Optimizer):
     ``schedule_free=True``: schedule-free training (Defazio, Yang, Mehta, Mishchenko, Khaled, Cutkosky
     2024, "The Road Less Scheduled"; references/schedule_free) instead of momentum. Three
     points per parameter: z takes the raw optimizer step (no first moment), x is a running average of
-    z weighted by lr^2 (c_t = lr_t^2 / sum lr^2), and the gradient is taken at
+    z weighted by (running max of lr)^2 as in the reference, and the gradient is taken at
     y = (1 - sf_beta) z + sf_beta x, which is what the parameter holds during training; evaluate at x
     (`use_average`). On a sphere every combination is renormalised to the radius (the extrinsic
     mean), so z, x and y all stay on it.
