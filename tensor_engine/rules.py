@@ -190,8 +190,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         return [xs[0] + xs[1]]
     if kind == "scale":
         return [x + ctx.factor(op)]
-    if kind in ("reshape", "stream"):
+    if kind in ("reshape", "stream", "expand"):
         return [x]
+    if kind == "concat":
+        return list(xs)
     if kind == "contract":
         a, b = op.inputs
         size = total_size(op.attrs["over"])
@@ -270,8 +272,10 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
     if kind == "scale":
         return _keep(_sum(dx, ctx.factor(op)))
-    if kind in ("reshape", "stream"):
+    if kind in ("reshape", "stream", "expand"):
         return _keep(dx)
+    if kind == "concat":
+        return _keep(*dxs)
     if kind == "contract":
         gain = aligned_gain(total_size(op.attrs["over"]), a.activation_alignment) + ctx.factor(op)
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
@@ -309,6 +313,11 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         return [through_init.max(g + p.mu + fo)]                     # + dW^T @ g, aligned
     if kind in ("bias", "act", "reshape", "stream"):
         return [g]
+    if kind == "concat":
+        return [g for _ in op.inputs]
+    if kind == "expand":
+        # the gradient of a repeated feature sums over its copies
+        return [g + gradient_sum_gain(op.output.size - op.inputs[0].size, a)]
     if kind == "softmax":
         return [g - op.attrs["keys"]]
     if kind == "residual":

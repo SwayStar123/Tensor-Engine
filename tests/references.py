@@ -86,3 +86,12 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
     "that no hyperparameter needs to change when B and D grow together at fixed steps; the SDE "
     "model says the noise, hence sqrt(v), still halves when B doubles. Both agree at fixed D."
 )
+
+KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
+    "GQA-muP (Table 1) gives K/V init 1/sqrt(n) and lr (1+sqrt r)/(2n). With r fixed this matches the "
+    "engine's exponents (the (1+sqrt r)/2 factor is a constant). If kv heads stay fixed while query "
+    "heads grow (r ~ n), the K/V projections map width to a fixed size; the engine treats them like "
+    "readouts (init and lr 1/n), because the residual input's change is aligned with W_K^T through "
+    "backprop (summed over r copies), whereas GQA-muP's formula would give n^-1/2 for both. Untested "
+    "empirically; practical r <= 16."
+)

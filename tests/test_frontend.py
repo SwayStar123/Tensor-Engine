@@ -73,3 +73,30 @@ def test_param_groups_and_init_apply_to_a_real_model():
     assert groups["wte.weight"]["lr"] == 1e-2
     base_std = t.base_init["h.0.c_fc.weight"][1]
     assert abs(model.h[0].c_fc.weight.std().item() - base_std / 2) < 0.1 * base_std
+
+
+LLAMA_TOKENS = lambda m: (torch.randint(0, 64, (2, 32)),)  # noqa: E731
+
+
+def test_llama_with_fixed_gqa_ratio_is_mup():
+    """RMSNorm, RoPE (buffers, feature slicing, concatenation), SwiGLU, GQA with a fixed
+    repetition factor: every projection gets the hidden rules. (GQA-muP's (1+sqrt r)/2 lr factor
+    for K/V is a constant, below the engine's exponent resolution.)"""
+    from .torch_models import Llama
+    _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"})
+    assert d.issues == [] and d.lazy() == {}
+    for name in ("wq", "wk", "wv", "wo", "w1", "w2", "w3"):
+        rule = r[f"blocks.0.{name}.weight"]
+        assert (rule.init_std, rule.lr) == (n("-1/2"), n(-1)), name
+
+
+def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
+    """Fixed kv heads while query heads grow (repetition factor ~ width): K/V projections map width
+    to a fixed size, so they get readout rules (init and lr 1/width). GQA-muP's formula with r ~ n
+    would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
+    from .torch_models import Llama
+    _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
+    assert d.issues == [] and d.lazy() == {}
+    for name in ("wk", "wv"):
+        rule = r[f"blocks.0.{name}.weight"]
+        assert (rule.init_std, rule.lr) == (n(-1), n(-1)), name

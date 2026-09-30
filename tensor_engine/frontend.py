@@ -14,8 +14,10 @@ Supported: nn.Linear, nn.Embedding, nn.Conv2d, nn.LayerNorm / nn.RMSNorm / nn.Ba
 activation modules and functions, dropout, adds, scalar multiplies/divides (fused into a
 preceding matmul/linear, as kernels do), elementwise products, view/reshape/transpose/
 permute/flatten/contiguous, split/chunk + indexing along features, softmax, q @ k^T and
-probs @ v matmuls, F.scaled_dot_product_attention, mean over positions, pooling, and tied
-weights (the same parameter used by two modules). Anything else raises an error naming the
+probs @ v matmuls, F.scaled_dot_product_attention, mean over positions, pooling, tied
+weights (the same parameter used by two modules), buffers used as fixed tables (e.g. rotary
+cos/sin: multiplying by them keeps the entry scale), negation, feature slicing and
+concatenation, and repeat_interleave of heads (grouped-query attention). Anything else raises an error naming the
 op. Residual depth is not inferred (width only).
 """
 from __future__ import annotations
@@ -59,7 +61,7 @@ class Value:
     """What a traced tensor is to the engine: its graph tensor and the role of each torch axis."""
     tensor: Tensor | None      # None for integer token/position ids (not yet embedded)
     axes: list[Axis]
-    kind: str = "float"        # "float" or "ids"
+    kind: str = "float"        # "float", "ids" or "const" (a fixed buffer, not an activation)
 
 
 ACTIVATION_MODULES = {nn.ReLU: "relu", nn.GELU: "gelu", nn.SiLU: "silu", nn.Tanh: "tanh", nn.Sigmoid: "sigmoid",
@@ -228,8 +230,13 @@ class _Builder:
             self.g.loss(v.tensor)
             return None
         if op == "get_attr":
-            raise FrontendError(f"direct parameter use {n1.target!r} is not supported; wrap it in a module")
+            if n1.target in self.params[0]:
+                raise FrontendError(f"direct parameter use {n1.target!r} is not supported; wrap it in a module")
+            return Value(None, [], "const")   # a buffer: a fixed table with O(1) entries
         r1, r2 = self.records[0][n1.name], self.records[1][n2.name]
+        tensor_args = [self.val(a) for a in n1.args if isinstance(a, fx.Node)]
+        if tensor_args and all(isinstance(v, Value) and v.kind == "const" for v in tensor_args):
+            return Value(None, [], "const")
         if not isinstance(r1, torch.Tensor):
             # integers from size()/shape, tuples from split(): keep python-side values
             if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
@@ -344,6 +351,12 @@ class _Builder:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
         if t in IDENTITY_FUNCTIONS or (n1.op == "call_method" and t in IDENTITY_METHODS):
             return args[0]
+        if t is operator.neg or t == "neg":
+            return args[0]
+        if t is torch.cat:
+            return self.concat(n1, args[0], n1.kwargs.get("dim", n1.args[1] if len(n1.args) > 1 else 0))
+        if t in ("repeat_interleave", torch.repeat_interleave):
+            return self.repeat(n1, args[0])
         if t in (operator.add, torch.add, operator.iadd) or t == "add":
             return self.add(n1, args)
         if t in (operator.mul, torch.mul, operator.truediv, torch.div) or t in ("mul", "div"):
@@ -374,9 +387,9 @@ class _Builder:
 
     def add(self, n, args) -> Value:
         a, b = args
-        if not isinstance(b, Value):
+        if not isinstance(b, Value) or b.kind == "const":
             return a
-        if not isinstance(a, Value):
+        if not isinstance(a, Value) or a.kind == "const":
             return b
         if self.feat_dims(a.axes) != self.feat_dims(b.axes):
             raise FrontendError(f"{n.name}: adding tensors with different features")
@@ -385,6 +398,9 @@ class _Builder:
 
     def multiply(self, n, args, divide: bool) -> Value:
         a, b = args
+        for x, c in ((a, b), (b, a)):
+            if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "const":
+                return x   # times a fixed table with O(1) entries (e.g. rotary cos/sin)
         if isinstance(a, Value) and isinstance(b, Value):
             if divide:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
@@ -505,6 +521,34 @@ class _Builder:
         axes = [a for k, a in enumerate(x.axes) if keep or k not in [d % len(x.axes) for d in dims]]
         return Value(x.tensor, axes)
 
+    def feature_slice(self, n, x: Value) -> Value:
+        s_in = [tuple(self.records[i][n.args[0].name].shape) for i in (0, 1)]
+        s_out = self.shapes(n)
+        axes = list(x.axes)
+        for k, a in enumerate(axes):
+            if (s_in[0][k], s_in[1][k]) != (s_out[0][k], s_out[1][k]) and a.role == "feat":
+                axes[k] = Axis("feat", self.dim(s_out[0][k], s_out[1][k]))
+        new = self.feat_dims(axes)
+        if new == self.feat_dims(x.axes):
+            return Value(x.tensor, axes)
+        return Value(self.g.slice(x.tensor, new, n.name), axes)
+
+    def concat(self, n, parts, dim: int) -> Value:
+        parts = [v for v in (self.val(p) for p in parts) if isinstance(v, Value)]
+        x = parts[0]
+        dim %= len(x.axes)
+        if x.axes[dim].role != "feat":
+            raise FrontendError(f"{n.name}: concatenation along positions is not supported")
+        s1, s2 = self.shapes(n)
+        axes = list(x.axes)
+        axes[dim] = Axis("feat", self.dim(s1[dim], s2[dim]))
+        return Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
+
+    def repeat(self, n, x: Value) -> Value:
+        s1, s2 = self.shapes(n)
+        axes = [Axis("feat", self.dim(s1[k], s2[k])) if a.role == "feat" else a for k, a in enumerate(x.axes)]
+        return Value(self.g.expand(x.tensor, self.feat_dims(axes), n.name), axes)
+
     def tuple_value(self, n):
         return ("split", n)
 
@@ -526,6 +570,8 @@ class _Builder:
             # positions, removed from the last one backwards
             rank_in = len(self.records[0][n.args[0].name].shape)
             rank_out = len(self.records[0][n.name].shape)
+            if rank_in == rank_out:
+                return self.feature_slice(n, container)
             axes = list(container.axes)
             for _ in range(rank_in - rank_out):
                 k = max(i for i, a in enumerate(axes) if a.role == "pos")

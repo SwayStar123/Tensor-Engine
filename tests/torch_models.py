@@ -61,6 +61,69 @@ class GPT(nn.Module):
         return self.lm_head(self.ln_f(x))
 
 
+def rotate_half(x):
+    x1, x2 = x[..., : x.shape[-1] // 2], x[..., x.shape[-1] // 2:]
+    return torch.cat((-x2, x1), dim=-1)
+
+
+class LlamaBlock(nn.Module):
+    def __init__(self, width: int, head_dim: int, n_kv_head: int, block_size: int):
+        super().__init__()
+        self.n_head, self.n_kv_head, self.head_dim = width // head_dim, n_kv_head, head_dim
+        self.attn_norm = nn.RMSNorm(width)
+        self.wq = nn.Linear(width, width, bias=False)
+        self.wk = nn.Linear(width, n_kv_head * head_dim, bias=False)
+        self.wv = nn.Linear(width, n_kv_head * head_dim, bias=False)
+        self.wo = nn.Linear(width, width, bias=False)
+        self.mlp_norm = nn.RMSNorm(width)
+        self.w1 = nn.Linear(width, 3 * width, bias=False)
+        self.w3 = nn.Linear(width, 3 * width, bias=False)
+        self.w2 = nn.Linear(3 * width, width, bias=False)
+        inv = 1.0 / (10000 ** (torch.arange(0, head_dim, 2).float() / head_dim))
+        angles = torch.outer(torch.arange(block_size).float(), inv)
+        self.register_buffer("cos", torch.cat((angles, angles), dim=-1).cos(), persistent=False)
+        self.register_buffer("sin", torch.cat((angles, angles), dim=-1).sin(), persistent=False)
+
+    def rope(self, x):
+        # tables cover the full block (inputs must be block_size long): torch.fx cannot slice a
+        # buffer by a traced length
+        return x * self.cos + rotate_half(x) * self.sin
+
+    def forward(self, x):
+        B, T, C = x.shape
+        h = self.attn_norm(x)
+        q = self.wq(h).view(B, T, self.n_head, self.head_dim).transpose(1, 2)
+        k = self.wk(h).view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
+        v = self.wv(h).view(B, T, self.n_kv_head, self.head_dim).transpose(1, 2)
+        q, k = self.rope(q), self.rope(k)
+        group = self.n_head // self.n_kv_head
+        k = k.repeat_interleave(group, dim=1)
+        v = v.repeat_interleave(group, dim=1)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+        x = x + self.wo(y.transpose(1, 2).contiguous().view(B, T, C))
+        h = self.mlp_norm(x)
+        return x + self.w2(F.silu(self.w1(h)) * self.w3(h))
+
+
+class Llama(nn.Module):
+    """RMSNorm, RoPE, SwiGLU, grouped-query attention; no biases. ``kv_heads`` fixed: widening
+    adds query heads while key/value heads stay (the GQA-muP setting)."""
+
+    def __init__(self, width: int, n_layer: int = 2, vocab: int = 64, block_size: int = 32, head_dim: int = 16,
+                 kv_heads: int = 2):
+        super().__init__()
+        self.tok = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([LlamaBlock(width, head_dim, kv_heads, block_size) for _ in range(n_layer)])
+        self.norm = nn.RMSNorm(width)
+        self.out = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x))
+
+
 class CNN(nn.Module):
     def __init__(self, width: int, classes: int = 10):
         super().__init__()

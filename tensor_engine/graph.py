@@ -148,6 +148,15 @@ class Graph:
         p = self._param(name, _dims(out), x.dims + (kernel,))
         return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel)
 
+    def concat(self, xs: list[Tensor], dims: tuple[Dim, ...], name: str) -> Tensor:
+        """Concatenate tensors along features (e.g. the two halves in rotary embeddings)."""
+        return self._op("concat", tuple(xs), dims, name)
+
+    def expand(self, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """Repeat x's features into more copies (e.g. key/value heads shared by several query heads
+        in grouped-query attention). The gradient then sums over the copies."""
+        return self._op("expand", (x,), dims, name)
+
     def slice(self, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
         """A part of x's features (e.g. q out of a fused qkv projection): same entry scale, new dims."""
         return self._op("reshape", (x,), dims, name, slice=True)
