@@ -20,8 +20,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5a. **Zero-init input embeddings by default** for pre-norm streams (measured: removes the
     embedding-init constant, worth ~0.05-0.1 nats). A normalised (nGPT) stream normalises the
     embedding at once (Norm(0) undefined): test a tiny init or the gauge argument there.
-5b. **Head angle on the sphere** drifts ~-0.75 octaves per 4x width under both inits. The engine's
-    coherence envelope predicts no drift (P_eff ~2-3.5 at both widths). Open.
+5b. ~~Head angle drift~~: not reproduced on the modern transformer (2^-2.3 at both widths, ~0.005 nats).
+5c. **Zero-init embeddings in the presets** on the modern model (traced-GPT result: removes a constant,
+    ~0.05-0.1 nats). Then per-group constants for HyperP on the modern model.
 
 ## P2 — connect to reality
 

@@ -3,6 +3,35 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Geometry presets on a modern transformer: all transfer; HyperP best; nGPT stream hurts here
+
+`experiments/geometry_presets.py`. Setup:
+- engine transformer with RoPE, SwiGLU, RMSNorm, QK-norm, no biases; 2 layers;
+- TinyStories bytes, 488 steps;
+- 2 seeds; lr grid 2 octaves apart, with fitted optima.
+
+| preset | d_model 128 | d_model 512 | fitted best lr, 128 -> 512 |
+|---|---:|---:|---|
+| mup | 1.268 | 1.124 | 2^-6.73 -> 2^-6.74 |
+| unit (u-muP gauge) | 1.311 | 1.170 | 2^-4.50 -> 2^-4.43 |
+| unit + derived op constants | 1.308 | 1.176 | 2^-4.03 -> 2^-4.06 |
+| hyperp | **1.201** | **1.066** | 2^-6.48 -> 2^-6.92 |
+| ngpt | 1.340 | 1.188 | 2^-7.64 -> 2^-7.15 |
+| synthesis (nGPT stream + sphere + unit) | 1.236 | 1.099 | 2^-6.37 (2^-6.73) -> 2^-6.73 (2^-7.51) |
+
+- **Every geometry's engine rules transfer lr across 4x width within ~0.5 octaves.** muP's is exact.
+- **HyperP is best**: -0.058 vs muP at 512.
+- **The normalised (nGPT) stream costs** 0.03-0.12 here: ngpt is worst, and the synthesis loses to
+  plain HyperP. This is a small model on a short run. nGPT's reported gains are at scale and with
+  its s_qk / s_u scaling vectors.
+- **Unit scaling's gauge** (equal relative steps for every matrix under Adam) is ~0.05 worse than
+  muP. That is consistent with the per-group finding that equal relative steps are not the optimum.
+- **Exact op constants change nothing measurable** (1.308 vs 1.311): pre-norm and Adam absorb
+  activation scales.
+
+**Head constant on this model**: 2^-2.3 at both widths (no drift), worth ~0.005 nats. A learned
+logit scale neither removes it nor helps. The drift seen on nanoGPT does not reproduce here.
+
 ## 2026-09-30 — Unit-scaling constants derived: init statistics predicted layer by layer
 
 `tensor_engine/constants.py` computes unit scaling's O(1) constants by integrating over the
