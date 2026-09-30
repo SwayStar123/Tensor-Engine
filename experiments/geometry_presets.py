@@ -25,7 +25,7 @@ from tests.models import deep_transformer
 from experiments.lr_transfer import fit_optimum
 from experiments.position_correlation import DATA, windows
 
-BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 256}
+BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 256, "ctx": 128}
 BASE_DEPTH = {"stream": 2}
 SEQ, BATCH = 128, 16
 
@@ -42,7 +42,7 @@ def batch(split, rng, evaluating):
 
 
 def group_of(name: str, matrix: bool) -> str:
-    if name == "embed":
+    if name in ("embed", "pos_embed"):
         return "embed"
     if name == "unembed":
         return "head"
@@ -54,7 +54,7 @@ def group_of(name: str, matrix: bool) -> str:
 def train(preset: str, width: float, lr: float, seed: int, steps: int, split, multipliers=None,
           logit_scale: bool = False) -> float:
     geometry = PRESETS[preset]
-    graph = deep_transformer(stream=geometry.stream, logit_scale=logit_scale)
+    graph = deep_transformer(stream=geometry.stream, logit_scale=logit_scale, pos_embed=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)

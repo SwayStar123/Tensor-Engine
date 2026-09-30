@@ -10,7 +10,8 @@ representative block is instantiated ``L`` times with separate parameters.
 Sequence semantics: activations have shape ``(batch, seq, *feature_dims)``. The
 attention ops pair positions: ``contract`` produces scores for every (query, key)
 pair, ``softmax`` normalises over causal keys, ``attend`` sums values over keys.
-Inputs are token ids (one-hot over the input dim); the loss is cross-entropy.
+Inputs are token ids (one-hot over the input dim); an input named "positions" is the one-hot
+position index instead (for learned position embeddings). The loss is cross-entropy.
 """
 from __future__ import annotations
 
@@ -114,7 +115,14 @@ class GraphModel(torch.nn.Module):
 
     def factor(self, op: Op) -> float:
         fixed = op.attrs["factor"]
-        return fixed.value(self.shape.ratios) if fixed is not None else self.factors[op.output.name]
+        if fixed is not None:
+            return fixed.value(self.shape.ratios)
+        value = self.factors[op.output.name]
+        if op.kind == "contract":
+            # derived factors are exponents relative to the base shape; a contraction's base value is
+            # unit scaling's: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)
+            value /= math.sqrt(math.prod(self.shape.base[d.name] for d in op.attrs["over"]))
+        return value
 
     # ----- execution ----------------------------------------------------------------------------
     def forward(self, tokens: torch.Tensor, record: bool = False, retain_grad: bool = False):
@@ -126,8 +134,13 @@ class GraphModel(torch.nn.Module):
         self._retain = retain_grad
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}
-        (inp,) = [t for t in self.graph.tensors.values() if t.producer is None]
-        values[inp] = F.one_hot(tokens, self.shape.size(self.graph, inp.dims[0].name)).float()
+        for inp in (t for t in self.graph.tensors.values() if t.producer is None):
+            size = self.shape.size(self.graph, inp.dims[0].name)
+            if inp.name == "positions":
+                ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
+                values[inp] = F.one_hot(ids, size).float()
+            else:
+                values[inp] = F.one_hot(tokens, size).float()
         done: set[Op] = set()
         for op in self.graph.ops:
             if op in done:

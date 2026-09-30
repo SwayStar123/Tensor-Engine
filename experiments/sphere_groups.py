@@ -95,6 +95,8 @@ def train(task, traced, rules, width, lr, seed, multipliers, direction, init="en
             for name, p in model.named_parameters():
                 if name.startswith(("wte", "wpe")) and init in ("archscale", "small_embed"):
                     p.normal_(0.0, 1e-4)
+                elif name.startswith(("wte", "wpe")) and init == "zero_embed":
+                    p.zero_()
                 elif name.startswith("lm_head") and init in ("archscale", "head_002"):
                     p.normal_(0.0, 0.02)
     groups = traced.param_groups(model, rules, width, lr)
@@ -132,7 +134,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--direction", default="adam", choices=("adam", "muon", "hyperp"))
     ap.add_argument("--widths", default="128")
-    ap.add_argument("--init", default="engine", choices=("engine", "archscale", "small_embed", "head_002"))
+    ap.add_argument("--init", default="engine", choices=("engine", "archscale", "small_embed", "head_002", "zero_embed"))
     ap.add_argument("--groups", default="embed,hidden,vector,head")
     ap.add_argument("--log2-lrs", default="-9,-8,-7,-6,-5,-4,-3")
     ap.add_argument("--log2-mults", default="-4,-2,0,2,4")

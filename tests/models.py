@@ -56,7 +56,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
                      tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
-                     logit_scale: bool = False) -> Graph:
+                     logit_scale: bool = False, pos_embed: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -67,6 +67,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     RMS, blocks read it directly, their outputs are normalised, and each block moves the stream by a
     learned per-channel step, h <- Norm(h + a (block(h) - h)); no final norm.
     ``logit_scale``: a learned per-vocab scale on the logits (nGPT's s_z).
+    ``pos_embed``: a learned absolute position embedding added to the token embedding.
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
@@ -81,6 +82,8 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
 
     normalized = stream == "normalized"
     x = g.linear(g.input("tokens", vocab), d, "embed")
+    if pos_embed:
+        x = g.add(x, g.linear(g.input("positions", g.dim("ctx")), d, "pos_embed"), "embed+pos")
     h = g.stream(g.norm(x, "embed_norm", gain=False) if normalized else x, "stream", depth=Mono.of(depth=1))
     a = h if normalized else g.norm(h, "ln_attn")
     q, k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "qkv")
