@@ -94,10 +94,14 @@ def _dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
 
 
 class Graph:
-    def __init__(self, seq: Mono = ONE) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
-        ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed)."""
+        ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
+        ``positions``: how P_eff, the effective number of independent positions a weight gradient
+        sums over per step, grows (default: fixed). It sets how coherently sign-like updates (Adam)
+        act; see `rules.update_gains`."""
         self.seq = seq
+        self.positions = positions
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -132,7 +136,7 @@ class Graph:
         if shared is None:
             p = self._param(name, out, x.dims, zero_init=zero_init)
             return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False,
-                            factor=scale, free_axes=free_axes)
+                            factor=scale, free_axes=free_axes, positions=self.positions)
         p = self.params[shared]
         if (p.out_dims, p.in_dims) == (out, x.dims):
             transpose = False
@@ -141,13 +145,14 @@ class Graph:
         else:
             raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {x.dims} -> {out}")
         return self._op("linear", (x,), out, name, param=p, transpose=transpose,
-                        factor=scale, free_axes=free_axes)
+                        factor=scale, free_axes=free_axes, positions=self.positions)
 
     def conv(self, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
         applied at every spatial position (positions are implicit, like token positions)."""
         p = self._param(name, _dims(out), x.dims + (kernel,), zero_init=zero_init)
-        return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel)
+        return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
+                        positions=self.positions)
 
     def gain(self, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``

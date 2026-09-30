@@ -80,9 +80,11 @@ class Adam(Optimizer):
     """Update entries ~ lr (gradient normalised per coordinate), as long as eps is below |grad|.
 
     eps is set to the gradient-entry scale: any larger and updates become SGD-like
-    and shrink with width; any smaller is fine but offers no protection.
+    and shrink with width; any smaller is fine but offers no protection. Its matrix updates are
+    sign-like: how coherently they act depends on P_eff (Graph.positions, rules.update_gains).
     """
     name = "adam"
+    update_structure = "sign"
 
     def lr(self, r, alpha):
         return r.mu - alpha

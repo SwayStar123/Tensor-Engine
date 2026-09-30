@@ -119,15 +119,27 @@ def aligned_gain(size: Mono, how: str) -> Mono:
     return size if how == "aligned" else size / 2
 
 
-def update_gain(fi: Mono, fo: Mono, how: str) -> Mono:
-    """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input.
+def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mono]:
+    """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input; several terms
+    mean the gain is their max (each becomes its own constraint).
 
-    Rank one: ||dW||_op = sqrt(fi fo), gain = ||dW||_op sqrt(fi / fo) = fi. Flat spectrum of
-    rank r = min(fi, fo): ||dW||_op = sqrt(fi fo / r), gain = fi - r/2 (exponents).
+    "aligned" (rank one): ||dW||_op = sqrt(fi fo), gain = ||dW||_op sqrt(fi / fo) = fi.
+    "flat" (rank r = min(fi, fo), flat spectrum): ||dW||_op = sqrt(fi fo / r), gain = fi - r/2.
+    "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
+        input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff, plus an O(1)
+        fluctuation, so the gain is max(fi - P_eff/2, fi/2): muP's fi once fi >> P_eff, fi/2 below.
+        With P_eff fixed this is exactly "aligned". Derivation and checks: docs/findings.md.
+    "independent": fi/2 (CLT).
     """
     if how == "flat":
-        return fi - fi.min(fo) / 2
-    return aligned_gain(fi, how)
+        return [fi - fi.min(fo) / 2]
+    if how == "sign":
+        return [fi - positions / 2, fi / 2]
+    return [aligned_gain(fi, how)]
+
+
+def _positions(op: Op) -> Mono:
+    return op.attrs.get("positions", ONE)
 
 
 def propagation_gain(fi: Mono, fo: Mono, a: Assumptions) -> Mono:
@@ -196,7 +208,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         k, a = ctx.factor(op), ctx.assumptions
         if p.sigma is None:
             # zero init: exactly zero at init; downstream ops see the size it grows to
-            return [p.grown + update_gain(fi, fo, a.update_alignment) + x + k]
+            return [p.grown + gain + x + k for gain in update_gains(fi, fo, a.update_alignment, _positions(op))]
         return [p.sigma + init_gain(fi) + x + k]
     if kind == "bias":
         return [x, p.sigma]
@@ -265,14 +277,14 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "linear":
         fi, fo = Graph.fans(op)
         k = ctx.factor(op)                                                # fused multiplier of this use
-        update = update_gain(fi, fo, a.update_alignment) + k
+        updates = [gain + k for gain in update_gains(fi, fo, a.update_alignment, _positions(op))]
         random = _sum(p.sigma, propagation_gain(fi, fo, a), dx, k)       # random part of W @ dx
         if ctx.channel == "shared" and random is not None:
             ctx.emit("local", random)       # a random W rotates a shared change into a local one
             random = None
-        return _keep(_sum(mu, update, x),                                 # dW @ x
+        return _keep(*(_sum(mu, u, x) for u in updates),                  # dW @ x
                      random,
-                     _sum(p.grown, update, dx))                           # grown part of W @ dx: aligned
+                     *(_sum(p.grown, u, dx) for u in updates))            # grown part of W @ dx: aligned
     if kind == "bias":
         return _keep(dx, mu)
     if kind == "act":

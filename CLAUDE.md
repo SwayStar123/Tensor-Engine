@@ -107,6 +107,17 @@ storage/gauge concept. Its failures, which must not be repeated:
 
 ## Planned architecture (sketch — refine as it's built)
 
+The engine is a **compiler** with four stages:
+
+- **Frontend:** traces a PyTorch module, or takes a hand-built `Graph`, and produces the IR.
+- **IR:** ops annotated with dims, scaling axes, and positions/sequence structure.
+- **Analysis passes:** per-op rules emit exponent constraints. The solver solves them per axis,
+  then extracts envelopes across axes for rules that are not a single power law.
+- **Codegen:** param groups, inits, multipliers, and lr/ε/wd rules for a given optimizer.
+
+Optimizer semantics (e.g. Adam = sign-like updates) belong in the rules. That way the compiler
+*derives* laws such as the update-coherence envelope instead of hardcoding them.
+
 - `ir` — scaling axes, symbolic exponents, tensor scale/geometry annotations, graph.
 - `primitives` — per-op rules: forward/backward scale propagation, update response
   (CLT vs LLN), unit-scaling constants, hyperparameter placement.

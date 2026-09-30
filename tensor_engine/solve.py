@@ -219,17 +219,18 @@ def _objective_order(graph: Graph, zero: set[str]) -> list[Var]:
     return order
 
 
-def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | tuple[str, ...],
+def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
-    """Maximise lexicographically as ``axis`` grows; a tuple of axes grows them together."""
-    axes = (axis,) if isinstance(axis, str) else axis
+    """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given
+    rates (log-sizes proportional to them)."""
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     A = np.zeros((len(rows), len(variables)))
     b = np.zeros(len(rows))
     for r, (expr, _) in enumerate(rows):
         for v, c in expr.coeffs:
             A[r, index[v]] = float(c)
-        b[r] = -float(sum(expr.const.get(a) for a in axes))
+        b[r] = -float(sum(w * expr.const.get(a) for a, w in weights.items()))
     bounds = [(None, None)] * len(variables)
     for v, value in pinned.items():
         if v in index:
@@ -305,23 +306,23 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
-    def pins(axes_together: tuple[str, ...]) -> dict[Var, Fraction]:
-        if len(axes_together) > 1:
-            # growing axes together: init scales and multipliers keep their per-axis solutions, so
-            # only learning rates can couple (otherwise the pair solve could move one axis's scaling
-            # into an init or a multiplier restricted to the other)
-            return {v: sum(values[v].get(a, Fraction(0)) for a in axes_together) for v in order
+    def pins(axis: str | dict[str, Fraction]) -> dict[Var, Fraction]:
+        if not isinstance(axis, str):
+            # several axes growing together: init scales and multipliers keep their per-axis
+            # solutions, so only learning rates can couple (otherwise the solve could move one
+            # axis's scaling into an init or a multiplier restricted to another axis)
+            return {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
                     if v.kind in ("sigma", "alpha")}
-        pinned = {v: Fraction(0) for v in order if v.kind == "sigma" and axes_together[0] in init_independent_of}
-        pinned.update({Var("sigma", name): m.get(axes_together[0]) for name, m in fixed.items()})
+        pinned = {v: Fraction(0) for v in order if v.kind == "sigma" and axis in init_independent_of}
+        pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
         for op in graph.free_scales:
             free_axes = op.attrs.get("free_axes")
-            if free_axes is not None and not any(a in free_axes for a in axes_together):
+            if free_axes is not None and axis not in free_axes:
                 pinned[Var("alpha", op.output.name)] = Fraction(0)
         return pinned
 
     for axis in axes:
-        for v, x in _solve_axis(rows, variables, order, axis, pins((axis,))).items():
+        for v, x in _solve_axis(rows, variables, order, axis, pins(axis)).items():
             values[v][axis] = x
     envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins)
 
@@ -341,30 +342,69 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     return derivation
 
 
+PIECE_DIRECTIONS = [(1, 0), (4, 1), (2, 1), (1, 1), (1, 2), (1, 4), (0, 1)]
+PIECE_STEP = Fraction(1, 8)
+
+
 def _couplings(graph, rows, variables, order, axes, values, pins):
-    """The optimal exponent of each variable, as a function of how fast the axes grow, is concave
-    and piecewise linear. Growing each axis alone gives a monomial (the product of the single-axis
-    rules). Growing a pair together, with init scales and multipliers held at their per-axis
-    solutions, tests the learning rates: if the pair's value equals the sum, the rule is a monomial;
-    if it equals the larger single-axis value, it is min(a^v_a, b^v_b) — e.g. a quantity feeding two
-    residual stacks. Other values are reported and the product is kept."""
+    """Learning-rate rules that are not a single power law.
+
+    The optimal exponent of a variable, as a function of how fast the axes grow (log-size rates
+    w), is concave and piecewise linear: V(w) = min over pieces of (piece . w). Solving each axis
+    alone gives the product of single-axis rules, which is exact only if one piece binds everywhere.
+    For each pair of axes: if growing both together (inits and multipliers held at their per-axis
+    solutions) differs from the sum, sample directions, read each piece's slope off finite
+    differences of V (exact inside a piece), keep the pieces that bind, verify V = min(pieces) at
+    every sample, and report the rule as an Envelope min(...). E.g. a quantity feeding two residual
+    stacks, or Adam's update coherence min(sqrt(P_eff)/n, n^-1/2)."""
     envelopes, notes = {}, []
+    mus = [v for v in order if v.kind == "mu"]
+
+    def solve(w):
+        return _solve_axis(rows, variables, order, w, pins(w))
+
     for i, a in enumerate(axes):
         for b in axes[i + 1:]:
-            together = _solve_axis(rows, variables, order, (a, b), pins((a, b)))
-            for v in order:
-                if v.kind != "mu":
-                    continue
-                va, vb, vab = values[v].get(a, Fraction(0)), values[v].get(b, Fraction(0)), together[v]
-                if vab == va + vb:
+            diag = solve({a: Fraction(1), b: Fraction(1)})
+            coupled = [v for v in mus if diag[v] != values[v].get(a, Fraction(0)) + values[v].get(b, Fraction(0))]
+            if not coupled:
+                continue
+            pieces = {v: set() for v in coupled}
+            samples = {}
+            h = PIECE_STEP
+            for wa, wb in PIECE_DIRECTIONS:
+                w = {a: Fraction(wa), b: Fraction(wb)}
+                base = samples[(wa, wb)] = solve(w)
+                # slopes along each axis; where a backward step exists it must agree with the
+                # forward one (otherwise the sample sits on a kink between pieces)
+                slopes = {}
+                for axis in (a, b):
+                    fwd = solve({**w, axis: w[axis] + h})
+                    bwd = solve({**w, axis: w[axis] - h}) if w[axis] >= h else None
+                    slopes[axis] = (fwd, bwd)
+                for v in coupled:
+                    grad = []
+                    for axis in (a, b):
+                        fwd, bwd = slopes[axis]
+                        forward = ((fwd[v] - base[v]) / h).limit_denominator(64)
+                        if bwd is not None and ((base[v] - bwd[v]) / h).limit_denominator(64) != forward:
+                            break
+                        grad.append(forward)
+                    else:
+                        pieces[v].add(tuple(grad))
+            for v in coupled:
+                found = pieces[v]
+                # a piece never binds if another is at most as large along both axes
+                binding = {p for p in found if not any(q != p and q[0] <= p[0] and q[1] <= p[1] for q in found)}
+                exact = all(min(pa * wa + pb * wb for pa, pb in binding) == samples[(wa, wb)][v]
+                            for wa, wb in PIECE_DIRECTIONS)
+                if not exact or len(binding) < 2:
+                    notes.append(f"{v}: {a} and {b} coupled but pieces not identified; product kept")
                     continue
                 rest = {ax: x for ax, x in values[v].items() if ax not in (a, b)}
-                if vab == max(va, vb) and va < 0 and vb < 0:
-                    envelopes[(v.kind, v.owner)] = Envelope("min", (Mono.from_dict({**rest, a: va}),
-                                                                     Mono.from_dict({**rest, b: vb})))
-                    notes.append(f"{v}: min over {a}, {b} (product {a}^{va} {b}^{vb} would be conservative)")
-                else:
-                    notes.append(f"{v}: {a} and {b} coupled (together {vab}, separately {va} + {vb}); product kept")
+                terms = tuple(Mono.from_dict({**rest, a: pa, b: pb}) for pa, pb in sorted(binding))
+                envelopes[(v.kind, v.owner)] = Envelope("min", terms)
+                notes.append(f"{v}: min of {len(terms)} power laws in ({a}, {b}): {Envelope('min', terms)}")
     return envelopes, notes
 
 

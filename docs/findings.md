@@ -3,6 +3,29 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — The engine derives Adam's coherence law itself
+
+The sign-update theory below is now part of the engine's semantics rather than a separate
+calculation. Adam declares `update_structure = "sign"`. `rules.update_gains` gives a sign update
+two gain terms, max(fi - P_eff/2, fi/2), which come from the Stein's-lemma derivation.
+`Graph(positions=...)` declares how P_eff scales, so the solver sees two constraints per linear layer.
+
+The optimal exponent is concave and piecewise linear in the axis growth rates. `solve._couplings`:
+
+- samples it along several directions and reads each piece off finite differences;
+- rejects samples on a kink, where the forward and backward slopes disagree;
+- keeps the pieces that bind;
+- verifies V = min(pieces) at every sample, then emits an `Envelope`.
+
+For a hidden Adam layer the engine emits lr = min(n^-1/2, P_eff^1/2 n^-1). This matches the closed
+form at every tested (n, P_eff) (`tests/test_coherence.py`). With P_eff fixed it reduces to muP's
+1/n, and SGD is unaffected. The same extraction handles HDiT's multi-stack conditioning, where the
+rule is the min over the two stacks' depth rules, so the deeper stack binds.
+
+Not established: predicting HDiT's measured drift also needs P_eff's width dependence. That
+dependence comes from the data and from training (see the next entry), so today it is a user input.
+The next step is to make it a measured frontend input.
+
 ## 2026-09-30 — Theory of Adam's update coherence; it accounts for HDiT's lr drift
 
 **Derivation** (sign approximation to Adam's first step; features independent across the feature index,

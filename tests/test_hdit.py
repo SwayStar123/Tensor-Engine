@@ -47,9 +47,11 @@ def test_shared_conditioning_couples_stack_depths():
     r = parameterize(d, Adam())
     assert d.issues == []
     # min over the two stacks, not the (conservative) product of both depths
-    assert str(r["time_in"].lr) == str(Envelope("min", (Mono.of(width=-1, depth_mid="-1/2"),
-                                                         Mono.of(width=-1, depth_outer="-1/2"))))
-    assert abs(r["time_in"].lr.value({"width": 1, "depth_outer": 16, "depth_mid": 4}) - 0.25) < 1e-12
+    lr = r["time_in"].lr
+    assert isinstance(lr, Envelope)
+    for outer, mid in ((16, 4), (4, 16), (9, 9)):
+        expected = max(outer, mid) ** -0.5          # the deeper stack binds
+        assert abs(lr.value({"width": 1, "depth_outer": outer, "depth_mid": mid}) - expected) < 1e-12
     assert r["enc.wq"].lr == Mono.of(width=-1, depth_outer="-1/2")
     assert r["mid.wq"].lr == Mono.of(width=-1, depth_mid="-1/2")
     assert r["merge"].lr == r["split"].lr == n(-1)
