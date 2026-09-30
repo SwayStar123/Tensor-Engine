@@ -21,12 +21,19 @@ concatenation, and repeat_interleave of heads (grouped-query attention); paramet
 directly (e.g. a per-head temperature, a lerp factor) as broadcast gains; scalar offsets
 (``1 + x``); F.rms_norm and F.normalize (unit-L2); reshapes that fold positions into features
 and back (token merge / split, patching); matmul with a fixed buffer (Fourier features). Anything else raises an error naming the
-op. Residual depth is not inferred (width only).
+op.
+
+Depth: ``stacks`` names module prefixes that are repeated residual stacks and the depth axis each
+grows along, e.g. {"h": "depth"} or HDiT's {"down": "depth_outer", "up": "depth_outer",
+"mid": "depth_mid"}. Trace the model with one block per stack; residual adds inside a stack
+become residual ops on that stack's stream (at the branch scale the code uses), and every
+block's parameters map to the representative block's rules.
 """
 from __future__ import annotations
 
 import math
 import operator
+import re
 from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import Any, Callable, Mapping
@@ -99,16 +106,22 @@ class Traced:
     base_init: dict[str, tuple[str, float]] = field(default_factory=dict)   # name -> ("const"|"normal", value)
     multiplier_names: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
+    stacks: dict[str, str] = field(default_factory=dict)    # module prefix -> depth axis
 
     def engine_name(self, torch_name: str) -> str:
+        for prefix in self.stacks:
+            m = re.match(rf"^{re.escape(prefix)}\.(\d+)\.(.*)$", torch_name)
+            if m:
+                torch_name = f"{prefix}.0.{m.group(2)}"   # every block maps to the representative block
         return self.aliases.get(torch_name, torch_name)
 
-    def ratios(self, width: float) -> dict[str, float]:
-        return {"width": width / self.widths[0]}
+    def ratios(self, width: float, depths: Mapping[str, float] | None = None) -> dict[str, float]:
+        """Axis ratios for a model of this width and these depths (blocks per stack axis; base 1)."""
+        return {"width": width / self.widths[0], **dict(depths or {})}
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float, base_lr: float,
-                     base_eps: float | None = None) -> list[dict]:
-        ratios, groups = self.ratios(width), []
+                     base_eps: float | None = None, depths: Mapping[str, float] | None = None) -> list[dict]:
+        ratios, groups = self.ratios(width, depths), []
         for name, p in model.named_parameters():
             r = rules[self.engine_name(name)]
             group = {"params": [p], "name": name, "lr": base_lr * r.lr.value(ratios)}
@@ -118,9 +131,10 @@ class Traced:
         return groups
 
     @torch.no_grad()
-    def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float) -> None:
+    def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float,
+              depths: Mapping[str, float] | None = None) -> None:
         """Re-initialise with the base model's init (measured at the base width) scaled by the rules."""
-        ratios = self.ratios(width)
+        ratios = self.ratios(width, depths)
         for name, p in model.named_parameters():
             kind, value = self.base_init[self.engine_name(name)]
             rule = rules[self.engine_name(name)]
@@ -141,7 +155,8 @@ class Traced:
 
 
 def trace(build: Callable[[float], nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float],
-          layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None) -> Traced:
+          layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
+          stacks: Mapping[str, str] | None = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
 
     ``example(model)`` returns example inputs; ``layouts`` gives each input's axis roles as a
@@ -158,20 +173,23 @@ def trace(build: Callable[[float], nn.Module], example: Callable[[nn.Module], tu
         with torch.no_grad():
             rec.run(*example(m))
         records.append(rec.values)
-    builder = _Builder(widths, models, gms, records, layouts, free or {})
+    builder = _Builder(widths, models, gms, records, layouts, free or {}, dict(stacks or {}))
     builder.run()
     return builder.result
 
 
 class _Builder:
-    def __init__(self, widths, models, gms, records, layouts, free):
+    def __init__(self, widths, models, gms, records, layouts, free, stacks):
         self.widths, self.models, self.gms, self.records = widths, models, gms, records
-        self.layouts, self.free = layouts, free
+        self.layouts, self.free, self.stacks = layouts, free, stacks
+        self.stream_input: dict[str, str] = {}     # stack prefix -> name of the node that enters it
+        self.streams: dict[str, Value] = {}        # stack prefix -> its stream value
+        self.current_stack: str | None = None
         self.g = Graph()
         self.dims: dict[tuple[int, int], Dim] = {}
         self.values: dict[str, Any] = {}
         self.param_owner: dict[int, str] = {}      # data_ptr -> first parameter name (tied weights)
-        self.traced = Traced(self.g, widths)
+        self.traced = Traced(self.g, widths, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
         self.params = [dict(m.named_parameters(remove_duplicate=False)) for m in models]
 
@@ -203,7 +221,49 @@ class _Builder:
         return tuple(self.records[0][node.name].shape), tuple(self.records[1][node.name].shape)
 
     def val(self, arg):
-        return self.values[arg.name] if isinstance(arg, fx.Node) else arg
+        if not isinstance(arg, fx.Node):
+            return arg
+        prefix = self.current_stack
+        if prefix is not None and self.stream_input.get(prefix) == arg.name:
+            return self.stream(prefix, self.values[arg.name])
+        return self.values[arg.name]
+
+    # ----- residual stacks ----------------------------------------------------------------------
+    def stack_of(self, node) -> str | None:
+        paths = (node.meta.get("nn_module_stack") or {}).keys()
+        for prefix in self.stacks:
+            if any(p == prefix or p.startswith(prefix + ".") for p in paths):
+                return prefix
+        return None
+
+    def find_stream_inputs(self, nodes) -> None:
+        """For each stack, the node whose value enters it as the residual stream: the operand of
+        the stack's first residual add that is computed outside the stack."""
+        for n in nodes:
+            prefix = self.stack_of(n)
+            if prefix is None or prefix in self.stream_input:
+                continue
+            if n.op == "call_function" and n.target in (operator.add, torch.add, operator.iadd):
+                outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
+                if len(outside) == 1:
+                    self.stream_input[prefix] = outside[0].name
+        missing = set(self.stacks) - set(self.stream_input)
+        if missing:
+            raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
+
+    def stream(self, prefix: str, x: Value) -> Value:
+        if prefix not in self.streams:
+            depth = Mono.of(**{self.stacks[prefix]: 1})
+            self.streams[prefix] = Value(self.g.stream(x.tensor, f"{prefix}.stream", depth=depth), x.axes)
+        return self.streams[prefix]
+
+    def is_stream(self, v, prefix: str) -> bool:
+        if not isinstance(v, Value) or v.tensor is None:
+            return False
+        try:
+            return Graph.stream_of(v.tensor).name == f"{prefix}.stream"
+        except ValueError:
+            return False
 
     def feat_dims(self, axes: list[Axis]) -> tuple[Dim, ...]:
         return tuple(a.dim for a in axes if a.role == "feat")
@@ -225,10 +285,13 @@ class _Builder:
         nodes = [list(gm.graph.nodes) for gm in self.gms]
         if len(nodes[0]) != len(nodes[1]):
             raise FrontendError("the two widths trace to different graphs")
+        self.find_stream_inputs(nodes[0])
         for n1, n2 in zip(*nodes):
             if (n1.op, n1.target) != (n2.op, n2.target):
                 raise FrontendError(f"the two widths trace differently at {n1.name}")
+            self.current_stack = self.stack_of(n1)
             self.values[n1.name] = self.visit(n1, n2)
+        self.current_stack = None
 
     def visit(self, n1, n2):
         op = n1.op
@@ -423,6 +486,11 @@ class _Builder:
             return a
         if not isinstance(a, Value) or a.kind == "const":
             return b
+        prefix = self.current_stack
+        if prefix is not None:
+            for skip, branch in ((a, b), (b, a)):
+                if self.is_stream(skip, prefix) and not self.is_stream(branch, prefix):
+                    return Value(self.g.residual(skip.tensor, branch.tensor, n.name, scale=ONE), skip.axes)
         if self.feat_dims(a.axes) != self.feat_dims(b.axes):
             raise FrontendError(f"{n.name}: adding tensors with different features")
         axes = a.axes if len(a.axes) >= len(b.axes) else b.axes

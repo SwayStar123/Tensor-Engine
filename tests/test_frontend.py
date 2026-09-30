@@ -100,3 +100,27 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     for name in ("wk", "wv"):
         rule = r[f"blocks.0.{name}.weight"]
         assert (rule.init_std, rule.lr) == (n(-1), n(-1)), name
+
+
+def test_gpt_depth_from_plain_residual_code():
+    """Plain x + f(x) residuals, stacks declared: the engine puts CompleteP's depth scaling on the
+    branch output projections (init and lr x 1/L) instead of a branch multiplier the code lacks."""
+    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    d = derive(t.graph)
+    r = parameterize(d, Adam())
+    assert d.issues == []
+    L = lambda p: Mono.of(depth=p)  # noqa: E731
+    for name in ("h.0.c_proj.weight", "h.0.c_out.weight"):
+        assert (r[name].init_std, r[name].lr) == (n("-1/2") + L(-1), n(-1) + L(-1)), name
+    for name in ("h.0.c_attn.weight", "h.0.c_fc.weight"):
+        assert (r[name].lr, r[name].eps) == (n(-1), n(-1) + L(-1)), name
+    assert t.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
+
+
+def test_param_groups_cover_every_block_of_a_deeper_model():
+    t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    r = parameterize(derive(t.graph), Adam())
+    model = GPT(32, n_layer=4)
+    groups = {g["name"]: g for g in t.param_groups(model, r, 32, base_lr=1e-2, depths={"depth": 4})}
+    assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
+    assert groups["h.3.c_fc.weight"]["lr"] == 1e-2

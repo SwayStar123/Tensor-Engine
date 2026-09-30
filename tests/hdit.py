@@ -5,8 +5,9 @@ Kept from the reference: token merge/split between levels of different width, Ad
 conditioning from a mapping network (Fourier features -> GEGLU MLP), cosine-similarity
 attention with a learned per-head scale, rotary embeddings on part of each head, GEGLU
 feed-forwards, lerp skip connections with a learned factor, zero-initialised output
-projections. Simplified: global attention at every level (the reference uses neighbourhood
-attention at high resolution), one layer per level, no augmentation or class conditioning.
+projections, separate depths for the outer (encoder/decoder) and middle levels. Simplified:
+global attention at every level (the reference uses neighbourhood attention at high
+resolution), no augmentation or class conditioning.
 """
 import math
 
@@ -144,7 +145,8 @@ class MappingBlock(nn.Module):
 class HDiT(nn.Module):
     """Two levels: width w at 16x16 tokens, 2w at 8x8 (32x32 images, patch 2); mapping width w."""
 
-    def __init__(self, width: int, d_head: int = 16, image: int = 32, mapping_fixed: bool = False):
+    def __init__(self, width: int, d_head: int = 16, image: int = 32, mapping_fixed: bool = False,
+                 depth_outer: int = 1, depth_mid: int = 1):
         super().__init__()
         w0, w1 = width, 2 * width
         d_map = 64 if mapping_fixed else width
@@ -155,11 +157,11 @@ class HDiT(nn.Module):
         self.mapping_in = nn.RMSNorm(d_map)
         self.mapping = MappingBlock(d_map)
         self.mapping_out = nn.RMSNorm(d_map)
-        self.down = Layer(w0, d_head, d_map, grid0)
+        self.down = nn.ModuleList([Layer(w0, d_head, d_map, grid0) for _ in range(depth_outer)])
         self.merge = TokenMerge(w0, w1)
-        self.mid = Layer(w1, d_head, d_map, grid1)
+        self.mid = nn.ModuleList([Layer(w1, d_head, d_map, grid1) for _ in range(depth_mid)])
         self.split = TokenSplit(w1, w0)
-        self.up = Layer(w0, d_head, d_map, grid0)
+        self.up = nn.ModuleList([Layer(w0, d_head, d_map, grid0) for _ in range(depth_outer)])
         self.out_norm = nn.RMSNorm(w0)
         self.patch_out = TokenSplit(w0, 3, skip=False)
         nn.init.zeros_(self.patch_out.proj.weight)
@@ -167,7 +169,13 @@ class HDiT(nn.Module):
     def forward(self, x, c_noise):
         cond = self.mapping_out(self.mapping(self.mapping_in(self.time_in(self.fourier(c_noise)))))
         x = self.patch_in(x.movedim(1, -1))
-        skip = self.down(x, cond)
-        x = self.mid(self.merge(skip), cond)
-        x = self.up(self.split(x, skip), cond)
+        for layer in self.down:
+            x = layer(x, cond)
+        skip = x
+        x = self.merge(x)
+        for layer in self.mid:
+            x = layer(x, cond)
+        x = self.split(x, skip)
+        for layer in self.up:
+            x = layer(x, cond)
         return self.patch_out(self.out_norm(x)).movedim(-1, 1)
