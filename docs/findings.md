@@ -3,7 +3,37 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
-## 2026-09-30 — HDiT LR transfer confirmed at widths 64-512
+## 2026-09-30 — HDiT: engine rules cut lr drift ~3x but over-correct; independent level widths
+
+**Bracketed sweep with sub-grid optima** (`lr_transfer.py --arch hdit --widths 64,512`, lr 2^-13..2^-6,
+2 seeds, per-seed parabola fit in log-lr; ranges are the seeds):
+- engine: optimum 2^-8.89 [-9.08, -8.70] at width 64, 2^-7.95 [-8.18, -7.71] at 512: +0.94 octaves;
+- standard: 2^-8.48 [-8.62, -8.33] at 64, 2^-11.07 [-11.16, -10.98] at 512: -2.59 octaves.
+The engine reduces the drift ~3x but does not remove it, and over-corrects (its optimum rises with
+width): the implied hidden-lr exponent is ~ -0.69, not -1. Best loss at 512: 0.1584 vs 0.1597.
+
+**Independent level widths** (`trace(..., axes=...)`, `HDiT(width_outer=, width_mid=)`): merge (outer ->
+middle) gets init and lr ~ 1/width_outer (a readout of the outer level, an input layer of the middle),
+split ~ 1/width_mid, each level's weights only their own axis, no coupling. Coordinate check varying each
+width alone (`experiments/coord_check_axes.py`): engine median slope +0.04 / -0.07 vs standard +0.73 /
++0.10, but merge/split changes shrink as width_outer grows (slopes about -0.4), starving the middle level.
+
+**Hypothesis (untested).** Both are the same over-correction: the 1/n rule assumes rank-one-like updates
+acting coherently over the whole fan-in. With ~8000 positions per batch against widths 64-512, the summed
+gradient is high-rank and Adam's update acts more like a flat-spectrum update (n^-1/2); n^-0.69 lies
+between. The update structure would then be a crossover in fan-in vs positions per batch (an envelope
+rule), tying in with the depth-coherence finding. Test: far fewer positions per batch should shrink the
+drift.
+
+## 2026-09-30 — HDiT LR transfer at widths 64-512 (weaker than first stated)
+
+Correction (user review): this sweep does not show the optimum staying put. The engine's best lr moved
+2^-9 -> 2^-8 between widths 64 and 128, and at width 512 neighbouring lrs differ by 0.0005, inside the
+noise of 2 seeds; what it shows is a flatter, width-stable basin. Standard's optimum is not bracketed at
+256-512 (2^-10 is the grid edge), so nothing can be said about where it sits, only that high lrs blow up.
+A better test: grid extended both ways and a parabola fit in log-lr for a sub-grid optimum per width.
+
+Original entry:
 
 `experiments/lr_transfer.py --arch hdit --widths 64,128,256,512` (CIFAR-10 diffusion, 400 steps,
 2 seeds, lr 2^-10..2^-6; plot `results/lr_transfer_hdit.png`):
