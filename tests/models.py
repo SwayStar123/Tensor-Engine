@@ -56,7 +56,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
                      tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
-                     logit_scale: bool = False, pos_embed: bool = False) -> Graph:
+                     logit_scale: bool = False, pos_embed: bool = False, modern: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -68,6 +68,8 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     learned per-channel step, h <- Norm(h + a (block(h) - h)); no final norm.
     ``logit_scale``: a learned per-vocab scale on the logits (nGPT's s_z).
     ``pos_embed``: a learned absolute position embedding added to the token embedding.
+    ``modern``: RoPE on q and k (after QK-norm) and a SwiGLU MLP, as in Llama / Qwen3 / OLMo2
+    (RMSNorm and no biases are the defaults).
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
@@ -90,6 +92,8 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     if qk_norm:
         q = g.norm(q, "q_norm", over=(head_dim,), gain_dims=(head_dim,))
         k = g.norm(k, "k_norm", over=(head_dim,), gain_dims=(head_dim,))
+    if modern:
+        q, k = g.rope(q, "q_rope", over=head_dim), g.rope(k, "k_rope", over=head_dim)
     # Attention's scale normalises a per-head dot product: free in width, not in depth.
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
@@ -102,7 +106,10 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
 
     h = add(h, lin(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     m = h if normalized else g.norm(h, "ln_mlp")
-    u = g.act(lin(m, d_ff, "W_up"), "gelu", name="act")
+    if modern:
+        u = g.mul(g.act(lin(m, d_ff, "W_gate"), "silu", name="gate"), lin(m, d_ff, "W_up"), "act")
+    else:
+        u = g.act(lin(m, d_ff, "W_up"), "gelu", name="act")
     h = add(h, lin(u, d, "W_down"), "res_mlp")
     final = h if normalized else g.norm(h, "ln_f")
     if tied:

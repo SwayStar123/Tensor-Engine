@@ -195,6 +195,8 @@ class GraphModel(torch.nn.Module):
             out = xs[0] * self.factor(op)
         elif k == "reshape":
             out = xs[0].reshape(*xs[0].shape[:2], *[self.shape.size(self.graph, d.name) for d in op.output.dims])
+        elif k == "rope":
+            out = _rope(xs[0], len(xs[0].shape) - 2 - (len(op.output.dims) - 1))
         elif k == "contract":
             n = len(op.attrs["over"])
             q, kk = xs[0].flatten(-n) if n > 1 else xs[0], xs[1].flatten(-n) if n > 1 else xs[1]
@@ -224,6 +226,19 @@ class GraphModel(torch.nn.Module):
             if self._retain and out.requires_grad:
                 out.retain_grad()
             recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
+
+
+def _rope(x: torch.Tensor, lead: int, base: float = 10000.0) -> torch.Tensor:
+    """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` = number of dims between
+    T and the last."""
+    T, d = x.shape[1], x.shape[-1]
+    inv = base ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
+    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]      # (T, d/2)
+    cos, sin = angles.cos(), angles.sin()
+    shape = (1, T) + (1,) * lead + (d // 2,)
+    cos, sin = cos.view(shape), sin.view(shape)
+    x1, x2 = x[..., : d // 2], x[..., d // 2:]
+    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None) -> list[dict]:

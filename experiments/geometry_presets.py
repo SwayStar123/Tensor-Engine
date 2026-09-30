@@ -3,7 +3,8 @@
 Each preset (`tensor_engine.geometry.PRESETS`) picks a stream (pre-norm or nGPT's normalised one),
 an optimizer descriptor (Adam, or a `Sphere`) and a gauge; the engine derives every init scale,
 multiplier, residual step and lr exponent for it. The model is the engine's pre-norm/nGPT
-transformer (`tests.models.deep_transformer`) run through `GraphModel` on TinyStories bytes; one
+transformer (`tests.models.deep_transformer(modern=True)`: RoPE, SwiGLU, RMSNorm, QK-norm, no
+biases) run through `GraphModel` on TinyStories bytes; one
 global base lr is swept per preset and width. Good geometry = low loss, the same best lr at every
 width, and a wide basin.
 
@@ -25,7 +26,7 @@ from tests.models import deep_transformer
 from experiments.lr_transfer import fit_optimum
 from experiments.position_correlation import DATA, windows
 
-BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 256, "ctx": 128}
+BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}   # SwiGLU: d_ff ~ 8/3 d
 BASE_DEPTH = {"stream": 2}
 SEQ, BATCH = 128, 16
 
@@ -54,7 +55,7 @@ def group_of(name: str, matrix: bool) -> str:
 def train(preset: str, width: float, lr: float, seed: int, steps: int, split, multipliers=None,
           logit_scale: bool = False) -> float:
     geometry = PRESETS[preset]
-    graph = deep_transformer(stream=geometry.stream, logit_scale=logit_scale, pos_embed=True)
+    graph = deep_transformer(stream=geometry.stream, logit_scale=logit_scale, modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
@@ -86,7 +87,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--presets", default="mup,unit,hyperp,ngpt,synthesis")
     ap.add_argument("--widths", default="2,8")                  # d_model 128, 512
-    ap.add_argument("--log2-lrs", default="-9,-8,-7,-6,-5,-4,-3")
+    ap.add_argument("--log2-lrs", default="-11,-9,-7,-5,-3")
     ap.add_argument("--seeds", type=int, default=2)
     ap.add_argument("--steps", type=int, default=488)
     ap.add_argument("--logit-scale", action="store_true", help="learned per-vocab logit scale (nGPT's s_z)")

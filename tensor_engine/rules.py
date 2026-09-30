@@ -264,7 +264,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         return [xs[0] + xs[1]]
     if kind == "scale":
         return [x + ctx.factor(op)]
-    if kind in ("reshape", "stream", "expand"):
+    if kind in ("reshape", "stream", "expand", "rope"):
         return [x]
     if kind == "concat":
         return list(xs)
@@ -361,7 +361,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
     if kind == "scale":
         return _keep(_sum(dx, ctx.factor(op)))
-    if kind in ("reshape", "stream", "expand"):
+    if kind in ("reshape", "stream", "expand", "rope"):   # rope: a fixed rotation per position
         return _keep(dx)
     if kind == "concat":
         return _keep(*dxs)
@@ -406,7 +406,7 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
             # grown part: acts on g like an update acts on x, with the fans swapped
             terms += [g + p.grown + gain for gain in update_gains(fo, fi, _structure(op, a), _positions(op))]
         return [mono_max(terms)]
-    if kind in ("bias", "act", "reshape", "stream"):
+    if kind in ("bias", "act", "reshape", "stream", "rope"):
         return [g]
     if kind == "concat":
         return [g for _ in op.inputs]

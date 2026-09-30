@@ -248,6 +248,13 @@ class Graph:
         return self._op("contract", (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
                         factor=scale, free_axes=free_axes)
 
+    def rope(self, x: Tensor, name: str, over: Dim) -> Tensor:
+        """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
+        position-dependent angles. Orthogonal at every position, so scales, changes and gradients
+        pass through unchanged."""
+        self._suffix(x, (over,))
+        return self._op("rope", (x,), x.dims, name, over=over)
+
     def softmax(self, x: Tensor, name: str) -> Tensor:
         """Softmax over the implicit key positions (``self.seq`` of them)."""
         return self._op("softmax", (x,), x.dims, name, keys=self.seq)
