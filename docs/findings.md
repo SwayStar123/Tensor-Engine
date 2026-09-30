@@ -194,6 +194,11 @@ then t* every 100 steps, smoothed in log space; 2000 steps, seed 0):
 - Cost: one Hessian-vector product per 100 steps.
 - The lr-free recipe (sphere + schedule-free + curvature feedback, c = 1/2) is now 0.023-0.025 behind
   tuned cosine. That is the sphere-averaging gap, not the estimator.
+- **Without schedule-free it fails** (momentum HyperP + `CurvatureFeedback`, 2000 steps). The angle
+  rises throughout training at every c (e.g. 2^-8.5 -> 2^-6.7 at c = 0.25, 2^-6.5 -> 2^-3.7 at c = 1).
+  Loss is 1.08-1.42 vs tuned cosine 0.966 / 0.840. Along a momentum direction t* keeps growing with
+  the step (edge-of-stability), so there is no fixed point near the optimum. Schedule-free's averaging
+  is what makes the feedback stable.
 - In the engine: `CurvatureFeedback(EngineOptimizer(schedule_free=True, lr_free=True), c)` reproduces
   the experiment exactly (loss 1.19176, angle 2^-3.78 at step 320). The optimizer's update direction is
   factored into `EngineOptimizer._direction`, bit-identical to before (max |diff| 0 on HyperP and muP,
