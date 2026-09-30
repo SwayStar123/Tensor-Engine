@@ -12,6 +12,8 @@ W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
 """
 from __future__ import annotations
 
+import contextlib
+
 import torch
 
 from .parameterize import Adam, Muon, Optimizer, Sphere
@@ -47,12 +49,22 @@ def update_config(optimizer: Optimizer, param, matrix: bool, stream_dims=frozens
 
 class EngineOptimizer(torch.optim.Optimizer):
     """Adam or Muon directions, optionally on a sphere of the parameter's init radius (per matrix or
-    per row), with the step either raw or normalised to lr * radius (see module docstring)."""
+    per row), with the step either raw or normalised to lr * radius (see module docstring).
 
-    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12):
+    ``schedule_free=True``: schedule-free training (Defazio et al. 2024) instead of momentum. Three
+    points per parameter: z takes the raw optimizer step (no first moment), x is a running average of
+    z weighted by lr^2 (c_t = lr_t^2 / sum lr^2), and the gradient is taken at
+    y = (1 - sf_beta) z + sf_beta x, which is what the parameter holds during training; evaluate at x
+    (`use_average`). On a sphere every combination is renormalised to the radius (the extrinsic
+    mean), so z, x and y all stay on it.
+    """
+
+    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
+                 sf_beta: float = 0.9):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
+        self.schedule_free, self.sf_beta = schedule_free, sf_beta
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:
@@ -60,6 +72,10 @@ class EngineOptimizer(torch.optim.Optimizer):
         if per != "row":
             return m.norm()
         return m.norm(dim=1 if side == "in" else 0, keepdim=True)
+
+    def _retract(self, m: torch.Tensor, group, state) -> None:
+        if group["sphere"]:
+            m.mul_(state["radius"] / self._norms(m, group["per"], group["side"]).clamp_min(1e-12))
 
     @torch.no_grad()
     def step(self):
@@ -78,19 +94,61 @@ class EngineOptimizer(torch.optim.Optimizer):
                     state["v"] = torch.zeros_like(p)
                     if sphere:
                         state["radius"] = self._norms(matrix, per, side).clone()
+                    if self.schedule_free:
+                        state["z"] = matrix.detach().clone()
+                        state["x"] = matrix.detach().clone()
+                        state["lr_sq"] = 0.0
                 state["t"] += 1
                 g, t = p.grad, state["t"]
+                b1, b2 = group["betas"]
                 if group["direction"] == "muon":
-                    state["m"].mul_(group["momentum"]).add_(g)
-                    u = orthogonalise((g + group["momentum"] * state["m"]).reshape(rows, -1))    # Nesterov
+                    if self.schedule_free:
+                        u = orthogonalise(g.reshape(rows, -1))
+                    else:
+                        state["m"].mul_(group["momentum"]).add_(g)
+                        u = orthogonalise((g + group["momentum"] * state["m"]).reshape(rows, -1))    # Nesterov
                 else:
-                    b1, b2 = group["betas"]
-                    state["m"].mul_(b1).add_(g, alpha=1 - b1)
                     state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-                    u = (state["m"] / (1 - b1 ** t)) / ((state["v"] / (1 - b2 ** t)).sqrt() + group["eps"])
+                    denom = (state["v"] / (1 - b2 ** t)).sqrt() + group["eps"]
+                    if self.schedule_free:
+                        u = g / denom
+                    else:
+                        state["m"].mul_(b1).add_(g, alpha=1 - b1)
+                        u = (state["m"] / (1 - b1 ** t)) / denom
                     u = u.reshape(rows, -1)
                 if sphere and group["step"] == "normalized":
                     u = u * state["radius"] / self._norms(u, per, side).clamp_min(1e-12)
-                matrix.sub_(u, alpha=group["lr"])
-                if sphere:
-                    matrix.mul_(state["radius"] / self._norms(matrix, per, side).clamp_min(1e-12))
+                if not self.schedule_free:
+                    matrix.sub_(u, alpha=group["lr"])
+                    self._retract(matrix, group, state)
+                    continue
+                z, x = state["z"], state["x"]
+                z.sub_(u, alpha=group["lr"])
+                self._retract(z, group, state)
+                state["lr_sq"] += group["lr"] ** 2
+                c = group["lr"] ** 2 / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
+                x.mul_(1 - c).add_(z, alpha=c)
+                self._retract(x, group, state)
+                matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
+                self._retract(matrix, group, state)
+
+    @contextlib.contextmanager
+    def use_average(self):
+        """Temporarily put the averaged point x into the parameters (for evaluation)."""
+        if not self.schedule_free:
+            yield
+            return
+        saved = []
+        with torch.no_grad():
+            for group in self.param_groups:
+                for p in group["params"]:
+                    state = self.state.get(p)
+                    if state and "x" in state:
+                        saved.append((p, p.detach().clone()))
+                        p.view_as(state["x"]).copy_(state["x"])
+        try:
+            yield
+        finally:
+            with torch.no_grad():
+                for p, y in saved:
+                    p.copy_(y)
