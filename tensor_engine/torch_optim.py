@@ -66,9 +66,10 @@ class EngineOptimizer(torch.optim.Optimizer):
     points per parameter: z takes the raw optimizer step (no first moment), x is a running average of
     z weighted by (running max of lr)^2 as in the reference, and the gradient is taken at
     y = (1 - sf_beta) z + sf_beta x, which is what the parameter holds during training; evaluate at x
-    (`use_average`). On a sphere, ``sphere_average`` says which points are renormalised to the radius:
-    "extrinsic" (default) z, x and y; "euclidean" z and y, the average x keeps its (smaller) Euclidean
-    norm; "free" only z.
+    (`use_average`). On a sphere, ``sphere_average`` says how points are combined: "extrinsic"
+    (default) blends and renormalises to the radius (nlerp: slower than the arc for far-apart points,
+    so the running average lags); "geodesic" interpolates along the great circle (slerp: the
+    intrinsic running mean); "euclidean" leaves the average x off the sphere; "free" also y.
 
     ``lr_free=True``: no learning rate. Each group's ``lr`` is read as its engine ratio (build the
     groups with base lr 1) and the optimizer sets one global step angle eta itself, by
@@ -87,7 +88,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
         self.schedule_free, self.sf_beta = schedule_free, sf_beta
-        if sphere_average not in ("extrinsic", "euclidean", "free"):
+        if sphere_average not in ("extrinsic", "geodesic", "euclidean", "free"):
             raise ValueError(f"unknown sphere_average {sphere_average!r}")
         self.sphere_average = sphere_average
         self.lr_free = lr_free
@@ -174,12 +175,32 @@ class EngineOptimizer(torch.optim.Optimizer):
                 state["lr_max"] = max(state.get("lr_max", 0.0), group["lr"])
                 state["lr_sq"] += state["lr_max"] ** 2
                 c = state["lr_max"] ** 2 / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
+                if self.sphere_average == "geodesic" and sphere:
+                    x.copy_(self._slerp(x, z, c, group))
+                    matrix.copy_(self._slerp(z, x, self.sf_beta, group))
+                    continue
                 x.mul_(1 - c).add_(z, alpha=c)
                 if self.sphere_average == "extrinsic":      # else the average keeps its Euclidean norm
                     self._retract(x, group, state)
                 matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
                 if self.sphere_average != "free":
                     self._retract(matrix, group, state)
+
+    def _slerp(self, a: torch.Tensor, b: torch.Tensor, c: float, group) -> torch.Tensor:
+        """Point a fraction c of the way from a to b along the great circle, for points on the same sphere
+        (per matrix, or per row / column vector as the group's ``per`` and ``side`` say)."""
+        if group["per"] == "row":
+            dim = 1 if group["side"] == "in" else 0
+            dot = (a * b).sum(dim, keepdim=True)
+            norm = a.norm(dim=dim, keepdim=True) * b.norm(dim=dim, keepdim=True)
+        else:
+            dot, norm = (a * b).sum(), a.norm() * b.norm()
+        theta = torch.arccos((dot / norm.clamp_min(1e-30)).clamp(-1.0, 1.0))
+        sin = torch.sin(theta)
+        small = sin < 1e-6
+        wa = torch.where(small, torch.full_like(theta, 1 - c), torch.sin((1 - c) * theta) / sin.clamp_min(1e-6))
+        wb = torch.where(small, torch.full_like(theta, c), torch.sin(c * theta) / sin.clamp_min(1e-6))
+        return a * wa + b * wb
 
     def _direction(self, group, p, state, g: torch.Tensor, commit: bool) -> torch.Tensor:
         """The update direction (a (fan_out, fan_in) matrix view, sphere-normalised) for gradient g at

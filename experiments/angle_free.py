@@ -149,7 +149,7 @@ def main():
     ap.add_argument("--first-seed", type=int, default=0)
     ap.add_argument("--depth", type=float, default=1.0, help="depth ratio (blocks = 2 x depth)")
     ap.add_argument("--preset", default="hyperp")
-    ap.add_argument("--sphere-average", default="extrinsic", choices=("extrinsic", "euclidean", "free"))
+    ap.add_argument("--sphere-average", default="extrinsic", choices=("extrinsic", "geodesic", "euclidean", "free"))
     ap.add_argument("--sf-beta", type=float, default=0.9)
     ap.add_argument("--curv-c", default="0.6", help="comma list of c values for sf-curv")
     args = ap.parse_args()
