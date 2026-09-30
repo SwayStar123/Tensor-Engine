@@ -66,8 +66,9 @@ class EngineOptimizer(torch.optim.Optimizer):
     points per parameter: z takes the raw optimizer step (no first moment), x is a running average of
     z weighted by (running max of lr)^2 as in the reference, and the gradient is taken at
     y = (1 - sf_beta) z + sf_beta x, which is what the parameter holds during training; evaluate at x
-    (`use_average`). On a sphere every combination is renormalised to the radius (the extrinsic
-    mean), so z, x and y all stay on it.
+    (`use_average`). On a sphere, ``sphere_average`` says which points are renormalised to the radius:
+    "extrinsic" (default) z, x and y; "euclidean" z and y, the average x keeps its (smaller) Euclidean
+    norm; "free" only z.
 
     ``lr_free=True``: no learning rate. Each group's ``lr`` is read as its engine ratio (build the
     groups with base lr 1) and the optimizer sets one global step angle eta itself, by
@@ -80,11 +81,15 @@ class EngineOptimizer(torch.optim.Optimizer):
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
-                 sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1):
+                 sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
+                 sphere_average: str = "extrinsic"):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
         self.schedule_free, self.sf_beta = schedule_free, sf_beta
+        if sphere_average not in ("extrinsic", "euclidean", "free"):
+            raise ValueError(f"unknown sphere_average {sphere_average!r}")
+        self.sphere_average = sphere_average
         self.lr_free = lr_free
         if lr_free:
             self.ratios = [g["lr"] for g in self.param_groups]
@@ -185,9 +190,11 @@ class EngineOptimizer(torch.optim.Optimizer):
                 state["lr_sq"] += state["lr_max"] ** 2
                 c = state["lr_max"] ** 2 / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
                 x.mul_(1 - c).add_(z, alpha=c)
-                self._retract(x, group, state)
+                if self.sphere_average == "extrinsic":      # else the average keeps its Euclidean norm
+                    self._retract(x, group, state)
                 matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
-                self._retract(matrix, group, state)
+                if self.sphere_average != "free":
+                    self._retract(matrix, group, state)
 
     @contextlib.contextmanager
     def use_average(self):
