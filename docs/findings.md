@@ -143,10 +143,14 @@ The lr-free gap to tuned cosine is 0.035-0.041 for every seed and width.
 - schedule-free: best 0.979 (2^-5), i.e. it *beats* cosine by 0.02, as the paper claims.
 
 On the sphere it trails cosine by 0.018. So the averaging on the sphere is at fault, not schedule-free.
-Sphere + cosine (0.940) is still the best overall. Hypothesis: the Euclidean average of points spread
-over the sphere lies inside the ball (a smaller norm, acting like weight decay or temperature), which
-the extrinsic mean removes by renormalising. Testing `EngineOptimizer(sphere_average="euclidean")`
-(average x keeps its norm) and "free".
+Sphere + cosine (0.940) is still the best overall.
+
+**Refuted: letting the average keep its Euclidean norm** (`sphere_average="euclidean"`, z and y on the
+sphere). Loss 1.101 / 1.448 / 2.203 at 2^-5 / 2^-4 / 2^-3, vs 0.994 / 0.965 / 0.958 for the extrinsic
+mean. z rotates ~90 degrees, so its Euclidean average shrinks far inside the ball, and evaluating
+there is a large temperature change. The extrinsic mean is the right sphere average. The gap must come
+from averaging over a z path that decorrelates almost completely. Next: the interpolation beta
+(gradient point closer to the average).
 
 **Curvature along schedule-free steps** (`experiments/sf_curvature.py`): t* = -g.s / s'Hs along the
 optimizer's update direction at y, on a held-out batch, median over training:
