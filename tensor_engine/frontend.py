@@ -123,9 +123,13 @@ class Traced:
         ratios = self.ratios(width)
         for name, p in model.named_parameters():
             kind, value = self.base_init[self.engine_name(name)]
-            scale = rules[self.engine_name(name)].init_std.value(ratios)
+            rule = rules[self.engine_name(name)]
+            if rule.init_std is None or (kind == "const" and value == 0):
+                p.zero_()
+                continue
+            scale = rule.init_std.value(ratios)
             if kind == "const":
-                p.fill_(value * scale if value != 0 else 0.0)
+                p.fill_(value * scale)
             else:
                 p.normal_(0.0, value * scale)
 
@@ -203,6 +207,9 @@ class _Builder:
 
     def feat_dims(self, axes: list[Axis]) -> tuple[Dim, ...]:
         return tuple(a.dim for a in axes if a.role == "feat")
+
+    def is_zero(self, name: str) -> bool:
+        return self.traced.base_init.get(name) == ("const", 0.0)
 
     def record_param(self, name: str, p: torch.Tensor) -> None:
         if name in self.traced.base_init:
@@ -295,7 +302,7 @@ class _Builder:
             kernel = self.dim(k, k) if (k, k) not in self.dims else self.dims[(k, k)]
             name = f"{path}.weight"
             self.record_param(name, mod.weight)
-            y = self.g.conv(x.tensor, out, kernel, name)
+            y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias, n.name)
             axes = [x.axes[0], Axis("feat", out)] + [Axis("pos") for _ in s1[2:]]
@@ -336,7 +343,7 @@ class _Builder:
                                     "otherwise it duplicates the weight's own scale")
             self.param_owner[weight.data_ptr()] = name
             self.record_param(name, weight)
-            return self.g.linear(x, out, name)
+            return self.g.linear(x, out, name, zero_init=self.is_zero(name))
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         self.traced.aliases[name] = owner
         return self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE, free_axes=free)

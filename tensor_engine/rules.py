@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .exponents import ONE, Mono, frac
+from .exponents import ONE, Mono, frac, mono_max
 from .graph import BOUNDED_INPUT, Graph, Op, total_size
 
 
@@ -93,8 +93,18 @@ class Context(Protocol):
 
 @dataclass(frozen=True)
 class ParamScales:
-    sigma: Any  # exponent of effective-weight entries at init
-    mu: Any     # exponent of effective-weight entry changes per step
+    """A weight is a random init part plus a grown part (the sum of its updates).
+
+    sigma: entry scale of the random init part (None: zero init, no random part);
+    mu:    entry scale of one update step (None: parameters frozen, i.e. the "prop" and "local"
+           channels, which follow changes of the inputs only);
+    grown: entry scale of the accumulated updates, present whether or not updates are live.
+    The random part acts like a random matrix (CLT / spectral gains, rotating changes into the
+    "local" channel); the grown part acts like an update (aligned, keeping its channel).
+    """
+    sigma: Any
+    mu: Any
+    grown: Any = None
 
 
 # ----- gains of a sum over `size` terms (all exponents) -------------------------------------
@@ -182,7 +192,12 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     x = xs[0]
     kind = op.kind
     if kind == "linear":
-        return [p.sigma + init_gain(Graph.fans(op)[0]) + x + ctx.factor(op)]
+        fi, fo = Graph.fans(op)
+        k, a = ctx.factor(op), ctx.assumptions
+        if p.sigma is None:
+            # zero init: exactly zero at init; downstream ops see the size it grows to
+            return [p.grown + update_gain(fi, fo, a.update_alignment) + x + k]
+        return [p.sigma + init_gain(fi) + x + k]
     if kind == "bias":
         return [x, p.sigma]
     if kind == "act":
@@ -251,13 +266,13 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         fi, fo = Graph.fans(op)
         k = ctx.factor(op)                                                # fused multiplier of this use
         update = update_gain(fi, fo, a.update_alignment) + k
-        through_w = _sum(p.sigma, propagation_gain(fi, fo, a), dx, k)    # W @ dx
-        if ctx.channel == "shared" and through_w is not None:
-            ctx.emit("local", through_w)    # a random W rotates a shared change into a local one
-            through_w = None
+        random = _sum(p.sigma, propagation_gain(fi, fo, a), dx, k)       # random part of W @ dx
+        if ctx.channel == "shared" and random is not None:
+            ctx.emit("local", random)       # a random W rotates a shared change into a local one
+            random = None
         return _keep(_sum(mu, update, x),                                 # dW @ x
-                     through_w,
-                     _sum(mu, update, dx))                                 # dW @ dx
+                     random,
+                     _sum(p.grown, update, dx))                           # grown part of W @ dx: aligned
     if kind == "bias":
         return _keep(dx, mu)
     if kind == "act":
@@ -327,10 +342,12 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     if kind == "linear":
         fo = Graph.fans(op)[1]
         g = g + factor
-        through_init = g + p.sigma + init_gain(fo)                   # W^T @ g, CLT over fan_out
-        if a.gradient_scale != "training":
-            return [through_init]
-        return [through_init.max(g + p.mu + fo)]                     # + dW^T @ g, aligned
+        terms = []
+        if p.sigma is not None:
+            terms.append(g + p.sigma + init_gain(fo))               # random part: CLT over fan_out
+        if p.grown is not None and (a.gradient_scale == "training" or p.sigma is None):
+            terms.append(g + p.grown + fo)                          # grown part: aligned
+        return [mono_max(terms)]
     if kind in ("bias", "act", "reshape", "stream"):
         return [g]
     if kind == "concat":

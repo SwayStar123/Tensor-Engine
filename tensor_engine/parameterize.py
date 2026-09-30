@@ -38,7 +38,7 @@ class UnitInit(Gauge):
     name = "unit"
 
     def multiplier(self, r: ParamResult) -> Mono:
-        return r.sigma
+        return ONE if r.sigma is None else r.sigma
 
 
 # ----- optimizers ------------------------------------------------------------------------------
@@ -139,6 +139,8 @@ class Sphere(Optimizer):
         self.update_structure = direction.update_structure
 
     def lr(self, r, alpha):
+        if r.param.is_matrix and r.sigma is None:
+            raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
         return r.mu - r.sigma if r.param.is_matrix else Adam().lr(r, alpha)
 
     def eps(self, r, alpha):
@@ -155,7 +157,7 @@ class Rule:
     param: str
     shape: str
     multiplier: Mono
-    init_std: Mono
+    init_std: Mono | None               # None: zero init
     lr: Mono
     eps: Mono | None
     weight_decay: Mono | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
@@ -181,13 +183,14 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             lr, beta = lr + extra.lr, extra.one_minus_beta
             wd = None if wd is None else wd + extra.weight_decay
             eps = None if eps is None else eps + extra.eps
-        rules[name] = Rule(name, shape, alpha, r.sigma - alpha, lr, eps, wd, beta)
+        init = None if r.sigma is None else r.sigma - alpha
+        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta)
     return rules
 
 
 def format_table(rules: dict[str, Rule]) -> str:
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta")
-    rows = [header] + [(r.param, r.shape, str(r.multiplier), str(r.init_std), str(r.lr),
+    rows = [header] + [(r.param, r.shape, str(r.multiplier), "0" if r.init_std is None else str(r.init_std), str(r.lr),
                         "-" if r.eps is None else str(r.eps), "-" if r.weight_decay is None else str(r.weight_decay),
                         str(r.one_minus_beta))
                        for r in rules.values()]

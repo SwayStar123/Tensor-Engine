@@ -23,6 +23,9 @@ def init_(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios:
           base_std: float | Mapping[str, float] = 1.0) -> None:
     """Gaussian init with engine-scaled std. ``base_std`` may be per-parameter."""
     for name, p in params.items():
+        if rules[name].init_std is None:
+            p.zero_()
+            continue
         std = base_std[name] if isinstance(base_std, Mapping) else base_std
         p.normal_(0.0, std * rules[name].init_std.value(ratios))
 

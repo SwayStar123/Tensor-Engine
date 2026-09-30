@@ -41,6 +41,7 @@ class Param:
     name: str
     out_dims: tuple[Dim, ...]
     in_dims: tuple[Dim, ...] = ()   # empty for vector parameters (bias, gain)
+    zero_init: bool = False         # initialised at zero: the weight is built only from its updates
 
     @property
     def is_matrix(self) -> bool:
@@ -119,7 +120,7 @@ class Graph:
 
     # ----- parameterised ops --------------------------------------------------------
     def linear(self, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
-               scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None) -> Tensor:
+               scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False) -> Tensor:
         """Contract all of x's dims with a weight matrix of shape ``out + x.dims``.
 
         ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
@@ -129,7 +130,7 @@ class Graph:
         """
         out = _dims(out)
         if shared is None:
-            p = self._param(name, out, x.dims)
+            p = self._param(name, out, x.dims, zero_init=zero_init)
             return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False,
                             factor=scale, free_axes=free_axes)
         p = self.params[shared]
@@ -142,10 +143,10 @@ class Graph:
         return self._op("linear", (x,), out, name, param=p, transpose=transpose,
                         factor=scale, free_axes=free_axes)
 
-    def conv(self, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str) -> Tensor:
+    def conv(self, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
         """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
         applied at every spatial position (positions are implicit, like token positions)."""
-        p = self._param(name, _dims(out), x.dims + (kernel,))
+        p = self._param(name, _dims(out), x.dims + (kernel,), zero_init=zero_init)
         return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel)
 
     def gain(self, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
@@ -305,10 +306,11 @@ class Graph:
         self.tensors[name] = t
         return t
 
-    def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = ()) -> Param:
+    def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = (),
+               zero_init: bool = False) -> Param:
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (use linear(..., shared=name) to share weights)")
-        p = Param(name, out_dims, in_dims)
+        p = Param(name, out_dims, in_dims, zero_init)
         self.params[name] = p
         return p
 

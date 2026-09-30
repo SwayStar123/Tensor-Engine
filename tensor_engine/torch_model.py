@@ -86,6 +86,8 @@ class GraphModel(torch.nn.Module):
     def _init(self, op: Op, rule: Rule, base_std: Mapping[str, float]) -> torch.nn.Parameter:
         p = op.param
         shape = [self.shape.size(self.graph, d.name) for d in p.shape]
+        if rule.init_std is None:
+            return torch.nn.Parameter(torch.zeros(shape))
         scale = rule.init_std.value(self.shape.ratios)
         if op.kind == "norm":
             return torch.nn.Parameter(torch.ones(shape) * scale)        # gains start at their scale

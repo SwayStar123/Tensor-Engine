@@ -18,11 +18,13 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     d = derive(t.graph)
     r = parameterize(d, Adam())
     assert d.issues == [] and d.lazy() == {}
-    for name in ("down.attn.qkv_proj.weight", "mid.ff.down_proj.weight", "merge.proj.weight",
-                 "split.proj.weight", "down.attn.norm.linear.weight", "mapping.up_proj.weight"):
+    for name in ("down.attn.qkv_proj.weight", "merge.proj.weight", "split.proj.weight", "mapping.up_proj.weight"):
         assert (r[name].init_std, r[name].lr) == (n("-1/2"), n(-1)), name
+    # zero-initialised in HDiT (out/down projections, AdaNorm linears): same lr, init stays 0
+    for name in ("mid.ff.down_proj.weight", "down.attn.out_proj.weight", "down.attn.norm.linear.weight"):
+        assert (r[name].init_std, r[name].lr) == (None, n(-1)), name
     assert r["patch_in.proj.weight"].lr == Mono()                     # fixed 3x2x2 fan-in
-    assert (r["patch_out.proj.weight"].init_std, r["patch_out.proj.weight"].lr) == (n(-1), n(-1))
+    assert (r["patch_out.proj.weight"].init_std, r["patch_out.proj.weight"].lr) == (None, n(-1))
     assert r["down.attn.scale"].lr == Mono() and r["down.attn.scale"].eps == n(-1)   # per-head vector
     assert r["split.fac"].lr == Mono()
 
