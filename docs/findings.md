@@ -3,6 +3,43 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — What is shared across layers: direct updates yes, rotated changes mostly not
+
+**Decomposition** (`experiments/depth_decomposition.py`, 32 blocks, d_model 256): each
+block's MLP-output change splits into A = dW_down @ act (the last weight's own update) and
+B = W_down @ d(act) (earlier changes pushed through that block's random W_down).
+- A is largely coherent across layers: 3.3 of a possible 5.7 (iid tokens), 4.3-4.5 with
+  repeated tokens. Its direction is set by the shared backward signal.
+- B is incoherent (1.04 ~ random sum) for iid tokens, partly coherent (1.4-1.6) for
+  repeated tokens, and ~4x larger than A. It dominates at practical depths, which explains
+  the weak overall coherence below.
+
+**Effective positions, not raw count** (`experiments/depth_alignment.py`, fixed 256
+positions): fewer distinct tokens -> more depth coherence (64 blocks: 1.30 / 1.53 / 2.03 /
+3.14 for 256 / 16 / 4 / 1 distinct tokens; 4 distinct ~ the 8-position run). So the
+relevant quantity is the number of *independent* positions. Zipf/Heaps (distinct tokens
+~ T^(1/s)) would then make it a power of sequence length: a natural exponent knob.
+
+**Refuted mechanism** (`experiments/update_dilution.py`): a sign/Adam update's direct
+action on features barely shrinks with batch (P^-0.07 from 1 to 1024 positions), so
+"dilution by 1/sqrt(P_eff)" of the update's size is wrong; the effect is on direction.
+SGD's action scales exactly as 1/P_eff (1/P iid, 1/#distinct when repeated) — the linear
+batch-scaling rule falls out of the effective-position count.
+
+**Engine change.** Parameter-driven change is now split into a "shared" channel (set
+directly by an update: coherent over depth) and a "local" channel (rotated by a random init
+matrix: incoherent for independent positions). `local_depth_alignment` defaults to
+"aligned" (conservative: any fixed coherent fraction wins as L -> infinity at fixed batch),
+which keeps CompleteP/Complete(d)P's rules. With "independent", alpha = 1/2 needs the
+L^-1/2 LR correction only on stream-writing weights (W_o, W_down, their biases), and no
+block is lazy.
+
+**Test of that prediction** (`experiments/alpha_half_interior.py`, L = 2-32, 10 steps):
+inconclusive. Both rule sets are stable; the engine's variant grows slightly faster
+(stream slope +0.06 vs +0.02 iid; +0.07 vs -0.05 with repeated tokens, where B is more
+coherent), and the interior-feature measure cannot separate the two because the stream's
+own change drives block interiors either way. Needs larger L and loss/LR-transfer tests.
+
 ## 2026-09-30 — Block updates add up far less coherently over depth than assumed
 
 **Claim tested.** CompleteP's depth derivation (and the engine's `depth_alignment="aligned"`)

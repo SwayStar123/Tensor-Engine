@@ -52,6 +52,13 @@ class Assumptions:
     depth_alignment: how the parameter-driven changes of L repeated residual blocks add
         up. "aligned": backward signals are strongly correlated across layers, so the
         blocks' updates add coherently (LLN, factor L), as in CompleteP. "independent": CLT.
+        Applies to the "shared" channel (changes set directly by an update).
+    local_depth_alignment: the same for the "local" channel (update-driven change that
+        passed through a block's own random init matrix). Measured: nearly incoherent for
+        many independent token positions, partly coherent for correlated/repeated tokens
+        (docs/findings.md). Any fixed coherent fraction dominates as L -> infinity at fixed
+        batch, so "aligned" is the conservative asymptotic choice; "independent" models many
+        independent positions.
     """
 
     update_alignment: str = "aligned"
@@ -59,11 +66,14 @@ class Assumptions:
     activation_alignment: str = "aligned"
     gradient_scale: str = "training"
     depth_alignment: str = "aligned"
+    local_depth_alignment: str = "aligned"
 
 
 class Context(Protocol):
     assumptions: Assumptions
-    channel: str   # "own" or "prop", see `delta`
+    channel: str   # "shared", "local" or "prop", see `delta`
+
+    def emit(self, channel: str, term: Any) -> None: ...
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
@@ -179,10 +189,16 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
     """Terms for the change of op's output, for one change channel (``ctx.channel``).
 
-    Channels: "own" is change caused by parameter updates; "prop" is change inherited
-    from a residual stream. They sum differently over depth (see the residual rule).
-    ``dxs[i] is None`` means input i has no change in this channel; ``p.mu is None``
-    means parameters are frozen (the "prop" channel).
+    Channels differ in how they add up over the L blocks of a residual stack:
+    * "shared": set directly by a parameter update (dW @ x, a bias or gain update). Its
+      direction comes from the backward signal, which all blocks share, so blocks add
+      coherently.
+    * "local": update-driven change that has since passed through a random init matrix
+      (W @ dx). Each block's W is independent, so this adds like a random sum.
+    * "prop": change inherited from the residual stream itself; also a random sum.
+    Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
+    ``dxs[i] is None`` means input i has no change in this channel. A rule sends a term to
+    another channel with ``ctx.emit``.
     """
     a = ctx.assumptions
     x, dx = xs[0], dxs[0]
@@ -191,8 +207,12 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "linear":
         fi, fo = op.param.fan_in, op.param.fan_out
         update = aligned_gain(fi, a.update_alignment)
+        through_w = _sum(p.sigma, propagation_gain(fi, fo, a), dx)       # W @ dx
+        if ctx.channel == "shared" and through_w is not None:
+            ctx.emit("local", through_w)    # a random W rotates a shared change into a local one
+            through_w = None
         return _keep(_sum(mu, update, x),                                 # dW @ x
-                     _sum(p.sigma, propagation_gain(fi, fo, a), dx),       # W @ dx
+                     through_w,
                      _sum(mu, update, dx))                                 # dW @ dx
     if kind == "bias":
         return _keep(dx, mu)
@@ -229,7 +249,8 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         # random sum (CLT).
         stream_change, branch_change = dxs
         depth = op.attrs["depth"]
-        over_depth = aligned_gain(depth, a.depth_alignment) if ctx.channel == "own" else init_gain(depth)
+        how = {"shared": a.depth_alignment, "local": a.local_depth_alignment, "prop": "independent"}[ctx.channel]
+        over_depth = aligned_gain(depth, how)
         return _keep(stream_change, _sum(ctx.factor(op), over_depth, branch_change))
     raise NotImplementedError(kind)
 

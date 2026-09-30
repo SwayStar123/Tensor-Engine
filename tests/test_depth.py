@@ -78,3 +78,17 @@ def test_width_rules_unchanged_by_depth():
         ref = wide[name + "0"] if name not in ("unembed", "embed") else wide[name]
         assert deep[name].init_std == ref.init_std
         assert Mono.from_dict({"width": deep[name].lr.get("width")}) == ref.lr
+
+
+def test_incoherent_local_changes_limit_depth_correction_to_stream_writers():
+    """If update-driven changes rotated by a block's random weights add incoherently over depth,
+    alpha = 1/2 needs the L^-1/2 LR factor only on weights that write into the stream."""
+    from tensor_engine import Assumptions
+    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True),
+               Assumptions(local_depth_alignment="independent"), init_independent_of=("depth",))
+    rules = parameterize(d, Adam())
+    assert d.issues == [] and d.lazy() == {}
+    for name in ("W_o", "W_down", "b_o", "b_down"):
+        assert rules[name].lr.get("depth") == Fraction(-1, 2)
+    for name in ("W_q", "W_k", "W_v", "W_up", "ln_attn", "ln_mlp", "q_norm"):
+        assert rules[name].lr.get("depth") == 0
