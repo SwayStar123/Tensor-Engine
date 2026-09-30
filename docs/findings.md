@@ -156,8 +156,15 @@ Sphere + cosine (0.940) is still the best overall.
 sphere). Loss 1.101 / 1.448 / 2.203 at 2^-5 / 2^-4 / 2^-3, vs 0.994 / 0.965 / 0.958 for the extrinsic
 mean. z rotates ~90 degrees, so its Euclidean average shrinks far inside the ball, and evaluating
 there is a large temperature change. The extrinsic mean is the right sphere average. The gap must come
-from averaging over a z path that decorrelates almost completely. Next: the interpolation beta
-(gradient point closer to the average).
+from averaging over a z path that decorrelates almost completely.
+
+**The interpolation beta does not help** (d_model 128, 2000 steps; best over 2^-4..2^-2):
+- beta = 0.9: 0.958;
+- beta = 0.95: 0.957;
+- beta = 0.98: 0.965.
+
+So schedule-free on the sphere stays ~0.02 behind tuned cosine at this horizon (and ~0.035 at 8000
+steps). The mechanism is open.
 
 **Curvature along schedule-free steps** (`experiments/sf_curvature.py`): t* = -g.s / s'Hs along the
 optimizer's update direction at y, on a held-out batch, median over training:
