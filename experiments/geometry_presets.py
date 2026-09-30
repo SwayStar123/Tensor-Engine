@@ -53,10 +53,11 @@ def group_of(name: str, matrix: bool) -> str:
 
 
 def train(preset: str, width: float, lr: float, seed: int, steps: int, split, multipliers=None,
-          logit_scale: bool = False) -> float:
+          logit_scale: bool = False, zero_embed: bool = False) -> float:
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, logit_scale=logit_scale, modern=True)
-    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",),
+                   init={"embed": "zero"} if zero_embed else None)
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH), unit=geometry.unit,
@@ -94,6 +95,7 @@ def main():
     ap.add_argument("--logit-scale", action="store_true", help="learned per-vocab logit scale (nGPT's s_z)")
     ap.add_argument("--group-sweep", default="", help="groups to sweep at each preset's best lr, e.g. head,hidden")
     ap.add_argument("--log2-mults", default="-6,-4,-2,0,2")
+    ap.add_argument("--zero-embed", action="store_true", help="zero-initialised token embedding (derived as such)")
     args = ap.parse_args()
     split = data()
     lrs = [float(k) for k in args.log2_lrs.split(",")]
@@ -102,7 +104,8 @@ def main():
     for preset in args.presets.split(","):
         for w in (float(x) for x in args.widths.split(",")):
             t0 = time.time()
-            losses = np.array([[train(preset, w, 2 ** k, s, args.steps, split, logit_scale=args.logit_scale)
+            losses = np.array([[train(preset, w, 2 ** k, s, args.steps, split, logit_scale=args.logit_scale,
+                                      zero_embed=args.zero_embed)
                                 for s in range(args.seeds)] for k in lrs])
             row = np.median(losses, axis=1)
             fits = [fit_optimum(lrs, losses[:, s]) for s in range(args.seeds)]
@@ -113,7 +116,8 @@ def main():
             ks = [float(k) for k in args.log2_mults.split(",")]
             for group in filter(None, args.group_sweep.split(",")):
                 sweep = np.array([losses[lrs.index(best)] if k == 0 else
-                                  [train(preset, w, 2 ** best, s, args.steps, split, {group: 2 ** k}, args.logit_scale)
+                                  [train(preset, w, 2 ** best, s, args.steps, split, {group: 2 ** k}, args.logit_scale,
+                                         args.zero_embed)
                                    for s in range(args.seeds)] for k in ks])
                 fits = [fit_optimum(ks, sweep[:, s]) for s in range(args.seeds)]
                 fit = "edge" if any(f is None for f in fits) else f"2^{np.median(fits):+.2f}"

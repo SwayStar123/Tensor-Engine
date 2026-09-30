@@ -257,12 +257,12 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 
 
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
-               init_independent_of: tuple[str, ...] = ()) -> Derivation:
+               init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter."""
     from dataclasses import replace
     structures = tuple((name, optimizer.structure_for(p)) for name, p in graph.params.items())
     return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure, structures=structures),
-                  init_independent_of)
+                  init_independent_of, init)
 
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
