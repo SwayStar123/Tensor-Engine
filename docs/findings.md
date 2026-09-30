@@ -200,6 +200,13 @@ then t* every 100 steps, smoothed in log space; 2000 steps, seed 0):
 - Cost: one Hessian-vector product per 100 steps.
 - The lr-free recipe (sphere + schedule-free + curvature feedback, c = 1/2) is now 0.023-0.025 behind
   tuned cosine. That is the sphere-averaging gap, not the estimator.
+- **Robustness** (c = 0.5):
+  - seeds 1-2 (median): 0.973 at 128 (tuned schedule-free 0.959, cosine 0.941); 0.861 at 512 (0.858,
+    0.833). So it is within 0.003-0.014 of tuned schedule-free and 0.028-0.032 behind tuned cosine.
+  - Depth x4: 0.882, vs angle DoG 0.872 and tuned schedule-free 0.859. The angle climbs slowly
+    (2^-6.1 at step 100, only 2^-4.2 at the end vs tuned 2^-4), so it spends most of training
+    under-stepped. The feedback adapts too slowly at depth. Fix to try: measure more often early, or
+    drop the log-smoothing while the angle is still rising.
 - **Without schedule-free it fails** (momentum HyperP + `CurvatureFeedback`, 2000 steps). The angle
   rises throughout training at every c (e.g. 2^-8.5 -> 2^-6.7 at c = 0.25, 2^-6.5 -> 2^-3.7 at c = 1).
   Loss is 1.08-1.42 vs tuned cosine 0.966 / 0.840. Along a momentum direction t* keeps growing with
