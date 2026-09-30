@@ -110,6 +110,20 @@ The lr-free gap to tuned cosine is 0.035-0.041 for every seed and width.
   sphere, or to the missing weight decay. Open; this caps the current recipe at 0.03-0.05 behind
   cosine.
 
+**Curvature along schedule-free steps** (`experiments/sf_curvature.py`): t* = -g.s / s'Hs along the
+optimizer's update direction at y, on a held-out batch, median over training:
+
+| d_model | angle 2^-5 | angle 2^-3 (tuned optimum) |
+|---:|---:|---:|
+| 128 | t* = 2^-6.7 | t* = 2^-5.7 |
+| 512 | t* = 2^-6.2 | t* = 2^-5.3 |
+
+- The curvature adapts to the step (edge-of-stability-like): larger steps find flatter regions.
+- At the tuned optimum, y's actual step (1 - beta) eta = 2^-6.3 is ~0.5-0.66 t* at both widths. At
+  2^-5 it is ~0.25-0.3 t*.
+- So the feedback eta = c t* / (1 - beta), with c ~ 0.6, has its fixed point near the tuned angle at
+  both widths. Being tested (method "sf-curv").
+
 **The recipe is in the engine**: `EngineOptimizer(schedule_free=True, lr_free=True)` reproduces the
 experiment's estimator exactly (identical angle trajectory and eval loss, 100-step check).
 
