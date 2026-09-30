@@ -1,0 +1,94 @@
+"""Width rules for MLPs: the engine must reproduce muP from first principles."""
+import pytest
+
+from tensor_engine import SGD, Adam, Mono, Muon, UnitInit, derive, evaluate, parameterize
+from tensor_engine.rules import ParamScales
+
+from . import references as ref
+from .models import mlp
+
+ROLE_OF = {"W_in": "input", "W_h1": "hidden", "W_out": "output", "b_in": "bias", "b_h1": "bias"}
+
+
+def engine_values():
+    d = derive(mlp(depth=2))
+    tables = {
+        "adam": parameterize(d, Adam()),
+        "sgd": parameterize(d, SGD()),
+        "muon": parameterize(d, Muon()),
+        "unit": parameterize(d, Adam(), UnitInit()),
+    }
+    values = {}
+    for param, role in ROLE_OF.items():
+        values[(role, "init_std")] = tables["adam"][param].init_std
+        values[(role, "adam_lr")] = tables["adam"][param].lr
+        values[(role, "adam_eps")] = tables["adam"][param].eps
+        values[(role, "sgd_lr")] = tables["sgd"][param].lr
+        values[(role, "muon_lr")] = tables["muon"][param].lr
+        values[(role, "multiplier")] = tables["unit"][param].multiplier
+        values[(role, "unit_adam_lr")] = tables["unit"][param].lr
+    return values, tables
+
+
+def compare(name, claims):
+    values, _ = engine_values()
+    for (role, quantity), claimed in claims.items():
+        key = (name, role, quantity)
+        if key in ref.KNOWN_DISAGREEMENTS:
+            assert values[(role, quantity)] != claimed, f"{key} now agrees; remove it from KNOWN_DISAGREEMENTS"
+            continue
+        assert values[(role, quantity)] == claimed, f"{name} {role} {quantity}: engine {values[(role, quantity)]}, paper {claimed}"
+
+
+def test_derivation_is_clean():
+    d = derive(mlp(depth=3))
+    assert d.issues == []
+    assert d.tradeoffs == []
+    assert d.lazy() == {}                            # every layer's features move by O(1)
+    assert set(d.vanishing()) == {"W_out"}           # only the logits vanish at init (n^-1/2)
+
+
+def test_tp5_table3():
+    compare("TP5_TABLE3", ref.TP5_TABLE3)
+
+
+def test_complete_d_p_epsilon():
+    compare("COMPLETE_D_P_EPS", ref.COMPLETE_D_P_EPS)
+
+
+def test_u_mup_gauge():
+    compare("U_MUP", ref.U_MUP)
+
+
+def test_muon_spectral():
+    compare("MUON_SPECTRAL", ref.MUON_SPECTRAL)
+
+
+def test_rules_independent_of_depth_count():
+    a = parameterize(derive(mlp(depth=2)), Adam())
+    b = parameterize(derive(mlp(depth=5)), Adam())
+    for name in ("W_in", "W_h1", "W_out"):
+        assert (a[name].init_std, a[name].lr) == (b[name].init_std, b[name].lr)
+
+
+@pytest.mark.parametrize("act", ["relu", "tanh", "gelu", "identity"])
+def test_activation_does_not_change_width_rules(act):
+    assert parameterize(derive(mlp(act=act)), Adam())["W_h1"].lr == Mono.of(width=-1)
+
+
+def test_audit_flags_standard_parameterization():
+    """SP with Adam (init 1/sqrt(fan_in), constant LR) must be flagged as unstable."""
+    g = mlp(depth=2, biases=False)
+    sp = {name: ParamScales(sigma=-p.fan_in / 2, mu=Mono()) for name, p in g.params.items()}
+    d = evaluate(g, sp)
+    assert any("changes by O(1)" in issue for issue in d.issues)
+
+
+def test_audit_detects_ntk_laziness():
+    """NTK-style SGD scaling (update entries 1/n in hidden layers... everywhere) leaves features frozen."""
+    g = mlp(depth=2, biases=False)
+    ntk = {name: ParamScales(sigma=-p.fan_in / 2, mu=Mono.of(width=-1) - p.fan_in / 2)
+           for name, p in g.params.items()}
+    d = evaluate(g, ntk)
+    assert d.issues == []
+    assert "h1" in d.lazy()

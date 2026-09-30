@@ -1,0 +1,165 @@
+# Tensor Engine — geometry-aware scaling engine for LR-free training
+
+## Goal
+
+Every μP-family paper (μP, Depth-μP, CompleteP, Complete(d)P, u-μP, μnit Scaling,
+GQA-μP, Complete-μE, HyperP, Scion, ...) hand-derives per-parameter rules — init
+scale, multipliers, learning rate, Adam ε, weight decay, residual factors — for one
+architecture and one optimizer. The moment you change either, the derivation has to
+be redone by hand and it usually breaks.
+
+This project builds an **engine that derives those rules automatically** for any
+network built from supported primitives (linear, conv, embedding, norm, attention,
+residual, MoE routing, ...) and any optimizer describable in the engine's optimizer
+calculus (SGD, Adam/sign, Muon/orthogonalized, Shampoo/SOAP-style preconditioning,
+hypersphere/LMO steps), across scaling axes: **width, depth, batch size, training
+duration** (and heads/groups/experts).
+
+The engine is **geometry-aware**: each tensor carries a norm/scale type, each
+parameter a manifold constraint, each optimizer a step geometry. That lets it express
+unit scaling and hypersphere training natively, not as special cases.
+
+**End goal:** combine engine-derived geometry + unit scaling + hypersphere
+optimization + Prodigy-style parameter-free step size estimation into a training
+recipe that is **substantially more reliable at learning-rate-free training** than
+existing parameter-free optimizers. Central hypothesis: Prodigy/D-Adaptation fail on
+deep nets because they estimate one global scale for tensors with very different
+natural scales. If the engine fixes all *relative* scales (per-layer geometry and
+exponents), the parameter-free method only has to estimate one O(1),
+width-independent scalar — a much easier and better-conditioned problem.
+
+## The derivation recipe the engine automates
+
+Every paper surveyed reduces to the same steps (see `docs/research/`):
+
+1. Assign every tensor a scale exponent over the scaling axes.
+2. **Forward/backward stability at init:** activations and gradients Θ(1) (or unit
+   scale). Weights independent of inputs → contraction grows like √fan_in (CLT).
+3. **Maximal update:** each update moves its layer's output by Θ(1) (Θ(1/L) per
+   residual block). Updates correlated with inputs → contraction grows like fan_in
+   (LLN). This *alignment* assumption is a config knob, not a hard-coded truth.
+4. **Depth:** residual multiplier L^-α (α ∈ [½, 1]) and matching LR/ε factors.
+5. **Optimizer calculus:** how the update's size depends on the gradient's size
+   (SGD: linear; Adam/sign/Lion/Muon: scale-invariant). This determines LR exponents,
+   the abc-symmetry that applies (LR shifts by 1/θ vs 1/θ²), and where ε must sit
+   (ε tracks the size of the quantity it is added to).
+6. **Weight decay** keeps decay the same size as the update; on a fixed-radius sphere
+   it is a pure LR rescaling and the radius replaces it.
+7. **Batch/duration:** SDE-limit factors layered on top (LR, WD ∝ √(B/D);
+   ε ∝ √(D/B); 1−β ∝ B/D), using each parameter's own data exposure (MoE experts see B·a/N).
+
+### Geometry layer
+- **Activation norm types:** RMS / unit-variance, unit-L2 (hypersphere), one-hot/ℓ∞
+  (embedding inputs), plus conversion constants (√d, d) between them.
+- **Parameter manifolds:** free, norm ball (radius ρ), sphere (fixed radius; per-row or
+  per-matrix Frobenius as in nGPT/HyperP).
+- **Operator norms per layer** from input/output activation norms (Scion-style
+  RMS→RMS spectral, ℓ1→RMS for embeddings, RMS→ℓ∞ for readout).
+- **Gauge (abc-symmetry):** init, multiplier and LR are interchangeable. The engine
+  derives one canonical parameterization, then renders it in any gauge (μP-style,
+  u-μP/unit-scaled, spherical), moving ε consistently. Getting this wrong is the
+  exact bug Complete(d)P found in CompleteP's embedding ε.
+- **Unit-scaling constants:** computed from theory, never fitted to training runs.
+  Closed form where possible (matmul, cross-entropy); otherwise by numerical
+  integration/quadrature over the assumed input distribution (elementwise nonlinearities
+  via 1-D Gaussian integrals, softmax attention, gated units). Track or flag correlated
+  inputs (causal attention) that break independence assumptions.
+
+## Theory-only engine
+
+The engine must produce its rules **purely from theory**: graph structure, primitive
+rules, optimizer descriptors and stated assumptions. It must never need a training
+run, sweep or fitted constant to produce a rule.
+
+- Experiments (coordinate checks, transfer sweeps, FSLR) exist to **validate the
+  theory**, first to confirm the engine's predictions correlate with reality, and later
+  as regression checks. They are never an input to a derivation.
+- Where the theory leaves a quantity undetermined, the engine reports it as
+  undetermined; it does not fill it in empirically. Current examples: O(1) base
+  constants such as the base LR, which the parameter-free work aims to remove; and
+  alignment assumptions, which should eventually be derived from the graph's structure
+  (Tensor Programs style) rather than chosen.
+- Results whose theory rests on an approximation (e.g. independence, Taylor expansion)
+  say so, so a validation mismatch can be traced to that approximation.
+
+## Design principles (lessons from the previous attempt)
+
+The old GPT-pro implementation is kept **for reference only** in
+`signal_engine_case_a_source_verified1/`. Do not import from it, extend it, or copy
+its structure. Its sound ideas: graph IR with symbolic power counting, the CLT/LLN
+split between init and update actions, Adam as `η + g − max(g, ε)`, the
+storage/gauge concept. Its failures, which must not be repeated:
+
+- **Derive rules; don't prove theorems.** Deriving exponents is cheap and general.
+  Proving every limiting coefficient is nonzero is fixture-specific and ballooned into
+  ~100 certificate modules. Here, assumptions (alignment, nonzero coefficients) are
+  explicit and stated, and the derivation stays at the level of scaling exponents and
+  constants. Experiments validate it (see "Theory-only engine").
+- **Adding a primitive or optimizer = writing one small rule**, not a new subsystem.
+  If a new architecture needs special-case code outside its primitives, the
+  abstraction is wrong.
+- **Small and readable.** Target a few thousand lines for the core. Normal Python
+  formatting, clear names, one concept per module. No one-line `;`-chained code.
+- **Git, not manifests.** Version control replaces SHA256 ledgers, provenance zips and
+  "preservation audits". Generated results/logs live outside the source tree
+  (gitignored), never beside the code.
+- **One README, one status.** No per-milestone README/REPORT pairs.
+
+## Planned architecture (sketch — refine as it's built)
+
+- `ir` — scaling axes, symbolic exponents, tensor scale/geometry annotations, graph.
+- `primitives` — per-op rules: forward/backward scale propagation, update response
+  (CLT vs LLN), unit-scaling constants, hyperparameter placement.
+- `optimizers` — optimizer descriptors: update-vs-gradient scaling, step norm/geometry,
+  preconditioning exponents, ε/momentum/WD semantics, manifold retraction.
+- `solve` — collect constraints from the graph → solve for exponents per parameter
+  group (exact rational arithmetic) → render in a chosen gauge.
+- `torch` frontend — trace a real `nn.Module` into the IR and emit a param-group /
+  initialization / multiplier config usable directly in training.
+- `parameter_free` — Prodigy/schedule-free-style estimator operating in
+  engine-normalized coordinates (one global O(1) scalar on top of derived ratios).
+- `validate` — coordinate checks, width/depth LR-transfer sweeps, per-layer
+  function-space learning rates (FSLR) as a gauge-invariant verifier.
+
+## Published rules are references, not ground truth
+
+Complete(d)P found a real error in CompleteP (embedding Adam ε), and papers disagree
+with each other (depth α, embedding LR). Assume small mistakes may remain even in
+standard modern-transformer parameterizations. So:
+
+- The engine derives rules from its primitive/optimizer rules and stated assumptions.
+  **Never tune or special-case the engine to match a paper's table.**
+- Comparison tests record each paper's claimed rule separately from the engine's
+  derivation. A mismatch is a finding to investigate: an engine bug, a differing
+  assumption, or a paper error. Record it with its explanation; don't hide it.
+- Resolve disagreements in theory first (which assumption differs, and which is right); then confirm with experiments (coordinate checks, transfer sweeps, FSLR).
+
+## Validation targets (in order)
+
+1. Reproduce known tables from first principles: μP (SGD + Adam), CompleteP /
+   Complete(d)P (width + depth + batch/duration), u-μP gauge, Scion/HyperP
+   (Muon + sphere), GQA-μP, Complete-μE.
+2. Coordinate checks and LR-transfer sweeps on small GPT-style models across widths
+   and depths (a single consumer GPU is the budget).
+3. Geometry-aware parameter-free training vs Prodigy, AdamG and a tuned μP+AdamW
+   baseline, including the settings where Prodigy is known to fail (ViT from scratch,
+   mixed-scale tensors, LoRA).
+
+## Known open questions / conflicts to resolve by experiment
+
+- Depth α: CompleteP (only α=1 transfers) vs Complete(d)P (α=½ also works).
+- Embedding LR: u-μP (1/√fan_out) vs μS (constant).
+- HyperP unembedding multiplier may let logits grow as √width — verify.
+- Batch and duration exponents in HyperP are empirical, not derived.
+- Averaging (schedule-free) on a hypersphere is unsolved.
+- Prodigy's d is a running max, so an overestimate is permanent; it still needs
+  warmup/schedule.
+
+## Reference material
+
+- `docs/research/*.md` — dense technical notes (exact formulas, tables, engine
+  requirements, validation targets, critiques) for each paper. Read the relevant note
+  before implementing a primitive/optimizer rule. Items marked "verify against code" or
+  "my analysis" were not confirmed from the paper text.
+- Source PDFs: `D:\MyStuff\Study\Papers\mup\`, `D:\MyStuff\Study\Papers\optimizer\`,
+  and `D:\MyStuff\Study\Papers\nGPT ...pdf`.

@@ -1,0 +1,13 @@
+# Old GPT-pro implementation: reference only, not part of this project
+signal_engine_case_a_source_verified1/
+signal_engine_case_a_source_verified1.zip
+
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.venv/
+
+# Experiment outputs live outside the source tree
+runs/
+results/

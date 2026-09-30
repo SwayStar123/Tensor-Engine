@@ -1,0 +1,17 @@
+[project]
+name = "tensor-engine"
+version = "0.1.0"
+description = "Derive hyperparameter scaling rules (muP-family) from a network's structure"
+requires-python = ">=3.11"
+dependencies = ["numpy", "scipy"]
+
+[project.optional-dependencies]
+torch = ["torch"]
+dev = ["pytest"]
+
+[tool.setuptools]
+packages = ["tensor_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
