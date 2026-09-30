@@ -3,7 +3,7 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
-## 2026-10-01 — Calculus-derived rules transfer in training: Adam, Muon, Shampoo exact; SOAP, Lion drift
+## 2026-10-01 — Calculus-derived rules transfer in training: Adam, Muon, Shampoo, Lion; SOAP drifts
 
 `experiments/calculus_transfer.py`. Setup:
 - each optimizer is a `calculus.Chain`; the engine derives per-layer lr and eps exponents;
@@ -21,11 +21,14 @@ rules. Newest first. Each entry says what is established and what is not.
 
 - The engine's Shampoo rules, including damping in eigenvalue units, transfer exactly, as do
   Adam's and Muon's.
-- SOAP drifts, as Qiu et al. report (its coordinate check fails; they point to dense eigenbasis
-  updates). The stable-rank knob does not explain it: plain lr exponents are the same for rank one
-  and full rank. Open.
-- Lion's drift is uncertain: its loss is flat between 2^-11 and 2^-9 on this coarse grid. It needs
-  a finer grid.
+- **Finer grids** (1-octave steps):
+  - Lion 2^-9.66 -> 2^-9.95 (drift -0.3). It transfers; the coarse-grid -1.0 was a grid artifact.
+  - SOAP 2^-8.02 -> ~2^-9.3 (drift -1.3; the 512 optimum is near the grid's low edge, flat between
+    2^-10 and 2^-9).
+- SOAP's drift is real, as Qiu et al. report (its coordinate check fails; they point to dense
+  eigenbasis updates). The stable-rank knob does not explain it: plain lr exponents are the same for
+  rank one and full rank. The effective exponent is ~n^-0.6 beyond the derived rule. Open: a model of
+  SOAP's rotated-Adam action with full-rank statistics.
 
 ## 2026-10-01 — Optimizer calculus: any preconditioner's rules from its gradient transform
 
