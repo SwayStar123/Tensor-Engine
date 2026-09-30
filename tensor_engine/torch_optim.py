@@ -51,7 +51,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     """Adam or Muon directions, optionally on a sphere of the parameter's init radius (per matrix or
     per row), with the step either raw or normalised to lr * radius (see module docstring).
 
-    ``schedule_free=True``: schedule-free training (Defazio et al. 2024) instead of momentum. Three
+    ``schedule_free=True``: schedule-free training (Defazio, Yang, Mehta, Mishchenko, Khaled, Cutkosky
+    2024, "The Road Less Scheduled"; references/schedule_free) instead of momentum. Three
     points per parameter: z takes the raw optimizer step (no first moment), x is a running average of
     z weighted by lr^2 (c_t = lr_t^2 / sum lr^2), and the gradient is taken at
     y = (1 - sf_beta) z + sf_beta x, which is what the parameter holds during training; evaluate at x
@@ -125,8 +126,11 @@ class EngineOptimizer(torch.optim.Optimizer):
                 z, x = state["z"], state["x"]
                 z.sub_(u, alpha=group["lr"])
                 self._retract(z, group, state)
-                state["lr_sq"] += group["lr"] ** 2
-                c = group["lr"] ** 2 / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
+                # the reference's weighting: w_t = (running max of lr)^2, so the average turns uniform
+                # once the lr stops rising (Defazio et al.; schedulefree/adamw_schedulefree_reference.py)
+                state["lr_max"] = max(state.get("lr_max", 0.0), group["lr"])
+                state["lr_sq"] += state["lr_max"] ** 2
+                c = state["lr_max"] ** 2 / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
                 x.mul_(1 - c).add_(z, alpha=c)
                 self._retract(x, group, state)
                 matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
