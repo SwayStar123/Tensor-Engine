@@ -17,12 +17,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    derived yet, only exponents + unit matmul base scales; nGPT's s_qk / s_u / s_z scaling vectors
    beyond the engine's gains; SLERP vs LERP.
 
-5a. **Zero-init input embeddings by default** for pre-norm streams (measured: removes the
-    embedding-init constant, worth ~0.05-0.1 nats). A normalised (nGPT) stream normalises the
-    embedding at once (Norm(0) undefined): test a tiny init or the gauge argument there.
+5a. ~~Zero-init embeddings~~: architecture-dependent (helps nanoGPT, dead start on the modern
+    model). Under HyperP the embedding init does not matter.
 5b. ~~Head angle drift~~: not reproduced on the modern transformer (2^-2.3 at both widths, ~0.005 nats).
-5c. **Zero-init embeddings in the presets** on the modern model (traced-GPT result: removes a constant,
-    ~0.05-0.1 nats). Then per-group constants for HyperP on the modern model.
+5c. **HyperP + engine rules is the lr-free candidate.** Remaining: one global angle (lr), which
+    transfers across width, and a head constant 2^-2.3 (~0.005 nats). Next: estimate the angle
+    online (Prodigy-style in angle units) and compare with a tuned lr.
 
 ## P2 — connect to reality
 

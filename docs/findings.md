@@ -102,10 +102,14 @@ with init scale s and Adam lr eta its relative step is eta/s.
   | HyperP, unit embedding | 1.201 | 1.066 |
   | HyperP, zero embedding | 1.295 | 1.064 |
 
-  So "one constant removed" is withdrawn. A likely reason: nanoGPT's LayerNorm biases and learned
-  position embedding give nonzero block outputs from a zero stream, whereas the modern block outputs
-  exactly 0 at step 0. A 1e-4 init on the modern model (running) separates "dead start" from
-  "small scale".
+  So "one constant removed" is withdrawn.
+- A 1e-4 init on the modern model separates the two explanations (same grid):
+  - muP: 1.239 / 1.103, a small gain (-0.02 to -0.03);
+  - HyperP: 1.194 / 1.066, no effect (within 0.007).
+
+  So exact zero is a dead start here: without biases, every RMSNorm block outputs 0 at step 0. Under
+  HyperP the embedding init is not a sensitive constant at all, and the best lr still transfers
+  (2^-7.2 -> 2^-7.6).
 
 **Head constant: the radius theory is out.** HyperP's head wants a smaller angle with either init:
 - engine init: 2^-3.3 (128) and 2^-3.95 (512);
