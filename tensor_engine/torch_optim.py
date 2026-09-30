@@ -13,6 +13,7 @@ W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
 from __future__ import annotations
 
 import contextlib
+import math
 
 import torch
 
@@ -30,6 +31,15 @@ def orthogonalise(g: torch.Tensor, steps: int = 5) -> torch.Tensor:
         s = x @ x.T
         x = a * x + (b * s + c * s @ s) @ x
     return x.T if transposed else x
+
+
+def momentum_walk(t: int, beta: float) -> float:
+    """RMS displacement, in units of the step size, of t steps of pure noise after an EMA momentum
+    filter with coefficient beta: sqrt(sum_ij beta^|i-j|) = sqrt(t tau - 2 beta (1 - beta^t) / (1 - beta)^2),
+    tau = (1 + beta) / (1 - beta). ~ t for t << tau (momentum makes short paths coherent), ~ sqrt(tau t)
+    for t >> tau; sqrt(t) without momentum."""
+    tau = (1 + beta) / (1 - beta)
+    return math.sqrt(t * tau - 2 * beta * (1 - beta ** t) / (1 - beta) ** 2)
 
 
 def _direction(opt: Optimizer, matrix: bool) -> str:
@@ -58,14 +68,57 @@ class EngineOptimizer(torch.optim.Optimizer):
     y = (1 - sf_beta) z + sf_beta x, which is what the parameter holds during training; evaluate at x
     (`use_average`). On a sphere every combination is renormalised to the radius (the extrinsic
     mean), so z, x and y all stay on it.
+
+    ``lr_free=True``: no learning rate. Each group's ``lr`` is read as its engine ratio (build the
+    groups with base lr 1) and the optimizer sets one global step angle eta itself, by
+    Distance-over-Gradients in angle units: eta_t = max_s theta_s / walk(t), where theta is the RMS
+    angle the sphere matrices (their z iterate if schedule-free) have moved from init and walk(t)
+    is how far t steps of pure noise move, in step units, after the optimizer's own momentum filter
+    (`momentum_walk`; sqrt(t) without momentum). At the best constant angle the path is exactly as
+    coherent as momentum alone makes it (docs/findings.md). ``r_eps``: the starting angle (radians;
+    insensitive over ~10x); ``measure_every``: steps between angle measurements.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
-                 sf_beta: float = 0.9):
+                 sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
         self.schedule_free, self.sf_beta = schedule_free, sf_beta
+        self.lr_free = lr_free
+        if lr_free:
+            self.ratios = [g["lr"] for g in self.param_groups]
+            self.anchors = [(p, p.detach().clone()) for g in self.param_groups if g["sphere"] for p in g["params"]]
+            if not self.anchors:
+                raise ValueError("lr_free measures angles on sphere parameters; the optimizer has none")
+            muon = any(g["sphere"] and g["direction"] == "muon" for g in self.param_groups)
+            self.walk_beta = 0.0 if schedule_free else (momentum if muon else betas[0])
+            self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
+
+    @property
+    def angle(self) -> float:
+        """The step angle the next step will take (lr_free)."""
+        return self.r_max / momentum_walk(self.t + 1, self.walk_beta)
+
+    @torch.no_grad()
+    def displacement(self) -> float:
+        """RMS angle (radians) the sphere matrices have moved from init (z iterate if schedule-free)."""
+        now = [self.state[p]["z"].view_as(p) if self.schedule_free and "z" in self.state[p] else p
+               for p, _ in self.anchors]
+        cos = torch.stack([(q * p0).sum() / (q.norm() * p0.norm()) for q, (_, p0) in zip(now, self.anchors)])
+        return torch.arccos(cos.clamp(-1.0, 1.0)).pow(2).mean().sqrt().item()
+
+    @torch.no_grad()
+    def step(self):
+        if not self.lr_free:
+            return self._step()
+        eta = self.angle
+        for group, ratio in zip(self.param_groups, self.ratios):
+            group["lr"] = ratio * eta
+        self._step()
+        self.t += 1
+        if self.t % self.measure_every == 0:
+            self.r_max = max(self.r_max, self.displacement())
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:
@@ -79,7 +132,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             m.mul_(state["radius"] / self._norms(m, group["per"], group["side"]).clamp_min(1e-12))
 
     @torch.no_grad()
-    def step(self):
+    def _step(self):
         for group in self.param_groups:
             for p in group["params"]:
                 if p.grad is None:

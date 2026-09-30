@@ -1,0 +1,66 @@
+"""Learning-rate-free training in angle units (EngineOptimizer(lr_free=True))."""
+import math
+
+import pytest
+import torch
+
+from tensor_engine import derive_for, parameterize
+from tensor_engine.geometry import PRESETS
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
+
+from .models import deep_transformer
+
+
+def test_momentum_walk_limits():
+    assert momentum_walk(1, 0.95) == pytest.approx(1.0)
+    assert momentum_walk(100, 0.0) == pytest.approx(10.0)                      # no momentum: sqrt(t)
+    tau = (1 + 0.95) / (1 - 0.95)
+    assert momentum_walk(100_000, 0.95) / math.sqrt(tau * 100_000) == pytest.approx(1.0, rel=1e-3)
+    assert momentum_walk(3, 0.95) == pytest.approx(3.0, rel=0.05)              # short paths coherent
+
+
+def setup(schedule_free: bool):
+    geometry = PRESETS["hyperp"]
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)       # lrs are engine ratios
+    return model, EngineOptimizer(groups, schedule_free=schedule_free, lr_free=True, r_eps=1e-2)
+
+
+@pytest.mark.parametrize("schedule_free", [False, True])
+def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
+    model, opt = setup(schedule_free)
+    assert opt.walk_beta == (0.0 if schedule_free else 0.95)       # HyperP: Muon momentum on hidden matrices
+    assert opt.angle == pytest.approx(1e-2)                        # starts at r_eps
+    tokens = torch.randint(0, 32, (4, 16))
+    losses, angles = [], []
+    for _ in range(40):
+        (logits,), _ = model(tokens)
+        loss = loss_fn([logits], tokens)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        losses.append(loss.item())
+        angles.append(opt.angle)
+    assert losses[-1] < losses[0]
+    assert opt.displacement() > 1e-2 and opt.r_max >= opt.displacement() - 1e-9
+    # the angle is the distance moved over what momentum-filtered noise would move in as many steps
+    assert opt.angle == pytest.approx(opt.r_max / momentum_walk(opt.t + 1, opt.walk_beta))
+    if schedule_free:
+        assert max(angles) > 1e-2       # memoryless z steps: grows while the path is coherent
+
+
+def test_lr_free_needs_sphere_parameters():
+    geometry = PRESETS["mup"]
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, geometry.optimizer)
+    rules = parameterize(d, geometry.optimizer)
+    model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
+                                              {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    with pytest.raises(ValueError):
+        EngineOptimizer(param_groups(model, 1.0, optimizer=geometry.optimizer), lr_free=True)
