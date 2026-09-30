@@ -3,6 +3,39 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — The best angle sits at the "edge of coherence": displacement ~ sqrt(tau) eta sqrt(T)
+
+Setup: HyperP geometry with engine rules on the modern transformer. One scalar is left, the step
+angle eta. `experiments/angle_free.py` measures the RMS angle each sphere matrix has moved from
+init by the end (theta_T), at constant eta:
+
+| d_model | eta multiple | theta_T | C = theta_T / (eta sqrt(T)) | loss |
+|---:|---:|---:|---:|---:|
+| 128 | x0.25 | 0.33 | 8.8 | 1.376 |
+| 128 | **x1 (tuned)** | 0.83 | **5.5** | **1.202** |
+| 128 | x4 | 1.48 | 2.5 | 1.321 |
+| 512 | x0.25 | 0.25 | 8.6 | 1.212 |
+| 512 | **x1 (tuned)** | 0.68 | **5.9** | **1.060** |
+| 512 | x4 | 1.47 | 2.5 | 1.174 |
+
+**Established.** At the best angle C ~ 5.5-5.9 at both widths. The theory candidate: a random walk
+of momentum-filtered steps has displacement eta sqrt(tau T), with tau = (1 + beta) / (1 - beta) = 39
+for Muon's beta = 0.95, so sqrt(tau) = 6.2. At the optimum the long-run path is as coherent as
+momentum alone makes it: the edge of coherence.
+
+**As an online estimator it does not work yet**, and the reasons are informative:
+- Plain DoG in angle units (eta_t = max theta / sqrt(t)) targets C = 1. It overshoots to
+  eta ~ 2^-2 rad/step within 50 steps (tuned 2^-7.2).
+- The momentum-corrected version (eta_t = max theta / sqrt(tau t)) targets the right C. But it
+  bootstraps too slowly from a tiny start in 488 steps (log-growth needs t >> tau ln^2(r*/r_eps)):
+  loss 1.53-3.8, strongly r_eps-dependent.
+- Displacement over short windows (60 steps) cannot tell learning rates apart: C / sqrt(tau)
+  moves only 0.52-1.0 over a 16x range of eta. Momentum dominates at that timescale. Only the
+  long-run drift discriminates.
+
+A longer-horizon test (2000 steps), with the exact momentum random-walk variance for the early
+phase, is running.
+
 ## 2026-09-30 — Geometry presets on a modern transformer: all transfer; HyperP best; nGPT stream hurts here
 
 `experiments/geometry_presets.py`. Setup:
