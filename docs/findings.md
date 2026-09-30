@@ -94,6 +94,22 @@ The lr-free gap to tuned cosine is 0.035-0.041 for every seed and width.
 - The estimator adapts within the run, so it is unaffected. Its gap to tuned cosine shrinks to
   0.024: lr-free training absorbs residual transfer errors.
 
+**Longer runs** (8000 steps, d_model 128, seed 0):
+
+| method | 2000 steps | 8000 steps |
+|---|---|---|
+| tuned cosine | 0.940 at 2^-6 | 0.839 at 2^-7 |
+| schedule-free, tuned | 0.958 at 2^-3 | 0.874 at 2^-4 |
+| schedule-free + angle DoG | 0.972, ends 2^-5.1 | 0.887, ends 2^-6.0 |
+
+- Every optimum shifts ~-1 octave for 4x steps: eta ~ T^-1/2, the engine's SDE duration rule
+  (lr ~ sqrt(B/D)). The estimator follows it by itself: on the sphere its displacement saturates near
+  pi/2, so eta then decays as 1/sqrt(t).
+- **Schedule-free's gap to cosine grows with length** (0.018 -> 0.035), contrary to the paper's
+  parity at long horizons. It may be specific to extrinsic averaging of points ~90 degrees apart on the
+  sphere, or to the missing weight decay. Open; this caps the current recipe at 0.03-0.05 behind
+  cosine.
+
 **The recipe is in the engine**: `EngineOptimizer(schedule_free=True, lr_free=True)` reproduces the
 experiment's estimator exactly (identical angle trajectory and eval loss, 100-step check).
 
