@@ -143,6 +143,25 @@ class Rotated(Transform):
         return g + self._rotated(fi, fo)
 
 
+@dataclass(frozen=True)
+class Grafted(Transform):
+    """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo). For updates of low
+    stable rank Frobenius and spectral norms agree, so the step has Q1's scale (Qiu et al. B.4): entries
+    and lr as Q1. The grafting damping normalises ||Q2(G)||_F, a rank-one matrix with Q2's entries."""
+    norm: Transform
+    direction: Transform
+
+    @property
+    def structure(self):
+        return self.direction.structure
+
+    def entry(self, g, fi, fo):
+        return self.norm.entry(g, fi, fo)
+
+    def eps(self, g, fi, fo):
+        return self.direction.entry(g, fi, fo) + (fi + fo) / 2
+
+
 class Chain(Optimizer):
     """An engine optimizer descriptor from a transform: lr = (stored update size) - entry(stored grad),
     eps from the transform, update structure per parameter; vectors use Adam."""

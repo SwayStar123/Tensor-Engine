@@ -101,3 +101,15 @@ def test_full_rank_shampoo_and_soap_are_orthogonalisation():
         sphere = Sphere(opt)
         on_sphere = parameterize(derive_for(deep_transformer(), sphere, init_independent_of=("depth",)), sphere)
         assert on_sphere["W_q"].lr.get("width") == 0
+
+
+def test_grafting_matches_qiu_et_al():
+    """Q1#Q2: eta as Q1; grafting eps (1/eta_Q2) sqrt(d_out/d_in). Adam#Shampoo: eta = 1/d_in, and
+    Shampoo's eta is sqrt(d_out/d_in), so eps is width-independent."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker
+    opt = Chain(Grafted(Elementwise(), Kronecker(0.25, 0.25)))
+    rules = parameterize(derive_for(mlp(biases=False), opt), opt)
+    fans = {"W_in": (ONE_, n(1)), "W_h1": (n(1), n(1)), "W_out": (n(1), ONE_)}
+    for w, (i, o) in fans.items():
+        assert rules[w].lr == -i, w
+        assert rules[w].eps == -(o - i) / 2 + (o - i) / 2, w

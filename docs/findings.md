@@ -32,7 +32,7 @@ The primitives:
   alpha = 1 blocks.
 
 New relative to the hand-written Muon: its Frobenius-normalisation damping is derived,
-eps ~ sqrt(d_in/d_out) / L. Grafting is not covered. Torch execution: `torch_precond.ChainOptimizer`
+eps ~ sqrt(d_in/d_out) / L. Grafting (`Grafted(norm, direction)`) matches their Table 1 too. Torch execution: `torch_precond.ChainOptimizer`
 (Lion, Shampoo, SOAP, Muon, Adam, SGD).
 
 **Stable rank is a knob, and it matters on the sphere.** With a rank-one update (a step on O(1)
