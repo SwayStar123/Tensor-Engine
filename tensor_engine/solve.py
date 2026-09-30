@@ -58,6 +58,7 @@ class ParamResult:
     mu: Mono             # effective weight entry change per step
     grad_out: Mono       # loss-gradient scale of the op's output
     activation: Mono     # activation multiplying the parameter in its gradient
+    structure: str = "aligned"   # matrix-update structure the derivation assumed
 
     @property
     def grad(self) -> Mono:
@@ -241,6 +242,13 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str,
     return solution
 
 
+def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
+               init_independent_of: tuple[str, ...] = ()) -> Derivation:
+    """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon)."""
+    from dataclasses import replace
+    return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure), init_independent_of)
+
+
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = ()) -> Derivation:
     """Derive the maximal stable parameterization.
@@ -357,7 +365,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             continue
         s = scales[op.param.name]
         params[op.param.name] = ParamResult(op.param, s.sigma, s.mu, g,
-                                            rules.param_activation(op, [fwd[t] for t in op.inputs], assumptions))
+                                            rules.param_activation(op, [fwd[t] for t in op.inputs], assumptions),
+                                            assumptions.update_alignment)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

@@ -3,6 +3,25 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Hypersphere optimizers: update spectrum decides the rule; HyperP's LM head
+
+The engine now takes the spectral structure of matrix updates from the optimizer: rank-one-like
+(SGD, Adam: acts with gain fan_in) or flat over min(fan_in, fan_out) directions (Muon's
+orthogonalised updates: the same Frobenius size acts sqrt(min) more weakly). `Sphere(direction)`
+keeps matrices on a Frobenius sphere of their init radius with steps rescaled to lr x ||W||, so
+the lr is a relative step mu - sigma and weight decay is redundant.
+- Muon's sqrt(fan_out/fan_in) rule comes out identical under either structure.
+- MuonH (sphere + Muon direction): every matrix, embedding and unembedding included, gets a
+  width-independent relative step (HyperP Thm 2); branch scale L^-1/2 gives hidden lr ~ L^-1/2
+  (HyperP Thm 3). Outside the residual stack the engine gives no depth factor, whereas HyperP
+  (and muP++) use 1/sqrt(d) on embeddings, vectors and the head (their empirical choice).
+- AdamH on hidden matrices would need n^-1/2 (rank-one-like updates); on the head it is
+  width-independent, consistent with HyperP using AdamH only there.
+- Audit of the ArchScale code (MuonH run): LM head init std 0.02 independent of width and no
+  output multiplier, so initial logits grow as sqrt(width) (engine: violates init stability;
+  muP gives 1/n). Mild at practical widths because 0.02 is small, but not width-stable, and the
+  sphere then fixes the head at that radius. `tests/test_sphere.py`.
+
 ## 2026-09-30 — Why unit-scaled attention needs a norm (muS), derived
 
 **Engine result** (`tests/test_sequence.py`, sequence length T as a scaling axis,

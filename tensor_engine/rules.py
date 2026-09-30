@@ -31,10 +31,14 @@ from .graph import BOUNDED_INPUT, Op, total_size
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
 
-    update_alignment: how the update dW acts on the layer's input.
-        "aligned": dW is built from past inputs, which are correlated with current
-        inputs, so dW @ x sums coherently over fan_in (law of large numbers). This is
-        the muP assumption. "independent": treat the sum as random (CLT).
+    update_alignment: the spectral structure of a matrix update dW, which sets how it acts
+        on the layer's input. It belongs to the optimizer (see `derive_for`).
+        "aligned": dW is (close to) rank one and built from past inputs, which are
+        correlated with current inputs, so dW @ x sums coherently over fan_in (law of
+        large numbers). The muP assumption; fits SGD and Adam.
+        "flat": dW has a flat spectrum over min(fan_in, fan_out) directions (orthogonalised
+        updates: Muon, MuonH), so the same Frobenius size acts sqrt(min) more weakly.
+        "independent": dW acts like a random matrix (CLT).
     delta_propagation: how a fixed initial W acts on a *change* of its input.
         "spectral": worst case, bounded by W's operator norm. This covers the
         correlation created by backprop through W^T (e.g. readout weights and
@@ -103,6 +107,17 @@ def init_gain(size: Mono) -> Mono:
 def aligned_gain(size: Mono, how: str) -> Mono:
     """Sum of `size` terms that training has correlated (LLN), unless assumed independent."""
     return size if how == "aligned" else size / 2
+
+
+def update_gain(fi: Mono, fo: Mono, how: str) -> Mono:
+    """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input.
+
+    Rank one: ||dW||_op = sqrt(fi fo), gain = ||dW||_op sqrt(fi / fo) = fi. Flat spectrum of
+    rank r = min(fi, fo): ||dW||_op = sqrt(fi fo / r), gain = fi - r/2 (exponents).
+    """
+    if how == "flat":
+        return fi - fi.min(fo) / 2
+    return aligned_gain(fi, how)
 
 
 def propagation_gain(fi: Mono, fo: Mono, a: Assumptions) -> Mono:
@@ -219,7 +234,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     kind = op.kind
     if kind == "linear":
         fi, fo = op.param.fan_in, op.param.fan_out
-        update = aligned_gain(fi, a.update_alignment)
+        update = update_gain(fi, fo, a.update_alignment)
         through_w = _sum(p.sigma, propagation_gain(fi, fo, a), dx)       # W @ dx
         if ctx.channel == "shared" and through_w is not None:
             ctx.emit("local", through_w)    # a random W rotates a shared change into a local one
