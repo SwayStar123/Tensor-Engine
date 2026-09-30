@@ -150,6 +150,9 @@ standard modern-transformer parameterizations. So:
 - Depth α: CompleteP (only α=1 transfers) vs Complete(d)P (α=½ also works).
 - Embedding LR: u-μP (1/√fan_out) vs μS (constant).
 - HyperP unembedding multiplier may let logits grow as √width — verify.
+- **Engine finding:** Complete(d)P's table gives the final (pre-unembedding) norm gain a
+  width-independent Adam ε, but its gradient is Θ(1/n) (engine derivation; measured at init),
+  so ε should be ∝ 1/n. Check against their code. See `tests/references.py`.
 - Batch and duration exponents in HyperP are empirical, not derived.
 - Averaging (schedule-free) on a hypersphere is unsolved.
 - Prodigy's d is a running max, so an overestimate is permanent; it still needs

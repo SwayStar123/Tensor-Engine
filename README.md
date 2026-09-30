@@ -6,11 +6,13 @@ See `CLAUDE.md` for the project's goals and design.
 
 ## Status
 
-Width scaling for MLP-style graphs (linear, bias, activations, norms, residual
-adds, fixed scalings) with SGD, Adam, sign-descent and Muon, in either the
-multiplier-free (μP) or unit-init (u-μP) gauge. Reproduces μP (TP5 Table 3),
-the Complete(d)P epsilon rule and Muon's √(fan_out/fan_in) from first
-principles; verified empirically by coordinate checks.
+Width scaling for MLPs and pre-norm transformers: linear, bias, activations,
+norms (incl. per-head QK-norm with gains shared across heads), residual adds,
+GLU products, attention (scaled QK contraction, softmax, value mixing), and
+free multipliers the engine derives (e.g. attention's 1/d). Optimizers: SGD,
+Adam, sign-descent, Muon; gauges: multiplier-free (μP) or unit-init (u-μP).
+Reproduces μP (TP5 Table 3), u-μP, Muon's √(fan_out/fan_in) and Complete(d)P's
+width rules from first principles, with one recorded disagreement (final-norm ε).
 
 ## Usage
 
