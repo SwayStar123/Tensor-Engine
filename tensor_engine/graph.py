@@ -149,10 +149,12 @@ class Graph:
         self._same(a, b)
         return self._op("mul", (a, b), a.dims, name or f"{a.name}*{b.name}")
 
-    def scale(self, x: Tensor, factor: Mono | None = None, name: str | None = None) -> Tensor:
-        """Multiply by a constant. ``factor=None`` declares a free multiplier for the engine to derive."""
+    def scale(self, x: Tensor, factor: Mono | None = None, name: str | None = None,
+              free_axes: tuple[str, ...] | None = None) -> Tensor:
+        """Multiply by a constant. ``factor=None`` declares a free multiplier for the engine to
+        derive, varying only along ``free_axes`` (default: all axes)."""
         name = name or (f"{factor}*{x.name}" if factor is not None else f"scale({x.name})")
-        return self._op("scale", (x,), x.dims, name, factor=factor)
+        return self._op("scale", (x,), x.dims, name, factor=factor, free_axes=free_axes)
 
     def reshape(self, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
@@ -161,15 +163,17 @@ class Graph:
         return self._op("reshape", (x,), dims, name)
 
     def contract(self, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
-                 scale: Mono | None = ONE) -> Tensor:
+                 scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None) -> Tensor:
         """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head.
 
         The scale is fused (as in attention kernels): the unscaled product is never a
-        tensor of its own. ``scale=None`` makes it a free multiplier for the engine to derive.
+        tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
+        derive, varying only along ``free_axes`` (default: all axes).
         """
         self._same(a, b)
         over = self._suffix(a, _dims(over))
-        return self._op("contract", (a, b), a.dims[:len(a.dims) - len(over)], name, over=over, factor=scale)
+        return self._op("contract", (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
+                        factor=scale, free_axes=free_axes)
 
     def softmax(self, x: Tensor, name: str) -> Tensor:
         """Softmax over the (fixed-size, implicit) key positions."""
@@ -180,6 +184,34 @@ class Graph:
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
         return self._op("attend", (probs, v), v.dims, name)
+
+    # ----- depth ---------------------------------------------------------------------
+    def stream(self, x: Tensor, name: str, depth: Mono) -> Tensor:
+        """Start a residual stream that runs through ``depth`` repeated blocks (e.g. ``Mono.of(depth=1)``).
+
+        The graph describes ONE representative block: the residual adds that follow are
+        each repeated ``depth`` times. The stream tensor stands for the stream at a typical
+        layer; its change per step is the change accumulated over all layers.
+        """
+        return self._op("stream", (x,), x.dims, name, depth=depth)
+
+    def residual(self, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
+                 free_axes: tuple[str, ...] | None = None) -> Tensor:
+        """``stream + scale * branch``, repeated in every block. ``scale=None`` lets the engine derive it."""
+        self._same(stream, branch)
+        start = self.stream_of(stream)
+        return self._op("residual", (stream, branch), stream.dims, name, factor=scale, free_axes=free_axes,
+                        stream=start.name, depth=start.producer.attrs["depth"])
+
+    @staticmethod
+    def stream_of(t: Tensor) -> Tensor:
+        """The stream-start tensor that ``t`` is a (typical-layer) view of."""
+        op = t.producer
+        if op is not None and op.kind == "stream":
+            return t
+        if op is not None and op.kind == "residual":
+            return Graph.stream_of(op.inputs[0])
+        raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""

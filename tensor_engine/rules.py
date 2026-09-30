@@ -49,16 +49,21 @@ class Assumptions:
         shared parameter's gradient across heads, so they add coherently (LLN), and the
         update dW contributes to backprop through W^T. Training scales are the larger,
         so they are the ones stability needs.
+    depth_alignment: how the parameter-driven changes of L repeated residual blocks add
+        up. "aligned": backward signals are strongly correlated across layers, so the
+        blocks' updates add coherently (LLN, factor L), as in CompleteP. "independent": CLT.
     """
 
     update_alignment: str = "aligned"
     delta_propagation: str = "spectral"
     activation_alignment: str = "aligned"
     gradient_scale: str = "training"
+    depth_alignment: str = "aligned"
 
 
 class Context(Protocol):
     assumptions: Assumptions
+    channel: str   # "own" or "prop", see `delta`
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
@@ -109,16 +114,23 @@ def _bounded(ctx: Context, op: Op, x, what: str) -> None:
     ctx.require_le(x, ONE, f"{what} of {op.kind} {op.output.name} must be O(1)")
 
 
+def _sum(*parts):
+    """Sum of exponents, or None if any part is absent (a change that does not occur)."""
+    if any(x is None for x in parts):
+        return None
+    total = parts[0]
+    for x in parts[1:]:
+        total = total + x
+    return total
+
+
+def _keep(*terms) -> list:
+    return [t for t in terms if t is not None]
+
+
 def _product_delta(a, da, b, db, gain: Mono) -> list:
     """Change of a bilinear product a*b (summed over `gain`): da*b + a*db + da*db."""
-    terms = []
-    if da is not None:
-        terms.append(da + b + gain)
-    if db is not None:
-        terms.append(a + db + gain)
-    if da is not None and db is not None:
-        terms.append(da + db + gain)
-    return terms
+    return _keep(_sum(da, b, gain), _sum(a, db, gain), _sum(da, db, gain))
 
 
 # ----- rules --------------------------------------------------------------------------------
@@ -142,7 +154,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         return [xs[0] + xs[1]]
     if kind == "scale":
         return [x + ctx.factor(op)]
-    if kind == "reshape":
+    if kind in ("reshape", "stream"):
         return [x]
     if kind == "contract":
         a, b = op.inputs
@@ -154,54 +166,71 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         return [ONE]
     if kind == "attend":
         return [xs[0] + xs[1]]   # weighted average over fixed key positions
+    if kind == "residual":
+        # At init the L branches are independent, so they add like a random sum (CLT).
+        # The stream at a typical layer must not be dominated by them.
+        stream, branch = xs
+        ctx.require_le(ctx.factor(op) + init_gain(op.attrs["depth"]) + branch - stream, ONE,
+                       f"branches of {op.output.name} summed over depth stay within the stream's scale at init")
+        return [stream]
     raise NotImplementedError(kind)
 
 
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
-    """Terms for the change of op's output. ``dxs[i] is None`` means input i never changes."""
+    """Terms for the change of op's output, for one change channel (``ctx.channel``).
+
+    Channels: "own" is change caused by parameter updates; "prop" is change inherited
+    from a residual stream. They sum differently over depth (see the residual rule).
+    ``dxs[i] is None`` means input i has no change in this channel; ``p.mu is None``
+    means parameters are frozen (the "prop" channel).
+    """
     a = ctx.assumptions
     x, dx = xs[0], dxs[0]
+    mu = p.mu if p else None
     kind = op.kind
     if kind == "linear":
         fi, fo = op.param.fan_in, op.param.fan_out
-        terms = [p.mu + aligned_gain(fi, a.update_alignment) + x]           # dW @ x
-        if dx is not None:
-            terms.append(p.sigma + propagation_gain(fi, fo, a) + dx)       # W @ dx
-            terms.append(p.mu + aligned_gain(fi, a.update_alignment) + dx)  # dW @ dx
-        return terms
+        update = aligned_gain(fi, a.update_alignment)
+        return _keep(_sum(mu, update, x),                                 # dW @ x
+                     _sum(p.sigma, propagation_gain(fi, fo, a), dx),       # W @ dx
+                     _sum(mu, update, dx))                                 # dW @ dx
     if kind == "bias":
-        return [t for t in (dx, p.mu) if t is not None]
+        return _keep(dx, mu)
     if kind == "act":
         if dx is not None and op.attrs["fn"] in BOUNDED_INPUT:
             _bounded(ctx, op, dx, "input change")
-        return [] if dx is None else [dx]
+        return _keep(dx)
     if kind == "norm":
         # A norm divides by its input's scale, so it passes on the *relative* change.
         # Using that needs the input scale exactly, not just an upper bound.
         x_exact = ctx.exact(x, ONE, f"input of norm {op.output.name} has O(1) scale")
-        terms = []
-        if dx is not None:
-            terms.append((p.sigma if p else ONE) + dx - x_exact)
-        if p:
-            terms.append(p.mu)
-        return terms
+        return _keep(_sum(p.sigma if p else ONE, dx, -x_exact if dx is not None else None), mu)
     if kind == "add":
-        return [d for d in dxs if d is not None]
+        return _keep(*dxs)
     if kind == "mul":
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
     if kind == "scale":
-        return [] if dx is None else [dx + ctx.factor(op)]
-    if kind == "reshape":
-        return [] if dx is None else [dx]
+        return _keep(_sum(dx, ctx.factor(op)))
+    if kind in ("reshape", "stream"):
+        return _keep(dx)
     if kind == "contract":
         gain = aligned_gain(total_size(op.attrs["over"]), a.activation_alignment) + ctx.factor(op)
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
     if kind == "softmax":
         if dx is not None:
             _bounded(ctx, op, dx, "input change")
-        return [] if dx is None else [dx]
+        return _keep(dx)
     if kind == "attend":
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
+    if kind == "residual":
+        # Summed over the L blocks: updates of different blocks are aligned (backward
+        # signals are correlated across layers), so they add coherently (LLN); stream
+        # changes pushed through each block's independent random Jacobian add like a
+        # random sum (CLT).
+        stream_change, branch_change = dxs
+        depth = op.attrs["depth"]
+        over_depth = aligned_gain(depth, a.depth_alignment) if ctx.channel == "own" else init_gain(depth)
+        return _keep(stream_change, _sum(ctx.factor(op), over_depth, branch_change))
     raise NotImplementedError(kind)
 
 
@@ -214,8 +243,10 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         if a.gradient_scale != "training":
             return [through_init]
         return [through_init.max(g + p.mu + op.param.fan_out)]       # + dW^T @ g, aligned
-    if kind in ("bias", "act", "reshape", "softmax"):
+    if kind in ("bias", "act", "reshape", "softmax", "stream"):
         return [g]
+    if kind == "residual":
+        return [g, g + factor]
     if kind == "norm":
         return [g + (p.sigma if p else ONE) - xs[0]]
     if kind == "add":

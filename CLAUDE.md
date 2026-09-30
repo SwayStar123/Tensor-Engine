@@ -152,7 +152,8 @@ standard modern-transformer parameterizations. So:
 - HyperP unembedding multiplier may let logits grow as √width — verify.
 - **Engine finding:** Complete(d)P's table gives the final (pre-unembedding) norm gain a
   width-independent Adam ε, but its gradient is Θ(1/n) (engine derivation; measured at init),
-  so ε should be ∝ 1/n. Check against their code. See `tests/references.py`.
+  so ε should be ∝ 1/n. CompleteP's fixed reference code also uses 1/n for it. See
+  `tests/references.py`.
 - Batch and duration exponents in HyperP are empirical, not derived.
 - Averaging (schedule-free) on a hypersphere is unsolved.
 - Prodigy's d is a running max, so an overestimate is permanent; it still needs
@@ -160,6 +161,8 @@ standard modern-transformer parameterizations. So:
 
 ## Reference material
 
+- `references/` (gitignored) — shallow clones of reference implementations (nanoGPT-mup
+  CompleteP branch, ArchScale/HyperP, mup, prodigy, schedule_free, unit-scaling, ngpt, modula).
 - `docs/research/*.md` — dense technical notes (exact formulas, tables, engine
   requirements, validation targets, critiques) for each paper. Read the relevant note
   before implementing a primitive/optimizer rule. Items marked "verify against code" or

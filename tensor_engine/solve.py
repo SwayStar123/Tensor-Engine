@@ -11,6 +11,13 @@ The constraints are linear in the exponents, so this is a linear program, solved
 separately per scaling axis. Each tensor gets auxiliary upper-bound variables for
 its forward and delta scales, which keeps constraint count linear in graph size.
 
+A tensor's change per step has two channels (see `rules.delta`): "own", caused by
+parameter updates, and "prop", inherited from a residual stream. They differ only
+in how they add up over depth. A residual stream's accumulated change is a single
+variable per stream that appears on both sides of its constraints (the stream feeds
+its own blocks); the LP handles that directly, and evaluation iterates to the fixed
+point.
+
 Maximality is lexicographic in graph order: each op's exponents are maximised
 with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
 has reparameterisation symmetries (e.g. a norm gain feeding three projections can
@@ -34,6 +41,8 @@ from .exponents import ONE, Affine, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor
 from .rules import Assumptions, ParamScales
 
+STREAM_OPS = ("stream", "residual")
+
 
 class DerivationError(RuntimeError):
     pass
@@ -44,7 +53,7 @@ class ParamResult:
     param: Param
     sigma: Mono          # effective weight entries at init
     mu: Mono             # effective weight entry change per step
-    grad_out: Mono       # loss-gradient scale of the op's output (at init)
+    grad_out: Mono       # loss-gradient scale of the op's output
     activation: Mono     # activation multiplying the parameter in its gradient
 
     @property
@@ -59,7 +68,8 @@ class Derivation:
     assumptions: Assumptions
     params: dict[str, ParamResult]
     forward: dict[str, Mono]
-    delta: dict[str, Mono | None]
+    delta: dict[str, Mono | None]      # total change per step
+    own: dict[str, Mono | None]        # change caused by parameter updates (not via a residual stream)
     grad: dict[str, Mono | None]
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
@@ -69,9 +79,17 @@ class Derivation:
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
     def lazy(self) -> dict[str, Mono | None]:
-        """Computed tensors whose change per step vanishes: their features do not learn."""
-        return {t.name: self.delta[t.name] for t in self.graph.tensors.values()
-                if t.producer is not None and (self.delta[t.name] is None or self.delta[t.name] != ONE)}
+        """Computed tensors that do not learn: their change per step vanishes, or the part
+        caused by parameter updates does (the layer is then asymptotically linear in its
+        parameters, CompleteP's "lazy" regime)."""
+        result = {}
+        for t in self.graph.tensors.values():
+            if t.producer is None or t.producer.kind in STREAM_OPS:
+                continue
+            total, own = self.delta[t.name], self.own[t.name]
+            if total != ONE or (own is not None and own != ONE):
+                result[t.name] = own if total == ONE else total
+        return result
 
 
 # ----- building the linear program ------------------------------------------------------------
@@ -79,6 +97,7 @@ class Derivation:
 class _LPContext:
     def __init__(self, assumptions: Assumptions):
         self.assumptions = assumptions
+        self.channel = "own"
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
 
     def le(self, expr, bound: Mono, why: str) -> None:
@@ -98,36 +117,51 @@ class _LPContext:
         return fixed if fixed is not None else Affine.var(Var("alpha", op.output.name))
 
 
+def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
+    """An upper-bound variable for max(terms), itself required to be <= 1."""
+    if not terms:
+        return None
+    v = Affine.var(var)
+    for term in terms:
+        ctx.le(term - v, ONE, f"term of {var}")
+    ctx.le(v, ONE, target_why)
+    return v
+
+
 def _build(graph: Graph, a: Assumptions):
     ctx = _LPContext(a)
-    ps = {name: ParamScales(Affine.var(Var("sigma", name)), Affine.var(Var("mu", name)))
-          for name in graph.params}
+    live = {name: ParamScales(Affine.var(Var("sigma", name)), Affine.var(Var("mu", name)))
+            for name in graph.params}
+    frozen = {name: ParamScales(s.sigma, None) for name, s in live.items()}
     fwd: dict[Tensor, object] = {}
-    dlt: dict[Tensor, object] = {}
+    own: dict[Tensor, object] = {}
+    prop: dict[Tensor, object] = {}
     for t in graph.tensors.values():
         if t.producer is None:
-            fwd[t], dlt[t] = ONE, None
+            fwd[t], own[t], prop[t] = ONE, None, None
+
     for op in graph.ops:
         out = op.output
-        p = ps[op.param.name] if op.param else None
+        name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
-        dxs = [dlt[t] for t in op.inputs]
+        fwd[out] = _bound_var(ctx, rules.forward(op, xs, live.get(name), ctx), Var("F", out.name),
+                              f"{out.name} is O(1) at init")
 
-        F = Affine.var(Var("F", out.name))
-        for term in rules.forward(op, xs, p, ctx):
-            ctx.le(term - F, ONE, f"forward term of {out.name}")
-        ctx.le(F, ONE, f"{out.name} is O(1) at init")
-        fwd[out] = F
+        ctx.channel = "own"
+        own_terms = rules.delta(op, xs, [own[t] for t in op.inputs], live.get(name), ctx)
+        ctx.channel = "prop"
+        prop_terms = rules.delta(op, xs, [prop[t] for t in op.inputs], frozen.get(name), ctx)
 
-        dterms = rules.delta(op, xs, dxs, p, ctx)
-        if dterms:
-            D = Affine.var(Var("D", out.name))
-            for term in dterms:
-                ctx.le(term - D, ONE, f"delta term of {out.name}")
-            ctx.le(D, ONE, f"{out.name} changes by O(1) per step")
-            dlt[out] = D
+        if op.kind in STREAM_OPS:
+            stream = graph.stream_of(out).name
+            S = Affine.var(Var("S", stream))
+            for term in own_terms + prop_terms:
+                ctx.le(term - S, ONE, f"change of stream {stream}")
+            ctx.le(S, ONE, f"stream {stream} changes by O(1) per step")
+            own[out], prop[out] = None, S
         else:
-            dlt[out] = None
+            own[out] = _bound_var(ctx, own_terms, Var("Do", out.name), f"{out.name} changes by O(1) per step")
+            prop[out] = _bound_var(ctx, prop_terms, Var("Dp", out.name), f"{out.name} changes by O(1) per step")
     return ctx.rows
 
 
@@ -141,7 +175,8 @@ def _objective_order(graph: Graph) -> list[Var]:
     return order
 
 
-def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str) -> dict[Var, Fraction]:
+def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str,
+                pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
     index = {v: i for i, v in enumerate(variables)}
     A = np.zeros((len(rows), len(variables)))
     b = np.zeros(len(rows))
@@ -150,9 +185,14 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str) -> dict
             A[r, index[v]] = float(c)
         b[r] = -float(expr.const.get(axis))
     bounds = [(None, None)] * len(variables)
+    for v, value in pinned.items():
+        if v in index:
+            bounds[index[v]] = (float(value), float(value))
 
-    solution = {}
+    solution = dict(pinned)
     for v in order:
+        if v in pinned:
+            continue
         c = np.zeros(len(variables))
         c[index[v]] = -1.0
         res = linprog(c, A_ub=A, b_ub=b, bounds=bounds, method="highs")
@@ -166,7 +206,16 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str) -> dict
     return solution
 
 
-def derive(graph: Graph, assumptions: Assumptions = Assumptions()) -> Derivation:
+def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
+           init_independent_of: tuple[str, ...] = ()) -> Derivation:
+    """Derive the maximal stable parameterization.
+
+    ``init_independent_of``: axes along which no effective init scale (sigma) may vary,
+    e.g. ``("depth",)`` for "init variance does not depend on depth" (CompleteP's
+    convention). This is a design choice, not a consequence of the desiderata: with it,
+    an imposed residual scale L^-1/2 gives Depth-muP / alpha=1/2; without it, the
+    engine may move depth scaling into the branch's last weight instead.
+    """
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
     rows = _build(graph, assumptions)
@@ -177,15 +226,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions()) -> Derivation
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
     for axis in axes:
-        for v, x in _solve_axis(rows, variables, order, axis).items():
+        pinned = {v: Fraction(0) for v in order if v.kind == "sigma" and axis in init_independent_of}
+        for op in graph.free_scales:
+            free_axes = op.attrs.get("free_axes")
+            if free_axes is not None and axis not in free_axes:
+                pinned[Var("alpha", op.output.name)] = Fraction(0)
+        for v, x in _solve_axis(rows, variables, order, axis, pinned).items():
             values[v][axis] = x
 
     solved = {name: ParamScales(Mono.from_dict(values[Var("sigma", name)]),
                                 Mono.from_dict(values[Var("mu", name)]))
               for name in graph.params}
     factors = {op.output.name: Mono.from_dict(values[Var("alpha", op.output.name)]) for op in graph.free_scales}
-    derivation = evaluate(graph, solved, assumptions, factors)
-    return derivation
+    return evaluate(graph, solved, assumptions, factors)
 
 
 # ----- exact evaluation of a solved (or hand-specified) parameterization ----------------------
@@ -194,11 +247,8 @@ class _EvalContext:
     def __init__(self, assumptions: Assumptions, factors: dict[str, Mono]):
         self.assumptions = assumptions
         self.factors = factors
+        self.channel = "own"
         self.issues: list[str] = []
-
-    def factor(self, op: Op) -> Mono:
-        fixed = op.attrs["factor"]
-        return fixed if fixed is not None else self.factors[op.output.name]
 
     def require_le(self, expr: Mono, bound: Mono, why: str) -> None:
         if not expr.le(bound):
@@ -208,6 +258,13 @@ class _EvalContext:
         if expr != value:
             self.issues.append(f"assumption failed: {why} (actual scale {expr})")
         return expr
+
+    def factor(self, op: Op) -> Mono:
+        fixed = op.attrs["factor"]
+        return fixed if fixed is not None else self.factors[op.output.name]
+
+
+MAX_STREAM_ITERATIONS = 20
 
 
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
@@ -220,25 +277,28 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:
         raise DerivationError(f"free multipliers need values to evaluate: {missing}")
-    ctx = _EvalContext(assumptions, factors)
-    fwd: dict[Tensor, Mono] = {}
-    dlt: dict[Tensor, Mono | None] = {}
+
+    # Residual streams feed their own blocks: iterate their accumulated change to a fixed point.
+    streams: dict[str, Mono] = {}
+    for _ in range(MAX_STREAM_ITERATIONS):
+        ctx = _EvalContext(assumptions, factors)
+        fwd, own, prop, updated = _propagate(graph, scales, ctx, streams)
+        if updated == streams:
+            break
+        streams = updated
+    else:
+        ctx.issues.append(f"residual stream change grows without bound over depth: {updated}")
+
     for t in graph.tensors.values():
-        if t.producer is None:
-            fwd[t], dlt[t] = ONE, None
-    for op in graph.ops:
-        p = scales[op.param.name] if op.param else None
-        xs = [fwd[t] for t in op.inputs]
-        dxs = [dlt[t] for t in op.inputs]
-        out = op.output
-        fwd[out] = mono_max(rules.forward(op, xs, p, ctx))
-        dlt[out] = mono_max(rules.delta(op, xs, dxs, p, ctx))
-        ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
-        if dlt[out] is not None:
-            ctx.require_le(dlt[out], ONE, f"{out.name} changes by O(1) per step")
+        if t.producer is None or t.producer.kind in STREAM_OPS:
+            continue
+        for channel, value in (("own", own[t]), ("prop", prop[t])):
+            if value is not None:
+                ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
+    for name, value in streams.items():
+        ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
 
     grad = _backward(graph, fwd, scales, ctx)
-
     params = {}
     for op in graph.ops:
         if op.param is None:
@@ -250,11 +310,43 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         s = scales[op.param.name]
         params[op.param.name] = ParamResult(op.param, s.sigma, s.mu, g,
                                             rules.param_activation(op, [fwd[t] for t in op.inputs], assumptions))
+    total = {t.name: mono_max(v for v in (own[t], prop[t]) if v is not None) for t in graph.tensors.values()}
     return Derivation(graph, assumptions, params,
-                      {t.name: v for t, v in fwd.items()},
-                      {t.name: v for t, v in dlt.items()},
-                      {t.name: v for t, v in grad.items()},
+                      forward={t.name: v for t, v in fwd.items()},
+                      delta=total,
+                      own={t.name: v for t, v in own.items()},
+                      grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, factors=factors)
+
+
+def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono]):
+    """One forward sweep. Returns scales per tensor and the updated stream changes."""
+    frozen = {name: ParamScales(s.sigma, None) for name, s in scales.items()}
+    fwd: dict[Tensor, Mono] = {}
+    own: dict[Tensor, Mono | None] = {}
+    prop: dict[Tensor, Mono | None] = {}
+    for t in graph.tensors.values():
+        if t.producer is None:
+            fwd[t], own[t], prop[t] = ONE, None, None
+    updated = dict(streams)
+    for op in graph.ops:
+        out = op.output
+        name = op.param.name if op.param else None
+        xs = [fwd[t] for t in op.inputs]
+        fwd[out] = mono_max(rules.forward(op, xs, scales.get(name), ctx))
+        ctx.require_le(fwd[out], ONE, f"{out.name} is O(1) at init")
+        ctx.channel = "own"
+        own_terms = rules.delta(op, xs, [own[t] for t in op.inputs], scales.get(name), ctx)
+        ctx.channel = "prop"
+        prop_terms = rules.delta(op, xs, [prop[t] for t in op.inputs], frozen.get(name), ctx)
+        if op.kind in STREAM_OPS:
+            stream = graph.stream_of(out).name
+            candidates = own_terms + prop_terms + ([streams[stream]] if stream in streams else [])
+            updated[stream] = mono_max(candidates + ([updated[stream]] if stream in updated else []))
+            own[out], prop[out] = None, streams.get(stream, updated[stream])
+        else:
+            own[out], prop[out] = mono_max(own_terms), mono_max(prop_terms)
+    return fwd, own, prop, updated
 
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

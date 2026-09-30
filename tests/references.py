@@ -65,6 +65,7 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "norm gain's gradient is the hidden-state gradient (W_out^T dlogits ~ 1/n) times the "
     "normalised input, so its entries are Theta(1/n); measured at init: grad*width = 0.044 "
     "constant for widths 128-8192. A constant epsilon then dominates the gradient by a factor "
-    "~n and freezes the gain at large width. Candidate paper error; confirm against their code "
-    "(the table may mean a different tensor by 'output norms')."
+    "~n and freezes the gain at large width. CompleteP's reference code (nanoGPT-mup@completep, "
+    "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
+    "code is not public. Likely a table error in Complete(d)P."
 )

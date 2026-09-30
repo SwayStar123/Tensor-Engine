@@ -1,0 +1,80 @@
+"""Depth rules: residual streams repeated over L blocks (CompleteP / Complete(d)P)."""
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine import Adam, Mono, derive, parameterize
+
+from .models import deep_transformer
+
+HIDDEN = ["W_q", "W_k", "W_v", "W_o", "W_up", "W_down"]
+BLOCK_VECTORS = ["b_q", "b_o", "b_down", "ln_attn", "ln_mlp", "q_norm", "k_norm"]
+OUTSIDE = ["embed", "ln_f", "unembed"]
+
+
+def complete_p_table(alpha: Fraction):
+    """CompleteP / Complete(d)P Table 1, width and depth parts, heads-scaled width with QK-norm."""
+    n = lambda p: Mono.of(width=p)  # noqa: E731
+    L = lambda p: Mono.of(depth=p)  # noqa: E731
+    table = {}
+    for w in HIDDEN:
+        table[w] = {"lr": n(-1) + L(alpha - 1), "eps": n(-1) + L(-alpha), "init_std": n("-1/2")}
+    for v in BLOCK_VECTORS:
+        eps = L(-alpha) if v in ("q_norm", "k_norm") else n(-1) + L(-alpha)   # QK-norm: Complete(d)P B.1
+        table[v] = {"lr": L(alpha - 1), "eps": eps, "init_std": Mono()}
+    table["embed"] = {"lr": Mono(), "eps": n(-1), "init_std": Mono()}
+    table["ln_f"] = {"lr": Mono(), "eps": n(-1), "init_std": Mono()}    # see KNOWN_DISAGREEMENTS (ln_f eps)
+    table["unembed"] = {"lr": n(-1), "eps": Mono(), "init_std": n(-1)}
+    return table
+
+
+def check(rules, table):
+    for name, expected in table.items():
+        r = rules[name]
+        got = {"lr": r.lr, "eps": r.eps, "init_std": r.init_std}
+        assert got == expected, f"{name}: engine {got}, expected {expected}"
+
+
+def test_free_branch_scale_derives_complete_p():
+    """No alpha given: maximality (every block keeps learning) selects alpha = 1."""
+    d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
+    assert d.issues == [] and d.lazy() == {}
+    assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=-1)
+    check(parameterize(d, Adam()), complete_p_table(Fraction(1)))
+
+
+def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
+    """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
+    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
+    assert d.issues == []
+    check(parameterize(d, Adam()), complete_p_table(Fraction(1, 2)))
+    lazy = d.lazy()
+    assert set(lazy) >= {"W_q", "W_up", "act", "W_down", "attn"}
+    assert all(v == Mono.of(depth="-1/2") for v in lazy.values())
+
+
+def test_alpha_half_without_init_convention_moves_depth_into_last_weight():
+    """Without fixing init across depth, the engine keeps block internals non-lazy by shrinking
+    only each branch's last weight: branch multiplier and that weight's scale are gauge-equivalent."""
+    d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
+    rules = parameterize(d, Adam())
+    assert set(d.lazy()) == {"W_o", "b_o", "W_down", "b_down"}   # only the branch outputs
+    assert rules["W_o"].init_std == Mono.of(width="-1/2", depth="-1/2")
+    assert rules["W_q"].init_std == Mono.of(width="-1/2")
+
+
+def test_alpha_below_half_is_unstable():
+    """Branch scale L^-1/4: the L random branches blow up the stream at init (D1: alpha >= 1/2)."""
+    from tensor_engine import DerivationError
+    with pytest.raises(DerivationError):
+        derive(deep_transformer(branch_scale=Mono.of(depth="-1/4")), init_independent_of=("depth",))
+
+
+def test_width_rules_unchanged_by_depth():
+    from .models import transformer
+    wide = parameterize(derive(transformer(scale_heads=True, qk_norm=True)), Adam())
+    deep = parameterize(derive(deep_transformer(), init_independent_of=("depth",)), Adam())
+    for name in ["W_q", "W_up", "unembed", "embed"]:
+        ref = wide[name + "0"] if name not in ("unembed", "embed") else wide[name]
+        assert deep[name].init_std == ref.init_std
+        assert Mono.from_dict({"width": deep[name].lr.get("width")}) == ref.lr

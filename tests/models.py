@@ -52,3 +52,37 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
         h = g.add(h, g.linear(u, d, f"W_down{l}"), f"res_mlp{l}")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
+
+
+def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False) -> Graph:
+    """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
+
+    ``branch_scale=None`` lets the engine derive the residual branch multiplier;
+    pass e.g. ``Mono.of(depth="-1/2")`` to impose alpha = 1/2.
+    """
+    from tensor_engine import Mono
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
+    head_dim = g.dim("head_dim") if scale_heads else g.dim("head_dim", width=1)
+    d_ff = g.dim("d_ff", width=1)
+
+    def lin(x, out, name):
+        y = g.linear(x, out, name)
+        return g.bias(y, "b_" + name[2:] if name.startswith("W_") else name + "_b") if biases else y
+
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = g.norm(h, "ln_attn")
+    q, k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    if qk_norm:
+        q = g.norm(q, "q_norm", over=(head_dim,), gain_dims=(head_dim,))
+        k = g.norm(k, "k_norm", over=(head_dim,), gain_dims=(head_dim,))
+    # Attention's scale normalises a per-head dot product: free in width, not in depth.
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    h = g.residual(h, lin(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn", scale=branch_scale)
+    m = g.norm(h, "ln_mlp")
+    u = g.act(lin(m, d_ff, "W_up"), "gelu", name="act")
+    h = g.residual(h, lin(u, d, "W_down"), "res_mlp", scale=branch_scale)
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g

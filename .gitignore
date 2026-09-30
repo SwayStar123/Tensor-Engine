@@ -11,3 +11,6 @@ __pycache__/
 # Experiment outputs live outside the source tree
 runs/
 results/
+
+# Cloned reference implementations (read-only)
+references/
