@@ -1,0 +1,195 @@
+"""Run an engine graph as a PyTorch model, with engine-derived hyperparameters applied.
+
+This exists to *validate* the engine against real training (coordinate checks,
+transfer sweeps); derivations never depend on it.
+
+Concrete sizes: every dim has a base size, scaled by its growth exponent, e.g. a
+``width=1`` dim with base 64 has size ``64 * width/base_width``. A residual stream's
+representative block is instantiated ``L`` times with separate parameters.
+
+Sequence semantics: activations have shape ``(batch, seq, *feature_dims)``. The
+attention ops pair positions: ``contract`` produces scores for every (query, key)
+pair, ``softmax`` normalises over causal keys, ``attend`` sums values over keys.
+Inputs are token ids (one-hot over the input dim); the loss is cross-entropy.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Mapping
+
+import torch
+import torch.nn.functional as F
+
+from .graph import Graph, Op, Tensor
+from .parameterize import Rule
+from .solve import Derivation, STREAM_OPS
+
+ACTIVATIONS = {"identity": lambda x: x, "relu": F.relu, "tanh": torch.tanh, "gelu": F.gelu,
+               "silu": F.silu, "sigmoid": torch.sigmoid}
+
+
+@dataclass
+class Shape:
+    base: Mapping[str, int]          # base size per dim name
+    ratios: Mapping[str, float]      # axis -> current/base, e.g. {"width": 4, "depth": 2}
+    base_depth: Mapping[str, int]    # stream name -> base number of blocks
+
+    def size(self, graph: Graph, dim_name: str) -> int:
+        d = graph.dims[dim_name]
+        return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
+
+    def blocks(self, stream: str) -> int:
+        return max(1, round(self.base_depth[stream] * self.ratios.get("depth", 1.0)))
+
+
+def block_ops(graph: Graph) -> dict[str, list[Op]]:
+    """For each stream, the ops of its representative block (repeated L times)."""
+    blocks = {}
+    for start in [op for op in graph.ops if op.kind == "stream"]:
+        name = start.output.name
+        residuals = [i for i, op in enumerate(graph.ops) if op.kind == "residual" and op.attrs["stream"] == name]
+        first, last = graph.ops.index(start), residuals[-1]
+        depends = {start.output}
+        ops = []
+        for op in graph.ops[first + 1:last + 1]:
+            if any(t in depends for t in op.inputs):
+                depends.add(op.output)
+                ops.append(op)
+        blocks[name] = ops
+    return blocks
+
+
+class GraphModel(torch.nn.Module):
+    def __init__(self, graph: Graph, derivation: Derivation, rules: Mapping[str, Rule], shape: Shape,
+                 base_std: Mapping[str, float] | None = None):
+        super().__init__()
+        self.graph, self.shape, self.rules = graph, shape, rules
+        self.blocks = block_ops(graph)
+        self.in_block = {op: s for s, ops in self.blocks.items() for op in ops}
+        self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
+        self.params = torch.nn.ParameterDict()
+        base_std = base_std or {}
+        for op in graph.ops:
+            if op.param is None:
+                continue
+            copies = shape.blocks(self.in_block[op]) if op in self.in_block else 1
+            for layer in range(copies):
+                self.params[self.key(op.param.name, layer)] = self._init(op, rules[op.param.name], base_std)
+
+    @staticmethod
+    def key(name: str, layer: int) -> str:
+        return f"{name}__{layer}"
+
+    def _init(self, op: Op, rule: Rule, base_std: Mapping[str, float]) -> torch.nn.Parameter:
+        p = op.param
+        shape = [self.shape.size(self.graph, d.name) for d in p.shape]
+        scale = rule.init_std.value(self.shape.ratios)
+        if op.kind == "norm":
+            return torch.nn.Parameter(torch.ones(shape) * scale)        # gains start at their scale
+        if op.kind == "bias":
+            return torch.nn.Parameter(torch.zeros(shape))
+        base_fan_in = math.prod(self.shape.base[d.name] for d in p.in_dims)
+        std = base_std.get(p.name, 1 / math.sqrt(base_fan_in))
+        return torch.nn.Parameter(torch.randn(shape) * std * scale)
+
+    def multiplier(self, name: str) -> float:
+        return self.rules[name].multiplier.value(self.shape.ratios)
+
+    def factor(self, op: Op) -> float:
+        fixed = op.attrs["factor"]
+        return fixed.value(self.shape.ratios) if fixed is not None else self.factors[op.output.name]
+
+    # ----- execution ----------------------------------------------------------------------------
+    def forward(self, tokens: torch.Tensor, record: bool = False):
+        """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer)."""
+        values: dict[Tensor, torch.Tensor] = {}
+        recorded: dict[str, list[torch.Tensor]] = {}
+        (inp,) = [t for t in self.graph.tensors.values() if t.producer is None]
+        values[inp] = F.one_hot(tokens, self.shape.size(self.graph, inp.dims[0].name)).float()
+        done: set[Op] = set()
+        for op in self.graph.ops:
+            if op in done:
+                continue
+            if op in self.in_block:
+                stream = self.graph.tensors[self.in_block[op]]
+                ops = self.blocks[self.in_block[op]]
+                last = [o for o in ops if o.kind == "residual"][-1].output
+                for layer in range(self.shape.blocks(self.in_block[op])):
+                    for block_op in ops:
+                        self._run(block_op, values, layer, recorded if record else None)
+                    values[stream] = values[last]   # the next block reads this block's output
+                done.update(ops)
+            else:
+                self._run(op, values, 0, recorded if record else None)
+        return [values[t] for t in self.graph.loss_inputs], recorded
+
+    def _run(self, op: Op, values, layer: int, recorded) -> None:
+        xs = [values[t] for t in op.inputs]
+        k = op.kind
+        if op.param is not None:
+            w = self.params[self.key(op.param.name, layer)] * self.multiplier(op.param.name)
+        if k == "linear":
+            n_in = len(op.param.in_dims)
+            x = xs[0].flatten(-n_in) if n_in > 1 else xs[0]
+            y = x @ w.flatten(len(op.param.out_dims)).flatten(0, len(op.param.out_dims) - 1).T
+            out = y.unflatten(-1, w.shape[:len(op.param.out_dims)]) if len(op.param.out_dims) > 1 else y
+        elif k == "bias":
+            out = xs[0] + w
+        elif k == "act":
+            out = ACTIVATIONS[op.attrs["fn"]](xs[0])
+        elif k == "norm":
+            n = len(op.attrs["over"])
+            dims = tuple(range(-n, 0))
+            out = xs[0] * torch.rsqrt(xs[0].pow(2).mean(dims, keepdim=True) + 1e-12)
+            if op.param is not None:
+                out = out * w
+        elif k == "add":
+            out = xs[0] + xs[1]
+        elif k == "mul":
+            out = xs[0] * xs[1]
+        elif k == "scale":
+            out = xs[0] * self.factor(op)
+        elif k == "reshape":
+            out = xs[0].reshape(*xs[0].shape[:2], *[self.shape.size(self.graph, d.name) for d in op.output.dims])
+        elif k == "contract":
+            n = len(op.attrs["over"])
+            q, kk = xs[0].flatten(-n) if n > 1 else xs[0], xs[1].flatten(-n) if n > 1 else xs[1]
+            # (B, Tq, *lead, d) x (B, Tk, *lead, d) -> (B, Tq, Tk, *lead)
+            out = torch.einsum("bq...d,bk...d->bqk...", q, kk) * self.factor(op)
+        elif k == "softmax":
+            T = xs[0].shape[1]
+            mask = torch.ones(T, T, dtype=torch.bool, device=xs[0].device).tril()
+            mask = mask.view(1, T, T, *([1] * (xs[0].dim() - 3)))
+            out = torch.softmax(xs[0].masked_fill(~mask, float("-inf")), dim=2)
+        elif k == "attend":
+            p, v = xs   # p: (B, Tq, Tk, *lead), v: (B, Tk, *lead, *rest)
+            extra = v.dim() - (p.dim() - 1)
+            p = p.reshape(*p.shape, *([1] * extra))
+            out = (p * v.unsqueeze(1)).sum(2)
+        elif k == "stream":
+            out = xs[0]
+        elif k == "residual":
+            out = xs[0] + self.factor(op) * xs[1]
+        else:
+            raise NotImplementedError(k)
+        values[op.output] = out
+        if recorded is not None:
+            recorded.setdefault(op.output.name, []).append(out.detach())
+
+
+def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None) -> list[dict]:
+    groups = []
+    for key, p in model.params.items():
+        name = key.rsplit("__", 1)[0]
+        rule = model.rules[name]
+        group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(model.shape.ratios)}
+        if base_eps is not None and rule.eps is not None:
+            group["eps"] = base_eps * rule.eps.value(model.shape.ratios)
+        groups.append(group)
+    return groups
+
+
+def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:
+    (y,) = logits
+    return F.cross_entropy(y.flatten(0, 1), targets.flatten())

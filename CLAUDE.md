@@ -156,11 +156,15 @@ standard modern-transformer parameterizations. So:
   `tests/references.py`.
 - Batch and duration exponents in HyperP are empirical, not derived.
 - Averaging (schedule-free) on a hypersphere is unsolved.
+- Depth coherence: block updates add far less coherently over depth than CompleteP assumes
+  at practical depths; the effect depends on positions per batch (see `docs/findings.md`).
 - Prodigy's d is a running max, so an overestimate is permanent; it still needs
   warmup/schedule.
 
 ## Reference material
 
+- `docs/findings.md` — dated log of engine findings and validation results (what is
+  established vs hypothesis). Add to it when validation contradicts or refines the theory.
 - `references/` (gitignored) — shallow clones of reference implementations (nanoGPT-mup
   CompleteP branch, ArchScale/HyperP, mup, prodigy, schedule_free, unit-scaling, ngpt, modula).
 - `docs/research/*.md` — dense technical notes (exact formulas, tables, engine
