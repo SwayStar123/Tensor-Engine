@@ -70,6 +70,10 @@ def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 
             lr = r_max / math.sqrt(t + 1)
         elif method == "dog-momentum":
             lr = r_max / momentum_walk(t + 1)
+        elif method == "tuned-cosine":     # warmup, then cosine decay to 10%
+            warm = max(1, steps // 20)
+            decay = 0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * max(0, t - warm) / (steps - warm)))
+            lr = eta * min(1.0, (t + 1) / warm) * decay
         else:
             lr = eta * min(1.0, (t + 1) / max(1, steps // 20))
         for g, r in zip(opt.param_groups, ratio):
@@ -101,15 +105,19 @@ def main():
     ap.add_argument("--r-eps", default="1e-4,1e-3,1e-2")
     ap.add_argument("--method", default="dog-momentum")
     ap.add_argument("--tuned-log2", default="", help="log2 angles for the tuned baseline sweep (default: TUNED)")
+    ap.add_argument("--baseline", default="tuned", choices=("tuned", "tuned-cosine"))
+    ap.add_argument("--first-seed", type=int, default=0)
     args = ap.parse_args()
     split = data()
     for w in (float(x) for x in args.widths.split(",")):
         t0 = time.time()
         for k in ([float(x) for x in args.tuned_log2.split(",")] if args.tuned_log2 else [math.log2(TUNED[w])]):
-            tuned = [run(w, "tuned", s, args.steps, split, eta=2 ** k)[0] for s in range(args.seeds)]
-            print(f"d_model {int(BASE['d_model'] * w)}: tuned angle 2^{k:.1f}: loss {np.median(tuned):.4f}", flush=True)
+            seeds = range(args.first_seed, args.first_seed + args.seeds)
+            tuned = [run(w, args.baseline, s, args.steps, split, eta=2 ** k)[0] for s in seeds]
+            print(f"d_model {int(BASE['d_model'] * w)}: {args.baseline} angle 2^{k:.1f}: loss {np.median(tuned):.4f}", flush=True)
         for r_eps in (float(x) for x in args.r_eps.split(",")):
-            results = [run(w, args.method, s, args.steps, split, r_eps=r_eps) for s in range(args.seeds)]
+            results = [run(w, args.method, s, args.steps, split, r_eps=r_eps)
+                       for s in range(args.first_seed, args.first_seed + args.seeds)]
             losses = [r[0] for r in results]
             trace = "  ".join(f"t={t}: lr 2^{math.log2(lr):.1f} r {r:.3f}" for t, lr, r in results[0][1])
             print(f"  {args.method} r_eps {r_eps:g}: loss {np.median(losses):.4f}   [{trace}]   {time.time() - t0:.0f}s", flush=True)
