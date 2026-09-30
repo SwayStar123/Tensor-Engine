@@ -3,6 +3,18 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — HDiT LR transfer confirmed at widths 64-512
+
+`experiments/lr_transfer.py --arch hdit --widths 64,128,256,512` (CIFAR-10 diffusion, 400 steps,
+2 seeds, lr 2^-10..2^-6; plot `results/lr_transfer_hdit.png`):
+- Engine: best lr 2^-9 / 2^-8 / 2^-8 / 2^-8; loss 0.1725 / 0.1666 / 0.1598 / 0.1592, monotone in width.
+- Standard: best lr 2^-9 / 2^-9 / 2^-10 / 2^-10 (bottom of grid, not bracketed); higher lrs blow up at
+  large width (0.47-0.67 at 2^-6 for widths 256-512); best loss 0.1722 / 0.1658 / 0.1622 / 0.1665 —
+  worse at 512 than at 256.
+This confirms the reading below: the engine's small-width drift settles, and standard's apparent
+stability over 32-128 was a small-width coincidence. At width 512 the engine beats standard's best by
+0.007 (0.1592 vs 0.1665).
+
 ## 2026-09-30 — CNN and HDiT LR sweeps: small widths are not decisive; coordinate checks are
 
 `experiments/lr_transfer.py` on CIFAR-10, 400 steps, 2 seeds, lr 2^-11..2^-6.
