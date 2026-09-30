@@ -69,3 +69,20 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
     "code is not public. Likely a table error in Complete(d)P."
 )
+
+# Complete(d)P Table 1, batch-size (m_B) and token (m_D) factors, applied to every AdamW group.
+# Malladi et al. (2022): SGD linear rule, Adam square-root rule (fixed data); AdamLH wd ~ m_eta^2.
+COMPLETE_D_P_SCHEDULE = {
+    "lr": Mono.of(batch="1/2", tokens="-1/2"),
+    "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),
+    "one_minus_beta": Mono.of(batch=1, tokens=-1),
+    "eps": Mono.of(batch="-1/2", tokens="1/2"),
+    "steps": Mono.of(batch=-1, tokens=1),
+}
+
+KNOWN_DISAGREEMENTS[("COMPLETE_D_P_SCHEDULE", "eps")] = (
+    "Engine: eps tracks sqrt(v), set by per-step gradient noise ~ B^-1/2, independent of the "
+    "token budget, so eps ~ B^-1/2. Complete(d)P's sqrt(D/B) follows from their empirical claim "
+    "that no hyperparameter needs to change when B and D grow together at fixed steps; the SDE "
+    "model says the noise, hence sqrt(v), still halves when B doubles. Both agree at fixed D."
+)

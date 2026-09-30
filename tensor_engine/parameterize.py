@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .exponents import ONE, Mono
+from .sde import TrainingScale, schedule
 from .solve import Derivation, ParamResult
 
 
@@ -50,6 +51,7 @@ class Optimizer:
     w.r.t. the stored parameter: alpha + (gradient w.r.t. effective parameter).
     """
     name = "optimizer"
+    normalises_gradient = True   # update size independent of the gradient's scale (see sde.py)
 
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         raise NotImplementedError
@@ -61,6 +63,7 @@ class Optimizer:
 class SGD(Optimizer):
     """Update = lr * grad, so the learning rate absorbs the gradient's scale."""
     name = "sgd"
+    normalises_gradient = False
 
     def lr(self, r, alpha):
         stored_update = r.mu - alpha
@@ -118,21 +121,37 @@ class Rule:
     init_std: Mono
     lr: Mono
     eps: Mono | None
+    weight_decay: Mono = ONE            # PyTorch-coupled (step includes -lr * wd * theta)
+    one_minus_beta: Mono = ONE          # for momentum and second-moment EMAs
 
 
-def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree()) -> dict[str, Rule]:
+def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
+                 training: TrainingScale | None = None) -> dict[str, Rule]:
+    """Hyperparameter exponents per parameter.
+
+    Weight decay keeps the per-step decay lr * wd invariant across width and depth (so wd
+    scales inversely to the lr). With ``training``, batch-size and duration factors from the
+    SDE-matching principle (sde.py) multiply lr, eps, weight decay and 1 - beta.
+    """
+    extra = schedule(optimizer.normalises_gradient, training) if training else None
     rules = {}
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
         shape = " x ".join(dim.name for dim in r.param.shape)
-        rules[name] = Rule(name, shape, alpha, r.sigma - alpha, optimizer.lr(r, alpha), optimizer.eps(r, alpha))
+        lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
+        wd, beta = -lr, ONE
+        if extra:
+            lr, wd, beta = lr + extra.lr, wd + extra.weight_decay, extra.one_minus_beta
+            eps = None if eps is None else eps + extra.eps
+        rules[name] = Rule(name, shape, alpha, r.sigma - alpha, lr, eps, wd, beta)
     return rules
 
 
 def format_table(rules: dict[str, Rule]) -> str:
-    header = ("param", "shape", "multiplier", "init std", "lr", "eps")
+    header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta")
     rows = [header] + [(r.param, r.shape, str(r.multiplier), str(r.init_std), str(r.lr),
-                        "-" if r.eps is None else str(r.eps)) for r in rules.values()]
+                        "-" if r.eps is None else str(r.eps), str(r.weight_decay), str(r.one_minus_beta))
+                       for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
