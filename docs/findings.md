@@ -3,6 +3,30 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — Calculus-derived rules transfer in training: Adam, Muon, Shampoo exact; SOAP, Lion drift
+
+`experiments/calculus_transfer.py`. Setup:
+- each optimizer is a `calculus.Chain`; the engine derives per-layer lr and eps exponents;
+  `torch_precond.ChainOptimizer` runs it;
+- modern transformer, TinyStories bytes, 1000 steps, 1 seed;
+- global base lr grid 2^-13..2^-1 in 2-octave steps, fitted optima.
+
+| optimizer | fitted best lr, 128 -> 512 | drift | best loss 128 / 512 |
+|---|---|---:|---|
+| Adam | 2^-6.68 -> 2^-6.66 | 0.0 | 1.163 / 1.020 |
+| Muon | 2^-5.54 -> 2^-5.73 | -0.2 | 1.111 / 0.976 |
+| Shampoo (1/4, 1/4) | 2^-6.28 -> 2^-6.31 | 0.0 | 1.154 / 1.029 |
+| SOAP (two-sided) | 2^-7.53 -> 2^-8.15 | -0.6 | 1.092 / **0.964** |
+| Lion | 2^-8.49 -> 2^-9.54 | -1.0 | 1.224 / 1.061 |
+
+- The engine's Shampoo rules, including damping in eigenvalue units, transfer exactly, as do
+  Adam's and Muon's.
+- SOAP drifts, as Qiu et al. report (its coordinate check fails; they point to dense eigenbasis
+  updates). The stable-rank knob does not explain it: plain lr exponents are the same for rank one
+  and full rank. Open.
+- Lion's drift is uncertain: its loss is flat between 2^-11 and 2^-9 on this coarse grid. It needs
+  a finer grid.
+
 ## 2026-10-01 — Optimizer calculus: any preconditioner's rules from its gradient transform
 
 `tensor_engine/calculus.py`. An optimizer is a transform Q of the gradient. For the rank-one-like
