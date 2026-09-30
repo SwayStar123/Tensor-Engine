@@ -33,8 +33,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 9. **Compositional optimizer calculus**: precondition (diag / Kronecker / orthogonalise) ->
    momentum -> normalise / retract; each transform has a derived gain. Lion, SOAP, Shampoo,
    Adam+Muon hybrids for free. Momentum over steps is item 1 on the steps axis.
-10. **O(1) constants alongside exponents** where the theory gives them (sqrt(2/pi), crossovers),
-    marked unknown otherwise. Needed for LR-free: predict per-layer base LRs up to one scalar.
+10. **O(1) constants.** Measured (findings): per-group constants matter (~0.05 nats), differ by up
+    to ~5x (embed vs hidden) and transfer across width. Equal-change theories overshoot. The
+    greedy quadratic model is within ~1 octave but recovers only ~1/4 of the gain. Open: a theory
+    that includes the long horizon, or estimate a few per-group scalars online (lr-free).
 11. **Codegen**: emit a patched `nn.Module` + param groups directly.
 
 ## Open questions (not tasks yet)

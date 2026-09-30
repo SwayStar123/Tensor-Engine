@@ -46,6 +46,13 @@ So embeddings want ~2^2.4 and vectors ~2^1.1 the hidden lr.
 - Hidden layers' outputs end ~5x away from their init values. Init-relative change is not the
   right yardstick in this regime.
 
+**Using the quadratic-model constants directly.** Constants from `curvature_lr.py` after 200
+steps, with no sweep: hidden 2^-0.64, embed 2^+2.52, vector 2^+0.07, head 2^-0.52, relative to 2^-6.
+Best eval loss at width 128 is 1.496, against 1.511 with one global lr and 1.452 with the swept
+constants. So the probe captures about a quarter of the gain: the embeddings are over-predicted and
+the hidden lr is not lowered enough. The quadratic model is greedy and ignores the long horizon, so
+it is a partial predictor, not a theory of the constants.
+
 ## 2026-09-30 — Correction: blocks' own updates DO add coherently over depth; no dilution K
 
 This corrects the "K ~ 20-50" entry below. Its coherence measured each block's *total* output
