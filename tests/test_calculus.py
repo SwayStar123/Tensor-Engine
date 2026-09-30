@@ -84,3 +84,20 @@ def test_blocked_preconditioners_match_qiu_et_al():
         for w, (i, o) in fans.items():
             assert rules[w].lr == eta(i, o), (opt.transform, w, rules[w].lr)
             assert rules[w].eps == eps(i, o), (opt.transform, w, rules[w].eps)
+
+
+def test_full_rank_shampoo_and_soap_are_orthogonalisation():
+    """With many positions per batch (full-rank gradients) Shampoo(1/4, 1/4) and two-sided SOAP both
+    normalise every singular value: they have Muon's learning rates, and on a sphere HyperP's
+    width-independent angle for hidden matrices (rank one they would need n^-1/2)."""
+    from tensor_engine import Sphere
+    from tensor_engine.calculus import Kronecker
+    muon = parameterize(derive_for(deep_transformer(), MUON_, init_independent_of=("depth",)), MUON_)
+    for t in (Kronecker(0.25, 0.25, rank="full"), Rotated(True, True, rank="full")):
+        opt = Chain(t)
+        rules = parameterize(derive_for(deep_transformer(), opt, init_independent_of=("depth",)), opt)
+        for w in ("embed", "W_q", "W_down", "unembed"):
+            assert rules[w].lr == muon[w].lr, (t, w)
+        sphere = Sphere(opt)
+        on_sphere = parameterize(derive_for(deep_transformer(), sphere, init_independent_of=("depth",)), sphere)
+        assert on_sphere["W_q"].lr.get("width") == 0

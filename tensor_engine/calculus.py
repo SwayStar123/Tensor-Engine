@@ -65,6 +65,11 @@ class Orthogonal(Transform):
         return g + (fi + fo) / 2
 
 
+def _singular(g: Mono, b_in: Mono, b_out: Mono) -> Mono:
+    """Singular values of a full-rank gradient block: ||G||_F spread over r = min(b_in, b_out) values."""
+    return g + (b_in + b_out) / 2 - b_in.min(b_out) / 2
+
+
 def _blocks(block, fi, fo):
     """(b_in, b_out): the preconditioned block's fans (a whole matrix if no block is given)."""
     return (fi, fo) if block is None else block
@@ -80,13 +85,25 @@ class Kronecker(Transform):
     e_left: float = 0.25
     e_right: float = 0.25
     block: tuple[Mono, Mono] | None = None
-    structure = "aligned"
+    rank: str = "one"        # "one": a step on O(1) examples (Qiu et al.); "full": many positions
+
+    @property
+    def structure(self):
+        return "flat" if self.rank == "full" else "aligned"
 
     def _lam(self, g, fi, fo):
         b_in, b_out = _blocks(self.block, fi, fo)
+        if self.rank == "full":          # r = min(b_in, b_out) comparable singular values s
+            return _singular(g, b_in, b_out) * 2
         return g * 2 + b_in + b_out
 
     def entry(self, g, fi, fo):
+        if self.rank == "full":
+            # Q maps every singular value s to s^(1 - 2e): entries s^(1-2e) sqrt(r / (b_in b_out))
+            b_in, b_out = _blocks(self.block, fi, fo)
+            r = b_in.min(b_out)
+            e = self.e_left + self.e_right
+            return _singular(g, b_in, b_out) * (1 - 2 * e) + (r - b_in - b_out) / 2
         return g - self._lam(g, fi, fo) * (self.e_left + self.e_right)
 
     def eps(self, g, fi, fo):
@@ -101,19 +118,28 @@ class Rotated(Transform):
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
+    rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
 
     @property
     def structure(self):
-        return "aligned" if self.left and self.right else "sign"   # two-sided: Q(G) = unit delta x^T (rank one)
+        if self.left and self.right:
+            return "flat" if self.rank == "full" else "aligned"   # rank one: Q(G) = unit delta x^T
+        return "sign"
 
     def _rotated(self, fi, fo):
         b_in, b_out = _blocks(self.block, fi, fo)
         return (b_out / 2 if self.left else ONE) + (b_in / 2 if self.right else ONE)
 
     def entry(self, g, fi, fo):
+        if self.rank == "full" and self.left and self.right:     # = U V^T: entries 1/sqrt(max(b_in, b_out))
+            b_in, b_out = _blocks(self.block, fi, fo)
+            return -b_in.max(b_out) / 2
         return -self._rotated(fi, fo)
 
     def eps(self, g, fi, fo):
+        if self.rank == "full" and self.left and self.right:     # Adam on the singular values
+            b_in, b_out = _blocks(self.block, fi, fo)
+            return _singular(g, b_in, b_out)
         return g + self._rotated(fi, fo)
 
 

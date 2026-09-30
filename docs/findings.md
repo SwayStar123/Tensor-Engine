@@ -32,8 +32,19 @@ The primitives:
   alpha = 1 blocks.
 
 New relative to the hand-written Muon: its Frobenius-normalisation damping is derived,
-eps ~ sqrt(d_in/d_out) / L. Not yet executable in torch (`EngineOptimizer` runs Adam / Muon
-directions), and grafting is not covered.
+eps ~ sqrt(d_in/d_out) / L. Grafting is not covered. Torch execution: `torch_precond.ChainOptimizer`
+(Lion, Shampoo, SOAP, Muon, Adam, SGD).
+
+**Stable rank is a knob, and it matters on the sphere.** With a rank-one update (a step on O(1)
+examples), the calculus gives Shampoo / SOAP hidden matrices n^-1/2 under a normalised sphere step.
+With `rank="full"` (many positions per batch; the singular values are ||G||_F spread over
+min(b_in, b_out)):
+- Shampoo(1/4, 1/4) and two-sided SOAP both reduce to orthogonalisation;
+- their learning rates equal Muon's exactly;
+- on the sphere they get HyperP's width-independent angle (tested).
+
+Plain (un-normalised) learning rates do not depend on this choice, but normalised steps do. This
+is the mechanism behind Qiu et al.'s late-training width drift of RMS-normalised preconditioners.
 
 ## 2026-10-01 — Schedule-free on the hypersphere + angle estimator: lr-free within 0.03 of tuned cosine
 
