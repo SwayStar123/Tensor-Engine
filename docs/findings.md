@@ -3,6 +3,42 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Correction: blocks' own updates DO add coherently over depth; no dilution K
+
+This corrects the "K ~ 20-50" entry below. Its coherence measured each block's *total* output
+change, which mixes two channels. Measured separately (engine CompleteP rules, alpha = 1, 5 Adam
+steps; `experiments/depth_decompose_channels.py`, `experiments/block_coherence.py`):
+
+| P | blocks | own: \|sum\| | own: coherence | rest: \|sum\| | rest: coherence | total: \|sum\| | total: coherence |
+|--:|-------:|------------:|---------------:|-------------:|----------------:|--------------:|-----------------:|
+| 512 | 4 | 169 | 1.27 | 641 | 1.02 | 682 | 1.05 |
+| 512 | 16 | 145 | 2.35 | 324 | 1.02 | 371 | 1.14 |
+| 512 | 64 | 165 | 4.98 | 194 | 1.19 | 268 | 1.60 |
+
+- "own" is s dW x, the engine's "shared" channel. "rest" is changes of the block's input propagated
+  through it (the "local"/"prop" channels). A coherent sum has coherence sqrt(blocks) (8 at 64).
+- **Own updates add coherently**: shared fraction c^2 ~ 0.5 after one sign step, only weakly
+  dependent on P (0.53 -> 0.42 for P = 8 -> 2048). Their summed size is flat in depth under
+  alpha = 1, exactly CompleteP's assumption.
+- This holds although the output gradients of different blocks are nearly orthogonal per position
+  (cosine 0.01-0.05 at 16-64 blocks). The likely shared part is the positive mean of features
+  such as GELU outputs. It makes sign updates rank-one-like whatever P is (as in
+  `sign_update_theory.py`).
+- The Stein prediction for one block (0.83-0.99) overestimates the cross-block share by ~2x. The
+  coherent vectors are not identical across blocks.
+- **Propagated changes add incoherently** and fall as ~L^-0.45 under alpha = 1. They are 2-4x
+  larger in constant than the own part at small depth, so they dominate the total until ~64 blocks.
+  At 64 blocks they partly cancel the own part: total < own.
+
+**Consequence.** The exponents are CompleteP's: alpha = 1 keeps every block's own update maximal
+and O(1) in total. The low total coherence at practical depths is a constant-factor crossover
+between channels (a question for tracking O(1) constants), not a dilution of the shared direction.
+- `Graph(depth_dilution=...)` stays as a modelling option, but no measurement supports it. The
+  default is fixed K, i.e. coherent.
+- The alpha = min(L^-1/2, sqrt(K)/L) prediction is withdrawn.
+- Whether alpha = 1/2 transferring in Complete(d)P relates to the propagated channel dominating at
+  practical depths is open.
+
 ## 2026-09-30 — HDiT's P_eff saturates with width: muP's 1/n is asymptotically right for Adam
 
 `experiments/peff_hdit.py` measures P_eff after 100 Adam steps. Setup: lr scaled as 1/width from
@@ -24,7 +60,7 @@ rules. Newest first. Each entry says what is established and what is not.
 - Artifact to avoid: at width 1024 with lr 2^-9 the run stalls (loss 0.96) and P_eff collapses to
   ~1. A P_eff probe must check the run is healthy.
 
-## 2026-09-30 — Depth coherence has its own dilution K ~ 20-50; alpha = min(L^-1/2, sqrt(K)/L)
+## 2026-09-30 — (Superseded above) Depth coherence has its own dilution K ~ 20-50; alpha = min(L^-1/2, sqrt(K)/L)
 
 **Measured** (`experiments/depth_dilution.py`). Setup:
 - 5 Adam steps, engine CompleteP rules;

@@ -8,9 +8,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 1. ~~Correlation-aware sums~~ (done: `rules.sum_gains`).
 2. ~~Envelopes for multipliers and gradients~~ (done: joint extraction over coupled axis groups).
    Remaining: envelopes for init scales (sigma is still pinned to per-axis values).
-3. **What sets the depth dilution K** (~20-50 measured, not positions, not width): later in
-   training, real text, other architectures. Then **validate alpha = min(L^-1/2, sqrt(K)/L)** with
-   an alpha / lr transfer sweep across L ~ K.
+3. ~~What sets the depth dilution K~~ (resolved: no dilution; own updates coherent, propagated
+   changes dominate by a constant at practical depths). Follow-up belongs with item 10 (constants):
+   predict the own/propagated crossover depth.
 
 ## P2 — connect to reality
 

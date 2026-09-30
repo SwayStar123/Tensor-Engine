@@ -159,8 +159,8 @@ standard modern-transformer parameterizations. So:
 ## Known open questions / conflicts to resolve by experiment
 
 - Depth α: CompleteP (only α=1 transfers) vs Complete(d)P (α=½ also works).
-  Engine prediction (findings): the maximal multiplier is min(L^-1/2, sqrt(K)/L), i.e. α=½ while
-  depth < K and α=1 beyond; K ~ 20-50 blocks measured (not set by positions). To validate.
+  Measured (findings): blocks' own updates add coherently (c^2 ~ 0.5), so α=1 is the maximal-update
+  exponent; propagated changes (incoherent, ~L^-1/2) dominate the total by a constant until ~64 blocks.
 - Embedding LR: u-μP (1/√fan_out) vs μS (constant).
 - HyperP unembedding multiplier may let logits grow as √width — verify.
 - **Engine finding:** Complete(d)P's table gives the final (pre-unembedding) norm gain a
@@ -169,9 +169,9 @@ standard modern-transformer parameterizations. So:
   `tests/references.py`.
 - Batch and duration exponents in HyperP are empirical, not derived.
 - Averaging (schedule-free) on a hypersphere is unsolved.
-- Depth coherence: block updates add far less coherently over depth than CompleteP assumes
-  at practical depths: shared fraction c^2 ~ 1/K, K ~ 20-50, roughly independent of width and
-  positions (see `docs/findings.md`). What sets K is open.
+- Depth coherence: the *total* stream change adds incoherently at practical depths because
+  propagated changes dominate by a constant; blocks' own updates are coherent as CompleteP assumes
+  (see `docs/findings.md`). The crossover is an O(1)-constant question.
 - Prodigy's d is a running max, so an overestimate is permanent; it still needs
   warmup/schedule.
 
