@@ -3,6 +3,37 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Equal per-step relative change does not set the constants, on the sphere either
+
+`experiments/sphere_relative.py` (HyperP, engine init) measures each group's relative output
+change per step and the head's P_eff, then compares the multiplier that equalises relative change
+with the swept optimum (`sphere_groups.py`: head 2^-3.3 at 128 and 2^-3.95 at 512, others ~x1).
+
+| group | implied by equal change (vs hidden) | swept optimum |
+|---|---:|---:|
+| head | about 0 to +1 | -3.3 / -4.0 |
+| embed | +1.5 to +2.2 | ~0 (flat) |
+| vector | +1.4 to +2.5 | ~0 to +0.6 |
+
+So on the sphere too, the groups that change less per step do not want more lr.
+
+**A Stein formula is suggestive at best.** 2^(-1/2 log2(1 + (2/pi) n / P_eff)) with the head's
+measured P_eff (2-3.5 after training) gives -2.4 (128) and -3.3 (512). That is within ~1 octave of
+the sweep, with the right drift. But its premise, that the head's output moves sqrt(n/P_eff)
+times more per step, is contradicted by the direct measurement, so the match is not treated as a
+theory.
+
+What the geometry removes by construction:
+- base init scales (unit rows / stream / gauge);
+- matrix weight decay and epsilon (sphere, normalised step);
+- the residual multiplier constant (learned nGPT step).
+
+The collapse of the hidden / embedding / vector lr constants on the sphere is measured, not
+derived.
+
+Next: whether a learned logit scale (nGPT's s_z) absorbs the head constant; the head radius is a
+frozen logit temperature on the sphere.
+
 ## 2026-09-30 — Hypersphere optimizers collapse most per-group lr constants
 
 `experiments/sphere_groups.py`. Same protocol as `group_lr.py`: GPT, width 128, 2 seeds, best

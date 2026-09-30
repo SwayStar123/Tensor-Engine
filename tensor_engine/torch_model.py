@@ -94,7 +94,7 @@ class GraphModel(torch.nn.Module):
         if rule.init_std is None:
             return torch.nn.Parameter(torch.zeros(shape))
         scale = rule.init_std.value(self.shape.ratios)
-        if op.kind == "norm":
+        if op.kind in ("norm", "gain"):
             return torch.nn.Parameter(torch.ones(shape) * scale)        # gains start at their scale
         if op.kind == "bias":
             return torch.nn.Parameter(torch.zeros(shape))
@@ -172,6 +172,8 @@ class GraphModel(torch.nn.Module):
             out = xs[0] * torch.rsqrt(xs[0].pow(2).mean(dims, keepdim=True) + 1e-12)
             if op.param is not None:
                 out = out * w
+        elif k == "gain":
+            out = xs[0] * w          # w varies along a suffix of x's dims
         elif k == "add":
             out = xs[0] + xs[1]
         elif k == "mul":

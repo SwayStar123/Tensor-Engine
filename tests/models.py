@@ -55,7 +55,8 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
-                     tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm") -> Graph:
+                     tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
+                     logit_scale: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -65,6 +66,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``stream="normalized"``: nGPT's stream instead of pre-norm residuals: the stream stays at unit
     RMS, blocks read it directly, their outputs are normalised, and each block moves the stream by a
     learned per-channel step, h <- Norm(h + a (block(h) - h)); no final norm.
+    ``logit_scale``: a learned per-vocab scale on the logits (nGPT's s_z).
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
@@ -103,7 +105,8 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     if tied:
         g.loss(g.linear(final, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
     else:
-        g.loss(g.linear(final, vocab, "unembed"))
+        logits = g.linear(final, vocab, "unembed")
+        g.loss(g.gain(logits, "logit_scale", dims=(vocab,)) if logit_scale else logits)
     return g
 
 
