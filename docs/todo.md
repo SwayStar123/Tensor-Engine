@@ -17,6 +17,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    derived yet, only exponents + unit matmul base scales; nGPT's s_qk / s_u / s_z scaling vectors
    beyond the engine's gains; SLERP vs LERP.
 
+5a. **Zero-init input embeddings by default** for pre-norm streams (measured: removes the
+    embedding-init constant, worth ~0.05-0.1 nats). A normalised (nGPT) stream normalises the
+    embedding at once (Norm(0) undefined): test a tiny init or the gauge argument there.
+5b. **Head angle on the sphere** drifts ~-0.75 octaves per 4x width under both inits. The engine's
+    coherence envelope predicts no drift (P_eff ~2-3.5 at both widths). Open.
+
 ## P2 — connect to reality
 
 5. **Probe-measured structural inputs.** The frontend measures P_eff (and its growth with width),
