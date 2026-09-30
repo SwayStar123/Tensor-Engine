@@ -423,6 +423,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at):
         components.setdefault(root(ax), []).append(ax)
 
     h = PIECE_STEP
+    found_in: dict[Var, list] = {}     # per variable: (component axes, kind, pieces) where it is coupled
     for comp in (c for c in components.values() if len(c) > 1):
         tracked = candidates + grads
         pieces = {v: set() for v in tracked}
@@ -454,11 +455,31 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at):
             if env is None:
                 notes.append(f"{v}: {', '.join(comp)} coupled but pieces not identified; product kept")
                 continue
-            kind, binding = env
-            rest = {ax: x for ax, x in values[v].items() if ax not in comp}
-            terms = tuple(Mono.from_dict({**rest, **dict(zip(comp, piece))}) for piece in sorted(binding))
-            envelopes[(v.kind, v.owner)] = Envelope(kind, terms)
-            notes.append(f"{v}: {kind} of {len(terms)} power laws in ({', '.join(comp)}): {Envelope(kind, terms)}")
+            found_in.setdefault(v, []).append((comp, *env))
+
+    # A variable coupled within several independent groups of axes (e.g. a gradient, which inherits
+    # a multiplier's depth x dilution rule and an update's width x positions rule): if the groups add
+    # up, its rule is the min (or max) over every combination of their pieces. Checked on rays that
+    # grow all the groups' axes together.
+    for v, found in found_in.items():
+        kinds = {kind for _, kind, _ in found}
+        comp = [ax for c, _, _ in found for ax in c]
+        combos = [()]
+        for c, _, binding in found:
+            combos = [prev + piece for prev in combos for piece in binding]
+        if len(kinds) > 1:
+            notes.append(f"{v}: min and max rules in different axis groups; product kept")
+            continue
+        (kind,) = kinds
+        if len(found) > 1:
+            checks = {ray: solve({ax: Fraction(x) for ax, x in zip(comp, ray)})[v] for ray in _rays(len(comp), (1, 2))}
+            if _envelope(set(combos), checks) is None:
+                notes.append(f"{v}: coupled in axis groups that do not add up; product kept")
+                continue
+        rest = {ax: x for ax, x in values[v].items() if ax not in comp}
+        terms = tuple(Mono.from_dict({**rest, **dict(zip(comp, piece))}) for piece in sorted(set(combos)))
+        envelopes[(v.kind, v.owner)] = Envelope(kind, terms)
+        notes.append(f"{v}: {kind} of {len(terms)} power laws in ({', '.join(comp)}): {Envelope(kind, terms)}")
     return envelopes, notes
 
 

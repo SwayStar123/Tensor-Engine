@@ -96,15 +96,17 @@ def _dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
 
 
 class Graph:
-    def __init__(self, seq: Mono = ONE, positions: Mono = ONE) -> None:
+    def __init__(self, seq: Mono = ONE, positions: Mono = ONE, depth_dilution: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
         sums over per step, grows (default: fixed). It dilutes directions shared through the
-        gradient: how coherently sign-like updates (Adam) act and how coherently residual blocks'
-        updates add over depth; see `rules.sum_gains`."""
+        gradient: how coherently sign-like updates (Adam) act; see `rules.sum_gains`.
+        ``depth_dilution``: how K grows, where K^-1/2 is the relative size of the direction residual
+        blocks' updates share (default: fixed, i.e. coherent over depth as L -> infinity)."""
         self.seq = seq
         self.positions = positions
+        self.depth_dilution = depth_dilution
         self.dims: dict[str, Dim] = {}
         self.params: dict[str, Param] = {}
         self.tensors: dict[str, Tensor] = {}
@@ -272,7 +274,7 @@ class Graph:
         self._same(stream, branch)
         start = self.stream_of(stream)
         return self._op("residual", (stream, branch), stream.dims, name, factor=scale, free_axes=free_axes,
-                        stream=start.name, depth=start.producer.attrs["depth"], positions=self.positions)
+                        stream=start.name, depth=start.producer.attrs["depth"], dilution=self.depth_dilution)
 
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
@@ -342,7 +344,7 @@ class Graph:
             return Mono.of(**{axis: sum(r * m.get(a) for a, r in rates.items())})
 
         g = copy.deepcopy(self)
-        g.seq, g.positions = mapped(g.seq), mapped(g.positions)
+        g.seq, g.positions, g.depth_dilution = mapped(g.seq), mapped(g.positions), mapped(g.depth_dilution)
         for d in g.dims.values():
             object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
         for op in g.ops:

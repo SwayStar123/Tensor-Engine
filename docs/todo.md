@@ -5,16 +5,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P1 — generalise the compiler
 
-1. ~~Correlation-aware sums~~ (done: `rules.sum_gains`; depth coherence diluted by positions).
+1. ~~Correlation-aware sums~~ (done: `rules.sum_gains`).
 2. ~~Envelopes for multipliers and gradients~~ (done: joint extraction over coupled axis groups).
    Remaining: envelopes for init scales (sigma is still pinned to per-axis values).
-   **Validate the alpha prediction**: an alpha / lr transfer sweep crossing L ~ P_eff (vary
-   positions per batch at fixed depth, e.g. 8 vs 256 tokens).
-3. **Alignment derived from weight history** (Tensor Programs): a change is aligned with W iff W
-   appears in its history (e.g. via backprop through W^T). Replaces `update_alignment`,
-   `delta_propagation`, `activation_alignment` knobs where possible; settles the GQA K/V case.
-4. **Epsilon derived from what it is added to** (sqrt(v) of the stored gradient), for every
-   optimizer, instead of per-optimizer placement.
+3. **What sets the depth dilution K** (~20-50 measured, not positions, not width): later in
+   training, real text, other architectures. Then **validate alpha = min(L^-1/2, sqrt(K)/L)** with
+   an alpha / lr transfer sweep across L ~ K.
 
 ## P2 — connect to reality
 
@@ -26,6 +22,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 8. **Validate the batch/token epsilon disagreement** with Complete(d)P (B and D grown together).
 
 ## P3 — larger refactors
+
+- Alignment derived from weight history (Tensor Programs). Demoted: in end-to-end training nearly
+  every change's history passes through W^T, so it would mostly re-derive today's defaults.
+- Epsilon inside preconditioners (Shampoo/Adafactor): part of item 9. Adam's eps already tracks
+  the stored gradient (sqrt(v)), including through envelopes.
 
 9. **Compositional optimizer calculus**: precondition (diag / Kronecker / orthogonalise) ->
    momentum -> normalise / retract; each transform has a derived gain. Lion, SOAP, Shampoo,

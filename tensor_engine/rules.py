@@ -54,12 +54,12 @@ class Assumptions:
         update dW contributes to backprop through W^T. Training scales are the larger,
         so they are the ones stability needs.
     depth_alignment: how the parameter-driven changes of L repeated residual blocks add
-        up (a coherence, see `sum_gains`). "positions" (default): the direction the blocks
-        share (from correlated backward signals) is diluted by the graph's P_eff independent
-        positions, so the sum is max(L / sqrt(P_eff), sqrt(L)) -- measured: nearly incoherent
-        at practical depths with many positions, coherent with few (docs/findings.md). With
-        P_eff fixed this is CompleteP's "aligned" (factor L) asymptotically. Applies to the
-        "shared" channel (changes set directly by an update).
+        up (a coherence, see `sum_gains`). "diluted" (default): the direction the blocks share
+        (from correlated backward signals) has relative size K^-1/2 with K = the graph's
+        ``depth_dilution``, so the sum is max(L / sqrt(K), sqrt(L)). With K fixed (the default)
+        this is CompleteP's "aligned" (factor L) asymptotically. Measured K ~ 20-50 for a small
+        transformer, roughly independent of width and positions (docs/findings.md). Applies to
+        the "shared" channel (changes set directly by an update).
     local_depth_alignment: the same for the "local" channel (update-driven change that
         passed through a block's own random init matrix).
     value_independence: beta in [0, 1]; the values attention averages over T key positions
@@ -73,8 +73,8 @@ class Assumptions:
     delta_propagation: str = "spectral"
     activation_alignment: str = "aligned"
     gradient_scale: str = "training"
-    depth_alignment: str = "positions"
-    local_depth_alignment: str = "positions"
+    depth_alignment: str = "diluted"
+    local_depth_alignment: str = "diluted"
     value_independence: str = "1"
 
 
@@ -114,14 +114,15 @@ def init_gain(size: Mono) -> Mono:
     return size / 2
 
 
-def sum_gains(size: Mono, how: str, positions: Mono = ONE) -> list[Mono]:
+def sum_gains(size: Mono, how: str, diluted_by: Mono = ONE) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 
     Every sum in the engine is modelled the same way: each term is a common (coherent) direction
     of relative size K_eff^-1/2 plus an independent fluctuation, so the sum is
     K / sqrt(K_eff) + sqrt(K), i.e. max(K - K_eff/2, K/2) in exponents. ``how`` sets K_eff:
-    "aligned" 1 (training has correlated the terms: LLN), "independent" K (CLT), "positions" the
-    graph's P_eff (a shared direction diluted by independent positions), or a fraction beta: K^beta.
+    "aligned" 1 (training has correlated the terms: LLN), "independent" K (CLT), "diluted"
+    ``diluted_by`` (a shared direction diluted by that many independent contributions, e.g. the
+    graph's P_eff positions), or a fraction beta: K^beta.
     When the axes of K and K_eff differ, neither term dominates everywhere; the solver then finds
     the min-of-power-laws rule (`solve._couplings`).
     """
@@ -129,8 +130,8 @@ def sum_gains(size: Mono, how: str, positions: Mono = ONE) -> list[Mono]:
         independent = ONE
     elif how == "independent":
         independent = size
-    elif how == "positions":
-        independent = positions
+    elif how == "diluted":
+        independent = diluted_by
     else:
         independent = size * frac(how)
     coherent, random = size - independent / 2, size / 2
@@ -155,13 +156,13 @@ def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mo
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
         input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
-        fluctuation: the "positions" coherence, gain max(fi - P_eff/2, fi/2). Derivation and
+        fluctuation: diluted by P_eff, gain max(fi - P_eff/2, fi/2). Derivation and
         checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if how == "flat":
         return [fi - fi.min(fo) / 2]
-    return sum_gains(fi, "positions" if how == "sign" else how, positions)
+    return sum_gains(fi, "diluted" if how == "sign" else how, positions)
 
 
 def _positions(op: Op) -> Mono:
@@ -362,12 +363,12 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], aligned_gain(op.attrs["keys"], a.activation_alignment))
     if kind == "residual":
         # Summed over the L blocks: updates of different blocks share a direction (backward
-        # signals are correlated across layers), diluted by independent positions; stream
+        # signals are correlated across layers), diluted (graph.depth_dilution); stream
         # changes pushed through each block's independent random Jacobian add like a
         # random sum (CLT).
         stream_change, branch_change = dxs
         how = {"shared": a.depth_alignment, "local": a.local_depth_alignment, "prop": "independent"}[ctx.channel]
-        over_depth = sum_gains(op.attrs["depth"], how, _positions(op))
+        over_depth = sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
         return _keep(stream_change, *(_sum(ctx.factor(op), gain, branch_change) for gain in over_depth))
     raise NotImplementedError(kind)
 

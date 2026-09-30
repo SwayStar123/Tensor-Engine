@@ -3,48 +3,57 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
-## 2026-09-30 — One coherence model for every sum; alpha = 1/2 vs 1 is a depth-vs-P_eff regime
+## 2026-09-30 — Depth coherence has its own dilution K ~ 20-50; alpha = min(L^-1/2, sqrt(K)/L)
 
-**Engine change.** Every sum is now modelled the same way (`rules.sum_gains`). Each term is a common
-direction of relative size K_eff^-1/2 plus an independent fluctuation, so the sum has size
-max(K / sqrt(K_eff), sqrt(K)). That one form covers four cases that used to be separate knobs:
-- aligned (LLN): K_eff = 1;
-- CLT: K_eff = K;
-- Adam's sign updates over fan-in: K_eff = P_eff;
-- attention's value average: K_eff = T^beta.
+**Measured** (`experiments/depth_dilution.py`). Setup:
+- 5 Adam steps, engine CompleteP rules;
+- independent random tokens from an 8192 vocabulary, with random targets;
+- 3 seeds per cell.
 
-The sum over residual blocks now uses "positions" by default. The blocks' shared direction is
-diluted by the P_eff independent positions, as measured in "Block updates add up far less
-coherently" below. With P_eff fixed, every earlier result is unchanged.
+Coherence of the blocks' contributions: |sum| / sqrt(sum |each|^2) = sqrt(1 + L c^2), where c is
+the relative size of the direction the blocks share.
+- Implied c^2 ~ 0.015-0.05 at every P = 8..2048 and every d_model = 64..1024.
+- It does NOT fall like 1/P: c^2 P grows from ~1 to ~30 over that range.
+- At P = 8 and 4 blocks, c^2 ~ 1/P. At more blocks, c^2 falls to the floor.
+- So the shared direction is mostly position-independent. Likely the gradient's common part (e.g.
+  pushing every position's prediction toward the marginal), which positions cannot dilute.
 
-**Prediction: the maximal residual multiplier is min(L^-1/2, sqrt(P_eff)/L).**
-- It is alpha = 1/2 while L < P_eff, which is Complete(d)P's regime.
-- It is alpha = 1 once L > P_eff, which is CompleteP's asymptotic rule.
-- So the CompleteP vs Complete(d)P disagreement would be a question of which regime the experiments
-  sit in, not an error on either side. Practical transformers (L ~ 10-100, P_eff in the hundreds
-  or more) are in the alpha = 1/2 regime.
-- Consistency check against an earlier measurement. With alpha = 1 at 256 positions, the stream
-  change decayed as L^-0.44 over L = 4..64. The theory gives L^-1 max(L / sqrt(P), sqrt(L)) ~ L^-1/2
-  there.
-- A coherent component appeared with 8 positions, which is the other regime.
-- Not yet validated by an LR/alpha transfer sweep that crosses L ~ P_eff.
+This falsifies the hypothesis in "Block updates add up far less coherently" below, that the shared
+component is diluted by ~1/sqrt(#positions). That entry's data used repeated tokens with a
+deterministic target map, which is a different setting.
 
-**Solver changes needed for this:**
-- Free multipliers get envelopes too. In multi-axis solves they are pinned only if their
-  `free_axes` exclude an axis.
-- Gradient scales, and with them Adam epsilon and SGD learning rates, follow the envelopes. The
-  graph is evaluated along each sampled direction as one axis (`Graph.along`).
-- Envelopes are extracted jointly over each group of coupled axes, not per pair. Example: a block's
-  epsilon is min(L^-1/2, sqrt(P_eff)/L) x min(n^-1/2, sqrt(P_eff)/n), i.e. 4 pieces over
-  (depth, positions, width).
-- Slopes are read only at rays where every axis grows, because boundary rays can mix pieces across
-  a kink. A piece must satisfy Euler's identity piece . w = V(w), since V is homogeneous.
+**Engine.** The sum over blocks is max(L / sqrt(K), sqrt(L)) with its own effective count K
+(`Graph(depth_dilution=...)`), separate from the P_eff that dilutes Adam's updates. The maximal
+residual multiplier is then min(L^-1/2, sqrt(K)/L):
+- alpha = 1/2 (Complete(d)P) while L < K;
+- alpha = 1 (CompleteP) beyond.
 
-**Bug fixed along the way.** In backward, the grown part of a weight (its accumulated updates)
-used the aligned gain fan_out. It now uses the optimizer's update structure, transposed, like the
-forward rule. With P_eff scaling, the old rule made gradients grow with width.
+With the measured K ~ 20-50 blocks, practical depths straddle the crossover. That fits both papers
+seeing transfer, but it is a prediction, not yet validated by a transfer sweep. What sets K, and
+whether it drifts during training (5 steps only here), is open. With K fixed (the default), every
+earlier result is unchanged.
 
-HDiT: the shared conditioning's gradient comes out as max over the two stacks (the shallower one
+**The same unified sum model covers the other cases** (`rules.sum_gains`). Each term is a shared
+direction of relative size K_eff^-1/2 plus an independent fluctuation, so the sum is
+max(K / sqrt(K_eff), sqrt(K)):
+- aligned (K_eff = 1);
+- CLT (K_eff = K);
+- Adam's sign updates (K_eff = P_eff);
+- attention's value average (K_eff = T^beta).
+
+**Solver changes:**
+- Free multipliers and gradient scales (hence epsilon and SGD learning rates) get envelopes. The
+  graph is evaluated along sampled directions as one axis (`Graph.along`).
+- Extraction is joint per group of coupled axes. Slopes are read only at interior rays, with an
+  Euler check.
+- A gradient coupled in several independent groups gets the min over combined pieces, verified on
+  mixed rays. Example: a block's epsilon is min(L^-1/2, sqrt(K)/L) x min(n^-1/2, sqrt(P_eff)/n).
+
+**Bug fixed.** In backward, a weight's grown part used the aligned gain fan_out. It now uses the
+optimizer's update structure, transposed. The old rule made gradients grow with width once P_eff
+scaled.
+
+**HDiT.** The shared conditioning's gradient is the max over the two stacks (the shallower one
 dominates). The old product underestimated it, so its epsilon was too small.
 
 ## 2026-09-30 — The engine derives Adam's coherence law itself
