@@ -71,11 +71,22 @@ sweeps:
   transfers across width (2^-3 at both).
 - Schedule-free itself trails tuned cosine by ~0.02 at this horizon.
 
+**The recipe is in the engine**: `EngineOptimizer(schedule_free=True, lr_free=True)` reproduces the
+experiment's estimator exactly (identical angle trajectory and eval loss, 100-step check).
+
 **Why the estimator stops short under schedule-free.** At the tuned schedule-free angle, the z path
 has rotated ~pi/2 by the end (theta_T 1.52-1.55), i.e. it is fully decorrelated from init, and the
 coherence statistic is just that saturation. With averaging, the best constant step is the largest
 stable one (Polyak-Ruppert: averaging removes the noise floor), not the edge of coherence. DoG
-targets coherence, so it lands 1-2 octaves low. Next: a stability-type criterion for schedule-free
+targets coherence, so it lands 1-2 octaves low.
+
+A consistent reading: the gradient point y = 0.9 x + 0.1 z moves ~(1 - beta) = 0.1 of z's step.
+- At the best schedule-free angle (2^-3), y moves ~2^-6.3 per step, at the tuned cosine peak
+  (2^-6..-7).
+- At the estimator's 2^-5, y moves ~2^-8.3, the tuned constant optimum.
+
+So the estimator finds the constant-lr optimum, and averaging / annealing let the best step sit 1-2
+octaves higher. Next: a stability-type criterion for schedule-free
 (grow until the loss at y stops improving or becomes unstable), or a theory for the saturation
 point.
 
