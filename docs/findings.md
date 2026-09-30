@@ -3,6 +3,26 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Correction: single-seed loss comparisons at this scale are within noise
+
+Same config and seed reproduce exactly (deterministic), but seeds differ a lot: the small
+transformer (d_model 64, 4 blocks, 2M tokens of TinyStories bytes, Adam, engine rules) gave eval
+loss 1.737 / 1.653 / 2.032 at lr 8e-3 and 1.906 / 1.822 / 1.869 at 4e-3 for seeds 0 / 1 / 2
+(occasional loss spikes). So differences below ~0.2 nats between single runs are not resolved.
+This weakens the *loss* comparisons in the entries below (engine-Prodigy vs Prodigy, Prodigy vs
+tuned Adam, the batch-size sweep's best-lr picks, the alpha=1/2 interior test). The step-size
+facts (Prodigy's d levels, their width-invariance in engine coordinates) are separate
+measurements and stand. Future validation: >= 3 seeds, report median and spread.
+
+## 2026-09-30 — Per-step feature change is not a good lr-free target
+
+`experiments/feature_change.py`: lr sweep (2e-3..3.2e-2) in three settings (text / word-shuffled
+text at batch 16, text at batch 4), logging on a fixed probe batch the relative change per step
+of the final hidden state, logits, MLP activations and attention output. Within a setting the
+change barely moves over a 16x lr range (final hidden state 0.053-0.086 for text at batch 16), so
+a controller targeting it would be badly conditioned; and its value at the best lr differs
+between settings (~0.086 / 0.052 / 0.044). (Best-lr picks here are single-seed; see above.)
+
 ## 2026-09-30 — Prodigy in engine coordinates: d becomes width-invariant; its level is the gap
 
 `tensor_engine/prodigy.py` (ScaledProdigy, identical to reference Prodigy when all scales are 1)
