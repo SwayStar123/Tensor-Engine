@@ -27,7 +27,10 @@ OPTIMIZERS = {"adam": ADAM_, "lion": LION, "muon": MUON_, "shampoo": SHAMPOO, "s
 
 
 def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base_eps: float = 1e-8) -> float:
-    descriptor = OPTIMIZERS[kind]
+    """``kind`` may be "<optimizer>@<rules>": run one optimizer with another descriptor's derived rules
+    (e.g. "soap@adam": SOAP with Adam's lr/eps exponents, the dense-rotated-gradient limit)."""
+    kind, _, rules_from = kind.partition("@")
+    descriptor = OPTIMIZERS[rules_from or kind]
     graph = deep_transformer(modern=True)
     d = derive_for(graph, descriptor, init_independent_of=("depth",))
     rules = parameterize(d, descriptor)
