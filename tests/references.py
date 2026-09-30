@@ -46,3 +46,25 @@ KNOWN_DISAGREEMENTS = {
         "stream, which should move by O(1)); muS also uses a constant. Settle empirically."
     ),
 }
+
+# Complete(d)P Table 1 (width part) for a pre-norm transformer with QK-norm, width grown by
+# adding heads at fixed head_dim. Keys: (param, quantity) using tests.models.transformer names.
+COMPLETE_D_P_TRANSFORMER = {
+    ("embed", "adam_lr"): ONE, ("embed", "adam_eps"): n(-1), ("embed", "init_std"): ONE,
+    ("W_q0", "adam_lr"): n(-1), ("W_q0", "adam_eps"): n(-1), ("W_q0", "init_std"): n("-1/2"),
+    ("W_o0", "adam_lr"): n(-1), ("W_o0", "adam_eps"): n(-1),
+    ("W_down0", "adam_lr"): n(-1), ("W_down0", "adam_eps"): n(-1),
+    ("ln_attn0", "adam_lr"): ONE, ("ln_attn0", "adam_eps"): n(-1),
+    ("q_norm0", "adam_lr"): ONE, ("q_norm0", "adam_eps"): ONE,
+    ("ln_f", "adam_lr"): ONE, ("ln_f", "adam_eps"): ONE,
+    ("unembed", "adam_lr"): n(-1), ("unembed", "adam_eps"): ONE, ("unembed", "init_std"): n(-1),
+}
+
+KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
+    "Complete(d)P lists 'output weights/biases/norms' with width-independent epsilon. The final "
+    "norm gain's gradient is the hidden-state gradient (W_out^T dlogits ~ 1/n) times the "
+    "normalised input, so its entries are Theta(1/n); measured at init: grad*width = 0.044 "
+    "constant for widths 128-8192. A constant epsilon then dominates the gradient by a factor "
+    "~n and freezes the gain at large width. Candidate paper error; confirm against their code "
+    "(the table may mean a different tensor by 'output norms')."
+)

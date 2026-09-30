@@ -1,0 +1,55 @@
+"""Width rules for transformers: attention scaling, QK-norm, GLU, and Complete(d)P."""
+import pytest
+
+from tensor_engine import Adam, Assumptions, Mono, derive, parameterize
+
+from . import references as ref
+from .models import transformer
+
+n = lambda p: Mono.of(width=p)  # noqa: E731
+
+
+@pytest.mark.parametrize("kw", [{}, {"scale_heads": True}, {"qk_norm": True, "glu": True},
+                                {"scale_heads": True, "qk_norm": True, "glu": True}])
+def test_derivation_is_clean(kw):
+    d = derive(transformer(**kw))
+    assert d.issues == []
+    assert d.lazy() == {}
+    # Only the attention logits and output logits may vanish at init.
+    assert all(t.startswith(("scores", "unembed")) for t in d.vanishing())
+
+
+def test_attention_scale_is_derived_as_1_over_d():
+    """Growing head_dim: logits need 1/d (not 1/sqrt d) because q and k become aligned in training."""
+    d = derive(transformer())
+    assert d.factors == {"scores0": n(-1), "scores1": n(-1)}
+    assert d.forward["scores0"] == n("-1/2")   # near-uniform attention at init, as muP predicts
+
+
+def test_attention_scale_when_heads_grow_is_constant():
+    assert set(derive(transformer(scale_heads=True)).factors.values()) == {Mono()}
+
+
+def test_attention_scale_without_alignment_is_1_over_sqrt_d():
+    """Assume q, k stay independent and standard 1/sqrt(d) attention comes out instead."""
+    d = derive(transformer(), Assumptions(activation_alignment="independent"))
+    assert set(d.factors.values()) == {n("-1/2")}
+
+
+def test_complete_d_p_transformer():
+    d = derive(transformer(scale_heads=True, qk_norm=True, glu=True))
+    rules = parameterize(d, Adam())
+    for (param, quantity), claimed in ref.COMPLETE_D_P_TRANSFORMER.items():
+        r = rules[param]
+        got = {"adam_lr": r.lr, "adam_eps": r.eps, "init_std": r.init_std}[quantity]
+        if ("COMPLETE_D_P_TRANSFORMER", param, quantity) in ref.KNOWN_DISAGREEMENTS:
+            assert got != claimed, f"{param} {quantity} now agrees; remove from KNOWN_DISAGREEMENTS"
+            continue
+        assert got == claimed, f"{param} {quantity}: engine {got}, paper {claimed}"
+
+
+def test_shared_qk_norm_epsilon_depends_on_gradient_assumption():
+    """Heads-shared gains: gradient sums over heads coherently in training (Theta(1)), CLT at init."""
+    shared = lambda a: parameterize(derive(transformer(scale_heads=True, qk_norm=True), a), Adam())["q_norm0"].eps  # noqa: E731
+    assert shared(Assumptions()) == Mono()
+    assert shared(Assumptions(gradient_scale="init")) == n("-1/2")

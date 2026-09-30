@@ -2,18 +2,22 @@
 
 The graph records *what* each op does to scales, not its numerical values. A
 `Dim` says how a feature dimension grows with the scaling axes (``width`` for
-hidden sizes, nothing for fixed sizes such as vocabulary or input features).
-Batch and sequence positions are treated as fixed-size and are not modelled yet.
+hidden sizes, nothing for fixed sizes such as vocabulary or input features). A
+tensor has a tuple of feature dims, e.g. ``(heads, head_dim)``. Batch and
+sequence positions are fixed-size and implicit.
 
 Parameters get no roles or names that carry meaning: an "embedding", "hidden" or
 "readout" matrix is just a linear op whose input and output dims happen to be
 fixed or growing. All rules are derived from that structure.
+
+Constant factors in the forward pass (attention's 1/d, residual branch weights)
+can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .exponents import Mono, Number
+from .exponents import ONE, Mono, Number
 
 
 @dataclass(frozen=True)
@@ -25,32 +29,48 @@ class Dim:
         return self.name
 
 
+def total_size(dims: tuple[Dim, ...]) -> Mono:
+    result = ONE
+    for d in dims:
+        result = result + d.size
+    return result
+
+
 @dataclass(eq=False)
 class Param:
     name: str
-    shape: tuple[Dim, ...]  # (out, in) for matrices, (out,) for vectors
+    out_dims: tuple[Dim, ...]
+    in_dims: tuple[Dim, ...] = ()   # empty for vector parameters (bias, gain)
 
     @property
     def is_matrix(self) -> bool:
-        return len(self.shape) == 2
+        return bool(self.in_dims)
+
+    @property
+    def shape(self) -> tuple[Dim, ...]:
+        return self.out_dims + self.in_dims
 
     @property
     def fan_out(self) -> Mono:
-        return self.shape[0].size
+        return total_size(self.out_dims)
 
     @property
     def fan_in(self) -> Mono:
-        return self.shape[1].size if self.is_matrix else Mono()
+        return total_size(self.in_dims)
 
 
 @dataclass(eq=False)
 class Tensor:
     name: str
-    dim: Dim
+    dims: tuple[Dim, ...]
     producer: "Op | None" = None
 
+    @property
+    def size(self) -> Mono:
+        return total_size(self.dims)
+
     def __repr__(self) -> str:
-        return f"Tensor({self.name}: {self.dim})"
+        return f"Tensor({self.name}: {' x '.join(map(str, self.dims))})"
 
 
 @dataclass(eq=False)
@@ -66,6 +86,10 @@ class Op:
 # only behave as intended (neither saturated nor linearised) at O(1) inputs.
 HOMOGENEOUS = {"identity", "relu"}
 BOUNDED_INPUT = {"tanh", "gelu", "silu", "sigmoid"}
+
+
+def _dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
+    return d if isinstance(d, tuple) else (d,)
 
 
 class Graph:
@@ -85,67 +109,118 @@ class Graph:
         self.dims[name] = d
         return d
 
-    def input(self, name: str, dim: Dim) -> Tensor:
+    def input(self, name: str, dims: Dim | tuple[Dim, ...]) -> Tensor:
         """A data input with O(1) entries (dense features, or one-hot token ids)."""
-        return self._tensor(name, dim, None)
+        return self._tensor(name, _dims(dims), None)
 
-    # ----- ops ----------------------------------------------------------------------
-    def linear(self, x: Tensor, out: Dim, name: str) -> Tensor:
-        p = self._param(name, (out, x.dim))
-        return self._op("linear", (x,), out, name, param=p)
+    # ----- parameterised ops --------------------------------------------------------
+    def linear(self, x: Tensor, out: Dim | tuple[Dim, ...], name: str) -> Tensor:
+        """Contract all of x's dims with a weight matrix of shape ``out + x.dims``."""
+        p = self._param(name, _dims(out), x.dims)
+        return self._op("linear", (x,), p.out_dims, name, param=p)
 
-    def bias(self, x: Tensor, name: str) -> Tensor:
-        p = self._param(name, (x.dim,))
-        return self._op("bias", (x,), x.dim, name, param=p)
+    def bias(self, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None) -> Tensor:
+        """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims."""
+        p = self._param(name, self._suffix(x, dims))
+        return self._op("bias", (x,), x.dims, name, param=p)
 
+    def norm(self, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
+             gain_dims: tuple[Dim, ...] | None = None) -> Tensor:
+        """RMSNorm/LayerNorm over ``over`` (default: all dims), optionally times a learned gain.
+
+        ``gain_dims`` (a suffix of x.dims) shares the gain, e.g. QK-norm gains shared across heads.
+        """
+        over = self._suffix(x, over)
+        p = self._param(name, self._suffix(x, gain_dims)) if gain else None
+        return self._op("norm", (x,), x.dims, name, param=p, over=over)
+
+    # ----- parameter-free ops -------------------------------------------------------
     def act(self, x: Tensor, fn: str, name: str | None = None) -> Tensor:
         if fn not in HOMOGENEOUS | BOUNDED_INPUT:
             raise ValueError(f"unsupported activation {fn!r}")
-        return self._op("act", (x,), x.dim, name or f"{fn}({x.name})", fn=fn)
-
-    def norm(self, x: Tensor, name: str, gain: bool = True) -> Tensor:
-        """RMSNorm (or LayerNorm: same scale behaviour), optionally with a learned gain vector."""
-        p = self._param(name, (x.dim,)) if gain else None
-        return self._op("norm", (x,), x.dim, name, param=p)
+        return self._op("act", (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
 
     def add(self, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
-        if a.dim != b.dim:
-            raise ValueError(f"cannot add {a.dim} and {b.dim}")
-        return self._op("add", (a, b), a.dim, name or f"{a.name}+{b.name}")
+        self._same(a, b)
+        return self._op("add", (a, b), a.dims, name or f"{a.name}+{b.name}")
 
-    def scale(self, x: Tensor, factor: Mono, name: str | None = None) -> Tensor:
-        """Multiply by a fixed width-dependent constant, e.g. ``Mono.of(width=-1)``."""
-        return self._op("scale", (x,), x.dim, name or f"{factor}*{x.name}", factor=factor)
+    def mul(self, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
+        """Elementwise product of two activations (e.g. a GLU gate)."""
+        self._same(a, b)
+        return self._op("mul", (a, b), a.dims, name or f"{a.name}*{b.name}")
+
+    def scale(self, x: Tensor, factor: Mono | None = None, name: str | None = None) -> Tensor:
+        """Multiply by a constant. ``factor=None`` declares a free multiplier for the engine to derive."""
+        name = name or (f"{factor}*{x.name}" if factor is not None else f"scale({x.name})")
+        return self._op("scale", (x,), x.dims, name, factor=factor)
+
+    def reshape(self, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
+        if total_size(dims) != x.size:
+            raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
+        return self._op("reshape", (x,), dims, name)
+
+    def contract(self, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
+                 scale: Mono | None = ONE) -> Tensor:
+        """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head.
+
+        The scale is fused (as in attention kernels): the unscaled product is never a
+        tensor of its own. ``scale=None`` makes it a free multiplier for the engine to derive.
+        """
+        self._same(a, b)
+        over = self._suffix(a, _dims(over))
+        return self._op("contract", (a, b), a.dims[:len(a.dims) - len(over)], name, over=over, factor=scale)
+
+    def softmax(self, x: Tensor, name: str) -> Tensor:
+        """Softmax over the (fixed-size, implicit) key positions."""
+        return self._op("softmax", (x,), x.dims, name)
+
+    def attend(self, probs: Tensor, v: Tensor, name: str) -> Tensor:
+        """Attention-weighted sum of values over key positions; probs broadcast over v's trailing dims."""
+        if v.dims[:len(probs.dims)] != probs.dims:
+            raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
+        return self._op("attend", (probs, v), v.dims, name)
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
         self.loss_inputs.append(logits)
 
     # ----- internals ----------------------------------------------------------------
-    def _tensor(self, name: str, dim: Dim, producer: Op | None) -> Tensor:
+    @staticmethod
+    def _same(a: Tensor, b: Tensor) -> None:
+        if a.dims != b.dims:
+            raise ValueError(f"dims differ: {a} vs {b}")
+
+    @staticmethod
+    def _suffix(x: Tensor, dims: tuple[Dim, ...] | None) -> tuple[Dim, ...]:
+        if dims is None:
+            return x.dims
+        if not dims or x.dims[len(x.dims) - len(dims):] != dims:
+            raise ValueError(f"{dims} is not a suffix of {x.name}'s dims {x.dims}")
+        return dims
+
+    def _tensor(self, name: str, dims: tuple[Dim, ...], producer: Op | None) -> Tensor:
         if name in self.tensors:
             raise ValueError(f"duplicate tensor {name!r}")
-        t = Tensor(name, dim, producer)
+        t = Tensor(name, dims, producer)
         self.tensors[name] = t
         return t
 
-    def _param(self, name: str, shape: tuple[Dim, ...]) -> Param:
+    def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = ()) -> Param:
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (weight sharing is not supported yet)")
-        p = Param(name, shape)
+        p = Param(name, out_dims, in_dims)
         self.params[name] = p
         return p
 
-    def _op(self, kind: str, inputs: tuple[Tensor, ...], dim: Dim, name: str,
+    def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
         op = Op(kind, inputs, None, param, attrs)  # type: ignore[arg-type]
-        op.output = self._tensor(name, dim, op)
+        op.output = self._tensor(name, dims, op)
         self.ops.append(op)
         return op.output
 
-    def consumers(self) -> dict[Tensor, list[Op]]:
-        result: dict[Tensor, list[Op]] = {t: [] for t in self.tensors.values()}
-        for op in self.ops:
-            for t in op.inputs:
-                result[t].append(op)
-        return result
+    @property
+    def free_scales(self) -> list[Op]:
+        """Ops carrying a multiplier the engine must derive (``factor=None``)."""
+        return [op for op in self.ops if "factor" in op.attrs and op.attrs["factor"] is None]

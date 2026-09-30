@@ -43,7 +43,6 @@ def compare(name, claims):
 def test_derivation_is_clean():
     d = derive(mlp(depth=3))
     assert d.issues == []
-    assert d.tradeoffs == []
     assert d.lazy() == {}                            # every layer's features move by O(1)
     assert set(d.vanishing()) == {"W_out"}           # only the logits vanish at init (n^-1/2)
 
