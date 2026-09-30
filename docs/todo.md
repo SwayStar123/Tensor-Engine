@@ -20,9 +20,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5a. ~~Zero-init embeddings~~: architecture-dependent (helps nanoGPT, dead start on the modern
     model). Under HyperP the embedding init does not matter.
 5b. ~~Head angle drift~~: not reproduced on the modern transformer (2^-2.3 at both widths, ~0.005 nats).
-5c. **HyperP + engine rules is the lr-free candidate.** Remaining: one global angle (lr), which
-    transfers across width, and a head constant 2^-2.3 (~0.005 nats). Next: estimate the angle
-    online (Prodigy-style in angle units) and compare with a tuned lr.
+5c. **Angle-space lr-free (HyperP + engine rules)**: momentum-corrected DoG finds the constant-lr
+    optimum angle at both widths with no lr (beats tuned constant by 0.01-0.03) but trails tuned
+    cosine by 0.05. Next: the schedule (schedule-free averaging on the sphere, or an
+    estimator-driven decay); depth transfer; longer runs; more seeds.
 
 ## P2 — connect to reality
 

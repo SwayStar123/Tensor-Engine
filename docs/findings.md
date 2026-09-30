@@ -33,8 +33,29 @@ momentum alone makes it: the edge of coherence.
   moves only 0.52-1.0 over a 16x range of eta. Momentum dominates at that timescale. Only the
   long-run drift discriminates.
 
-A longer-horizon test (2000 steps), with the exact momentum random-walk variance for the early
-phase, is running.
+**At 2000 steps it works against a constant lr** (exact momentum random-walk variance
+sqrt(t tau - 2 beta (1 - beta^t) / (1 - beta)^2) in the early phase; eval loss):
+
+| method | d_model 128 | d_model 512 |
+|---|---:|---:|
+| tuned constant angle (best 2^-8; 2 seeds) | 1.032 / 1.034 | 0.897 / 0.903 |
+| angle-DoG, r_eps 1e-2, no lr given (2 seeds) | 1.000 / 1.009 | 0.879 / 0.890 |
+| tuned angle + cosine decay (best 2^-6 at 128, at the grid edge; 2^-7 at 512) | 0.940 | 0.831 |
+
+- The estimator ends at 2^-8.0 +- 0.4 at both widths, i.e. on the tuned constant angle, and beats
+  the tuned constant lr by 0.01-0.03.
+- It is insensitive to r_eps over [3e-3, 3e-2] at 512 and [1e-3, 3e-2] at 128.
+- 1e-4 is still bootstrapping at 2000 steps (loss 1.079 at 128), as the log-growth argument
+  predicts.
+- It is deterministic: the seed-0 rerun matched exactly.
+
+**The remaining gap is the schedule.** The estimator trails a tuned cosine schedule by 0.05-0.06.
+With decay, the best peak angle is 1-2 octaves above the best constant angle. The estimator targets
+the constant-lr optimum and only decays gently, as its displacement saturates. Candidates:
+- schedule-free averaging on the sphere (an open problem, CLAUDE.md);
+- a decay whose shape (not level) is set by the estimator.
+
+Compare the earlier engine-Prodigy, which trailed tuned constant Adam by 0.11-0.15.
 
 ## 2026-09-30 — Geometry presets on a modern transformer: all transfer; HyperP best; nGPT stream hurts here
 
