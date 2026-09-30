@@ -3,6 +3,30 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Theory of Adam's update coherence; it accounts for HDiT's lr drift
+
+**Derivation** (sign approximation to Adam's first step; features independent across the feature index,
+Gaussian CLT over positions). For G = sum_p g_p x_p^T over P positions and dW = -eta sign(G), split
+G_ij = g_qi x_qj + R_ij and apply Stein's lemma, E[X sign(aX + R)] = sqrt(2/pi) a / sqrt(a^2 + var R):
+each of the n input coordinates contributes a coherent mean sqrt(2/pi) c_qi and an O(1) fluctuation, so
+    RMS(dW x_q) = eta sqrt(n) sqrt(1 + (2/pi) n / P_eff),   eta* ~ n^-1/2 (1 + (2/pi) n / P_eff)^-1/2,
+with, for positions correlated through rho_pq (cosine similarity of x_p, x_q),
+c_qi = (rho g)_qi / sqrt((g^T rho g)_i) and P_eff = 1/<c^2> (P if independent, 1 if fully shared).
+So muP's 1/n is the n >> P_eff limit (with a sqrt(P_eff) constant); n << P_eff gives n^-1/2.
+`experiments/sign_update_theory.py`: measured vs predicted within ~3% for n = 64..4096, P = 16..16384;
+with a shared feature mean (ReLU-like) the action is coherent at any P (~600 vs 33-207 predicted
+without it), explaining the earlier MLP dilution result.
+
+**HDiT** (`experiments/peff_hdit.py`, after 100 steps): P_eff is small, 6-44, because positions are
+strongly correlated, so layers are in the coherent regime (n >> P_eff). My earlier "width < positions"
+hypothesis was wrong. But P_eff grows with width (64 -> 512: 6 -> 11, 7 -> 18, 19 -> 44, 11 -> 39,
+10 -> 42), and eta* ~ sqrt(P_eff)/n then raises the best base lr. With the measured P_eff and no fitting,
+the formula predicts drifts of +0.45..+1.10 octaves by layer (merge +0.95, split +1.10, ff +0.73); the
+measured drift is +0.94.
+Open: why P_eff grows with width. In the infinite-width limit the correlations converge to a fixed
+kernel, so P_eff should saturate (then muP's 1/n is asymptotically right and this is a finite-width
+correction); if it does not, the engine needs a P_eff-aware rule. Measure P_eff at widths 1024-2048.
+
 ## 2026-09-30 — HDiT: engine rules cut lr drift ~3x but over-correct; independent level widths
 
 **Bracketed sweep with sub-grid optima** (`lr_transfer.py --arch hdit --widths 64,512`, lr 2^-13..2^-6,
