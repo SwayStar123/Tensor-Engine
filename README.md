@@ -6,22 +6,29 @@ See `CLAUDE.md` for the project's goals and design.
 
 ## Status
 
-Scaling axes: width, depth (residual streams), sequence length (attention),
-batch size and token budget (SDE-matching rules).
+The engine is a compiler: frontend (trace an `nn.Module`, or build a `Graph`) -> IR -> per-op rules
+and a solver -> param groups, inits, multipliers, lr / eps / wd rules.
 
-- **Ops:** linear, bias, activations, norms (incl. per-head QK-norm with shared
-  gains), residual streams, GLU products, attention (scaled QK contraction,
-  softmax, value mixing), and free multipliers the engine derives (attention's
-  1/d, the residual branch scale).
-- **Optimizers:** SGD, Adam, sign-descent, Muon, and `Sphere(...)` (fixed-radius
-  weights with relative steps: MuonH/AdamH). Each declares its update's spectral
-  structure. Gauges: multiplier-free (μP) or unit-init (u-μP).
-- **Reproduces from first principles:** μP (TP5 Table 3), u-μP, Muon's
-  √(fan_out/fan_in), CompleteP (α = 1 derived), Complete(d)P's width, depth, batch
-  and duration rules, HyperP's width/depth rules, and μS's need for a norm on
-  attention output under unit scaling.
-- **Disagreements and findings:** recorded in `tests/references.py` and
-  `docs/findings.md`.
+- **Axes:** width, depth (residual streams, independent per stack), sequence length, batch size and
+  token budget (SDE-matching), and any declared quantity (e.g. P_eff). Rules that are not a single
+  power law come out as min/max envelopes (e.g. Adam's lr ~ min(n^-1/2, sqrt(P_eff)/n)), extracted
+  jointly over coupled axes, including gradient-derived rules such as eps.
+- **Ops:** linear/conv, bias, activations, norms (incl. QK-norm), RoPE, SwiGLU, attention, residual
+  and nGPT-normalised streams, gains, free multipliers the engine derives.
+- **Optimizers:** hand-written SGD / Adam / sign / Muon, and an optimizer calculus
+  (`calculus.py`): SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, blocking, from their gradient
+  transform. It reproduces Qiu et al. 2025's width, depth and blocking tables. `Sphere(...)` puts
+  any of them on a hypersphere (HyperP / nGPT).
+- **Geometry presets** (`geometry.py`): muP, unit scaling, HyperP, nGPT, and their synthesis.
+  Unit-scaling constants (activation gains, attention averaging, cross-position correlation) are
+  computed by quadrature, not fitted (`constants.py`).
+- **Training** (`torch_model.GraphModel`, `torch_optim.EngineOptimizer`, `torch_precond`):
+  any geometry, schedule-free averaging (also on the sphere), and lr-free training in angle
+  units (`EngineOptimizer(lr_free=True)`).
+- **Reproduces from first principles:** muP, u-muP, Muon, CompleteP (alpha = 1 derived),
+  Complete(d)P, HyperP, muS's attention norm, nGPT's alpha ~ 1/L.
+- **Findings and disagreements with papers:** `docs/findings.md`, `tests/references.py`.
+  Priorities: `docs/todo.md`.
 
 ## Usage
 
