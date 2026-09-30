@@ -118,6 +118,13 @@ The engine is a **compiler** with four stages:
 Optimizer semantics (e.g. Adam = sign-like updates) belong in the rules. That way the compiler
 *derives* laws such as the update-coherence envelope instead of hardcoding them.
 
+**Geometry is three independent choices** (`tensor_engine/geometry.py`), any combination derived:
+stream (pre-norm, or nGPT's normalised stream `Graph.residual(normalized=...)` with a learned
+step), weight manifold / optimizer (`Sphere(direction, edge, per=matrix|row, step=normalized|raw,
+exclude_input)`, executed by `torch_optim.EngineOptimizer`), and gauge (μP-style or unit scaling).
+Presets: mup, unit, hyperp, ngpt, synthesis. Update structure can differ per parameter
+(`Optimizer.structure_for`), e.g. HyperP's MuonH hidden + AdamH head.
+
 - `ir` — scaling axes, symbolic exponents, tensor scale/geometry annotations, graph.
 - `primitives` — per-op rules: forward/backward scale propagation, update response
   (CLT vs LLN), unit-scaling constants, hyperparameter placement.

@@ -12,6 +12,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    changes dominate by a constant at practical depths). Follow-up belongs with item 10 (constants):
    predict the own/propagated crossover depth.
 
+4. ~~Composable geometry~~ (done: nGPT stream, generalized Sphere, unit gauge, presets).
+   Open: unit-scaling *constants* (Gaussian-integral activation gains, as muNit Scaling) are not
+   derived yet, only exponents + unit matmul base scales; nGPT's s_qk / s_u / s_z scaling vectors
+   beyond the engine's gains; SLERP vs LERP.
+
 ## P2 — connect to reality
 
 5. **Probe-measured structural inputs.** The frontend measures P_eff (and its growth with width),

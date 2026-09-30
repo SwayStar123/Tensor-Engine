@@ -156,7 +156,7 @@ def main():
               "  ".join(f"2^{k:g}:{np.median(r):.4f}" for k, r in zip(lrs, grid)) + f"   best 2^{best:g}", flush=True)
         base = grid[lrs.index(best)]
         print("group    " + "  ".join(f"x2^{k:<4g}" for k in ks) + "   best multiplier (fit)")
-        for group in args.groups.split(","):
+        for group in [g for g in args.groups.split(",") if g in ("embed", "hidden", "vector", "head")]:
             losses = np.array([base if k == 0 else run(2 ** best, {group: 2 ** k}) for k in ks])
             fits = [fit_optimum(ks, losses[:, s]) for s in range(args.seeds)]
             fit = "edge" if any(f is None for f in fits) else f"2^{np.median(fits):+.2f}"
