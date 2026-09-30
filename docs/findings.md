@@ -164,7 +164,13 @@ from averaging over a z path that decorrelates almost completely.
 - beta = 0.98: 0.965.
 
 So schedule-free on the sphere stays ~0.02 behind tuned cosine at this horizon (and ~0.035 at 8000
-steps). The mechanism is open.
+steps).
+
+**Geodesic averaging does not help either** (`sphere_average="geodesic"`: slerp running mean, the
+intrinsic mean; nlerp lags for far-apart points). Best tuned: 0.9585 at 128 and 0.8549 at 512, vs
+0.9577 / 0.8521 extrinsic. Curvature recipe at 128: 0.9652, identical. So how the sphere average is
+formed does not matter. The gap is intrinsic to schedule-free on this constrained geometry; its
+mechanism is open.
 
 **Curvature along schedule-free steps** (`experiments/sf_curvature.py`): t* = -g.s / s'Hs along the
 optimizer's update direction at y, on a held-out batch, median over training:
