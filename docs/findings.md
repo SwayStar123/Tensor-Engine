@@ -3,6 +3,23 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — CNN and HDiT LR sweeps: small widths are not decisive; coordinate checks are
+
+`experiments/lr_transfer.py` on CIFAR-10, 400 steps, 2 seeds, lr 2^-11..2^-6.
+- CNN (widths 16-128): engine best lr 2^-6 / 2^-6 / 2^-7 / 2^-6 (grid edge: not bracketed), loss
+  improving with width. Standard: 2^-7 / 2^-8 / 2^-7 / 2^-8, no clear drift, and slightly lower loss
+  than the engine at widths >= 32 at this short budget.
+- HDiT (widths 32-128, diffusion eps-prediction): engine best lr drifts up 2^-9 / 2^-8 / 2^-7;
+  standard stays at 2^-9 with about equal loss.
+- Coordinate check (`experiments/coord_check_frontend.py`, 10 steps, widths 32-256): under engine rules
+  HDiT's module output changes are flat (median slope +0.01 over 29 modules; exception: the
+  zero-initialised AdaNorm conditioning linears, +0.10..+0.37). Under standard parameterisation they
+  grow ~width^0.93 (median), the token-split projection's change going 0.12 -> 27 from width 32 to 256.
+So standard's stable optimum over 32-128 is a small-width coincidence (its instability had not reached
+the loss-optimal lr yet), and the engine's drift over the same range is most likely finite-width; to
+confirm, sweep widths 256-512. Open: the AdaNorm conditioning linears (zero init + a conditioning vector
+shared across all positions of an image) are not modelled precisely.
+
 ## 2026-09-30 — HDiT: per-stack depth axes, and shared conditioning couples them
 
 `tests/hdit.py` (fx-traceable HDiT after k-diffusion) traces through the frontend with no issues:
