@@ -258,9 +258,11 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = ()) -> Derivation:
-    """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon)."""
+    """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter."""
     from dataclasses import replace
-    return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure), init_independent_of)
+    structures = tuple((name, optimizer.structure_for(p)) for name, p in graph.params.items())
+    return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure, structures=structures),
+                  init_independent_of)
 
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
@@ -320,7 +322,11 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             return {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
                     if v.kind == "sigma"
                     or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
-        pinned = {v: Fraction(0) for v in order if v.kind == "sigma" and axis in init_independent_of}
+        # init_independent_of fixes init scales, not multipliers: a normalised residual's learned step
+        # is the branch multiplier, so it stays free
+        steps = {op.param.name for op in graph.ops if op.kind == "residual" and op.param is not None}
+        pinned = {v: Fraction(0) for v in order
+                  if v.kind == "sigma" and axis in init_independent_of and v.owner not in steps}
         pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
         for op in graph.free_scales:
             free_axes = op.attrs.get("free_axes")
@@ -572,7 +578,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             continue
         s = scales[name]
         # A shared parameter's gradient sums its uses; its scale is that of the largest.
-        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, assumptions.update_alignment)
+        structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
+        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, structure)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

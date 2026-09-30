@@ -55,13 +55,16 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
-                     tied: bool = False, positions=None, depth_dilution=None) -> Graph:
+                     tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm") -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
     pass e.g. ``Mono.of(depth="-1/2")`` to impose alpha = 1/2. ``tied`` shares the embedding
     matrix with the output head (used transposed, with an engine-derived multiplier).
     ``positions``, ``depth_dilution``: see `Graph`, e.g. ``Mono.of(positions=1)``.
+    ``stream="normalized"``: nGPT's stream instead of pre-norm residuals: the stream stays at unit
+    RMS, blocks read it directly, their outputs are normalised, and each block moves the stream by a
+    learned per-channel step, h <- Norm(h + a (block(h) - h)); no final norm.
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
@@ -74,8 +77,10 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
         y = g.linear(x, out, name)
         return g.bias(y, "b_" + name[2:] if name.startswith("W_") else name + "_b") if biases else y
 
-    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
-    a = g.norm(h, "ln_attn")
+    normalized = stream == "normalized"
+    x = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.stream(g.norm(x, "embed_norm", gain=False) if normalized else x, "stream", depth=Mono.of(depth=1))
+    a = h if normalized else g.norm(h, "ln_attn")
     q, k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "qkv")
     if qk_norm:
         q = g.norm(q, "q_norm", over=(head_dim,), gain_dims=(head_dim,))
@@ -83,14 +88,22 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     # Attention's scale normalises a per-head dot product: free in width, not in depth.
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.attend(g.softmax(scores, "probs"), v, "attn")
-    h = g.residual(h, lin(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn", scale=branch_scale)
-    m = g.norm(h, "ln_mlp")
+    def branch_out(y, name):
+        return g.norm(y, name + "_norm", gain=False) if normalized else y
+
+    def add(h, y, name):
+        return g.residual(h, branch_out(y, name), name, scale=branch_scale,
+                          normalized=("step_" + name[4:]) if normalized else None)
+
+    h = add(h, lin(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    m = h if normalized else g.norm(h, "ln_mlp")
     u = g.act(lin(m, d_ff, "W_up"), "gelu", name="act")
-    h = g.residual(h, lin(u, d, "W_down"), "res_mlp", scale=branch_scale)
+    h = add(h, lin(u, d, "W_down"), "res_mlp")
+    final = h if normalized else g.norm(h, "ln_f")
     if tied:
-        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+        g.loss(g.linear(final, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
     else:
-        g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+        g.loss(g.linear(final, vocab, "unembed"))
     return g
 
 

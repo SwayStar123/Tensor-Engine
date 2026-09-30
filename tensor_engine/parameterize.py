@@ -54,6 +54,10 @@ class Optimizer:
     normalises_gradient = True     # update size independent of the gradient's scale (see sde.py)
     update_structure = "aligned"   # spectral structure of matrix updates (Assumptions.update_alignment)
 
+    def structure_for(self, param) -> str:
+        """Update structure of this parameter's updates (see `rules.update_gains`)."""
+        return self.update_structure
+
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         raise NotImplementedError
 
@@ -127,29 +131,63 @@ class Muon(Optimizer):
         return None if r.param.is_matrix else Adam().eps(r, alpha)
 
 
-class Sphere(Optimizer):
-    """Matrices kept on a fixed-radius Frobenius sphere (radius = init norm), each step rescaled
-    to ``lr * ||W||_F`` and retracted (MuonH / AdamH, HyperP; nGPT-like). Vectors use Adam.
+def _is_hidden(param) -> bool:
+    """A matrix whose fan-in and fan-out both grow (not an embedding or output head)."""
+    return param.is_matrix and bool(param.fan_in.axes) and bool(param.fan_out.axes)
 
-    The learning rate is then a *relative* step (an angle): lr = ||dW||_F / ||W||_F = mu - sigma
-    in exponents, whatever the direction. Weight decay is redundant: on a sphere it is exactly
-    a reparameterisation of the lr.
+
+class Sphere(Optimizer):
+    """Matrices kept at a fixed radius (their init norm) and retracted after every step: the
+    hypersphere optimizers. One class covers HyperP (MuonH / AdamH) and nGPT:
+
+    ``direction``: optimizer direction of hidden matrices (e.g. Muon for MuonH); ``edge``: that of
+        embeddings and the head (default: the same; HyperP uses Adam for its head).
+    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, nGPT). Same exponents;
+        it only changes how the retraction is done.
+    ``step``: "normalized" (the step is rescaled to lr * ||W||, so lr is a relative step, an angle:
+        lr = mu - sigma, HyperP) or "raw" (the direction's own step, then retraction: lr keeps the
+        direction's semantics, nGPT).
+    ``exclude_input``: keep input embeddings off the sphere (HyperP keeps the token embedding free).
+    Vectors and matrices off the sphere use their direction unconstrained. Weight decay is redundant
+    on a sphere: there it only reparameterises the lr.
     """
-    def __init__(self, direction: Optimizer):
-        self.direction = direction
-        self.name = f"sphere({direction.name})"
+    def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: str = "matrix",
+                 step: str = "normalized", exclude_input: bool = False):
+        if per not in ("matrix", "row") or step not in ("normalized", "raw"):
+            raise ValueError(f"unknown sphere per={per!r} / step={step!r}")
+        self.direction, self.edge = direction, edge or direction
+        self.per, self.step, self.exclude_input = per, step, exclude_input
+        self.name = f"sphere({direction.name}" + (f", edge {self.edge.name}" if edge else "") + \
+            (", rows" if per == "row" else "") + (", raw" if step == "raw" else "") + \
+            (", input free" if exclude_input else "") + ")"
         self.update_structure = direction.update_structure
 
+    def on_sphere(self, param) -> bool:
+        return param.is_matrix and not (self.exclude_input and not param.fan_in.axes)
+
+    def direction_for(self, param) -> Optimizer:
+        return self.direction if _is_hidden(param) else self.edge
+
+    def structure_for(self, param) -> str:
+        return self.direction_for(param).structure_for(param)
+
     def lr(self, r, alpha):
-        if r.param.is_matrix and r.sigma is None:
+        inner = self.direction_for(r.param)
+        if not self.on_sphere(r.param):
+            return inner.lr(r, alpha) if r.param.is_matrix else Adam().lr(r, alpha)
+        if r.sigma is None:
             raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
-        return r.mu - r.sigma if r.param.is_matrix else Adam().lr(r, alpha)
+        return r.mu - r.sigma if self.step == "normalized" else inner.lr(r, alpha)
 
     def eps(self, r, alpha):
-        return None if r.param.is_matrix else Adam().eps(r, alpha)
+        if not r.param.is_matrix:
+            return Adam().eps(r, alpha)
+        if self.on_sphere(r.param) and self.step == "normalized":
+            return None
+        return self.direction_for(r.param).eps(r, alpha)
 
     def weight_decay(self, r, lr):
-        return None if r.param.is_matrix else -lr
+        return None if self.on_sphere(r.param) else -lr
 
 
 # ----- rendering -------------------------------------------------------------------------------

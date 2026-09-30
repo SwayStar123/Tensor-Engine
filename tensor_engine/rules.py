@@ -70,6 +70,7 @@ class Assumptions:
     """
 
     update_alignment: str = "aligned"
+    structures: tuple[tuple[str, str], ...] = ()     # per-parameter update_alignment overrides
     delta_propagation: str = "spectral"
     activation_alignment: str = "aligned"
     gradient_scale: str = "training"
@@ -165,6 +166,12 @@ def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mo
     return sum_gains(fi, "diluted" if how == "sign" else how, positions)
 
 
+def _structure(op: Op, a: Assumptions) -> str:
+    """Update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for
+    hidden matrices, Adam for the head)."""
+    return dict(a.structures).get(op.param.name, a.update_alignment)
+
+
 def _positions(op: Op) -> Mono:
     return op.attrs.get("positions", ONE)
 
@@ -235,7 +242,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         k, a = ctx.factor(op), ctx.assumptions
         if p.sigma is None:
             # zero init: exactly zero at init; downstream ops see the size it grows to
-            return [p.grown + gain + x + k for gain in update_gains(fi, fo, a.update_alignment, _positions(op))]
+            return [p.grown + gain + x + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
         return [p.sigma + init_gain(fi) + x + k]
     if kind == "bias":
         return [x, p.sigma]
@@ -274,6 +281,8 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         # depends on how independent the values are.
         return [xs[0] + xs[1] + gain for gain in key_average_gains(op.attrs["keys"], ctx.assumptions)]
     if kind == "residual":
+        if op.attrs.get("normalized"):
+            return [ONE]            # renormalised to unit RMS after every block
         # At init the L branches are independent, so they add like a random sum (CLT).
         # The stream at a typical layer must not be dominated by them.
         stream, branch = xs
@@ -281,6 +290,12 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
                        f"branches of {op.output.name} summed over depth stay within the stream's scale at init")
         return [stream]
     raise NotImplementedError(kind)
+
+
+def _residual_factor(op: Op, p: ParamScales | None, factor):
+    """Multiplier of a residual branch: the fixed/free factor, times the learned step of a normalised
+    (nGPT) residual."""
+    return factor + p.sigma if op.attrs.get("normalized") else factor
 
 
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
@@ -304,7 +319,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "linear":
         fi, fo = Graph.fans(op)
         k = ctx.factor(op)                                                # fused multiplier of this use
-        updates = [gain + k for gain in update_gains(fi, fo, a.update_alignment, _positions(op))]
+        updates = [gain + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
         random = _sum(p.sigma, propagation_gain(fi, fo, a), dx, k)       # random part of W @ dx
         if ctx.channel == "shared" and random is not None:
             ctx.emit("local", random)       # a random W rotates a shared change into a local one
@@ -366,10 +381,14 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         # signals are correlated across layers), diluted (graph.depth_dilution); stream
         # changes pushed through each block's independent random Jacobian add like a
         # random sum (CLT).
+        # A normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its
+        # relative change; its learned step a adds its own update times (branch - stream).
         stream_change, branch_change = dxs
         how = {"shared": a.depth_alignment, "local": a.local_depth_alignment, "prop": "independent"}[ctx.channel]
         over_depth = sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
-        return _keep(stream_change, *(_sum(ctx.factor(op), gain, branch_change) for gain in over_depth))
+        k = _residual_factor(op, p, ctx.factor(op))
+        own = [] if mu is None else [_sum(mu, gain, x_) for gain in over_depth for x_ in xs]
+        return _keep(stream_change, *(_sum(k, gain, branch_change) for gain in over_depth), *own)
     raise NotImplementedError(kind)
 
 
@@ -385,7 +404,7 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
             terms.append(g + p.sigma + init_gain(fo))               # random part: CLT over fan_out
         if p.grown is not None and (a.gradient_scale == "training" or p.sigma is None):
             # grown part: acts on g like an update acts on x, with the fans swapped
-            terms += [g + p.grown + gain for gain in update_gains(fo, fi, a.update_alignment, _positions(op))]
+            terms += [g + p.grown + gain for gain in update_gains(fo, fi, _structure(op, a), _positions(op))]
         return [mono_max(terms)]
     if kind in ("bias", "act", "reshape", "stream"):
         return [g]
@@ -397,7 +416,7 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     if kind == "softmax":
         return [g - op.attrs["keys"]]
     if kind == "residual":
-        return [g, g + factor]
+        return [g, g + _residual_factor(op, p, factor)]
     if kind == "norm":
         return [g + (p.sigma if p else ONE) + _l2_shift(op) - xs[0]]
     if kind == "gain":
@@ -435,6 +454,6 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
         return gradient_sum_gain(_broadcast(op), a) + (_l2_shift(op) if op.kind == "norm" else ONE)
     if op.kind == "gain":
         return xs[0] + gradient_sum_gain(_broadcast(op), a)
-    if op.kind == "lerp":
+    if op.kind in ("lerp", "residual"):      # residual: the learned step of a normalised residual
         return xs[0].max(xs[1]) + gradient_sum_gain(_broadcast(op), a)
     raise NotImplementedError(op.kind)

@@ -62,9 +62,14 @@ def block_ops(graph: Graph) -> dict[str, list[Op]]:
 
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation, rules: Mapping[str, Rule], shape: Shape,
-                 base_std: Mapping[str, float] | None = None):
+                 base_std: Mapping[str, float] | None = None, unit: bool = False):
+        """``unit``: unit scaling's gauge also at the base shape: stored matrices start with unit
+        entries and a forward multiplier carries 1/sqrt(base fan-in) (use with the `UnitInit` gauge,
+        whose rules move the width dependence into the multiplier too)."""
         super().__init__()
-        self.graph, self.shape, self.rules = graph, shape, rules
+        self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
+        self.base_multiplier = {op.param.name: 1 / math.sqrt(math.prod(shape.base[d.name] for d in op.param.in_dims))
+                                for op in graph.ops if unit and op.kind == "linear"}
         self.blocks = block_ops(graph)
         self.in_block = {op: s for s, ops in self.blocks.items() for op in ops}
         self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
@@ -93,12 +98,19 @@ class GraphModel(torch.nn.Module):
             return torch.nn.Parameter(torch.ones(shape) * scale)        # gains start at their scale
         if op.kind == "bias":
             return torch.nn.Parameter(torch.zeros(shape))
+        if op.kind == "residual":
+            # a normalised residual's step (nGPT's alpha): at the base shape the steps of all the
+            # stream's blocks sum to ~1, as for nGPT's alpha ~ 1/n_layers
+            stream = self.in_block[op]
+            per_block = sum(o.kind == "residual" for o in self.blocks[stream])
+            base = base_std.get(p.name, 1 / (per_block * self.shape.base_depth[stream]))
+            return torch.nn.Parameter(torch.ones(shape) * base * scale)
         base_fan_in = math.prod(self.shape.base[d.name] for d in p.in_dims)
-        std = base_std.get(p.name, 1 / math.sqrt(base_fan_in))
+        std = base_std.get(p.name, 1.0 if self.unit else 1 / math.sqrt(base_fan_in))
         return torch.nn.Parameter(torch.randn(shape) * std * scale)
 
     def multiplier(self, name: str) -> float:
-        return self.rules[name].multiplier.value(self.shape.ratios)
+        return self.rules[name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(name, 1.0)
 
     def factor(self, op: Op) -> float:
         fixed = op.attrs["factor"]
@@ -185,6 +197,9 @@ class GraphModel(torch.nn.Module):
             out = (p * v.unsqueeze(1)).sum(2)
         elif k == "stream":
             out = xs[0]
+        elif k == "residual" and op.attrs.get("normalized"):
+            h = xs[0] + self.factor(op) * w * (xs[1] - xs[0])
+            out = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + 1e-12)
         elif k == "residual":
             out = xs[0] + self.factor(op) * xs[1]
         else:
@@ -196,7 +211,10 @@ class GraphModel(torch.nn.Module):
             recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
 
 
-def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None) -> list[dict]:
+def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None) -> list[dict]:
+    """One group per parameter with its scaled lr (and eps). With an engine ``optimizer`` descriptor,
+    also how the parameter is updated, for `torch_optim.EngineOptimizer`."""
+    from .torch_optim import update_config
     groups = []
     for key, p in model.params.items():
         name = key.rsplit("__", 1)[0]
@@ -204,6 +222,10 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(model.shape.ratios)}
         if base_eps is not None and rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(model.shape.ratios)
+        if optimizer is not None:
+            param = model.graph.params[name]
+            stream_dims = {d for op in model.graph.ops if op.kind == "stream" for d in op.output.dims}
+            group.update(update_config(optimizer, param, param.is_matrix, stream_dims), out_ndim=len(param.out_dims))
         groups.append(group)
     return groups
 

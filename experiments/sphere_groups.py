@@ -17,6 +17,11 @@ matrices MuonH, the 2-D output head AdamH (it sits in the AdamW group, which use
     python -m experiments.sphere_groups --direction adam
     python -m experiments.sphere_groups --direction muon
     python -m experiments.sphere_groups --direction hyperp
+    python -m experiments.sphere_groups --direction hyperp --init archscale --widths 128,512 --groups head
+
+``--init archscale`` uses HyperP's own init (lit_gpt/model.py, mup): token/position embeddings std
+1e-4, head std 0.02 at every width (no width multiplier), hidden matrices PyTorch default (the same
+as the engine's n^-1/2). On the sphere the init fixes each matrix's radius for the whole run.
 """
 from __future__ import annotations
 
@@ -81,10 +86,17 @@ class SphereOptimizer(torch.optim.Optimizer):
                     p.sub_(u, alpha=group["lr"])
 
 
-def train(task, traced, rules, width, lr, seed, multipliers, direction):
+def train(task, traced, rules, width, lr, seed, multipliers, direction, init="engine"):
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, width)
+    if init != "engine":
+        with torch.no_grad():
+            for name, p in model.named_parameters():
+                if name.startswith(("wte", "wpe")) and init in ("archscale", "small_embed"):
+                    p.normal_(0.0, 1e-4)
+                elif name.startswith("lm_head") and init in ("archscale", "head_002"):
+                    p.normal_(0.0, 0.02)
     groups = traced.param_groups(model, rules, width, lr)
     params = dict(model.named_parameters())
     for g in groups:
@@ -119,7 +131,9 @@ def train(task, traced, rules, width, lr, seed, multipliers, direction):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--direction", default="adam", choices=("adam", "muon", "hyperp"))
-    ap.add_argument("--width", type=int, default=128)
+    ap.add_argument("--widths", default="128")
+    ap.add_argument("--init", default="engine", choices=("engine", "archscale", "small_embed", "head_002"))
+    ap.add_argument("--groups", default="embed,hidden,vector,head")
     ap.add_argument("--log2-lrs", default="-9,-8,-7,-6,-5,-4,-3")
     ap.add_argument("--log2-mults", default="-4,-2,0,2,4")
     ap.add_argument("--seeds", type=int, default=2)
@@ -130,22 +144,23 @@ def main():
     optimizer = Sphere(Adam() if args.direction == "adam" else Muon())   # hyperp: MuonH rules
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
 
-    def run(lr, mult):
-        return [train(task, traced, rules, args.width, lr, s, mult, args.direction) for s in range(args.seeds)]
-
     lrs = [float(k) for k in args.log2_lrs.split(",")]
-    grid = np.array([run(2 ** k, {}) for k in lrs])
-    best = lrs[int(np.nanargmin(np.median(grid, axis=1)))]
-    print(f"{optimizer.name}, width {args.width}: global lr grid " +
-          "  ".join(f"2^{k:g}:{np.median(r):.4f}" for k, r in zip(lrs, grid)) + f"   best 2^{best:g}", flush=True)
     ks = [float(k) for k in args.log2_mults.split(",")]
-    base = grid[lrs.index(best)]
-    print("group    " + "  ".join(f"x2^{k:<4g}" for k in ks) + "   best multiplier (fit)")
-    for group in ("embed", "hidden", "vector", "head"):
-        losses = np.array([base if k == 0 else run(2 ** best, {group: 2 ** k}) for k in ks])
-        fits = [fit_optimum(ks, losses[:, s]) for s in range(args.seeds)]
-        fit = "edge" if any(f is None for f in fits) else f"2^{np.median(fits):+.2f}"
-        print(f"{group:8s} " + "  ".join(f"{np.median(r):7.4f}" for r in losses) + f"   {fit}", flush=True)
+    for width in (int(w) for w in args.widths.split(",")):
+        def run(lr, mult):
+            return [train(task, traced, rules, width, lr, s, mult, args.direction, args.init) for s in range(args.seeds)]
+
+        grid = np.array([run(2 ** k, {}) for k in lrs])
+        best = lrs[int(np.nanargmin(np.median(grid, axis=1)))]
+        print(f"{args.direction} ({args.init} init), width {width}: global lr grid " +
+              "  ".join(f"2^{k:g}:{np.median(r):.4f}" for k, r in zip(lrs, grid)) + f"   best 2^{best:g}", flush=True)
+        base = grid[lrs.index(best)]
+        print("group    " + "  ".join(f"x2^{k:<4g}" for k in ks) + "   best multiplier (fit)")
+        for group in args.groups.split(","):
+            losses = np.array([base if k == 0 else run(2 ** best, {group: 2 ** k}) for k in ks])
+            fits = [fit_optimum(ks, losses[:, s]) for s in range(args.seeds)]
+            fit = "edge" if any(f is None for f in fits) else f"2^{np.median(fits):+.2f}"
+            print(f"{group:8s} " + "  ".join(f"{np.median(r):7.4f}" for r in losses) + f"   {fit}", flush=True)
 
 
 if __name__ == "__main__":

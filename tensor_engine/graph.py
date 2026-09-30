@@ -269,12 +269,23 @@ class Graph:
         return self._op("stream", (x,), x.dims, name, depth=depth)
 
     def residual(self, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
-                 free_axes: tuple[str, ...] | None = None) -> Tensor:
-        """``stream + scale * branch``, repeated in every block. ``scale=None`` lets the engine derive it."""
+                 free_axes: tuple[str, ...] | None = None, normalized: str | None = None) -> Tensor:
+        """``stream + scale * branch``, repeated in every block. ``scale=None`` lets the engine derive it.
+
+        ``normalized=<param name>``: the nGPT update ``Norm(stream + a * (branch - stream))`` with a
+        learned per-channel step ``a`` ("eigen learning rate"; shared if the name is reused), for a
+        stream kept at unit RMS. The engine derives a's scale like a residual multiplier; ``scale``
+        is then an extra fixed factor.
+        """
         self._same(stream, branch)
         start = self.stream_of(stream)
-        return self._op("residual", (stream, branch), stream.dims, name, factor=scale, free_axes=free_axes,
-                        stream=start.name, depth=start.producer.attrs["depth"], dilution=self.depth_dilution)
+        param = None
+        if normalized is not None:
+            param = self.params.get(normalized) or self._param(normalized, stream.dims)
+            scale = ONE if scale is None else scale
+        return self._op("residual", (stream, branch), stream.dims, name, param=param, factor=scale,
+                        free_axes=free_axes, stream=start.name, depth=start.producer.attrs["depth"],
+                        dilution=self.depth_dilution, normalized=normalized is not None)
 
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
