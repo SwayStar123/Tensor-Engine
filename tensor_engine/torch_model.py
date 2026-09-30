@@ -101,8 +101,13 @@ class GraphModel(torch.nn.Module):
         return fixed.value(self.shape.ratios) if fixed is not None else self.factors[op.output.name]
 
     # ----- execution ----------------------------------------------------------------------------
-    def forward(self, tokens: torch.Tensor, record: bool = False):
-        """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer)."""
+    def forward(self, tokens: torch.Tensor, record: bool = False, retain_grad: bool = False):
+        """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer).
+
+        With ``retain_grad`` the recorded tensors stay in the autograd graph and keep their
+        gradients after ``backward()``, for gradient diagnostics.
+        """
+        self._retain = retain_grad
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}
         (inp,) = [t for t in self.graph.tensors.values() if t.producer is None]
@@ -175,7 +180,9 @@ class GraphModel(torch.nn.Module):
             raise NotImplementedError(k)
         values[op.output] = out
         if recorded is not None:
-            recorded.setdefault(op.output.name, []).append(out.detach())
+            if self._retain and out.requires_grad:
+                out.retain_grad()
+            recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None) -> list[dict]:

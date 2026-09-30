@@ -3,6 +3,36 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — Gradient correlation across positions is unlearned structure, mostly Zipf early
+
+**Setup** (`experiments/position_correlation.py`): TinyStories as bytes; a ladder of corpora
+removing one layer of structure at a time (original -> sentences shuffled -> words shuffled
+-> random bytes). For MLP weights of the engine-parameterised transformer (d_model 256,
+8 blocks), P_eff = P sum|c_p|^2 / |sum c_p|^2 with c_p = g_p x_p^T (P for independent
+positions, 1 for identical), within sequences vs length T (P_eff ~ T^beta) and across a
+batch. One model per corpus, trained on it.
+
+**Data.** Zipf s = 1.26 for all; Heaps ~0.6 for all three text corpora, including globally
+shuffled words, so Heaps < 1/s (0.79) is a finite-sample Zipf effect, not burstiness.
+Long-range byte repetition (C(d) ~ d^-0.36) exists only in the original text; shuffling
+sentences removes it (story-level structure).
+
+**Gradients.**
+- At init beta ~ 0.65 for original, sentence-shuffled and word-shuffled text alike (random
+  bytes 0.99), close to the Heaps exponent: within-sequence correlation at init is entirely
+  repetition of frequent units (Zipf), not sequential predictiveness. Across the batch the
+  sequences share one gradient direction (P_eff/B ~ 0.2: "learn the unigram distribution").
+- Within ~300 steps this is learned away: beta -> 0.88-0.97 and the batch becomes
+  noise-dominated (P_eff/B 0.85-1.0), i.e. the gradient noise scale grows as loss falls.
+- Predictive structure leaves a small residual: beta 0.88-0.90 (original, sentence-shuffled)
+  vs 0.97 (word-shuffled) after 1500 steps.
+
+**Implications.** The effective-positions exponent is a property of *structure the model has
+not yet learned*, so it changes with training phase: coherent early, near-independent later.
+The conservative `local_depth_alignment="aligned"` protects the early phase. Caveats: bytes,
+small model, simple text, short training; real tokenizers and harder corpora may leave more
+predictive structure unlearned for longer.
+
 ## 2026-09-30 — What is shared across layers: direct updates yes, rotated changes mostly not
 
 **Decomposition** (`experiments/depth_decomposition.py`, 32 blocks, d_model 256): each
