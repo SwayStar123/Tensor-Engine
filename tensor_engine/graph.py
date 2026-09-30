@@ -15,7 +15,9 @@ can be declared *free* with ``graph.scale(x)``; the engine then derives them.
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
+from fractions import Fraction
 
 from .exponents import ONE, Mono, Number
 
@@ -98,8 +100,9 @@ class Graph:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
         ``Mono.of(seq=1)`` to study sequence-length scaling (default: fixed).
         ``positions``: how P_eff, the effective number of independent positions a weight gradient
-        sums over per step, grows (default: fixed). It sets how coherently sign-like updates (Adam)
-        act; see `rules.update_gains`."""
+        sums over per step, grows (default: fixed). It dilutes directions shared through the
+        gradient: how coherently sign-like updates (Adam) act and how coherently residual blocks'
+        updates add over depth; see `rules.sum_gains`."""
         self.seq = seq
         self.positions = positions
         self.dims: dict[str, Dim] = {}
@@ -269,7 +272,7 @@ class Graph:
         self._same(stream, branch)
         start = self.stream_of(stream)
         return self._op("residual", (stream, branch), stream.dims, name, factor=scale, free_axes=free_axes,
-                        stream=start.name, depth=start.producer.attrs["depth"])
+                        stream=start.name, depth=start.producer.attrs["depth"], positions=self.positions)
 
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
@@ -331,6 +334,24 @@ class Graph:
         """(fan_in, fan_out) of a linear op as used, i.e. accounting for a transposed shared weight."""
         p = op.param
         return (p.fan_out, p.fan_in) if op.attrs.get("transpose") else (p.fan_in, p.fan_out)
+
+    def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
+        """A copy in which the given axes grow together at these rates (log-sizes proportional to
+        them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
+        def mapped(m: Mono) -> Mono:
+            return Mono.of(**{axis: sum(r * m.get(a) for a, r in rates.items())})
+
+        g = copy.deepcopy(self)
+        g.seq, g.positions = mapped(g.seq), mapped(g.positions)
+        for d in g.dims.values():
+            object.__setattr__(d, "size", mapped(d.size))    # shared by every tensor and param using it
+        for op in g.ops:
+            for key, value in op.attrs.items():
+                if isinstance(value, Mono):
+                    op.attrs[key] = mapped(value)
+            if "free_axes" in op.attrs and op.attrs["free_axes"] is not None:
+                op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.attrs["free_axes"]) else ()
+        return g
 
     @property
     def free_scales(self) -> list[Op]:

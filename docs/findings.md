@@ -3,6 +3,50 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-09-30 — One coherence model for every sum; alpha = 1/2 vs 1 is a depth-vs-P_eff regime
+
+**Engine change.** Every sum is now modelled the same way (`rules.sum_gains`). Each term is a common
+direction of relative size K_eff^-1/2 plus an independent fluctuation, so the sum has size
+max(K / sqrt(K_eff), sqrt(K)). That one form covers four cases that used to be separate knobs:
+- aligned (LLN): K_eff = 1;
+- CLT: K_eff = K;
+- Adam's sign updates over fan-in: K_eff = P_eff;
+- attention's value average: K_eff = T^beta.
+
+The sum over residual blocks now uses "positions" by default. The blocks' shared direction is
+diluted by the P_eff independent positions, as measured in "Block updates add up far less
+coherently" below. With P_eff fixed, every earlier result is unchanged.
+
+**Prediction: the maximal residual multiplier is min(L^-1/2, sqrt(P_eff)/L).**
+- It is alpha = 1/2 while L < P_eff, which is Complete(d)P's regime.
+- It is alpha = 1 once L > P_eff, which is CompleteP's asymptotic rule.
+- So the CompleteP vs Complete(d)P disagreement would be a question of which regime the experiments
+  sit in, not an error on either side. Practical transformers (L ~ 10-100, P_eff in the hundreds
+  or more) are in the alpha = 1/2 regime.
+- Consistency check against an earlier measurement. With alpha = 1 at 256 positions, the stream
+  change decayed as L^-0.44 over L = 4..64. The theory gives L^-1 max(L / sqrt(P), sqrt(L)) ~ L^-1/2
+  there.
+- A coherent component appeared with 8 positions, which is the other regime.
+- Not yet validated by an LR/alpha transfer sweep that crosses L ~ P_eff.
+
+**Solver changes needed for this:**
+- Free multipliers get envelopes too. In multi-axis solves they are pinned only if their
+  `free_axes` exclude an axis.
+- Gradient scales, and with them Adam epsilon and SGD learning rates, follow the envelopes. The
+  graph is evaluated along each sampled direction as one axis (`Graph.along`).
+- Envelopes are extracted jointly over each group of coupled axes, not per pair. Example: a block's
+  epsilon is min(L^-1/2, sqrt(P_eff)/L) x min(n^-1/2, sqrt(P_eff)/n), i.e. 4 pieces over
+  (depth, positions, width).
+- Slopes are read only at rays where every axis grows, because boundary rays can mix pieces across
+  a kink. A piece must satisfy Euler's identity piece . w = V(w), since V is homogeneous.
+
+**Bug fixed along the way.** In backward, the grown part of a weight (its accumulated updates)
+used the aligned gain fan_out. It now uses the optimizer's update structure, transposed, like the
+forward rule. With P_eff scaling, the old rule made gradients grow with width.
+
+HDiT: the shared conditioning's gradient comes out as max over the two stacks (the shallower one
+dominates). The old product underestimated it, so its epsilon was too small.
+
 ## 2026-09-30 — The engine derives Adam's coherence law itself
 
 The sign-update theory below is now part of the engine's semantics rather than a separate

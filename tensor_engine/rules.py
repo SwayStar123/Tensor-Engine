@@ -54,27 +54,27 @@ class Assumptions:
         update dW contributes to backprop through W^T. Training scales are the larger,
         so they are the ones stability needs.
     depth_alignment: how the parameter-driven changes of L repeated residual blocks add
-        up. "aligned": backward signals are strongly correlated across layers, so the
-        blocks' updates add coherently (LLN, factor L), as in CompleteP. "independent": CLT.
-        Applies to the "shared" channel (changes set directly by an update).
+        up (a coherence, see `sum_gains`). "positions" (default): the direction the blocks
+        share (from correlated backward signals) is diluted by the graph's P_eff independent
+        positions, so the sum is max(L / sqrt(P_eff), sqrt(L)) -- measured: nearly incoherent
+        at practical depths with many positions, coherent with few (docs/findings.md). With
+        P_eff fixed this is CompleteP's "aligned" (factor L) asymptotically. Applies to the
+        "shared" channel (changes set directly by an update).
     local_depth_alignment: the same for the "local" channel (update-driven change that
-        passed through a block's own random init matrix). Measured: nearly incoherent for
-        many independent token positions, partly coherent for correlated/repeated tokens
-        (docs/findings.md). Any fixed coherent fraction dominates as L -> infinity at fixed
-        batch, so "aligned" is the conservative asymptotic choice; "independent" models many
-        independent positions.
+        passed through a block's own random init matrix).
     value_independence: beta in [0, 1]; the values attention averages over T key positions
-        behave like T^beta independent ones. 1 = independent positions; smaller = correlated
-        (repeated tokens, shared context). At init (uniform attention) the output is then
-        ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
+        behave like T^beta independent ones (the coherence "beta" in `sum_gains`). 1 =
+        independent positions; smaller = correlated (repeated tokens, shared context). At init
+        (uniform attention) the output is then ~ T^(-beta/2) of the value scale. See
+        docs/findings.md for measured values.
     """
 
     update_alignment: str = "aligned"
     delta_propagation: str = "spectral"
     activation_alignment: str = "aligned"
     gradient_scale: str = "training"
-    depth_alignment: str = "aligned"
-    local_depth_alignment: str = "aligned"
+    depth_alignment: str = "positions"
+    local_depth_alignment: str = "positions"
     value_independence: str = "1"
 
 
@@ -114,28 +114,54 @@ def init_gain(size: Mono) -> Mono:
     return size / 2
 
 
+def sum_gains(size: Mono, how: str, positions: Mono = ONE) -> list[Mono]:
+    """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
+
+    Every sum in the engine is modelled the same way: each term is a common (coherent) direction
+    of relative size K_eff^-1/2 plus an independent fluctuation, so the sum is
+    K / sqrt(K_eff) + sqrt(K), i.e. max(K - K_eff/2, K/2) in exponents. ``how`` sets K_eff:
+    "aligned" 1 (training has correlated the terms: LLN), "independent" K (CLT), "positions" the
+    graph's P_eff (a shared direction diluted by independent positions), or a fraction beta: K^beta.
+    When the axes of K and K_eff differ, neither term dominates everywhere; the solver then finds
+    the min-of-power-laws rule (`solve._couplings`).
+    """
+    if how == "aligned":
+        independent = ONE
+    elif how == "independent":
+        independent = size
+    elif how == "positions":
+        independent = positions
+    else:
+        independent = size * frac(how)
+    coherent, random = size - independent / 2, size / 2
+    if random.le(coherent):
+        return [coherent]
+    if coherent.le(random):
+        return [random]
+    return [coherent, random]
+
+
 def aligned_gain(size: Mono, how: str) -> Mono:
-    """Sum of `size` terms that training has correlated (LLN), unless assumed independent."""
-    return size if how == "aligned" else size / 2
+    """Single-term `sum_gains` ("aligned" or "independent")."""
+    (gain,) = sum_gains(size, how)
+    return gain
 
 
 def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mono]:
-    """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input; several terms
-    mean the gain is their max (each becomes its own constraint).
+    """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
-    "aligned" (rank one): ||dW||_op = sqrt(fi fo), gain = ||dW||_op sqrt(fi / fo) = fi.
-    "flat" (rank r = min(fi, fo), flat spectrum): ||dW||_op = sqrt(fi fo / r), gain = fi - r/2.
+    "flat" (rank r = min(fi, fo), flat spectrum; Muon): ||dW||_op = sqrt(fi fo / r), gain = fi - r/2.
+    Otherwise dW @ x is a sum over fan-in (`sum_gains`):
+    "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
-        input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff, plus an O(1)
-        fluctuation, so the gain is max(fi - P_eff/2, fi/2): muP's fi once fi >> P_eff, fi/2 below.
-        With P_eff fixed this is exactly "aligned". Derivation and checks: docs/findings.md.
+        input coordinate contributes a coherent sqrt(2/pi) c with c^2 ~ 1/P_eff plus an O(1)
+        fluctuation: the "positions" coherence, gain max(fi - P_eff/2, fi/2). Derivation and
+        checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
     if how == "flat":
         return [fi - fi.min(fo) / 2]
-    if how == "sign":
-        return [fi - positions / 2, fi / 2]
-    return [aligned_gain(fi, how)]
+    return sum_gains(fi, "positions" if how == "sign" else how, positions)
 
 
 def _positions(op: Op) -> Mono:
@@ -157,10 +183,10 @@ def gradient_sum_gain(size: Mono, a: Assumptions) -> Mono:
     return size if a.gradient_scale == "training" else size / 2
 
 
-def key_average_gain(keys: Mono, a: Assumptions) -> Mono:
-    """Sum over the keys of (1/T-sized weights x values): T^(1 - beta/2) for T^beta
-    effectively independent values."""
-    return keys * (1 - frac(a.value_independence) / 2)
+def key_average_gains(keys: Mono, a: Assumptions) -> list[Mono]:
+    """Sum over the keys of (1/T-sized weights x values), T^beta of them effectively
+    independent: T^(1 - beta/2)."""
+    return sum_gains(keys, a.value_independence)
 
 
 def _l2_shift(op: Op) -> Mono:
@@ -245,7 +271,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     if kind == "attend":
         # At init the weights are spread over the keys; how much the average shrinks
         # depends on how independent the values are.
-        return [xs[0] + xs[1] + key_average_gain(op.attrs["keys"], ctx.assumptions)]
+        return [xs[0] + xs[1] + gain for gain in key_average_gains(op.attrs["keys"], ctx.assumptions)]
     if kind == "residual":
         # At init the L branches are independent, so they add like a random sum (CLT).
         # The stream at a typical layer must not be dominated by them.
@@ -335,15 +361,14 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         # attended to, so they add coherently over keys.
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], aligned_gain(op.attrs["keys"], a.activation_alignment))
     if kind == "residual":
-        # Summed over the L blocks: updates of different blocks are aligned (backward
-        # signals are correlated across layers), so they add coherently (LLN); stream
+        # Summed over the L blocks: updates of different blocks share a direction (backward
+        # signals are correlated across layers), diluted by independent positions; stream
         # changes pushed through each block's independent random Jacobian add like a
         # random sum (CLT).
         stream_change, branch_change = dxs
-        depth = op.attrs["depth"]
         how = {"shared": a.depth_alignment, "local": a.local_depth_alignment, "prop": "independent"}[ctx.channel]
-        over_depth = aligned_gain(depth, how)
-        return _keep(stream_change, _sum(ctx.factor(op), over_depth, branch_change))
+        over_depth = sum_gains(op.attrs["depth"], how, _positions(op))
+        return _keep(stream_change, *(_sum(ctx.factor(op), gain, branch_change) for gain in over_depth))
     raise NotImplementedError(kind)
 
 
@@ -352,13 +377,14 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     """Gradient scale w.r.t. each input, given gradient scale ``g`` of the output."""
     kind = op.kind
     if kind == "linear":
-        fo = Graph.fans(op)[1]
+        fi, fo = Graph.fans(op)
         g = g + factor
         terms = []
         if p.sigma is not None:
             terms.append(g + p.sigma + init_gain(fo))               # random part: CLT over fan_out
         if p.grown is not None and (a.gradient_scale == "training" or p.sigma is None):
-            terms.append(g + p.grown + fo)                          # grown part: aligned
+            # grown part: acts on g like an update acts on x, with the fans swapped
+            terms += [g + p.grown + gain for gain in update_gains(fo, fi, a.update_alignment, _positions(op))]
         return [mono_max(terms)]
     if kind in ("bias", "act", "reshape", "stream"):
         return [g]
@@ -391,7 +417,7 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         probs, v = op.inputs
         summed = v.size - probs.size   # d(probs) sums g * v over v's trailing dims
         keys = op.attrs["keys"]        # d(v) sums weight * g over the queries attending to it
-        over_queries = keys if a.gradient_scale == "training" else key_average_gain(keys, a)
+        over_queries = keys if a.gradient_scale == "training" else mono_max(key_average_gains(keys, a))
         return [g + xs[1] + gradient_sum_gain(summed, a), g + xs[0] + over_queries]
     raise NotImplementedError(kind)
 

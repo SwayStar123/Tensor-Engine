@@ -31,8 +31,11 @@ constraints and assumptions and computes backward (gradient) scales.
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import reduce
+from math import gcd
 
 import numpy as np
 from scipy.optimize import linprog
@@ -291,7 +294,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed)
         if derivation.forward == known:
-            return derivation
+            return _solve(graph, assumptions, init_independent_of, known, zero, fixed, couplings=True)
         known = dict(derivation.forward)
     raise DerivationError(f"forward scales did not settle between solves; last issues: {derivation.issues}")
 
@@ -299,20 +302,24 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 MAX_FIXED_POINT_ITERATIONS = 10
 
 
-def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed) -> Derivation:
+def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed,
+           couplings: bool = False) -> Derivation:
     rows = _build(graph, assumptions, known, zero)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
+    alpha_axes = {Var("alpha", op.output.name): op.attrs.get("free_axes") for op in graph.free_scales}
+
     def pins(axis: str | dict[str, Fraction]) -> dict[Var, Fraction]:
         if not isinstance(axis, str):
-            # several axes growing together: init scales and multipliers keep their per-axis
-            # solutions, so only learning rates can couple (otherwise the solve could move one
+            # several axes growing together: init scales keep their per-axis solutions, and so
+            # do multipliers restricted to some of the axes (otherwise the solve could move one
             # axis's scaling into an init or a multiplier restricted to another axis)
             return {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
-                    if v.kind in ("sigma", "alpha")}
+                    if v.kind == "sigma"
+                    or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
         pinned = {v: Fraction(0) for v in order if v.kind == "sigma" and axis in init_independent_of}
         pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
         for op in graph.free_scales:
@@ -324,88 +331,151 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     for axis in axes:
         for v, x in _solve_axis(rows, variables, order, axis, pins(axis)).items():
             values[v][axis] = x
-    envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins)
+    def evaluate_at(solution: dict[Var, dict[str, Fraction]], g: Graph = graph) -> Derivation:
+        solved = {}
+        for name in g.params:
+            mu = Mono.from_dict(solution[Var("mu", name)])
+            solved[name] = ParamScales(None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, mu)
+        factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
+        return evaluate(g, solved, assumptions, factors)
 
-    solved = {}
-    for name in graph.params:
-        mu = Mono.from_dict(values[Var("mu", name)])
-        solved[name] = ParamScales(None if name in zero else Mono.from_dict(values[Var("sigma", name)]), mu, mu)
-    factors = {op.output.name: Mono.from_dict(values[Var("alpha", op.output.name)]) for op in graph.free_scales}
-    derivation = evaluate(graph, solved, assumptions, factors)
+    derivation = evaluate_at(values)
+    if not couplings:
+        return derivation
+    for name, r in derivation.params.items():
+        values[Var("grad", name)] = dict(r.grad.powers)
+    envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at)
     # Report envelope rules where the per-axis monomial is only a conservative product. Stability
-    # was checked with the product; the envelope is at least as large on every combination of axes.
+    # was checked with the product; the envelope is at least as large on every combination of axes,
+    # and each of its sampled directions was solved (hence feasible) as a whole.
     for (kind, name), env in envelopes.items():
-        if name in derivation.params:
-            r = derivation.params[name]
-            setattr(r, kind, env)
+        if kind == "alpha":
+            derivation.factors[name] = env
+        elif kind == "grad":
+            derivation.params[name].grad_out = env - derivation.params[name].activation
+        elif name in derivation.params:
+            setattr(derivation.params[name], kind, env)
     derivation.coupled = coupled
     return derivation
 
 
-PIECE_DIRECTIONS = [(1, 0), (4, 1), (2, 1), (1, 1), (1, 2), (1, 4), (0, 1)]
 PIECE_STEP = Fraction(1, 8)
 
 
-def _couplings(graph, rows, variables, order, axes, values, pins):
-    """Learning-rate rules that are not a single power law.
+def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
+    """Directions (rates of growth of k axes), up to scale."""
+    rays = set()
+    for w in itertools.product(levels, repeat=k):
+        if any(w):
+            g = reduce(gcd, w)
+            rays.add(tuple(x // g for x in w))
+    return sorted(rays)
+
+
+def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at):
+    """Learning-rate, multiplier and gradient rules that are not a single power law.
 
     The optimal exponent of a variable, as a function of how fast the axes grow (log-size rates
     w), is concave and piecewise linear: V(w) = min over pieces of (piece . w). Solving each axis
     alone gives the product of single-axis rules, which is exact only if one piece binds everywhere.
-    For each pair of axes: if growing both together (inits and multipliers held at their per-axis
-    solutions) differs from the sum, sample directions, read each piece's slope off finite
-    differences of V (exact inside a piece), keep the pieces that bind, verify V = min(pieces) at
-    every sample, and report the rule as an Envelope min(...). E.g. a quantity feeding two residual
-    stacks, or Adam's update coherence min(sqrt(P_eff)/n, n^-1/2)."""
+    Axes couple if growing a pair together (inits, and multipliers restricted to some axes, held at
+    their per-axis solutions) differs from the sum. For each group of coupled axes, sample
+    directions, read each piece's slope off finite differences of V (exact inside a piece; a sample
+    whose forward and backward differences disagree sits on a kink and is skipped), keep the pieces
+    needed to reproduce every sample, and report the rule as an Envelope min(...). E.g. a quantity
+    feeding two residual stacks, Adam's update coherence min(sqrt(P_eff)/n, n^-1/2), or a residual
+    multiplier min(L^-1/2, sqrt(P_eff)/L) when block updates' shared direction is diluted by
+    positions.
+
+    Gradient scales (which set Adam's epsilon and SGD's learning rates) follow from the solved
+    variables, so they are read off the same way: the graph is evaluated along each sampled
+    direction as a single axis (`Graph.along`), and their pieces extracted likewise (their
+    envelope can be a min or a max)."""
     envelopes, notes = {}, []
-    mus = [v for v in order if v.kind == "mu"]
+    candidates = [v for v in order if v.kind in ("mu", "alpha")]
+    grads = [Var("grad", name) for name in graph.params]
 
     def solve(w):
-        return _solve_axis(rows, variables, order, w, pins(w))
+        solution = _solve_axis(rows, variables, order, w, pins(w))
+        d = evaluate_at({v: {"t": x} for v, x in solution.items()}, graph.along(w))
+        for name in graph.params:
+            solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
+        return solution
+
+    def product(v, w):
+        return sum(x * values[v].get(ax, Fraction(0)) for ax, x in w.items())
+
+    group = {ax: ax for ax in axes}                  # union-find over coupled axes
+
+    def root(ax):
+        while group[ax] != ax:
+            ax = group[ax]
+        return ax
 
     for i, a in enumerate(axes):
         for b in axes[i + 1:]:
-            diag = solve({a: Fraction(1), b: Fraction(1)})
-            coupled = [v for v in mus if diag[v] != values[v].get(a, Fraction(0)) + values[v].get(b, Fraction(0))]
-            if not coupled:
+            w = {a: Fraction(1), b: Fraction(1)}
+            diag = solve(w)
+            if any(diag[v] != product(v, w) for v in candidates):
+                group[root(a)] = root(b)
+    components = {}
+    for ax in axes:
+        components.setdefault(root(ax), []).append(ax)
+
+    h = PIECE_STEP
+    for comp in (c for c in components.values() if len(c) > 1):
+        tracked = candidates + grads
+        pieces = {v: set() for v in tracked}
+        samples = {}
+        # Slopes are read only where every axis grows: on a boundary ray a one-sided difference can
+        # mix pieces from both sides of a kink. V is homogeneous of degree 1 (the LP's bounds are
+        # linear in the rates), so pieces are linear and a true one satisfies piece . w = V(w).
+        for ray in _rays(len(comp), (1, 2, 4)):
+            w = {ax: Fraction(x) for ax, x in zip(comp, ray)}
+            base = samples[ray] = solve(w)
+            steps = [(solve({**w, ax: w[ax] + h}), solve({**w, ax: w[ax] - h})) for ax in comp]
+            for v in tracked:
+                slope = []
+                for fwd, bwd in steps:
+                    forward = ((fwd[v] - base[v]) / h).limit_denominator(64)
+                    if ((base[v] - bwd[v]) / h).limit_denominator(64) != forward:
+                        break                             # on a kink
+                    slope.append(forward)
+                else:
+                    if sum(p * x for p, x in zip(slope, ray)) == base[v]:
+                        pieces[v].add(tuple(slope))
+        for ray in _rays(len(comp), (0, 1, 2)):          # boundary rays: checked, not read
+            if ray not in samples:
+                samples[ray] = solve({ax: Fraction(x) for ax, x in zip(comp, ray)})
+        for v in tracked:
+            if all(samples[ray][v] == product(v, dict(zip(comp, ray))) for ray in samples):
+                continue                                  # the product rule is exact
+            env = _envelope(pieces[v], {ray: s[v] for ray, s in samples.items()})
+            if env is None:
+                notes.append(f"{v}: {', '.join(comp)} coupled but pieces not identified; product kept")
                 continue
-            pieces = {v: set() for v in coupled}
-            samples = {}
-            h = PIECE_STEP
-            for wa, wb in PIECE_DIRECTIONS:
-                w = {a: Fraction(wa), b: Fraction(wb)}
-                base = samples[(wa, wb)] = solve(w)
-                # slopes along each axis; where a backward step exists it must agree with the
-                # forward one (otherwise the sample sits on a kink between pieces)
-                slopes = {}
-                for axis in (a, b):
-                    fwd = solve({**w, axis: w[axis] + h})
-                    bwd = solve({**w, axis: w[axis] - h}) if w[axis] >= h else None
-                    slopes[axis] = (fwd, bwd)
-                for v in coupled:
-                    grad = []
-                    for axis in (a, b):
-                        fwd, bwd = slopes[axis]
-                        forward = ((fwd[v] - base[v]) / h).limit_denominator(64)
-                        if bwd is not None and ((base[v] - bwd[v]) / h).limit_denominator(64) != forward:
-                            break
-                        grad.append(forward)
-                    else:
-                        pieces[v].add(tuple(grad))
-            for v in coupled:
-                found = pieces[v]
-                # a piece never binds if another is at most as large along both axes
-                binding = {p for p in found if not any(q != p and q[0] <= p[0] and q[1] <= p[1] for q in found)}
-                exact = all(min(pa * wa + pb * wb for pa, pb in binding) == samples[(wa, wb)][v]
-                            for wa, wb in PIECE_DIRECTIONS)
-                if not exact or len(binding) < 2:
-                    notes.append(f"{v}: {a} and {b} coupled but pieces not identified; product kept")
-                    continue
-                rest = {ax: x for ax, x in values[v].items() if ax not in (a, b)}
-                terms = tuple(Mono.from_dict({**rest, a: pa, b: pb}) for pa, pb in sorted(binding))
-                envelopes[(v.kind, v.owner)] = Envelope("min", terms)
-                notes.append(f"{v}: min of {len(terms)} power laws in ({a}, {b}): {Envelope('min', terms)}")
+            kind, binding = env
+            rest = {ax: x for ax, x in values[v].items() if ax not in comp}
+            terms = tuple(Mono.from_dict({**rest, **dict(zip(comp, piece))}) for piece in sorted(binding))
+            envelopes[(v.kind, v.owner)] = Envelope(kind, terms)
+            notes.append(f"{v}: {kind} of {len(terms)} power laws in ({', '.join(comp)}): {Envelope(kind, terms)}")
     return envelopes, notes
+
+
+def _envelope(found: set, samples: dict) -> tuple[str, set] | None:
+    """The fewest pieces (slope vectors) whose min (concave) or max (convex) reproduces every sample."""
+    for kind, pick in (("min", min), ("max", max)):
+        def fits(pieces):
+            return all(pick(sum(p * x for p, x in zip(piece, ray)) for piece in pieces) == value
+                       for ray, value in samples.items())
+        if not found or not fits(found):
+            continue
+        binding = set(found)
+        for piece in sorted(found):
+            if len(binding) > 1 and fits(binding - {piece}):
+                binding.discard(piece)
+        return kind, binding
+    return None
 
 
 # ----- exact evaluation of a solved (or hand-specified) parameterization ----------------------

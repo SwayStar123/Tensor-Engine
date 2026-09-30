@@ -159,6 +159,8 @@ standard modern-transformer parameterizations. So:
 ## Known open questions / conflicts to resolve by experiment
 
 - Depth α: CompleteP (only α=1 transfers) vs Complete(d)P (α=½ also works).
+  Engine prediction (findings): the maximal multiplier is min(L^-1/2, sqrt(P_eff)/L), i.e.
+  α=½ while depth < P_eff and α=1 beyond it. To validate with a sweep crossing L ~ P_eff.
 - Embedding LR: u-μP (1/√fan_out) vs μS (constant).
 - HyperP unembedding multiplier may let logits grow as √width — verify.
 - **Engine finding:** Complete(d)P's table gives the final (pre-unembedding) norm gain a
@@ -174,6 +176,7 @@ standard modern-transformer parameterizations. So:
 
 ## Reference material
 
+- `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/findings.md` — dated log of engine findings and validation results (what is
   established vs hypothesis). Add to it when validation contradicts or refines the theory.
 - `references/` (gitignored) — shallow clones of reference implementations (nanoGPT-mup

@@ -78,7 +78,10 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks():
     assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
     assert derive(hdit_graph(), init_independent_of=DEPTHS).coupled == []
     coupled = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS).coupled
-    assert coupled and all(c.startswith(("mu[time_in]", "mu[map")) for c in coupled)
+    assert coupled and all(c.startswith(("mu[time_in]", "mu[map", "grad[time_in]", "grad[map")) for c in coupled)
+    # its gradient comes from both stacks, dominated by the shallower one
+    grads = [c for c in coupled if c.startswith("grad[")]
+    assert grads and all("max(depth_mid^(-1/2) n^-1, depth_outer^(-1/2) n^-1)" in c for c in grads)
 
 
 def test_independent_level_widths_derive_cross_level_rules():
