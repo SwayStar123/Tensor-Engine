@@ -1,0 +1,75 @@
+"""PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
+import torch
+
+from tensor_engine import Adam, Mono, derive, parameterize
+from tensor_engine.frontend import trace
+
+from .torch_models import CNN, GPT, MLP
+
+n = lambda p: Mono.of(width=p)  # noqa: E731
+TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+def rules_for(build, example, layouts, free=None):
+    t = trace(build, example, (32, 64), layouts, free)
+    d = derive(t.graph)
+    return t, d, parameterize(d, Adam())
+
+
+def test_mlp_is_mup():
+    _, d, r = rules_for(MLP, lambda m: (torch.randn(4, 32),), {"x": "BF"})
+    assert d.issues == [] and d.lazy() == {}
+    assert (r["fc1.weight"].init_std, r["fc1.weight"].lr) == (Mono(), Mono())
+    assert (r["fc2.weight"].init_std, r["fc2.weight"].lr) == (n("-1/2"), n(-1))
+    assert (r["head.weight"].init_std, r["head.weight"].lr) == (n(-1), n(-1))
+
+
+def test_gpt_heads_scaling_is_mup():
+    _, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
+    assert d.issues == [] and d.lazy() == {}
+    for name in ("h.0.c_attn.weight", "h.0.c_proj.weight", "h.1.c_fc.weight", "h.1.c_out.weight"):
+        assert (r[name].init_std, r[name].lr, r[name].eps) == (n("-1/2"), n(-1), n(-1)), name
+    for name in ("wte.weight", "wpe.weight"):
+        assert (r[name].init_std, r[name].lr) == (Mono(), Mono())
+    assert (r["lm_head.weight"].init_std, r["lm_head.weight"].lr) == (n(-1), n(-1))
+
+
+def test_cnn_is_mup():
+    _, d, r = rules_for(CNN, lambda m: (torch.randn(2, 3, 8, 8),), {"x": "BCHW"})
+    assert d.issues == [] and d.lazy() == {}
+    assert r["conv1.weight"].lr == Mono()                  # fixed fan-in (3 channels x 3x3)
+    assert (r["conv2.weight"].init_std, r["conv2.weight"].lr) == (n("-1/2"), n(-1))
+    assert (r["fc.weight"].init_std, r["fc.weight"].lr) == (n(-1), n(-1))
+
+
+def test_tied_head_gets_derived_multiplier():
+    _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"}, free={"lm_head": ("width",)})
+    assert d.issues == [] and d.factors["lm_head"] == n(-1)
+    assert r["wte.weight"].lr == Mono() and r["wte.weight"].eps == n(-1)
+
+
+def test_tied_head_without_multiplier_uses_final_norm_instead():
+    """No head multiplier in the code: the final LayerNorm's gain takes the 1/width role."""
+    _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"})
+    assert d.issues == [] and d.lazy() == {}
+    assert r["ln_f.weight"].init_std == n(-1)
+
+
+def test_sqrt_d_attention_with_growing_head_dim_shrinks_q_and_k():
+    """SDPA's 1/sqrt(head_dim) with head_dim ~ width: the engine scales the qkv projection by
+    head_dim^-1/4 (init and lr), equivalent to muP's 1/head_dim attention, and compensates in c_proj."""
+    _, d, r = rules_for(lambda w: GPT(w, head_dim=w // 2), TOKENS, {"idx": "BT"})
+    assert d.issues == [] and d.lazy() == {}
+    assert r["h.0.c_attn.weight"].init_std == n("-3/4") and r["h.0.c_attn.weight"].lr == n("-5/4")
+    assert d.delta["scaled_dot_product_attention_scores"] == Mono()
+
+
+def test_param_groups_and_init_apply_to_a_real_model():
+    t, d, r = rules_for(GPT, TOKENS, {"idx": "BT"})
+    model = GPT(128)
+    t.init_(model, r, 128)
+    groups = {g["name"]: g for g in t.param_groups(model, r, 128, base_lr=1e-2)}
+    assert abs(groups["h.0.c_fc.weight"]["lr"] - 1e-2 / 4) < 1e-12     # width 128 = 4x base 32
+    assert groups["wte.weight"]["lr"] == 1e-2
+    base_std = t.base_init["h.0.c_fc.weight"][1]
+    assert abs(model.h[0].c_fc.weight.std().item() - base_std / 2) < 0.1 * base_std

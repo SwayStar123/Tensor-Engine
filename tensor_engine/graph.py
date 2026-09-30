@@ -142,6 +142,16 @@ class Graph:
         return self._op("linear", (x,), out, name, param=p, transpose=transpose,
                         factor=scale, free_axes=free_axes)
 
+    def conv(self, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str) -> Tensor:
+        """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
+        applied at every spatial position (positions are implicit, like token positions)."""
+        p = self._param(name, _dims(out), x.dims + (kernel,))
+        return self._op("linear", (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel)
+
+    def slice(self, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """A part of x's features (e.g. q out of a fused qkv projection): same entry scale, new dims."""
+        return self._op("reshape", (x,), dims, name, slice=True)
+
     def bias(self, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None) -> Tensor:
         """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims."""
         p = self._param(name, self._suffix(x, dims))
