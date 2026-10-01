@@ -245,7 +245,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
             return [p.grown + gain + x + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
         return [p.sigma + init_gain(fi) + x + k]
     if kind == "bias":
-        return [x, p.sigma]
+        return [x, p.grown if p.sigma is None else p.sigma]     # zero init: downstream sees its grown size
     if kind == "act":
         if op.attrs["fn"] in BOUNDED_INPUT:
             _bounded(ctx, op, x, "input")
@@ -432,7 +432,11 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     if kind == "scale":
         return [g + factor]
     if kind == "contract":
-        return [g + factor + xs[1], g + factor + xs[0]]
+        # scores S_ij = a_i . b_j over the implicit key positions: da_i = sum_j dS_ij b_j sums over the
+        # keys, db_j = sum_i dS_ij a_i over the queries (coherent once training correlates dS with b)
+        keys = op.attrs.get("keys", ONE)
+        over = keys if a.gradient_scale == "training" else mono_max(key_average_gains(keys, a))
+        return [g + factor + xs[1] + over, g + factor + xs[0] + over]
     if kind == "attend":
         probs, v = op.inputs
         summed = v.size - probs.size   # d(probs) sums g * v over v's trailing dims

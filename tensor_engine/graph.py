@@ -190,9 +190,10 @@ class Graph:
         """A part of x's features (e.g. q out of a fused qkv projection): same entry scale, new dims."""
         return self._op("reshape", (x,), dims, name, slice=True)
 
-    def bias(self, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None) -> Tensor:
-        """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims."""
-        p = self._param(name, self._suffix(x, dims))
+    def bias(self, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True) -> Tensor:
+        """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims. Zero-init by
+        default, as in practice (and as `GraphModel` executes it)."""
+        p = self._param(name, self._suffix(x, dims), zero_init=zero_init)
         return self._op("bias", (x,), x.dims, name, param=p)
 
     def norm(self, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
@@ -246,7 +247,7 @@ class Graph:
         self._same(a, b)
         over = self._suffix(a, _dims(over))
         return self._op("contract", (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
-                        factor=scale, free_axes=free_axes)
+                        factor=scale, free_axes=free_axes, keys=self.seq)
 
     def rope(self, x: Tensor, name: str, over: Dim) -> Tensor:
         """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by

@@ -561,7 +561,14 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     for name, value in streams.items():
         ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
 
-    grad = _backward(graph, fwd, scales, ctx)
+    # gradients are products of output gradients and activations; at "training" scale an activation is
+    # as large as it grows (its init scale or its change per step, whichever is larger)
+    if assumptions.gradient_scale == "training":
+        acts = {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) if t in change else fwd[t]
+                for t in fwd}
+    else:
+        acts = fwd
+    grad = _backward(graph, acts, scales, ctx)
     params = {}
     uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
     for op in graph.ops:
@@ -570,7 +577,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         g = grad[op.output]
         if g is not None:
             uses.setdefault(op.param.name, []).append(
-                g + rules.param_activation(op, [fwd[t] for t in op.inputs], assumptions,
+                g + rules.param_activation(op, [acts[t] for t in op.inputs], assumptions,
                                            ctx.factor(op) if "factor" in op.attrs else ONE))
     for name, param in graph.params.items():
         if name not in uses:

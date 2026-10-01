@@ -21,7 +21,7 @@ def complete_p_table(alpha: Fraction):
         table[w] = {"lr": n(-1) + L(alpha - 1), "eps": n(-1) + L(-alpha), "init_std": n("-1/2")}
     for v in BLOCK_VECTORS:
         eps = L(-alpha) if v in ("q_norm", "k_norm") else n(-1) + L(-alpha)   # QK-norm: Complete(d)P B.1
-        table[v] = {"lr": L(alpha - 1), "eps": eps, "init_std": Mono()}
+        table[v] = {"lr": L(alpha - 1), "eps": eps, "init_std": None if v.startswith("b_") else Mono()}   # biases: zero init
     table["embed"] = {"lr": Mono(), "eps": n(-1), "init_std": Mono()}
     table["ln_f"] = {"lr": Mono(), "eps": n(-1), "init_std": Mono()}    # see KNOWN_DISAGREEMENTS (ln_f eps)
     table["unembed"] = {"lr": n(-1), "eps": Mono(), "init_std": n(-1)}
@@ -59,8 +59,8 @@ def test_alpha_half_without_init_convention_moves_depth_into_last_weight():
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
     rules = parameterize(d, ADAM)
     # Branch outputs start small and change by as much (they learn relative to their own
-    # scale); only the biases added to them, which start at unit scale, are lazy.
-    assert set(d.lazy()) == {"b_o", "b_down"}
+    # scale). (With unit-init biases, the biases added to them would be lazy; zero-init ones are not.)
+    assert set(d.lazy()) == set()
     assert rules["W_o"].init_std == Mono.of(width="-1/2", depth="-1/2")
     assert rules["W_q"].init_std == Mono.of(width="-1/2")
 

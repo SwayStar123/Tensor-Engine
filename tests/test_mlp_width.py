@@ -11,11 +11,11 @@ ROLE_OF = {"W_in": "input", "W_h1": "hidden", "W_out": "output", "b_in": "bias",
 
 
 def engine_values():
-    d = derive(mlp(depth=2))
+    d = derive(mlp(depth=2, zero_bias=False))      # TP5 lists the maximal (unit) bias init
     tables = {
         "adam": parameterize(d, ADAM),
         "sgd": parameterize(d, SGD),
-        "muon": parameterize(derive_for(mlp(depth=2), MUON), MUON),
+        "muon": parameterize(derive_for(mlp(depth=2, zero_bias=False), MUON), MUON),
         "unit": parameterize(d, ADAM, UnitInit()),
     }
     values = {}
