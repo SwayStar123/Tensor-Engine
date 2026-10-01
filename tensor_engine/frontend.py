@@ -86,6 +86,9 @@ SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x
 IDENTITY_MODULES = (nn.Dropout,)
 IDENTITY_FUNCTIONS = {F.dropout}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone", "detach"}
+# a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
+TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
+                "not have")
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
 
 
@@ -396,6 +399,8 @@ class _Builder:
             y = self.param_linear(ids, out, f"{path}.weight", mod.weight, n.name, transpose_storage=True)
             return Value(y, x.axes + [Axis("feat", out)])
         if isinstance(mod, nn.Linear):
+            if x.axes[-1].role == "pos":
+                raise FrontendError(TOKEN_MIXING.format(f"{path}: nn.Linear over a position axis"))
             if [a.role for a in x.axes].count("feat") != 1 or x.axes[-1].role != "feat":
                 raise FrontendError(f"{path}: nn.Linear on an input with several feature axes")
             out = self.dim(*self.sizes(n, -1))
@@ -737,6 +742,9 @@ class _Builder:
 
     def matmul(self, n, args) -> Value:
         a, b = args
+        if any(isinstance(v, Value) and v.kind == "param" for v in (a, b)):
+            raise FrontendError(TOKEN_MIXING.format(f"{n.name}: matmul with a parameter used directly") + "; a "
+                                "feature map should be an nn.Linear")
         if isinstance(b, Value) and b.kind == "const":
             # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
             out = self.dim(*self.sizes(n, -1))

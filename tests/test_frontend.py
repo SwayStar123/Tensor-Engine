@@ -167,6 +167,26 @@ def test_a_cls_token_is_an_embedding_of_one_constant_id():
     assert r["cls"].lr == reference["pos"].lr                        # a fixed-fan-in embedding, like the table
 
 
+class TokenMixer(nn.Module):
+    def __init__(self, width: int, raw: bool = False):
+        super().__init__()
+        self.raw = raw
+        self.emb, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
+        self.mix = nn.Linear(16, 16)
+        self.mix_matrix = nn.Parameter(torch.randn(16, 16) / 4)
+
+    def forward(self, idx):
+        x = self.emb(idx)
+        x = self.mix_matrix @ x if self.raw else self.mix(x.transpose(1, 2)).transpose(1, 2)
+        return self.head(x)
+
+
+def test_token_mixing_is_refused_with_a_clear_error():
+    for raw in (False, True):
+        with pytest.raises(FrontendError, match="token mixing"):
+            trace(lambda w: TokenMixer(w, raw), TOKENS, (32, 64), {"idx": "BT"})
+
+
 def test_tied_head_gets_derived_multiplier():
     _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"}, free={"lm_head": ("width",)})
     assert d.issues == [] and d.factors["lm_head"] == n(-1)
