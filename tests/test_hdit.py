@@ -1,7 +1,7 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
 import torch
 
-from tensor_engine import Adam, Envelope, Mono, derive, parameterize
+from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
 from tensor_engine.frontend import trace
 
 from .hdit import HDiT
@@ -16,7 +16,7 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code."""
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"})
     d = derive(t.graph)
-    r = parameterize(d, Adam())
+    r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     for name in ("down.0.attn.qkv_proj.weight", "merge.proj.weight", "split.proj.weight", "mapping.up_proj.weight"):
         assert (r[name].init_std, r[name].lr) == (n("-1/2"), n(-1)), name
@@ -34,7 +34,7 @@ def test_each_stack_derives_its_own_branch_scale():
     assert d.issues == [] and d.lazy() == {}
     assert d.factors["enc.res_attn"] == d.factors["dec.res_ff"] == Mono.of(depth_outer=-1)
     assert d.factors["mid.res_attn"] == Mono.of(depth_mid=-1)
-    r = parameterize(d, Adam())
+    r = parameterize(d, ADAM)
     assert r["enc.wq"].eps == Mono.of(width=-1, depth_outer=-1)
     assert r["mid.wq"].eps == Mono.of(width=-1, depth_mid=-1)
     assert r["time_in"].lr == n(-1)                                   # alpha = 1: no depth factor
@@ -44,7 +44,7 @@ def test_shared_conditioning_couples_stack_depths():
     """With alpha = 1/2 stacks, the mapping network's output reaches every block of every stack,
     so its lr must shrink with both depths; each stack's own weights see only their own depth."""
     d = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
-    r = parameterize(d, Adam())
+    r = parameterize(d, ADAM)
     assert d.issues == []
     # min over the two stacks, not the (conservative) product of both depths
     lr = r["time_in"].lr
@@ -63,7 +63,7 @@ def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"},
               stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"})
     d = derive(t.graph)
-    r = parameterize(d, Adam())
+    r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     for name, axis in (("down.0.attn.out_proj.weight", "depth_outer"), ("up.0.ff.down_proj.weight", "depth_outer"),
                        ("mid.0.ff.down_proj.weight", "depth_mid")):
@@ -91,7 +91,7 @@ def test_independent_level_widths_derive_cross_level_rules():
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), None, {"x": "BCHW", "c_noise": "BF"},
               axes={"width_outer": (32, 64), "width_mid": (64, 128)})
     d = derive(t.graph)
-    r = parameterize(d, Adam())
+    r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {} and d.coupled == []
     o = lambda p: Mono.of(width_outer=p)  # noqa: E731
     m = lambda p: Mono.of(width_mid=p)    # noqa: E731

@@ -13,7 +13,7 @@ engine-parameterised transformer and TinyStories bytes as experiments/batch_tran
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 from experiments.batch_transfer import BASE, BASE_DEPTH, SEQ
@@ -41,7 +41,7 @@ def main():
     data = raw[: int(len(raw) * 0.9)]
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": 2.0, "depth": 2.0}, BASE_DEPTH)).cuda()
     opt = torch.optim.Adam(param_groups(model, 0.008, 1e-12))

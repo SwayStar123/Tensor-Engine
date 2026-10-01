@@ -15,11 +15,13 @@ per-group constants collapse (findings), so one scalar is left: the step angle e
   theta_T / (eta sqrt(T)) = 5.5 (d_model 128) and 5.9 (512), vs sqrt(tau) = 6.2 for Muon's 0.95.
   So eta_t = max theta / sqrt(tau (t + 1)): the edge of coherence beyond the momentum horizon,
   with tau from the optimizer, no free constant.
-* "sf-curv": schedule-free, angle from curvature feedback. The gradient point y moves (1 - beta) of z's
-  step; every `curv_every` steps the quadratic-model step t* = -g.s / s'Hs along the update direction
-  (held-out batch, one Hessian-vector product; `sf_curvature.py`) sets eta = c t* / (1 - beta), smoothed
-  in log space. Measured: at schedule-free's tuned angle y's step is ~0.5-0.66 t* at both widths, and
-  t* grows with eta, so the feedback has its fixed point there. Angle DoG until the first measurement.
+* "sf-curv": schedule-free, angle from curvature feedback (the engine's `CurvatureFeedback`). The
+  gradient point y moves (1 - beta) of z's step; the quadratic-model step t* = -g.s / s'Hs along the
+  update direction (held-out batch, one Hessian-vector product) sets eta = c t* / (1 - beta).
+  Measured: at schedule-free's tuned angle y's step is ~0.5-0.66 t* at both widths, and t* grows with
+  eta, so the feedback has its fixed point there. Angle DoG until the first measurement. Schedule:
+  `curv_first` (first measurement; gaps grow to `curv_every`) and `curv_rise` (max rise per
+  measurement; 0 = always smooth in log space, the original controller with curv_first = curv_every).
 * "curv": momentum (not schedule-free) HyperP with the engine's `CurvatureFeedback` (eta = c t*):
   does the curvature pick the level and anneal the angle by itself?
 * "tuned": constant eta (5% warmup), the tuned global angle, for reference; "tuned-cosine" decays it.
@@ -64,7 +66,7 @@ def momentum_walk(t: int, beta: float = None) -> float:
 
 def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 1e-3, eta: float | None = None,
         depth: float = 1.0, preset: str = "hyperp", curv_c: float = 0.6, curv_every: int = 100,
-        sphere_average: str = "extrinsic", sf_beta: float = 0.9):
+        sphere_average: str = "extrinsic", sf_beta: float = 0.9, curv_first: int = 10, curv_rise: float = 2.0):
     geometry = PRESETS[preset]
     graph = deep_transformer(modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
@@ -76,11 +78,12 @@ def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 
     schedule_free = method.startswith("sf-")
     opt = EngineOptimizer(groups, schedule_free=schedule_free, sphere_average=sphere_average, sf_beta=sf_beta)
     opt.ratios = ratio
-    curv_eta, probe_rng = None, np.random.default_rng(777)
-    if method == "curv":
+    probe_rng = np.random.default_rng(777)
+    if method in ("curv", "sf-curv"):
         from tensor_engine.torch_optim import CurvatureFeedback
         opt.lr_free, opt.eta_override, opt.t = True, None, 0   # the controller's precondition only;
-        controller = CurvatureFeedback(opt, c=curv_c, every=curv_every)
+        controller = CurvatureFeedback(opt, c=curv_c, every=curv_every, first=curv_first,
+                                       max_rise=curv_rise or None)
         opt.lr_free = False                                     # this loop sets the lr itself
     spheres = [(g["params"][0], g["params"][0].detach().clone()) for g in groups if g["sphere"]]
     if not spheres:     # no sphere (e.g. muP): angles of all matrices, for reporting only
@@ -94,22 +97,12 @@ def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 
             lr = r_max / momentum_walk(t + 1)
         elif method == "sf-dog":
             lr = r_max / momentum_walk(t + 1, beta=0.0)
-        elif method == "curv":
-            if t > 0 and t % curv_every == 0:
+        elif method in ("curv", "sf-curv"):
+            opt.t = t
+            if t >= controller.next_at:
                 x_, y_ = batch(split, probe_rng, True)
-                opt.t = t
                 controller.maybe_update(lambda: loss_fn(model(x_)[0], y_))
-            lr = opt.eta_override if opt.eta_override is not None else r_max / momentum_walk(t + 1)
-        elif method == "sf-curv":
-            if t > 0 and t % curv_every == 0:
-                from experiments.sf_curvature import curvature_step
-                for g, r in zip(opt.param_groups, ratio):      # t* is per unit of the global angle
-                    g["lr"] = r
-                t_star = curvature_step(model, opt, *batch(split, probe_rng, True))
-                if math.isfinite(t_star) and t_star > 0:
-                    target = curv_c * t_star / (1 - opt.sf_beta)
-                    curv_eta = target if curv_eta is None else math.exp(0.5 * math.log(curv_eta) + 0.5 * math.log(target))
-            lr = curv_eta if curv_eta is not None else r_max / momentum_walk(t + 1, beta=0.0)
+            lr = opt.eta_override if opt.eta_override is not None else                 r_max / momentum_walk(t + 1, beta=0.0 if schedule_free else None)
         elif method == "tuned-cosine":     # warmup, then cosine decay to 10%
             warm = max(1, steps // 20)
             decay = 0.1 + 0.9 * 0.5 * (1 + math.cos(math.pi * max(0, t - warm) / (steps - warm)))
@@ -129,7 +122,7 @@ def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 
             now = [opt.state[p]["z"].view_as(p) if schedule_free else p for p, _ in spheres]
             cos = torch.stack([(q * p0).sum() / (q.norm() * p0.norm()) for q, (_, p0) in zip(now, spheres)])
             r_max = max(r_max, torch.arccos(cos.clamp(-1.0, 1.0)).pow(2).mean().sqrt().item())
-        if t in (0, steps // 20, steps // 10, steps // 4, steps // 2, steps - 1):
+        if t in (0, 50, steps // 20, steps // 10, steps // 4, steps // 2, steps - 1):
             trace.append((t, lr, r_max))
     eval_rng = np.random.default_rng(123)
     with torch.no_grad(), opt.use_average():
@@ -152,6 +145,8 @@ def main():
     ap.add_argument("--sphere-average", default="extrinsic", choices=("extrinsic", "geodesic", "euclidean", "free"))
     ap.add_argument("--sf-beta", type=float, default=0.9)
     ap.add_argument("--curv-c", default="0.6", help="comma list of c values for sf-curv")
+    ap.add_argument("--curv-first", type=int, default=10, help="first curvature measurement (gaps grow to 100)")
+    ap.add_argument("--curv-rise", type=float, default=2.0, help="max rise per measurement (0: always smooth)")
     args = ap.parse_args()
     split = data()
     for w in (float(x) for x in args.widths.split(",")):
@@ -169,7 +164,7 @@ def main():
         for r_eps in (float(x) for x in args.r_eps.split(",") if x):
           for c in (float(x) for x in args.curv_c.split(",")) if args.method in ("sf-curv", "curv") else [0.6]:
             results = [run(w, args.method, s, args.steps, split, r_eps=r_eps, depth=args.depth, curv_c=c,
-                           sphere_average=args.sphere_average)
+                           sphere_average=args.sphere_average, curv_first=args.curv_first, curv_rise=args.curv_rise)
                        for s in range(args.first_seed, args.first_seed + args.seeds)]
             losses = [r[0] for r in results]
             trace = "  ".join(f"t={t}: lr 2^{math.log2(lr):.1f} r {r:.3f}" for t, lr, r in results[0][1])

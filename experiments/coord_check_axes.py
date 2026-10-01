@@ -14,7 +14,7 @@ import math
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from tests.hdit import HDiT
 from experiments.lr_transfer import hdit_task
@@ -57,7 +57,7 @@ def main():
     traced = trace(HDiT, task.example, None, task.layouts, axes={a: (v, 2 * v) for a, v in BASE.items()})
     derivation = derive(traced.graph)
     assert not derivation.issues, derivation.issues
-    rules = parameterize(derivation, Adam())
+    rules = parameterize(derivation, ADAM)
     for param in ("engine", "standard"):
         for axis in BASE:
             other = [a for a in BASE if a != axis][0]

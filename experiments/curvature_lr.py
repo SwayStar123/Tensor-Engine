@@ -17,7 +17,7 @@ import numpy as np
 import torch
 from torch.nn.attention import SDPBackend, sdpa_kernel
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from experiments.group_lr import group_of
 from experiments.lr_transfer import gpt_task
@@ -50,7 +50,7 @@ def main():
     args = ap.parse_args()
     task = gpt_task(488)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    rules = parameterize(derive(traced.graph), Adam())
+    rules = parameterize(derive(traced.graph), ADAM)
     torch.manual_seed(0)
     model = task.build(args.width).cuda()
     traced.init_(model, rules, args.width)

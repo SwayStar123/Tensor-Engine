@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from tensor_engine import Adam, Graph, Mono, derive, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive, parameterize
 
 from .models import deep_transformer
 
@@ -11,7 +11,7 @@ def test_tied_embeddings_get_mup_head_multiplier():
     """Shared embedding / transposed head: the engine derives the head's 1/width multiplier and
     keeps the embedding's init and Adam lr width-independent (the muP answer for tied weights)."""
     d = derive(deep_transformer(tied=True), init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     assert d.factors["unembed"] == Mono.of(width=-1)
     assert d.forward["unembed"] == Mono.of(width="-1/2")          # logits vanish at init, as in muP
@@ -33,7 +33,7 @@ def test_tied_model_runs_with_one_shared_tensor():
     graph = deep_transformer(tied=True)
     d = derive(graph, init_independent_of=("depth",))
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
-    model = GraphModel(graph, d, parameterize(d, Adam()), Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
     assert sum(1 for k in model.params if k.startswith("embed")) == 1
     tokens = torch.randint(0, 32, (2, 8))
     logits, _ = model(tokens)

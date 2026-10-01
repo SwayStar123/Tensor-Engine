@@ -11,7 +11,7 @@ import argparse
 
 import numpy as np
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from experiments.group_lr import train
 from experiments.lr_transfer import gpt_task
@@ -31,7 +31,7 @@ def main():
     args = ap.parse_args()
     task = gpt_task(488)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    rules = parameterize(derive(traced.graph), Adam())
+    rules = parameterize(derive(traced.graph), ADAM)
     ks = [float(k) for k in args.log2_lrs.split(",")]
     print("median eval loss over seeds; columns: global base lr")
     print("width  constants  " + "  ".join(f"2^{k:<5g}" for k in ks))

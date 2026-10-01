@@ -21,7 +21,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from experiments.group_lr import group_of
 from experiments.lr_transfer import gpt_task
@@ -40,7 +40,7 @@ def own_output(m: nn.Module, x: torch.Tensor, params: dict[str, torch.Tensor]) -
 def run(width: int, log2_lr: float, steps: int, seed: int = 0):
     task = gpt_task(steps)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    rules = parameterize(derive(traced.graph), Adam())
+    rules = parameterize(derive(traced.graph), ADAM)
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, width)

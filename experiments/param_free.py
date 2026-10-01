@@ -18,7 +18,7 @@ import time
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.prodigy import ScaledProdigy
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
@@ -89,7 +89,7 @@ def main():
     data = {"train": raw[:split], "eval": raw[split:]}
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
 
     widths = [float(w) for w in args.widths.split(",")]
     base_ratios = {"width": widths[0], "depth": args.depth}

@@ -18,7 +18,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from experiments.group_lr import group_of
 from experiments.lr_transfer import gpt_task
@@ -27,7 +27,7 @@ from experiments.lr_transfer import gpt_task
 def relative_changes(width: int, seed: int = 0) -> dict[str, list[float]]:
     task = gpt_task(1)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    rules = parameterize(derive(traced.graph), Adam())
+    rules = parameterize(derive(traced.graph), ADAM)
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, width)

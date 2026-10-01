@@ -15,7 +15,7 @@ from pathlib import Path
 
 import torch
 
-from tensor_engine import SGD, Adam, derive, parameterize
+from tensor_engine import SGD, ADAM, derive, parameterize
 from tensor_engine.torch_bridge import init_, param_groups
 from tests.models import mlp
 
@@ -84,7 +84,7 @@ def main():
 
     widths = [64, 128, 256, 512, 1024, 2048, 4096]
     base_width = widths[0]
-    derived = parameterize(derive(mlp(depth=DEPTH)), Adam() if args.optimizer == "adam" else SGD())
+    derived = parameterize(derive(mlp(depth=DEPTH)), ADAM if args.optimizer == "adam" else SGD)
     base_lr = 1e-2 if args.optimizer == "adam" else 0.1
     results = {}
     for label, rules in (("engine", derived), ("SP", standard_rules(derived))):

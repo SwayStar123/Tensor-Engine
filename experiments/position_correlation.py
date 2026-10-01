@@ -30,7 +30,7 @@ from collections import Counter
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
@@ -124,7 +124,7 @@ def measure(model, data, T, rng, B=16):
 def run_corpus(name: str, data: np.ndarray) -> list[str]:
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": 4.0, "depth": 4.0}, BASE_DEPTH)).cuda()
     opt = torch.optim.Adam(param_groups(model, 3e-3, 1e-12))

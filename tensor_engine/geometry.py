@@ -19,7 +19,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .parameterize import Adam, Gauge, Muon, MultiplierFree, Optimizer, Sphere, UnitInit
+from .calculus import ADAM, MUON, Optimizer, Sphere
+from .parameterize import Gauge, MultiplierFree, UnitInit
 
 
 @dataclass(frozen=True)
@@ -35,12 +36,12 @@ class Geometry:
 
 
 PRESETS = {
-    "mup": Geometry("mup", Adam()),
-    "unit": Geometry("unit", Adam(), gauge=UnitInit()),
+    "mup": Geometry("mup", ADAM),
+    "unit": Geometry("unit", ADAM, gauge=UnitInit()),
     # HyperP (ArchScale): MuonH for hidden matrices, AdamH for the head, token embedding off the sphere
-    "hyperp": Geometry("hyperp", Sphere(Muon(), edge=Adam(), exclude_input=True)),
+    "hyperp": Geometry("hyperp", Sphere(MUON, edge=ADAM, exclude_input=True)),
     # nGPT: normalised stream, every matrix row on the unit sphere, raw Adam steps then retraction
-    "ngpt": Geometry("ngpt", Sphere(Adam(), per="row", step="raw"), stream="normalized"),
+    "ngpt": Geometry("ngpt", Sphere(ADAM, per="row", step="raw"), stream="normalized"),
     # all three: nGPT's stream, HyperP's normalised sphere steps (MuonH hidden, AdamH edges), unit gauge
-    "synthesis": Geometry("synthesis", Sphere(Muon(), edge=Adam()), stream="normalized", gauge=UnitInit()),
+    "synthesis": Geometry("synthesis", Sphere(MUON, edge=ADAM), stream="normalized", gauge=UnitInit()),
 }

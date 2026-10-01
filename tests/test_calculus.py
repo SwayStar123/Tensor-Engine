@@ -1,8 +1,8 @@
 """Optimizer calculus: rules of any optimizer from its gradient transform, against Qiu et al. 2025 Table 1."""
 import pytest
 
-from tensor_engine import SGD, Adam, Mono, Muon, derive, derive_for, parameterize
-from tensor_engine.calculus import ADAFACTOR, ADAM_, LION, MUON_, SGD_, SHAMPOO, SHAMPOO2, SOAP, Chain, Rotated
+from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 
 from .models import deep_transformer, mlp
 
@@ -10,16 +10,32 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 MATRICES = ("W_in", "W_h1", "W_out")
 
 
-@pytest.mark.parametrize("chain, reference", [(SGD_, SGD()), (ADAM_, Adam()), (MUON_, Muon())])
-def test_chains_reproduce_the_hand_written_optimizers(chain, reference):
+def test_chains_give_the_classic_closed_forms():
+    """The rules the hand-written SGD / Adam / Muon classes encoded, now derived by chains (muP gauge,
+    multiplier 1): Adam lr = mu, eps = grad; SGD lr = mu - grad; Muon (matrices) lr = mu + max(fi, fo)/2
+    with Adam for vectors; Lion as Adam with no eps anywhere."""
     for graph in (mlp(), deep_transformer()):
-        d_ref = derive_for(graph, reference, init_independent_of=("depth",))
-        d = derive_for(graph, chain, init_independent_of=("depth",))
-        ref, got = parameterize(d_ref, reference), parameterize(d, chain)
-        for name in ref:
-            assert got[name].lr == ref[name].lr, name
-            if ref[name].eps is not None:      # hand-written Muon has no matrix eps; the chain derives it
-                assert got[name].eps == ref[name].eps, name
+        for opt in (SGD, ADAM, MUON, LION):
+            d = derive_for(graph, opt, init_independent_of=("depth",))
+            rules = parameterize(d, opt)
+            for name, r in d.params.items():
+                fi, fo, matrix = r.param.fan_in, r.param.fan_out, r.param.is_matrix
+                lr = {"sgd": r.mu - r.grad, "adam": r.mu, "lion": r.mu,
+                      "muon": r.mu + fi.max(fo) / 2 if matrix else r.mu}[opt.name]
+                eps = {"sgd": None, "adam": r.grad, "lion": None,
+                       "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
+                assert rules[name].lr == lr, (opt.name, name)
+                assert rules[name].eps == eps, (opt.name, name)
+
+
+def test_rank_one_orthogonal_keeps_muons_lr():
+    """A rank-one orthogonalised update (one unit singular value) has smaller entries but is aligned,
+    so the stored update size moves with it: the lr is sqrt(fan_out / fan_in) either way."""
+    one = Chain(Orthogonal(rank="one"), "muon_rank_one")
+    graph = mlp(biases=False)
+    full, rank_one = (parameterize(derive_for(graph, o), o) for o in (MUON, one))
+    for w in MATRICES:
+        assert full[w].lr == rank_one[w].lr, (w, full[w].lr, rank_one[w].lr)
 
 
 # Qiu et al. 2025, Table 1 (width, unblocked): eta and eps per layer as functions of (d_in, d_out).
@@ -40,7 +56,7 @@ TABLE = {
     "soap_left": table(lambda i, o: o / 2 - i, lambda i, o: -o / 2),       # sqrt(b_out)/d_in, sqrt(b_out)/d_out
     "adafactor": table(lambda i, o: -i, lambda i, o: -o * 2),              # eps1 added to g^2
 }
-CHAINS = {"sgd": SGD_, "adam": ADAM_, "lion": LION, "muon": MUON_, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
+CHAINS = {"sgd": SGD, "adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "shampoo2": SHAMPOO2,
           "soap": SOAP, "soap_left": Chain(Rotated(True, False), "soap_left"), "adafactor": ADAFACTOR}
 
 
@@ -57,7 +73,7 @@ def test_depth_rules_match_qiu_et_al_appendix_c():
     """alpha = 1 branches, blocks' gradients ~ 1/L: Adam, Muon, SOAP lrs have no L factor, their eps
     ~ 1/L; Shampoo's eps is in squared units, ~ 1/L^2, and its lr ~ L^(1 - 2(e_L + e_R))."""
     graph = deep_transformer()
-    for opt, eps_depth, lr_depth in ((ADAM_, -1, 0), (MUON_, -1, 0), (SOAP, -1, 0), (SHAMPOO, -2, 0), (SHAMPOO2, -2, -1)):
+    for opt, eps_depth, lr_depth in ((ADAM, -1, 0), (MUON, -1, 0), (SOAP, -1, 0), (SHAMPOO, -2, 0), (SHAMPOO2, -2, -1)):
         rules = parameterize(derive_for(graph, opt, init_independent_of=("depth",)), opt)
         for w in ("W_q", "W_up", "W_down"):
             assert rules[w].lr.get("depth") == lr_depth, (opt.name, w, rules[w].lr)
@@ -65,8 +81,8 @@ def test_depth_rules_match_qiu_et_al_appendix_c():
 
 
 def test_normalising_is_derived_from_the_transform():
-    assert not SGD_.normalises_gradient and not SHAMPOO2.normalises_gradient
-    assert all(o.normalises_gradient for o in (ADAM_, LION, MUON_, SHAMPOO, SOAP, ADAFACTOR))
+    assert not SGD.normalises_gradient and not SHAMPOO2.normalises_gradient
+    assert all(o.normalises_gradient for o in (ADAM, LION, MUON, SHAMPOO, SOAP, ADAFACTOR))
 
 
 def test_blocked_preconditioners_match_qiu_et_al():
@@ -92,7 +108,7 @@ def test_full_rank_shampoo_and_soap_are_orthogonalisation():
     width-independent angle for hidden matrices (rank one they would need n^-1/2)."""
     from tensor_engine import Sphere
     from tensor_engine.calculus import Kronecker
-    muon = parameterize(derive_for(deep_transformer(), MUON_, init_independent_of=("depth",)), MUON_)
+    muon = parameterize(derive_for(deep_transformer(), MUON, init_independent_of=("depth",)), MUON)
     for t in (Kronecker(0.25, 0.25, rank="full"), Rotated(True, True, rank="full")):
         opt = Chain(t)
         rules = parameterize(derive_for(deep_transformer(), opt, init_independent_of=("depth",)), opt)

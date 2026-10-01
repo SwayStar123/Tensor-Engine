@@ -1,7 +1,7 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import torch
 
-from tensor_engine import Adam, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.frontend import trace
 
 from .torch_models import CNN, GPT, MLP
@@ -13,7 +13,7 @@ TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 def rules_for(build, example, layouts, free=None):
     t = trace(build, example, (32, 64), layouts, free)
     d = derive(t.graph)
-    return t, d, parameterize(d, Adam())
+    return t, d, parameterize(d, ADAM)
 
 
 def test_mlp_is_mup():
@@ -107,7 +107,7 @@ def test_gpt_depth_from_plain_residual_code():
     branch output projections (init and lr x 1/L) instead of a branch multiplier the code lacks."""
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     d = derive(t.graph)
-    r = parameterize(d, Adam())
+    r = parameterize(d, ADAM)
     assert d.issues == []
     L = lambda p: Mono.of(depth=p)  # noqa: E731
     for name in ("h.0.c_proj.weight", "h.0.c_out.weight"):
@@ -119,7 +119,7 @@ def test_gpt_depth_from_plain_residual_code():
 
 def test_param_groups_cover_every_block_of_a_deeper_model():
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
-    r = parameterize(derive(t.graph), Adam())
+    r = parameterize(derive(t.graph), ADAM)
     model = GPT(32, n_layer=4)
     groups = {g["name"]: g for g in t.param_groups(model, r, 32, base_lr=1e-2, depths={"depth": 4})}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12

@@ -24,7 +24,7 @@ import math
 
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tests.models import deep_transformer
 
@@ -46,7 +46,7 @@ def measure(batch: int, seq: int, depth: float = 8.0, width: float = 4.0, seed: 
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, parameterize(d, Adam()), Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
     gen = torch.Generator(device="cuda").manual_seed(1234 + seed)
     tokens = torch.randint(0, VOCAB, (batch, seq), device="cuda", generator=gen)
     targets = torch.randint(0, VOCAB, (batch, seq), device="cuda", generator=gen)

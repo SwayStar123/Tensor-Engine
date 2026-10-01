@@ -17,7 +17,7 @@ import time
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 from experiments.batch_transfer import BASE, BASE_DEPTH, SEQ
@@ -88,7 +88,7 @@ def main():
     data = corpora()
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     lrs = [0.002, 0.004, 0.008, 0.016, 0.032]
     settings = [("text", 16), ("words", 16), ("text", 4)]
     for corpus, batch in settings:

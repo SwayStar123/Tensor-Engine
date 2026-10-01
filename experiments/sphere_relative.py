@@ -25,7 +25,7 @@ from torch import nn
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.parameterize import Muon, Sphere
+from tensor_engine.calculus import MUON, Sphere
 from experiments.block_coherence import p_eff
 from experiments.group_lr import group_of
 from experiments.lr_transfer import gpt_task
@@ -45,7 +45,7 @@ def own_output(m, x, params):
 def probe(width: int, log2_lr: float = -6, train_steps=(0, 50, 200), seed: int = 0):
     task = gpt_task(488)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    optimizer = Sphere(Muon())
+    optimizer = Sphere(MUON)
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     torch.manual_seed(seed)
     model = task.build(width).cuda()

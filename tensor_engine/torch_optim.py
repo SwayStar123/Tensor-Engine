@@ -17,7 +17,7 @@ import math
 
 import torch
 
-from .parameterize import Adam, Muon, Optimizer, Sphere
+from .calculus import ADAM, Elementwise, Optimizer, Orthogonal, Sphere
 
 
 def orthogonalise(g: torch.Tensor, steps: int = 5) -> torch.Tensor:
@@ -43,7 +43,14 @@ def momentum_walk(t: int, beta: float) -> float:
 
 
 def _direction(opt: Optimizer, matrix: bool) -> str:
-    return "muon" if isinstance(opt, Muon) and matrix else "adam"
+    """The update direction this optimizer executes with: Muon's or Adam's (vectors always Adam's)."""
+    transform = getattr(opt, "transform", None)
+    if isinstance(transform, Orthogonal):
+        return "muon" if matrix else "adam"
+    if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
+        return "adam"
+    raise ValueError(f"EngineOptimizer runs Adam or Muon directions, not {opt.name}; "
+                     "torch_precond.ChainOptimizer runs the other calculus transforms")
 
 
 def update_config(optimizer: Optimizer, param, matrix: bool, stream_dims=frozenset()) -> dict:
@@ -51,7 +58,7 @@ def update_config(optimizer: Optimizer, param, matrix: bool, stream_dims=frozens
     the dims of residual streams, which pick the side of per-row spheres)."""
     side = "out" if set(param.out_dims) <= set(stream_dims) and not set(param.in_dims) <= set(stream_dims) else "in"
     if isinstance(optimizer, Sphere):
-        inner = optimizer.direction_for(param) if matrix else Adam()
+        inner = optimizer.direction_for(param) if matrix else ADAM
         return {"direction": _direction(inner, matrix), "sphere": matrix and optimizer.on_sphere(param),
                 "per": optimizer.per, "step": optimizer.step, "side": side}
     return {"direction": _direction(optimizer, matrix), "sphere": False, "per": "matrix", "step": "raw", "side": side}
@@ -262,16 +269,25 @@ class CurvatureFeedback:
     Every ``every`` steps, on a held-out batch (``closure`` returns its loss, differentiable twice),
     the quadratic-model step along the optimizer's update direction s (per unit of the global angle)
     is t* = -g.s / s'Hs (one Hessian-vector product). The parameters the loss is evaluated at move
-    (1 - sf_beta) of the step under schedule-free, so the angle is set to c t* / (1 - sf_beta),
-    smoothed in log space. Measured (docs/findings.md): the curvature adapts to the step, and at the
-    best schedule-free angle the loss point moves ~0.5-0.66 t* at every width; c = 0.5-0.7 lands within
-    0.002-0.007 of the tuned angle, c = 1 runs away. Until the first measurement the DoG estimate is used.
+    (1 - sf_beta) of the step under schedule-free, so the angle is set to c t* / (1 - sf_beta).
+    Measured (docs/findings.md): the curvature adapts to the step, and at the best schedule-free angle
+    the loss point moves ~0.5-0.66 t* at every width; c = 0.5-0.7 lands within 0.002-0.007 of the tuned
+    angle, c = 1 runs away. Until the first measurement the DoG estimate is used.
+
+    Because t* grows with the angle, reaching the fixed point takes several measurements. The first
+    is at step ``first``; the gap to the next is a fifth of the steps so far, between ``first`` and
+    ``every`` (so early training is measured often, later every ``every`` steps). A rising target is
+    followed directly, up to ``max_rise`` times per measurement; a falling one is smoothed in log space
+    (``first=every, max_rise=None`` reproduces the original fixed-interval, always-smoothed controller).
     """
 
-    def __init__(self, optimizer: EngineOptimizer, c: float = 0.5, every: int = 100):
+    def __init__(self, optimizer: EngineOptimizer, c: float = 0.5, every: int = 100, first: int = 10,
+                 max_rise: float | None = 2.0):
         if not optimizer.lr_free:
             raise ValueError("CurvatureFeedback drives an lr_free EngineOptimizer")
-        self.opt, self.c, self.every = optimizer, c, every
+        self.opt, self.c, self.every, self.first, self.max_rise = optimizer, c, every, first, max_rise
+        self.next_at = first
+        self.history: list[tuple[int, float, float]] = []      # (step, t*, angle set)
 
     def t_star(self, closure) -> float:
         opt = self.opt
@@ -289,13 +305,21 @@ class CurvatureFeedback:
         return -slope.item() / curvature if curvature > 0 else float("inf")
 
     def maybe_update(self, closure) -> None:
-        """Call before `optimizer.step()`; measures every ``every`` steps."""
+        """Call before `optimizer.step()`; measures when the schedule (see class docstring) says so."""
         opt = self.opt
-        if opt.t == 0 or opt.t % self.every:
+        if opt.t < self.next_at:
             return
+        self.next_at = opt.t + min(self.every, max(self.first, opt.t // 5))
         t_star = self.t_star(closure)
         if not math.isfinite(t_star) or t_star <= 0:
             return
         target = self.c * t_star / ((1 - opt.sf_beta) if opt.schedule_free else 1.0)
         current = getattr(opt, "eta_override", None)
-        opt.eta_override = target if current is None else math.exp(0.5 * math.log(current) + 0.5 * math.log(target))
+        if current is None:
+            eta = target
+        elif target > current and self.max_rise is not None:
+            eta = min(target, self.max_rise * current)
+        else:
+            eta = math.exp(0.5 * math.log(current) + 0.5 * math.log(target))
+        opt.eta_override = eta
+        self.history.append((opt.t, t_star, eta))

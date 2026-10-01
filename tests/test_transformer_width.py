@@ -1,7 +1,7 @@
 """Width rules for transformers: attention scaling, QK-norm, GLU, and Complete(d)P."""
 import pytest
 
-from tensor_engine import Adam, Assumptions, Mono, derive, parameterize
+from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 
 from . import references as ref
 from .models import transformer
@@ -38,7 +38,7 @@ def test_attention_scale_without_alignment_is_1_over_sqrt_d():
 
 def test_complete_d_p_transformer():
     d = derive(transformer(scale_heads=True, qk_norm=True, glu=True))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     for (param, quantity), claimed in ref.COMPLETE_D_P_TRANSFORMER.items():
         r = rules[param]
         got = {"adam_lr": r.lr, "adam_eps": r.eps, "init_std": r.init_std}[quantity]
@@ -50,6 +50,6 @@ def test_complete_d_p_transformer():
 
 def test_shared_qk_norm_epsilon_depends_on_gradient_assumption():
     """Heads-shared gains: gradient sums over heads coherently in training (Theta(1)), CLT at init."""
-    shared = lambda a: parameterize(derive(transformer(scale_heads=True, qk_norm=True), a), Adam())["q_norm0"].eps  # noqa: E731
+    shared = lambda a: parameterize(derive(transformer(scale_heads=True, qk_norm=True), a), ADAM)["q_norm0"].eps  # noqa: E731
     assert shared(Assumptions()) == Mono()
     assert shared(Assumptions(gradient_scale="init")) == n("-1/2")

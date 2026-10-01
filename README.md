@@ -15,9 +15,9 @@ and a solver -> param groups, inits, multipliers, lr / eps / wd rules.
   jointly over coupled axes, including gradient-derived rules such as eps.
 - **Ops:** linear/conv, bias, activations, norms (incl. QK-norm), RoPE, SwiGLU, attention, residual
   and nGPT-normalised streams, gains, free multipliers the engine derives.
-- **Optimizers:** hand-written SGD / Adam / sign / Muon, and an optimizer calculus
-  (`calculus.py`): SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, blocking, from their gradient
-  transform. It reproduces Qiu et al. 2025's width, depth and blocking tables. `Sphere(...)` puts
+- **Optimizers:** every optimizer is a gradient transform in the optimizer calculus
+  (`calculus.py`): SGD, ADAM, LION, ADAFACTOR, MUON, SHAMPOO, SOAP, blocking, grafting; rules follow
+  from the transform. It reproduces Qiu et al. 2025's width, depth and blocking tables. `Sphere(...)` puts
   any of them on a hypersphere (HyperP / nGPT).
 - **Geometry presets** (`geometry.py`): muP, unit scaling, HyperP, nGPT, and their synthesis.
   Unit-scaling constants (activation gains, attention averaging, cross-position correlation) are
@@ -42,7 +42,7 @@ h = g.act(g.linear(h, n, "W_h"), "relu")
 g.loss(g.linear(h, d_out, "W_out"))
 
 d = derive(g)                      # gauge-invariant exponents + diagnostics
-print(format_table(parameterize(d, Adam())))
+print(format_table(parameterize(d, ADAM)))
 ```
 
 `evaluate(graph, scales)` audits a hand-written parameterization (for example a

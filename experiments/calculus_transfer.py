@@ -16,14 +16,14 @@ import numpy as np
 import torch
 
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import ADAM_, LION, MUON_, SHAMPOO, SOAP
+from tensor_engine.calculus import ADAM, LION, MUON, SHAMPOO, SOAP
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_precond import ChainOptimizer
 from tests.models import deep_transformer
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from experiments.lr_transfer import fit_optimum
 
-OPTIMIZERS = {"adam": ADAM_, "lion": LION, "muon": MUON_, "shampoo": SHAMPOO, "soap": SOAP}
+OPTIMIZERS = {"adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "soap": SOAP}
 
 
 def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base_eps: float = 1e-8) -> float:

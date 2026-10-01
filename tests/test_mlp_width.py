@@ -1,7 +1,7 @@
 """Width rules for MLPs: the engine must reproduce muP from first principles."""
 import pytest
 
-from tensor_engine import SGD, Adam, Mono, Muon, UnitInit, derive, evaluate, parameterize
+from tensor_engine import ADAM, MUON, SGD, Mono, UnitInit, derive, derive_for, evaluate, parameterize
 from tensor_engine.rules import ParamScales
 
 from . import references as ref
@@ -13,10 +13,10 @@ ROLE_OF = {"W_in": "input", "W_h1": "hidden", "W_out": "output", "b_in": "bias",
 def engine_values():
     d = derive(mlp(depth=2))
     tables = {
-        "adam": parameterize(d, Adam()),
-        "sgd": parameterize(d, SGD()),
-        "muon": parameterize(d, Muon()),
-        "unit": parameterize(d, Adam(), UnitInit()),
+        "adam": parameterize(d, ADAM),
+        "sgd": parameterize(d, SGD),
+        "muon": parameterize(derive_for(mlp(depth=2), MUON), MUON),
+        "unit": parameterize(d, ADAM, UnitInit()),
     }
     values = {}
     for param, role in ROLE_OF.items():
@@ -64,15 +64,15 @@ def test_muon_spectral():
 
 
 def test_rules_independent_of_depth_count():
-    a = parameterize(derive(mlp(depth=2)), Adam())
-    b = parameterize(derive(mlp(depth=5)), Adam())
+    a = parameterize(derive(mlp(depth=2)), ADAM)
+    b = parameterize(derive(mlp(depth=5)), ADAM)
     for name in ("W_in", "W_h1", "W_out"):
         assert (a[name].init_std, a[name].lr) == (b[name].init_std, b[name].lr)
 
 
 @pytest.mark.parametrize("act", ["relu", "tanh", "gelu", "identity"])
 def test_activation_does_not_change_width_rules(act):
-    assert parameterize(derive(mlp(act=act)), Adam())["W_h1"].lr == Mono.of(width=-1)
+    assert parameterize(derive(mlp(act=act)), ADAM)["W_h1"].lr == Mono.of(width=-1)
 
 
 def test_audit_flags_standard_parameterization():

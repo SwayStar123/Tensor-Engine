@@ -17,7 +17,7 @@ import math
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from experiments.lr_transfer import fit_optimum, gpt_task
 
@@ -67,7 +67,7 @@ def main():
     args = ap.parse_args()
     task = gpt_task(args.steps)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    rules = parameterize(derive(traced.graph), Adam())
+    rules = parameterize(derive(traced.graph), ADAM)
     ks = [float(k) for k in args.log2_mults.split(",")]
     base = [train(task, traced, rules, args.width, 2 ** args.log2_lr, s, {}) for s in range(args.seeds)]
     print(f"width {args.width}, base lr 2^{args.log2_lr:g}: loss at x1 = {np.median(base):.4f}")

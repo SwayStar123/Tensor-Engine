@@ -17,7 +17,7 @@ import time
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 from experiments.position_correlation import DATA, windows
@@ -72,7 +72,7 @@ def main():
     data = {"train": raw[:split], "eval": raw[split:]}
     graph = deep_transformer()
     derivation = derive(graph, init_independent_of=("depth",))
-    rules = dict(parameterize(derivation, Adam()))   # width/depth only; the batch rule is applied in train()
+    rules = dict(parameterize(derivation, ADAM))   # width/depth only; the batch rule is applied in train()
     rules["_graph"], rules["_derivation"] = graph, derivation
 
     batches = [int(b) for b in args.batches.split(",")]

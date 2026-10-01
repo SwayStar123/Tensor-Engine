@@ -3,7 +3,7 @@ semantics alone (rules.update_gains), matching the Stein's-lemma formula in docs
 import math
 from fractions import Fraction
 
-from tensor_engine import SGD, Adam, Envelope, Graph, Mono, derive_for, parameterize
+from tensor_engine import SGD, ADAM, Envelope, Graph, Mono, derive_for, parameterize
 
 
 def mlp_with_positions() -> Graph:
@@ -16,8 +16,8 @@ def mlp_with_positions() -> Graph:
 
 
 def test_engine_derives_adam_coherence_law():
-    d = derive_for(mlp_with_positions(), Adam())
-    lr = parameterize(d, Adam())["W_h"].lr
+    d = derive_for(mlp_with_positions(), ADAM)
+    lr = parameterize(d, ADAM)["W_h"].lr
     assert isinstance(lr, Envelope)
     for n, p_eff in ((64, 16), (64, 4096), (1024, 16), (1024, 4096), (8192, 256)):
         expected = min(n ** -0.5, math.sqrt(p_eff) / n)
@@ -30,12 +30,12 @@ def test_fixed_positions_recover_mup():
     for op in g.ops:
         if op.kind == "linear":
             op.attrs["positions"] = Mono()
-    d = derive_for(g, Adam())
-    assert d.coupled == [] and parameterize(d, Adam())["W_h"].lr == Mono.of(width=-1)
+    d = derive_for(g, ADAM)
+    assert d.coupled == [] and parameterize(d, ADAM)["W_h"].lr == Mono.of(width=-1)
 
 
 def test_sgd_updates_are_not_sign_like():
-    assert derive_for(mlp_with_positions(), SGD()).coupled == []
+    assert derive_for(mlp_with_positions(), SGD).coupled == []
 
 
 def test_diluted_depth_coherence_gives_alpha_envelope():
@@ -43,7 +43,7 @@ def test_diluted_depth_coherence_gives_alpha_envelope():
     so the maximal residual multiplier is min(L^-1/2, sqrt(K)/L): alpha = 1/2 (Complete(d)P) while
     L < K, alpha = 1 (CompleteP) beyond. With K fixed it is CompleteP's L^-1 (test_depth.py)."""
     from tests.models import deep_transformer
-    d = derive_for(deep_transformer(depth_dilution=Mono.of(dilution=1)), Adam(), init_independent_of=("depth",))
+    d = derive_for(deep_transformer(depth_dilution=Mono.of(dilution=1)), ADAM, init_independent_of=("depth",))
     assert d.issues == []
     for name in ("res_attn", "res_mlp"):
         factor = d.factors[name]
@@ -69,14 +69,14 @@ def test_gradient_rules_follow_the_envelopes_jointly():
     three axes are extracted jointly; with separate ones, the two groups' rules are combined."""
     from tests.models import deep_transformer
     P = Mono.of(positions=1)
-    d = derive_for(deep_transformer(positions=P, depth_dilution=P), Adam(), init_independent_of=("depth",))
-    eps = parameterize(d, Adam())["W_q"].eps
+    d = derive_for(deep_transformer(positions=P, depth_dilution=P), ADAM, init_independent_of=("depth",))
+    eps = parameterize(d, ADAM)["W_q"].eps
     for L, p_eff, n in ((4, 256, 64), (64, 16, 1024), (1024, 256, 4096), (16, 4096, 512)):
         expected = min(L ** -0.5, p_eff ** 0.5 / L) * min(n ** -0.5, p_eff ** 0.5 / n)
         assert abs(eps.value({"depth": L, "positions": p_eff, "width": n}) - expected) < 1e-12 * expected
-    d = derive_for(deep_transformer(positions=P, depth_dilution=Mono.of(dilution=1)), Adam(),
+    d = derive_for(deep_transformer(positions=P, depth_dilution=Mono.of(dilution=1)), ADAM,
                    init_independent_of=("depth",))
-    eps = parameterize(d, Adam())["W_q"].eps
+    eps = parameterize(d, ADAM)["W_q"].eps
     for L, k, p_eff, n in ((4, 30, 256, 64), (64, 30, 16, 1024), (1024, 8, 256, 4096)):
         expected = min(L ** -0.5, k ** 0.5 / L) * min(n ** -0.5, p_eff ** 0.5 / n)
         assert abs(eps.value({"depth": L, "dilution": k, "positions": p_eff, "width": n}) - expected) < 1e-12 * expected

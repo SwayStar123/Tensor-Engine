@@ -45,8 +45,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   the stored gradient (sqrt(v)), including through envelopes.
 
 9. ~~Compositional optimizer calculus~~ (done: `calculus.py`, reproduces Qiu et al. Table 1 + depth +
-   blocking + grafting + stable-rank knob; torch execution in `torch_precond`). Remaining: replace
-   the hand-written classes; torch Sphere(Chain) execution; SOAP's stable-rank envelope (it
+   blocking + grafting + stable-rank knob; torch execution in `torch_precond`). The hand-written
+   classes are gone (SGD/ADAM/MUON are chains). Remaining: torch Sphere(Chain) execution; SOAP's stable-rank envelope (it
    transfers ~65% of the way between the rank-one and dense rules, findings).
 10. **O(1) constants.** Measured (findings): per-group constants matter (~0.05 nats), differ by up
     to ~5x (embed vs hidden) and transfer across width. Equal-change theories overshoot. The

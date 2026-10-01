@@ -3,7 +3,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Adam, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, parameterize
 
 from .models import deep_transformer
 
@@ -40,14 +40,14 @@ def test_free_branch_scale_derives_complete_p():
     d = derive(deep_transformer(biases=True), init_independent_of=("depth",))
     assert d.issues == [] and d.lazy() == {}
     assert d.factors["res_attn"] == d.factors["res_mlp"] == Mono.of(depth=-1)
-    check(parameterize(d, Adam()), complete_p_table(Fraction(1)))
+    check(parameterize(d, ADAM), complete_p_table(Fraction(1)))
 
 
 def test_imposed_alpha_half_gives_depth_mup_and_lazy_blocks():
     """alpha = 1/2 is stable and matches Complete(d)P's alpha=1/2 rules, but every block is lazy (CompleteP D3)."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True), init_independent_of=("depth",))
     assert d.issues == []
-    check(parameterize(d, Adam()), complete_p_table(Fraction(1, 2)))
+    check(parameterize(d, ADAM), complete_p_table(Fraction(1, 2)))
     lazy = d.lazy()
     assert set(lazy) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert all(v == Mono.of(depth="-1/2") for v in lazy.values())
@@ -57,7 +57,7 @@ def test_alpha_half_without_init_convention_moves_depth_into_last_weight():
     """Without fixing init across depth, the engine keeps block internals non-lazy by shrinking
     only each branch's last weight: branch multiplier and that weight's scale are gauge-equivalent."""
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     # Branch outputs start small and change by as much (they learn relative to their own
     # scale); only the biases added to them, which start at unit scale, are lazy.
     assert set(d.lazy()) == {"b_o", "b_down"}
@@ -74,8 +74,8 @@ def test_alpha_below_half_is_unstable():
 
 def test_width_rules_unchanged_by_depth():
     from .models import transformer
-    wide = parameterize(derive(transformer(scale_heads=True, qk_norm=True)), Adam())
-    deep = parameterize(derive(deep_transformer(), init_independent_of=("depth",)), Adam())
+    wide = parameterize(derive(transformer(scale_heads=True, qk_norm=True)), ADAM)
+    deep = parameterize(derive(deep_transformer(), init_independent_of=("depth",)), ADAM)
     for name in ["W_q", "W_up", "unembed", "embed"]:
         ref = wide[name + "0"] if name not in ("unembed", "embed") else wide[name]
         assert deep[name].init_std == ref.init_std
@@ -88,7 +88,7 @@ def test_incoherent_local_changes_limit_depth_correction_to_stream_writers():
     from tensor_engine import Assumptions
     d = derive(deep_transformer(branch_scale=Mono.of(depth="-1/2"), biases=True),
                Assumptions(local_depth_alignment="independent"), init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     for name in ("W_o", "W_down", "b_o", "b_down"):
         assert rules[name].lr.get("depth") == Fraction(-1, 2)

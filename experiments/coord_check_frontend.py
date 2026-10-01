@@ -15,7 +15,7 @@ import math
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from experiments.lr_transfer import TASKS
 
@@ -60,7 +60,7 @@ def main():
     task = TASKS[args.arch](args.steps)
     widths = [int(w) for w in args.widths.split(",")]
     traced = trace(task.build, task.example, (widths[0], 2 * widths[0]), task.layouts)
-    rules = parameterize(derive(traced.graph), Adam())
+    rules = parameterize(derive(traced.graph), ADAM)
     rows = {w: changes(task, traced, rules, w, args.lr, args.steps, args.param) for w in widths}
     names = list(rows[widths[0]])
     print(f"{args.param} rules, {args.arch}, lr {args.lr:g}, {args.steps} steps: slope of log RMS change vs log width")

@@ -30,9 +30,9 @@ import argparse
 import numpy as np
 import torch
 
-from tensor_engine import Adam, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.parameterize import Muon, Sphere
+from tensor_engine.calculus import MUON, Sphere
 from experiments.group_lr import group_of
 from experiments.lr_transfer import fit_optimum, gpt_task
 
@@ -143,7 +143,7 @@ def main():
     args = ap.parse_args()
     task = gpt_task(args.steps)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    optimizer = Sphere(Adam() if args.direction == "adam" else Muon())   # hyperp: MuonH rules
+    optimizer = Sphere(ADAM if args.direction == "adam" else MUON)   # hyperp: MuonH rules
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
 
     lrs = [float(k) for k in args.log2_lrs.split(",")]

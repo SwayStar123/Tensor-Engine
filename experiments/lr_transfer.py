@@ -28,7 +28,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
 from tests.hdit import HDiT
 from tests.torch_models import CNN, GPT
@@ -169,7 +169,7 @@ def main():
     traced = trace(task.build, task.example, (widths[0], 2 * widths[0]), task.layouts)
     derivation = derive(traced.graph)
     assert not derivation.issues, derivation.issues
-    rules = parameterize(derivation, Adam())
+    rules = parameterize(derivation, ADAM)
 
     for param in args.params.split(","):
         print(f"\n{param}: median eval loss over {args.seeds} seeds, {args.arch}, {args.steps} steps"

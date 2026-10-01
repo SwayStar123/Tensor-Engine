@@ -18,7 +18,7 @@ import argparse
 
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 
@@ -29,7 +29,7 @@ BASE_DEPTH = {"stream": 2}
 def probe(width: float, depth: float, batch: int, seq: int, distinct: int, steps: int = 5, lr: float = 3e-3):
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
     gen = torch.Generator(device="cuda").manual_seed(1234)

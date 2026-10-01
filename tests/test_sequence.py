@@ -1,7 +1,7 @@
 """Sequence-length axis: attention averaging over T key positions (the muS observation)."""
 import pytest
 
-from tensor_engine import Adam, Assumptions, Mono, derive, parameterize
+from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 
 from .models import attention_block
 
@@ -17,7 +17,7 @@ def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
 
 
 def test_width_rules_do_not_depend_on_sequence_length():
-    rules = parameterize(derive(attention_block()), Adam())
+    rules = parameterize(derive(attention_block()), ADAM)
     for r in rules.values():
         assert r.lr.get("seq") == 0 and r.init_std.get("seq") == 0
 

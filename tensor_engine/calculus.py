@@ -9,15 +9,44 @@ matrix-preconditioned optimizers"), each primitive says
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
 
 Momentum and EMAs change no exponents. Vectors (biases, gains) use SGD under SGD and Adam otherwise.
-`Chain` turns a primitive into an engine optimizer descriptor, interchangeable with the hand-written
-ones in `parameterize`.
+`Chain` turns a primitive into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains, and
+`Sphere` wraps any of them in a fixed-radius manifold (HyperP, nGPT).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from .exponents import ONE, Mono
-from .parameterize import Optimizer
+
+if TYPE_CHECKING:
+    from .solve import ParamResult
+
+
+class Optimizer:
+    """Maps a desired effective update size to a learning rate.
+
+    ``stored_update`` is the entry scale of the change of the *stored* parameter,
+    which must equal mu - alpha. ``stored_grad`` is the entry scale of the gradient
+    w.r.t. the stored parameter: alpha + (gradient w.r.t. effective parameter).
+    """
+    name = "optimizer"
+    normalises_gradient = True     # update size independent of the gradient's scale (see sde.py)
+    update_structure = "aligned"   # spectral structure of matrix updates (Assumptions.update_alignment)
+
+    def structure_for(self, param) -> str:
+        """Update structure of this parameter's updates (see `rules.update_gains`)."""
+        return self.update_structure
+
+    def lr(self, r: ParamResult, alpha: Mono) -> Mono:
+        raise NotImplementedError
+
+    def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
+        return None
+
+    def weight_decay(self, r: ParamResult, lr: Mono) -> Mono | None:
+        """PyTorch-coupled decay keeping the per-step decay lr * wd invariant."""
+        return -lr
 
 
 class Transform:
@@ -50,16 +79,26 @@ class Elementwise(Transform):
         return ONE
 
     def eps(self, g, fi, fo):
-        return g * self.power if self.damped else None
+        if not self.damped:
+            return None
+        return g if self.power == 1 else g * self.power
 
 
+@dataclass(frozen=True)
 class Orthogonal(Transform):
-    """Muon: Q(G) = U V^T (unit singular values), flat over min(fan_in, fan_out) directions, so entries
-    are 1/sqrt(max(fan_in, fan_out)). Its damping normalises G by ||G||_F + eps."""
-    structure = "flat"
+    """Muon: Q(G) = U V^T (unit singular values). With many positions per batch (``rank="full"``) it is
+    flat over min(fan_in, fan_out) directions, so entries are 1/sqrt(max(fan_in, fan_out)); a rank-one
+    G (``rank="one"``) gives one unit singular value, entries 1/sqrt(fan_in fan_out). The lr is
+    sqrt(fan_out / fan_in) either way (the stored update size moves with the structure). Its damping
+    normalises G by ||G||_F + eps."""
+    rank: str = "full"
+
+    @property
+    def structure(self):
+        return "flat" if self.rank == "full" else "aligned"
 
     def entry(self, g, fi, fo):
-        return -fi.max(fo) / 2
+        return -fi.max(fo) / 2 if self.rank == "full" else -(fi + fo) / 2
 
     def eps(self, g, fi, fo):
         return g + (fi + fo) / 2
@@ -164,11 +203,17 @@ class Grafted(Transform):
 
 class Chain(Optimizer):
     """An engine optimizer descriptor from a transform: lr = (stored update size) - entry(stored grad),
-    eps from the transform, update structure per parameter; vectors use Adam."""
+    eps from the transform, update structure per parameter. Vectors (biases, gains) use SGD under SGD,
+    sign descent under sign descent / Lion, and Adam otherwise."""
 
     def __init__(self, transform: Transform, name: str | None = None):
         self.transform = transform
-        self.vectors = Identity() if isinstance(transform, Identity) else Elementwise()
+        if isinstance(transform, Identity):
+            self.vectors = Identity()
+        elif isinstance(transform, Elementwise):
+            self.vectors = Elementwise(damped=transform.damped)
+        else:
+            self.vectors = Elementwise()
         self.name = name or type(transform).__name__.lower()
         self.update_structure = transform.structure
         probe = Mono.of(gradient=1)
@@ -191,11 +236,70 @@ class Chain(Optimizer):
         return self._for(r.param).eps(*self._stored(r, alpha))
 
 
-SGD_ = Chain(Identity(), "sgd")
-ADAM_ = Chain(Elementwise(), "adam")
-LION = Chain(Elementwise(damped=False), "lion")
+SGD = Chain(Identity(), "sgd")
+ADAM = Chain(Elementwise(), "adam")
+LION = Chain(Elementwise(damped=False), "lion")       # also sign descent: same rules
 ADAFACTOR = Chain(Elementwise(power=2), "adafactor")
-MUON_ = Chain(Orthogonal(), "muon")
+MUON = Chain(Orthogonal(), "muon")
 SHAMPOO = Chain(Kronecker(0.25, 0.25), "shampoo")
 SHAMPOO2 = Chain(Kronecker(0.5, 0.5), "shampoo2")
 SOAP = Chain(Rotated(True, True), "soap")
+
+
+def _is_hidden(param) -> bool:
+    """A matrix whose fan-in and fan-out both grow (not an embedding or output head)."""
+    return param.is_matrix and bool(param.fan_in.axes) and bool(param.fan_out.axes)
+
+
+class Sphere(Optimizer):
+    """Matrices kept at a fixed radius (their init norm) and retracted after every step: the
+    hypersphere optimizers. One class covers HyperP (MuonH / AdamH) and nGPT:
+
+    ``direction``: optimizer direction of hidden matrices (e.g. Muon for MuonH); ``edge``: that of
+        embeddings and the head (default: the same; HyperP uses Adam for its head).
+    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, nGPT). Same exponents;
+        it only changes how the retraction is done.
+    ``step``: "normalized" (the step is rescaled to lr * ||W||, so lr is a relative step, an angle:
+        lr = mu - sigma, HyperP) or "raw" (the direction's own step, then retraction: lr keeps the
+        direction's semantics, nGPT).
+    ``exclude_input``: keep input embeddings off the sphere (HyperP keeps the token embedding free).
+    Vectors and matrices off the sphere use their direction unconstrained. Weight decay is redundant
+    on a sphere: there it only reparameterises the lr.
+    """
+    def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: str = "matrix",
+                 step: str = "normalized", exclude_input: bool = False):
+        if per not in ("matrix", "row") or step not in ("normalized", "raw"):
+            raise ValueError(f"unknown sphere per={per!r} / step={step!r}")
+        self.direction, self.edge = direction, edge or direction
+        self.per, self.step, self.exclude_input = per, step, exclude_input
+        self.name = f"sphere({direction.name}" + (f", edge {self.edge.name}" if edge else "") + \
+            (", rows" if per == "row" else "") + (", raw" if step == "raw" else "") + \
+            (", input free" if exclude_input else "") + ")"
+        self.update_structure = direction.update_structure
+
+    def on_sphere(self, param) -> bool:
+        return param.is_matrix and not (self.exclude_input and not param.fan_in.axes)
+
+    def direction_for(self, param) -> Optimizer:
+        return self.direction if _is_hidden(param) else self.edge
+
+    def structure_for(self, param) -> str:
+        return self.direction_for(param).structure_for(param)
+
+    def lr(self, r, alpha):
+        inner = self.direction_for(r.param)
+        if not self.on_sphere(r.param):
+            return inner.lr(r, alpha) if r.param.is_matrix else ADAM.lr(r, alpha)
+        if r.sigma is None:
+            raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
+        return r.mu - r.sigma if self.step == "normalized" else inner.lr(r, alpha)
+
+    def eps(self, r, alpha):
+        if not r.param.is_matrix:
+            return ADAM.eps(r, alpha)
+        if self.on_sphere(r.param) and self.step == "normalized":
+            return None
+        return self.direction_for(r.param).eps(r, alpha)
+
+    def weight_decay(self, r, lr):
+        return None if self.on_sphere(r.param) else -lr

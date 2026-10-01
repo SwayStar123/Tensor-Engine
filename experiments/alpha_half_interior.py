@@ -15,7 +15,7 @@ import math
 
 import torch
 
-from tensor_engine import Adam, Assumptions, Mono, derive, parameterize
+from tensor_engine import ADAM, Assumptions, Mono, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
@@ -56,7 +56,7 @@ for distinct in (256, 4):
     print(f"\n=== tokens drawn from {distinct} distinct values")
     for label, assumptions in variants.items():
         d = derive(graph, assumptions, init_independent_of=("depth",))
-        rules = parameterize(d, Adam())
+        rules = parameterize(d, ADAM)
         rows = {depth: run(d, rules, depth, distinct) for depth in (1, 4, 16)}
         print(label)
         for depth, r in rows.items():

@@ -9,7 +9,7 @@ and measure each part's coherence over the L blocks (1 = incoherent, sqrt(L) = c
 """
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 from experiments.depth_alignment import BASE, BASE_DEPTH
@@ -22,7 +22,7 @@ def coherence(parts):
 
 graph = deep_transformer()
 d = derive(graph, init_independent_of=("depth",))
-rules = parameterize(d, Adam())
+rules = parameterize(d, ADAM)
 for distinct in (256, 4, 1):
     torch.manual_seed(0)
     depth = 16.0

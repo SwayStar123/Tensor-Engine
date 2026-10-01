@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import torch
 
-from tensor_engine import Adam, derive, parameterize
+from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 
@@ -28,7 +28,7 @@ def coherence(depth: float, batch: int, seq: int, width: float = 4.0, steps: int
               seed: int = 0) -> tuple[int, float]:
     graph = deep_transformer()
     d = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(d, Adam())
+    rules = parameterize(d, ADAM)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
     gen = torch.Generator(device="cuda").manual_seed(1234 + seed)

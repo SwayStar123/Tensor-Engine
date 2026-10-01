@@ -1,5 +1,5 @@
 """Batch-size and training-duration rules from the SDE-matching principle."""
-from tensor_engine import SGD, Adam, Mono, Muon, TrainingScale, derive, parameterize
+from tensor_engine import SGD, ADAM, Mono, MUON, TrainingScale, derive, parameterize
 from tensor_engine.sde import schedule
 
 from . import references as ref
@@ -31,7 +31,7 @@ def test_signal_regime_has_no_batch_benefit():
 
 def test_full_table_multiplies_width_depth_and_schedule():
     d = derive(deep_transformer(), init_independent_of=("depth",))
-    rules = parameterize(d, Adam(), training=TrainingScale())
+    rules = parameterize(d, ADAM, training=TrainingScale())
     sq = Mono.of(batch="1/2", tokens="-1/2")
     assert rules["W_up"].lr == Mono.of(width=-1) + sq
     assert rules["W_up"].weight_decay == Mono.of(width=1) + sq       # Complete(d)P: hidden wd x m_N
@@ -39,6 +39,6 @@ def test_full_table_multiplies_width_depth_and_schedule():
     assert rules["embed"].weight_decay == sq
     assert rules["W_up"].eps == Mono.of(width=-1, depth=-1, batch="-1/2")
     assert rules["q_norm"].one_minus_beta == Mono.of(batch=1, tokens=-1)
-    # Muon matrices have no eps; its vectors fall back to Adam's
-    muon = parameterize(d, Muon(), training=TrainingScale())
-    assert muon["W_up"].eps is None and muon["ln_f"].eps is not None
+    # Muon's matrix eps damps its normalisation by ||G||_F (width-independent here); vectors use Adam's
+    muon = parameterize(d, MUON, training=TrainingScale())
+    assert muon["W_up"].eps == Mono.of(depth=-1, batch="-1/2") and muon["ln_f"].eps == rules["ln_f"].eps

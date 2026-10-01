@@ -17,7 +17,7 @@ from pathlib import Path
 
 import torch
 
-from tensor_engine import Adam, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, derive, parameterize
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tests.models import deep_transformer
 
@@ -67,7 +67,7 @@ def main():
     scale = None if args.alpha is None else Mono.of(depth=f"-{args.alpha}")
     graph = deep_transformer(branch_scale=scale)
     derivation = derive(graph, init_independent_of=("depth",))
-    rules = parameterize(derivation, Adam())
+    rules = parameterize(derivation, ADAM)
     ratios_list = [1, 2, 4, 8, 16]
     stripped_rules, stripped_derivation = strip_axis(rules, derivation, args.axis)
     runs = {"engine": (derivation, rules), "baseline": (stripped_derivation, stripped_rules)}
