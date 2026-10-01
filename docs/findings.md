@@ -156,6 +156,13 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   (open; not done here). Also open: DoG's displacement and walk are unweighted RMS over matrices,
   although each group steps at its own ratio x eta.
 
+- **A stream's block count follows its own depth axis.** GraphModel's Shape.blocks ignored a stream's
+  declared depth monomial and scaled every stream by ratios["depth"], so graphs whose streams grow along
+  other axes (HDiT's depth_outer and depth_mid, multi-stack traces with stacks={...: axis}) were
+  executed with the wrong number of blocks (always the base depth unless the axis was literally
+  "depth"). Blocks now follow the stream's own depth Mono. No derivation changed; only executed models
+  of graphs with non-"depth" depth axes (none of the existing experiments) are affected.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**
