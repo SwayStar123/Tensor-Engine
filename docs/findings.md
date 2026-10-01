@@ -3,6 +3,46 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — Angular rate: no drift signal, but a precise confinement signal
+
+**Question.** Can the rate of angular change set the schedule? Distance from init (angle-DoG's
+signal) saturates near pi/2 on the sphere: theta_T = 1.45-1.56 rad in schedule-free runs. A
+short-window angle does not saturate.
+
+**Measure** (`experiments/angular_rate.py`; HyperP, d_model 128, 2000 steps, hidden matrices).
+- kappa_W = angle(W_t, W_{t-W}) / (eta_rms * walk(W)): 1 = pure noise, > 1 = coherent drift,
+  < 1 = confined (mean-reverting).
+- walk(W) is calibrated by running the optimizer's own step on pure-noise gradients.
+- One step moves exactly eta (step/eta = 0.985-1.000).
+- **Calibration finding:** for Muon (Nesterov momentum, then orthogonalisation) the noise walk is
+  7.6 / 27.8 / 65.1 eta over 10 / 50 / 200 steps. `momentum_walk`'s EMA formula gives 9.2 / 35.3 /
+  83.9, ~1.29x too high. So the momentum angle-DoG estimator set eta ~0.37 octave low. With no
+  momentum (schedule-free z) the formula is exact (3.17 vs 3.16).
+
+| run | kappa_200 at t = 300 / 600 / 1000 / 2000 | loss at t = 1000 / 2000 |
+|---|---|---|
+| constant 2^-8 (best constant) | 1.32 / 1.01 / 0.86 / 0.77 | 1.096 / 1.016 |
+| constant 2^-6 | 0.91 / 0.73 / 0.70 / 0.70 | 1.161 / 1.117 |
+| cosine from 2^-6 (best schedule) | 0.92 / 0.74 / 0.75 / 0.87 | 1.094 / 0.923 |
+| schedule-free 2^-3 (z) | 0.70 / 0.68 / 0.67 / 0.66 | 1.003 / 0.946 |
+
+- **Drift is invisible after the first few hundred steps.** Coherent drift d is ~0 at every window
+  (kappa_10 = 0.97-1.03). Only the best constant angle shows early drift (kappa_200 > 1 until ~600).
+  A drift-following schedule has nothing to follow.
+- **Confinement is a clean signal.** kappa_200 < 1: the matrices diffuse in a well. At 2^-6 constant,
+  kappa_200 settles at 0.70 exactly when the loss plateaus. Cosine tracks it until the decay starts,
+  then kappa rises back (0.87) as the angle shrinks.
+- **One Ornstein-Uhlenbeck timescale fits both windows.** kappa_W^2 = (tau/W)(1 - e^(-W/tau)). The
+  relaxation time tau_r = 1/(eta h) from kappa_200 predicts kappa_50 to within 0.03 (schedule-free z:
+  0.08). tau_r measures eta times the curvature along the noise, with no Hessian-vector product:
+  - constant 2^-6: tau_r = 121 steps;
+  - cosine: 148 -> 342 steps as the angle decays;
+  - constant 2^-8 (end): 173.
+  It grows only 1.4x for a 4x smaller angle: the curvature adapts to the step (as t* did).
+- **Hypothesis for a schedule:** Robbins-Monro's noise-dominated optimum eta_t = 1/(h t) is
+  tau_r(t) = t. The runs that end better are more annealed by this measure: tau_r / t at the end is
+  0.17 (cosine), 0.09 (constant 2^-8), 0.06 (constant 2^-6). Untested as a controller.
+
 ## 2026-10-01 — SOAP's drift explained by a measured spread; the derived rule transfers
 
 **Calculus.** `Rotated(spread=s)` or `spread=(s_left, s_right)`. With full-rank EMA statistics a

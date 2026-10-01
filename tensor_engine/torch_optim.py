@@ -37,7 +37,8 @@ def momentum_walk(t: int, beta: float) -> float:
     """RMS displacement, in units of the step size, of t steps of pure noise after an EMA momentum
     filter with coefficient beta: sqrt(sum_ij beta^|i-j|) = sqrt(t tau - 2 beta (1 - beta^t) / (1 - beta)^2),
     tau = (1 + beta) / (1 - beta). ~ t for t << tau (momentum makes short paths coherent), ~ sqrt(tau t)
-    for t >> tau; sqrt(t) without momentum."""
+    for t >> tau; sqrt(t) without momentum. Exact without momentum; for Muon (Nesterov momentum, then
+    orthogonalisation) the measured walk is ~1.29x smaller (`experiments/angular_rate.py`)."""
     tau = (1 + beta) / (1 - beta)
     return math.sqrt(t * tau - 2 * beta * (1 - beta ** t) / (1 - beta) ** 2)
 
