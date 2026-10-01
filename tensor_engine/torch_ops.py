@@ -280,11 +280,20 @@ def _linear_predict(op: Op, xs, ctx: Context) -> Moments:
 
 # ----- per-coordinate ops --------------------------------------------------------------------------------------
 
+def _feature_statistics(op: Op) -> None:
+    """The executor normalises each position over features; a norm with other statistics (BatchNorm's batch x
+    positions, `Graph.norm(stats=...)`) is not executed rather than run as the wrong normalisation."""
+    if op.attrs.get("stats", "features") != "features":
+        raise NotImplementedError(f"norm {op.output.name} with {op.attrs['stats']} statistics")
+
+
 def _norm_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
+    _feature_statistics(op)
     return norm(xs[0], len(op.attrs["over"]), w, kind=op.attrs.get("norm_kind", "rms"))
 
 
 def _norm_predict(op: Op, xs, ctx: Context) -> Moments:
+    _feature_statistics(op)
     return (ctx.init_scale(op) if op.param is not None else 1.0), xs[0][1]
 
 
@@ -312,7 +321,7 @@ def _reshape_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
 
 
 def _rope_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
-    return rope(xs[0], len(xs[0].shape) - 2 - (len(op.output.dims) - 1))
+    return rope(xs[0], len(op.output.dims) - 1)          # feature dims between the positions and the last
 
 
 # ----- attention ---------------------------------------------------------------------------------------------

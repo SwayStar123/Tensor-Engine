@@ -119,3 +119,23 @@ def test_a_bias_declared_random_starts_random_at_its_rule_scale():
                 assert torch.count_nonzero(p) == 0
             else:
                 assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)
+
+
+@pytest.mark.parametrize("features", [1, 2, 3])
+def test_rope_rotates_the_last_dim_for_any_number_of_feature_dims(features):
+    """The executed rope op on (batch, positions, *features) against a direct rotate-half reference."""
+    g = Graph()
+    dims = tuple(g.dim(f"f{i}") for i in range(features - 1)) + (g.dim("d"),)
+    x = g.input("x", dims, encoding="dense")
+    out = g.rope(x, "rot", over=dims[-1])
+    sizes = (2, 3, 4)[:features - 1] + (8,)
+    torch.manual_seed(0)
+    v = torch.randn(2, 5, *sizes)
+    y = torch_ops.run(out.producer, [v], None, None)
+    T, d = v.shape[1], v.shape[-1]
+    inv = 10000.0 ** (-torch.arange(0, d, 2, dtype=v.dtype) / d)
+    ang = torch.arange(T, dtype=v.dtype)[:, None] * inv[None]
+    cos = ang.cos().view(1, T, *([1] * (features - 1)), d // 2)
+    sin = ang.sin().view(1, T, *([1] * (features - 1)), d // 2)
+    x1, x2 = v[..., :d // 2], v[..., d // 2:]
+    assert torch.allclose(y, torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1))

@@ -311,6 +311,12 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   rules.py (act forward dispatch), provenance.py and tp/program.py (ODD_ACTS, ZERO_AT_ZERO, ACT_DEGREE),
   which do not list sin.
 
+- **Executor rope over any number of feature dims; batch-statistics norms refused.** The executor's rope
+  computed its 'lead' dims as always 1, so rope over a single feature dim raised and over three or more
+  feature dims rotated with wrongly broadcast angles (two feature dims, the dumped and tested case, were
+  right by luck); fixed and tested for 1-3 dims. A norm with batch statistics (BatchNorm) is now refused
+  by the executor rather than executed as a feature norm.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**
