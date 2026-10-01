@@ -3,6 +3,88 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-02 — Hardening: conformance tests, fixes they found, an honest confinement detector, Lean proofs
+
+**Conformance harness** (`tensor_engine/validate.py`, `tests/test_conformance.py`). For every tensor
+and parameter, the measured log-log slope of forward RMS, loss gradient, stored-parameter gradient and
+per-step change (one optimizer step with the engine's rules) is compared with the engine's exponent:
+- MLP over 16x width: all 27 checks within 0.15 for Adam, SGD and Muon.
+- Modern transformer over 8x width: within 0.3 (Adam, Muon).
+- Modern transformer over 8x depth: within 0.25.
+- Attention over 16x sequence length: q / k / v gradients bracketed by the engine's init- and
+  training-scale values.
+- Explained deviations are listed in the tests with reasons:
+  - small-width approach of the head's change;
+  - incoherent propagated depth changes;
+  - causal-attention log corrections;
+  - parameter gradients summing over positions (audit item 11).
+
+**What it found:**
+- **Attention backward** (audit item 1, fixed): dq, dk sum over keys. Measured flat in T; the engine
+  said T^-1.
+- **One-hot input base constant (executor bug, fixed).** `GraphModel` gave embeddings the dense
+  1/sqrt(fan-in) constant, so the embedding RMS was 1/sqrt(V): 1/16 at V = 256 in **every experiment
+  before this commit**. The depth check failed because the tiny stream let the 1/L branches dominate.
+  Results recorded before 2026-10-02 ran with this small embedding. It may matter for the
+  "near-zero embedding init" finding.
+- **Biases.** The engine treated bias init as unit while the executor zeroed them. Biases are now
+  zero-init in the graph by default.
+- **Batch/duration rules** now come from the optimizer calculus per parameter (audit item 3):
+  - Adafactor and Shampoo eps ~ B^-1;
+  - Shampoo^2 lr ~ D^-1/2 with no batch factor (it crashed before).
+- **Sphere eps** (audit item 4): normalised sphere steps now have the eps of the damping inside their
+  direction.
+- **Execution follows the descriptor:**
+  - Shampoo^2 ran with Shampoo's exponents;
+  - Lion's vectors ran Adam;
+  - Muon's eps was a hardcoded 1e-7.
+- **All lr-free modes use the calibrated noise walk** (audit item 9): the plain DoG was ~0.37 octave
+  low.
+
+**Confinement detector, rebuilt** (audit items 5-6; `EngineOptimizer(anytime=True)`):
+- The noise reference at the operating angle includes the sphere's curvature:
+  arccos(exp(-Theta^2 / 2)), within 1-3% of simulation up to 2^-5.
+- It fires only at 3 standard errors (sqrt(2/D) for D coordinates).
+- Its window starts after the momentum filter settles.
+- Window 100, checks every 25 steps.
+- Tests: it fires on a fixed batch (a basin) and never on pure-noise gradients (5 seeds x 800
+  steps). The old test passed on a random walk.
+- **Measured onset** (`experiments/confinement_onset.py`, corrected kappa, DoG phase without
+  switching). Motion is coherent first (kappa_100 = 1.07-1.12), then confined:
+
+  | model | kappa_100 crosses 1 at step | plateau kappa_200 |
+  |---|---|---:|
+  | d_model 128 | ~150 | ~0.74 |
+  | d_model 512 | ~225 | 0.92-0.95 (weakly confined) |
+  | depth x4 | ~150 | ~0.81 |
+
+  So the regime change is real. The old detector's step 250 was its first possible check, not a
+  measurement.
+
+**Formal verification** (`formal/`, Lean 4.34.1 + Mathlib v4.34.1):
+- `tensor_engine/claims.py` is the single source. The rules compute their gains from each claim's
+  coefficients, and the Lean statements are generated from the same coefficients.
+- Proved without sorry (axioms: propext, Classical.choice, Quot.sound only):
+  - the mean-plus-noise sum identity E[(sum (m + xi_j))^2] = K^2 m^2 + K s^2, behind every
+    `sum_gains`;
+  - the linear map at init, E[(sum W_j x_j)^2] = s^2 sum x_j^2;
+  - the aligned-update action;
+  - each one's exponent reading.
+- Changing a coefficient in Python breaks the proof (checked).
+- `torch_ops.py` now holds every primitive's executed computation as pure functions (bit-identical
+  to before), so a Lean-vs-torch differential test can target the executed code.
+
+**Long-horizon anytime result** (old recipe: pinned switch at 250, old embedding constant, one seed,
+r = 8 / 16):
+
+| T | 8000 | 16000 | 32000 |
+|---|---:|---:|---:|
+| cosine (extrapolated peak) | 0.839 | 0.800 | 0.775 |
+| anytime | 0.846 | 0.811 | 0.787 |
+| gap | 0.006 | 0.010 | 0.012 |
+
+The gap grows with length. Depth x4 matched cosine within 0.001-0.007 from 500 to 8000 steps.
+
 ## 2026-10-01 — Audit: mistakes in the theory and confounds in recent findings
 
 An independent read-only audit of the theory, plus a generalization review. Each item is either
