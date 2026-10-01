@@ -42,12 +42,16 @@ def _lake():
 @pytest.mark.skipif(_lake() is None, reason="Lean toolchain (lake) not installed")
 def test_lean_proofs_check_against_the_generated_statements():
     """Lean builds the proofs against the current statements; reports which claims are proved sorry-free."""
-    build = subprocess.run([_lake(), "build"], cwd=FORMAL, capture_output=True, text=True)
+    build = subprocess.run([_lake(), "build"], cwd=FORMAL, capture_output=True, text=True, encoding="utf-8")
     assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
     check = subprocess.run([_lake(), "env", "lean", "TensorEngine/Axioms.lean"], cwd=FORMAL,
-                           capture_output=True, text=True)
-    out = check.stdout
+                           capture_output=True, text=True, encoding="utf-8")
+    assert check.returncode == 0, check.stdout[-4000:] + check.stderr[-4000:]
+    lines = check.stdout.splitlines()
     for name in CLAIMS:
         for part in ("identity", "scaling"):
-            assert f"{name}_{part}_holds" in out, f"no proof (even sorry) of {name}_{part} in Proofs.lean"
-    print(out)
+            theorem = f"{name}_{part}_holds"
+            found = [line for line in lines if f".{theorem}'" in line]
+            assert found, f"no proof (even sorry) of {name}_{part} in Proofs.lean"
+            assert "sorryAx" not in found[0], f"{theorem} is not fully proved (uses sorry)"
+    print(check.stdout)

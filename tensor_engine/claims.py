@@ -82,7 +82,7 @@ SUM_OF_MEAN_PLUS_NOISE = Claim(
 ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
   (K : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ),
   (∀ j, MemLp (ξ j) 2) →
-  iIndepFun (fun _ => inferInstance) ξ →
+  iIndepFun ξ →
   (∀ j, ∫ ω, ξ j ω = 0) →
   (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
   ∫ ω, (∑ j, (m + ξ j ω)) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2
@@ -105,7 +105,7 @@ LINEAR_INIT_FORWARD = Claim(
 ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
   (n : ℕ) (s : ℝ) (W : Fin n → Ω → ℝ) (x : Fin n → ℝ),
   (∀ j, MemLp (W j) 2) →
-  iIndepFun (fun _ => inferInstance) W →
+  iIndepFun W →
   (∀ j, ∫ ω, W j ω = 0) →
   (∀ j, ∫ ω, (W j ω) ^ 2 = s ^ 2) →
   ∫ ω, (∑ j, W j ω * x j) ^ 2 = s ^ 2 * ∑ j, x j ^ 2

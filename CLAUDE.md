@@ -215,6 +215,13 @@ standard modern-transformer parameterizations. So:
 
 ## Reference material
 
+- `formal/` — Lean 4 + Mathlib proofs of the engine's primitive claims. Single source:
+  `tensor_engine/claims.py` holds each claim (exact finite-size identity + exponent coefficients); the
+  rules compute their gains from it and `python -m tensor_engine.claims --write` generates
+  `formal/TensorEngine/Generated.lean`; proofs are in `Proofs.lean`. `tests/test_claims.py` fails if the
+  generated file is stale or a proof uses `sorry`. Toolchain on D: (Lean 4.34.1, Mathlib v4.34.1); set
+  `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/elan/bin` on PATH, otherwise the Lean test is skipped.
+
 - `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/findings.md` — dated log of engine findings and validation results (what is
   established vs hypothesis). Add to it when validation contradicts or refines the theory.
