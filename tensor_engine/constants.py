@@ -4,7 +4,7 @@ The exponent engine says how scales grow; unit scaling also needs the constants,
 silu(z) for a unit Gaussian z, so that every tensor can be made exactly unit at init. Assumptions,
 stated so a mismatch can be traced: pre-activations are Gaussian; the two inputs of a product are
 independent; attention scores at init are i.i.d. Gaussian across keys and values are independent
-across positions (causal attention, query t averages over t + 1 keys).
+across positions (causal attention: query t averages over t + 1 keys; unmasked: over all of them).
 
 Correlation across positions: tensors are summarised by (RMS, rho), rho = E<v_t, v_s> / E|v|^2 for
 positions t != s (uncentred cosine). Nonlinearities with a non-zero mean create it, attention's
@@ -66,9 +66,9 @@ def _mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     return float((p ** 2).sum(axis=1).mean())
 
 
-def attend_rms(seq_len: int, score_rms: float, value_rms: float = 1.0) -> float:
-    """RMS of causal attention's output for independent values (see `attend_out`)."""
-    return attend_out(seq_len, score_rms, value_rms, 0.0)[0]
+def attend_rms(seq_len: int, score_rms: float, value_rms: float = 1.0, mask: str = "causal") -> float:
+    """RMS of attention's output for independent values (see `attend_out`)."""
+    return attend_out(seq_len, score_rms, value_rms, 0.0, mask=mask)[0]
 
 
 # 2-D expectations use a dense trapezoid grid: kinks (relu) defeat Gauss-Hermite in 2-D
@@ -89,22 +89,30 @@ def act_corr(fn: str, input_rms: float, rho: float) -> float:
 
 
 @lru_cache(maxsize=None)
-def attend_moments(seq_len: int, score_rms: float) -> tuple[np.ndarray, np.ndarray]:
-    """(S_t, M_tt') for causal attention with i.i.d. scores: S_t = E[sum_k p_tk^2] (query t with
-    itself, t + 1 keys); M_tt' = E[sum_k p_tk p_t'k] = 1 / (max(t, t') + 1) (different queries' scores
-    are independent; they share min(t, t') + 1 keys, each weighted 1/(t+1) on average)."""
-    S = np.array([_mean_sum_p2(t + 1, score_rms) for t in range(seq_len)])
+def attend_moments(seq_len: int, score_rms: float, mask: str = "causal") -> tuple[np.ndarray, np.ndarray]:
+    """(S_t, M_tt') for attention with i.i.d. scores, S_t = E[sum_k p_tk^2] and M_tt' = E[sum_k p_tk p_t'k]
+    (different queries' scores are independent). ``mask="causal"``: query t sees itself and t earlier keys,
+    so S_t is over t + 1 keys and M_tt' = 1 / (max(t, t') + 1) (they share min(t, t') + 1 keys, each
+    weighted 1/(t+1) on average). ``mask="none"``: every query sees all seq_len keys, so S_t is over
+    seq_len keys for every t and M_tt' = 1 / seq_len."""
     t = np.arange(seq_len)
+    if mask == "none":
+        S = np.full(seq_len, _mean_sum_p2(seq_len, score_rms))
+        return S, np.full((seq_len, seq_len), 1.0 / seq_len)
+    if mask != "causal":
+        raise ValueError(f"unknown softmax mask {mask!r}")
+    S = np.array([_mean_sum_p2(k + 1, score_rms) for k in range(seq_len)])
     return S, 1.0 / (np.maximum(t[:, None], t[None, :]) + 1)
 
 
-def attend_out(seq_len: int, score_rms: float, value_rms: float, value_rho: float) -> tuple[float, float]:
-    """(RMS, rho) of causal attention's output for values with RMS value_rms and cross-position
-    correlation value_rho. Per query E|o_t|^2 = r^2 P_t, P_t = (1 - rho) S_t + rho; per pair
+def attend_out(seq_len: int, score_rms: float, value_rms: float, value_rho: float,
+               mask: str = "causal") -> tuple[float, float]:
+    """(RMS, rho) of attention's output (``mask``: see `attend_moments`) for values with RMS value_rms and
+    cross-position correlation value_rho. Per query E|o_t|^2 = r^2 P_t, P_t = (1 - rho) S_t + rho; per pair
     E<o_t, o_t'> = r^2 [(1 - rho) M_tt' + rho]. RMS is over all positions; rho is the mean per-pair
-    cosine (what a per-position norm downstream sees), not a ratio of averages: early queries average
-    few keys and have much larger norms."""
-    S, M = attend_moments(seq_len, round(score_rms, 3))
+    cosine (what a per-position norm downstream sees), not a ratio of averages: with a causal mask early
+    queries average few keys and have much larger norms."""
+    S, M = attend_moments(seq_len, round(score_rms, 3), mask)
     power = (1 - value_rho) * S + value_rho
     cross = (1 - value_rho) * M + value_rho
     cos = cross / np.sqrt(power[:, None] * power[None, :])

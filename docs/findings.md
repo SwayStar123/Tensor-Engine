@@ -184,6 +184,14 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   traced bias zero-init (Graph.bias's default) although nn.Linear / nn.Conv biases start uniform; it now
   passes the recorded init (another agent's edit, committed during the refactor's integration).
 
+- **Softmax declares its mask.** The executor hard-wired causal attention: GraphModel always ran a
+  causal softmax, the unit-scaling attention constants (constants.attend_out) assumed query t averages t
+  + 1 keys, and the frontend ignored is_causal, so non-causal models (HDiT, ViT) were executed and
+  predicted as causal. The softmax op now carries its mask; unmasked attention is executed over every
+  key and its init RMS / correlation predicted with every query averaging all T keys (same i.i.d.-score
+  approximation). The engine's exponent rules do not depend on the mask (both average Theta(T) keys for
+  a typical query). The Lean claims and differential tests still cover only the causal softmax.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**

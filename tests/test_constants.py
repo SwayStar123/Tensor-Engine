@@ -33,6 +33,15 @@ def test_attention_output_scale_and_correlation():
     assert rms < 0.5 and 0 < rho < 1                        # independent values: shrinks, and correlates
 
 
+def test_unmasked_attention_averages_every_key():
+    # uniform weights (zero scores) over all T keys: RMS 1/sqrt(T), and every query's output is the same
+    rms, rho = attend_out(16, 0.0, 1.0, 0.0, mask="none")
+    assert abs(rms - 0.25) < 1e-12 and abs(rho - 1.0) < 1e-12
+    # with random scores, every query sees the same number of keys, unlike the causal mask
+    causal, unmasked = attend_out(16, 1.0, 1.0, 0.0), attend_out(16, 1.0, 1.0, 0.0, mask="none")
+    assert unmasked[0] < causal[0]
+
+
 def model(preset: str, unit_constants: bool):
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, modern=True)

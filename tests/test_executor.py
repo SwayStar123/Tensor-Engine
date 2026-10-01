@@ -71,3 +71,29 @@ def test_inputs_follow_their_encoding():
     assert torch.allclose(rec["W_p"][0], w.T.expand(2, 5, 8))          # position t reads column t
     rms = model.predicted_rms(5, with_rho=True)
     assert rms["W_p"][0][1] == 0.0                                       # positions never share an index
+
+
+def _attention(mask: str) -> Graph:
+    g = Graph()
+    vocab, d, heads, head_dim = g.dim("vocab"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k, v = (g.linear(h, (heads, head_dim), f"W_{c}") for c in "qkv")
+    probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None), "probs", mask=mask)
+    g.loss(g.linear(g.reshape(g.attend(probs, v, "attn"), (d,), "merge"), vocab, "head"))
+    return g
+
+
+@pytest.mark.parametrize("mask", ["causal", "none"])
+def test_softmax_mask_is_executed_and_predicted(mask):
+    graph = _attention(mask)
+    torch.manual_seed(0)
+    model = _model(graph, Shape({"vocab": 256, "d": 64, "heads": 4, "head_dim": 16}, {"width": 1.0}, {}))
+    with torch.no_grad():
+        _, rec = model(torch.randint(0, 256, (64, 16)), record=True)
+    later = rec["probs"][0][:, 0, 1:]                     # what the first query puts on later keys
+    assert (later > 0).all() if mask == "none" else (later == 0).all()
+    measured = rec["attn"][0].pow(2).mean().sqrt().item()
+    predicted = model.predicted_rms(16)["attn"][0]
+    assert abs(measured / predicted - 1) < 0.1, (measured, predicted)
+    with pytest.raises(ValueError):
+        graph.softmax(graph.tensors["scores"], "bad", mask="sliding")
