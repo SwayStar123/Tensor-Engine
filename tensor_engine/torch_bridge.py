@@ -10,8 +10,9 @@ from typing import Callable, Collection, Mapping
 
 import torch
 
-from .graph import Graph, Op, Param, Tensor
+from .graph import Graph, Param
 from .parameterize import Rule
+from .roles import stream_sides, stream_tensors  # noqa: F401  (stream_tensors: re-exported)
 
 
 def multipliers(rules: Mapping[str, Rule], ratios: Mapping[str, float]) -> dict[str, float]:
@@ -76,105 +77,3 @@ def _stored_update_config(optimizer, param: Param, side: str, transposed: bool) 
     args = executor_named(config["direction"]).transposed(config["transform_args"])
     side = {"in": "out", "out": "in"}[config["side"]]
     return {**config, "transform_args": args, "side": side, "out_ndim": len(param.in_dims)}
-
-
-# ----- which side of a weight is the residual stream ------------------------------------------------
-# Ops whose output carries their inputs' feature coordinates (elementwise, per-coordinate and regrouping
-# ops, sums, attention's mixing of values over positions): a vector read or written through them is a
-# vector of the same space. Linear maps and contractions start a new space.
-CARRIES = {"scale", "bias", "gain", "offset", "norm", "act", "rope", "reshape", "expand", "concat", "mul", "add",
-           "lerp", "residual", "stream", "attend"}
-
-
-def _carried(op: Op) -> tuple[Tensor, ...]:
-    """The inputs whose coordinates ``op``'s output carries (attention: the values, not the weights)."""
-    if op.kind == "attend":
-        return op.inputs[1:]
-    return op.inputs if op.kind in CARRIES else ()
-
-
-def _depends_on(t: Tensor, source: Tensor) -> bool:
-    """Whether ``source`` is used to compute ``t``."""
-    seen, todo = set(), [t]
-    while todo:
-        x = todo.pop()
-        if x is source:
-            return True
-        if id(x) not in seen and x.producer is not None:
-            seen.add(id(x))
-            todo.extend(x.producer.inputs)
-    return False
-
-
-def stream_tensors(graph: Graph) -> set[int]:
-    """ids of the residual-stream tensors: the skip input and the output of every residual add, i.e. of
-    a declared stream or residual op, or of an add / lerp ``x + f(x)`` one of whose operands is used to
-    compute the other (the skip; the other is the branch written into the stream)."""
-    out: set[int] = set()
-    for op in graph.ops:
-        if op.kind in ("stream", "residual"):
-            out |= {id(op.inputs[0]), id(op.output)}
-        elif op.kind in ("add", "lerp"):
-            a, b = op.inputs
-            for skip, branch in ((a, b), (b, a)):
-                if skip is not branch and _depends_on(branch, skip):
-                    out |= {id(skip), id(op.output)}
-    return out
-
-
-def stream_sides(graph: Graph) -> dict[str, str]:
-    """For each weight matrix, which of its vectors run along the residual stream: "in" (fan-in vectors)
-    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. nGPT normalises
-    these (the fan-in of W_q / W_up / the head, the fan-out of W_o / W_down / the input embedding), so
-    they are a per-row sphere's side.
-
-    Read from the graph's structure, not from dim names (a traced d -> d weight has the same dim on both
-    sides): a use reads the stream when its input is a stream tensor (`stream_tensors`) carried through
-    coordinate-preserving ops (`CARRIES`: norms, gains, reshapes, ...), and writes it when its output is
-    carried into a stream tensor. A transposed (tied) use swaps the weight's sides. A weight whose uses
-    put the stream on neither side or on both falls back to dims: "out" if its fan-out dims are dims of
-    declared streams and its fan-in dims are not, else "in"."""
-    streams = stream_tensors(graph)
-    consumers: dict[int, list[Op]] = {}
-    for op in graph.ops:
-        for x in _carried(op):
-            consumers.setdefault(id(x), []).append(op)
-
-    def reaches_stream(t: Tensor, step) -> bool:
-        seen, todo = set(), [t]
-        while todo:
-            x = todo.pop()
-            if id(x) in streams:
-                return True
-            if id(x) not in seen:
-                seen.add(id(x))
-                todo.extend(step(x))
-        return False
-
-    def upstream(x: Tensor):
-        return _carried(x.producer) if x.producer is not None else ()
-
-    def downstream(x: Tensor):
-        return [op.output for op in consumers.get(id(x), ())]
-
-    found: dict[str, set[str]] = {}
-    for op in graph.ops:
-        if op.kind != "linear":
-            continue
-        sides = found.setdefault(op.param.name, set())
-        swap = bool(op.attrs.get("transpose"))
-        if reaches_stream(op.inputs[0], upstream):
-            sides.add("out" if swap else "in")
-        if reaches_stream(op.output, downstream):
-            sides.add("in" if swap else "out")
-    stream_dims = {d for op in graph.ops if op.kind == "stream" for d in op.output.dims}
-    result = {}
-    for name, p in graph.params.items():
-        if not p.is_matrix:
-            continue
-        sides = found.get(name, set())
-        if len(sides) == 1:
-            result[name] = next(iter(sides))
-        else:
-            result[name] = "out" if set(p.out_dims) <= stream_dims and not set(p.in_dims) <= stream_dims else "in"
-    return result

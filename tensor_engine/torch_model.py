@@ -12,11 +12,13 @@ attention ops pair positions: ``contract`` produces scores for every (query, key
 pair, ``softmax`` normalises over causal keys, ``attend`` sums values over keys.
 Inputs are token ids (one-hot over the input dim); an input named "positions" is the one-hot
 position index instead (for learned position embeddings). The loss is cross-entropy.
+
+What each op kind does (its execution, parameter init, init-RMS prediction and base constants) is its
+entry in the registry `torch_ops.EXECUTIONS`; the repeated blocks come from `roles.blocks`.
 """
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Mapping
 
 import torch
@@ -24,10 +26,10 @@ import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
 from .parameterize import Rule
+from . import roles
 from . import torch_ops as ops
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
-
 
 
 @dataclass
@@ -44,42 +46,30 @@ class Shape:
         return max(1, round(self.base_depth[stream] * self.ratios.get("depth", 1.0)))
 
 
-def block_ops(graph: Graph) -> dict[str, list[Op]]:
-    """For each stream, the ops of its representative block (repeated L times)."""
-    blocks = {}
-    for start in [op for op in graph.ops if op.kind == "stream"]:
-        name = start.output.name
-        residuals = [i for i, op in enumerate(graph.ops) if op.kind == "residual" and op.attrs["stream"] == name]
-        first, last = graph.ops.index(start), residuals[-1]
-        depends = {start.output}
-        ops = []
-        for op in graph.ops[first + 1:last + 1]:
-            if any(t in depends for t in op.inputs):
-                depends.add(op.output)
-                ops.append(op)
-        blocks[name] = ops
-    return blocks
-
-
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
         """``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
-        carries 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the width
-        dependence into the multiplier too); with ``seq_len``, nonlinear ops (activations, attention's
-        average) are also divided by their theoretical init RMS for unit inputs (`constants.py`), so
-        every tensor starts at unit scale."""
+        carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
+        width dependence into the multiplier too); with ``seq_len``, the ops with a unit-scaling constant
+        (activations, attention's average) are also divided by their theoretical init RMS for unit inputs
+        (`constants.py`), so every tensor starts at unit scale."""
         super().__init__()
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
         self.base_std = dict(base_std or {})
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
-        self.base_multiplier = {op.param.name: self._base_gain(op)
-                                for op in graph.ops if unit and op.kind == "linear"}
-        self.blocks = block_ops(graph)
-        self.in_block = {op: s for s, ops in self.blocks.items() for op in ops}
+        self.blocks = roles.blocks(graph)
+        self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
+        self.base_multiplier: dict[str, float] = {}
+        self.ctx = ops.Context(size=lambda d: shape.size(graph, d.name), base_size=lambda d: shape.base[d.name],
+                               factor=self.factor, init_scale=self._init_scale,
+                               multiplier=lambda op: self.multiplier(op.param.name),
+                               base_residuals=self._base_residuals, base_std=self.base_std, unit=unit)
+        if unit:
+            self.base_multiplier = {op.param.name: ops.execution(op).base_gain(op, self.ctx)
+                                    for op in graph.ops if op.param is not None}
         self.params = torch.nn.ParameterDict()
-        base_std = self.base_std
         for op in graph.ops:
             if op.param is None:
                 continue
@@ -87,28 +77,22 @@ class GraphModel(torch.nn.Module):
             for layer in range(copies):
                 key = self.key(op.param.name, layer)
                 if key not in self.params:   # shared parameters are created at their first use
-                    self.params[key] = self._init(op, rules[op.param.name], base_std)
+                    self.params[key] = self._init(op)
         if unit and seq_len is not None:
             self.op_scale = self.unit_op_scales(seq_len)
 
-    def _base_gain(self, op: Op) -> float:
-        """The base constant that makes a linear op's output O(1) for O(1) weights: 1/sqrt(base fan-in) for
-        dense inputs (CLT), 1 for one-hot inputs (graph inputs: token / position ids select one column)."""
-        if op.inputs and op.inputs[0].producer is None:
-            return 1.0
-        return 1 / math.sqrt(math.prod(self.shape.base[d.name] for d in op.param.in_dims))
+    def _init_scale(self, op: Op) -> float | None:
+        rule = self.rules[op.param.name]
+        return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
+
+    def _base_residuals(self, op: Op) -> int:
+        stream = self.in_block[op]
+        return self.blocks[stream].residuals * self.shape.base_depth[stream]
 
     # ----- init-time scale theory ---------------------------------------------------------------
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
-        rule, p = self.rules[op.param.name], op.param
-        if rule.init_std is None:
-            return 0.0
-        base = self.base_std.get(p.name, 1.0 if self.unit else self._base_gain(op))
-        return base * rule.init_std.value(self.shape.ratios) * self.multiplier(p.name)
-
-    def _size(self, dims) -> int:
-        return math.prod(self.shape.size(self.graph, d.name) for d in dims)
+        return ops.weight_std(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False):
@@ -119,57 +103,17 @@ class GraphModel(torch.nn.Module):
         inputs select one embedding row, so an embedding's output RMS is its weight std;
         ``input_rho``: the chance two positions hold the same token (default 1/vocab, random tokens).
         ``unit_inputs``: every op sees unit-RMS, uncorrelated inputs (unit scaling's op constants).
-        ``make_unit``: set each activation's and attention's output scale (per layer) so its predicted
-        output is exactly unit (unit scaling's op constants).
+        ``make_unit``: set the output scale (per layer) of each op with a unit-scaling constant so its
+        predicted output is exactly unit (unit scaling's op constants).
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
-        from .constants import act_corr, act_rms, attend_out
-        state: dict[Tensor, tuple[float, float]] = {}
+        ctx = replace(self.ctx, seq_len=seq_len, notes={})
+        state: dict[Tensor, ops.Moments] = {}
         out: dict[str, list] = {}
-        scores: dict[Tensor, float] = {}
-
-        def mix(a, b):   # sum of two independent tensors: RMS and correlation combine by power
-            (ra, pa), (rb, pb) = a, b
-            power = ra * ra + rb * rb
-            return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            (x, rho), k = xs[0], op.kind
-            if k == "linear":
-                fi = self._size(op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims)
-                one_hot = op.inputs[0].producer is None
-                y = (self.weight_std(op) * (1.0 if one_hot else x * math.sqrt(fi)) * self.factor(op), rho)
-            elif k in ("bias", "reshape", "stream", "expand"):
-                y = (x, rho)
-            elif k == "rope":
-                y = (x, 0.0)          # a different rotation at every position
-            elif k == "act":
-                y = (act_rms(op.attrs["fn"], x), act_corr(op.attrs["fn"], x, rho))
-            elif k == "norm":
-                gain = self.rules[op.param.name].init_std.value(self.shape.ratios) if op.param is not None else 1.0
-                y = (gain, rho)
-            elif k == "gain":
-                y = (x * self.rules[op.param.name].init_std.value(self.shape.ratios), rho)
-            elif k == "add":
-                y = mix(xs[0], xs[1])
-            elif k == "mul":
-                y = (x * xs[1][0], rho * xs[1][1])
-            elif k == "scale":
-                y = (x * self.factor(op), rho)
-            elif k == "contract":
-                y = (x * xs[1][0] * math.sqrt(self._size(op.attrs["over"])) * self.factor(op), 0.0)
-            elif k == "softmax":
-                scores[op.output] = x
-                y = (float("nan"), 0.0)   # probabilities: not a unit-scale tensor
-            elif k == "attend":
-                y = attend_out(seq_len, scores[op.inputs[0]], xs[1][0], xs[1][1])
-            elif k == "residual" and op.attrs.get("normalized"):
-                y = (1.0, mix(xs[0], (self.factor(op) * xs[1][0], xs[1][1]))[1])
-            elif k == "residual":
-                y = mix(xs[0], (self.factor(op) * xs[1][0], xs[1][1]))
-            else:
-                raise NotImplementedError(k)
-            if make_unit and k in ("act", "attend") and y[0] > 0:
+            y = ops.predict(op, xs, ctx)
+            if make_unit and ops.execution(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])
             state[op.output] = y
@@ -177,27 +121,13 @@ class GraphModel(torch.nn.Module):
 
         for t in self.graph.tensors.values():
             if t.producer is None:
-                size = self._size(t.dims)
+                size = self.ctx.numel(t.dims)
                 state[t] = (1.0, 1.0 / size if input_rho is None else input_rho)
-        done: set[Op] = set()
-        for op in self.graph.ops:
-            if op in done:
-                continue
-            if op in self.in_block:
-                stream = self.graph.tensors[self.in_block[op]]
-                ops = self.blocks[self.in_block[op]]
-                last = [o for o in ops if o.kind == "residual"][-1].output
-                for layer in range(self.shape.blocks(self.in_block[op])):
-                    for block_op in ops:
-                        run(block_op, layer)
-                    state[stream] = state[last]
-                done.update(ops)
-            else:
-                run(op, 0)
+        self._walk(run, state)
         return out
 
     def unit_op_scales(self, seq_len: int) -> dict[tuple[Op, int], float]:
-        """Unit scaling's op constants: divide each activation's and attention's output (per layer)
+        """Unit scaling's op constants: divide the output of each op with a unit-scaling constant (per layer)
         by its predicted init RMS, correlations across positions included, so it starts at unit scale."""
         self.op_scale = {}
         self.predicted_rms(seq_len, make_unit=True)
@@ -207,41 +137,42 @@ class GraphModel(torch.nn.Module):
     def key(name: str, layer: int) -> str:
         return f"{name}__{layer}"
 
-    def _init(self, op: Op, rule: Rule, base_std: Mapping[str, float]) -> torch.nn.Parameter:
-        p = op.param
-        shape = [self.shape.size(self.graph, d.name) for d in p.shape]
-        if rule.init_std is None:
+    def _init(self, op: Op) -> torch.nn.Parameter:
+        shape = [self.shape.size(self.graph, d.name) for d in op.param.shape]
+        scale = self._init_scale(op)
+        if scale is None:
             return torch.nn.Parameter(torch.zeros(shape))
-        scale = rule.init_std.value(self.shape.ratios)
-        if op.kind in ("norm", "gain"):
-            return torch.nn.Parameter(torch.ones(shape) * scale)        # gains start at their scale
-        if op.kind == "bias":
-            return torch.nn.Parameter(torch.zeros(shape))
-        if op.kind == "residual":
-            # a normalised residual's step (nGPT's alpha): at the base shape the steps of all the
-            # stream's blocks sum to ~1, as for nGPT's alpha ~ 1/n_layers
-            stream = self.in_block[op]
-            per_block = sum(o.kind == "residual" for o in self.blocks[stream])
-            base = base_std.get(p.name, 1 / (per_block * self.shape.base_depth[stream]))
-            return torch.nn.Parameter(torch.ones(shape) * base * scale)
-        std = base_std.get(p.name, 1.0 if self.unit else self._base_gain(op))
-        return torch.nn.Parameter(torch.randn(shape) * std * scale)
+        return torch.nn.Parameter(ops.execution(op).init(op, shape, scale, self.ctx))
 
     def multiplier(self, name: str) -> float:
         return self.rules[name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(name, 1.0)
 
     def factor(self, op: Op) -> float:
+        """The op's fused multiplier: fixed, or derived (relative to the base shape) times the op's base
+        value (`torch_ops.Execution.base_factor`)."""
         fixed = op.attrs["factor"]
         if fixed is not None:
             return fixed.value(self.shape.ratios)
-        value = self.factors[op.output.name]
-        if op.kind == "contract":
-            # derived factors are exponents relative to the base shape; a contraction's base value is
-            # unit scaling's: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)
-            value /= math.sqrt(math.prod(self.shape.base[d.name] for d in op.attrs["over"]))
-        return value
+        return ops.execution(op).base_factor(op, self.factors[op.output.name], self.ctx)
 
     # ----- execution ----------------------------------------------------------------------------
+    def _walk(self, run, values: dict) -> None:
+        """Call ``run(op, layer)`` for every op in order, each stream's block once per layer; the next block
+        reads the previous block's output as its stream (``values``: the per-tensor state)."""
+        done: set[Op] = set()
+        for op in self.graph.ops:
+            if op in done:
+                continue
+            if op in self.in_block:
+                block = self.blocks[self.in_block[op]]
+                for layer in range(self.shape.blocks(self.in_block[op])):
+                    for block_op in block.ops:
+                        run(block_op, layer)
+                    values[block.stream] = values[block.output]
+                done.update(block.ops)
+            else:
+                run(op, 0)
+
     def forward(self, tokens: torch.Tensor, record: bool = False, retain_grad: bool = False):
         """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer).
 
@@ -258,64 +189,15 @@ class GraphModel(torch.nn.Module):
                 values[inp] = F.one_hot(ids, size).float()
             else:
                 values[inp] = F.one_hot(tokens, size).float()
-        done: set[Op] = set()
-        for op in self.graph.ops:
-            if op in done:
-                continue
-            if op in self.in_block:
-                stream = self.graph.tensors[self.in_block[op]]
-                ops = self.blocks[self.in_block[op]]
-                last = [o for o in ops if o.kind == "residual"][-1].output
-                for layer in range(self.shape.blocks(self.in_block[op])):
-                    for block_op in ops:
-                        self._run(block_op, values, layer, recorded if record else None)
-                    values[stream] = values[last]   # the next block reads this block's output
-                done.update(ops)
-            else:
-                self._run(op, values, 0, recorded if record else None)
+        self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
     def _run(self, op: Op, values, layer: int, recorded) -> None:
         xs = [values[t] for t in op.inputs]
-        k = op.kind
+        w = None
         if op.param is not None:
             w = self.params[self.key(op.param.name, layer)] * self.multiplier(op.param.name)
-        if k == "linear":
-            out = ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), self.factor(op),
-                             transpose=bool(op.attrs.get("transpose")))
-        elif k == "bias":
-            out = ops.bias(xs[0], w)
-        elif k == "act":
-            out = ops.act(xs[0], op.attrs["fn"])
-        elif k == "norm":
-            out = ops.norm(xs[0], len(op.attrs["over"]), w if op.param is not None else None,
-                           kind=op.attrs.get("norm_kind", "rms"))
-        elif k == "gain":
-            out = ops.gain(xs[0], w)
-        elif k == "add":
-            out = xs[0] + xs[1]
-        elif k == "mul":
-            out = xs[0] * xs[1]
-        elif k == "scale":
-            out = xs[0] * self.factor(op)
-        elif k == "reshape":
-            out = xs[0].reshape(*xs[0].shape[:2], *[self.shape.size(self.graph, d.name) for d in op.output.dims])
-        elif k == "rope":
-            out = ops.rope(xs[0], len(xs[0].shape) - 2 - (len(op.output.dims) - 1))
-        elif k == "contract":
-            out = ops.contract(xs[0], xs[1], len(op.attrs["over"]), self.factor(op))
-        elif k == "softmax":
-            out = ops.causal_softmax(xs[0])
-        elif k == "attend":
-            out = ops.attend(*xs)
-        elif k == "stream":
-            out = xs[0]
-        elif k == "residual" and op.attrs.get("normalized"):
-            out = ops.normalized_residual(xs[0], xs[1], w, self.factor(op))
-        elif k == "residual":
-            out = ops.residual(xs[0], xs[1], self.factor(op))
-        else:
-            raise NotImplementedError(k)
+        out = ops.run(op, xs, w, self.ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
         values[op.output] = out
