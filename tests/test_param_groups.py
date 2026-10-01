@@ -184,3 +184,32 @@ def test_graph_model_groups_are_the_bridge_groups():
     with pytest.raises(ValueError):
         param_groups(model.params, rules, model.shape.ratios, 1e-2, optimizer=geometry.optimizer,
                      engine_name=lambda key: key.rsplit("__", 1)[0])
+
+
+def test_extra_leading_size_one_stored_dims_are_not_rows():
+    """A (1, positions, d) table added directly (traced as an embedding of position ids, stored transposed):
+    the optimizer's matrix view is (positions, d), not (1, positions * d)."""
+    import torch
+    from torch import nn
+
+    from tensor_engine.calculus import MUON
+    from tensor_engine.frontend import trace
+
+    class Table(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.inp = nn.Linear(16, width)
+            self.pos = nn.Parameter(torch.randn(1, 8, width) * 0.02)
+            self.head = nn.Linear(width, 10)
+
+        def forward(self, x):
+            return self.head(self.inp(x) + self.pos)
+
+    from tensor_engine import derive, parameterize
+    t = trace(Table, lambda m: (torch.randn(2, 8, 16),), (32, 64), {"x": "BTF"})
+    rules = parameterize(derive(t.graph), MUON)
+    model = Table(32)
+    groups = {g["name"]: g for g in t.param_groups(model, rules, 32, 1e-3, 1e-8, optimizer=MUON)}
+    g = groups["pos"]
+    p = g["params"][0]
+    assert g["out_ndim"] == 2 and p.shape[:g["out_ndim"]].numel() == 8          # rows: the 8 positions

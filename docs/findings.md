@@ -323,6 +323,12 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   constant (-1/width was refused). A learned table over pairs of positions (an attention bias added to
   scores) is refused as unmodelled instead of being traced as a position-id embedding.
 
+- **Extra leading size-1 stored dims are not optimizer rows.** A parameter stored with extra leading
+  size-1 dims (a (1, positions, d) position table added directly, now traced) was viewed by the
+  optimizer as a (1, positions x d) matrix, so Muon orthogonalised and per-row spheres normalised the
+  wrong matrix; the extra size-1 leading dims are now skipped when forming the optimizer's rows. Adam-
+  like elementwise steps were unaffected.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**

@@ -63,6 +63,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if optimizer is not None:
             group.update(_stored_update_config(optimizer, graph.params[name], sides.get(name, "in"),
                                                name in transposed))
+            # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
+            # coordinates, so the rows the optimizer sees start after them
+            extra = p.dim() - len(graph.params[name].shape)
+            if extra > 0 and all(size == 1 for size in p.shape[:extra]):
+                group["out_ndim"] += extra
         groups.append(group)
     return groups
 
