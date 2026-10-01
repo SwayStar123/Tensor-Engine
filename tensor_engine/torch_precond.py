@@ -90,7 +90,8 @@ class ChainOptimizer(torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
-                kind = group["kind"] if p.dim() > 1 else ("sgd" if group["kind"] == "sgd" else "adam")
+                # vectors follow the chain's vector rule: SGD under SGD, sign under Lion, else Adam
+                kind = group["kind"] if p.dim() > 1 else (group["kind"] if group["kind"] in ("sgd", "lion") else "adam")
                 rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
                 g = p.grad.reshape(rows, -1)
                 state = self.state[p]

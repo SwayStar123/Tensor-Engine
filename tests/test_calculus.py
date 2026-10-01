@@ -213,3 +213,18 @@ def test_soap_on_the_sphere_keeps_the_radius():
     for g in groups:
         if g["sphere"]:
             assert g["params"][0].norm().item() == pytest.approx(radius[g["name"]], rel=1e-4), g["name"]
+
+
+def test_execution_reads_the_transform_from_the_descriptor():
+    """Shampoo^2 executes with its own exponents (1/2, 1/2), not Shampoo's defaults; Lion's vectors take
+    sign steps (the chain's vector rule), not Adam's."""
+    from tensor_engine.torch_optim import update_config
+    from tests.models import mlp
+
+    graph = mlp()
+    w, b = graph.params["W_h1"], graph.params["b_h1"]
+    cfg = update_config(SHAMPOO2, w, True)
+    assert cfg["direction"] == "shampoo" and cfg["transform_args"] == {"e_left": 0.5, "e_right": 0.5}
+    assert update_config(SHAMPOO, w, True)["transform_args"] == {"e_left": 0.25, "e_right": 0.25}
+    assert update_config(LION, b, False)["direction"] == "lion"
+    assert update_config(ADAM, b, False)["direction"] == "adam" and update_config(SGD, b, False)["direction"] == "sgd"

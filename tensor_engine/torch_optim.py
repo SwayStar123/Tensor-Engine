@@ -21,10 +21,11 @@ import torch
 from .calculus import ADAM, Elementwise, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Sphere
 
 
-def orthogonalise(g: torch.Tensor, steps: int = 5) -> torch.Tensor:
-    """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (Muon's quintic)."""
+def orthogonalise(g: torch.Tensor, steps: int = 5, eps: float = 1e-7) -> torch.Tensor:
+    """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (Muon's quintic). ``eps``
+    damps the normalisation by ||G||_F (the engine's `Orthogonal.eps` rule)."""
     a, b, c = 3.4445, -4.7750, 2.0315
-    x = g / (g.norm() + 1e-7)
+    x = g / (g.norm() + eps)
     transposed = x.shape[0] > x.shape[1]
     if transposed:
         x = x.T
@@ -69,23 +70,26 @@ def noise_walk(shape, group: dict, windows, steps: int = 600, eta: float = 1e-3,
             / len(range(burn + k, steps, 7)) / eta for k in windows}
 
 
-def _direction(opt: Optimizer, matrix: bool) -> str:
-    """The update direction this optimizer executes with (a `torch_precond.KINDS` name). Vectors use
-    Adam's, SGD's under SGD. Shampoo runs with exponents 1/4, 1/4 and SOAP two-sided (the defaults)."""
+def _direction(opt: Optimizer, matrix: bool) -> tuple[str, dict]:
+    """How this optimizer executes on a parameter: a `torch_precond.KINDS` name and the transform's own
+    parameters (read from the descriptor, so the executed update is the one the rules were derived
+    for). Vectors follow the chain's vector rule (SGD under SGD, sign under Lion, else Adam)."""
     transform = getattr(opt, "transform", None)
-    if isinstance(transform, Identity):
-        return "sgd"
     if not matrix:
-        return "adam"
-    if isinstance(transform, Orthogonal):
-        return "muon"
+        transform = getattr(opt, "vectors", transform)
+    if isinstance(transform, Identity):
+        return "sgd", {}
     if isinstance(transform, Elementwise) and transform.power == 1:
-        return "adam" if transform.damped else "lion"
+        return ("adam" if transform.damped else "lion"), {}
+    if not matrix:
+        return "adam", {}
+    if isinstance(transform, Orthogonal):
+        return "muon", {}
     if isinstance(transform, Kronecker) and transform.block is None:
-        return "shampoo"
+        return "shampoo", {"e_left": transform.e_left, "e_right": transform.e_right}
     if isinstance(transform, Rotated) and transform.left and transform.right and transform.block is None:
-        return "soap"
-    raise ValueError(f"no torch execution for {opt.name}")
+        return "soap", {}
+    raise ValueError(f"no torch execution for {opt.name} (transform {transform})")
 
 
 def update_config(optimizer: Optimizer, param, matrix: bool, stream_dims=frozenset()) -> dict:
@@ -94,9 +98,11 @@ def update_config(optimizer: Optimizer, param, matrix: bool, stream_dims=frozens
     side = "out" if set(param.out_dims) <= set(stream_dims) and not set(param.in_dims) <= set(stream_dims) else "in"
     if isinstance(optimizer, Sphere):
         inner = optimizer.direction_for(param) if matrix else ADAM
-        return {"direction": _direction(inner, matrix), "sphere": matrix and optimizer.on_sphere(param),
+        kind, args = _direction(inner, matrix)
+        return {"direction": kind, "transform_args": args, "sphere": matrix and optimizer.on_sphere(param),
                 "per": optimizer.per, "step": optimizer.step, "side": side}
-    return {"direction": _direction(optimizer, matrix), "sphere": False, "per": "matrix", "step": "raw", "side": side}
+    kind, args = _direction(optimizer, matrix)
+    return {"direction": kind, "transform_args": args, "sphere": False, "per": "matrix", "step": "raw", "side": side}
 
 
 class EngineOptimizer(torch.optim.Optimizer):
@@ -358,13 +364,14 @@ class EngineOptimizer(torch.optim.Optimizer):
             else:
                 s = {k: v.clone() if torch.is_tensor(v) else v for k, v in state.get("chain", {}).items()}
             betas = (0.0, b2) if self.schedule_free else (b1, b2)
-            u = chain_direction(group["direction"], g.reshape(rows, -1), s, t, betas, group["eps"], group["momentum"])
+            u = chain_direction(group["direction"], g.reshape(rows, -1), s, t, betas, group["eps"], group["momentum"],
+                                **group.get("transform_args", {}))
         elif group["direction"] == "muon":
             if self.schedule_free:
-                u = orthogonalise(g.reshape(rows, -1))
+                u = orthogonalise(g.reshape(rows, -1), eps=group["eps"])
             else:
                 m = state["m"].mul(group["momentum"]).add_(g)
-                u = orthogonalise((g + group["momentum"] * m).reshape(rows, -1))    # Nesterov
+                u = orthogonalise((g + group["momentum"] * m).reshape(rows, -1), eps=group["eps"])    # Nesterov
                 if commit:
                     state["m"] = m
         else:
