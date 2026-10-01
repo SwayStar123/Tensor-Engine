@@ -1,6 +1,6 @@
 """Measure gamma: how the tuned peak lr of a cosine-to-0 schedule shrinks with the run length T.
 
-The anytime theory (findings, 2026-10-02) says a duration-free schedule keeps a bounded loss ratio to
+The anytime theory (findings, 2026-10-01) says a duration-free schedule keeps a bounded loss ratio to
 per-length tuning only if its decay exponent equals gamma, the horizon exponent of the tuned peak
 (eta_peak* ~ T^-gamma), a landscape quantity the SDE argument does not fix (the engine's duration rule
 assumed 1/2). This tunes cosine-to-0 per T on a quarter-octave grid (extended while the best is at an

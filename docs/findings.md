@@ -3,7 +3,59 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
-## 2026-10-02 — Hardening: conformance tests, fixes they found, an honest confinement detector, Lean proofs
+## Current beliefs (summary; updated 2026-10-01, after the audit and hardening)
+
+The dated log below is the record; this section is what is currently believed, and how firmly.
+**Note on scale:** experiments before commit dc7c72e (2026-10-01) ran with embeddings at RMS
+1/sqrt(V) (an executor bug, now fixed). Results marked *pre-fix* need a rerun before they are relied on.
+
+**Established** (formal proof, conformance tests, or several seeds):
+- **Engine exponents conform to the real computation.**
+  - MLP: within 0.15 over 16x width for Adam / SGD / Muon.
+  - Modern transformer: width and depth (CompleteP alpha = 1).
+  - Attention sequence-length gradients (after the audit's fix).
+  - Tests: `tests/test_conformance.py`.
+- **The rules compute from proved claims.** About 150 Lean theorems, no sorry; LP certificates
+  for derivations; Lean-vs-torch differential tests (`docs/formalization.md`). Not yet proved: that
+  `rules.py` applies the right claim with the right arguments (rule-level verification, in progress).
+- **Batch and duration exponents follow the optimizer calculus** (e, p from each transform). The
+  D exponent of 1/2 is under question (see Open).
+- **Duration-free lr-free training** (`EngineOptimizer(lr_free=True, anytime=True)`; hardened eval:
+  shipped optimizer, honest detector, cosine tuned per length to 10% and to 0, r on validation):
+  - it matches per-length tuned cosine up to 2000 steps (gaps -0.004 to +0.006, 2 seeds at 512);
+  - it **trails by ~0.008-0.015 at 8000 steps**, and the gap grows with length.
+  - Theory (noisy quadratic, power-law spectrum): the gap stays bounded only if the decay exponent
+    equals gamma, the horizon exponent of the tuned peak lr. gamma is a landscape quantity
+    (~0.36 estimated vs the engine's 1/2). Being tested (`experiments/anytime_alpha.py`,
+    `experiments/peak_horizon.py`).
+
+**Single seed and/or pre-fix (likely, not established):**
+- Per-group lr constants (~0.05 nats, transfer across width); HyperP best of the geometry presets;
+  nGPT stream hurts at this scale.
+- Calculus-derived lr transfer (Adam / Muon / Shampoo / Lion); SOAP's drift explained by the
+  measured spread.
+- Schedule-free on the sphere: averaging cannot replace annealing.
+- Curvature feedback; confinement schedule; angular-rate statistics (the kappa values were also
+  confounded by sphere curvature, now corrected).
+- Depth coherence magnitudes (own updates coherent; propagated changes incoherent).
+- "Near-zero embedding init is an lr schedule in disguise": likely tied to the pre-fix embedding
+  scale.
+
+**Retracted or superseded:** depth dilution K; the confinement detector firing at step 250; the
+extrapolated-baseline anytime claims; "edge of coherence" exactness; the old SDE "injected noise held
+fixed" reading of anytime (the injected noise grows ~ log t, proved).
+
+**Open:**
+- The duration exponent (gamma) as a measured input.
+- Parameter gradients summing over positions (unmodelled; overlaps the batch eps rule).
+- Alignment derived from the graph (TP bookkeeping, in progress).
+- Rule-level verification and the Master Theorem (in progress).
+- Cross-architecture lr transfer and lr-free vs Prodigy / AdamG / tuned AdamW on ViT and LoRA (the
+  project's stated end goal; not yet run).
+- Rerun of the key pre-fix results with 3 seeds.
+
+
+## 2026-10-01 — Hardening: conformance tests, fixes they found, an honest confinement detector, Lean proofs
 
 **Conformance harness** (`tensor_engine/validate.py`, `tests/test_conformance.py`). For every tensor
 and parameter, the measured log-log slope of forward RMS, loss gradient, stored-parameter gradient and
@@ -25,7 +77,7 @@ per-step change (one optimizer step with the engine's rules) is compared with th
 - **One-hot input base constant (executor bug, fixed).** `GraphModel` gave embeddings the dense
   1/sqrt(fan-in) constant, so the embedding RMS was 1/sqrt(V): 1/16 at V = 256 in **every experiment
   before this commit**. The depth check failed because the tiny stream let the 1/L branches dominate.
-  Results recorded before 2026-10-02 ran with this small embedding. It may matter for the
+  Results recorded before commit dc7c72e ran with this small embedding. It may matter for the
   "near-zero embedding init" finding.
 - **Biases.** The engine treated bias init as unit while the executor zeroed them. Biases are now
   zero-init in the graph by default.

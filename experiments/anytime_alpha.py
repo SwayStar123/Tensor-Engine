@@ -1,4 +1,4 @@
-"""Diagnostic: the anytime decay exponent and averaging power (the long-horizon gap; findings 2026-10-02).
+"""Diagnostic: the anytime decay exponent and averaging power (the long-horizon gap; findings 2026-10-01).
 
 `EngineOptimizer(lr_free=True, anytime=True)` decays the angle as (t/t0)^-1/2 after confinement, the
 engine's duration rule read anytime (an adiabatic assumption, per the audit). This runs the same
