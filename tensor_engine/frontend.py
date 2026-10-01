@@ -450,7 +450,7 @@ class _Builder:
             self.fixed_count(n, spatial, path)
             return Value(x.tensor, x.axes[:2] + [Axis("pos") for _ in s1[2:]])   # positions only
         if isinstance(mod, nn.Flatten):
-            return self.flatten(n, x, mod.start_dim)
+            return self.flatten(n, x, mod.start_dim, mod.end_dim)
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
 
     def param_linear(self, x: Tensor, out: Dim, name: str, weight: torch.Tensor, node: str,
@@ -541,7 +541,8 @@ class _Builder:
         if n1.op == "call_method" and t in ("transpose", "permute") or t in (torch.transpose, torch.permute):
             return self.permute(n1, args)
         if n1.op == "call_method" and t == "flatten" or t is torch.flatten:
-            return self.flatten(n1, args[0], n1.args[1] if len(n1.args) > 1 else n1.kwargs.get("start_dim", 0))
+            start, end = self.literal(n1, 1, "start_dim", 0)[0], self.literal(n1, 2, "end_dim", -1)[0]
+            return self.flatten(n1, args[0], start, end)
         if n1.op == "call_method" and t == "mean" or t is torch.mean:
             return self.mean(n1, args)
         if t is operator.getitem:
@@ -776,18 +777,19 @@ class _Builder:
             return replace(x, axes=axes)
         return Value(self.g.reshape(x.tensor, new, n.name), axes)
 
-    def flatten(self, n, x: Value, start: int) -> Value:
-        rest = x.axes[start:]
-        feats = [a for a in rest if a.role == "feat"]
-        positions = [a for a in rest if a.role == "pos"]
-        sizes_in = [s[start:] for s in self.shapes(n.args[0])]
-        if positions and any(sizes_in[0][k] != 1 for k, a in enumerate(rest) if a.role == "pos"):
+    def flatten(self, n, x: Value, start: int, end: int = -1) -> Value:
+        """Merge axes start..end into one: positions only give one position axis (e.g. ViT's (B, C, H, W) ->
+        (B, C, H * W)); features (with size-1 positions, e.g. after a global pool) give one feature axis."""
+        start, end = start % len(x.axes), end % len(x.axes)
+        group = x.axes[start:end + 1]
+        after = x.axes[end + 1:]
+        if all(a.role == "pos" for a in group):
+            return replace(x, axes=x.axes[:start] + [Axis("pos")] + after)
+        sizes_in = self.shapes(n.args[0])[0]
+        if any(a.role != "feat" and sizes_in[start + k] != 1 for k, a in enumerate(group)):
             raise FrontendError(f"{n.name}: flattening positions into features is not supported")
-        dim = self.dim(*self.sizes(n, -1))
-        axes = x.axes[:start] + [Axis("feat", dim)]
-        if len(feats) == 1 and feats[0].dim == dim:
-            return replace(x, axes=axes)
-        return Value(self.g.reshape(x.tensor, (dim,), n.name), axes)
+        axes = x.axes[:start] + [Axis("feat", self.dim(*self.sizes(n, start)))] + after
+        return self.regroup(n, x, axes)
 
     def mean(self, n, args) -> Value:
         x = args[0]

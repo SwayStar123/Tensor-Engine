@@ -7,6 +7,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
+from experiments.models.vit import ViT
 from tensor_engine.frontend import FrontendError, trace
 
 from .hdit import HDiT
@@ -76,6 +77,38 @@ def test_pooling_needs_a_fixed_number_of_pooled_positions():
     trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"})
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+
+
+IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
+
+
+def vit_rules(build):
+    t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
+    d = derive(t.graph)
+    assert d.issues == []
+    return t, parameterize(d, ADAM)
+
+
+def same_rules(r, reference, names=None):
+    for k in names or reference:
+        assert (r[k].init_std, r[k].lr, r[k].eps) == (reference[k].init_std, reference[k].lr, reference[k].eps), k
+
+
+class FlattenViT(ViT):
+    """The usual patch embedding code: flatten(2) of the (H, W) position grid, then transpose."""
+
+    def forward(self, x):
+        x = self.patch_embed(x).flatten(2).transpose(1, 2)
+        x = x + self.pos_embed(torch.arange(0, x.shape[1], device=x.device))
+        for block in self.blocks:
+            x = block(x)
+        return self.head(self.ln_f(x).mean(dim=1))
+
+
+def test_flattening_position_axes_gives_one_position_axis():
+    _, reference = vit_rules(ViT)
+    _, r = vit_rules(FlattenViT)
+    same_rules(r, reference)
 
 
 def test_tied_head_gets_derived_multiplier():
