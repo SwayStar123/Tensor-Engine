@@ -139,6 +139,34 @@ def test_a_parameter_added_is_a_position_table_or_a_bias():
     assert shift.kind == "bias" and shift.param.zero_init
 
 
+class ClsViT(TableViT):
+    """A CLS token concatenated before the patches; the head reads it."""
+
+    def __init__(self, width: int, **kwargs):
+        super().__init__(width, **kwargs)
+        self.cls = nn.Parameter(torch.zeros(1, 1, width))
+        self.pos = nn.Parameter(torch.randn(1, self.n_patches + 1, width) * 0.02)
+
+    def forward(self, x):
+        x = self.patch_embed(x).flatten(2).transpose(1, 2)
+        x = torch.cat([self.cls.expand(x.shape[0], -1, -1), x], dim=1) + self.pos
+        for block in self.blocks:
+            x = block(x)
+        return self.head(self.ln_f(x)[:, 0])
+
+
+def test_a_cls_token_is_an_embedding_of_one_constant_id():
+    _, reference = vit_rules(TableViT)
+    t, r = vit_rules(ClsViT)
+    same_rules(r, reference, [k for k in reference if k != "shift"])
+    (cat,) = [op for op in t.graph.ops if op.kind == "concat"]
+    assert cat.attrs["along"] == "positions"
+    (cls,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "cls"]
+    assert cls.kind == "linear" and cls.inputs[0].encoding == "one_hot" and cls.param.zero_init
+    assert [d.size for d in cls.param.in_dims] == [Mono()]          # one id
+    assert r["cls"].lr == reference["pos"].lr                        # a fixed-fan-in embedding, like the table
+
+
 def test_tied_head_gets_derived_multiplier():
     _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"}, free={"lm_head": ("width",)})
     assert d.issues == [] and d.factors["lm_head"] == n(-1)

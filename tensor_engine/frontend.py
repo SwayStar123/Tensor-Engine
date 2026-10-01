@@ -878,12 +878,28 @@ class _Builder:
             return replace(x, axes=axes)
         return Value(self.g.slice(x.tensor, new, n.name), axes)
 
-    def concat(self, n, parts, dim: int) -> Value:
-        parts = [v for v in (self.val(p) for p in parts) if isinstance(v, Value)]
-        x = parts[0]
+    def concat(self, n, nodes, dim: int) -> Value:
+        """torch.cat. Along features: a concat op over new feature dims. Along positions (implicit): every part
+        keeps the features, so it is a concat op with the parts' dims (``along="positions"``); a parameter part
+        (a CLS token, ``cls.expand(B, -1, -1)``) is an embedding of a constant id (`param_tensor`)."""
+        pairs = [(node, self.val(node)) for node in nodes]
+        pairs = [(node, v) for node, v in pairs if isinstance(v, Value)]
+        floats = [v for _, v in pairs if v.kind == "float"]
+        if not floats:
+            raise FrontendError(f"{n.name}: concatenation without a computed tensor is not supported")
+        x = floats[0]
         dim %= len(x.axes)
+        if x.axes[dim].role == "pos":
+            parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else v for node, v in pairs]
+            if any(v.kind != "float" or self.feat_dims(v.axes) != self.feat_dims(x.axes) for v in parts):
+                raise FrontendError(f"{n.name}: concatenating along positions tensors with different features")
+            return Value(self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions"),
+                         list(x.axes))
         if x.axes[dim].role != "feat":
-            raise FrontendError(f"{n.name}: concatenation along positions is not supported")
+            raise FrontendError(f"{n.name}: concatenation along the batch axis is not supported")
+        parts = [v for _, v in pairs]
+        if any(v.kind != "float" for v in parts):
+            raise FrontendError(f"{n.name}: concatenating a parameter or table along features is not supported")
         axes = list(x.axes)
         axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
         return Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
