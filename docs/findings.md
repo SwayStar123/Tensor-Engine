@@ -163,6 +163,13 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   "depth"). Blocks now follow the stream's own depth Mono. No derivation changed; only executed models
   of graphs with non-"depth" depth axes (none of the existing experiments) are affected.
 
+- **nGPT's normalised residual renormalises over all stream feature dims.** GraphModel's nGPT residual
+  renormalised only over the stream's last feature dim, so a stream with several feature dims (e.g.
+  (heads, head_dim)) was kept at unit RMS per row instead of per position vector, which is not the
+  hypersphere the engine's normalised-residual rule (unit RMS over the whole stream vector) describes.
+  It now normalises over all of the stream's feature dims. Only executed models with multi-dim
+  normalised streams change (none in the existing experiments); derivations are unaffected.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**
