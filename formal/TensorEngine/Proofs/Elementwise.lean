@@ -529,10 +529,7 @@ theorem add_forward_scaling_holds : add_forward_scaling := by
 theorem add_forward_identity_holds : add_forward_identity := by
   intro Ω _ _ X Y c
   constructor
-  · intro hX hY hind hmean
-    have hXY : ∫ ω, X ω * Y ω = 0 := by
-      rw [hind.integral_fun_mul_eq_mul_integral hX.aestronglyMeasurable hY.aestronglyMeasurable, hmean,
-        zero_mul]
+  · intro hX hY hXY
     have hint : Integrable (fun ω => X ω * Y ω) := hX.integrable_mul hY
     have hexp : ∀ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (X ω ^ 2 + 2 * (X ω * Y ω)) + Y ω ^ 2 := fun ω => by
       simp only [biasAdd]; ring
@@ -550,6 +547,24 @@ theorem add_forward_identity_holds : add_forward_identity := by
     rw [integral_add h1 (integrable_const _), integral_add hX.integrable_sq (hXi.const_mul (2 * c)),
       integral_const_mul, hmean]
     simp
+
+/-- Independence with one factor mean zero gives orthogonality, E[XY] = E[X] E[Y] = 0 (the hypothesis of the
+    weakened `add_forward` / `lerp_forward`). -/
+lemma Elementwise.orth_of_indepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {X Y : Ω → ℝ} (hX : MemLp X 2) (hY : MemLp Y 2) (hind : IndepFun X Y) (hmean : ∫ ω, X ω = 0) :
+    ∫ ω, X ω * Y ω = 0 := by
+  rw [hind.integral_fun_mul_eq_mul_integral hX.aestronglyMeasurable hY.aestronglyMeasurable, hmean, zero_mul]
+
+/-- The earlier, independence form of `add_forward_identity` (independent X, Y with E[X] = 0), a corollary of
+    the orthogonal form. -/
+theorem add_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (X Y : Ω → ℝ) (c : ℝ) :
+    (MemLp X 2 → MemLp Y 2 → IndepFun X Y → ∫ ω, X ω = 0 →
+      ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
+    (MemLp X 2 → ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2) :=
+  ⟨fun hX hY hind hmean =>
+    (add_forward_identity_holds X Y c).1 hX hY (Elementwise.orth_of_indepFun hX hY hind hmean),
+    (add_forward_identity_holds X Y c).2⟩
 
 /-! ### Gain, scale -/
 
@@ -634,19 +649,119 @@ theorem broadcast_backward_adjoint_identity_holds : broadcast_backward_adjoint_i
     refine h.congr_deriv ?_
     simp only [expandVjp_eq, Finset.sum_mul]
 
+/-! #### Second moments of sums of pairwise-uncorrelated terms (only second moments enter)
+
+Local versions of `second_moment_weighted` / `mean_plus_noise_weighted` (Proofs/Common.lean) whose
+hypothesis is pairwise orthogonality `E[W_i W_j] = 0` (i ≠ j) instead of `iIndepFun`; with mean zero this is
+pairwise uncorrelatedness. `Elementwise.orth_of_iIndepFun` recovers the independent case. -/
+
+/-- Independent mean-zero terms are pairwise orthogonal: E[W_i W_j] = E[W_i] E[W_j] = 0 for i ≠ j. -/
+lemma Elementwise.orth_of_iIndepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {n : ℕ} (W : Fin n → Ω → ℝ) (hL2 : ∀ j, MemLp (W j) 2) (hind : iIndepFun W)
+    (hmean : ∀ j, ∫ ω, W j ω = 0) : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0 := fun i j h => by
+  rw [(hind.indepFun h).integral_fun_mul_eq_mul_integral (hL2 i).aestronglyMeasurable
+    (hL2 j).aestronglyMeasurable, hmean i, zero_mul]
+
+/-- E[(Σ_j W_j x_j)²] = Σ_j x_j² E[W_j²] for pairwise orthogonal W_j (E[W_i W_j] = 0, i ≠ j). -/
+theorem Elementwise.second_moment_weighted_orth {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (W : Fin n → Ω → ℝ) (x : Fin n → ℝ)
+    (hL2 : ∀ j, MemLp (W j) 2) (horth : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0) :
+    ∫ ω, (∑ j, W j ω * x j) ^ 2 = ∑ j, x j ^ 2 * ∫ ω, (W j ω) ^ 2 := by
+  have hcross : ∀ i j, ∫ ω, W i ω * W j ω = if i = j then ∫ ω, (W i ω) ^ 2 else 0 := by
+    intro i j
+    split_ifs with h
+    · subst h
+      simp [sq]
+    · exact horth i j h
+  have hint : ∀ i j, Integrable (fun ω => W i ω * W j ω) := fun i j =>
+    (hL2 i).integrable_mul (hL2 j)
+  calc ∫ ω, (∑ j, W j ω * x j) ^ 2
+      = ∫ ω, ∑ i, ∑ j, (W i ω * W j ω) * (x i * x j) := by
+        congr 1
+        ext ω
+        rw [sq, Finset.sum_mul_sum]
+        refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
+        ring
+    _ = ∑ i, ∑ j, (∫ ω, W i ω * W j ω) * (x i * x j) := by
+        rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _]
+        refine Finset.sum_congr rfl fun i _ => ?_
+        rw [integral_finsetSum _ fun j _ => (hint i j).mul_const _]
+        refine Finset.sum_congr rfl fun j _ => ?_
+        exact integral_mul_const _ _
+    _ = ∑ j, x j ^ 2 * ∫ ω, (W j ω) ^ 2 := by
+        simp only [hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
+        refine Finset.sum_congr rfl fun j _ => ?_
+        ring
+
+/-- E[(Σ_j p_j (m + ξ_j))²] = (Σ p)² m² + Σ_j p_j² E[ξ_j²] for mean-zero, pairwise uncorrelated ξ_j and
+    fixed weights p. -/
+theorem Elementwise.mean_plus_noise_weighted_orth {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ) (p : Fin n → ℝ) (m : ℝ) (ξ : Fin n → Ω → ℝ)
+    (hL2 : ∀ j, MemLp (ξ j) 2) (horth : ∀ i j, i ≠ j → ∫ ω, ξ i ω * ξ j ω = 0)
+    (hmean : ∀ j, ∫ ω, ξ j ω = 0) :
+    ∫ ω, (∑ j, p j * (m + ξ j ω)) ^ 2 = (∑ j, p j) ^ 2 * m ^ 2 + ∑ j, p j ^ 2 * ∫ ω, (ξ j ω) ^ 2 := by
+  set X : Ω → ℝ := fun ω => ∑ j, ξ j ω * p j with hX
+  have hnoise : ∫ ω, X ω ^ 2 = ∑ j, p j ^ 2 * ∫ ω, (ξ j ω) ^ 2 :=
+    Elementwise.second_moment_weighted_orth n ξ p hL2 horth
+  have hXL2 : MemLp X 2 := memLp_finsetSum _ fun j _ => (hL2 j).mul_const (p j)
+  have hXint : Integrable X := hXL2.integrable one_le_two
+  have hXmean : ∫ ω, X ω = 0 := by
+    rw [hX, integral_finsetSum _ fun j _ => ((hL2 j).integrable one_le_two).mul_const _]
+    simp [integral_mul_const, hmean]
+  have hexpand : ∀ ω, (∑ j, p j * (m + ξ j ω)) ^ 2
+      = ((∑ j, p j) * m) ^ 2 + (2 * (∑ j, p j) * m) * X ω + X ω ^ 2 := by
+    intro ω
+    have : ∑ j, p j * (m + ξ j ω) = (∑ j, p j) * m + X ω := by
+      rw [hX, Finset.sum_mul, ← Finset.sum_add_distrib]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    rw [this]
+    ring
+  simp_rw [hexpand]
+  have hlin : Integrable (fun ω => ((∑ j, p j) * m) ^ 2 + (2 * (∑ j, p j) * m) * X ω) :=
+    (integrable_const _).add (hXint.const_mul _)
+  rw [integral_add hlin hXL2.integrable_sq, integral_add (integrable_const _) (hXint.const_mul _),
+    integral_const, integral_const_mul, hXmean, hnoise]
+  simp
+  ring
+
 theorem broadcast_backward_sum_scaling_holds : broadcast_backward_sum_scaling := by
   intro N k μ σ hN
   simp only [← Real.rpow_add hN, rpow_sq_eq hN]
   congr 2 <;> ring
 
 theorem broadcast_backward_sum_identity_holds : broadcast_backward_sum_identity := by
-  intro Ω _ _ K n m s ξ j hL2 hind hmean hvar
-  have h := mean_plus_noise_weighted K (fun _ => (1 : ℝ)) m s ξ hL2 hind hmean hvar
+  intro Ω _ _ K n m ξ j hL2 horth hmean
+  have h := Elementwise.mean_plus_noise_weighted_orth K (fun _ => (1 : ℝ)) m ξ hL2 horth hmean
   simp only [one_mul, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, mul_one,
     one_pow] at h
   constructor
   · simpa only [biasVjpB_eq] using h
   · simpa only [expandVjp_eq] using h
+
+/-- `broadcast_backward_sum_identity` for a common second moment s² (the round-2 statement). -/
+theorem broadcast_backward_sum_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (K n : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n)
+    (hL2 : ∀ c, MemLp (ξ c) 2) (horth : ∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0)
+    (hmean : ∀ c, ∫ ω, ξ c ω = 0) (hvar : ∀ c, ∫ ω, (ξ c ω) ^ 2 = s ^ 2) :
+    ∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 ∧
+    ∫ ω, (Ops.expandVjp (fun _ c => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 := by
+  have h := broadcast_backward_sum_identity_holds K n m ξ j hL2 horth hmean
+  simp only [hvar, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at h
+  exact h
+
+/-- The earlier, independence form of `broadcast_backward_sum_identity`, a corollary of the uncorrelated form. -/
+theorem broadcast_backward_sum_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (K n : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n)
+    (hL2 : ∀ c, MemLp (ξ c) 2) (hind : iIndepFun ξ) (hmean : ∀ c, ∫ ω, ξ c ω = 0)
+    (hvar : ∀ c, ∫ ω, (ξ c ω) ^ 2 = s ^ 2) :
+    ∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 ∧
+    ∫ ω, (Ops.expandVjp (fun _ c => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 :=
+  broadcast_backward_sum_identity_equal_moments K n m s ξ j hL2
+    (Elementwise.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 theorem gain_param_gradient_scaling_holds : gain_param_gradient_scaling := by
   intro N k ξ μ σ hN
@@ -654,14 +769,36 @@ theorem gain_param_gradient_scaling_holds : gain_param_gradient_scaling := by
   congr 2 <;> ring
 
 theorem gain_param_gradient_identity_holds : gain_param_gradient_identity := by
-  intro Ω _ _ K n m s ξ x j hL2 hind hmean hvar
-  have h := mean_plus_noise_weighted K (fun c => x c j) m s ξ hL2 hind hmean hvar
+  intro Ω _ _ K n m ξ x j hL2 horth hmean
+  have h := Elementwise.mean_plus_noise_weighted_orth K (fun c => x c j) m ξ hL2 horth hmean
   simp only [gainVjpW_eq]
   rw [← h]
   congr 1
   ext ω
   congr 1
   exact Finset.sum_congr rfl fun c _ => mul_comm _ _
+
+/-- `gain_param_gradient_identity` for a common second moment s² (the round-2 statement). -/
+theorem gain_param_gradient_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (K n : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n)
+    (hL2 : ∀ c, MemLp (ξ c) 2) (horth : ∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0)
+    (hmean : ∀ c, ∫ ω, ξ c ω = 0) (hvar : ∀ c, ∫ ω, (ξ c ω) ^ 2 = s ^ 2) :
+    ∫ ω, (Ops.gainVjpW (fun c _ => m + ξ c ω) x j) ^ 2
+      = (∑ c, x c j) ^ 2 * m ^ 2 + (∑ c, x c j ^ 2) * s ^ 2 := by
+  rw [gain_param_gradient_identity_holds K n m ξ x j hL2 horth hmean, Finset.sum_mul]
+  simp only [hvar]
+
+/-- The earlier, independence form of `gain_param_gradient_identity`, a corollary of the uncorrelated form. -/
+theorem gain_param_gradient_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (K n : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n)
+    (hL2 : ∀ c, MemLp (ξ c) 2) (hind : iIndepFun ξ) (hmean : ∀ c, ∫ ω, ξ c ω = 0)
+    (hvar : ∀ c, ∫ ω, (ξ c ω) ^ 2 = s ^ 2) :
+    ∫ ω, (Ops.gainVjpW (fun c _ => m + ξ c ω) x j) ^ 2
+      = (∑ c, x c j) ^ 2 * m ^ 2 + (∑ c, x c j ^ 2) * s ^ 2 :=
+  gain_param_gradient_identity_equal_moments K n m s ξ x j hL2
+    (Elementwise.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 /-! ### Residual -/
 
@@ -671,8 +808,8 @@ theorem residual_forward_scaling_holds : residual_forward_scaling := by
   congr 2 <;> ring
 
 theorem residual_forward_identity_holds : residual_forward_identity := by
-  intro Ω _ _ L a x0 s b hL2 hind hmean hvar
-  have hsum := second_moment_weighted L s b (fun _ => a) hL2 hind hmean hvar
+  intro Ω _ _ L a x0 b hL2 horth hmean
+  have hsum := Elementwise.second_moment_weighted_orth L b (fun _ => a) hL2 horth
   have hXL2 : MemLp (fun ω => ∑ l, b l ω * a) 2 := memLp_finsetSum _ fun l _ => (hL2 l).mul_const a
   have hXint : Integrable (fun ω => ∑ l, b l ω * a) := hXL2.integrable one_le_two
   have hXmean : ∫ ω, ∑ l, b l ω * a = 0 := by
@@ -685,10 +822,30 @@ theorem residual_forward_identity_holds : residual_forward_identity := by
   have h1 : Integrable (fun ω => x0 ^ 2 + (2 * x0) * (∑ l, b l ω * a)) :=
     (integrable_const _).add (hXint.const_mul _)
   rw [integral_add h1 hXL2.integrable_sq, integral_add (integrable_const _) (hXint.const_mul _),
-    integral_const, integral_const_mul, hXmean, hsum]
-  simp only [probReal_univ, one_smul, mul_zero, add_zero, Finset.sum_const, Finset.card_univ,
-    Fintype.card_fin, nsmul_eq_mul]
+    integral_const, integral_const_mul, hXmean, hsum, Finset.mul_sum]
+  simp only [probReal_univ, one_smul, mul_zero, add_zero]
+
+/-- `residual_forward_identity` for a common second moment s² (the round-2 statement). -/
+theorem residual_forward_identity_equal_moments {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (a x0 s : ℝ) (b : Fin L → Ω → ℝ)
+    (hL2 : ∀ l, MemLp (b l) 2) (horth : ∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0)
+    (hmean : ∀ l, ∫ ω, b l ω = 0) (hvar : ∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) :
+    ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + (L : ℝ) * (a ^ 2 * s ^ 2) := by
+  rw [residual_forward_identity_holds L a x0 b hL2 horth hmean]
+  simp only [hvar, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   ring
+
+/-- The earlier, independence form of `residual_forward_identity` (independent branches), a corollary of the
+    uncorrelated form. -/
+theorem residual_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (L : ℕ) (a x0 s : ℝ) (b : Fin L → Ω → ℝ)
+    (hL2 : ∀ l, MemLp (b l) 2) (hind : iIndepFun b) (hmean : ∀ l, ∫ ω, b l ω = 0)
+    (hvar : ∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) :
+    ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + (L : ℝ) * (a ^ 2 * s ^ 2) :=
+  residual_forward_identity_equal_moments L a x0 s b hL2 (Elementwise.orth_of_iIndepFun b hL2 hind hmean)
+    hmean hvar
 
 theorem residual_backward_scaling_holds : residual_backward_scaling := by
   intro N γ κ hN
@@ -741,10 +898,7 @@ theorem lerp_forward_identity_holds : lerp_forward_identity := by
   refine ⟨fun a b => lerpMix_real a b w, fun a b => ?_, ?_⟩
   · rw [lerpMix_real]
     nlinarith [sq_nonneg (a - w * b), sq_nonneg (w * b + w * a), sq_nonneg (a + w * a)]
-  · intro hX hY hind hXm hYm
-    have hXY : ∫ ω, X ω * Y ω = 0 := by
-      rw [hind.integral_fun_mul_eq_mul_integral hX.aestronglyMeasurable hY.aestronglyMeasurable, hXm,
-        zero_mul]
+  · intro hX hY hXY
     have hint : Integrable (fun ω => X ω * Y ω) := hX.integrable_mul hY
     have hexp : ∀ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2
         = ((1 - w) ^ 2 * X ω ^ 2 + (2 * (1 - w) * w) * (X ω * Y ω)) + w ^ 2 * Y ω ^ 2 := fun ω => by
@@ -756,6 +910,17 @@ theorem lerp_forward_identity_holds : lerp_forward_identity := by
       integral_add (hX.integrable_sq.const_mul _) (hint.const_mul _), integral_const_mul, integral_const_mul,
       integral_const_mul, hXY]
     ring
+
+/-- The earlier, independence form of `lerp_forward_identity` (independent mean-zero X, Y), a corollary of the
+    orthogonal form. -/
+theorem lerp_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (X Y : Ω → ℝ) (w : ℝ) :
+    (∀ a b : ℝ, Ops.lerpMix a b w = a + w * (b - a)) ∧
+    (∀ a b : ℝ, (Ops.lerpMix a b w) ^ 2 ≤ 3 * (a ^ 2 + w ^ 2 * b ^ 2 + w ^ 2 * a ^ 2)) ∧
+    (MemLp X 2 → MemLp Y 2 → IndepFun X Y → ∫ ω, X ω = 0 → ∫ ω, Y ω = 0 →
+      ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 = (1 - w) ^ 2 * (∫ ω, (X ω) ^ 2) + w ^ 2 * ∫ ω, (Y ω) ^ 2) := by
+  obtain ⟨h1, h2, h3⟩ := lerp_forward_identity_holds X Y w
+  exact ⟨h1, h2, fun hX hY hind hXm _ => h3 hX hY (Elementwise.orth_of_indepFun hX hY hind hXm)⟩
 
 theorem lerp_backward_scaling_holds : lerp_backward_scaling := by
   intro N γ σ hN
@@ -793,12 +958,35 @@ theorem lerp_backward_identity_holds : lerp_backward_identity := by
 theorem lerp_delta_scaling_holds : lerp_delta_scaling := by
   intro N α β σ δa δb μ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (congr 1; ring)
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (congr 1; ring)
+
+/-- (t₁ + … + t₇)² ≤ 7 (t₁² + … + t₇²): 7 Σ tᵢ² − (Σ tᵢ)² = Σ_{i<j} (tᵢ − tⱼ)². -/
+lemma sq_sum7_le (t1 t2 t3 t4 t5 t6 t7 : ℝ) :
+    (t1 + t2 + t3 + t4 + t5 + t6 + t7) ^ 2
+      ≤ 7 * (t1 ^ 2 + t2 ^ 2 + t3 ^ 2 + t4 ^ 2 + t5 ^ 2 + t6 ^ 2 + t7 ^ 2) := by
+  nlinarith [sq_nonneg (t1 - t2), sq_nonneg (t1 - t3), sq_nonneg (t1 - t4), sq_nonneg (t1 - t5),
+    sq_nonneg (t1 - t6), sq_nonneg (t1 - t7), sq_nonneg (t2 - t3), sq_nonneg (t2 - t4), sq_nonneg (t2 - t5),
+    sq_nonneg (t2 - t6), sq_nonneg (t2 - t7), sq_nonneg (t3 - t4), sq_nonneg (t3 - t5), sq_nonneg (t3 - t6),
+    sq_nonneg (t3 - t7), sq_nonneg (t4 - t5), sq_nonneg (t4 - t6), sq_nonneg (t4 - t7), sq_nonneg (t5 - t6),
+    sq_nonneg (t5 - t7), sq_nonneg (t6 - t7)]
 
 theorem lerp_delta_identity_holds : lerp_delta_identity := by
-  intro a b w da db dw
-  simp only [lerpMix_real]
-  ring
+  have hid : ∀ a b w da db dw : ℝ, Ops.lerpMix (a + da) (b + db) (w + dw) - Ops.lerpMix a b w
+      = (1 - w) * da + w * db + dw * (b - a) + dw * (db - da) := fun a b w da db dw => by
+    simp only [lerpMix_real]
+    ring
+  refine ⟨hid, fun n a b w da db dw => ?_⟩
+  simp only [hid, meanSquare_eq]
+  simp only [← add_div, ← mul_div_assoc]
+  refine div_le_div_of_nonneg_right ?_ (Nat.cast_nonneg n)
+  simp only [← Finset.sum_add_distrib, Finset.mul_sum]
+  refine Finset.sum_le_sum fun i _ => ?_
+  have h := sq_sum7_le (da i) (-(w i * da i)) (w i * db i) (dw i * b i) (-(dw i * a i)) (dw i * db i)
+    (-(dw i * da i))
+  have e : (1 - w i) * da i + w i * db i + dw i * (b i - a i) + dw i * (db i - da i)
+      = da i + -(w i * da i) + w i * db i + dw i * b i + -(dw i * a i) + dw i * db i + -(dw i * da i) := by ring
+  rw [e]
+  nlinarith [h]
 
 /-! ### concat, expand -/
 
@@ -814,9 +1002,9 @@ lemma sum_sq_concat {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) :
   simp only [concat2_left, concat2_right]
 
 theorem concat_forward_scaling_holds : concat_forward_scaling := by
-  intro N α β hN
-  simp only [rpow_sq_eq hN]
-  congr 2 <;> ring
+  intro N α β sa sb t hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
+  constructor <;> (congr 1; ring)
 
 theorem concat_forward_identity_holds : concat_forward_identity := by
   intro m n a b
@@ -829,7 +1017,7 @@ theorem concat_forward_identity_holds : concat_forward_identity := by
   have hma := meanSquare_nonneg m a
   have hmb := meanSquare_nonneg n b
   have hmc := meanSquare_nonneg (m + n) (Ops.concat2 a b)
-  refine ⟨hsum, fun hpos => ?_, ?_, ?_⟩
+  refine ⟨hsum, fun hpos => ?_, ?_, ?_, ?_⟩
   · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast hpos
     rw [← mul_le_mul_iff_of_pos_left hposR, hsum]
     have h1 : (m : ℝ) * meanSquare m a ≤ m * max (meanSquare m a) (meanSquare n b) :=
@@ -851,6 +1039,20 @@ theorem concat_forward_identity_holds : concat_forward_identity := by
     · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
       rw [div_mul_eq_mul_div, div_le_iff₀ hposR]
       nlinarith [mul_nonneg (Nat.cast_nonneg m) hma]
+  · rcases Nat.eq_zero_or_pos (m + n) with h | h
+    · have hm : m = 0 := by omega
+      have hn : n = 0 := by omega
+      subst hm hn
+      simp [meanSquare_eq]
+    · have hposR : (0 : ℝ) < (m : ℝ) + n := by exact_mod_cast h
+      have hcat : meanSquare (m + n) (Ops.concat2 a b)
+          = (m : ℝ) / (m + n) * meanSquare m a + (n : ℝ) / (m + n) * meanSquare n b := by
+        field_simp
+        linarith [hsum]
+      rw [hcat]
+      have h1 := le_max_left ((m : ℝ) / (m + n) * meanSquare m a) ((n : ℝ) / (m + n) * meanSquare n b)
+      have h2 := le_max_right ((m : ℝ) / (m + n) * meanSquare m a) ((n : ℝ) / (m + n) * meanSquare n b)
+      linarith
 
 theorem expand_forward_scaling_holds : expand_forward_scaling := by
   intro N ξ hN
@@ -871,7 +1073,7 @@ theorem expand_forward_identity_holds : expand_forward_identity := by
 theorem gain_delta_scaling_holds : gain_delta_scaling := by
   intro N σ δ μ ξ hN
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
-  refine ⟨?_, ?_⟩ <;> (congr 1; ring)
+  refine ⟨?_, ?_, ?_⟩ <;> (congr 1; ring)
 
 theorem gain_delta_identity_holds : gain_delta_identity := by
   have hid : ∀ x w dx dw : ℝ, Ops.gainMul (x + dx) (w + dw) - Ops.gainMul x w

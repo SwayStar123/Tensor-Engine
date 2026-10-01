@@ -1,0 +1,254 @@
+/- Text protocol of the `rulecheck` executable (`formal/RuleCheckExe.lean`): one query per stdin line, one answer
+   line per query. Used by `tests/test_rulecheck_differential.py`.
+
+   Query: `<function> key=value key=value ...` (keys in any order; absent keys take the defaults below).
+   Values:
+     mono      `width:1/2,depth:-1` (axis:rational pairs, sorted or not), `1` for the empty monomial
+     opt       a mono, or `_` for None
+     list      `;`-separated monos, `-` for the empty list (optList: items may be `_`)
+     bool      `0` / `1`;  str: a token without spaces
+   Functions and the keys they read (besides the op, parameter, context and assumption keys below):
+     forward            xs                     -> rules.forward(op, xs, p, ctx)
+     delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
+     delta_terms        xs dxs_s dxs_l dxs_p   -> solve._delta_terms (the three channels' terms, `_`-separated;
+                                                  req and emit are not reported)
+     backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
+     param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
+     sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
+     update_gains       fi fo how positions rank (opt)  -> rules.update_gains(fi, fo, how, positions, rank)
+     propagation_gain   fi fo                  -> [rules.propagation_gain(fi, fo, assumptions)]
+     effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
+     init_gain          size                   -> [rules.init_gain(size)]
+     prune              terms                  -> rules._prune(terms)
+     sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
+                                                  field strings (the keys above plus `in`: input tensor indices
+                                                  `.`-separated or `-`, `stream`: the stream's name or `_`), each
+                                                  percent-encoded, `,`-separated (`-`: none); `n_in` graph inputs;
+                                                  `strict=1`: fail on a violated `require_le`.
+                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p;...>
+                                                  streams=<name>opt|...|->` or `error <message>`.
+   Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
+     transpose, positions (opt), norm_kind, over (opt), keys (opt), depth (opt), dilution (opt), normalized,
+     same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name).
+   Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
+   Context keys: channel, factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
+   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), dp (delta_propagation),
+     aa (activation_alignment), gs (gradient_scale), da (depth_alignment), lda (local_depth_alignment),
+     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
+     `_` None).
+   Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
+     `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
+import TensorEngine.Rules.Sweep
+
+namespace TensorEngine.Rules.Protocol
+
+open TensorEngine.Rules
+
+abbrev Fields := List (String × String)
+
+def parseRatTok (s : String) : Except String Rat :=
+  match parseRat s with
+  | some q => pure q
+  | none => throw s!"bad rational '{s}'"
+
+def parseMono (s : String) : Except String Exp := do
+  if s == "1" then return Exp.one
+  let pairs ← (s.splitOn ",").mapM fun item => do
+    match item.splitOn ":" with
+    | [a, q] => pure (a, ← parseRatTok q)
+    | _ => throw s!"bad monomial item '{item}' in '{s}'"
+  return Exp.normalize pairs
+
+def parseOpt (s : String) : Except String (Option Exp) :=
+  if s == "_" then pure none else some <$> parseMono s
+
+def parseList (s : String) : Except String (List Exp) :=
+  if s == "-" then pure [] else (s.splitOn ";").mapM parseMono
+
+def parseOptList (s : String) : Except String (List (Option Exp)) :=
+  if s == "-" then pure [] else (s.splitOn ";").mapM parseOpt
+
+def lookupField (f : Fields) (k : String) : Option String := (f.find? (·.1 == k)).map (·.2)
+
+def str (f : Fields) (k : String) (d : String := "") : String := (lookupField f k).getD d
+def bool (f : Fields) (k : String) : Bool := str f k "0" == "1"
+def mono (f : Fields) (k : String) : Except String Exp :=
+  match lookupField f k with
+  | some s => parseMono s
+  | none => pure Exp.one
+def opt (f : Fields) (k : String) : Except String (Option Exp) :=
+  match lookupField f k with
+  | some s => parseOpt s
+  | none => pure none
+def list (f : Fields) (k : String) : Except String (List Exp) :=
+  match lookupField f k with
+  | some s => parseList s
+  | none => pure []
+def optList (f : Fields) (k : String) : Except String (List (Option Exp)) :=
+  match lookupField f k with
+  | some s => parseOptList s
+  | none => pure []
+
+def parseStructure (item : String) : Except String (String × String) :=
+  match item.splitOn ">" with
+  | [n, h] => pure (n, h)
+  | _ => throw s!"bad structure '{item}'"
+
+def parseRank (item : String) : Except String (String × Exp) :=
+  match item.splitOn ">" with
+  | [n, m] => do pure (n, ← parseMono m)
+  | _ => throw s!"bad update rank '{item}'"
+
+def assumptions (f : Fields) : Except String Assumptions := do
+  let st := str f "st" "-"
+  let structures ← if st == "-" then pure [] else (st.splitOn "|").mapM parseStructure
+  let ur := str f "ur" "-"
+  let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
+  let ic := str f "ic" "_"
+  let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
+  return { updateAlignment := str f "ua" "aligned", structures, deltaPropagation := str f "dp" "spectral",
+           activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
+           depthAlignment := str f "da" "diluted", localDepthAlignment := str f "lda" "diluted",
+           valueIndependence := str f "vi" "1", updateRanks, initCoherent }
+
+def opInfo (f : Fields) : Except String OpInfo := do
+  let pname := str f "pname" "_"
+  return { kind := str f "kind", fn := str f "fn", paramName := if pname == "_" then none else some pname,
+           paramFanIn := ← mono f "pin", paramFanOut := ← mono f "pout", transpose := bool f "transpose",
+           positions := ← opt f "positions", normKind := str f "norm_kind", over := ← opt f "over",
+           keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
+           normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
+           outputSize := ← mono f "outsize", outputName := str f "oname" }
+
+def params (f : Fields) : Except String (Option ParamScales) := do
+  if !bool f "p" then return none
+  return some { sigma := ← opt f "sigma", mu := ← opt f "mu", grown := ← opt f "grown" }
+
+def context (f : Fields) : Except String Ctx := do
+  return { assumptions := ← assumptions f, channel := str f "channel" "shared", factor := ← opt f "factor",
+           exact := ← opt f "exact" }
+
+def showOpt : Option Exp → String
+  | some e => e.toStr
+  | none => "_"
+
+def showOptList (xs : List (Option Exp)) : String :=
+  if xs.isEmpty then "-" else ";".intercalate (xs.map showOpt)
+
+def showEffects (s : Effects) : String :=
+  let req := if s.requires.isEmpty then "-"
+    else ";".intercalate (s.requires.map fun (e, b) => s!"{e.toStr}<={b.toStr}")
+  let em := if s.emits.isEmpty then "-" else ";".intercalate (s.emits.map fun (c, e) => s!"{c}>{e.toStr}")
+  s!"req={req} emit={em}"
+
+def runRule (m : RuleM (List (Option Exp))) : String :=
+  match m.run {} with
+  | .ok (out, s) => s!"ok terms={showOptList out} {showEffects s}"
+  | .error e => s!"error {e}"
+
+def some' (m : RuleM (List Exp)) : RuleM (List (Option Exp)) := (·.map some) <$> m
+
+
+def hexDigit (c : Char) : Option Nat :=
+  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
+  else if 'a' ≤ c && c ≤ 'f' then some (c.toNat - 'a'.toNat + 10)
+  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
+  else none
+
+/-- Undo Python's `urllib.parse.quote` (UTF-8 bytes as `%XX`). -/
+def pctDecode (s : String) : Except String String := do
+  let rec go : List Char → List UInt8 → Except String (List UInt8)
+    | [], acc => pure acc.reverse
+    | '%' :: a :: b :: rest, acc => match hexDigit a, hexDigit b with
+      | some x, some y => go rest ((16 * x + y).toUInt8 :: acc)
+      | _, _ => throw s!"bad escape in '{s}'"
+    | c :: rest, acc => go rest ((String.singleton c).toUTF8.toList.reverse ++ acc)
+  let bytes ← go s.toList []
+  match String.fromUTF8? (ByteArray.mk bytes.toArray) with
+  | some t => pure t
+  | none => throw s!"bad UTF-8 in '{s}'"
+
+def parseFields (toks : List String) : Fields :=
+  toks.map fun t => match t.splitOn "=" with
+    | k :: rest => (k, "=".intercalate rest)
+    | [] => ("", "")
+
+def parseGOp (enc : String) : Except String GOp := do
+  let f := parseFields (((← pctDecode enc).splitOn " ").filter (· ≠ ""))
+  let ins := str f "in" "-"
+  let inputs ← if ins == "-" then pure [] else (ins.splitOn ".").mapM fun t => match t.toNat? with
+    | some n => pure n
+    | none => throw s!"bad input index '{t}'"
+  let stream := str f "stream" "_"
+  return { op := ← opInfo f, inputs, p := ← params f, ctx := ← context f,
+           stream := if stream == "_" then none else some stream }
+
+def showVal (v : ChangeVal) : String :=
+  s!"{v.1.toStr}~{showOpt v.2.1}~{showOpt v.2.2.1}~{showOpt v.2.2.2}"
+
+def showStreams (S : Streams) : String :=
+  if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v}")
+
+def answerSweep (f : Fields) : Except String String := do
+  let enc := str f "ops" "-"
+  let ops ← if enc == "-" then pure [] else (enc.splitOn ",").mapM parseGOp
+  let nIn ← match (str f "n_in" "0").toNat? with
+    | some n => pure n
+    | none => throw "bad n_in"
+  match evaluateStreams (bool f "strict") ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 with
+  | some (vals, S, conv, k) =>
+    let vs := if vals.isEmpty then "-" else ";".intercalate (vals.map showVal)
+    return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"
+  | none => throw "a rule failed"
+
+def answer (fn : String) (f : Fields) : Except String String := do
+  let ctx ← context f
+  let a := ctx.assumptions
+  if fn == "forward" then
+    return runRule (some' (forward (← opInfo f) (← list f "xs") (← params f) ctx))
+  if fn == "delta" then
+    return runRule (some' (delta (← opInfo f) (← list f "xs") (← optList f "dxs") (← params f) ctx))
+  if fn == "delta_terms" then
+    -- the three channels' terms, separated by `_`
+    let m := deltaChannels (← opInfo f) (← list f "xs") (← optList f "dxs_s") (← optList f "dxs_l")
+      (← optList f "dxs_p") (← params f) ctx
+    return match m.run {} with
+      | .ok ((tS, tL, tP), _) =>
+        s!"ok terms={showOptList (tS.map some ++ [none] ++ tL.map some ++ [none] ++ tP.map some)} req=- emit=-"
+      | .error e => s!"error {e}"
+  if fn == "backward" then
+    return runRule (backward (← opInfo f) (← list f "xs") (← mono f "g") (← params f) ctx.factor a)
+  if fn == "param_activation" then
+    let op ← opInfo f
+    let xs ← list f "xs"
+    return runRule ((fun e => [some e]) <$> paramActivation op xs a (ctx.factor.getD Exp.one))
+  if fn == "sum_gains" then
+    return runRule (some' (sumGains (← mono f "size") (str f "how") (← mono f "diluted")))
+  if fn == "update_gains" then
+    return runRule (some' (updateGains (← mono f "fi") (← mono f "fo") (str f "how") (← mono f "positions")
+      (← opt f "rank")))
+  if fn == "propagation_gain" then
+    return runRule ((fun e => [some e]) <$> propagationGain (← mono f "fi") (← mono f "fo") a)
+  if fn == "effective_count" then
+    return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
+  if fn == "init_gain" then
+    return runRule (pure [some (initGain (← mono f "size"))])
+  if fn == "sweep" then
+    return ← answerSweep f
+  if fn == "prune" then
+    return runRule (pure ((prune (← list f "terms")).map some))
+  throw s!"unknown function '{fn}'"
+
+/-- One answer line for one query line. -/
+def evalLine (line : String) : String :=
+  match (line.splitOn " ").filter (· ≠ "") with
+  | [] => "error empty query"
+  | fn :: toks =>
+    let fields : Fields := toks.map fun t => match t.splitOn "=" with
+      | k :: rest => (k, "=".intercalate rest)
+      | [] => ("", "")
+    match answer fn fields with
+    | .ok s => s
+    | .error e => s!"error {e}"
+
+end TensorEngine.Rules.Protocol

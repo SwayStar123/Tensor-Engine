@@ -16,8 +16,8 @@ from tensor_engine import Mono, calculus
 from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated
 from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, FLAT_SINGULAR_VALUE, GRAFT_NORM,
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                                  ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_RANK_ONE, SGD_MOMENTUM, SIGN_STEP,
-                                  SPECTRAL_ENTRY_SCALE)
+                                  ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
+                                  SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 
 F = Fraction
 ONE = Mono()
@@ -47,7 +47,8 @@ def test_every_claim_of_the_area_is_covered_here():
     names = {c.name for c in CALCULUS.CLAIMS}
     assert names == {"rank_one_frobenius", "spectral_entry_scale", "flat_singular_value", "gram_eigenvalue",
                      "kronecker_rank_one", "kronecker_singular_map", "adam_step_bound", "sign_step", "sgd_momentum",
-                     "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one"}
+                     "adam_damping", "orthogonal_damping", "kronecker_damping", "graft_norm", "rotated_rank_one",
+                     "rotated_damping"}
 
 
 # ---------------------------------------------------------------- (a) the claims' readings equal the transforms'
@@ -328,3 +329,133 @@ def test_rotated_and_grafted_come_from_their_claims(monkeypatch):
     monkeypatch.undo()
     _patch(monkeypatch, "ORTHOGONAL_DAMPING", ORTHOGONAL_DAMPING, frob=2)
     assert graft.eps(g, fi, fo) == (Orthogonal().entry(g, fi, fo) + (fi + fo) / 2) * 2
+
+
+# ---------------------------------------------------------------- SOAP's damping (`rotated_damping`)
+
+ROTATIONS = (Rotated(True, True), Rotated(True, False), Rotated(False, True),
+             Rotated(True, True, spread=(F(3, 4), F(1, 5))), Rotated(True, False, spread=F(1, 2)),
+             Rotated(True, True, block=(Mono.of(width=F(1, 2)), ONE)))
+
+
+def _sides(t, fi, fo):
+    """The fans each rotated side collects (spread s: fan^(1-s); an unrotated side: 1)."""
+    b_in, b_out = (fi, fo) if t.block is None else t.block
+    s_left, s_right = t._spreads
+    return dict(rotated_out=b_out * (1 - s_left) if t.left else ONE,
+                rotated_in=b_in * (1 - s_right) if t.right else ONE)
+
+
+@pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
+def test_rotated_eps_is_the_rotated_damping_reading(g, fans):
+    """`Rotated.eps` (rank one, any sides / spread / block) is the claim's reading: g + rotated_out/2 + rotated_in/2;
+    `Rotated.entry` off the two-sided spread-0 case is minus the collected norm (grad = 1)."""
+    fi, fo = fans
+    for t in ROTATIONS:
+        assert t.eps(g, fi, fo) == _scalar(ROTATED_DAMPING, grad=g, **_sides(t, fi, fo)), t
+        if not (t.left and t.right and t._spreads == (0, 0)):
+            assert t.entry(g, fi, fo) == -_scalar(ROTATED_DAMPING, grad=ONE, **_sides(t, fi, fo)), t
+
+
+def test_executed_soap_first_step_damping():
+    """`rotated_damping`, two-sided: the executed SOAP step (`torch_precond.chain_direction`, t = 1) on G = a b^T is
+    (|a||b| / (|a||b| + eps)) (a/|a|)(b/|b|)^T: eps is compared with ||G||_F; scaling G and eps by c changes nothing."""
+    from tensor_engine.torch_precond import chain_direction
+    gen = torch.Generator().manual_seed(11)
+    a, b = torch.randn(6, generator=gen, dtype=torch.float64), torch.randn(4, generator=gen, dtype=torch.float64)
+    G = torch.outer(a, b)
+    frob = (a.norm() * b.norm()).item()
+    unit = torch.outer(a / a.norm(), b / b.norm())
+    for eps in (1e-3 * frob, 0.5 * frob, frob, 10 * frob):
+        u = chain_direction("soap", G, {}, 1, (0.9, 0.99), eps)
+        assert torch.allclose(u, frob / (frob + eps) * unit, rtol=1e-9, atol=1e-12), eps
+        c = 37.0
+        uc = chain_direction("soap", c * G, {}, 1, (0.9, 0.99), c * eps)
+        assert torch.allclose(uc, u, rtol=1e-9, atol=1e-12), eps
+
+
+def test_one_sided_soap_damping_formula():
+    """`rotated_damping`, one-sided (left only; not executed anywhere, so a check of the stated formula): the
+    rotated gradient QL^T G is the single row |a| b and the step's entry is (a_i/|a|) |a| b_j / (|a||b_j| + eps)."""
+    gen = torch.Generator().manual_seed(12)
+    a, b = torch.randn(6, generator=gen, dtype=torch.float64), torch.randn(4, generator=gen, dtype=torch.float64)
+    QL = _frame(a, 3)
+    rotated = QL.T @ torch.outer(a, b)
+    assert torch.allclose(rotated[0], a.norm() * b, atol=1e-12) and torch.allclose(rotated[1:], torch.zeros(5, 4, dtype=torch.float64),
+                                                                                    atol=1e-12)
+    for eps in (1e-3, 0.7, 5.0):
+        step = QL @ (rotated / (rotated.square().sqrt() + eps))
+        expected = torch.outer(a / a.norm(), a.norm() * b / (a.norm() * b.abs() + eps))
+        assert torch.allclose(step, expected, atol=1e-12), eps
+
+
+# needs rule integration
+def test_rotated_eps_comes_from_its_claim(monkeypatch):
+    g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
+    changed = _with_terms(ROTATED_DAMPING, _coefs(ROTATED_DAMPING, rotated_out=1, rotated_in=F(1, 4)))
+    monkeypatch.setattr(calculus, "ROTATED_DAMPING", changed, raising=False)
+    assert Rotated(True, True).eps(g, fi, fo) == g + fo + fi / 4
+    assert Rotated(True, False).eps(g, fi, fo) == g + fo
+    assert Rotated(True, False).entry(g, fi, fo) == -fo
+    assert Rotated(False, True, spread=F(1, 2)).eps(g, fi, fo) == g + fi / 8
+
+
+
+# ----- Muon's rank: r = min(R, fan_in, fan_out), R the orthogonalised gradient's rank (`spectral_entry_scale`) ---------
+
+# needs rule integration
+@pytest.mark.parametrize("g,fans", list(itertools.product(GRADS, FANS)))
+def test_orthogonal_rank_cap(g, fans):
+    """R = 1 is the rank-one entry, R >= the fans the full one, in between the claim at rank R; R on an axis of its own
+    (unordered with the fans) gives the min of the two readings, an Envelope."""
+    fi, fo = fans
+    assert Orthogonal(rank=ONE).entry(g, fi, fo) == Orthogonal(rank="one").entry(g, fi, fo)
+    assert Orthogonal(rank=fi.max(fo) * 2).entry(g, fi, fo) == Orthogonal().entry(g, fi, fo)
+    half = fi.min(fo) / 2
+    assert Orthogonal(rank=half).entry(g, fi, fo) == _scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=half, fan_in=fi,
+                                                              fan_out=fo)
+    own = Mono.of(positions=1)
+    entry = Orthogonal(rank=own).entry(g, fi, fo)
+    if fi.min(fo) == ONE:
+        assert entry == Orthogonal(rank="one").entry(g, fi, fo)
+    else:
+        assert isinstance(entry, calculus.Envelope) and entry.kind == "min"
+        assert set(entry.terms) == {_scalar(SPECTRAL_ENTRY_SCALE, sing=ONE, rank=r, fan_in=fi, fan_out=fo)
+                                    for r in (own, fi.min(fo))}
+
+
+# needs rule integration
+def test_orthogonal_rank_cap_cancels_in_the_lr():
+    """Muon's lr is the same in every rank regime: the stored update and the entries both scale with min(R, n), so the
+    derived envelope of mu minus the entry's envelope is one power law (R on its own axis, positions)."""
+    from tensor_engine import derive_for, parameterize
+    from tests.models import mlp
+    rules_by_rank = {}
+    for rank in ("full", "one", Mono.of(positions=1)):
+        opt = calculus.Chain(Orthogonal(rank=rank), "muon")
+        d = derive_for(mlp(2), opt)
+        rules_by_rank[str(rank)] = {name: r.lr for name, r in parameterize(d, opt).items()}
+    assert rules_by_rank["full"] == rules_by_rank["one"] == rules_by_rank["positions"]
+
+
+
+def test_orthogonal_rank_cap_leaves_gradients_and_eps_unchanged():
+    """The rank cap R changes only the stored update size: gradient scales (also on coupled directions, where the solver
+    evaluates the graph along sampled rays and must map R with it) and every eps / lr / wd are the same for R on its
+    own axis as for the default."""
+    from tensor_engine import derive_for, parameterize
+    from tests.models import mlp
+    out = {}
+    for rank in ("full", Mono.of(positions=1)):
+        opt = calculus.Chain(Orthogonal(rank=rank), "muon")
+        d = derive_for(mlp(2), opt)
+        rules = parameterize(d, opt)
+        out[str(rank)] = ({n: r.grad_out for n, r in d.params.items()}, {n: (r.lr, r.eps, r.weight_decay)
+                                                                          for n, r in rules.items()})
+    assert out["full"] == out["positions"]
+
+
+@pytest.mark.parametrize("rank", [Mono.of(width=-1), Mono.of(positions=1, width="-1/2"), "half"])
+def test_orthogonal_rank_is_validated(rank):
+    with pytest.raises(ValueError):
+        Orthogonal(rank=rank)

@@ -1,0 +1,74 @@
+/- Exponent vectors: the Lean model of `tensor_engine/exponents.py`'s `Mono` (Lean core only, no Mathlib, so the
+   `rulecheck` executable links without Mathlib's object code; `Rat` is core's, the same type as Mathlib's `ℚ`).
+
+   An `Exp` is a list of (axis, exponent) pairs, sorted by axis with no zero exponent: the same canonical form as
+   `Mono.powers` (Python sorts the axis names by code point, as `String`'s `<` does). So `=` on `Exp` (decidable,
+   structural) is equality of monomials, and printing is deterministic. Every operation goes through
+   `Exp.build`, which rebuilds the canonical form from a coordinate function, so the soundness proofs only
+   need `get_build` (the coordinates of a built vector), never the list structure. -/
+
+namespace TensorEngine.Rules
+
+/-- A monomial in the scaling axes: `[("depth", -1), ("width", 1/2)]` is width^(1/2) depth^(-1). -/
+abbrev Exp := List (String × Rat)
+
+namespace Exp
+
+/-- The exponent of one axis (0 if absent): `Mono.get`. -/
+def get (e : Exp) (a : String) : Rat :=
+  match e.find? (fun p => p.1 == a) with
+  | some p => p.2
+  | none => 0
+
+def axes (e : Exp) : List String := e.map (·.1)
+
+/-- Sorted, duplicate-free axis list. -/
+def sortAxes (axes : List String) : List String :=
+  (axes.eraseDups).mergeSort (fun a b => !decide (b < a))
+
+/-- The canonical vector with coordinates `f` on `axes` (zero coordinates dropped). -/
+def build (axes : List String) (f : String → Rat) : Exp :=
+  (sortAxes axes).filterMap fun a => if f a == 0 then none else some (a, f a)
+
+/-- Pointwise combination over the union of the axes: `Mono._combine`. -/
+def combine (op : Rat → Rat → Rat) (e g : Exp) : Exp :=
+  build (e.axes ++ g.axes) fun a => op (e.get a) (g.get a)
+
+def one : Exp := []
+
+def add (e g : Exp) : Exp := combine (· + ·) e g
+def sub (e g : Exp) : Exp := combine (· - ·) e g
+/-- `Mono.max`: componentwise max. -/
+def max (e g : Exp) : Exp := combine (fun x y => if x ≤ y then y else x) e g
+/-- `Mono.min`: componentwise min. -/
+def min (e g : Exp) : Exp := combine (fun x y => if x ≤ y then x else y) e g
+/-- `Mono.__mul__` by a rational. -/
+def smul (k : Rat) (e : Exp) : Exp := build e.axes fun a => k * e.get a
+def neg (e : Exp) : Exp := smul (-1) e
+
+instance : Add Exp := ⟨add⟩
+instance : Sub Exp := ⟨sub⟩
+
+/-- `Mono.le`: componentwise `≤` (over the union of the axes). -/
+def le (e g : Exp) : Bool := (e.axes ++ g.axes).all fun a => decide (e.get a ≤ g.get a)
+
+/-- `exponents.mono_max`: max of a list, `none` if empty. -/
+def maxList : List Exp → Option Exp
+  | [] => none
+  | e :: es => some (es.foldl max e)
+
+/-- Canonical form of an arbitrary pair list (later pairs of a repeated axis win, as in `Mono.from_dict`). -/
+def normalize (pairs : List (String × Rat)) : Exp :=
+  build (pairs.map (·.1)) fun a => match pairs.reverse.find? (fun p => p.1 == a) with
+    | some p => p.2
+    | none => 0
+
+def ratToString (q : Rat) : String := if q.den = 1 then toString q.num else s!"{q.num}/{q.den}"
+
+/-- Printed form (protocol of `RuleCheckExe.lean`): `width:1/2,depth:-1`, and `1` for the empty monomial. -/
+def toStr (e : Exp) : String :=
+  if e.isEmpty then "1" else ",".intercalate (e.map fun (a, q) => s!"{a}:{ratToString q}")
+
+end Exp
+
+end TensorEngine.Rules

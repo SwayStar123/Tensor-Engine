@@ -12,9 +12,10 @@ From that the module derives what the engine otherwise configures:
 * `init_coherence`: for every contraction over a growing dim (a linear map summing over its growing
   side, or `contract` over a growing dim), whether it is coherent at init: E[w x] (or E[a b]) can be
   nonzero, a law-of-large-numbers sum (size n), or exactly zero, leaving a CLT fluctuation (size
-  sqrt(n)). The engine assumes the CLT case except for ``contract(a, a)``. Weight reuse breaks that:
-  a tied head acts on a stream that contains its own columns; shared query/key projections give
-  E[q k] = E[a a'] != 0.
+  sqrt(n)). The engine reads this analysis (`rules.Assumptions.init_coherent` defaults to it, filled in
+  by `solve.resolve_assumptions`): the CLT case unless weight reuse makes a contraction coherent, as
+  when a tied head acts on a stream that contains its own columns, or shared query/key projections
+  give E[q k] = E[a a'] != 0 (``contract(a, a)`` is read as coherent whatever this says).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
   passed through W^T (TP's Z-dot term): a coherent part of the init action. (Same order as the
   Gaussian part for a matrix whose sides grow alike, so no exponent changes.)
@@ -30,7 +31,7 @@ The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .graph import Graph, Op, Param
 
@@ -88,7 +89,6 @@ def shared_sources(p: dict, q: dict) -> list[str]:
 
 
 ODD_ACTS = {"tanh", "identity"}
-ZERO_AT_ZERO = {"relu", "tanh", "gelu", "silu", "identity"}
 
 
 def _grows(dims) -> bool:
@@ -116,8 +116,10 @@ class Contraction:
     op: str                  # output tensor name
     kind: str                # "linear" or "contract"
     coherent: bool           # E[...] can be nonzero (LLN); False: exactly zero (CLT fluctuation)
-    engine: bool             # what the engine's forward rule assumes (coherent only for contract(a, a))
+    engine: bool             # what the engine's forward rule assumes by default: since round 2 the derived value
+                             # (Assumptions.init_coherent defaults to this analysis), or contract(a, a)
     reason: str
+    self_contraction: bool = False   # contract(a, a): the engine reads its diagonal whatever init_coherent says
 
     def __str__(self) -> str:
         tag = "coherent (LLN)" if self.coherent else "independent (CLT)"
@@ -156,22 +158,26 @@ def init_provenance(graph: Graph) -> InitProvenance:
         name, k = op.output.name, op.kind
         if k == "linear":
             p, x = op.param, xs[0]
-            src = {p.name: -1}
+            src = source(p.name)
             kind = kind_of(p)
             if p.zero_init:
                 y = {}
             elif kind == "nn":
                 transpose = bool(op.attrs.get("transpose"))
-                y = par_mul(x, src)
+                # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
+                # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
+                # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
+                y = par_mul(_without_own(x), src)
                 if (p.name, not transpose) in hist:             # x passed through the other side: Z-dot term,
                     out.zdot.append(name)                       # a combination of the vectors fed to it
-                    y = par_merge(y, fed[(p.name, not transpose)])
+                    f = fed[(p.name, not transpose)]
+                    y = par_merge(y, zdot_parity(f, x, par_mul(_without_own(f), src)))
                 fed[(p.name, transpose)] = par_merge(fed[(p.name, transpose)], x)                     if (p.name, transpose) in fed else dict(x)
                 hist = hist | {(p.name, transpose)}
             elif _grows(_summed_side(op)):                      # a moment of the weight's vectors with x
                 coherent = not odd_product(src, x)
                 reason = (f"input shares source {p.name}" if coherent else f"input independent of {p.name}")
-                out.contractions.append(Contraction(name, "linear", coherent, False, reason))
+                out.contractions.append(Contraction(name, "linear", coherent, coherent, reason))
                 y = {}                                          # an LLN limit is deterministic
             else:                                               # columns times fixed-size inputs
                 y = par_mul(x, src)
@@ -202,11 +208,12 @@ def init_provenance(graph: Graph) -> InitProvenance:
                 if a is b:
                     reason = "an operand with itself"
                 elif coherent:
-                    shared = shared_sources(xs[0], xs[1])
+                    shared = [k for k in shared_sources(xs[0], xs[1]) if not k.endswith(OWN)]
                     reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
                 else:
-                    reason = "odd under " + ", ".join(odd_sources(xs[0], xs[1]))
-                out.contractions.append(Contraction(name, "contract", coherent, a is b, reason))
+                    reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(OWN) else k
+                                                      for k in odd_sources(xs[0], xs[1]))
+                out.contractions.append(Contraction(name, "contract", coherent, coherent or a is b, reason, a is b))
                 y = {}
             else:
                 y = par_mul(xs[0], xs[1])
@@ -214,6 +221,34 @@ def init_provenance(graph: Graph) -> InitProvenance:
             raise NotImplementedError(k)
         par[name], trans[name] = y, hist
     return out
+
+
+def source(name: str) -> dict:
+    """Parity of a random init object: odd under flipping it (key ``name``: the exact symmetry, which propagates
+    through everything computed from it) and under flipping its own values only (key ``name~``). In the
+    infinite-width limit the Gaussian part Z-hat^{Wx} of a product with a two-sided growing W is a leaf of W's
+    Gaussian family, whose joint law depends on its inputs only through deterministic Gram entries E[x x'] (not on
+    x's coordinates; Z-hat^{Wx} need not be independent of x: for x = phi(Z-hat^{Wh}), Cov(Z-hat^{Wx}, Z-hat^{Wh}) =
+    E[h x]). So the own-values flip of a source K != W fixes every W-leaf, and that of W negates all of them; both
+    preserve the joint law, and the own-values flip does not pass through such products (`init_provenance`). Both
+    keys are symmetries of the limit; a moment odd under either is exactly zero there."""
+    return {name: -1, name + OWN: -1}
+
+
+OWN = "~"
+
+
+def _without_own(p: dict) -> dict:
+    """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
+    return {k: v for k, v in p.items() if not k.endswith(OWN)}
+
+
+def zdot_parity(fed: dict, x: dict, fed_leaf: dict) -> dict:
+    """Parity of a Z-dot term of W x (x passed through W^T): sum_f f E[dZ^x / dZ-hat^{W^T f}], a fed vector f times a
+    coefficient that flips with x and with the Gaussian Z-hat^{W^T f} (parity ``fed_leaf``). Under an exact flip this is
+    x's parity times W's (as the Gaussian part); under an own-values flip it is f's times x's, which the fed vector's
+    parity alone would miss."""
+    return par_mul(par_mul(fed, x), fed_leaf)
 
 
 def _merge_all(ps):
@@ -227,9 +262,16 @@ def init_coherence(graph: Graph) -> list[Contraction]:
     return init_provenance(graph).contractions
 
 
-def coherence_disagreements(graph: Graph) -> list[Contraction]:
-    """Growing contractions whose derived init coherence differs from the engine's assumption."""
-    return [c for c in init_coherence(graph) if c.coherent != c.engine]
+def coherence_disagreements(graph: Graph, init_coherent: tuple[str, ...] | None = None) -> list[Contraction]:
+    """Growing contractions whose derived init coherence differs from the engine's assumption: by default the
+    engine uses this analysis (none differ); ``init_coherent`` (as `rules.Assumptions.init_coherent`) overrides it
+    (contract(a, a) is always coherent)."""
+    out = []
+    for c in init_coherence(graph):
+        engine = c.engine if init_coherent is None else c.op in init_coherent or c.self_contraction
+        if c.coherent != engine:
+            out.append(replace(c, engine=engine))
+    return out
 
 
 # ----- update structure ---------------------------------------------------------------------------
@@ -310,129 +352,17 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
 
 # ----- exact-zero dataflow over steps -------------------------------------------------------------
 
-def first_steps(graph: Graph, steps: int = 4) -> dict[str, dict[str, int | None]]:
+def first_steps(graph: Graph, steps: int = 4) -> dict[str, dict[str, int]]:
     """From which step each tensor's change ("delta", 1-based updates), each tensor's loss gradient
     ("grad", 1-based: the gradient used by update t) and each parameter's update ("update") is not
-    exactly zero. None: zero for the first ``steps`` steps."""
-    nonzero_param = {n: (not p.zero_init) if p.is_matrix else _vector_nonzero(graph, n) for n, p in graph.params.items()}
-    first: dict[str, dict] = {"delta": {}, "grad": {}, "update": {}}
-    prev_updated: set[str] = set()
-    for t in range(1, steps + 1):
-        value = _forward_nonzero(graph, nonzero_param)
-        grad = _backward_nonzero(graph, value, nonzero_param)
-        updated = set()
-        for op in graph.ops:
-            if op.param is None or not grad.get(op.output.name):
-                continue
-            if op.kind == "linear" and not value[op.inputs[0].name]:
-                continue
-            if op.kind in ("gain", "norm") and not value[op.inputs[0].name]:
-                continue
-            updated.add(op.param.name)
-        changed = _changed(graph, value, nonzero_param, prev_updated)
-        for name in graph.tensors:
-            if grad.get(name):
-                first["grad"].setdefault(name, t)
-            if t > 1 and changed.get(name):
-                first["delta"].setdefault(name, t - 1)
-        for n in updated:
-            first["update"].setdefault(n, t)
-        for n in updated:
-            nonzero_param[n] = True
-        prev_updated = updated
-    value = _forward_nonzero(graph, nonzero_param)
-    changed = _changed(graph, value, nonzero_param, prev_updated)
-    for name in graph.tensors:
-        if changed.get(name):
-            first["delta"].setdefault(name, steps)
-    return first
+    exactly zero; absent: zero for the first ``steps`` steps. A view of `onset.onset`, the single
+    structural-zero analysis (it also rejects nothing here: ``strict=False``)."""
+    from .onset import onset
+    on = onset(graph, strict=False)
 
-
-def _vector_nonzero(graph: Graph, name: str) -> bool:
-    ops = [op for op in graph.ops if op.param is not None and op.param.name == name]
-    return any(op.kind != "bias" for op in ops)     # gains / residual steps start nonzero, biases at zero
-
-
-def _forward_nonzero(graph: Graph, w: dict) -> dict[str, bool]:
-    v = {t.name: True for t in graph.tensors.values() if t.producer is None}
-    for op in graph.ops:
-        xs = [v[t.name] for t in op.inputs]
-        k = op.kind
-        if k == "linear":
-            y = w[op.param.name] and xs[0]
-        elif k == "bias":
-            y = xs[0] or w[op.param.name]
-        elif k == "act":
-            y = xs[0] or op.attrs["fn"] not in ZERO_AT_ZERO
-        elif k in ("mul", "contract"):
-            y = xs[0] and xs[1]
-        elif k == "attend":
-            y = xs[1]
-        elif k in ("add", "lerp", "concat"):
-            y = any(xs)
-        elif k in ("softmax", "offset"):
-            y = True
-        elif k == "gain":
-            y = xs[0] and w[op.param.name]
-        elif k == "residual":
-            y = xs[0] or xs[1]
-        else:
-            y = xs[0]
-        v[op.output.name] = y
-    return v
-
-
-def _backward_nonzero(graph: Graph, v: dict, w: dict) -> dict[str, bool]:
-    g = {t.name: False for t in graph.tensors.values()}
-    for t in graph.loss_inputs:
-        g[t.name] = True
-    for op in reversed(graph.ops):
-        go = g[op.output.name]
-        if not go:
-            continue
-        k, ins = op.kind, op.inputs
-        if k == "linear":
-            passes = [w[op.param.name]]
-        elif k in ("mul", "contract"):
-            passes = [v[ins[1].name], v[ins[0].name]]
-        elif k == "attend":
-            passes = [v[ins[1].name], True]
-        elif k == "gain":
-            passes = [w[op.param.name]]
-        elif k == "act":
-            passes = [v[ins[0].name] or op.attrs["fn"] != "relu"]
-        elif k == "norm":
-            passes = [v[ins[0].name]]
-        elif k == "lerp":
-            passes = [True, True]
-        else:
-            passes = [True] * len(ins)
-        for t, ok in zip(ins, passes):
-            if ok:
-                g[t.name] = True
-    return g
-
-
-def _changed(graph: Graph, v: dict, w: dict, updated: set) -> dict[str, bool]:
-    """Which tensors changed in the forward pass after the parameters in ``updated`` moved."""
-    c = {t.name: False for t in graph.tensors.values() if t.producer is None}
-    for op in graph.ops:
-        xs = [c[t.name] for t in op.inputs]
-        own = op.param is not None and op.param.name in updated
-        k = op.kind
-        if k == "linear":
-            y = (own and v[op.inputs[0].name]) or (xs[0] and w[op.param.name])
-        elif k in ("mul", "contract"):
-            a, b = op.inputs
-            y = (xs[0] and v[b.name]) or (xs[1] and v[a.name])
-        elif k == "attend":
-            y = xs[0] and v[op.inputs[1].name] or xs[1]
-        elif k == "gain":
-            y = own and v[op.inputs[0].name] or (xs[0] and w[op.param.name])
-        else:
-            y = own or any(xs)
-        c[op.output.name] = y
-    return c
+    def within(d):
+        return {k: v for k, v in d.items() if v is not None and v <= steps}
+    return {"delta": within(on.change), "grad": within(on.grad), "update": within(on.update)}
 
 
 # ----- training-time coherence (delta_propagation, activation_alignment) ----------------------------

@@ -12,9 +12,10 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 
 def test_zero_init_keeps_learning_rates_and_reports_zero():
     """A zero-initialised weight is built from aligned updates; for readouts and hidden layers the
-    aligned action lands on the same exponents as the random init would, so lrs are unchanged."""
-    base = parameterize(derive(mlp()), ADAM)
-    zero = parameterize(derive(mlp(), init={"W_out": "zero", "W_h1": "zero"}), ADAM)
+    aligned action lands on the same exponents as the random init would, so lrs are unchanged.
+    (Random biases: with zero biases, two consecutive zero matrices are an exact saddle, which derive rejects.)"""
+    base = parameterize(derive(mlp(zero_bias=False)), ADAM)
+    zero = parameterize(derive(mlp(zero_bias=False), init={"W_out": "zero", "W_h1": "zero"}), ADAM)
     for name in ("W_out", "W_h1"):
         assert zero[name].init_std is None
         assert zero[name].lr == base[name].lr

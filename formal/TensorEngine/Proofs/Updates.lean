@@ -365,9 +365,15 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
 /-! ### Flat (orthogonalised, Muon) update -/
 
 theorem flat_update_action_scaling_holds : flat_update_action_scaling := by
-  intro N o f r α ξ hN
+  intro N o f q p α ξ hN1
+  have hN : 0 < N := lt_of_lt_of_le one_pos hN1
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_sub hN]
-  congr 1; ring
+  -- N^(-min(q, p)/2) = max(N^(-q/2), N^(-p/2)) for N ≥ 1: the larger term has the smaller rank
+  rcases le_total q p with h | h
+  · rw [min_eq_left h, max_eq_left (Real.rpow_le_rpow_of_exponent_le hN1 (by linarith))]
+    congr 1; ring
+  · rw [min_eq_right h, max_eq_right (Real.rpow_le_rpow_of_exponent_le hN1 (by linarith))]
+    congr 1; ring
 
 /-- Σ_a (Σ_b A_ab z_b)² = Σ_b z_b² when the columns of A are orthonormal (Σ_a A_ab A_ab' = δ). -/
 lemma Updates.sum_sq_of_orthonormal {p q : ℕ} (A : Fin p → Fin q → ℝ) (z : Fin q → ℝ)
@@ -388,7 +394,7 @@ theorem flat_update_action_identity_holds : flat_update_action_identity := by
   intro m n k Q x
   simp only [linear_apply, mul_pow]
   rw [← Finset.sum_mul]
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · intro hQ
     set y : Fin m → ℝ := fun i => ∑ j, Q i j * x j with hy
     -- Σ_j x_j (Qᵀ y)_j = |y|²  and  |Qᵀ y|² = |y|² (rows of Q orthonormal = columns of Qᵀ)
@@ -414,6 +420,34 @@ theorem flat_update_action_identity_holds : flat_update_action_identity := by
     · rw [sum_sq_of_orthonormal Q x hQ]; ring
     · calc ∑ i, ∑ j, Q i j ^ 2 = ∑ j, ∑ i, Q i j * Q i j := by rw [Finset.sum_comm]; simp [sq]
         _ = n := by simp [hQ]
+  · -- any rank r: Q = U Vᵀ with orthonormal columns in U and V
+    intro r U V hU hV
+    rw [← Finset.sum_mul]
+    set w : Fin r → ℝ := fun c => ∑ j', V j' c * x j' with hw
+    have hy : ∀ i, ∑ j, (∑ c, U i c * V j c) * x j = ∑ c, U i c * w c := fun i => by
+      simp only [hw, Finset.mul_sum, Finset.sum_mul]
+      rw [Finset.sum_comm]
+      exact Finset.sum_congr rfl fun c _ => Finset.sum_congr rfl fun j _ => by ring
+    -- Σ_j x_j (V w)_j = |w|²  and  |V w|² = |w|²
+    have h1 : ∑ j, x j * ∑ c, V j c * w c = ∑ c, w c ^ 2 := by
+      simp only [Finset.mul_sum]
+      rw [Finset.sum_comm]
+      refine Finset.sum_congr rfl fun c _ => ?_
+      rw [sq, hw]
+      simp only [Finset.sum_mul]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    have h2 : ∑ j, (∑ c, V j c * w c) ^ 2 = ∑ c, w c ^ 2 := sum_sq_of_orthonormal V w hV
+    have h3 : ∑ j, (x j - ∑ c, V j c * w c) ^ 2
+        = ∑ j, x j ^ 2 - 2 * ∑ j, x j * ∑ c, V j c * w c + ∑ j, (∑ c, V j c * w c) ^ 2 := by
+      rw [Finset.mul_sum, ← Finset.sum_sub_distrib, ← Finset.sum_add_distrib]
+      exact Finset.sum_congr rfl fun j _ => by ring
+    refine ⟨?_, ?_⟩
+    · simp only [hy]
+      rw [sum_sq_of_orthonormal U w hU, h3, h1, h2]; ring
+    · calc ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = ∑ j, ∑ i, (∑ c, U i c * V j c) ^ 2 := Finset.sum_comm
+        _ = ∑ j, ∑ c, V j c ^ 2 := Finset.sum_congr rfl fun j _ => sum_sq_of_orthonormal U (fun c => V j c) hU
+        _ = ∑ c, ∑ j, V j c * V j c := by rw [Finset.sum_comm]; simp [sq]
+        _ = r := by simp [hV]
 
 /-! ### Newton-Schulz (Muon's `orthogonalise`) -/
 

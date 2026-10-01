@@ -8,7 +8,7 @@ Every scaling rule is built from a few exact finite-size identities. Each `Claim
   * Lean 4 (Mathlib) statement templates, filled in with the coefficients and constants.
 
 The claims live in one module per area (`sums`, `linear`, `norm`, `attention`, `elementwise`, `updates`,
-`calculus`, `schedules`, `solver`, `composition`), so several people (or agents) can work on different
+`calculus`, `schedules`, `solver`, `composition`, `steps`, `gaussian`, `limits`, `rulecheck`), so several people (or agents) can work on different
 areas without touching the same files. For area <A> (its Lean name, e.g. ``Norm``):
   * ``formal/TensorEngine/Generated/<A>.lean``: the statements (GENERATED from the area module);
   * ``formal/TensorEngine/Proofs/<A>.lean``: their proofs, one ``<claim>_identity_holds`` (and
@@ -33,21 +33,32 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import attention, calculus, composition, elementwise, linear, norm, schedules, solver, sums, updates
+from . import (act_lower, attention, calculus, coefficients, composition, elementwise, gaussian, limits, linear, norm,
+               pairing, positivity, programs, rulecheck, schedules, solver, steps, sums, updates)
+from .act_lower import *         # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
 from .calculus import *           # noqa: F401,F403
+from .coefficients import *      # noqa: F401,F403
 from .composition import *        # noqa: F401,F403
 from .elementwise import *        # noqa: F401,F403
+from .gaussian import *           # noqa: F401,F403
+from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
 from .norm import *               # noqa: F401,F403
+from .pairing import *           # noqa: F401,F403
+from .positivity import *        # noqa: F401,F403
+from .programs import *          # noqa: F401,F403
+from .rulecheck import *          # noqa: F401,F403
 from .schedules import *          # noqa: F401,F403
 from .solver import *             # noqa: F401,F403
+from .steps import *              # noqa: F401,F403
 from .sums import *               # noqa: F401,F403
 from .updates import *            # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
-                             composition)}
+                             composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
+                             coefficients)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 AREA_OF = {c.name: area for area, m in AREAS.items() for c in m.CLAIMS}
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):

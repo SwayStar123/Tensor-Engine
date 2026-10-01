@@ -26,7 +26,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   spot.
 - **L3:** composition through a network under stated independence hypotheses. These fail in real
   training (gradients reuse W^T); that is where the engine's alignment assumptions live.
-- **L4:** the Tensor Programs Master Theorem (limits). Not planned.
+- **L4:** the Tensor Programs Master Theorem (limits). Partial (round 2): see the L4 section.
 
 ## Infrastructure
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
@@ -43,12 +43,21 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 
 ## L2 — sums (behind every rule)
 - [x] Sum of mean + independent noise: E[(Σ(m+ξ_j))²] = K²m² + Ks² (`sum_gains`, `init_gain`)
-- [ ] Weaken independence to pairwise uncorrelated (strictly more general; the proofs only use it)
-- [ ] Diluted / fractional sums (K_eff = K^β): the coherent-fraction model as a statement
+- [x] Weaken independence to pairwise uncorrelated (round 2): `sum_of_mean_plus_noise`, `linear_init_forward` (random x;
+  W's row uncorrelated, independent of x), `linear_backward_random`, `attend_mean_plus_noise`, `contract_init_forward`,
+  contract / attend backward; elementwise `add_forward`, `lerp_forward` (only ∫XY = 0), `broadcast_backward_sum`,
+  `gain_param_gradient`, `residual_forward` (pairwise orthogonal, per-term second moments; equal-moment and round-1
+  independent forms kept as corollaries `*_independent` / `*_of_indep` / `*_equal_moments`). `mul_forward` keeps
+  independence (X, Y uncorrelated is not enough: E[(XY)²] needs X², Y² uncorrelated; tested)
+- [x] Diluted / fractional sums: `equicorrelated_sum` (unit terms, pairwise correlation c: E[(Σ)²] = K + K(K−1)c, within
+  a factor 2 of K + K²c); routes `rules.sum_gains` / `_effective_count`. Justifies the reading max(k − k_eff/2, k/2) for
+  any K_eff ≥ 1; which c a sum has (diluted by P_eff, fraction β) stays the rule's assumption
 
 ## L2 — forward rules (`rules.forward`)
 - [x] linear, random init: E[(ΣW_j x_j)²] = s²Σx_j²
-- [ ] linear, zero init (grown part) — reduces to the update action items below
+- [x] linear, zero init (grown part): `linear_zero_init_grown` (the grown weight Σ dW_s acts as the sum of the update
+  actions, exactly; for an aligned history = one aligned update); routes `rules.forward` (linear, zero init). For
+  flat / sign / independent structures, that the accumulated sum acts like one update of that structure is assumed
 - [x] bias / add / offset: E[(X+Y)²] = E X² + E Y² (independent, one mean zero); (x+y)² ≤ 2(x²+y²) for deltas (`add_forward`, `add_bound`)
 - [x] act — relu: E[relu(z)²] = v/2 exactly (`act_relu_forward`; `constants.act_rms` reads it); tanh / silu / sigmoid: bounds and brackets, Lipschitz deltas, VJPs (gelu: no Float erf, not covered)
 - [x] norm (RMSNorm): mean(out²) = g² · ms/(ms+ε) ≤ g² (uniform gain; `rms_norm_output`)
@@ -70,6 +79,15 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] residual: stack E[out²] = x0² + L a² s² for independent branches at init (`residual_forward`)
 - [x] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
 - [x] lerp, offset, concat, expand (HDiT ops)
+- [x] concat as the exact size-weighted mean square, ms(cat) = Σ size_i ms_i / Σ size_i: per part scale_i +
+  (size_i − total)/2, two-sided up to the number of parts (`concat_forward`, routes `rules._concat` for forward and
+  delta; round 2: was the max over the parts, which over-estimates a small part at a large scale). Backward: each
+  part gets its slice of g, read as g (`reshape_forward`'s slice; g's entries alike over the parts, as at init), and in
+  training also g + x_i − x_cat (a downstream grown weight's part of g ∝ cat(xs)); total = the largest part's size
+- [x] gain / lerp deltas: the exact product identities with the second-order terms (`gain_delta`: [σ+dx, μ+x, grown+dx];
+  `lerp_delta`: + grown+db, grown+da, with a proved 7-term mean-square bound; round 2: the rules had only the
+  first-order terms). Changes the learned logit scale's step from n^1/2 to 1 in `deep_transformer(logit_scale=True)`
+  (pre-norm and normalized stream): its input (μP logits) is n^-1/2 at init but changes by Θ(1)
 
 ## L2 — backward rules (`rules.backward`)
 - [x] linear: `Ops.linearT` is the adjoint / VJP of `Ops.linear` (`linear_backward_adjoint`, HasDerivAt);
@@ -109,8 +127,9 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   - [x] Rotated rank one: two-sided SOAP on a rank-one G gives the unit rank-one (a/|a|)(b/|b|)ᵀ
     (`rotated_rank_one`; `spread`, one-sided and full-rank SOAP are not covered and stay unrouted)
   - [x] Grafted: ‖(‖A‖/‖B‖) B‖_F = ‖A‖_F (`graft_norm`; spectral = Frobenius needs low stable rank, assumed)
-- [ ] calculus eps: Adam / Adafactor (`adam_damping`, degree 1 / 2), Muon (`orthogonal_damping`), Shampoo
-  (`kronecker_damping`), grafted done and routed; SOAP's rank-one / one-sided eps (`g + _rotated`) not covered
+- [x] calculus eps: Adam / Adafactor (`adam_damping`, degree 1 / 2), Muon (`orthogonal_damping`), Shampoo
+  (`kronecker_damping`), grafted; SOAP (round 2: `rotated_damping`, two-sided and one-sided on a rank-one G, step 1;
+  matches the executed `torch_precond` SOAP; routes `calculus.Rotated.eps`; the spread reduction is an assumption)
 - [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 0.0028 (`newton_schulz_band`) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
   values after 5 steps) — ties `orthogonalise` to the Orthogonal transform
 
@@ -127,10 +146,142 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
 - [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 5 derivations, 400+ LPs verified exactly in Python)
 
-## L3 — composition (research; hypotheses stated)
-- [ ] Two-layer MLP at init: forward and backward scales from the per-op lemmas under independence
-- [ ] Residual stack at init (CompleteP's 1/L branches): stream scale bounded over depth
-- [ ] One SGD/Adam step on a two-layer net: where independence fails (Wᵀ reuse) and what replaces it
+## Rule fixes from the Tensor Programs limit (round 2)
+- [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
+  from the graph); a coherent linear use reads `linear_init_coherent` (x_j = c W_ij + z_j: E[y] = k c n s², exact second
+  moment; reading σ + fan_in + x + factor), a coherent contract reads `contract_self_diagonal` (extended: E[a_c b_c] = ρ
+  gives E[S] = factor d ρ, E[S²] ≥ its square). Tied head at init n^-1/2 → 1; unit-scaled tied / shared-QK no longer
+  blow up. Assumed: the own-row component is a Θ(1) fraction of the input
+- [x] Muon's rank: `Orthogonal(rank=R)` caps the update rank at min(R, fan_in, fan_out) (`flat_update_action`, any-rank
+  identity proved); default R ≥ every fan (unchanged)
 
-## L4
-- [ ] (not planned) Tensor Programs Master Theorem
+## Rule-level verification (`claims/rulecheck.py`, `formal/TensorEngine/Rules/`)
+Both real engine bugs so far were rules.py applying a correct fact wrongly; the claims layer cannot catch that.
+- [x] Executable Lean model of the rules (`Rules/Model.lean`: forward, delta in all three channels with requirements and
+  emits, backward, param_activation and their helpers, all 19 op kinds; claims' coefficients generated from the
+  Python claims by `tests/gen_rulecheck_claims.py`), evaluated by the `rulecheck` exe
+- [x] Differential test (`tests/test_rulecheck_differential.py`): the model equals rules.py exactly on every rule call of
+  the behaviour-dump derivations plus randomly shifted copies; it catches both historical
+  bugs (attention backward's sum over keys, sigmoid) and a swapped contract backward when re-introduced (45,517 queries
+  after the init-coherence / rank-cap change, incl. a rank-capped Muon and `solve._delta_terms`). rules.py and the model must change together
+- [x] Soundness (upper bounds along rays; 124 theorems): generic `exponent_sound`, `_present`, `_prune`, `sum_gains`,
+  `update_gains` per structure; per-op theorems about the model for every forward kind, delta in all channels and
+  structures (incl. normalized residual, softmax), backward (incl. linear at init / non-aligned, normalized residual,
+  shape ops), param_activation; `hid` discharged from the proven claim identities for linear init / coherent, rms norm,
+  relu, gain, add, mul, residual stack. Graph theorems fed by the per-op theorems: forward
+  (`rule_model_forward_graph_from_claims`, via an inductive of per-op hypotheses), backward (reverse order, ops reading a
+  tensor in several slots), change channels (`change_graph_sound`; linear's emitted local term). The model's
+  `deltaChannels` equals `solve._delta_terms` (differential test, 45,517 queries)
+- [ ] Open: the residual stream's change S and its sweep to a fixed point are not modelled (a supplied hypothesis);
+  per-channel delta bridges exist only for linear; identity-activation fall-through, l2 norm without gain, zero-init
+  linear with non-aligned updates, backward concat not in the graph inductives; solve continues past a violated
+  requirement (an issue) where the model fails; inputs read with a negative coefficient need lower bounds (Positivity)
+- Findings acted on (round 2, dump unchanged): norm delta no longer takes a componentwise min of power laws (it
+  under-estimates on rays where both axes grow; now the saturated bound unless ordered); lerp backward to the start is
+  max(g, g + σ) (was g); dead `gradient_sum_gain` removed
+
+## Nondegeneracy (lower bounds; `claims/positivity.py`, `pairing.py`, `coefficients.py`; `tensor_engine/nondegeneracy.py`)
+- [x] At init: per-primitive lower bounds with local side conditions (`positivity.py`: generic non-cancellation for
+  nonnegatively correlated sums and strict dominance; softmax Σp² ≥ 1/K for any scores; attend noise; rms / l2 norm
+  output (eps ≤ ms); lerp, offset, self-contraction, GLU product, norm and softmax backward at init; Gaussian
+  kurtosis) and the ATTAINS table classifying every returned term of every rule (by role) as exact / lower / upper_only (192 entries:
+  52 / 29 / 111,
+  completeness-tested)
+- [x] In training, step 1: descent pairing ⟨G, T(G)⟩ > 0 for every executed transform on unconstrained parameters
+  (SGD, sign / Lion, Adam step 1, Newton–Schulz Muon (≥ 0.68‖G‖_* in its band), Shampoo with clamped roots, SOAP step 1,
+  grafting); momentum at step ≥ 2 provably need not pair; on a sphere (retraction) a step descends iff ⟨P_T G, u⟩ > 0:
+  SGD does, sign / Adam / Lion / Muon steps can ascend (proved counterexample) (`pairing.py`)
+- [x] Activations (`act_lower.py`): Gaussian lower bounds (1/4)min(v,1) ≤ E tanh², v/4 ≤ E silu² ≤ v/2, E relu'² = 1/2,
+  E tanh'² ≥ 1/√(1+4v), E σ'² ≥ 1/(16√(1+v)), E silu'² ≥ 1/8; moment-only (any L⁴ law) forms; GP kernel stays > 0 for
+  any non-zero activation; kernel-checkable rational brackets of seven Gaussian moments (atoms for the certificates)
+- [x] Onset ("Θ(1) from step k") by structural zeros, and witness paths from the LP duals (`nondegeneracy.py`); an
+  exact zero-init saddle (e.g. two consecutive zero matrices with zero biases) is now rejected by `derive`
+- [x] Coefficient certificates (`coefficients.py`, emitter `coefficient_certificates.py`): a Lean checker for exact
+  rational interval arithmetic over expression trees (sqrt, π and Gaussian-moment atoms) with a soundness theorem
+  (check = true → the box is nonempty and every value lies in its bound, which excludes 0); kernel-checked instances
+  for 59 limiting coefficients, nonzero over a box of O(1) constants, onset step 1: MLPs with relu / tanh / silu /
+  sigmoid (8 of 9 targets each; SGD exact, Adam lower bounds at step 1, Muon matrices exact given the Newton–Schulz
+  gain in its band) and deep transformer + Adam (11 of 29). Validated on CPU (never an input). Lean proves the formula
+  is nonzero over the box; that it is the network's limiting coefficient is composed in Python from the per-op claims
+  under named assumptions (gp_limit, gradient_independence, value_independence, vanishing_logits,
+  elementary_sup_bounds). Not certified (stated reasons): Gaussian-CDF atoms (relu-layer changes through the
+  readout), gradients summed over several uses / through norm backward, gelu, fixed-dim norms, assumption-bound rows
+  (depth alignment, requirements), steps ≥ 2
+
+## L3 — composition (research; hypotheses stated)
+- [x] Two-layer MLP at init (`mlp_init_forward`, `mlp_init_backward`). Assumed: x fixed; entries within each row of
+  W1 independent, L², variance s1², symmetric marginals; W2 entries independent (all (i, j) for the backward), mean 0,
+  variance s2²; W2 ⟂ W1 as matrices; backward also dy fixed (gradient independence, broken in training) and h_j ≠ 0
+  a.s. Proved: W2's row ⟂ relu(W1 x) (IndepFun.comp); E[relu²] = E[h²]/2 from symmetry alone; masked W1 entries ⟂
+  Wᵀdy; E[W1_jl² 1[h_j > 0]] = s1²/2 (the per-op CLT lemma does not apply at layer 1: the column is not independent
+  of the mask); exact second moments. Non-vacuous: `mlp_init_{forward,backward}_gaussian` discharge every hypothesis
+  on an explicit Gaussian product space. The engine's derived exponents for `mlp(1..3)` equal the composed reading
+  (interior layer pairs rely on conditioning, not proved)
+- [x] Residual stack at init (`residual_depth_bound`, `residual_stream_filtration`): independent branches give
+  E[out²] = x0² + L^(1−2α)c²s² exactly, bounded uniformly in L for α ≥ ½ and exceeding every bound for α < ½ (about
+  the stack); routes the residual constraint of `rules.forward`. Pre-norm stream with a single-linear branch
+  (W_l mutually independent): W_l ⟂ x_l proved by a filtration argument, exact one-step recursion for E ms, upper bound
+  E ms(x_L) ≤ ms(x0) + c²k²s²nγ² for α ≥ ½ (equality for eps = 0); Gaussian instance on Measure.infinitePi
+  (`residual_stream_filtration_gaussian`). MLP / attention branches not covered
+- [x] One SGD step on a two-layer linear net (`claims/steps.py`): exact one-step output change and rank-one VJPs
+  (`sgd_step_two_layer`, HasDerivAt; vs torch autograd); after one step W2 and layer 1's output are provably NOT
+  independent, E[W2_ij h'_j] = −η1k1²k2|x|²s²dy_i, and the mean of W2 h' grows like fan_in (`sgd_step_correlation`);
+  W acting on dx = Wᵀdy: E z = k²ms²dy, Σ E z² = k⁴m((m+p−2)s⁴+μ4)|dy|² (any iid L⁴ law) vs k⁴s⁴mp|dy|² for an
+  independent input (`transpose_reuse_action`, `transpose_reuse_mean`): routes `rules.propagation_gain` ('spectral':
+  attained by dx = Wᵀdy; 'independent': `linear_init_forward`); Adam's first step on a rank-one gradient is
+  sign(a)sign(b)ᵀ (`sign_rank_one_action`, validation only). Open: dy treated as independent of W; the spectral gain
+  is proved attained only for dx = Wᵀdy and applied to every input change; linear net only (relu: exact without sign
+  flips); one step, one input; Adam beyond step 1, Muon, many steps
+
+## L4 — infinite-width limits (`claims/limits.py`, `claims/gaussian.py`)
+- [x] One layer exactly at finite width: Gaussian law of h, E ms(h) = σ²ms(a), Var = 2(σ²ms(a))²/m
+  (`mlp_layer_concentration`)
+- [x] MLP at init, single fixed input, Gaussian weights, no biases, one σ: ms(h^l) → q_l and (1/n)Σψ(h^l_i) →
+  E ψ(√q_l Z) in probability as n → ∞, for continuous polynomially bounded φ, ψ (`mlp_gaussian_process_limit`;
+  diagonal kernel only, no rate); exponent reading = `linear_init_forward` iterated (GP init keeps Θ(1))
+- [x] NETSOR master theorem, restricted: no transposes, every (square n×n) matrix used once, one input,
+  pseudo-Lipschitz nonlinearities of all earlier G-vars, Gaussian weights; limit = product of independent N(0, v_k),
+  v_k = σ_k² E φ_k(Z)² (`netsor_master_theorem`)
+- [x] Stage 1: Gaussian conditioning as reusable lemmas (`claims/gaussian.py`, exact at finite n, distributional
+  form, no regular conditional probabilities): one-sided (W = (WX)G⁻¹Xᵀ + W P_X^⊥, the two pieces independent, joint
+  law of (WX, W) = that of (WX, mean + independent projected copy)), two-sided with transposes (Yang's E[W | WX, WᵀY]
+  and the doubly projected copy P_Y^⊥ W̃ P_X^⊥), projection form (no rank condition), rank-one with its marginal law;
+  observations stated with `Ops.linear` / `Ops.linearT`; Gaussian entries assumed (essential)
+- [x] Stage 2: NETSOR with matrix reuse, no transposes (`claims/programs.py`): exact resampling at every width n of
+  the joint law of all G-vars by an iid Gaussian array with Gram–Schmidt coefficients (`netsor_resample_law`; any
+  number of uses per matrix, inputs may depend on the matrix's own earlier outputs); master theorem in probability
+  for pseudo-Lipschitz φ, ψ under `NonDegenerate … k` (up to the horizon k, the limit pivots a later use of the same
+  matrix divides by are nonzero: a hypothesis of this proof, not of the theorem; it fails e.g. for a repeated input
+  followed by another use, where the stated limit still holds numerically; holds for used-once programs; non-vacuity
+  example with one matrix reused at every instruction) (`netsor_reuse_master_theorem`); the limit covariance is Yang's kernel ([same matrix] E x̃^a x̃^b), incl.
+  the cross-input kernel of an MLP on two inputs (`netsor_reuse_limit_kernel`). Gaussian, square n×n matrices, no
+  rate; fixed-fan-in inputs are encodable as initial G-vars (fresh matrices, constant φ); 1/√n readouts not covered
+- [x] Stage 3, minimal class (`FwdThenBwd`: every matrix used at most once forward, then at most once transposed:
+  one forward + one backward pass at init): exact resampling at every n, a transposed use is g = b̂ x̃^s + â e (b̂ x̃^s
+  = Yang's Ż term) (`netsor_transpose_resample_law`); limit in probability Z_t = b*_t x̃^s(Z) + a*_t ξ_t, not jointly
+  Gaussian, under `NonDegenerateT` (`netsor_transpose_master_theorem`); gradient independence (GIA: independent
+  Gaussians) holds when every b* = 0 (proved: e.g. backward seeded by a fresh zero-mean readout), and fails otherwise
+  (converse not formalized; numeric: loss ½‖h‖², b* = σ). Single input only (a batch uses each matrix twice forward)
+- [x] Stein's lemma (univariate, any v ≥ 0; standard Gaussian vector) and Yang's Ż formula for the FwdThenBwd class:
+  b*_t = E[∂x̃^t/∂Ẑ_s] (total derivative; differentiable pseudo-Lipschitz φ, so relu excluded); GIA at t iff that
+  expectation vanishes; = 0 for a backward signal not depending on the forward output, = σ_t for loss ½‖h‖²
+  (`gaussian_stein`, `netsor_transpose_zdot`)
+- [x] K4: the round-2 used-once theorem (`Limits.netsor_master`) is a corollary of the reuse theorem (law equality of
+  the nested and flat presentations; limStage diagonal = √progVar) (`netsor_used_once_from_reuse`)
+- [x] Stage 3, general NETSOR⊤ part I: exact resampling at every width for any forward and transposed uses in any order
+  (only measurable φ) (`netsor_general_resample_law`)
+- [x] Stage 3, general NETSOR⊤ part II: master theorem in probability for any forward / transposed uses in any order
+  (`netsor_general_master_theorem`), exact row-map identity at every n, limit = a pseudo-Lipschitz map of a standard
+  Gaussian with Ż coefficients c*_tk = E[ξ_t res_k(Z)] (not jointly Gaussian when some c* ≠ 0), under
+  `NonDegenerateG … K` (every use whose matrix is used again before K has a nonzero limit pivot: a proof hypothesis);
+  stage 2 is a special case (tr ≡ false, proved) and the FwdThenBwd limit agrees (`netsor_general_special_cases`);
+  satisfiability witnesses incl. a formal GIA failure (`netsor_hypotheses_satisfiable`). The Stein form of c* for
+  several correlated uses is not formalized
+- [x] Stage 4, minimal: one μP SGD step of a one-hidden-layer network (fixed input dimension d, single sample): exact
+  finite-n step on the executed ops (`training_step_exact`: h̄' = h̄ − η χ ⟨ξ, ξ̄⟩/d v ⊙ φ'(h)), the output after the step
+  and the feature change converge in probability to the TP4 limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v
+  independent; ms(h̄' − h̄) → (η χ̊ ⟨ξ,ξ̄⟩/d)² E φ'(Z^h)² > 0: feature learning) (`training_step_mup_limit`), while under
+  NTK scaling the feature change vanishes (`training_step_ntk_contrast`, bounded ℓ'). φ Lipschitz (relu included);
+  the engine's μP SGD rules are this network in another gauge (test). Open: several steps (vector of random scalar
+  parameters; φ' Lipschitz from step 2), deeper nets (need the general NETSOR⊤ theorem with Moment instructions),
+  Adam / Muon steps

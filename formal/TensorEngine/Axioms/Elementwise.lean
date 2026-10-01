@@ -65,5 +65,13 @@ namespace TensorEngine
 #print axioms integral_odd_gaussian
 #print axioms Ops.residualStack_eq
 #print axioms Ops.lerpMix_real
+#print axioms add_forward_identity_of_indep
+#print axioms lerp_forward_identity_of_indep
+#print axioms broadcast_backward_sum_identity_of_indep
+#print axioms gain_param_gradient_identity_of_indep
+#print axioms residual_forward_identity_of_indep
+#print axioms broadcast_backward_sum_identity_equal_moments
+#print axioms gain_param_gradient_identity_equal_moments
+#print axioms residual_forward_identity_equal_moments
 
 end TensorEngine

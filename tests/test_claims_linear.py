@@ -10,7 +10,8 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
-                                  LINEAR_BACKWARD_RANDOM, SUM_OF_MEAN_PLUS_NOISE)
+                                  LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
+                                  LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
 from tests.models import transformer
@@ -98,3 +99,169 @@ def test_backward_aligned_claim_drives_the_rule(monkeypatch):
                                                      ("factor", F(1))),))
     monkeypatch.setattr(rules, "LINEAR_BACKWARD_ALIGNED", changed, raising=False)
     assert rules.backward(op, [X], G, p, K, rules.Assumptions()) == [GROWN + fo / 2 + G + K]
+
+
+# ---------------------------------------------------------------- zero init: the grown part (`linear_zero_init_grown`)
+
+class _Ctx:
+    """Minimal context for calling rules.forward directly (fused factor K, a given update structure)."""
+    channel = "shared"
+
+    def __init__(self, structure):
+        self.assumptions = rules.Assumptions(update_alignment=structure)
+
+    def factor(self, op):
+        return K
+
+    def exact(self, op, x):
+        return x
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, *args):
+        pass
+
+
+STRUCTURES = ("aligned", "independent", "flat", "sign", "1/2")
+
+
+def test_zero_init_forward_is_the_grown_reading():
+    """rules.forward (zero init): one term grown + gain + x + factor per update gain of the layer's structure."""
+    for op, structure in [(op, s) for op in _linear_ops() for s in STRUCTURES]:
+        fi, fo = Graph.fans(op)
+        p = rules.ParamScales(None, None, GROWN)
+        got = rules.forward(op, [X], p, _Ctx(structure))
+        gains = rules.update_gains(fi, fo, structure, op.attrs.get("positions", Mono()))
+        expected = [t for gain in gains for t in LINEAR_ZERO_INIT_GROWN.exponent(grown=GROWN, gain=gain, x=X, factor=K)]
+        assert got == expected, (op.output.name, structure)
+    assert all(LINEAR_ZERO_INIT_GROWN.coef(0, name) == 1 for name in ("grown", "gain", "x", "factor"))
+    # the aligned gain is the aligned update action's fan_in reading
+    assert ALIGNED_UPDATE_ACTION.coef(0, "fan_in") == 1
+
+
+def test_zero_init_grown_identity_on_the_executed_linear():
+    """`linear_zero_init_grown` on torch_ops.linear: W x = sum_s dW_s x (linearity); for aligned updates
+    a_s x_s^T it is k sum_s a_s (x_s . x); for x_s = c_s x it is k (sum_s c_s a_s) ||x||^2."""
+    import torch
+    from tensor_engine.torch_ops import linear
+    gen = torch.Generator().manual_seed(5)
+    T, m, n, k = 4, 3, 7, 0.37
+    x = torch.randn(n, generator=gen, dtype=torch.float64)
+    dW = torch.randn(T, m, n, generator=gen, dtype=torch.float64)
+    total = linear(x, dW.sum(0), 1, 1, k)
+    assert torch.allclose(total, sum(linear(x, dW[s], 1, 1, k) for s in range(T)), rtol=1e-12)
+    a = torch.randn(T, m, generator=gen, dtype=torch.float64)
+    xs = torch.randn(T, n, generator=gen, dtype=torch.float64)
+    W = torch.einsum("si,sj->ij", a, xs)
+    assert torch.allclose(linear(x, W, 1, 1, k), k * (a * (xs @ x)[:, None]).sum(0), rtol=1e-12)
+    c = torch.randn(T, generator=gen, dtype=torch.float64)
+    W = torch.einsum("si,s,j->ij", a, c, x)
+    assert torch.allclose(linear(x, W, 1, 1, k), k * (c[:, None] * a).sum(0) * (x @ x), rtol=1e-12)
+
+
+# needs rule integration
+def test_zero_init_grown_claim_drives_the_rule(monkeypatch):
+    op = next(op for op in _linear_ops() if Graph.fans(op)[0] != Mono())
+    fi, fo = Graph.fans(op)
+    p = rules.ParamScales(None, None, GROWN)
+    changed = _with_terms(LINEAR_ZERO_INIT_GROWN, ((("grown", F(1)), ("gain", F(1, 2)), ("x", F(1)),
+                                                    ("factor", F(1))),))
+    monkeypatch.setattr(rules, "LINEAR_ZERO_INIT_GROWN", changed, raising=False)
+    assert rules.forward(op, [X], p, _Ctx("aligned")) == [GROWN + fi / 2 + X + K]
+
+
+# ---------------------------------------------------------------- init coherence under weight reuse (`linear_init_coherent`)
+
+def test_coherent_init_reading():
+    """The coherent (LLN) mean sigma + fan_in + x + factor: the CLT reading (`linear_init_forward`) plus fan_in / 2.
+    It dominates the claim's two fluctuation terms (CLT noise and the sum of squares' fluctuation, both
+    sigma + fan_in/2 + x + factor) whenever the fan grows, which is why the rule keeps one term."""
+    assert len(LINEAR_INIT_COHERENT.terms) == 1
+    for fan in (Mono.of(width=1), Mono.of(width=1, heads=F(1, 2)), Mono()):
+        (coherent,) = LINEAR_INIT_COHERENT.exponent(sigma=SIGMA, fan_in=fan, x=X, factor=K)
+        (independent,) = LINEAR_INIT_FORWARD.exponent(sigma=SIGMA, fan_in=fan, x=X, factor=K)
+        assert coherent == SIGMA + fan + X + K == independent + fan / 2
+        assert independent.le(coherent)
+
+
+def test_coherent_init_identity_on_the_executed_linear():
+    """`linear_init_coherent` on torch_ops.linear, Monte Carlo (Gaussian row, m4 = 3 s^4): for x_j = c W_ij + z_j with
+    z independent of the row and mean zero, E[y_i] = k c n s^2 and E[y_i^2] = k^2 (c^2 (n m4 + n (n-1) s^4)
+    + s^2 sum_j E z_j^2)."""
+    import torch
+    from tensor_engine.torch_ops import linear
+    gen = torch.Generator().manual_seed(11)
+    S, m, n, k, c, s, sz = 400_000, 2, 6, 0.7, 1.3, 0.8, 0.5
+    W = s * torch.randn(S, m, n, generator=gen, dtype=torch.float64)
+    z = sz * torch.randn(S, n, generator=gen, dtype=torch.float64)
+    i = 1
+    x = c * W[:, i, :] + z
+    y = torch.stack([linear(x[t], W[t], 1, 1, k)[i] for t in range(0, 2000)])     # the executed op, a slice
+    assert torch.allclose(y, k * (W[:2000, i, :] * x[:2000]).sum(-1), rtol=1e-12)
+    y = k * (W[:, i, :] * x).sum(-1)                                              # same formula, all samples
+    mean = k * c * n * s ** 2
+    second = k ** 2 * (c ** 2 * (n * 3 * s ** 4 + n * (n - 1) * s ** 4) + s ** 2 * n * sz ** 2)
+    assert abs(y.mean().item() - mean) < 0.01 * second ** 0.5
+    assert abs((y ** 2).mean().item() / second - 1) < 0.02
+
+
+class _CoherentCtx(_Ctx):
+    def __init__(self, coherent):
+        self.assumptions = rules.Assumptions(init_coherent=coherent)
+
+
+# needs rule integration
+def test_coherent_init_claim_drives_the_rule(monkeypatch):
+    op = next(op for op in _linear_ops() if Graph.fans(op)[0] != Mono())
+    fi, _ = Graph.fans(op)
+    p = rules.ParamScales(SIGMA, None, None)
+    assert rules.forward(op, [X], p, _CoherentCtx(())) == [SIGMA + fi / 2 + X + K]          # CLT, as before
+    assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi + X + K]
+    changed = _with_terms(LINEAR_INIT_COHERENT, ((("sigma", F(1)), ("fan_in", F(3, 4)), ("x", F(1)),
+                                                  ("factor", F(1))),))
+    monkeypatch.setattr(rules, "LINEAR_INIT_COHERENT", changed, raising=False)
+    assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi * F(3, 4) + X + K]
+
+
+# needs rule integration
+def test_tied_head_is_derived_coherent():
+    """The default is derived from the graph (provenance.init_coherence): a tied head reads its own embedding, so its
+    init logits are O(1) (Tensor Programs limit: 2.27), not n^-1/2; an untied head stays CLT."""
+    from tensor_engine import ADAM, derive_for
+    from tests.models import deep_transformer
+    tied = derive_for(deep_transformer(tied=True), ADAM)
+    assert tied.assumptions.init_coherent == ("unembed",)
+    assert tied.forward["unembed"] == Mono()
+    untied = derive_for(deep_transformer(), ADAM)
+    assert untied.assumptions.init_coherent == ()
+    assert untied.forward["unembed"] == Mono.of(width=F(-1, 2))
+
+
+
+def test_evaluate_resolves_init_coherence_like_derive():
+    """`solve.evaluate` with default assumptions derives init_coherent from the graph as `derive` does (one helper)."""
+    from tensor_engine import ADAM, derive_for
+    from tensor_engine.solve import evaluate
+    from tests.models import deep_transformer
+    d = derive_for(deep_transformer(tied=True), ADAM)
+    e = evaluate(d.graph, {n: rules.ParamScales(r.sigma, r.mu) for n, r in d.params.items()}, rules.Assumptions(),
+                 d.factors)
+    assert e.assumptions.init_coherent == ("unembed",)
+    assert e.forward["unembed"] == d.forward["unembed"] == Mono()
+
+
+def test_coherent_reading_is_checked_against_the_own_component():
+    """The coherent reading takes the own row at the input's full scale; when the propagated own component is smaller
+    (here the embedding is scaled by n^-1/2 before a stream of unit scale), the derivation reports it."""
+    from tensor_engine import ADAM, derive_for
+    g = Graph()
+    vocab, d, feat = g.dim("vocab"), g.dim("d_model", width=1), g.dim("feat")
+    e = g.scale(g.linear(g.input("tokens", vocab), d, "embed"), Mono.of(width=F(-1, 2)), name="small")
+    h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
+    g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    res = derive_for(g, ADAM)
+    assert res.assumptions.init_coherent == ("unembed",)
+    assert any("LINEAR_INIT_COHERENT" in i and "n^(-1/2)" in i for i in res.issues)
+    from tests.models import deep_transformer
+    assert not [i for i in derive_for(deep_transformer(tied=True), ADAM).issues if "LINEAR_INIT_COHERENT" in i]

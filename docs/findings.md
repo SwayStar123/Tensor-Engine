@@ -93,10 +93,19 @@ checks per run). Everything agrees, except:
   then grows like n^1/2: finite-width RMS 6.1 / 8.6 / 16.3 / 32.0 (logits), 2.0 / 3.3 / 6.0 / 11.6
   (scores) at r = 1 / 4 / 16 / 64. The default maximal-update rules are unaffected: there the LLN
   bound gives the same 1/n factor.
+  **Resolved (2026-10-01, formal verification round 2):** the engine now derives init coherence from the
+  graph (`rules.Assumptions.init_coherent` defaults to `provenance.init_coherence`); a coherent linear use
+  reads `claims.LINEAR_INIT_COHERENT` (E[y] = k c n s², proved), a coherent contract reads
+  `CONTRACT_SELF_DIAGONAL` (extended to E[a b] = ρ). Only change in the derivation dump: the tied head's init
+  logits n^-1/2 → 1 (`deep_modern_tied_pos`, 5 lines). TP agreement: transformer_tied 183/183 (SGD, Adam),
+  tied_unit_logits no longer blows up (183/183), shared-QK scores agree (145/156 SGD, rest noise).
 - **Muon: hidden update entries are n^-1 in the limit, not n^-1/2.** At fixed batch x positions the
   update has rank B*P (the "flat" structure assumes rank ~ n). The learning rates and actions are the
   same. `Chain(Orthogonal(rank="one"))` agrees with the limit everywhere (MLP 71/71, transformer
   131/131). The default "flat" describes the B*P >> n regime, which TP's limit cannot test.
+  Round 2: `Orthogonal(rank=...)` now takes a cap R (a Mono), the rank min(R, fan_in, fan_out) entering
+  `flat_update_action` (any-rank identity proved); the default stays R ≥ every fan (dump unchanged);
+  `Orthogonal(rank=Mono())` agrees with the limit everywhere.
 - **Degenerate first steps are exact zeros, then the engine's order:**
   - zero-init readout: hidden features and their updates from step 2;
   - zero-init W_o: W_q / W_k / W_v / ln_attn from step 2;
@@ -366,8 +375,31 @@ session scratchpad (`findings2/`); loose checks are in `tests/test_rule_findings
   E[W2_ij h'_j] = −η1k1²k2|x|²s²dy_i ≠ 0 — the point where the init independence (and the CLT reading) stops.
 - MLP backward at init: the per-op CLT lemma does not apply at layer 1 (a weight column is not independent of
   the relu mask); the exact second moment still holds by row symmetry (E[W² 1[h > 0]] = s²/2).
-- GP limit of an MLP at init and the NETSOR master theorem (each matrix used once) are proved in Lean; reuse,
-  transposes and training are open (docs/formalization.md, L4).
+- Tensor Programs in Lean (docs/formalization.md, L4): GP limit of an MLP at init; NETSOR with matrix reuse (exact
+  finite-n resampling + limit, Yang's kernel); NETSOR⊤ for one forward + one backward pass with the Ż term and Stein's
+  identification b* = E ∂x̃/∂Ẑ; gradient independence holds iff every b* = 0 (fails for a loss ½‖h‖²: b* = σ);
+  general NETSOR⊤ exact resampling. The stage-2 master theorem needs a nondegeneracy hypothesis of the proof (Yang's
+  pseudo-Lipschitz theorem needs none); it fails for repeated inputs, where the stated limit still holds numerically.
+
+**More findings of the round (evidence in the tests named).**
+- **Sphere steps can ascend at step 1.** With the retraction to a fixed radius, the first-order change is
+  −⟨P_T G, u⟩; SGD descends, but sign / Adam / Lion / Muon steps can increase the loss (W = diag(1, ½),
+  G = diag(1, 1/10): ⟨P_T G, u⟩ = −4/25), proved (`pairing.sphere_step_no_pairing`) and reproduced with the real
+  `EngineOptimizer(sphere=True)`. Descent pairing holds only for unconstrained parameters.
+- **Init coherence under weight reuse** is now derived from the graph (above); a decision through a fresh random matrix
+  (embed → W → gelu → tied head) is correctly CLT: the Gaussian part of W x is a leaf of W's family. The TP limit
+  calculator had the same parity gap (it reported Monte Carlo noise as r^0) and re-applied a linear op's free
+  multiplier to its init fluctuation at every step; both fixed.
+- **Exact zero-init saddles** (two consecutive zero matrices with zero biases, relu with zero W_in and biases, W_v and
+  W_o both zero, ...) are now rejected by `derive` (`onset.DegenerateInit`); the frontend counted every traced bias as
+  zero-init (fixed); `GraphModel` zero-initialises every bias even when the graph says random (executor, reported).
+- **Rule soundness:** the norm delta took a componentwise min of power laws (under-estimates on rays where both axes
+  grow; never triggered), lerp backward to the start ignored σ > 0, the Muon rank cap was not mapped on coupled
+  directions (wrong gradient / eps when R is on its own axis): all fixed with unchanged dump.
+- **Quadrature:** `constants.act_rms` / `gaussian_mean` are inaccurate for input RMS ≳ 4 (Gauss–Hermite misses kinks at
+  scale 1/r: tanh² at r = 10 above its proved upper bound); unused there today (todo).
+- **Muon rank (R1):** at one sample the update entries are n^-1, not n^-1/2 (the action is unchanged); a coefficient
+  certificate uses `Orthogonal(rank="one")`.
 
 ## 2026-10-01 — Anytime decay exponent: the noisy-quadratic prediction (alpha = gamma ~ 1/3) is falsified
 

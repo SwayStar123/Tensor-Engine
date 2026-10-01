@@ -31,5 +31,11 @@ namespace TensorEngine
 #print axioms causalSoftmaxRow_hasDerivAt
 #print axioms causalSoftmax_vjp
 #print axioms attend_vjp
+#print axioms attend_mean_plus_noise_independent
+#print axioms contract_init_forward_independent
+#print axioms contract_backward_keys_independent
+#print axioms contract_backward_queries_independent
+#print axioms attend_backward_values_independent
+#print axioms attend_backward_probs_independent
 
 end TensorEngine

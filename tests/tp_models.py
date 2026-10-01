@@ -92,3 +92,14 @@ def unit(build, tensor: str):
         g.require_unit(g.tensors[tensor])
         return g
     return make
+
+
+def tied_through_projection() -> Graph:
+    """A tied head reading its embedding only through a square projection and a nonlinearity (no residual path):
+    Z^{W e} is independent of e's coordinates in the limit, so the head's init contraction is CLT, not coherent."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    e = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.act(g.linear(e, d, "W_proj"), "gelu", name="h")
+    g.loss(g.linear(h, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
+    return g

@@ -26,14 +26,14 @@ from typing import Any, Protocol
 from .claims import (ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD,
                      ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, ALIGNED_UPDATE_ACTION, ATTEND_BACKWARD_PROBS,
                      ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD,
-                     CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD,
-                     CONTRACT_SELF_DIAGONAL, EXPAND_FORWARD, FLAT_UPDATE_ACTION, GAIN_BACKWARD, GAIN_DELTA,
-                     GAIN_FORWARD, GAIN_PARAM_GRADIENT, INDEPENDENT_UPDATE_ACTION, L2_NORM_BACKWARD, L2_NORM_OUTPUT,
-                     LERP_BACKWARD, LERP_DELTA, LERP_FORWARD, LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM,
-                     LINEAR_INIT_FORWARD, MUL_BACKWARD, MUL_DELTA, MUL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD,
-                     NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD, RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
-                     RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, ROPE_ROTATION, SIGN_UPDATE_COHERENCE, SOFTMAX_DERIVATIVE,
-                     SOFTMAX_UNIFORM_INIT, SUM_OF_MEAN_PLUS_NOISE)
+                     CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+                     EQUICORRELATED_SUM, EXPAND_FORWARD, FLAT_UPDATE_ACTION, GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD,
+                     GAIN_PARAM_GRADIENT, INDEPENDENT_UPDATE_ACTION, L2_NORM_BACKWARD, L2_NORM_OUTPUT, LERP_BACKWARD,
+                     LERP_DELTA, LERP_FORWARD, LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
+                     LINEAR_ZERO_INIT_GROWN, MUL_BACKWARD, MUL_DELTA, MUL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD,
+                     NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD, RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND,
+                     RESIDUAL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, ROPE_ROTATION, SIGN_UPDATE_COHERENCE,
+                     SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, SUM_OF_MEAN_PLUS_NOISE, TRANSPOSE_REUSE_ACTION)
 from .exponents import ONE, Affine, Mono, frac, mono_max
 from .graph import BOUNDED_INPUT, Graph, Op, total_size
 
@@ -78,6 +78,11 @@ class Assumptions:
         independent positions; smaller = correlated (repeated tokens, shared context). At init
         (uniform attention) the output is then ~ T^(-beta/2) of the value scale. See
         docs/findings.md for measured values.
+    init_coherent: output names of the growing contractions (a linear use summing over a growing side, or a
+        ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand carries the
+        other's random source (weight reuse: a tied head reading its own embedding, shared query / key
+        projections). They sum like a law of large numbers instead of the CLT. None (default): derived from
+        the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
     """
 
     update_alignment: str = "aligned"
@@ -88,6 +93,8 @@ class Assumptions:
     depth_alignment: str = "diluted"
     local_depth_alignment: str = "diluted"
     value_independence: str = "1"
+    update_ranks: tuple[tuple[str, Mono], ...] = ()  # per-parameter cap R on a "flat" update's rank (see update_gains)
+    init_coherent: tuple[str, ...] | None = None
 
 
 class Context(Protocol):
@@ -138,21 +145,23 @@ def sum_gains(size: Mono, how: str, diluted_by: Mono = ONE) -> list[Mono]:
     When the axes of K and K_eff differ, neither term dominates everywhere; the solver then finds
     the min-of-power-laws rule (`solve._couplings`).
     """
-    # claims.SUM_OF_MEAN_PLUS_NOISE: E[(sum (m + xi_j))^2] = K^2 m^2 + K s^2, with a common part of
-    # relative size m = K_eff^-1/2 and unit noise
-    independent = _effective_count(size, how, diluted_by)
-    return _prune(SUM_OF_MEAN_PLUS_NOISE.exponent(size=size, mean=-independent / 2, noise=ONE))
+    # claims.EQUICORRELATED_SUM: K unit terms of average pairwise correlation c = 1/K_eff have
+    # E[(sum)^2] = K + K(K-1)c, within a factor 2 of K + K^2/K_eff (1 <= K_eff): max(K - K_eff/2, K/2) in
+    # exponents. Only aligned (exact) and independent (factor 2) are covered; the c of "diluted" / beta is assumed.
+    return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how, diluted_by)))
 
 
 def _effective_count(size: Mono, how: str, diluted_by: Mono = ONE) -> Mono:
     """K_eff of a sum of K = `size` terms (see `sum_gains`)."""
-    if how == "aligned":
-        return ONE
-    if how == "independent":
-        return size
-    if how == "diluted":
-        return diluted_by
-    return size * frac(how)
+    if how == "aligned":        # c = 1 = K^-aligned_fraction (claims.EQUICORRELATED_SUM)
+        return size * EQUICORRELATED_SUM.value("aligned_fraction")
+    if how == "independent":    # c = 0, read as K_eff = K^independent_fraction
+        return size * EQUICORRELATED_SUM.value("independent_fraction")
+    effective = diluted_by if how == "diluted" else size * frac(how)
+    # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
+    if isinstance(effective, Mono) and not ONE.le(effective):
+        raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
+    return effective
 
 
 def _prune(terms: list) -> list:
@@ -182,10 +191,12 @@ def aligned_gain(size: Mono, how: str) -> Mono:
     return gain
 
 
-def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mono]:
+def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
-    "flat" (rank r = min(fi, fo), flat spectrum; Muon): ||dW||_op = sqrt(fi fo / r), gain = fi - r/2.
+    "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
+        orthogonalises, ``rank`` = R, e.g. ~ the positions per step; None: R >= every fan): ||dW||_op =
+        sqrt(fi fo / r), gain = fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2). R = 1 is the aligned gain fi.
     Otherwise dW @ x is a sum over fan-in (`sum_gains`):
     "aligned" (rank one, built from past inputs): gain fi (LLN), the muP assumption.
     "sign" (Adam, sign descent: dW = sign(sum_p g_p x_p^T) over P positions): by Stein's lemma each
@@ -194,8 +205,8 @@ def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mo
         checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
-    if how == "flat":                    # claims.FLAT_UPDATE_ACTION
-        return [fi * FLAT_UPDATE_ACTION.coef(0, "fan_in") + fi.min(fo) * FLAT_UPDATE_ACTION.coef(0, "rank")]
+    if how == "flat":                    # claims.FLAT_UPDATE_ACTION: rank min(rank cap, fi, fo), one term per cap
+        return _prune(_present(FLAT_UPDATE_ACTION, update=ONE, fan_in=fi, rank=fi.min(fo), cap=rank, x=ONE))
     if how == "aligned":                 # claims.ALIGNED_UPDATE_ACTION
         return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
     if how == "sign":                    # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
@@ -215,19 +226,21 @@ def _positions(op: Op) -> Mono:
     return op.attrs.get("positions", ONE)
 
 
+def _rank(op: Op, a: Assumptions) -> Mono | None:
+    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan)."""
+    return dict(a.update_ranks).get(op.param.name)
+
+
 def propagation_gain(fi: Mono, fo: Mono, a: Assumptions) -> Mono:
     """RMS-to-RMS gain of a Gaussian W (entry scale 1) acting on a change of its input.
 
     Spectral: ||W||_op ~ sqrt(fi) + sqrt(fo), and RMS gain = ||W||_op * sqrt(fi / fo).
     """
-    if a.delta_propagation == "independent":
-        return fi / 2
-    return fi.max(fo) / 2 + (fi - fo) / 2
-
-
-def gradient_sum_gain(size: Mono, a: Assumptions) -> Mono:
-    """Sum over `size` terms in a gradient (e.g. over heads for a shared parameter)."""
-    return size if a.gradient_scale == "training" else size / 2
+    if a.delta_propagation == "independent":             # claims.LINEAR_INIT_FORWARD (input independent of W)
+        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
+    # claims.TRANSPOSE_REUSE_ACTION: attained by a change built by backprop through W itself, dx = W^T dy; applied to
+    # every input change of W (for other dx an operator-norm upper bound, not proved)
+    return mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE))
 
 
 def _l2_shift(op: Op) -> Mono:
@@ -248,6 +261,25 @@ def _norm_output(op: Op, p: ParamScales | None):
 def _broadcast(op: Op) -> Mono:
     """Size of the dims a vector parameter is shared (broadcast) across."""
     return op.output.size - op.param.fan_out
+
+
+def _concat(op: Op, parts: list) -> list:
+    """Scale of a concatenation (or of its change): the size-weighted mean square, ms = sum_i size_i ms_i / total
+    (claims.CONCAT_FORWARD), so each part contributes scale_i + (size_i - total) / 2. A part without a change
+    (None) contributes nothing."""
+    return [term for part, x in zip(parts, op.inputs) if part is not None
+            for term in _present(CONCAT_FORWARD, a=part, size_a=x.size, total=concat_total(op))]
+
+
+def concat_total(op: Op) -> Mono:
+    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size. Every axis grows, so that
+    is the componentwise max; it must be one of the parts' sizes (parts growing along different axes have no
+    single leading part, and their sum is not a power law)."""
+    sizes = [x.size for x in op.inputs]
+    total = mono_max(sizes)
+    if total not in sizes:
+        raise NotImplementedError(f"concat {op.output.name}: no part dominates the size ({sizes})")
+    return total
 
 
 def _bounded(ctx: Context, op: Op, x, what: str) -> None:
@@ -295,7 +327,11 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         k, a = ctx.factor(op), ctx.assumptions
         if p.sigma is None:
             # zero init: exactly zero at init; downstream ops see the size it grows to
-            return [p.grown + gain + x + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
+            return [term for gain in update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))  # claims.LINEAR_ZERO_INIT_GROWN
+                    for term in LINEAR_ZERO_INIT_GROWN.exponent(grown=p.grown, gain=gain, x=x, factor=k)]
+        if op.output.name in (a.init_coherent or ()):
+            # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
+            return LINEAR_INIT_COHERENT.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
         return LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
     if kind == "bias":     # claims.ADD_FORWARD; zero init: downstream sees its grown size
         return ADD_FORWARD.exponent(a=x, b=p.grown if p.sigma is None else p.sigma)
@@ -333,16 +369,18 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     if kind == "expand":
         return EXPAND_FORWARD.exponent(x=x)
     if kind == "concat":
-        return [part * CONCAT_FORWARD.coef(0, "a") for part in xs]
+        return _concat(op, xs)
     if kind == "contract":
         a, b = op.inputs
-        # Independent activations at init (CLT: claims.CONTRACT_INIT_FORWARD); a tensor with itself: its diagonal
-        # score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the largest entry of a row.
-        claim = CONTRACT_SELF_DIAGONAL if a is b else CONTRACT_INIT_FORWARD
+        # Independent activations at init (CLT: claims.CONTRACT_INIT_FORWARD); a tensor with itself, or operands
+        # coherent at init (e.g. shared query / key projections): the diagonal score is a coherent sum
+        # (claims.CONTRACT_SELF_DIAGONAL), the largest entry of a row.
+        coherent = a is b or op.output.name in (ctx.assumptions.init_coherent or ())
+        claim = CONTRACT_SELF_DIAGONAL if coherent else CONTRACT_INIT_FORWARD
         return claim.exponent(a=xs[0], b=xs[1], size=total_size(op.attrs["over"]), factor=ctx.factor(op))
     if kind == "softmax":
         _bounded(ctx, op, x, "input")
-        return SOFTMAX_UNIFORM_INIT.exponent(keys=op.attrs["keys"])    # T weights summing to 1, uniform at init
+        return SOFTMAX_UNIFORM_INIT.exponent(keys=op.attrs["keys"])    # T weights summing to 1: uniform at init, within e^{+-2M}/T for a score range <= 2M (spread attention: assumed)
     if kind == "attend":
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
@@ -356,9 +394,12 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD).
         # The stream at a typical layer must not be dominated by them.
         stream, branch = xs
-        kept, added = RESIDUAL_FORWARD.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
-                                                branch=branch)
-        ctx.require_le(added - kept, ONE,
+        kept, _ = RESIDUAL_FORWARD.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
+                                            branch=branch)
+        # claims.RESIDUAL_DEPTH_BOUND: the stream stays bounded over depth iff factor + depth/2 + branch - stream <= 0
+        (gap,) = RESIDUAL_DEPTH_BOUND.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
+                                              branch=branch)
+        ctx.require_le(gap, ONE,
                        f"branches of {op.output.name} summed over depth stay within the stream's scale at init")
         return [kept]
     raise NotImplementedError(kind)
@@ -391,7 +432,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "linear":
         fi, fo = Graph.fans(op)
         k = ctx.factor(op)                                                # fused multiplier of this use
-        updates = [gain + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
+        updates = [gain + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
         random = _sum(p.sigma, propagation_gain(fi, fo, a), dx, k)       # random part of W @ dx
         if ctx.channel == "shared" and random is not None:
             ctx.emit("local", random)       # a random W rotates a shared change into a local one
@@ -414,7 +455,10 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         if dx is None:
             change = None
         elif isinstance(dx, Mono):
-            change = (gain + dx - x_exact).min(gain)
+            relative = gain + dx - x_exact
+            # the min of two power laws is a power law only when they are ordered on every axis; otherwise read
+            # the saturated bound (a componentwise min would under-estimate on rays where both axes grow)
+            change = relative if relative.le(gain) else gain
         elif x_exact == ONE:
             change = gain + dx
         else:
@@ -423,10 +467,10 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "add":
         return _present(ADD_BOUND, a=dxs[0], b=dxs[1])
     if kind == "gain":
-        return _present(GAIN_DELTA, sigma=p.sigma, dx=dx, mu=mu, x=x)
+        return _present(GAIN_DELTA, sigma=p.sigma, dx=dx, mu=mu, x=x, grown=p.grown)
     if kind == "lerp":
         (a_, b_), (da, db) = xs, dxs
-        return _present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=mu, a=a_, b=b_)
+        return _present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=mu, a=a_, b=b_, grown=p.grown)
     if kind == "offset":
         return _present(ADD_BOUND, a=dx)
     if kind == "mul":
@@ -442,7 +486,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     if kind == "expand":
         return _present(EXPAND_FORWARD, x=dx)
     if kind == "concat":
-        return [part * CONCAT_FORWARD.coef(0, "a") for part in dxs if part is not None]
+        return _concat(op, dxs)
     if kind == "contract":
         gain = aligned_gain(total_size(op.attrs["over"]), a.activation_alignment) + ctx.factor(op)
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
@@ -450,6 +494,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         if dx is not None:
             _bounded(ctx, op, dx, "input change")
         # d p_k = p_k (d s_k - <p, d s>): the backward map applied to ds (claims.SOFTMAX_DERIVATIVE)
+        # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K) gives O(v)
         return [] if dx is None else SOFTMAX_DERIVATIVE.exponent(v=dx, keys=op.attrs["keys"])
     if kind == "attend":
         # Learned changes of the weights (or of the values) are aligned with what is
@@ -486,7 +531,8 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
             if structure == "aligned":              # claims.LINEAR_BACKWARD_ALIGNED
                 terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
             else:
-                terms += [g + factor + p.grown + gain for gain in update_gains(fo, fi, structure, _positions(op))]
+                terms += [g + factor + p.grown + gain
+                          for gain in update_gains(fo, fi, structure, _positions(op), _rank(op, a))]
         return [mono_max(terms)]
     if kind == "bias":
         return ADD_BACKWARD.exponent(g=g)
@@ -496,26 +542,38 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         return RESHAPE_FORWARD.exponent(x=g)
     if kind in ("stream", "rope"):
         return [g]
-    if kind == "concat":       # the slices of g: the same weighted-average identity (claims.CONCAT_FORWARD)
-        return [g * CONCAT_FORWARD.coef(0, "a") for _ in op.inputs]
+    if kind == "concat":
+        # each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over
+        # the parts (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total
+        # fixes only the slices' weighted mean. In training a downstream grown weight adds a part of g proportional to
+        # the forward activation cat(xs), whose slice i has relative scale x_i - x_cat (claims.CONCAT_FORWARD).
+        slices = [mono_max(RESHAPE_FORWARD.exponent(x=g)) for _ in op.inputs]
+        if a.gradient_scale != "training":
+            return slices
+        cat = mono_max(_concat(op, xs))
+        return [s.max(s + x - cat) for s, x in zip(slices, xs)]
     if kind == "expand":
         # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM)
         return [_pick(BROADCAST_BACKWARD_SUM.exponent(copies=op.output.size - op.inputs[0].size, mean=g, noise=g), a)]
     if kind == "softmax":
+        # within e^{+-4M} of v/K for a score range <= 2M (spread attention, assumed); sharp attention (range ~ ln K) gives O(v)
         return SOFTMAX_DERIVATIVE.exponent(v=g, keys=op.attrs["keys"])
     if kind == "residual":
         claim = NORMALIZED_RESIDUAL_BACKWARD if op.attrs.get("normalized") else RESIDUAL_BACKWARD
         return [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_residual_factor(op, p, factor))]
     if kind == "norm":
-        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD)
+        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD); exact in exponent while the
+        # radial share cos^2(u, x) stays below a constant < 1 (assumed)
         gain = p.sigma if p else ONE
         if op.attrs.get("norm_kind") == "l2":
             return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=total_size(op.attrs["over"]), x=xs[0])
         return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
     if kind == "gain":
         return GAIN_BACKWARD.exponent(g=g, sigma=p.sigma)
-    if kind == "lerp":     # to the start: g (an O(1) weight); to the end: claims.LERP_BACKWARD
-        return [g, *LERP_BACKWARD.exponent(g=g, sigma=p.sigma)]
+    if kind == "lerp":
+        # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
+        (to_end,) = LERP_BACKWARD.exponent(g=g, sigma=p.sigma)
+        return [g.max(to_end), to_end]
     if kind == "offset":
         return ADD_BACKWARD.exponent(g=g)
     if kind == "add":
@@ -525,6 +583,8 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     if kind == "scale":
         return GAIN_BACKWARD.exponent(g=g, sigma=factor)
     if kind == "contract":
+        # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
+        # for repeated content only (claims.CONTRACT_BACKWARD_KEYS)
         # scores S_ij = a_i . b_j over the implicit key positions: da_i = sum_j dS_ij b_j sums over the
         # keys, db_j = sum_i dS_ij a_i over the queries (coherent once training correlates dS with b)
         # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once

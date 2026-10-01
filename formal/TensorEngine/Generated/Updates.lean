@@ -61,8 +61,8 @@ def sign_update_coherence_scaling : Prop :=
       (N ^ f) ^ 2 * μ ^ 2 + N ^ f * (1 - μ ^ 2)
         ≤ (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2
 
-/-- A flat-spectrum update dW = sigma Q of rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns orthonormal if m >= n; Muon's U V^T) acts on x through the executed linear map (`Ops.linear`, fused factor k). Exactly: rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: sum_i y_i^2 = k^2 ||x||^2; in both cases ||Q||_F^2 = r. So update entries of RMS u have sigma^2 = u^2 m n / r, and an input of RMS x in the row space (the maximal-update case: the update is built from inputs) gives an output of RMS u n x / sqrt(r): exponent u + f - rank/2 + x for n = N^f, r = N^rank (the rule passes rank = min(fan_in, fan_out), a componentwise min; plus the factor's exponent, which the rule adds). An input outside the row space acts more weakly (the rule's gain is the maximum).
-    Used by: rules.update_gains ('flat': orthogonalised update, Muon; gain fan_in - min(fan_in, fan_out)/2). -/
+/-- A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: sum_i y_i^2 = k^2 ||x||^2; ||Q||_F^2 = r. Any rank r (Muon's U V^T of a gradient of rank r, e.g. r ~ the positions per step when they are fewer than the fans): Q_ij = sum_c U_ic V_jc with r orthonormal columns in U (m x r) and in V (n x r): sum_i y_i^2 = k^2 (||x||^2 - ||x - V V^T x||^2) and ||Q||_F^2 = r (exact). So update entries of RMS u have sigma^2 = u^2 m n / r, and an input of RMS x in the row space (the maximal-update case: the update is built from inputs) gives an output of RMS u n x / sqrt(r): exponent u + f - rank/2 + x for n = N^f, r = N^rank. The rule's rank is r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. An input outside the row space acts more weakly (the rule's gain is the maximum).
+    Used by: rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2). -/
 def flat_update_action_identity : Prop :=
   ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
     ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →
@@ -71,13 +71,20 @@ def flat_update_action_identity : Prop :=
       ∑ i, ∑ j, Q i j ^ 2 = m) ∧
     ((∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0) →
       ∑ i, (Ops.linear k Q x i) ^ 2 = k ^ 2 * ∑ j, x j ^ 2 ∧
-      ∑ i, ∑ j, Q i j ^ 2 = n)
+      ∑ i, ∑ j, Q i j ^ 2 = n) ∧
+    (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
+      (∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0) →
+      (∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) →
+      ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
+        = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
+      ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
 
 /-- Exponent reading of `flat_update_action_identity` (coefficients generated from the engine). -/
 def flat_update_action_scaling : Prop :=
-  ∀ (N o f r α ξ : ℝ), 0 < N →
-    ((N ^ α) ^ 2 * N ^ o * N ^ f / N ^ r) * (N ^ f * (N ^ ξ) ^ 2) / N ^ o
-      = (N ^ ((1 : ℝ) * α + (1 : ℝ) * f + ((-1 : ℝ) / 2) * r + (1 : ℝ) * ξ)) ^ 2
+  ∀ (N o f q p α ξ : ℝ), 1 ≤ N →
+    ((N ^ α) ^ 2 * N ^ o * N ^ f / N ^ (min q p)) * (N ^ f * (N ^ ξ) ^ 2) / N ^ o
+      = max ((N ^ ((1 : ℝ) * α + (1 : ℝ) * f + ((-1 : ℝ) / 2) * q + (1 : ℝ) * ξ)) ^ 2)
+            ((N ^ ((1 : ℝ) * α + (1 : ℝ) * f + ((-1 : ℝ) / 2) * p + (1 : ℝ) * ξ)) ^ 2)
 
 /-- Muon's Newton-Schulz as executed (`Ops.orthogonalise`, = torch_optim.orthogonalise: x = g / (||g||_F + eps), transposed if rows > cols, `steps` times x <- a x + (b x x^T + (c x x^T)(x x^T)) x with (a, b, c) = (3.4445, -4.7750, 2.0315)) acts on singular values only: for g = U diag(s) V^T with U^T U = I and V^T V = I (any thin SVD, zero singular values allowed, any eps), the output is U diag(p^steps(s_k / (||s||_2 + eps))) V^T, p(t) = a t + b t^3 + c t^5 (exact, over the reals; ||g||_F = ||s||_2). The transpose for tall matrices changes nothing in exact arithmetic. (`Matrix.of` / `Matrix.of.symm` only convert between matrices and the ops' functions.)
     Used by: torch_optim.orthogonalise (executes calculus.Orthogonal, whose rules assume unit singular values; the band is in `newton_schulz_band`). -/

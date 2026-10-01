@@ -15617,7 +15617,7 @@ unembed  vocab x d_model             n^-1               1         1         n^-1
   forward W_down: 1
   forward res_mlp: 1
   forward ln_f: 1
-  forward unembed: n^(-1/2)
+  forward unembed: 1
   delta tokens: None
   delta embed: 1
   delta stream: 1
@@ -15834,7 +15834,7 @@ ln_f     d_model                     1           1         n                    
   forward W_down: 1
   forward res_mlp: 1
   forward ln_f: 1
-  forward unembed: n^(-1/2)
+  forward unembed: 1
   delta tokens: None
   delta embed: 1
   delta stream: 1
@@ -16051,7 +16051,7 @@ ln_f     d_model                     1           1         1                    
   forward W_down: 1
   forward res_mlp: 1
   forward ln_f: 1
-  forward unembed: n^(-1/2)
+  forward unembed: 1
   delta tokens: None
   delta embed: 1
   delta stream: 1
@@ -16268,7 +16268,7 @@ ln_f     d_model                     1           1         1        n^-1        
   forward W_down: 1
   forward res_mlp: 1
   forward ln_f: 1
-  forward unembed: n^(-1/2)
+  forward unembed: 1
   delta tokens: None
   delta embed: 1
   delta stream: 1
@@ -16485,7 +16485,7 @@ ln_f     d_model                     1           1         1   n^-1             
   forward W_down: 1
   forward res_mlp: 1
   forward ln_f: 1
-  forward unembed: n^(-1/2)
+  forward unembed: 1
   delta tokens: None
   delta embed: 1
   delta stream: 1

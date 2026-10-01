@@ -14,14 +14,15 @@ Momentum and EMAs change no exponents. Vectors (biases, gains) use SGD under SGD
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
-                     RANK_ONE_FROBENIUS, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
-from .exponents import ONE, Mono
+                     RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+from .exponents import ONE, Envelope, Mono
 
 if TYPE_CHECKING:
     from .solve import ParamResult
@@ -41,6 +42,10 @@ class Optimizer:
     def structure_for(self, param) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
         return self.update_structure
+
+    def rank_for(self, param) -> Mono | None:
+        """Cap R on the rank of this parameter's "flat" updates (None: R >= every fan)."""
+        return None
 
     def noise_powers(self, param) -> tuple:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
@@ -98,23 +103,59 @@ class Elementwise(Transform):
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
-    """Muon: Q(G) = U V^T (unit singular values). With many positions per batch (``rank="full"``) it is
-    flat over min(fan_in, fan_out) directions, so entries are 1/sqrt(max(fan_in, fan_out)); a rank-one
-    G (``rank="one"``) gives one unit singular value, entries 1/sqrt(fan_in fan_out). The lr is
-    sqrt(fan_out / fan_in) either way (the stored update size moves with the structure). Its damping
-    normalises G by ||G||_F + eps."""
-    rank: str = "full"
+    """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
+    the rank of the gradient it orthogonalises: at most the linearly independent positions per step (batch x
+    sequence, times the momentum horizon). Entries are sqrt(r / (fan_in fan_out)).
+    ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
+    1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
+    batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
+    min(R, fan_in, fan_out). The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with
+    r). Its damping normalises G by ||G||_F + eps."""
+    rank: str | Mono = "full"
+
+    def __post_init__(self):
+        if isinstance(self.rank, Mono):
+            if not ONE.le(self.rank):     # a rank is at least 1: no axis may shrink it
+                raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
+        elif self.rank not in ("full", "one"):
+            raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one' or a Mono")
+
+    @property
+    def cap(self) -> Mono | None:
+        """R as an exponent; None for "full" (R >= every fan)."""
+        return None if self.rank == "full" else ONE if self.rank == "one" else self.rank
 
     @property
     def structure(self):
-        return "flat" if self.rank == "full" else "aligned"
+        return "aligned" if self.rank == "one" else "flat"
 
     def entry(self, g, fi, fo):
-        return _spectral_entry(ONE, fi.min(fo) if self.rank == "full" else ONE, fi, fo)
+        # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out); R on an axis of its own (unordered with the
+        # fans): the min of the two power laws, an Envelope
+        full, cap = fi.min(fo), self.cap
+        if cap is None or full.le(cap):
+            return _spectral_entry(ONE, full, fi, fo)
+        if cap.le(full):
+            return _spectral_entry(ONE, cap, fi, fo)
+        return Envelope("min", (_spectral_entry(ONE, cap, fi, fo), _spectral_entry(ONE, full, fi, fo)))
 
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
         return out
+
+
+def _difference(a, b):
+    """a - b for exponents that may be envelopes (min / max of power laws). Two envelopes subtract to a power law
+    when their pieces pair up with one common difference: e.g. Muon's stored update and its entries both scale with
+    the rank min(R, n), which cancels in the lr. Otherwise the difference is not one envelope: not supported."""
+    if not (isinstance(a, Envelope) and isinstance(b, Envelope)):
+        return a - b
+    if a.kind == b.kind and len(a.terms) == len(b.terms):
+        for perm in itertools.permutations(b.terms):
+            diffs = {x - y for x, y in zip(a.terms, perm)}
+            if len(diffs) == 1:
+                return diffs.pop()
+    raise NotImplementedError(f"the difference {a} - ({b}) is not a single envelope")
 
 
 def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
@@ -211,10 +252,17 @@ class Rotated(Transform):
             return "flat" if self.rank == "full" else "aligned"   # rank one: Q(G) = unit delta x^T
         return "sign"
 
-    def _rotated(self, fi, fo):
+    def _sides(self, fi, fo) -> dict:
+        """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
         b_in, b_out = _blocks(self.block, fi, fo)
         s_left, s_right = self._spreads
-        return (b_out * (1 - s_left) / 2 if self.left else ONE) + (b_in * (1 - s_right) / 2 if self.right else ONE)
+        return dict(rotated_out=b_out * (1 - s_left) if self.left else ONE,
+                    rotated_in=b_in * (1 - s_right) if self.right else ONE)
+
+    def _rotated(self, fi, fo):
+        """The norm a rotation collects into one coordinate (claims.ROTATED_DAMPING with grad = 1)."""
+        (out,) = ROTATED_DAMPING.exponent(grad=ONE, **self._sides(fi, fo))
+        return out
 
     def entry(self, g, fi, fo):
         b_in, b_out = _blocks(self.block, fi, fo)
@@ -228,7 +276,8 @@ class Rotated(Transform):
         if self.rank == "full" and self.left and self.right:     # Adam on the singular values
             b_in, b_out = _blocks(self.block, fi, fo)
             return _singular(g, b_in, b_out)
-        return g + self._rotated(fi, fo)
+        (out,) = ROTATED_DAMPING.exponent(grad=g, **self._sides(fi, fo))     # claims.ROTATED_DAMPING
+        return out
 
 
 @dataclass(frozen=True)
@@ -276,6 +325,10 @@ class Chain(Optimizer):
     def structure_for(self, param) -> str:
         return self._for(param).structure
 
+    def rank_for(self, param) -> Mono | None:
+        transform = self._for(param)
+        return getattr(transform, "cap", None) if transform.structure == "flat" else None
+
     def noise_powers(self, param) -> tuple:
         transform, probe = self._for(param), Mono.of(gradient=1)
         damping = transform.eps(probe, ONE, ONE)
@@ -286,7 +339,7 @@ class Chain(Optimizer):
         return alpha + r.grad, r.param.fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        return r.mu - alpha - self._for(r.param).entry(*self._stored(r, alpha))
+        return _difference(r.mu - alpha, self._for(r.param).entry(*self._stored(r, alpha)))
 
     def eps(self, r, alpha):
         return self._for(r.param).eps(*self._stored(r, alpha))
@@ -334,13 +387,18 @@ class Sphere(Optimizer):
         self.update_structure = direction.update_structure
 
     def on_sphere(self, param) -> bool:
-        return param.is_matrix and not (self.exclude_input and not param.fan_in.axes)
+        """Matrices kept on the sphere: not a zero-initialised one (it has no radius to keep, e.g. LoRA's B), and not
+        a fixed-fan-in (input) matrix when ``exclude_input``."""
+        return param.is_matrix and not param.zero_init and not (self.exclude_input and not param.fan_in.axes)
 
     def direction_for(self, param) -> Optimizer:
         return self.direction if _is_hidden(param) else self.edge
 
     def structure_for(self, param) -> str:
         return self.direction_for(param).structure_for(param)
+
+    def rank_for(self, param) -> Mono | None:
+        return self.direction_for(param).rank_for(param)
 
     def lr(self, r, alpha):
         inner = self.direction_for(r.param)

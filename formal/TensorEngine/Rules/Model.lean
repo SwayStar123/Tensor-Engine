@@ -1,0 +1,496 @@
+/- The Lean model of the engine's per-op exponent rules (`tensor_engine/rules.py`), on exponent vectors (`Exp`).
+
+   One function per rule, mirroring the Python case by case (same op kinds, same branches, same claims read
+   with the same input names), so that a wiring bug in either shows up as a disagreement in
+   `tests/test_rulecheck_differential.py`, which compares this model with `rules.py` on every op of real
+   derivations. The claims' coefficients are not restated here: they are read from `Rules/Claims.lean`,
+   generated from `tensor_engine/claims`. Only `Mono` evaluation is modelled (not the `Affine` linear-program
+   pass, which runs the same Python code on symbolic exponents).
+
+   Python name ↦ Lean name: `sum_gains` ↦ `sumGains`, `_effective_count` ↦ `effectiveCount`, `_prune` ↦ `prune`,
+   `aligned_gain` ↦ `alignedGain`, `update_gains` ↦ `updateGains`, `propagation_gain` ↦ `propagationGain`,
+   `_l2_shift` ↦ `l2Shift`, `_norm_output` ↦ `normOutput`, `_concat` / `concat_total` ↦ `concat` / `concatTotal`,
+   `_product_delta` ↦ `productDelta`, `_residual_factor` ↦ `residualFactor`, `forward`, `delta`, `backward`,
+   `param_activation` ↦ `paramActivation`. Lean core only (linked into the `rulecheck` executable). -/
+import TensorEngine.Rules.Claims
+
+namespace TensorEngine.Rules
+
+open Claims
+
+/-- `rules.Assumptions` (the same fields and defaults). -/
+structure Assumptions where
+  updateAlignment : String := "aligned"
+  structures : List (String × String) := []
+  deltaPropagation : String := "spectral"
+  activationAlignment : String := "aligned"
+  gradientScale : String := "training"
+  depthAlignment : String := "diluted"
+  localDepthAlignment : String := "diluted"
+  valueIndependence : String := "1"
+  updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
+  initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
+
+/-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
+structure ParamScales where
+  sigma : Option Exp
+  mu : Option Exp
+  grown : Option Exp := none
+
+/-- What the rules read from an `Op`: its kind, attrs, the sizes of its tensors and its parameter's shape.
+    `none` for an attribute the op does not have (Python: `op.attrs[key]` raises, `op.attrs.get(key, ONE)`
+    defaults). -/
+structure OpInfo where
+  kind : String
+  fn : String := ""                  -- attrs["fn"] (act)
+  paramName : Option String := none  -- op.param.name
+  paramFanIn : Exp := Exp.one        -- op.param.fan_in  (size of its in_dims)
+  paramFanOut : Exp := Exp.one       -- op.param.fan_out (size of its out_dims)
+  transpose : Bool := false          -- attrs.get("transpose")
+  positions : Option Exp := none     -- attrs.get("positions", ONE)
+  normKind : String := ""            -- attrs.get("norm_kind")
+  over : Option Exp := none          -- total_size(attrs["over"])
+  keys : Option Exp := none          -- attrs["keys"]
+  depth : Option Exp := none         -- attrs["depth"]
+  dilution : Option Exp := none      -- attrs.get("dilution", ONE)
+  normalized : Bool := false         -- attrs.get("normalized")
+  sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
+  inputSizes : List Exp := []        -- [t.size for t in op.inputs]
+  outputSize : Exp := Exp.one        -- op.output.size
+  outputName : String := ""          -- op.output.name
+
+/-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
+    (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
+    returns `x` itself). `require_le` and `emit` are the effects of `RuleM`. -/
+structure Ctx where
+  assumptions : Assumptions := {}
+  channel : String := "shared"
+  factor : Option Exp := none
+  exact : Option Exp := none
+
+/-- `Fraction(s)` for the coherence strings ("1/2", "1", "-3"). -/
+def parseRat (s : String) : Option Rat :=
+  match s.splitOn "/" with
+  | [n] => n.toInt?.map fun n => (n : Rat)
+  | [n, d] => match n.toInt?, d.toNat? with
+    | some n, some d => if d == 0 then none else some (mkRat n d)
+    | _, _ => none
+  | _ => none
+
+/-- `exponents.mono_max` of a nonempty list (Python's `mono_max` of an empty one is `None`). -/
+def maxOf (terms : List Exp) : RuleM Exp := need (Exp.maxList terms) "a term (max of an empty list)"
+
+/-- `rules._prune`: drop terms another term dominates on every axis (of two equal ones, the first is kept). -/
+def prune (terms : List Exp) : List Exp :=
+  let le (a b : Exp) : Bool := Exp.one.le (b.sub a)
+  let idx := (List.range terms.length).zip terms
+  idx.filterMap fun (i, t) =>
+    if idx.any (fun (j, u) => j != i && le t u && (decide (j < i) || !le u t)) then none else some t
+
+/-- `rules.init_gain`: a sum of `size` independent random terms (the noise term of claims.SUM_OF_MEAN_PLUS_NOISE). -/
+def initGain (size : Exp) : Exp := size.smul (SUM_OF_MEAN_PLUS_NOISE.coef 1 "size")
+
+/-- `rules._effective_count`: K_eff of a sum of K = `size` terms. -/
+def effectiveCount (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : RuleM Exp := do
+  if how == "aligned" then return size.smul (← EQUICORRELATED_SUM.value "aligned_fraction")
+  if how == "independent" then return size.smul (← EQUICORRELATED_SUM.value "independent_fraction")
+  let effective ← if how == "diluted" then pure dilutedBy
+    else pure (size.smul (← need (parseRat how) s!"a rational coherence, got '{how}'"))
+  -- claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
+  if !(Exp.one.le effective) then throw s!"effective count K_eff < 1 ({how})"
+  return effective
+
+/-- `rules.sum_gains` (claims.EQUICORRELATED_SUM). -/
+def sumGains (size : Exp) (how : String) (dilutedBy : Exp := Exp.one) : RuleM (List Exp) := do
+  let eff ← effectiveCount size how dilutedBy
+  return prune (← EQUICORRELATED_SUM.exponent [("size", size), ("effective", eff)])
+
+/-- `rules.aligned_gain`: the single term of `sum_gains`. -/
+def alignedGain (size : Exp) (how : String) : RuleM Exp := do
+  match ← sumGains size how with
+  | [g] => pure g
+  | ts => throw s!"aligned_gain: {ts.length} terms"
+
+/-- `rules.update_gains`: RMS-to-RMS gain of an update with unit entries (terms of a max). -/
+def updateGains (fi fo : Exp) (how : String) (positions : Exp := Exp.one) (rank : Option Exp := none) :
+    RuleM (List Exp) := do
+  if how == "flat" then    -- rank min(rank cap, fi, fo): one term per cap
+    return prune (← FLAT_UPDATE_ACTION.present [("update", some Exp.one), ("fan_in", some fi),
+      ("rank", some (fi.min fo)), ("cap", rank), ("x", some Exp.one)])
+  if how == "aligned" then return [fi.smul (ALIGNED_UPDATE_ACTION.coef 0 "fan_in")]
+  if how == "sign" then return prune (← SIGN_UPDATE_COHERENCE.exponent [("fan_in", fi), ("positions", positions)])
+  if how == "independent" then return [fi.smul (INDEPENDENT_UPDATE_ACTION.coef 0 "fan_in")]
+  sumGains fi how positions
+
+/-- `rules._structure`: the parameter's update structure (`dict(structures)`: the last entry of a name wins). -/
+def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
+  let name ← need op.paramName "op.param"
+  return match a.structures.reverse.find? (·.1 == name) with
+    | some (_, s) => s
+    | none => a.updateAlignment
+
+def positionsOf (op : OpInfo) : Exp := op.positions.getD Exp.one
+
+/-- `rules._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no cap). -/
+def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
+  let name ← need op.paramName "op.param"
+  return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
+
+/-- `op.output.name in (a.init_coherent or ())`. -/
+def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
+
+/-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input
+    (claims.LINEAR_INIT_FORWARD for a change independent of W; claims.TRANSPOSE_REUSE_ACTION otherwise). -/
+def propagationGain (fi fo : Exp) (a : Assumptions) : RuleM Exp := do
+  if a.deltaPropagation == "independent" then return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
+  maxOf (← TRANSPOSE_REUSE_ACTION.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
+                                            ("factor", Exp.one)])
+
+/-- `Graph.fans`: (fan_in, fan_out) as used. -/
+def fans (op : OpInfo) : Exp × Exp :=
+  if op.transpose then (op.paramFanOut, op.paramFanIn) else (op.paramFanIn, op.paramFanOut)
+
+/-- `rules._l2_shift`. -/
+def l2Shift (op : OpInfo) : RuleM Exp := do
+  if op.kind == "norm" && op.normKind == "l2" then
+    match ← L2_NORM_OUTPUT.exponent [("gain", Exp.one), ("size", ← need op.over "attrs[over]")] with
+    | [s] => return s
+    | _ => throw "l2 shift: not one term"
+  return Exp.one
+
+/-- `rules._norm_output`. -/
+def normOutput (op : OpInfo) (p : Option ParamScales) : RuleM Exp := do
+  let gain ← match p with
+    | some p => need p.sigma "the norm gain's sigma"
+    | none => pure Exp.one
+  match ← RMS_NORM_OUTPUT.exponent [("gain", gain)] with
+  | [out] => return out.add (← l2Shift op)
+  | _ => throw "norm output: not one term"
+
+/-- `rules.concat_total`: the largest part's size, which must be one of the parts' sizes. -/
+def concatTotal (op : OpInfo) : RuleM Exp := do
+  let total ← maxOf op.inputSizes
+  if op.inputSizes.contains total then return total
+  throw "concat: no part dominates the size"
+
+/-- `rules._concat`: each present part contributes claims.CONCAT_FORWARD's first term. -/
+def concat (op : OpInfo) (parts : List (Option Exp)) : RuleM (List Exp) := do
+  -- the present parts with their sizes; `concat_total` is computed (and may fail) only if a part is present
+  let present := (parts.zip op.inputSizes).filterMap fun (part, size) => part.map fun x => (x, size)
+  if present.isEmpty then return []
+  let total ← concatTotal op
+  let terms ← present.mapM fun (x, size) =>
+    CONCAT_FORWARD.present [("a", some x), ("size_a", some size), ("total", some total)]
+  return terms.flatten
+
+/-- `rules._sum`: sum of exponents, `none` if any is absent. -/
+def sumOpt (parts : List (Option Exp)) : Option Exp :=
+  match parts with
+  | [] => none
+  | p :: ps => ps.foldl (fun acc x => match acc, x with
+      | some a, some b => some (a.add b)
+      | _, _ => none) p
+
+/-- `rules._keep`. -/
+def keep (terms : List (Option Exp)) : List Exp := terms.filterMap id
+
+/-- `rules._pick`: the coherent (training) term or the independent (CLT) one. -/
+def pick (terms : List Exp) (a : Assumptions) : RuleM Exp :=
+  need (if a.gradientScale == "training" then terms[0]? else terms[1]?) "a picked term"
+
+/-- `rules._product_delta` (claims.MUL_DELTA). -/
+def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
+  let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
+  return ts.map (·.add gain)
+
+/-- `rules._residual_factor`. -/
+def residualFactor (op : OpInfo) (p : Option ParamScales) (factor : Exp) : RuleM Exp := do
+  if op.normalized then
+    let p ← need p "the residual's step parameter"
+    return factor.add (← need p.sigma "the step's sigma")
+  return factor
+
+def nth (xs : List α) (i : Nat) (what : String) : RuleM α := need xs[i]? what
+
+def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
+
+def bounded (x : Exp) : RuleM Unit := requireLe x Exp.one
+
+/-- `rules.forward`: terms whose max is the output's scale at init. -/
+def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
+  let x ← nth xs 0 "xs[0]"
+  let kind := op.kind
+  if kind == "linear" then
+    let (fi, fo) := fans op
+    let k ← ctxFactor ctx
+    let p ← need p "op.param"
+    match p.sigma with
+    | none =>
+      let gains ← updateGains fi fo (← structureOf op ctx.assumptions) (positionsOf op) (← rankOf op ctx.assumptions)
+      let outs ← gains.mapM fun gain => do
+        LINEAR_ZERO_INIT_GROWN.exponent [("grown", ← need p.grown "grown"), ("gain", gain), ("x", x), ("factor", k)]
+      return outs.flatten
+    | some sigma =>
+      -- the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
+      if initCoherent op ctx.assumptions then
+        return ← LINEAR_INIT_COHERENT.exponent [("sigma", sigma), ("fan_in", fi), ("x", x), ("factor", k)]
+      return ← LINEAR_INIT_FORWARD.exponent [("sigma", sigma), ("fan_in", fi), ("x", x), ("factor", k)]
+  if kind == "bias" then
+    let p ← need p "op.param"
+    let b ← match p.sigma with
+      | none => need p.grown "grown"
+      | some s => pure s
+    return ← ADD_FORWARD.exponent [("a", x), ("b", b)]
+  if kind == "act" then
+    if BOUNDED_INPUT.contains op.fn then bounded x
+    if op.fn == "relu" then return ← ACT_RELU_FORWARD.exponent [("x", x)]
+    if ["tanh", "silu", "gelu"].contains op.fn then return ← ACT_BOUNDED_FORWARD.exponent [("x", x)]
+    if op.fn == "sigmoid" then return ← ACT_SIGMOID_FORWARD.exponent []
+    return [x]
+  if kind == "norm" then return [← normOutput op p]
+  if kind == "add" then return ← ADD_FORWARD.exponent [("a", x), ("b", ← nth xs 1 "xs[1]")]
+  if kind == "gain" then
+    let p ← need p "op.param"
+    return ← GAIN_FORWARD.exponent [("sigma", ← need p.sigma "sigma"), ("x", x)]
+  if kind == "lerp" then
+    let p ← need p "op.param"
+    return ← LERP_FORWARD.exponent [("a", x), ("b", ← nth xs 1 "xs[1]"), ("sigma", ← need p.sigma "sigma")]
+  if kind == "offset" then return ← ADD_FORWARD.exponent [("a", x), ("b", Exp.one)]
+  if kind == "mul" then return ← MUL_FORWARD.exponent [("a", x), ("b", ← nth xs 1 "xs[1]")]
+  if kind == "scale" then return ← GAIN_FORWARD.exponent [("sigma", ← ctxFactor ctx), ("x", x)]
+  if kind == "rope" then return ← ROPE_ROTATION.exponent [("x", x)]
+  if kind == "stream" then return [x]
+  if kind == "reshape" then return ← RESHAPE_FORWARD.exponent [("x", x)]
+  if kind == "expand" then return ← EXPAND_FORWARD.exponent [("x", x)]
+  if kind == "concat" then return ← concat op (xs.map some)
+  if kind == "contract" then
+    let claim := if op.sameInputs || initCoherent op ctx.assumptions then CONTRACT_SELF_DIAGONAL
+      else CONTRACT_INIT_FORWARD
+    return ← claim.exponent [("a", x), ("b", ← nth xs 1 "xs[1]"), ("size", ← need op.over "attrs[over]"),
+                              ("factor", ← ctxFactor ctx)]
+  if kind == "softmax" then
+    bounded x
+    return ← SOFTMAX_UNIFORM_INIT.exponent [("keys", ← need op.keys "attrs[keys]")]
+  if kind == "attend" then
+    let keys ← need op.keys "attrs[keys]"
+    let common := (← effectiveCount keys ctx.assumptions.valueIndependence).neg.smul (1 / 2)
+    let v ← nth xs 1 "xs[1]"
+    return prune (← ATTEND_MEAN_PLUS_NOISE.exponent [("size", keys), ("weight", x), ("mean", v.add common),
+                                                     ("noise", v)])
+  if kind == "residual" then
+    if op.normalized then return ← NORMALIZED_RESIDUAL_FORWARD.exponent []
+    let branch ← nth xs 1 "xs[1]"
+    let env := [("stream", x), ("factor", ← ctxFactor ctx), ("depth", ← need op.depth "attrs[depth]"),
+                ("branch", branch)]
+    let kept ← match ← RESIDUAL_FORWARD.exponent env with
+      | [kept, _] => pure kept
+      | _ => throw "residual forward: not two terms"
+    match ← RESIDUAL_DEPTH_BOUND.exponent env with
+    | [gap] => requireLe gap Exp.one
+    | _ => throw "residual depth bound: not one term"
+    return [kept]
+  throw s!"NotImplementedError {kind}"
+
+/-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
+    change in this channel). -/
+def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
+    RuleM (List Exp) := do
+  let a := ctx.assumptions
+  let x ← nth xs 0 "xs[0]"
+  let dx ← nth dxs 0 "dxs[0]"
+  let mu := p.bind (·.mu)
+  let kind := op.kind
+  if kind == "linear" then
+    let (fi, fo) := fans op
+    let k ← ctxFactor ctx
+    let p ← need p "op.param"
+    let updates := (← updateGains fi fo (← structureOf op a) (positionsOf op) (← rankOf op a)).map (·.add k)
+    let mut random := sumOpt [p.sigma, some (← propagationGain fi fo a), dx, some k]
+    if ctx.channel == "shared" then
+      if let some r := random then
+        emit "local" r
+        random := none
+    return keep (updates.map (fun u => sumOpt [mu, some u, some x]) ++ [random]
+                 ++ updates.map (fun u => sumOpt [p.grown, some u, dx]))
+  if kind == "bias" then return ← ADD_BOUND.present [("a", dx), ("b", mu)]
+  if kind == "act" then
+    if let some d := dx then
+      if BOUNDED_INPUT.contains op.fn then bounded d
+    return ← ACT_LIPSCHITZ.present [("dx", dx)]
+  if kind == "norm" then
+    let xExact ← need ctx.exact "ctx.exact"
+    let gain ← normOutput op p
+    -- the relative change if it is below the saturated bound on every axis, else the saturated bound
+    let change := dx.map fun d =>
+      let relative := (gain.add d).sub xExact
+      if relative.le gain then relative else gain
+    return keep [change, mu]
+  if kind == "add" then return ← ADD_BOUND.present [("a", dx), ("b", ← nth dxs 1 "dxs[1]")]
+  if kind == "gain" then
+    let p ← need p "op.param"
+    return ← GAIN_DELTA.present [("sigma", p.sigma), ("dx", dx), ("mu", mu), ("x", some x), ("grown", p.grown)]
+  if kind == "lerp" then
+    let p ← need p "op.param"
+    return ← LERP_DELTA.present [("da", dx), ("db", ← nth dxs 1 "dxs[1]"), ("sigma", p.sigma), ("mu", mu),
+                                 ("a", some x), ("b", some (← nth xs 1 "xs[1]")), ("grown", p.grown)]
+  if kind == "offset" then return ← ADD_BOUND.present [("a", dx)]
+  if kind == "mul" then return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") Exp.one
+  if kind == "scale" then return ← GAIN_FORWARD.present [("sigma", some (← ctxFactor ctx)), ("x", dx)]
+  if kind == "rope" then
+    match dx with
+    | none => return []
+    | some d => return ← ROPE_ROTATION.exponent [("x", d)]
+  if kind == "stream" then return keep [dx]
+  if kind == "reshape" then return ← RESHAPE_FORWARD.present [("x", dx)]
+  if kind == "expand" then return ← EXPAND_FORWARD.present [("x", dx)]
+  if kind == "concat" then return ← concat op dxs
+  if kind == "contract" then
+    let gain := (← alignedGain (← need op.over "attrs[over]") a.activationAlignment).add (← ctxFactor ctx)
+    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
+  if kind == "softmax" then
+    if let some d := dx then bounded d
+    match dx with
+    | none => return []
+    | some d => return ← SOFTMAX_DERIVATIVE.exponent [("v", d), ("keys", ← need op.keys "attrs[keys]")]
+  if kind == "attend" then
+    let gain ← alignedGain (← need op.keys "attrs[keys]") a.activationAlignment
+    return ← productDelta (some x) dx (some (← nth xs 1 "xs[1]")) (← nth dxs 1 "dxs[1]") gain
+  if kind == "residual" then
+    let streamChange := dx
+    let branchChange ← nth dxs 1 "dxs[1]"
+    let how ← match ctx.channel with
+      | "shared" => pure a.depthAlignment
+      | "local" => pure a.localDepthAlignment
+      | "prop" => pure "independent"
+      | c => throw s!"unknown channel {c}"
+    let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
+    let k ← residualFactor op p (← ctxFactor ctx)
+    let own := match mu with
+      | none => []
+      | some m => overDepth.flatMap fun gain => xs.map fun x' => sumOpt [some m, some gain, some x']
+    return keep ([streamChange] ++ overDepth.map (fun gain => sumOpt [some k, some gain, branchChange]) ++ own)
+  throw s!"NotImplementedError {kind}"
+
+/-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,
+    local, prop); the parameter is live only in "shared" (`frozen`: no step), and each channel's own terms are
+    followed by the terms the other channels' calls emitted to it (a random W rotates a shared change into a local
+    one). -/
+def deltaChannels (op : OpInfo) (xs : List Exp) (dS dL dP : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) :
+    RuleM (List Exp × List Exp × List Exp) := do
+  let before := (← get).emits.length
+  let frozen := p.map fun q => ({ q with mu := none } : ParamScales)
+  let tS ← delta op xs dS p { ctx with channel := "shared" }
+  let tL ← delta op xs dL frozen { ctx with channel := "local" }
+  let tP ← delta op xs dP frozen { ctx with channel := "prop" }
+  let emitted := (← get).emits.drop before
+  let into (c : String) : List Exp := (emitted.filter (·.1 == c)).map (·.2)
+  return (tS ++ into "shared", tL ++ into "local", tP ++ into "prop")
+
+/-- `rules.backward`: the gradient's scale w.r.t. each input (`none`: Python's `mono_max([])`), given the output's
+    gradient scale `g`; `factor` is the op's resolved multiplier (`none` if it has no `factor` attr). -/
+def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (factor : Option Exp)
+    (a : Assumptions) : RuleM (List (Option Exp)) := do
+  let kind := op.kind
+  let training := a.gradientScale == "training"
+  if kind == "linear" then
+    let (fi, fo) := fans op
+    let structure_ ← structureOf op a
+    let p ← need p "op.param"
+    let mut terms := []
+    if let some sigma := p.sigma then
+      terms := terms ++ (← LINEAR_BACKWARD_RANDOM.exponent
+        [("sigma", sigma), ("fan_out", fo), ("g", g), ("factor", ← need factor "factor")])
+    if let some grown := p.grown then
+      if training || p.sigma.isNone then
+        if structure_ == "aligned" then
+          terms := terms ++ (← LINEAR_BACKWARD_ALIGNED.exponent
+            [("grown", grown), ("fan_out", fo), ("g", g), ("factor", ← need factor "factor")])
+        else
+          let k ← need factor "factor"
+          terms := terms ++ (← updateGains fo fi structure_ (positionsOf op) (← rankOf op a)).map fun gain =>
+            ((g.add k).add grown).add gain
+    return [Exp.maxList terms]
+  let somes (ts : List Exp) : List (Option Exp) := ts.map some
+  if kind == "bias" then return somes (← ADD_BACKWARD.exponent [("g", g)])
+  if kind == "act" then return somes (← ACT_BACKWARD.exponent [("g", g)])
+  if kind == "reshape" then return somes (← RESHAPE_FORWARD.exponent [("x", g)])
+  if kind == "stream" || kind == "rope" then return [some g]
+  if kind == "concat" then
+    let slices ← op.inputSizes.mapM fun _ => do maxOf (← RESHAPE_FORWARD.exponent [("x", g)])
+    if !training then return somes slices
+    let cat ← maxOf (← concat op (xs.map some))
+    return somes ((slices.zip xs).map fun (s, x) => s.max ((s.add x).sub cat))
+  if kind == "expand" then
+    let copies := op.outputSize.sub (← nth op.inputSizes 0 "inputs[0]")
+    return [some (← pick (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", g), ("noise", g)]) a)]
+  if kind == "softmax" then
+    return somes (← SOFTMAX_DERIVATIVE.exponent [("v", g), ("keys", ← need op.keys "attrs[keys]")])
+  if kind == "residual" then
+    let claim := if op.normalized then NORMALIZED_RESIDUAL_BACKWARD else RESIDUAL_BACKWARD
+    let k ← residualFactor op p (← need factor "factor")
+    return somes ((← ADD_BACKWARD.exponent [("g", g)]) ++ (← claim.exponent [("g", g), ("factor", k)]))
+  if kind == "norm" then
+    let gain ← match p with
+      | some p => need p.sigma "the gain's sigma"
+      | none => pure Exp.one
+    let x ← nth xs 0 "xs[0]"
+    if op.normKind == "l2" then
+      return somes (← L2_NORM_BACKWARD.exponent [("g", g), ("gain", gain), ("size", ← need op.over "attrs[over]"),
+                                                 ("x", x)])
+    return somes (← RMS_NORM_BACKWARD.exponent [("g", g), ("gain", gain), ("x", x)])
+  if kind == "gain" then
+    let p ← need p "op.param"
+    return somes (← GAIN_BACKWARD.exponent [("g", g), ("sigma", ← need p.sigma "sigma")])
+  if kind == "lerp" then
+    let p ← need p "op.param"
+    match ← LERP_BACKWARD.exponent [("g", g), ("sigma", ← need p.sigma "sigma")] with
+    | [toEnd] => return [some (g.max toEnd), some toEnd]
+    | _ => throw "lerp backward: not one term"
+  if kind == "offset" then return somes (← ADD_BACKWARD.exponent [("g", g)])
+  if kind == "add" then return somes ((← ADD_BACKWARD.exponent [("g", g)]) ++ (← ADD_BACKWARD.exponent [("g", g)]))
+  if kind == "mul" then
+    return somes ((← MUL_BACKWARD.exponent [("g", g), ("other", ← nth xs 1 "xs[1]")])
+                  ++ (← MUL_BACKWARD.exponent [("g", g), ("other", ← nth xs 0 "xs[0]")]))
+  if kind == "scale" then return somes (← GAIN_BACKWARD.exponent [("g", g), ("sigma", ← need factor "factor")])
+  if kind == "contract" then
+    let keys := op.keys.getD Exp.one
+    let common := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
+    let k ← need factor "factor"
+    let mut out := []
+    for (claim, other) in [(CONTRACT_BACKWARD_KEYS, ← nth xs 1 "xs[1]"), (CONTRACT_BACKWARD_QUERIES, ← nth xs 0 "xs[0]")] do
+      out := out ++ [some (← maxOf (← claim.exponent [("grad", g), ("factor", k), ("count", keys),
+                                                      ("mean", other.add common), ("noise", other)]))]
+    return out
+  if kind == "attend" then
+    let summed := (← nth op.inputSizes 1 "inputs[1]").sub (← nth op.inputSizes 0 "inputs[0]")
+    let vCommon := (← effectiveCount summed (if training then "aligned" else "independent")).neg.smul (1 / 2)
+    let v ← nth xs 1 "xs[1]"
+    let dProbs ← ATTEND_BACKWARD_PROBS.exponent [("grad", g), ("count", summed), ("mean", v.add vCommon),
+                                                  ("noise", v)]
+    let keys ← need op.keys "attrs[keys]"
+    let gCommon := (← effectiveCount keys (if training then "aligned" else a.valueIndependence)).neg.smul (1 / 2)
+    let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", keys),
+                                                    ("mean", g.add gCommon), ("noise", g)]
+    return [some (← maxOf dProbs), some (← maxOf dValues)]
+  throw s!"NotImplementedError {kind}"
+
+/-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
+def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Exp := Exp.one) : RuleM Exp := do
+  if op.kind == "linear" then return (← nth xs 0 "xs[0]").add factor
+  let _ ← need op.paramName "op.param"
+  let copies := op.outputSize.sub op.paramFanOut
+  let one := Exp.one
+  if op.kind == "bias" then
+    return ← pick (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", one), ("noise", one)]) a
+  if op.kind == "norm" then
+    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← l2Shift op), ("mean", one),
+                                                     ("noise", one)]) a
+  if op.kind == "gain" then
+    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", ← nth xs 0 "xs[0]"), ("mean", one),
+                                                     ("noise", one)]) a
+  if op.kind == "lerp" || op.kind == "residual" then
+    let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
+    return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+  throw s!"NotImplementedError {op.kind}"
+
+end TensorEngine.Rules

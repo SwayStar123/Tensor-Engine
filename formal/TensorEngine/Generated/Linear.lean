@@ -7,22 +7,64 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 
-/-- A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the fused factor k): row i's entries W_ij independent, mean zero, second moment s^2, x fixed: E[y_i^2] = k^2 s^2 sum_j x_j^2. With n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is sigma + f/2 + x + factor.
+/-- A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise uncorrelated with mean zero, or more generally orthogonal, E[W_ij W_ij'] = 0 for j != j', with second moment s^2; the input x_j random in L^2, and the row vector (W_ij)_j independent of the input vector (x_j)_j (as at init: W drawn independently of the data and of the earlier layers; a fixed x is the special case; the proof uses only the factorisation E[W_ij W_ij' x_j x_j'] = E[W_ij W_ij'] E[x_j x_j'] that this implies). Independence among the W_ij, their mean, and any structure of x across j are not needed. Then E[y_i^2] = k^2 s^2 sum_j E[x_j^2] (the round-1 statement, fixed x and independent mean-zero W_ij, is the corollary `linear_init_forward_independent`). With n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is sigma + f/2 + x + factor.
     Used by: rules.forward (linear, random init). -/
 def linear_init_forward_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → ℝ) (i : Fin m),
+    (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
     (∀ j, MemLp (W i j) 2) →
-    iIndepFun (W i) →
-    (∀ j, ∫ ω, W i j ω = 0) →
+    (∀ j, MemLp (x j) 2) →
+    (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
     (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-    ∫ ω, (Ops.linear k (fun i' j => W i' j ω) x i) ^ 2 = k ^ 2 * (s ^ 2 * ∑ j, x j ^ 2)
+    IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) →
+    ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
+      = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
 
 /-- Exponent reading of `linear_init_forward_identity` (coefficients generated from the engine). -/
 def linear_init_forward_scaling : Prop :=
   ∀ (N f σ ξ κ : ℝ), 0 < N →
     (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
       = (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * f + (1 : ℝ) * ξ + (1 : ℝ) * κ)) ^ 2
+
+/-- A random linear map at init whose input contains the weights' own row, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the fused factor k). Model: x_j = c W_ij + z_j, the row's own component with a deterministic coefficient c plus a remainder z. Hypotheses (exactly what the proof uses): row i's entries W_ij in L^4, pairwise orthogonal (E[W_ij W_ij'] = 0, j != j'), second moment s^2, fourth moment m4, squares pairwise uncorrelated at s^4 (E[W_ij^2 W_ij'^2] = s^4, j != j'; e.g. independent entries); z_j in L^2 with mean zero; the row vector (W_ij)_j independent of the vector (z_j)_j. Then exactly: E[y_i] = k c n s^2 (the coherent mean, a law-of-large-numbers sum: E[W_ij x_j] = c s^2 for every j) and E[y_i^2] = k^2 (c^2 (n m4 + n (n - 1) s^4) + s^2 sum_j E[z_j^2]): the squared mean k^2 c^2 n^2 s^4, the fluctuation of sum_j W_ij^2 (k^2 c^2 n (m4 - s^4)), and the CLT noise of the remainder (k^2 s^2 sum_j E[z_j^2], `linear_init_forward`). Exponent reading: with n = N^f, s = N^sigma, k = N^factor and the own component of RMS c s = N^x (the input's scale: an assumption, that the own row is a Theta(1) fraction of the input; provenance only shows E[W_ij x_j] can be nonzero), the mean is N^(sigma + f + x + factor). It dominates the CLT term sigma + f/2 + x + factor (remainder of RMS <= N^x) and the sum-of-squares fluctuation sigma + f/2 + x + factor (m4 = O(s^4), e.g. 3 s^4 for Gaussian weights) since f >= 0, so the rule keeps the one term. The decomposition is exact for a tied head reading its own embedding (c = 1, z = the other parts of the stream); with a norm in between, c is the norm's 1/RMS, deterministic only in the wide limit, and the branches added to the stream are independent of the row only in the wide limit (Tensor Programs: a fresh Gaussian matrix's output): approximations.
+    Used by: rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' own row, e.g. a tied unembedding acting on a stream holding its token's embedding; `provenance.init_coherence`). The reading is the largest entry (the input token's logit), with the own row at the input's full scale; `solve.evaluate` reports an issue when the propagated own component is smaller. -/
+def linear_init_coherent_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
+    (∀ j, MemLp (W i j) 4) →
+    (∀ j, MemLp (z j) 2) →
+    (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
+    (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+    (∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4) →
+    (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
+    (∀ j, ∫ ω, z j ω = 0) →
+    IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) →
+    ∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i = k * (c * ((n : ℝ) * s ^ 2)) ∧
+    ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i) ^ 2
+      = k ^ 2 * (c ^ 2 * ((n : ℝ) * m4 + (n : ℝ) * ((n : ℝ) - 1) * s ^ 4) + s ^ 2 * ∑ j, ∫ ω, (z j ω) ^ 2)
+
+/-- Exponent reading of `linear_init_coherent_identity` (coefficients generated from the engine). -/
+def linear_init_coherent_scaling : Prop :=
+  ∀ (N f σ ξ κ : ℝ), 0 < N →
+    N ^ κ * (N ^ (ξ - σ) * (N ^ f * (N ^ σ) ^ 2))
+      = N ^ ((1 : ℝ) * σ + (1 : ℝ) * f + (1 : ℝ) * ξ + (1 : ℝ) * κ)
+
+/-- A zero-initialised weight after T steps is the sum of its updates, W = sum_s dW_s, so through the executed linear map (`Ops.linear`, fused factor k) W x = sum_s dW_s x exactly (linearity): every term is an update action (`aligned_update_action`, `independent_update_action`, `flat_update_action`, `sign_update_coherence`). For aligned (rank-one, input-built) updates dW_s = a_s x_s^T: (W x)_i = k sum_s a_s,i (x_s . x) exactly. When the past inputs are aligned with the current one, x_s = c_s x, the grown weight is itself one aligned update A x^T with A = sum_s c_s a_s, and (W x)_i = k A_i ||x||^2 exactly (`aligned_update_action` with update = the grown entries A_i x_j). Exponent reading: with grown = the accumulated entry scale (N^(alpha + xi) for A of scale N^alpha and x of RMS N^xi), n = N^f inputs and the aligned gain f, the output is grown + gain + x + factor. The rule applies the same reading with the gain of the layer's update structure (`rules.update_gains`): that the accumulated sum has the structure of one update (e.g. its row space spanned by past inputs correlated with the current input; for flat / sign / independent structures, the corresponding update claim) is an assumption, not part of this identity; so is the size of `grown` (between sqrt(T) and T times one step's, set by the training-duration rules).
+    Used by: rules.forward (linear, zero init: the grown weight acts on the input like an update, p.grown + update gain + x + factor). -/
+def linear_zero_init_grown_identity : Prop :=
+  ∀ (m n T : ℕ) (k : ℝ) (x : Fin n → ℝ) (i : Fin m),
+    (∀ dW : Fin T → Fin m → Fin n → ℝ,
+      Ops.linear k (fun i' j => ∑ s, dW s i' j) x i = ∑ s, Ops.linear k (dW s) x i) ∧
+    (∀ (a : Fin T → Fin m → ℝ) (xs : Fin T → Fin n → ℝ),
+      Ops.linear k (fun i' j => ∑ s, a s i' * xs s j) x i = k * ∑ s, a s i * ∑ j, xs s j * x j) ∧
+    (∀ (a : Fin T → Fin m → ℝ) (c : Fin T → ℝ),
+      Ops.linear k (fun i' j => ∑ s, a s i' * (c s * x j)) x i = k * ((∑ s, c s * a s i) * ∑ j, x j ^ 2))
+
+/-- Exponent reading of `linear_zero_init_grown_identity` (coefficients generated from the engine). -/
+def linear_zero_init_grown_scaling : Prop :=
+  ∀ (N f α ξ κ : ℝ), 0 < N →
+    N ^ κ * (N ^ α * (N ^ f * (N ^ ξ) ^ 2))
+      = N ^ ((1 : ℝ) * (α + ξ) + (1 : ℝ) * f + (1 : ℝ) * ξ + (1 : ℝ) * κ)
 
 /-- The backward map of the linear op as executed (`Ops.linearT`: y_j = (sum_i g_i W_ij) * k, which is what torch autograd of `torch_ops.linear` w.r.t. x computes, checked by tests/test_lean_differential_linear.py) is the exact adjoint of the forward map (`Ops.linear`, same fused factor k): sum_i g_i (linear k W x)_i = sum_j (linearT k W g)_j x_j for every W, x, g; equivalently, the directional derivative of <g, linear k W x> along a direction v is <linearT k W g, v> (HasDerivAt at t = 0 of t -> <g, linear k W (x + t v)>). Deterministic, no approximation. It has no exponent reading: the two claims below read the size of linearT's output.
     Used by: rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear). -/
@@ -32,16 +74,18 @@ def linear_backward_adjoint_identity : Prop :=
     HasDerivAt (fun t : ℝ => ∑ i, g i * Ops.linear k W (fun j => x j + t * v j) i)
       (∑ j, Ops.linearT k W g j * v j) 0
 
-/-- The gradient w.r.t. the input of a random linear map (`Ops.linearT`: (linearT k W g)_j = (sum_i g_i W_ij) * k, the executed backward): column j's entries W_ij independent over i, mean zero, second moment s^2, the incoming gradient g fixed, i.e. independent of W. In a real network g is computed from a forward pass that used W, so this is the standard gradient-independence approximation (exact in the wide limit, an assumption at finite size); it is the init statement, the training case is the aligned claim: E[(linearT k W g)_j^2] = k^2 s^2 sum_i g_i^2. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and k = N^factor, the gradient's scale exponent is sigma + f/2 + g + factor.
+/-- The gradient w.r.t. the input of a random linear map (`Ops.linearT`: (linearT k W g)_j = (sum_i g_i W_ij) * k, the executed backward). Hypotheses (exactly what the proof uses): column j's entries W_ij in L^2, pairwise orthogonal over i (E[W_ij W_i'j] = 0 for i != i', e.g. uncorrelated with mean zero), second moment s^2; the incoming gradient g_i random in L^2, and the column vector (W_ij)_i independent of the gradient vector (g_i)_i (the proof uses only the factorisation E[W_ij W_i'j g_i g_i'] = E[W_ij W_i'j] E[g_i g_i'] that this implies). That last hypothesis is the standard gradient-independence assumption, now explicit: in a real network g is computed from a forward pass that used W, so it holds only approximately (exact in the wide limit, an assumption at finite size); it is the init statement, the training case is the aligned claim. A fixed g (the round-1 statement, with independent mean-zero W_ij: the corollary `linear_backward_random_independent`) is the special case. Then E[(linearT k W g)_j^2] = k^2 s^2 sum_i E[g_i^2]. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and k = N^factor, the gradient's scale exponent is sigma + f/2 + g + factor.
     Used by: rules.backward (linear, random part: CLT over fan_out). -/
 def linear_backward_random_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → ℝ) (j : Fin n),
+    (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
     (∀ i, MemLp (W i j) 2) →
-    iIndepFun (fun i => W i j) →
-    (∀ i, ∫ ω, W i j ω = 0) →
+    (∀ i, MemLp (g i) 2) →
+    (∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0) →
     (∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-    ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) g j) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, g i ^ 2)
+    IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) →
+    ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
+      = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 
 /-- Exponent reading of `linear_backward_random_identity` (coefficients generated from the engine). -/
 def linear_backward_random_scaling : Prop :=

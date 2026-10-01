@@ -1,0 +1,598 @@
+"""Area Positivity: nondegeneracy (lower-bound) claims and the ATTAINS table (tensor_engine/claims/positivity.py).
+
+* Every lower-bound claim's exponent reading IS the term of the upper-bound claim it attains (shared `terms`), so it
+  is the term the rule emits (the upper-bound claims are tied to the rules by test_claims_<area>.py).
+* ATTAINS is complete and has no stale entries: its keys are exactly the (op kind, direction, source, term, role) the
+  rules return when run on symbolic inputs over a broad set of graphs and assumptions (see the section below), and
+  every op kind each rule handles has at least one entry per direction.
+* Its values are well formed: "exact", "lower: <claim>" naming a claim that bounds that term, or "upper_only: <reason>".
+* Numeric spot checks of the lower bounds (exact second moments by enumeration / small Monte Carlo on CPU).
+The lower-bound claims are not read by any rule (they certify attainment, they do not set exponents), so there is no
+rule routing for this area.
+"""
+from __future__ import annotations
+
+import inspect
+import re
+from contextlib import contextmanager
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
+                                  L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT,
+                                  SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, positivity)
+from tensor_engine.claims.core import Claim
+from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
+                                             L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
+                                             MUL_LOWER_GLU, NONCANCEL_CORRELATED, OFFSET_LOWER,
+                                             RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_OUTPUT_LOWER,
+                                             SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
+from tensor_engine.graph import total_size
+from tests import models as M
+
+F = Fraction
+DIRECTIONS = ("forward", "delta", "backward", "param_activation")
+
+# ----- each lower-bound claim reads the exponent of the term it attains ------------------------------------------
+
+ATTAINED = [
+    (NONCANCEL_CORRELATED, ADD_FORWARD, [0, 1]),
+    (OFFSET_LOWER, ADD_FORWARD, [0, 1]),
+    (RMS_NORM_OUTPUT_LOWER, RMS_NORM_OUTPUT, [0]),
+    (L2_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT, [0]),
+    (RMS_NORM_BACKWARD_LOWER_INIT, RMS_NORM_BACKWARD, [0]),
+    (L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD, [0]),
+    (SOFTMAX_SPREAD_LOWER, SOFTMAX_UNIFORM_INIT, [0]),
+    (ATTEND_NOISE_LOWER, ATTEND_MEAN_PLUS_NOISE, [1]),
+    (SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_DERIVATIVE, [0]),
+    (CONTRACT_SELF_LOWER, CONTRACT_SELF_DIAGONAL, [0]),
+    (LERP_LOWER, LERP_FORWARD, [0, 1]),
+    (MUL_LOWER_GLU, MUL_FORWARD, [0]),
+]
+
+
+@pytest.mark.parametrize("lower, upper, idx", ATTAINED, ids=[c.name for c, _, _ in ATTAINED])
+def test_lower_claim_reads_the_attained_terms(lower, upper, idx):
+    assert lower.terms == tuple(upper.terms[i] for i in idx)
+    for i in idx:   # and ATTAINS points from the upper claim's term to this lower claim (or names it as exact)
+        entries = [v for key, v in ATTAINS.items() if key[2] == upper.name and key[3] == i]
+        assert entries
+
+
+X, G, SIGMA = Mono.of(width=F(1, 3)), Mono.of(width=F(-1, 2), depth=F(1, 5)), Mono.of(width=F(-1, 4))
+
+
+class _Ctx:
+    assumptions = Assumptions()
+    channel = "shared"
+
+    def factor(self, op):
+        return Mono()
+
+    def exact(self, op, x):
+        return x
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, *args):
+        pass
+
+
+def _norm_ops(kind):
+    g = Graph()
+    h = g.input("x", g.dim("d", width=1))
+    g.norm(g.norm(h, "a", kind=kind), "b", gain=False, kind=kind)
+    return [op for op in g.ops if op.kind == "norm"]
+
+
+@pytest.mark.parametrize("kind, lower", [("rms", RMS_NORM_OUTPUT_LOWER), ("l2", L2_NORM_OUTPUT_LOWER)])
+def test_norm_output_lower_matches_the_rule(kind, lower):
+    for op in _norm_ops(kind):
+        p = rules.ParamScales(SIGMA, None) if op.param is not None else None
+        inputs = {"gain": SIGMA if p else Mono()}
+        if kind == "l2":
+            inputs["size"] = total_size(op.attrs["over"])
+        assert lower.exponent(**inputs) == rules.forward(op, [X], p, _Ctx())
+
+
+@pytest.mark.parametrize("kind, lower", [("rms", RMS_NORM_BACKWARD_LOWER_INIT), ("l2", L2_NORM_BACKWARD_LOWER_INIT)])
+def test_norm_backward_lower_matches_the_rule(kind, lower):
+    for op in _norm_ops(kind):
+        p = rules.ParamScales(SIGMA, None) if op.param is not None else None
+        inputs = {"g": G, "gain": SIGMA if p else Mono(), "x": X}
+        if kind == "l2":
+            inputs["size"] = total_size(op.attrs["over"])
+        assert lower.exponent(**inputs) == rules.backward(op, [X], G, p, None, Assumptions())
+
+
+def _attention_graph(self_contract=False):
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    a = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    scores = g.contract(q, q if self_contract else k, over=head_dim, name="scores", scale=None)
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    g.loss(g.linear(o, vocab, "unembed"))
+    return g
+
+
+def test_attention_lower_claims_match_the_rules():
+    g = _attention_graph(self_contract=True)
+    ops = {op.kind: op for op in g.ops}
+    keys = ops["softmax"].attrs["keys"]
+    assert SOFTMAX_SPREAD_LOWER.exponent(keys=keys) == rules.forward(ops["softmax"], [Mono()], None, _Ctx())
+    assert SOFTMAX_BACKWARD_LOWER_INIT.exponent(v=G, keys=keys) == rules.backward(
+        ops["softmax"], [Mono()], G, None, None, Assumptions())
+    # attend: the noise term (the second of the rule's pruned max, at value_independence 1 both terms coincide)
+    noise = ATTEND_NOISE_LOWER.exponent(size=keys, weight=-keys, noise=X)
+    assert noise[0] in rules.forward(ops["attend"], [-keys, X], None, _Ctx())
+    over = total_size(ops["contract"].attrs["over"])
+    assert CONTRACT_SELF_LOWER.exponent(a=X, b=X, size=over, factor=SIGMA) == CONTRACT_SELF_DIAGONAL.exponent(
+        a=X, b=X, size=over, factor=SIGMA)
+
+
+def test_lerp_and_mul_lower_claims_match_the_rules():
+    g = Graph()
+    d = g.dim("d", width=1)
+    a, b = g.input("a", d), g.input("b", d)
+    g.lerp(a, b, "mix", "w")
+    g.mul(a, b, "prod")
+    ops = {op.output.name: op for op in g.ops}
+    A, B = Mono.of(width=F(1, 5)), Mono.of(width=F(-1, 3))
+    rule = rules.forward(ops["mix"], [A, B], rules.ParamScales(SIGMA, None), _Ctx())
+    assert LERP_LOWER.exponent(a=A, b=B, sigma=SIGMA) == rule[:2]
+    assert MUL_LOWER_GLU.exponent(a=A, b=B) == rules.forward(ops["prod"], [A, B], None, _Ctx())
+
+
+# ----- ATTAINS: complete and well formed --------------------------------------------------------------------------
+#
+# The keys are derived, not listed: every rule is run on symbolic inputs (one fresh axis per input: x0, x1, dx0, dx1,
+# g, sigma, mu, grown, factor) for every op of a broad set of graphs, under many assumption sets, parameter variants
+# (random / zero init, with / without a grown part, live / frozen) and change channels. Each returned term is
+# attributed to the claim term it comes from:
+#   * the claim exponents the rule calls are recorded with their values (`Claim.exponent`), and a term equal to one is
+#     that claim's term;
+#   * the helper gains (`update_gains`, `sum_gains`, `propagation_gain`) are tagged with a fresh axis of their own and
+#     map to the claim term they were built from (an exponent output, or the coefficient read by `Claim.coef`); a term
+#     carrying a gain is listed under the gain's claim term (and under the outer claim if the gain went into one);
+#   * a componentwise max (`Mono.max`, also `mono_max`) the rule returns is split into its operands;
+#   * a term built from the inputs alone is a "passthrough" (no claim), e.g. [x], [dx], [g], mu, x + factor.
+# The role is the term's dependence on the inputs, so a claim term the rule uses twice (linear's update action on its
+# input, mu + x0, and on the input's change, grown + dx0) gets two keys. ATTAINS must have exactly these keys.
+
+_SYM = "zz_"           # prefix of the symbolic axes (inputs and helper gains)
+_HELPERS = ("update_gains", "sum_gains", "propagation_gain")
+
+
+def _sym(name, sign=1):
+    return Mono.of(**{_SYM + name: sign})
+
+
+class _Recorder:
+    def __init__(self):
+        self.outputs = []          # (claim, idx, value) of the claim exponents the rule itself calls
+        self.helper_outputs = []   # the same inside the current helper
+        self.helper_coefs = []     # claim terms whose coefficients the current helper read
+        self.gains = {}            # tag axis -> (gain value, its claim terms)
+        self.maxes = []            # (a, b, result) of the rule's own componentwise maxes over symbolic terms
+        self.consumed = set()      # maxes the rule passed into a claim (inputs, not returned terms)
+        self.depth = 0
+        self.counter = 0
+
+
+@contextmanager
+def _instrument():
+    rec = _Recorder()
+    orig_exp, orig_coef, orig_max = Claim.exponent, Claim.coef, Mono.max
+    orig_helpers = {h: getattr(rules, h) for h in _HELPERS}
+
+    def full_index(claim, term):
+        return CLAIMS[claim.name].terms.index(term)     # `rules._present` passes a claim with a subset of the terms
+
+    def exponent(self, **inputs):
+        out = orig_exp(self, **inputs)
+        if rec.depth:
+            rec.helper_outputs += [(self.name, full_index(self, t), v) for t, v in zip(self.terms, out)]
+        else:
+            for n, (_, _, r) in enumerate(rec.maxes):
+                if any(v is r for v in inputs.values()):
+                    rec.consumed.add(n)
+            rec.outputs += [(self.name, full_index(self, t), v) for t, v in zip(self.terms, out)]
+        return out
+
+    def coef(self, term, name):
+        if rec.depth:
+            rec.helper_coefs.append((self.name, full_index(self, self.terms[term])))
+        return orig_coef(self, term, name)
+
+    def mono_max(self, other):
+        out = orig_max(self, other)
+        if not rec.depth and any(a.startswith(_SYM) for a in self.axes | other.axes):
+            rec.maxes.append((self, other, out))
+        return out
+
+    def helper(name):
+        fn = orig_helpers[name]
+
+        def wrapped(*args, **kwargs):
+            if rec.depth:
+                return fn(*args, **kwargs)
+            rec.depth += 1
+            rec.helper_outputs, rec.helper_coefs = [], []
+            try:
+                out = fn(*args, **kwargs)
+            finally:
+                rec.depth -= 1
+
+            def tag(v):
+                claims = (sorted({(c, i) for c, i, w in rec.helper_outputs if w == v})
+                          or sorted(set(rec.helper_coefs)))
+                axis = f"{_SYM}gain{rec.counter}"
+                rec.counter += 1
+                rec.gains[axis] = (v, tuple(claims))
+                return v + Mono.of(**{axis: 1})
+            return [tag(v) for v in out] if isinstance(out, list) else tag(out)
+        return wrapped
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(Claim, "exponent", exponent)
+    mp.setattr(Claim, "coef", coef)
+    mp.setattr(Mono, "max", mono_max)
+    for h in _HELPERS:
+        mp.setattr(rules, h, helper(h))
+    try:
+        yield rec
+    finally:
+        mp.undo()
+
+
+def _graph_part(t: Mono) -> Mono:
+    return Mono(tuple((a, p) for a, p in t.powers if not a.startswith(_SYM)))
+
+
+def _role(t: Mono, signs: dict, rec: _Recorder) -> str:
+    parts = []
+    for axis, p in t.powers:
+        if not axis.startswith(_SYM):
+            continue
+        if axis in rec.gains:
+            name = "gain"
+        else:
+            name = axis[len(_SYM):]
+            p = F(p) / signs.get(name, 1)
+        parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{p:+}*{name}")
+    return "".join(parts).lstrip("+") or "1"
+
+
+def _attribute(t: Mono, inputs: list, rec: _Recorder, used: frozenset = frozenset()) -> list[tuple[str, int, Mono]]:
+    for n, (a, b, r) in enumerate(rec.maxes):
+        if n not in used and n not in rec.consumed and r is t and a != b:
+            return _attribute(a, inputs, rec, used | {n}) + _attribute(b, inputs, rec, used | {n})
+    tags = [a for a, _ in t.powers if a in rec.gains]
+    found = [(c, i) for c, i, v in rec.outputs if v == t]
+    if tags and not found:
+        stripped = t
+        for axis, p in t.powers:
+            if axis in rec.gains:
+                stripped = stripped - (Mono.of(**{axis: 1}) + rec.gains[axis][0]) * p
+        found = [(c, i) for c, i, v in rec.outputs if v == stripped]
+    found += [(c, i) for a in tags for c, i in rec.gains[a][1]]
+    if found:
+        return [(c, i, t) for c, i in dict.fromkeys(found)]
+    if any(t == x for x in inputs):
+        return [("passthrough", 0, t)]
+    near = [(c, i) for c, i, v in rec.outputs if _graph_part(t - v) == Mono()]     # a claim term plus inputs
+    if near:
+        return [(c, i, t) for c, i in near]
+    if _graph_part(t) == Mono():
+        return [("passthrough", 0, t)]
+    return [("UNATTRIBUTED", 0, t)]
+
+
+class _SymCtx:
+    def __init__(self, a, channel):
+        self.assumptions, self.channel, self.emitted = a, channel, []
+
+    def factor(self, op):
+        return _sym("factor")
+
+    def exact(self, op, x):
+        return x
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, channel, term):
+        self.emitted.append((channel, term))
+
+
+SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", delta_propagation="independent"),
+                    Assumptions(activation_alignment="independent", value_independence="1/2"),
+                    Assumptions(depth_alignment="aligned", local_depth_alignment="independent")]
+                   + [Assumptions(update_alignment=s, gradient_scale=gs) for s in ("flat", "sign", "independent", "1/2")
+                      for gs in ("training", "init")])
+
+
+def _param_variants(op):
+    if op.param is None:
+        return [None]
+    s, m, gr = _sym("sigma"), _sym("mu"), _sym("grown")
+    variants = [rules.ParamScales(s, m, gr), rules.ParamScales(s, m, None)]
+    if op.kind in ("linear", "bias"):
+        variants.append(rules.ParamScales(None, m, gr))       # zero init
+    return variants
+
+
+def _presence(n):
+    return [(True,), (False,)] if n == 1 else [(True, True), (True, False), (False, True)]
+
+
+def _calls(op):
+    """(direction, channel, dx sign, which changes are present) to run for an op."""
+    n = len(op.inputs)
+    out = [("forward", None, 1, (True,) * n), ("backward", None, 1, (True,) * n)]
+    if op.param is not None:
+        out.append(("param_activation", None, 1, (True,) * n))
+    # a negative change exercises the branches that compare the change with the input (the norm's relative change)
+    out += [("delta", c, s, pr) for c in ("shared", "local", "prop") for s in (1, -1) for pr in _presence(n)]
+    return out
+
+
+def rule_keys(ops) -> dict:
+    """Every (op kind, direction, source, term index, role) the rules return on these ops, with an example op."""
+    keys = {}
+    for op in ops:
+        n = len(op.inputs)
+        xs, g = [_sym(f"x{i}") for i in range(n)], _sym("g")
+        for a in SYM_ASSUMPTIONS:
+            for params in _param_variants(op):
+                for direction, channel, sign, present in _calls(op):
+                    dxs = [_sym(f"dx{i}", sign) if present[i] else None for i in range(n)]
+                    p = params
+                    if p is not None and direction == "delta" and channel != "shared":
+                        p = rules.ParamScales(p.sigma, None, p.grown)      # parameters are live in "shared" only
+                    ctx = _SymCtx(a, channel)
+                    inputs = xs + [d for d in dxs if d is not None] + [g, _sym("factor")]
+                    inputs += [v for v in (p.sigma, p.mu, p.grown) if v is not None] if p is not None else []
+                    with _instrument() as rec:
+                        try:
+                            if direction == "forward":
+                                out = [("", t) for t in rules.forward(op, xs, p, ctx)]
+                            elif direction == "delta":
+                                out = [("", t) for t in rules.delta(op, xs, dxs, p, ctx)]
+                                out += [(f"emit {c}: ", t) for c, t in ctx.emitted]
+                            elif direction == "backward":
+                                out = [(f"in{i}: ", t) for i, t in
+                                       enumerate(rules.backward(op, xs, g, p, _sym("factor"), a))]
+                            else:
+                                out = [("", rules.param_activation(op, xs, a, _sym("factor")))]
+                        except (NotImplementedError, ValueError):    # a configuration the rule refuses
+                            continue
+                        for slot, t in out:
+                            for source, idx, term in _attribute(t, inputs, rec):
+                                role = slot + _role(term, {f"dx{i}": sign for i in range(n)}, rec)
+                                if op.kind == "act":
+                                    role = f"{op.attrs['fn']}: {role}"
+                                keys.setdefault((op.kind, direction, source, idx, role), op.output.name)
+    return keys
+
+
+def _structural() -> Graph:
+    """Ops the reference models do not use: conv, sigmoid, tanh, identity, concat, expand, a zero-initialised matrix, a
+    fixed multiplier, offset, a broadcast gain."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    kv, grp, kernel = g.dim("kv", width=1), g.dim("grp"), g.dim("kernel")
+    x = g.input("x", d_in)
+    h1 = g.act(g.conv(x, n, kernel, "C1"), "tanh", "t1")
+    h2 = g.act(g.linear(x, n, "W2"), "sigmoid", "s2")
+    cat = g.concat([h1, h2], (g.dim("cat", width=1),), "cat")
+    rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep")
+    flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
+    z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
+    gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")
+    y = g.gain(g.mul(z, gate, "zg"), "gain", (n,))
+    g.loss(g.linear(g.act(g.add(y, h1, "sum"), "identity", "id"), d_out, "Wout"))
+    return g
+
+
+def _l2_gained() -> Graph:
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in")), d, "W"), "l2", kind="l2")
+    g.loss(g.linear(h, g.dim("out"), "Wout"))
+    return g
+
+
+GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.mlp(2, zero_bias=False),
+          lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
+          lambda: M.deep_transformer(), lambda: M.deep_transformer(stream="normalized", logit_scale=True),
+          lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
+          lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1),
+                                     depth_dilution=Mono.of(positions=1)),
+          lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained]
+
+
+@pytest.fixture(scope="module")
+def returned():
+    return rule_keys([op for make in GRAPHS for op in make().ops])
+
+
+def test_every_returned_term_is_attributed(returned):
+    bad = sorted(k for k in returned if k[2] == "UNATTRIBUTED")
+    assert not bad, f"terms the instrumentation cannot attribute (extend it): {bad}"
+
+
+def test_attains_covers_every_returned_term(returned):
+    missing = sorted(k for k in returned if k not in ATTAINS)
+    assert not missing, f"terms the rules return without an ATTAINS entry: {missing}"
+
+
+def test_attains_has_no_stale_entries(returned):
+    stale = sorted(k for k in ATTAINS if k not in returned)
+    assert not stale, f"ATTAINS entries no rule returns: {stale}"
+
+
+def test_roles_separate_the_uses_of_one_claim_term(returned):
+    """The instrumentation records passthrough terms and tells apart the roles one claim term plays."""
+    linear = {k[4] for k in returned if k[:4] == ("linear", "delta", "aligned_update_action", 0)}
+    assert {"factor+gain+mu+x0", "dx0+factor+gain+grown"} <= linear
+    residual = {k[4] for k in returned if k[:4] == ("residual", "delta", "equicorrelated_sum", 0)}
+    assert "dx1+factor+gain" in residual and any("mu" in r for r in residual)
+    for key in [("stream", "forward", "passthrough", 0, "x0"), ("norm", "delta", "passthrough", 0, "mu"),
+                ("residual", "delta", "passthrough", 0, "dx0"), ("lerp", "backward", "passthrough", 0, "in0: g"),
+                ("linear", "param_activation", "passthrough", 0, "factor+x0")]:
+        assert key in returned, key
+    # the residual depth requirement and its dropped term are not output terms
+    assert not any(k[2] == "residual_depth_bound" or k[:4] == ("residual", "forward", "residual_forward", 1)
+                   for k in returned)
+
+
+def _rule_kinds(direction: str) -> set[str]:
+    """Op kinds a rule function dispatches on (from its source)."""
+    source = inspect.getsource(getattr(rules, direction))
+    kinds = set(re.findall(r'kind == "(\w+)"', source))
+    for group in re.findall(r"kind in \(([^)]*)\)", source):
+        kinds |= set(re.findall(r'"(\w+)"', group))
+    return kinds
+
+
+@pytest.mark.parametrize("direction", ["forward", "delta", "backward", "param_activation"])
+def test_attains_has_every_op_kind(direction):
+    kinds = _rule_kinds(direction)
+    assert kinds, direction
+    classified = {k[0] for k in ATTAINS if k[1] == direction}
+    assert kinds <= classified, f"{direction}: op kinds without an ATTAINS entry: {sorted(kinds - classified)}"
+
+
+@pytest.mark.parametrize("key", sorted(ATTAINS), ids=lambda k: "/".join(map(str, k)))
+def test_attains_entry_is_well_formed(key):
+    kind, direction, source, term, role = key
+    assert direction in DIRECTIONS and role
+    if source == "passthrough":
+        assert term == 0
+    else:
+        assert source in CLAIMS, f"unknown source claim {source}"
+        assert 0 <= term < len(CLAIMS[source].terms), f"{source} has no term {term}"
+    how, detail = attains(*key)
+    assert how in ATTAIN_KINDS
+    if how == "exact":
+        assert detail == ""
+    elif how == "lower":
+        assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
+        lower = CLAIMS[detail]
+        # the lower-bound claim reads exactly this term: either it is a positivity claim sharing the term, or the
+        # upper claim itself also states the lower bound (gain_forward, concat_forward, act_bounded_forward, ...)
+        if source in CLAIMS and detail != source:
+            assert CLAIMS[source].terms[term] in lower.terms or not lower.terms, (key, detail)
+    else:
+        assert len(detail) > 10, f"upper_only needs a reason: {key}"
+        assert "part ii" not in detail
+
+
+def test_attains_counts_add_up():
+    counts = positivity.attains_counts()
+    assert sum(counts.values()) == len(ATTAINS)
+    assert counts["exact"] > 0 and counts["lower"] > 0 and counts["upper_only"] > 0
+
+
+def test_known_cancellation_cases_are_upper_only():
+    """The cancellation / degenerate cases of the plan are recorded honestly."""
+    for key in [("add", "delta", "add_bound", 0, "dx0"), ("lerp", "forward", "lerp_forward", 2, "sigma+x0"),
+                ("lerp", "delta", "lerp_delta", 0, "dx0"), ("lerp", "delta", "lerp_delta", 1, "dx1+sigma"),
+                ("lerp", "backward", "lerp_backward", 0, "in0: g+sigma"),
+                ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
+                ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
+                ("attend", "forward", "attend_mean_plus_noise", 0, "x0+x1"),
+                ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain"),
+                ("act", "forward", "act_bounded_forward", 0, "gelu: x0")]:
+        assert attains(*key)[0] == "upper_only", key
+    assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
+    assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
+    for fn in ("relu", "tanh", "sigmoid", "silu"):
+        assert attains("act", "backward", "act_backward", 0, f"{fn}: in0: g") == ("lower", "act_backward_lower")
+    assert attains("act", "backward", "act_backward", 0, "gelu: in0: g")[0] == "upper_only"
+    # norm backward: attained at init only; the at-init claim states it (training: radial cancellation)
+    assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == ("lower", "rms_norm_backward_lower_init")
+
+
+# ----- numeric spot checks of the lower bounds --------------------------------------------------------------------
+
+def test_softmax_sum_sq_is_at_least_one_over_k():
+    torch.manual_seed(0)
+    for T in (1, 2, 5, 17):
+        for scale in (0.0, 1.0, 30.0):
+            s = torch.randn(T, T, dtype=torch.float64) * scale
+            mask = torch.tril(torch.ones(T, T, dtype=torch.bool))
+            p = torch.softmax(s.masked_fill(~mask, float("-inf")), dim=-1)
+            K = torch.arange(1, T + 1, dtype=torch.float64)
+            assert torch.all((p ** 2).sum(-1) >= 1 / K - 1e-12)
+
+
+def test_norm_backward_at_init_loses_only_the_radial_share():
+    """E ms(rmsnorm vjp) for a fixed x and Gaussian u: exactly (1 - r (2 - r) / n) s^2 / (ms + eps)."""
+    torch.manual_seed(1)
+    n, eps, s = 8, 0.3, 1.5
+    x = torch.randn(n, dtype=torch.float64)
+    ms = (x ** 2).mean()
+    u = torch.randn(200_000, n, dtype=torch.float64) * s
+    xs = x.clone().requires_grad_(True)
+    r_ = torch.sqrt(ms + eps)
+    t = (u @ x)
+    dx = u / r_ - x * t[:, None] / (n * r_ ** 3)
+    got = (dx ** 2).mean()
+    r = ms / (ms + eps)
+    want = (1 - r * (2 - r) / n) * s ** 2 / (ms + eps)
+    assert abs(got - want) / want < 0.01
+    assert want >= (1 - 1 / n) * s ** 2 / (ms + eps)
+    # the closed form is the autograd vjp of rmsnorm
+    y = xs * torch.rsqrt((xs ** 2).mean() + eps)
+    (g,) = torch.autograd.grad(y, xs, u[0])
+    assert torch.allclose(g, dx[0])
+
+
+def test_softmax_backward_at_init():
+    """Constant scores, v with iid entries: E sum_k dS_k^2 = q s^2 / (q + 1)^2."""
+    torch.manual_seed(2)
+    K, s = 6, 2.0
+    v = torch.randn(400_000, K, dtype=torch.float64) * s
+    dS = (v - v.mean(-1, keepdim=True)) / K
+    got = (dS ** 2).sum(-1).mean()
+    want = (K - 1) * s ** 2 / K ** 2
+    assert abs(got - want) / want < 0.01
+
+
+def test_glu_fourth_moment_exceeds_product():
+    """x = W1 u, y = W2 u with |u| random: E[(xy)^2] = E[|u|^4] >= E[x^2] E[y^2] (Jensen), strictly here."""
+    torch.manual_seed(3)
+    d, samples = 4, 400_000
+    u = torch.randn(samples, d, dtype=torch.float64) * torch.rand(samples, 1, dtype=torch.float64) * 2
+    w1, w2 = torch.randn(samples, d, dtype=torch.float64), torch.randn(samples, d, dtype=torch.float64)
+    x, y = (w1 * u).sum(-1), (w2 * u).sum(-1)
+    lhs, rhs = ((x * y) ** 2).mean(), (x ** 2).mean() * (y ** 2).mean()
+    norm4 = ((u ** 2).sum(-1) ** 2).mean()
+    assert abs(lhs - norm4) / norm4 < 0.03
+    assert lhs > rhs
+
+
+def test_gaussian_layer_kurtosis_is_three():
+    torch.manual_seed(4)
+    a = torch.randn(10, dtype=torch.float64)
+    y = torch.randn(1_000_000, 10, dtype=torch.float64) @ a
+    kappa = (y ** 4).mean() / (y ** 2).mean() ** 2
+    assert abs(float(kappa) - float(positivity.GAUSSIAN_LAYER_KURTOSIS.value("kurtosis"))) < 0.05
+
+
+def test_strict_dominance_constant():
+    """4 ms(y) <= ms(x) gives ms(x + y) >= ms(x) / 4, attained at y = -x / 2 (the bound is tight)."""
+    x = torch.tensor([1.0, -2.0, 3.0], dtype=torch.float64)
+    y = -x / 2
+    assert 4 * (y ** 2).mean() <= (x ** 2).mean()
+    assert ((x + y) ** 2).mean() == pytest.approx((x ** 2).mean() / 4)
+

@@ -1,0 +1,229 @@
+/- Soundness of the model's delta rules, continued: gain, lerp, contract, attend, the shape ops. All through
+   `present_sound_opt` (absent changes are zero quantities). -/
+import TensorEngine.Proofs.RuleCheck.Concat
+
+set_option linter.unusedSimpArgs false
+set_option linter.deprecated false
+set_option maxHeartbeats 1000000
+
+namespace TensorEngine.Rules
+
+open Exp Claims
+
+variable {A : Finset String} {r : String → ℝ}
+
+/-- Every coefficient of the claim is positive and names one of the inputs (a concrete check). -/
+macro "terms_ok " c:ident : tactic => `(tactic| (simp only [$c:ident, List.map_cons, List.map_nil]; decide))
+
+theorem productDelta_eq (a b : Exp) (da db : Option Exp) (g : Exp) :
+    productDelta (some a) da (some b) db g
+      = (fun ts => ts.map (·.add g)) <$> MUL_DELTA.present [("a", some a), ("da", da), ("b", some b), ("db", db)] := by
+  unfold productDelta
+  rw [map_eq_bind_pure_comp]
+  rfl
+
+/-- `delta` of a gain: claims.GAIN_DELTA, (x + dx)(w + dw) - x w = dx w + x dw + dx dw with w = w0 + G (init part
+    sigma, grown part): ms ≤ K (qw qdx + qmu qx + qG qdx) (the second-order dx dw is covered by the grown term). -/
+theorem delta_gain_sound (op : OpInfo) (hk : op.kind = "gain") (x : Exp) (xr : List Exp) (dx : Option Exp)
+    (dr : List (Option Exp)) (σ mu gr : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) (some ⟨σ, mu, gr⟩) ctx).run s = .ok (ts, s'))
+    (qz qw qdx qmu qx qG : ℝ → ℝ) (hw : OptScale A r qw σ) (hdx : OptScale A r qdx dx) (hmu : OptScale A r qmu mu)
+    (hx : Upper A r qx x) (hG : OptScale A r qG gr)
+    (h0 : Nonneg qw ∧ Nonneg qdx ∧ Nonneg qmu ∧ Nonneg qx ∧ Nonneg qG) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qw N * qdx N + qmu N * qx N + qG N * qdx N)) : UpperSum A r qz ts := by
+  have heq : (delta op (x :: xr) (dx :: dr) (some ⟨σ, mu, gr⟩) ctx).run s
+      = (GAIN_DELTA.present [("sigma", σ), ("dx", dx), ("mu", mu), ("x", some x), ("grown", gr)]).run s := by
+    simp [delta, hk, nth, need]
+  rw [heq] at h
+  let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then qw else if nm = "dx" then qdx else if nm = "mu" then qmu
+    else if nm = "x" then qx else if nm = "grown" then qG else fun _ => 0
+  refine present_sound_opt _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
+  · intro n N hN
+    have := h0.1 N hN; have := h0.2.1 N hN; have := h0.2.2.1 N hN; have := h0.2.2.2.1 N hN
+    have := h0.2.2.2.2 N hN
+    simp only [Q]; split_ifs <;> first | assumption | exact le_refl _
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl | rfl | rfl <;> simp [Q] <;>
+      first | exact hw | exact hdx | exact hmu | exact hx | exact hG
+  · terms_ok GAIN_DELTA
+  · congr 1; simp [claimSum, termProd, GAIN_DELTA, Q] <;> ring
+
+/-- `delta` of `lerp`: claims.LERP_DELTA, the change (1 - w) da + w db + dw (b - a) + dw (db - da), ms ≤ 7 Σ (…). -/
+theorem delta_lerp_sound (op : OpInfo) (hk : op.kind = "lerp") (a b : Exp) (xr : List Exp) (da db : Option Exp)
+    (dr : List (Option Exp)) (σ mu gr : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (a :: b :: xr) (da :: db :: dr) (some ⟨σ, mu, gr⟩) ctx).run s = .ok (ts, s'))
+    (qz qda qdb qw qmu qa qb qG : ℝ → ℝ) (hda : OptScale A r qda da) (hdb : OptScale A r qdb db)
+    (hw : OptScale A r qw σ) (hmu : OptScale A r qmu mu) (ha : Upper A r qa a) (hb : Upper A r qb b)
+    (hG : OptScale A r qG gr)
+    (h0 : Nonneg qda ∧ Nonneg qdb ∧ Nonneg qw ∧ Nonneg qmu ∧ Nonneg qa ∧ Nonneg qb ∧ Nonneg qG) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qda N + qw N * qdb N + qw N * qda N + qmu N * qa N + qmu N * qb N
+      + qG N * qdb N + qG N * qda N)) : UpperSum A r qz ts := by
+  have heq : (delta op (a :: b :: xr) (da :: db :: dr) (some ⟨σ, mu, gr⟩) ctx).run s
+      = (LERP_DELTA.present [("da", da), ("db", db), ("sigma", σ), ("mu", mu), ("a", some a), ("b", some b),
+          ("grown", gr)]).run s := by
+    simp [delta, hk, nth, need]
+  rw [heq] at h
+  let Q : String → ℝ → ℝ := fun nm => if nm = "da" then qda else if nm = "db" then qdb else if nm = "sigma" then qw
+    else if nm = "mu" then qmu else if nm = "a" then qa else if nm = "b" then qb else if nm = "grown" then qG
+    else fun _ => 0
+  refine present_sound_opt _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨K, fun N hN => (hid N hN).trans_eq ?_⟩
+  · intro n N hN
+    have := h0.1 N hN; have := h0.2.1 N hN; have := h0.2.2.1 N hN; have := h0.2.2.2.1 N hN
+    have := h0.2.2.2.2.1 N hN; have := h0.2.2.2.2.2.1 N hN; have := h0.2.2.2.2.2.2 N hN
+    simp only [Q]; split_ifs <;> first | assumption | exact le_refl _
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [Q] <;>
+      first | exact hda | exact hdb | exact hw | exact hmu | exact ha | exact hb | exact hG
+  · terms_ok LERP_DELTA
+  · congr 1; simp [claimSum, termProd, LERP_DELTA, Q] <;> ring
+
+/-- The bilinear change through `_product_delta` (claims.MUL_DELTA), each term shifted by the sum's gain `g`:
+    ms ≤ K · G · (qda qb + qa qdb + qda qdb) with G of scale g. -/
+theorem productDelta_sound (a b : Exp) (da db : Option Exp) (g : Exp) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (productDelta (some a) da (some b) db g).run s = .ok (ts, s'))
+    (qz qa qb qda qdb G : ℝ → ℝ) (ha : Upper A r qa a) (hb : Upper A r qb b) (hda : OptScale A r qda da)
+    (hdb : OptScale A r qdb db) (hG : Upper A r G g)
+    (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb ∧ Nonneg G) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (G N * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
+    UpperSum A r qz ts := by
+  rw [productDelta_eq] at h
+  obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
+  let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qa else if nm = "b" then qb else if nm = "da" then qda
+    else if nm = "db" then qdb else fun _ => 0
+  have hinner : UpperSum A r (fun N => qda N * qb N + qa N * qdb N + qda N * qdb N) ts0 := by
+    refine present_sound_opt _ _ ts0 s s' h0' Q ?_ ?_ ?_ _ ⟨1, fun N hN => le_of_eq ?_⟩
+    · intro n N hN
+      have := h0.1 N hN; have := h0.2.1 N hN; have := h0.2.2.1 N hN; have := h0.2.2.2.1 N hN
+      simp only [Q]; split_ifs <;> first | assumption | exact le_refl _
+    · intro p hp
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl | rfl <;> simp [Q] <;> first | exact ha | exact hda | exact hb | exact hdb
+    · terms_ok MUL_DELTA
+    · simp [claimSum, termProd, MUL_DELTA, Q]; ring
+  have hn0 : Nonneg (fun N => qda N * qb N + qa N * qdb N + qda N * qdb N) := fun N hN => by
+    have := h0.1 N hN; have := h0.2.1 N hN; have := h0.2.2.1 N hN; have := h0.2.2.2.1 N hN
+    positivity
+  exact upperSum_map_add hinner hG hn0 h0.2.2.2.2 K hid
+
+/-- `delta` of a score contraction: the bilinear change (claims.MUL_DELTA) summed over the contracted coordinates
+    with the sum's gain (`aligned_gain`, claims.EQUICORRELATED_SUM, `hag`) and the multiplier: ms ≤ K G kk (…) with
+    G of the gain's scale. -/
+theorem delta_contract_sound (op : OpInfo) (hk : op.kind = "contract") (o ag k : Exp) (ho : op.over = some o)
+    (ctx : Ctx) (hf : ctx.factor = some k) (hag : alignedGain o ctx.assumptions.activationAlignment = pure ag)
+    (a b : Exp) (xr : List Exp) (da db : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects)
+    (ts : List Exp) (s' : Effects) (h : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s = .ok (ts, s'))
+    (qz qa qb qda qdb G kk : ℝ → ℝ) (ha : Upper A r qa a) (hb : Upper A r qb b) (hda : OptScale A r qda da)
+    (hdb : OptScale A r qdb db) (hG : Upper A r G ag) (hkk : Upper A r kk k)
+    (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb ∧ Nonneg G ∧ Nonneg kk) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * ((G N * kk N) * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
+    UpperSum A r qz ts := by
+  have heq : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s
+      = (productDelta (some a) da (some b) db (ag.add k)).run s := by
+    simp [delta, hk, ho, hf, hag, nth, need, ctxFactor]
+  rw [heq] at h
+  have hGk : Upper A r (fun N => G N * kk N) (ag.add k) :=
+    upper_of_le_mul hG hkk h0.2.2.2.2.1 h0.2.2.2.2.2 1 (fun N hN => by simp)
+  exact productDelta_sound a b da db _ s ts s' h qz qa qb qda qdb _ ha hb hda hdb hGk
+    ⟨h0.1, h0.2.1, h0.2.2.1, h0.2.2.2.1, fun N hN => mul_nonneg (h0.2.2.2.2.1 N hN) (h0.2.2.2.2.2 N hN)⟩ K hid
+
+/-- `delta` of the attention average: the bilinear change (weights × values) summed over the keys with the sum's
+    gain (`aligned_gain` over the keys, `hag`): ms ≤ K G (…). -/
+theorem delta_attend_sound (op : OpInfo) (hk : op.kind = "attend") (kx ag : Exp) (hkeys : op.keys = some kx)
+    (ctx : Ctx) (hag : alignedGain kx ctx.assumptions.activationAlignment = pure ag)
+    (a b : Exp) (xr : List Exp) (da db : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects)
+    (ts : List Exp) (s' : Effects) (h : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s = .ok (ts, s'))
+    (qz qa qb qda qdb G : ℝ → ℝ) (ha : Upper A r qa a) (hb : Upper A r qb b) (hda : OptScale A r qda da)
+    (hdb : OptScale A r qdb db) (hG : Upper A r G ag)
+    (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qda ∧ Nonneg qdb ∧ Nonneg G) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (G N * (qda N * qb N + qa N * qdb N + qda N * qdb N))) :
+    UpperSum A r qz ts := by
+  have heq : (delta op (a :: b :: xr) (da :: db :: dr) p ctx).run s
+      = (productDelta (some a) da (some b) db ag).run s := by
+    simp [delta, hk, hkeys, hag, nth, need]
+  rw [heq] at h
+  exact productDelta_sound a b da db ag s ts s' h qz qa qb qda qdb G ha hb hda hdb hG h0 K hid
+
+/-! ### shape ops: a change passes through (up to a constant, or the fixed multiplier) -/
+
+theorem upperSum_one_input {q qd : ℝ → ℝ} {d : Option Exp} {ts : List Exp} (hd : OptScale A r qd d)
+    (hts : ts = (d.map (one.add ·)).toList) (h0 : Nonneg qd) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → q N ≤ K * qd N) :
+    UpperSum A r q ts := by
+  subst hts
+  cases d with
+  | none =>
+    exact upperSum_nil fun N hN => by have := (hd : ∀ N : ℝ, 1 ≤ N → qd N = 0) N hN; simpa [this] using hid N hN
+  | some e =>
+    exact upperSum_single (upper_of_val_eq (upper_of_single (hd : Upper A r qd e) K hid h0) (by simp))
+
+/-- `delta` of a reshape / slice: claims.RESHAPE_FORWARD applied to the change. -/
+theorem delta_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (x : Exp) (xr : List Exp) (dx : Option Exp)
+    (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx : ℝ → ℝ) (hdx : OptScale A r qdx dx)
+    (h0 : Nonneg qdx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qdx N) : UpperSum A r qz ts := by
+  cases dx <;> simp [delta, hk, nth, need, Claim.present, Claim.exponent, Claim.termValue, RESHAPE_FORWARD] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upperSum_one_input hdx rfl h0 K hid
+
+/-- `delta` of `expand`: claims.EXPAND_FORWARD applied to the change. -/
+theorem delta_expand_sound (op : OpInfo) (hk : op.kind = "expand") (x : Exp) (xr : List Exp) (dx : Option Exp)
+    (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx : ℝ → ℝ) (hdx : OptScale A r qdx dx)
+    (h0 : Nonneg qdx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qdx N) : UpperSum A r qz ts := by
+  cases dx <;> simp [delta, hk, nth, need, Claim.present, Claim.exponent, Claim.termValue, EXPAND_FORWARD] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upperSum_one_input hdx rfl h0 K hid
+
+/-- `delta` of RoPE: claims.ROPE_ROTATION (linear and norm-preserving: the change rotates alike). -/
+theorem delta_rope_sound (op : OpInfo) (hk : op.kind = "rope") (x : Exp) (xr : List Exp) (dx : Option Exp)
+    (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx : ℝ → ℝ) (hdx : OptScale A r qdx dx)
+    (h0 : Nonneg qdx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qdx N) : UpperSum A r qz ts := by
+  cases dx <;> simp [delta, hk, nth, need, Claim.exponent, Claim.termValue, ROPE_ROTATION] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upperSum_one_input hdx rfl h0 K hid
+
+/-- `delta` of `offset` (x + c): claims.ADD_BOUND with the constant's change absent. -/
+theorem delta_offset_sound (op : OpInfo) (hk : op.kind = "offset") (x : Exp) (xr : List Exp) (dx : Option Exp)
+    (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx : ℝ → ℝ) (hdx : OptScale A r qdx dx)
+    (h0 : Nonneg qdx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * qdx N) : UpperSum A r qz ts := by
+  cases dx <;> simp [delta, hk, nth, need, Claim.present, Claim.exponent, Claim.termValue, ADD_BOUND] at h <;>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> exact upperSum_one_input hdx rfl h0 K hid
+
+/-- `delta` of `stream` (the same tensor: its change). -/
+theorem delta_stream_sound (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (xr : List Exp) (dx : Option Exp)
+    (dr : List (Option Exp)) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s')) (qz qdx : ℝ → ℝ) (hdx : OptScale A r qdx dx)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ qdx N) : UpperSum A r qz ts := by
+  cases dx with
+  | none =>
+    simp [delta, hk, nth, need, keep] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    exact upperSum_nil fun N hN => by have := (hdx : ∀ N : ℝ, 1 ≤ N → qdx N = 0) N hN; linarith [hid N hN]
+  | some d =>
+    simp [delta, hk, nth, need, keep] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    obtain ⟨C, hC⟩ := (hdx : Upper A r qdx d)
+    exact ⟨C, fun N hN => by simpa using (hid N hN).trans (hC N hN)⟩
+
+/-- `delta` of `scale` (a fixed multiplier k, kk = k²): claims.GAIN_FORWARD applied to the change. -/
+theorem delta_scale_sound (op : OpInfo) (hk : op.kind = "scale") (k : Exp) (ctx : Ctx) (hf : ctx.factor = some k)
+    (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp)) (p : Option ParamScales) (s : Effects)
+    (ts : List Exp) (s' : Effects) (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
+    (qz qdx kk : ℝ → ℝ) (hdx : OptScale A r qdx dx) (hkk : Upper A r kk k) (h0 : Nonneg qdx ∧ Nonneg kk)
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N = kk N * qdx N) : UpperSum A r qz ts := by
+  have heq : (delta op (x :: xr) (dx :: dr) p ctx).run s
+      = (GAIN_FORWARD.present [("sigma", some k), ("x", dx)]).run s := by
+    simp [delta, hk, hf, nth, need, ctxFactor]
+  rw [heq] at h
+  let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then kk else if nm = "x" then qdx else fun _ => 0
+  refine present_sound_opt _ _ ts s s' h Q ?_ ?_ ?_ qz ⟨1, fun N hN => le_of_eq ?_⟩
+  · intro n N hN
+    have := h0.1 N hN; have := h0.2 N hN
+    simp only [Q]; split_ifs <;> first | assumption | exact le_refl _
+  · intro p hp
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl <;> simp [Q] <;> first | exact hkk | exact hdx
+  · terms_ok GAIN_FORWARD
+  · simp [claimSum, termProd, GAIN_FORWARD, Q, hid N hN]
+
+end TensorEngine.Rules

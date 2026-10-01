@@ -27,12 +27,36 @@ def _with_terms(claim, terms):
 @pytest.mark.parametrize("fo", FANS)
 def test_flat_claim_matches_rule(fi, fo):
     rank = fi.min(fo)
-    (claimed,) = FLAT_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, rank=rank, x=ONE)
+    # without a rank cap (R >= every fan, the default "full"): the claim's first term
+    (claimed,) = rules._present(FLAT_UPDATE_ACTION, update=ONE, fan_in=fi, rank=rank, x=ONE)
     assert rules.update_gains(fi, fo, "flat") == [claimed]
     # the full reading: entries of scale u, input RMS x
     u, x = Mono.of(width=-1), Mono.of(depth="-1/2")
-    (full,) = FLAT_UPDATE_ACTION.exponent(update=u, fan_in=fi, rank=rank, x=x)
+    (full,) = rules._present(FLAT_UPDATE_ACTION, update=u, fan_in=fi, rank=rank, x=x)
     assert full == u + claimed + x
+
+
+@pytest.mark.parametrize("fi", FANS)
+@pytest.mark.parametrize("cap", POSITIONS)
+def test_flat_claim_rank_cap_reading(fi, cap):
+    """With a cap R on the rank (Muon at fewer positions per step than the fans), r = min(R, fi, fo) and
+    fi - r/2 = max(fi - min(fi, fo)/2, fi - R/2): two terms. R = 1 is the aligned gain fi, R >= the fans the flat one."""
+    fo = Mono.of(width=1)
+    terms = FLAT_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, rank=fi.min(fo), cap=cap, x=ONE)
+    assert terms == [fi - fi.min(fo) / 2, fi - cap / 2]
+    assert rules._prune(FLAT_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, rank=fi.min(fo), cap=ONE, x=ONE)) == [fi]
+    big = fi.max(fo) * 2
+    assert rules._prune(FLAT_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, rank=fi.min(fo), cap=big, x=ONE)) ==         [fi - fi.min(fo) / 2]
+
+
+# needs rule integration
+@pytest.mark.parametrize("fi", FANS)
+@pytest.mark.parametrize("cap", POSITIONS)
+def test_flat_rule_with_a_rank_cap(fi, cap):
+    fo = Mono.of(width=1)
+    claimed = rules._prune(FLAT_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, rank=fi.min(fo), cap=cap, x=ONE))
+    assert rules.update_gains(fi, fo, "flat", rank=cap) == claimed
+    assert rules.update_gains(fi, fo, "flat", rank=ONE) == rules.update_gains(fi, fo, "aligned")
 
 
 @pytest.mark.parametrize("fi", FANS)

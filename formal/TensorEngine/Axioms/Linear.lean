@@ -7,10 +7,18 @@ namespace TensorEngine
 
 #print axioms linear_init_forward_identity_holds
 #print axioms linear_init_forward_scaling_holds
+#print axioms linear_init_coherent_identity_holds
+#print axioms linear_init_coherent_scaling_holds
+#print axioms linear_zero_init_grown_identity_holds
+#print axioms linear_zero_init_grown_scaling_holds
 #print axioms linear_backward_adjoint_identity_holds
 #print axioms linear_backward_random_identity_holds
 #print axioms linear_backward_random_scaling_holds
 #print axioms linear_backward_aligned_identity_holds
 #print axioms linear_backward_aligned_scaling_holds
+#print axioms linear_init_forward_independent
+#print axioms linear_backward_random_independent
+#print axioms indepFun_pair_products
+#print axioms linear_init_forward_pairwise
 
 end TensorEngine

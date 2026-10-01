@@ -101,6 +101,12 @@ def _dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
     return d if isinstance(d, tuple) else (d,)
 
 
+def along_scale(m: Mono, rates: dict[str, Fraction], axis: str = "t") -> Mono:
+    """A scale along a direction in which the given axes grow together at these rates, as the single axis ``axis``
+    (`Graph.along`; also for exponent-valued settings outside the graph, e.g. `Assumptions.update_ranks`)."""
+    return Mono.of(**{axis: sum(r * m.get(a) for a, r in rates.items())})
+
+
 class Graph:
     def __init__(self, seq: Mono = ONE, positions: Mono = ONE, depth_dilution: Mono = ONE) -> None:
         """``seq``: how the number of key positions attention mixes over grows, e.g.
@@ -400,7 +406,7 @@ class Graph:
         """A copy in which the given axes grow together at these rates (log-sizes proportional to
         them) as a single axis: every scale m becomes axis^(sum of rate * m's exponents)."""
         def mapped(m: Mono) -> Mono:
-            return Mono.of(**{axis: sum(r * m.get(a) for a, r in rates.items())})
+            return along_scale(m, rates, axis)
 
         g = copy.deepcopy(self)
         g.seq, g.positions, g.depth_dilution = mapped(g.seq), mapped(g.positions), mapped(g.depth_dilution)

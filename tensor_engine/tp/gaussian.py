@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import torch
 
-from .series import odd_product, par_merge, par_mul
+from .series import _without_own, odd_product, par_merge, par_mul, source, zdot_parity
 
 PINV_RTOL = 1e-9
 
@@ -92,7 +92,9 @@ class GaussianMatrix:
     def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int):
         m = x.shape[1]
         n_in = x.shape[0]
-        leaf_par = par_mul(parity, {self.source: -1})
+        # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
+        # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
+        leaf_par = par_mul(_without_own(parity), source(self.source))
         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
         g_nn = x.T @ x / n_in
         repeat = next((i for i, (prev, pp) in enumerate(zip(same.inputs, same.in_par))
@@ -127,9 +129,9 @@ class GaussianMatrix:
                 c = (pinv_psd(z_all.T @ z_all / n_in) @ e)[:k_u]
                 z = z_hat + s2 * (y @ c)
                 k0 = 0
-                for py, k in zip(other.in_par, other.blocks()):
-                    if bool(torch.any(c[k0:k0 + k] != 0)):
-                        out_par = par_merge(out_par, py)
+                for py, pu, k in zip(other.in_par, other.leaf_par, other.blocks()):
+                    if bool(torch.any(c[k0:k0 + k] != 0)):          # the fed vectors times a coefficient E[u x]
+                        out_par = par_merge(out_par, zdot_parity(py, parity, pu))
                     k0 += k
         if repeat is not None:
             return z, out_par

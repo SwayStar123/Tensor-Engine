@@ -45,8 +45,9 @@ def test_gaussian_matrix_matches_random_matrices():
         x = torch.randn(c, 1, generator=g, dtype=torch.float64)
         h, _ = m.apply(x, {})
         u = torch.tanh(h)
-        v, _ = m.apply_t(u, {"W": 0})
-        z, _ = m.apply(torch.relu(v) + x, {"W": 0})
+        mixed = {"W": 0, "W~": 0}             # depends on W (both of its flips, provenance.source): mixed parity
+        v, _ = m.apply_t(u, mixed)
+        z, _ = m.apply(torch.relu(v) + x, mixed)
         return {"x": x, "h": h, "u": u, "v": v, "z": z}
 
     fin = [_moments(finite(s)) for s in range(12)]
@@ -145,18 +146,20 @@ def _tf_data():
 
 
 def test_tied_head_logits_are_order_one_at_init():
-    """The engine says n^-1/2 (CLT); the transposed embedding acts on a stream holding its own column."""
+    """The transposed embedding acts on a stream holding its own column: a coherent sum, derived from the graph
+    (provenance.init_coherence, claims.LINEAR_INIT_COHERENT), so the engine's O(1) init logits agree with the limit
+    (before round 2 the engine said n^-1/2, the CLT reading)."""
     tokens, targets = _tf_data()
-    bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
-    assert [(r.quantity, r.name, r.engine, r.tp) for r in bad] == [("forward", "unembed", Fraction(-1, 2), Fraction(0))]
+    assert _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1)) == []
 
 
-def test_unit_scaled_tied_head_blows_up():
-    """With unit logits required, the engine derives a head multiplier n^-1/2 from the CLT assumption."""
+def test_unit_scaled_tied_head_is_stable():
+    """With unit logits required, the coherent sum gives the head multiplier 1/n (the CLT reading gave n^-1/2 and the
+    logits grew like n^1/2)."""
     tokens, targets = _tf_data()
-    with pytest.raises(RuntimeError, match="grow like r"):
-        _verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
-                  targets, steps=1)
+    bad = _bad(_verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
+                         targets, steps=1))
+    assert bad == []
 
 
 def test_shared_qk_scores_are_order_one_at_init():
@@ -164,7 +167,17 @@ def test_shared_qk_scores_are_order_one_at_init():
     base = {**TF_BASE, "ctx": 4}
     bad = _bad(_verdicts(attention_graph(shared_qk=True, scale_heads=False), SGD, base, None, tokens, targets,
                          steps=1, lr=0.5))
-    assert ("forward", "scores", Fraction(-1, 2), Fraction(0)) in {(r.quantity, r.name, r.engine, r.tp) for r in bad}
+    assert not [r for r in bad if r.name == "scores"]            # coherent (shared W_q = W_k): CONTRACT_SELF_DIAGONAL
+
+
+def test_muon_rank_one_regime_matches_the_limit():
+    """At fixed batch x positions the orthogonalised update has finite rank: Muon with R fixed agrees everywhere;
+    the default (R >= every fan) differs only in the hidden update entries."""
+    from tensor_engine import Mono
+    from tensor_engine.calculus import Chain, Orthogonal
+    assert _bad(_verdicts(mlp(depth=2), Chain(Orthogonal(rank=Mono()), "muon"), MLP_BASE)) == []
+    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
+    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
 
 
 def test_standard_parameterization_blows_up():
@@ -183,3 +196,22 @@ def test_standard_parameterization_blows_up():
     assert values[("h1", 0)].value.lead == 1                 # features: r^1 instead of O(1)
     with pytest.raises(RuntimeError, match="grow like r"):
         model.backward(TARGETS)
+
+
+
+def test_tied_head_through_a_projection_is_clt_at_init():
+    """A tied head reading its embedding only through a square projection and gelu: the init logits are a CLT sum,
+    n^-1/2. Both the engine (provenance) and the limit (tp.gaussian) reset x's own-values parity at a Gaussian
+    product W x, so the limit's moment is an exact zero and its r^-1/2 fluctuation is what is compared; the head's
+    free multiplier is applied to it once (the forward pass runs at every step)."""
+    from tensor_engine import Mono
+    from .tp_models import tied_through_projection
+    tokens, targets = _tf_data()
+    g = tied_through_projection()
+    d = derive_for(g, ADAM, init_independent_of=("depth",))
+    assert d.assumptions.init_coherent == () and d.forward["unembed"] == Mono.of(width=Fraction(-1, 2))
+    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
+                   base_lr=0.02, virtual=64, sample=256)
+    assert [str(r) for r in rows if r.verdict != "agree"] == []
+    (logits,) = [r for r in rows if r.name == "unembed" and r.quantity == "forward*"]
+    assert logits.tp == Fraction(-1, 2)

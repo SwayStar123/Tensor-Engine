@@ -1,0 +1,918 @@
+"""Nondegeneracy at init: per-primitive lower bounds (the rule's exponent is attained) with local side conditions, and how they compose.
+
+The rules return exponent terms whose max is an UPPER bound on a tensor's scale (`rules.py`). A derived exponent is
+the maximal one only if the binding terms are attained: the tensor really reaches c N^e with c > 0. This module holds
+
+* the generic composition lemmas (the dual of the max reading): sums of nonnegatively correlated terms are at least
+  each term (`noncancel_correlated`, `noncancel_sum`), and a strictly dominant term survives any other term
+  (`noncancel_strict_dominance`, reverse triangle inequality, no correlation hypothesis);
+* per-primitive lower bounds at init, stated about the executable ops (`Ops.*`), each with LOCAL side conditions
+  (about the op's own constants, inputs and laws only, so they compose through any graph);
+* `ATTAINS`: for every term every rule in `rules.py` emits, whether it is attained exactly (an exact identity in
+  which it is a nonnegative summand), lower-bounded by a named claim, or an upper bound only (with the reason:
+  cancellation, an assumption, an over-estimate). `tests/test_claims_positivity.py` checks it is complete.
+
+Each lower-bound claim reuses the `terms` of the upper-bound claim whose term it attains (shared, not copied), so its
+exponent reading is the rule's by construction.
+
+Lean: statements generated into `formal/TensorEngine/Generated/Positivity.lean`; proofs in
+`formal/TensorEngine/Proofs/Positivity.lean` (helper lemmas in `Proofs/Positivity/*.lean`)."""
+from __future__ import annotations
+
+from .attention import ATTEND_MEAN_PLUS_NOISE, CONTRACT_SELF_DIAGONAL, SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
+from .core import F, Claim, PROBABILITY
+from .elementwise import ADD_FORWARD, LERP_FORWARD, MUL_FORWARD
+from .norm import L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
+
+AREA = "Positivity"
+# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable ops of the
+# areas whose primitives are bounded here, and the Gaussian weight law of the Limits area (`Limits.weightLaw`)
+LEAN_IMPORTS = ("TensorEngine.OpsReal.Norm", "TensorEngine.OpsReal.Attention", "TensorEngine.OpsReal.Elementwise",
+                "TensorEngine.Proofs.Limits.Defs")
+
+# ----- generic composition (non-cancellation) -------------------------------------------------------------------
+
+NONCANCEL_CORRELATED = Claim(
+    name="noncancel_correlated",
+    used_by=("ATTAINS (add / bias / offset forward, residual and attend sums: a sum attains each summand's term "
+             "when the summands do not cancel)"),
+    statement=("Sums of nonnegatively correlated terms do not cancel. For X, Y in L^2 (any joint law) whose "
+               "correlation is bounded below, E[XY] >= -rho sqrt(E[X^2] E[Y^2]) with 0 <= rho: "
+               "(1 - rho)(E[X^2] + E[Y^2]) <= E[(X + Y)^2] (the sum as executed: `Ops.biasAdd`), hence "
+               "(1 - rho) E[X^2] and (1 - rho) E[Y^2] are each <= E[(X + Y)^2] (informative for rho < 1). rho = 0 "
+               "is the nonnegatively correlated case (E[XY] >= 0), which contains the orthogonal one (E[XY] = 0, "
+               "e.g. independent with one of them mean zero, as at init with independent weights): the sum's "
+               "second moment is at least the sum of the parts'. Proof: E[(X+Y)^2] = E[X^2] + E[Y^2] + 2 E[XY] "
+               "and 2 sqrt(ab) <= a + b. Exponent reading (the lower-bound dual of `add_forward`'s max): with "
+               "E[X^2] = c_a N^(2a), E[Y^2] = c_b N^(2b), the sum's scale is at least (1 - rho) max(...), i.e. "
+               "exponent max(a, b), attained. Negative correlation close to -1 (rho -> 1) is exactly the "
+               "cancellation case this does not cover (see `noncancel_strict_dominance`)."),
+    terms=ADD_FORWARD.terms,
+    lean_identity=PROBABILITY + """
+  (X Y : Ω → ℝ) (ρ : ℝ),
+  MemLp X 2 → MemLp Y 2 → 0 ≤ ρ →
+  -(ρ * Real.sqrt ((∫ ω, (X ω) ^ 2) * ∫ ω, (Y ω) ^ 2)) ≤ ∫ ω, X ω * Y ω →
+  (1 - ρ) * ((∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 ∧
+  (ρ ≤ 1 → (1 - ρ) * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) ∧
+  (ρ ≤ 1 → (1 - ρ) * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2)
+""",
+    lean_scaling="""
+∀ (N α β ρ : ℝ), 0 < N → ρ ≤ 1 →
+  (1 - ρ) * max ((N ^ ({c0_a} * α)) ^ 2) ((N ^ ({c1_b} * β)) ^ 2) ≤ (1 - ρ) * ((N ^ α) ^ 2 + (N ^ β) ^ 2)
+""",
+)
+
+NONCANCEL_SUM = Claim(
+    name="noncancel_sum",
+    used_by=("ATTAINS (sums of many terms: residual stacks, broadcast / gain-parameter gradient sums, concat: each "
+             "summand of a sum of pairwise nonnegatively correlated terms is attained)"),
+    statement=("A sum of K terms X_j in L^2 (any joint law) with pairwise nonnegative correlations, E[X_i X_j] >= 0 "
+               "for i != j (orthogonal terms, E[X_i X_j] = 0, are the init case), has E[(sum_j X_j)^2] >= "
+               "sum_j E[X_j^2] >= E[X_i^2] for every i (the sum as executed: `Ops.sumFin`). So any one term "
+               "lower-bounds the whole: the generic step behind 'a sum of nonnegative terms attains each term' "
+               "(residual stacks, sums over copies, concatenation shares). Deterministic beyond the stated "
+               "second moments. No exponent reading of its own (it is applied to the terms of the upper-bound "
+               "claims named in ATTAINS)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (K : ℕ) (X : Fin K → Ω → ℝ),
+  (∀ j, MemLp (X j) 2) →
+  (∀ i j, i ≠ j → 0 ≤ ∫ ω, X i ω * X j ω) →
+  ∑ j, ∫ ω, (X j ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2 ∧
+    ∀ i, ∫ ω, (X i ω) ^ 2 ≤ ∫ ω, (Ops.sumFin K fun j => X j ω) ^ 2
+""",
+)
+
+NONCANCEL_STRICT_DOMINANCE = Claim(
+    name="noncancel_strict_dominance",
+    used_by=("ATTAINS (any sum whose attained term strictly dominates the others in exponent: add / bias / "
+             "residual / lerp changes in training, where ties can cancel)"),
+    statement=("A strictly dominant term survives any other term, with NO correlation hypothesis (reverse "
+               "triangle inequality in L^2): for X, Y in L^2 with 4 E[Y^2] <= E[X^2], E[(X + Y)^2] >= E[X^2] / 4 "
+               "(the sum as executed: `Ops.biasAdd`; pointwise (x + y)^2 >= x^2 / 2 - y^2). The same holds "
+               "deterministically for vectors (changes, which are correlated by construction): "
+               "4 ms(y) <= ms(x) implies ms(x + y) >= ms(x) / 4. Exponent reading: if E[X^2] = a N^(2e) and "
+               "E[Y^2] <= b N^(2e') with e' < e (the other terms bounded by the upper-bound soundness of the "
+               "rules), then 4 b N^(2e') <= a N^(2e) as soon as N >= N0 = (4b/a)^(1/(2(e - e'))), so the sum "
+               "attains the dominant exponent e (with constant 1/4) for N >= N0. Only TIES (e' = e) with possibly "
+               "negative correlation need a hypothesis (`noncancel_correlated`); they are the cancellation cases "
+               "recorded as upper_only in ATTAINS."),
+    terms=((("dominant", F(1)),),),
+    lean_identity=PROBABILITY + """,
+  (∀ X Y : Ω → ℝ, MemLp X 2 → MemLp Y 2 → 4 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (X ω) ^ 2 →
+    (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2) ∧
+  ∀ (n : ℕ) (x y : Fin n → ℝ), 4 * Ops.meanSquare n y ≤ Ops.meanSquare n x →
+    Ops.meanSquare n x / 4 ≤ Ops.meanSquare n (fun i => Ops.biasAdd (x i) (y i))
+""",
+    lean_scaling="""
+∀ (N a b e e' : ℝ), 0 < N → 0 < a → 0 ≤ b → e' < e →
+  (4 * b / a) ^ (1 / (2 * (e - e'))) ≤ N →
+  4 * (b * (N ^ e') ^ 2) ≤ a * (N ^ ({c0_dominant} * e)) ^ 2
+""",
+)
+
+# ----- norms ----------------------------------------------------------------------------------------------------
+
+RMS_NORM_OUTPUT_LOWER = Claim(
+    name="rms_norm_output_lower",
+    used_by="ATTAINS (norm forward, rms kind: the gain's term of `rms_norm_output` is attained)",
+    statement=("RMSNorm as executed (`Ops.rmsnormGain`, eps >= 0 inside the square root) attains its gain's scale "
+               "when the input is above eps: for any input x with ms(x) > 0 and eps <= ms(x), and any gain with "
+               "lo <= g_i^2 for all i (lo >= 0; a uniform gain c: lo = c^2), ms(out) >= lo / 2 (from the exact "
+               "ms(out) = (sum_i g_i^2 x_i^2 / sum_j x_j^2) ms/(ms + eps), `rms_norm_output_nonuniform`, and "
+               "ms/(ms + eps) >= 1/2). Local side conditions: eps <= ms(x) (the input not at the eps level) and the "
+               "gain's entries bounded below (non-uniform gains: min g_i^2 >= c N^(2 gain)). Deterministic. "
+               "Exponent: gain (`rms_norm_output`'s term), attained with constant 1/2. The scaling statement also "
+               "records the eps window for a fixed torch eps (1e-12) and an input of negative exponent x < 0: "
+               "eps <= c N^(2x) holds exactly for N <= (c/eps)^(1/(-2x)) (no current model has such an input)."),
+    terms=RMS_NORM_OUTPUT.terms,
+    lean_identity="""
+∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.meanSquare n x → eps ≤ Ops.meanSquare n x →
+  0 ≤ lo →
+  ((∀ i, lo ≤ g i ^ 2) → lo / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps g x)) ∧
+  ∀ c : ℝ, c ^ 2 / 2 ≤ Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => c) x)
+""",
+    lean_scaling="""
+∀ (N γ ξ c eps : ℝ), 0 < N → 0 < c → 0 < eps → ξ < 0 →
+  (N ^ γ) ^ 2 / 2 = (N ^ ({c0_gain} * γ)) ^ 2 / 2 ∧
+  (N ≤ (c / eps) ^ (1 / (-(2 * ξ))) → eps ≤ c * (N ^ ξ) ^ 2)
+""",
+)
+
+L2_NORM_OUTPUT_LOWER = Claim(
+    name="l2_norm_output_lower",
+    used_by="ATTAINS (norm forward, l2 kind: the term gain - size/2 of `l2_norm_output` is attained)",
+    statement=("The unit-L2 norm as executed (`Ops.l2normGain`: x_i / sqrt(S + eps) * g_i, S = sum_j x_j^2, eps >= 0) "
+               "attains its scale when S >= eps: for S > 0, eps <= S and lo <= g_i^2 (lo >= 0): "
+               "sum_i out_i^2 >= lo / 2, i.e. ms(out) >= lo / (2 n) over the n = D normalised entries. "
+               "Deterministic. Exponent gain - size/2 (`l2_norm_output`'s term), attained with constant 1/2. "
+               "Side conditions: eps <= S (local) and the gain's entries bounded below."),
+    terms=L2_NORM_OUTPUT.terms,
+    lean_identity="""
+∀ (n : ℕ) (eps lo : ℝ) (g x : Fin n → ℝ), 0 ≤ eps → 0 < Ops.sumSq n x → eps ≤ Ops.sumSq n x → 0 ≤ lo →
+  (∀ i, lo ≤ g i ^ 2) →
+  lo / 2 ≤ ∑ i, (Ops.l2normGain eps g x i) ^ 2 ∧
+    lo / (2 * n) ≤ Ops.meanSquare n (Ops.l2normGain eps g x)
+""",
+    lean_scaling="""
+∀ (N γ f : ℝ), 0 < N →
+  (N ^ γ) ^ 2 / N ^ f / 2 = (N ^ ({c0_gain} * γ + {c0_size} * f)) ^ 2 / 2
+""",
+)
+
+RMS_NORM_BACKWARD_LOWER_INIT = Claim(
+    name="rms_norm_backward_lower_init",
+    used_by="ATTAINS (norm backward, rms kind, at init: the term g + gain - x of `rms_norm_backward` is attained)",
+    statement=("At init the RMSNorm backward (`Ops.rmsnormVjp`, the executed vector-Jacobian product) does not lose "
+               "its radial part: for a fixed input x (n > 0, eps >= 0, ms + eps > 0) and a random gradient u at the "
+               "normalised output (u = gain * dy) whose coordinates are in L^2, pairwise uncorrelated "
+               "(E[u_i u_j] = 0 for i != j: e.g. independent and mean zero, as for u = W^T delta with W random and "
+               "independent of x) with E[u_j^2] = s^2: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (ms + eps), "
+               "r = ms/(ms + eps), exactly, hence E[ms(dx)] >= (1 - 1/n) s^2 / (ms + eps) (r (2 - r) <= 1). "
+               "(E[(sum_j u_j x_j)^2] = s^2 sum_j x_j^2: the radial share is ~ 1/n.) So the rule's reading "
+               "mean(u^2)/(ms + eps), exponent g + gain - x, is attained at init with constant 1 - 1/n >= 1/2 "
+               "(n >= 2). In TRAINING the radial share is not controlled (a gradient aligned with x cancels): "
+               "there the term is an upper bound only (the assumption stated in `rms_norm_backward`)."),
+    terms=RMS_NORM_BACKWARD.terms,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
+  0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
+  (∀ j, MemLp (u j) 2) →
+  (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
+  ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)
+      = (1 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)
+            * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)) / n)
+        * (s ^ 2 / (Ops.meanSquare n x + eps)) ∧
+    (1 - 1 / (n : ℝ)) * (s ^ 2 / (Ops.meanSquare n x + eps))
+      ≤ ∫ ω, Ops.meanSquare n (Ops.rmsnormVjp eps (fun j => u j ω) x)
+""",
+    lean_scaling="""
+∀ (N β γ ξ : ℝ), 0 < N →
+  (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2 / 2
+    = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2 / 2
+""",
+)
+
+L2_NORM_BACKWARD_LOWER_INIT = Claim(
+    name="l2_norm_backward_lower_init",
+    used_by="ATTAINS (norm backward, l2 kind, at init: the term of `l2_norm_backward` is attained)",
+    statement=("The unit-L2 analogue of `rms_norm_backward_lower_init` (`Ops.l2normVjp`, S = sum_j x_j^2, "
+               "S + eps > 0, n > 0): for u with pairwise uncorrelated L^2 coordinates of second moment s^2 and a fixed "
+               "x: E[ms(dx)] = (1 - r (2 - r) / n) s^2 / (S + eps), r = S/(S + eps), exactly, hence "
+               ">= (1 - 1/n) s^2 / (S + eps). Exponent g + gain - size/2 - x attained at init with constant "
+               "1 - 1/n; an upper bound only in training (radial gradients)."),
+    terms=L2_NORM_BACKWARD.terms,
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (eps s : ℝ) (x : Fin n → ℝ) (u : Fin n → Ω → ℝ),
+  0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
+  (∀ j, MemLp (u j) 2) →
+  (∀ i j, i ≠ j → ∫ ω, u i ω * u j ω = 0) →
+  (∀ j, ∫ ω, (u j ω) ^ 2 = s ^ 2) →
+  ∫ ω, Ops.meanSquare n (Ops.l2normVjp eps (fun j => u j ω) x)
+      = (1 - Ops.sumSq n x / (Ops.sumSq n x + eps) * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps)) / n)
+        * (s ^ 2 / (Ops.sumSq n x + eps)) ∧
+    (1 - 1 / (n : ℝ)) * (s ^ 2 / (Ops.sumSq n x + eps))
+      ≤ ∫ ω, Ops.meanSquare n (Ops.l2normVjp eps (fun j => u j ω) x)
+""",
+    lean_scaling="""
+∀ (N β γ f ξ : ℝ), 0 < N →
+  (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ f * (N ^ ξ) ^ 2) / 2
+    = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_size} * f + {c0_x} * ξ)) ^ 2 / 2
+""",
+)
+
+# ----- attention --------------------------------------------------------------------------------------------------
+
+SOFTMAX_SPREAD_LOWER = Claim(
+    name="softmax_spread_lower",
+    used_by="ATTAINS (softmax forward: the term -keys of `softmax_uniform_init` is attained for every score vector)",
+    statement=("The causal softmax as executed (`Ops.causalSoftmaxRow`) attains the RMS 1/K over its K = q + 1 "
+               "unmasked keys for ANY scores: sum_k p_k^2 >= 1/K (Cauchy-Schwarz: the K unmasked weights sum to 1, "
+               "the masked ones are 0), i.e. the mean of p^2 over the K keys is >= 1/K^2. No side condition (sharp "
+               "attention only makes the weights larger in RMS; the upper side is the fragile one). Entrywise, "
+               "scores bounded on the unmasked keys, |s_k| <= B, give every unmasked weight >= e^(-2B)/K (from "
+               "the range bound of `softmax_uniform_init`). Exponent -keys, attained (constant 1)."),
+    terms=SOFTMAX_UNIFORM_INIT.terms,
+    lean_identity="""
+(∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ),
+    1 / (((q : ℕ) : ℝ) + 1) ≤ ∑ k, (Ops.causalSoftmaxRow q s k) ^ 2) ∧
+  ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (B : ℝ), (∀ k, k ≤ q → |s k| ≤ B) →
+    ∀ k, k ≤ q → Real.exp (-(2 * B)) / (((q : ℕ) : ℝ) + 1) ≤ Ops.causalSoftmaxRow q s k
+""",
+    lean_scaling="""
+∀ (N t : ℝ), 0 < N →
+  ((N ^ t)⁻¹) ^ 2 = (N ^ ({c0_keys} * t)) ^ 2
+""",
+)
+
+ATTEND_NOISE_LOWER = Claim(
+    name="attend_noise_lower",
+    used_by="ATTAINS (attend forward: the noise term of `attend_mean_plus_noise` is attained for any weights)",
+    statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
+               "(xi_k in L^2, pairwise uncorrelated, mean zero, second moment s^2) with fixed weights p: "
+               "E[out^2] >= (sum_k p_k^2) s^2 (the mean term (sum p)^2 m^2 of `attend_mean_plus_noise` is >= 0), "
+               "and for the causal softmax weights of ANY scores (`softmax_spread_lower`: sum p^2 >= 1/K): "
+               "E[out^2] >= s^2 / K, K = q + 1. Treating the weights as fixed (independent of the values' noise) "
+               "is the gradient-independence / fresh-W_v approximation the upper-bound claim also makes. Exponent: "
+               "the noise term size/2 + weight + noise (with weight = -size: noise - size/2), attained. The mean "
+               "term (size + weight + mean) is NOT lower-bounded here: it rests on value_independence (beta)."),
+    terms=ATTEND_MEAN_PLUS_NOISE.terms[1:],
+    lean_identity=PROBABILITY + """
+  (T : ℕ) (q : Fin T) (sc p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
+  (∀ k, MemLp (ξ k) 2) →
+  (∀ k k', k ≠ k' → ∫ ω, ξ k ω * ξ k' ω = 0) →
+  (∀ k, ∫ ω, ξ k ω = 0) →
+  (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
+  (∑ k, p k ^ 2) * s ^ 2 ≤ ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 ∧
+    s ^ 2 / (((q : ℕ) : ℝ) + 1) ≤ ∫ ω, (Ops.attend (Ops.causalSoftmaxRow q sc) fun k => m + ξ k ω) ^ 2
+""",
+    lean_scaling="""
+∀ (N k w σ : ℝ), 0 < N →
+  (N ^ k * (N ^ w) ^ 2) * (N ^ σ) ^ 2 = (N ^ ({c0_size} * k + {c0_weight} * w + {c0_noise} * σ)) ^ 2
+""",
+)
+
+SOFTMAX_BACKWARD_LOWER_INIT = Claim(
+    name="softmax_backward_lower_init",
+    used_by="ATTAINS (softmax backward / delta at init: the term v - keys of `softmax_derivative` is attained)",
+    statement=("At init (constant scores: uniform weights 1/K on the K = q + 1 unmasked keys) the causal softmax's "
+               "backward map as executed (`Ops.causalSoftmaxBackRow`) loses only the mean of v: for a random v "
+               "with L^2 entries, pairwise uncorrelated (E[v_j v_k] = 0, j != k) of second moment s^2: "
+               "E[sum_k dS_k^2] = q s^2 / (q + 1)^2 = (1 - 1/K) K s^2 / K^2 exactly, hence >= K s^2 / (2 K^2) for "
+               "K >= 2 (q >= 1). So the rule's exponent v - keys (entry scale v/K over the K keys) is attained at "
+               "init with constant 1 - 1/K. Away from init: for spread attention (score range <= 2M) the lower "
+               "bound e^(-4M) sum (v - mean v)^2 / K^2 of `softmax_derivative` applies; for SHARP attention "
+               "dS -> 0 and the term is an upper bound only."),
+    terms=SOFTMAX_DERIVATIVE.terms,
+    lean_identity=PROBABILITY + """
+  (T : ℕ) (q : Fin T) (c s : ℝ) (v : Fin T → Ω → ℝ),
+  (∀ k, MemLp (v k) 2) →
+  (∀ j k, j ≠ k → ∫ ω, v j ω * v k ω = 0) →
+  (∀ k, ∫ ω, (v k ω) ^ 2 = s ^ 2) →
+  ∫ ω, ∑ k, (Ops.causalSoftmaxBackRow q (fun _ => c) (fun j => v j ω) k) ^ 2
+      = ((q : ℕ) : ℝ) * s ^ 2 / (((q : ℕ) : ℝ) + 1) ^ 2 ∧
+    (0 < (q : ℕ) → (((q : ℕ) : ℝ) + 1) * s ^ 2 / (2 * (((q : ℕ) : ℝ) + 1) ^ 2)
+      ≤ ∫ ω, ∑ k, (Ops.causalSoftmaxBackRow q (fun _ => c) (fun j => v j ω) k) ^ 2)
+""",
+    lean_scaling="""
+∀ (N t γ : ℝ), 0 < N →
+  N ^ t * ((N ^ γ) ^ 2 / (N ^ t) ^ 2) / 2 = N ^ t * (N ^ ({c0_v} * γ + {c0_keys} * t)) ^ 2 / 2
+""",
+)
+
+CONTRACT_SELF_LOWER = Claim(
+    name="contract_self_lower",
+    used_by=("the self-contraction case of the coherent lower bound in `contract_self_diagonal` (which ATTAINS cites for "
+             "contract forward), stated with the hypothesis x_qc^2 in L^2 instead of S in L^2"),
+    statement=("The diagonal score of a self-contraction as executed (`Ops.contract factor x x`, S_qq = "
+               "(sum_c x_qc^2) factor) attains its coherent size in RMS, not only in mean: for coordinates with "
+               "E[x_qc^2] = s^2 and x_qc^2 in L^2 (no independence needed), E[S_qq^2] >= (E S_qq)^2 = "
+               "(factor d s^2)^2 (Jensen / Var >= 0). Exponent a + b + size + factor, attained (constant 1)."),
+    terms=CONTRACT_SELF_DIAGONAL.terms,
+    lean_identity=PROBABILITY + """
+  (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
+  (∀ c, MemLp (fun ω => x q c ω ^ 2) 2) →
+  (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
+  (factor * ((d : ℝ) * s ^ 2)) ^ 2
+    ≤ ∫ ω, (Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q) ^ 2
+""",
+    lean_scaling="""
+∀ (N t α β κ : ℝ), 0 < N →
+  (N ^ κ * (N ^ t * (N ^ α * N ^ β))) ^ 2
+    = (N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)) ^ 2
+""",
+)
+
+# ----- elementwise ------------------------------------------------------------------------------------------------
+
+LERP_LOWER = Claim(
+    name="lerp_lower",
+    used_by="ATTAINS (lerp forward: the terms a and sigma + b of `lerp_forward` are attained; sigma + a is not)",
+    statement=("`torch.lerp` as executed (`Ops.lerpMix`) of orthogonal X, Y (L^2, E[XY] = 0) with a fixed weight w: "
+               "E[lerp^2] >= (1 - w)^2 E[X^2] and >= w^2 E[Y^2] (both summands of the exact `lerp_forward` "
+               "identity are nonnegative); for |w| <= 1/2 (the HDiT skips' O(1) learned weight at init) "
+               "E[lerp^2] >= E[X^2] / 4. Side conditions: |1 - w| bounded below for the start's term a (it "
+               "DEGENERATES at w = 1, where lerp = Y), w != 0 for the end's term sigma + b (degenerate at w = 0). "
+               "The rule's third term sigma + a is an artefact of the upper bound (1 - w) a = a - w a and is "
+               "never the attained one (ATTAINS: upper_only)."),
+    terms=LERP_FORWARD.terms[:2],
+    lean_identity=PROBABILITY + """
+  (X Y : Ω → ℝ) (w : ℝ),
+  MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
+  (1 - w) ^ 2 * ∫ ω, (X ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
+    w ^ 2 * ∫ ω, (Y ω) ^ 2 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 ∧
+    (|w| ≤ 1 / 2 → (∫ ω, (X ω) ^ 2) / 4 ≤ ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2)
+""",
+    lean_scaling="""
+∀ (N α β σ : ℝ), 0 < N →
+  (N ^ α) ^ 2 / 4 = (N ^ ({c0_a} * α)) ^ 2 / 4 ∧
+    (N ^ σ) ^ 2 * (N ^ β) ^ 2 = (N ^ ({c1_sigma} * σ + {c1_b} * β)) ^ 2
+""",
+)
+
+OFFSET_LOWER = Claim(
+    name="offset_lower",
+    used_by="ATTAINS (offset forward: the terms x and 0 of `add_forward` with b = 1)",
+    statement=("The offset as executed (`Ops.offsetBy`: X + c) for any X in L^2 (no mean-zero assumption: e.g. X "
+               "after a relu has E[X] > 0): E[(X + c)^2] = E[X^2] + 2 c E[X] + c^2 exactly; it is always >= "
+               "Var(X) = E[X^2] - E[X]^2 (the fluctuation is never cancelled by a constant), and if c E[X] >= 0 "
+               "(c >= 0 after a relu) it is >= E[X^2] + c^2, attaining both terms. Cancellation needs c E[X] < 0 "
+               "and a mean-dominated X (c = -E[X], Var X small): then only the fluctuation term remains."),
+    terms=ADD_FORWARD.terms,
+    lean_identity=PROBABILITY + """
+  (X : Ω → ℝ) (c : ℝ),
+  MemLp X 2 →
+  ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + 2 * c * (∫ ω, X ω) + c ^ 2 ∧
+    (∫ ω, (X ω) ^ 2) - (∫ ω, X ω) ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 ∧
+    (0 ≤ c * ∫ ω, X ω → (∫ ω, (X ω) ^ 2) + c ^ 2 ≤ ∫ ω, (Ops.offsetBy (X ω) c) ^ 2)
+""",
+    lean_scaling="""
+∀ (N α β : ℝ), 0 < N →
+  max ((N ^ ({c0_a} * α)) ^ 2) ((N ^ ({c1_b} * β)) ^ 2) ≤ (N ^ α) ^ 2 + (N ^ β) ^ 2
+""",
+)
+
+MUL_LOWER_GLU = Claim(
+    name="mul_lower_glu",
+    used_by="ATTAINS (mul forward: the term a + b of `mul_forward` is attained for a GLU's two projections)",
+    statement=("A GLU gate as executed (`Ops.mulElem` of x = `Ops.linear k1 W1 u` and y = `Ops.linear k2 W2 u`, row i) "
+               "with the input u independent of the weights (u on its own probability space; the expectation over "
+               "the weights is taken first, which is the expectation on the product space): the rows W1_i, W2_i "
+               "each have iid-like entries (independent, mean zero, second moments s1^2, s2^2, in L^2) and are "
+               "independent of each other; u has |u|^2 in L^2. Then E[(xy)^2] = k1^2 s1^2 k2^2 s2^2 E[|u|^4] exactly "
+               "(conditionally on u, x and y are independent: `mul_forward`), and by Jensen "
+               "E[|u|^4] >= E[|u|^2]^2: E[(xy)^2] >= E[x^2] E[y^2]. So the product's term a + b is attained without "
+               "any concentration of |u| (the two factors share u, so they are NOT independent unconditionally; "
+               "the upper-bound claim needs |u| deterministic, after a norm, for equality). Non-vacuity: Gaussian init of the two "
+               "matrices satisfies every weight hypothesis (`mul_lower_glu_gaussian`)."),
+    terms=MUL_FORWARD.terms,
+    lean_identity="""
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
+  (m d : ℕ) (k1 k2 s1 s2 : ℝ) (W1 W2 : Fin m → Fin d → Ω → ℝ) (u : Ω' → Fin d → ℝ) (i : Fin m),
+  (∀ j, MemLp (W1 i j) 2) → (∀ j, MemLp (W2 i j) 2) →
+  iIndepFun (W1 i) → iIndepFun (W2 i) →
+  IndepFun (fun ω j => W1 i j ω) (fun ω j => W2 i j ω) →
+  (∀ j, ∫ ω, W1 i j ω = 0) → (∀ j, ∫ ω, W2 i j ω = 0) →
+  (∀ j, ∫ ω, (W1 i j ω) ^ 2 = s1 ^ 2) → (∀ j, ∫ ω, (W2 i j ω) ^ 2 = s2 ^ 2) →
+  MemLp (fun ω' => ∑ j, u ω' j ^ 2) 2 →
+  ∫ ω', ∫ ω, (Ops.mulElem (Ops.linear k1 (fun i' j => W1 i' j ω) (u ω') i)
+      (Ops.linear k2 (fun i' j => W2 i' j ω) (u ω') i)) ^ 2
+    = k1 ^ 2 * s1 ^ 2 * (k2 ^ 2 * s2 ^ 2) * ∫ ω', (∑ j, u ω' j ^ 2) ^ 2 ∧
+  (∫ ω', ∫ ω, (Ops.linear k1 (fun i' j => W1 i' j ω) (u ω') i) ^ 2)
+      * (∫ ω', ∫ ω, (Ops.linear k2 (fun i' j => W2 i' j ω) (u ω') i) ^ 2)
+    ≤ ∫ ω', ∫ ω, (Ops.mulElem (Ops.linear k1 (fun i' j => W1 i' j ω) (u ω') i)
+      (Ops.linear k2 (fun i' j => W2 i' j ω) (u ω') i)) ^ 2
+""",
+    lean_scaling="""
+∀ (N α β : ℝ), 0 < N →
+  (N ^ α) ^ 2 * (N ^ β) ^ 2 = (N ^ ({c0_a} * α + {c0_b} * β)) ^ 2
+""",
+)
+
+# ----- fourth moments (kappa) -------------------------------------------------------------------------------------
+
+GAUSSIAN_LAYER_KURTOSIS = Claim(
+    name="gaussian_layer_kurtosis",
+    used_by=("ActLower (the fourth-moment ratio kappa = E[X^4]/E[X^2]^2 its activation lower bounds take as a side "
+             "condition) and the depth uniformity of the init constants"),
+    statement=("kappa propagation through a Gaussian layer as executed (`Ops.linear k W a`, W with iid N(0, 1) entries: "
+               "`Limits.weightLaw`): for a FIXED input a every output entry is N(0, k^2 |a|^2), so "
+               "E[y^4] = 3 E[y^2]^2 exactly (kappa = 3; e.g. after a norm, whose output's |a|^2 = n g^2 ms/(ms+eps) "
+               "is fixed by its input up to the eps factor). For a random input x independent of W (its own "
+               "probability space, the weight expectation inside): E[y^4] = 3 k^4 E[|x|^4] and E[y^2] = "
+               "k^2 E[|x|^2], so kappa = 3 E[|x|^4]/E[|x|^2]^2; if lo <= |x|^2 <= hi pointwise (lo > 0: after a norm "
+               "with eps <= ms, hi/lo <= 2), E[y^4] <= 3 (hi/lo) E[y^2]^2 (E[|x|^4] <= hi E[|x|^2] <= (hi/lo) E[|x|^2]^2). Without norms kappa compounds through "
+               "depth (constants uniform in width only, not in depth). Constant: kurtosis = 3."),
+    terms=(),
+    constants=(("kurtosis", F(3)),),
+    lean_identity="""
+(∀ (m d : ℕ) (k : ℝ) (a : Fin d → ℝ) (i : Fin m),
+    ∫ W, (Ops.linear k W a i) ^ 4 ∂(Limits.weightLaw m d)
+      = {k_kurtosis} * (∫ W, (Ops.linear k W a i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2 ∧
+    ∫ W, (Ops.linear k W a i) ^ 2 ∂(Limits.weightLaw m d) = k ^ 2 * ∑ j, a j ^ 2) ∧
+  ∀ {Ω' : Type*} [MeasureSpace Ω'] [IsProbabilityMeasure (volume : Measure Ω')]
+    (m d : ℕ) (k lo hi : ℝ) (x : Ω' → Fin d → ℝ) (i : Fin m),
+    ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
+        = {k_kurtosis} * k ^ 4 * ∫ ω', (∑ j, x ω' j ^ 2) ^ 2 ∧
+      ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d) = k ^ 2 * ∫ ω', ∑ j, x ω' j ^ 2 ∧
+      (MemLp (fun ω' => ∑ j, x ω' j ^ 2) 2 → 0 < lo → (∀ ω', lo ≤ ∑ j, x ω' j ^ 2) →
+        (∀ ω', ∑ j, x ω' j ^ 2 ≤ hi) →
+        ∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 4 ∂(Limits.weightLaw m d)
+          ≤ {k_kurtosis} * (hi / lo) * (∫ ω', ∫ W, (Ops.linear k W (x ω') i) ^ 2 ∂(Limits.weightLaw m d)) ^ 2)
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (
+    NONCANCEL_CORRELATED, NONCANCEL_SUM, NONCANCEL_STRICT_DOMINANCE,
+    RMS_NORM_OUTPUT_LOWER, L2_NORM_OUTPUT_LOWER, RMS_NORM_BACKWARD_LOWER_INIT, L2_NORM_BACKWARD_LOWER_INIT,
+    SOFTMAX_SPREAD_LOWER, ATTEND_NOISE_LOWER, SOFTMAX_BACKWARD_LOWER_INIT, CONTRACT_SELF_LOWER,
+    LERP_LOWER, OFFSET_LOWER, MUL_LOWER_GLU,
+    GAUSSIAN_LAYER_KURTOSIS,
+)
+
+# further Lean theorems whose axioms the tests check: non-vacuity corollaries (independent, mean-zero entries, e.g.
+# Gaussian init, satisfy the uncorrelatedness hypotheses)
+EXTRA_THEOREMS: tuple[str, ...] = ("rms_norm_backward_lower_init_independent", "l2_norm_backward_lower_init_independent",
+                                   "softmax_backward_lower_init_independent", "attend_noise_lower_independent",
+                                   "mul_lower_glu_gaussian",
+                                   # the helper lemmas the claims are assembled from (generic, reusable)
+                                   "Positivity.correlated_lower", "Positivity.sum_lower", "Positivity.dominance_lower",
+                                   "Positivity.dominance_lower_vec", "Positivity.sq_integral_le",
+                                   "Positivity.gaussian_layer_moments", "Positivity.glu_inner")
+
+# ======================================================================================================================
+# ATTAINS: for every term every rule returns, how it is attained.
+#
+# Key: (op kind, direction, source, term index, role).
+# * direction: "forward" (scale at init), "delta" (change per step), "backward" (input gradient), "param_activation"
+#   (parameter gradient).
+# * source: the claim whose term the rule returns, or "passthrough" for a term built from the rule's inputs alone (no
+#   claim: [x], [dx], [g], a parameter's own update mu, x + factor). A term built from a helper gain (`update_gains`,
+#   `sum_gains`, `propagation_gain`) is listed under the gain's claim term (and also under the outer claim, if the
+#   rule passes the gain into one).
+# * role: which of the rule's terms it is, as the exponent's dependence on the rule's inputs: x0, x1 (the inputs'
+#   scales), dx0, dx1 (their changes), g (the output gradient), sigma, mu, grown (the parameter's init / step / grown
+#   scales), factor (the multiplier), gain (a helper gain); "in<i>: " prefixes a backward term with the input it
+#   flows to, "emit local: " a delta term a linear op sends to the local channel, "<fn>: " an activation's function;
+#   "1" is a term with no input dependence. Roles separate terms one claim serves twice (e.g. linear's update action
+#   on its input, mu + x0, and on the input's change, grown + dx0).
+# tests/test_claims_positivity.py derives the keys by running every rule on symbolic inputs (one fresh axis per
+# input) over many graphs and assumption sets, and checks ATTAINS has exactly those keys.
+# Value: "exact" (the claim's identity is exact and the term is one of its nonnegative summands, so it is attained
+# under the identity's stated hypotheses), "lower: <claim>" (attained by that lower-bound claim, under its side
+# conditions), or "upper_only: <reason>" (no lower bound: cancellation, an assumption, a training statement or an
+# over-estimate).
+# ======================================================================================================================
+
+_TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
+         "dominant term is attained by noncancel_strict_dominance")
+# the update terms: the Pairing area proves the first step descends, but not a constant uniform in N for its action
+_PAIRING = ("the Pairing area proves the first step pairs with its gradient (first_step_descent and the optimizers' "
+            "*_pairing claims: nonzero whenever G != 0) but gives no constant uniform in N for the update's action on "
+            "the layer's input (that needs the step-k coefficient certificates), and no pairing at t >= 2 with "
+            "momentum (momentum_late_step_no_pairing)")
+_OWN = "a training statement (one step's update): " + _PAIRING
+_GROWN = "a training statement (the accumulated updates): " + _PAIRING
+
+ATTAINS: dict[tuple[str, str, str, int, str], str] = {
+    # ----- act -----
+    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'):
+        ('upper_only: exact GELU has no executable op (it needs erf): act_bounded_forward covers tanh and '
+         'silu only'),
+    # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
+    ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
+    ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
+    ('act', 'forward', 'act_relu_forward', 0, 'relu: x0'): 'exact',
+    ('act', 'forward', 'act_sigmoid_forward', 0, 'sigmoid: 1'): 'lower: act_sigmoid_forward',
+    ('act', 'forward', 'passthrough', 0, 'identity: x0'): 'exact',
+    ('act', 'delta', 'act_lipschitz', 0, 'gelu: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'identity: dx0'): 'exact',
+    ('act', 'delta', 'act_lipschitz', 0, 'relu: dx0'):
+        ("upper_only: Lipschitz bound; attained where act' is bounded below on the input's range; relu "
+         'removes a change of its inactive half'),
+    ('act', 'delta', 'act_lipschitz', 0, 'sigmoid: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'silu: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'):
+        "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
+    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'):
+        ("upper_only: exact GELU has no executable op (it needs erf); act_backward_lower covers relu, tanh, "
+         "sigmoid and silu"),
+    ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
+    # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
+    ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'sigmoid: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'silu: in0: g'): 'lower: act_backward_lower',
+    ('act', 'backward', 'act_backward', 0, 'tanh: in0: g'): 'lower: act_backward_lower',
+    # ----- add -----
+    ('add', 'forward', 'add_forward', 0, 'x0'): 'exact',
+    ('add', 'forward', 'add_forward', 1, 'x1'): 'exact',
+    ('add', 'delta', 'add_bound', 0, 'dx0'): 'upper_only: ' + _TIES,
+    ('add', 'delta', 'add_bound', 1, 'dx1'): 'upper_only: ' + _TIES,
+    ('add', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
+    ('add', 'backward', 'add_backward', 0, 'in1: g'): 'exact',
+    # ----- attend -----
+    ('attend', 'forward', 'attend_mean_plus_noise', 0, 'x0+x1'):
+        'upper_only: the mean term rests on value_independence beta (an assumption)',
+    ('attend', 'forward', 'attend_mean_plus_noise', 1, 'x0+x1'): 'lower: attend_noise_lower',
+    ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'):
+        'upper_only: assumed alignment (activation_alignment aligned)',
+    ('attend', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+x1'):
+        'upper_only: assumed alignment (activation_alignment aligned)',
+    ('attend', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'):
+        'upper_only: assumed alignment (activation_alignment aligned)',
+    ('attend', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
+    ('attend', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+x1'): 'exact',
+    ('attend', 'delta', 'equicorrelated_sum', 1, 'dx1+gain+x0'): 'exact',
+    ('attend', 'delta', 'mul_delta', 0, 'dx0+gain+x1'):
+        ('upper_only: aligned attention changes (activation_alignment); '
+         + _TIES),
+    ('attend', 'delta', 'mul_delta', 1, 'dx1+gain+x0'):
+        ('upper_only: aligned attention changes (activation_alignment); '
+         + _TIES),
+    ('attend', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): 'upper_only: second-order term; ' + _TIES,
+    ('attend', 'backward', 'attend_backward_probs', 0, 'in0: g+x1'):
+        'upper_only: the mean term needs g aligned with v (training alignment)',
+    ('attend', 'backward', 'attend_backward_probs', 1, 'in0: g+x1'): 'exact',
+    ('attend', 'backward', 'attend_backward_values', 0, 'in1: g+x0'):
+        'upper_only: the mean term needs g aligned over queries (training alignment / value_independence)',
+    ('attend', 'backward', 'attend_backward_values', 1, 'in1: g+x0'): 'exact',
+    # ----- bias -----
+    ('bias', 'forward', 'add_forward', 0, 'x0'): 'exact',
+    ('bias', 'forward', 'add_forward', 1, 'grown'): 'upper_only: a zero-init bias is exactly 0 at init; ' + _GROWN,
+    ('bias', 'forward', 'add_forward', 1, 'sigma'): 'exact',
+    ('bias', 'delta', 'add_bound', 0, 'dx0'): 'upper_only: ' + _TIES,
+    ('bias', 'delta', 'add_bound', 1, 'mu'):
+        ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
+         'itself: '
+         + _OWN),
+    ('bias', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
+    ('bias', 'param_activation', 'broadcast_backward_sum', 0, '1'):
+        'upper_only: the coherent sum over copies rests on training alignment (gradient_scale training)',
+    ('bias', 'param_activation', 'broadcast_backward_sum', 1, '1'): 'exact',
+    # ----- concat -----
+    ('concat', 'forward', 'concat_forward', 0, 'x0'): 'lower: concat_forward',
+    ('concat', 'forward', 'concat_forward', 0, 'x1'): 'lower: concat_forward',
+    ('concat', 'delta', 'concat_forward', 0, 'dx0'): 'lower: concat_forward',
+    ('concat', 'delta', 'concat_forward', 0, 'dx1'): 'lower: concat_forward',
+    ('concat', 'backward', 'concat_forward', 0, 'in0: g-x1'):
+        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
+    ('concat', 'backward', 'concat_forward', 0, 'in1: g-x0'):
+        'upper_only: training term (a downstream grown weight adds a part proportional to the activation)',
+    ('concat', 'backward', 'reshape_forward', 0, 'in0: g'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
+    ('concat', 'backward', 'reshape_forward', 0, 'in0: g-x1'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
+    ('concat', 'backward', 'reshape_forward', 0, 'in1: g'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
+    ('concat', 'backward', 'reshape_forward', 0, 'in1: g-x0'):
+        ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
+         '= W^T delta)'),
+    # ----- contract -----
+    ('contract', 'forward', 'contract_init_forward', 0, 'factor+x0+x1'): 'exact',
+    # a self-contraction, or operands coherent at init (init_coherent: e.g. shared query / key projections): the claim's
+    # own second part, (factor d rho)^2 <= E[S^2] for any a, b with E[a_qc b_kc] = rho, attains the coherent term when
+    # rho is of the operands' scale (self: rho = s^2, also `contract_self_lower`; shared projections: the init
+    # coherence derived from the graph's provenance)
+    ('contract', 'forward', 'contract_self_diagonal', 0, 'factor+x0+x1'): 'lower: contract_self_diagonal',
+    ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+factor+gain'):
+        'upper_only: assumed alignment (activation_alignment aligned)',
+    ('contract', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain+x1'):
+        'upper_only: assumed alignment (activation_alignment aligned)',
+    ('contract', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+x0'):
+        'upper_only: assumed alignment (activation_alignment aligned)',
+    ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+factor+gain'): 'exact',
+    ('contract', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain+x1'): 'exact',
+    ('contract', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain+x0'): 'exact',
+    ('contract', 'backward', 'contract_backward_keys', 0, 'in0: factor+g+x1'):
+        ('upper_only: the mean term needs dS aligned with the keys (training alignment / '
+         'value_independence)'),
+    ('contract', 'backward', 'contract_backward_keys', 1, 'in0: factor+g+x1'): 'exact',
+    ('contract', 'backward', 'contract_backward_queries', 0, 'in1: factor+g+x0'):
+        ('upper_only: the mean term needs dS aligned with the queries (training alignment / '
+         'value_independence)'),
+    ('contract', 'backward', 'contract_backward_queries', 1, 'in1: factor+g+x0'): 'exact',
+    # ----- expand -----
+    ('expand', 'forward', 'expand_forward', 0, 'x0'): 'exact',
+    ('expand', 'delta', 'expand_forward', 0, 'dx0'): 'exact',
+    ('expand', 'backward', 'broadcast_backward_sum', 0, 'in0: g'):
+        'upper_only: coherent sum over copies rests on training alignment',
+    ('expand', 'backward', 'broadcast_backward_sum', 1, 'in0: g'): 'exact',
+    # ----- gain -----
+    ('gain', 'forward', 'gain_forward', 0, 'sigma+x0'): 'lower: gain_forward',
+    ('gain', 'delta', 'gain_delta', 0, 'dx0+sigma'): 'upper_only: ' + _TIES,
+    ('gain', 'delta', 'gain_delta', 1, 'mu+x0'):
+        ("upper_only: the parameter's own update can tie with the input's change and cancel; the update "
+         'itself: '
+         + _OWN),
+    ('gain', 'delta', 'gain_delta', 2, 'dx0+grown'): 'upper_only: ' + _TIES,
+    ('gain', 'backward', 'gain_backward', 0, 'in0: g+sigma'): 'lower: gain_backward',
+    ('gain', 'param_activation', 'gain_param_gradient', 0, 'x0'):
+        'upper_only: coherent term needs sum_c x_c not to cancel (assumption)',
+    ('gain', 'param_activation', 'gain_param_gradient', 1, 'x0'): 'exact',
+    # ----- lerp -----
+    ('lerp', 'forward', 'lerp_forward', 0, 'x0'): 'lower: lerp_lower',
+    ('lerp', 'forward', 'lerp_forward', 1, 'sigma+x1'): 'lower: lerp_lower',
+    ('lerp', 'forward', 'lerp_forward', 2, 'sigma+x0'):
+        'upper_only: sigma + a is an artefact of (1 - w) a = a - w a, never the attained term (R4)',
+    ('lerp', 'delta', 'lerp_delta', 0, 'dx0'):
+        ("upper_only: degenerate at w = 1 (the start's change is multiplied by 1 - w); "
+         + _TIES),
+    ('lerp', 'delta', 'lerp_delta', 1, 'dx1+sigma'): 'upper_only: degenerate at w = 0; ' + _TIES,
+    ('lerp', 'delta', 'lerp_delta', 2, 'dx0+sigma'): 'upper_only: artefact of (1 - w) da = da - w da (R4)',
+    ('lerp', 'delta', 'lerp_delta', 3, 'mu+x0'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
+    ('lerp', 'delta', 'lerp_delta', 4, 'mu+x1'): 'upper_only: dw (b - a) cancels for b = a; the update itself: ' + _OWN,
+    ('lerp', 'delta', 'lerp_delta', 5, 'dx1+grown'): 'upper_only: second-order grown term (training)',
+    ('lerp', 'delta', 'lerp_delta', 6, 'dx0+grown'): 'upper_only: second-order grown term (training)',
+    ('lerp', 'backward', 'lerp_backward', 0, 'in0: g+sigma'):
+        ('upper_only: to the start, dy (1 - w) ~ g + sigma only for a large weight (|1 - w| ~ |w|); '
+         'degenerate at w = 1'),
+    ('lerp', 'backward', 'lerp_backward', 0, 'in1: g+sigma'):
+        ('upper_only: to the end, ms(dy w) = sum dy^2 w^2 / n exactly (lerp_backward): attained for '
+         'weights bounded below, degenerate at w = 0'),
+    ('lerp', 'backward', 'passthrough', 0, 'in0: g'):
+        ('upper_only: to the start, dy (1 - w) ~ g for an O(1) weight bounded away from 1 (|w| <= 1/2 '
+         'gives |1 - w| >= 1/2); degenerate at w = 1'),
+    ('lerp', 'param_activation', 'gain_param_gradient', 0, 'x0+x1'):
+        'upper_only: dw = dy (b - a): coherent term needs sum_c (b - a)_c not to cancel (assumption)',
+    ('lerp', 'param_activation', 'gain_param_gradient', 1, 'x0+x1'):
+        'upper_only: (b - a) cancels for b = a (the reading x = max(a, b) assumes b - a of that scale)',
+    # ----- linear -----
+    ('linear', 'forward', 'aligned_update_action', 0, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; '
+         + _GROWN),
+    ('linear', 'forward', 'equicorrelated_sum', 0, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; assumed coherence of a fractional update structure; '
+         + _GROWN),
+    ('linear', 'forward', 'equicorrelated_sum', 1, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; '
+         + _GROWN),
+    ('linear', 'forward', 'flat_update_action', 0, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; a flat (Muon) update also needs rank(G) = Theta(min '
+         'fan) (R1); '
+         + _GROWN),
+    ('linear', 'forward', 'independent_update_action', 0, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; '
+         + _GROWN),
+    ('linear', 'forward', 'linear_init_forward', 0, 'factor+sigma+x0'): 'exact',
+    ('linear', 'forward', 'linear_zero_init_grown', 0, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; '
+         + _GROWN),
+    ('linear', 'forward', 'sign_update_coherence', 0, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; the coherent part of the grown sign update rests on '
+         'P_eff; '
+         + _GROWN),
+    ('linear', 'forward', 'sign_update_coherence', 1, 'factor+gain+grown+x0'):
+        ('upper_only: zero init: exactly 0 at init; '
+         + _GROWN),
+    ('linear', 'delta', 'aligned_update_action', 0, 'dx0+factor+gain+grown'):
+        ("upper_only: grown part acting on the input's change: a sum of squares a|x|^2, attained iff a != "
+         '0; '
+         + _GROWN),
+    ('linear', 'delta', 'aligned_update_action', 0, 'factor+gain+mu+x0'):
+        ("upper_only: own update dW x (the step acting on the layer's input): a sum of squares a|x|^2, "
+         'attained iff a != 0; '
+         + _OWN),
+    ('linear', 'delta', 'equicorrelated_sum', 0, 'dx0+factor+gain+grown'):
+        ("upper_only: grown part acting on the input's change: assumed coherence of a fractional update "
+         'structure; '
+         + _GROWN),
+    ('linear', 'delta', 'equicorrelated_sum', 0, 'factor+gain+mu+x0'):
+        ("upper_only: own update dW x (the step acting on the layer's input): assumed coherence of a "
+         'fractional update structure; '
+         + _OWN),
+    ('linear', 'delta', 'equicorrelated_sum', 1, 'dx0+factor+gain+grown'):
+        ("upper_only: grown part acting on the input's change: "
+         + _GROWN),
+    ('linear', 'delta', 'equicorrelated_sum', 1, 'factor+gain+mu+x0'):
+        ("upper_only: own update dW x (the step acting on the layer's input): "
+         + _OWN),
+    ('linear', 'delta', 'flat_update_action', 0, 'dx0+factor+gain+grown'):
+        ("upper_only: grown part acting on the input's change: a flat (Muon) update also needs rank(G) = "
+         'Theta(min fan) and x in its row space (R1); '
+         + _GROWN),
+    ('linear', 'delta', 'flat_update_action', 0, 'factor+gain+mu+x0'):
+        ("upper_only: own update dW x (the step acting on the layer's input): a flat (Muon) update also "
+         'needs rank(G) = Theta(min fan) and x in its row space (R1); '
+         + _OWN),
+    ('linear', 'delta', 'independent_update_action', 0, 'dx0+factor+gain+grown'):
+        ("upper_only: grown part acting on the input's change: "
+         + _GROWN),
+    ('linear', 'delta', 'independent_update_action', 0, 'factor+gain+mu+x0'):
+        ("upper_only: own update dW x (the step acting on the layer's input): "
+         + _OWN),
+    ('linear', 'delta', 'linear_init_forward', 0, 'dx0+factor+gain+sigma'):
+        ('upper_only: W_random @ dx with dx independent of W (delta_propagation independent) is exact only'
+         ' under that independence, which training breaks (an assumption)'),
+    ('linear', 'delta', 'linear_init_forward', 0, 'emit local: dx0+factor+gain+sigma'):
+        ('upper_only: W_random @ dx with dx independent of W (delta_propagation independent) is exact only'
+         ' under that independence, which training breaks (an assumption)'),
+    ('linear', 'delta', 'sign_update_coherence', 0, 'dx0+factor+gain+grown'):
+        ("upper_only: grown part acting on the input's change: its coherent part rests on the P_eff "
+         'assumption; '
+         + _GROWN),
+    ('linear', 'delta', 'sign_update_coherence', 0, 'factor+gain+mu+x0'):
+        ("upper_only: own update dW x (the step acting on the layer's input): its coherent part rests on "
+         'the P_eff assumption; '
+         + _OWN),
+    ('linear', 'delta', 'sign_update_coherence', 1, 'dx0+factor+gain+grown'):
+        ("upper_only: grown part acting on the input's change: "
+         + _GROWN),
+    ('linear', 'delta', 'sign_update_coherence', 1, 'factor+gain+mu+x0'):
+        ("upper_only: own update dW x (the step acting on the layer's input): "
+         + _OWN),
+    ('linear', 'delta', 'transpose_reuse_action', 0, 'dx0+factor+gain+sigma'):
+        ('upper_only: W_random @ dx is attained (the mean term of transpose_reuse_action) only for dx = '
+         'W^T dy built through W itself; for other dx it is an operator-norm upper bound'),
+    ('linear', 'delta', 'transpose_reuse_action', 0, 'emit local: dx0+factor+gain+sigma'):
+        ('upper_only: W_random @ dx is attained (the mean term of transpose_reuse_action) only for dx = '
+         'W^T dy built through W itself; for other dx it is an operator-norm upper bound'),
+    ('linear', 'delta', 'transpose_reuse_action', 1, 'dx0+factor+gain+sigma'):
+        'upper_only: operator-norm (spectral) propagation bound for a general dx',
+    ('linear', 'delta', 'transpose_reuse_action', 1, 'emit local: dx0+factor+gain+sigma'):
+        'upper_only: operator-norm (spectral) propagation bound for a general dx',
+    ('linear', 'backward', 'equicorrelated_sum', 0, 'in0: factor+g+gain+grown'):
+        ('upper_only: grown part acting on the gradient: assumed coherence of a fractional update '
+         'structure; '
+         + _GROWN),
+    ('linear', 'backward', 'equicorrelated_sum', 1, 'in0: factor+g+gain+grown'):
+        ('upper_only: grown part acting on the gradient: '
+         + _GROWN),
+    ('linear', 'backward', 'flat_update_action', 0, 'in0: factor+g+gain+grown'):
+        ('upper_only: grown part acting on the gradient: a flat (Muon) update also needs rank(G) = '
+         'Theta(min fan) and x in its row space (R1); '
+         + _GROWN),
+    ('linear', 'backward', 'independent_update_action', 0, 'in0: factor+g+gain+grown'):
+        ('upper_only: grown part acting on the gradient: '
+         + _GROWN),
+    ('linear', 'backward', 'linear_backward_aligned', 0, 'in0: factor+g+grown'):
+        ('upper_only: grown part acting on the gradient: a sum of squares k c x_j sum_i g_i^2, attained '
+         'iff the alignment coefficient c != 0 (alignment assumption); '
+         + _GROWN),
+    ('linear', 'backward', 'linear_backward_random', 0, 'in0: factor+g+sigma'): 'exact',
+    ('linear', 'backward', 'sign_update_coherence', 0, 'in0: factor+g+gain+grown'):
+        ('upper_only: grown part acting on the gradient: its coherent part rests on the P_eff assumption; '
+         + _GROWN),
+    ('linear', 'backward', 'sign_update_coherence', 1, 'in0: factor+g+gain+grown'):
+        ('upper_only: grown part acting on the gradient: '
+         + _GROWN),
+    ('linear', 'param_activation', 'passthrough', 0, 'factor+x0'): 'exact',
+    # ----- mul -----
+    ('mul', 'forward', 'mul_forward', 0, 'x0+x1'): 'lower: mul_lower_glu',
+    ('mul', 'delta', 'mul_delta', 0, 'dx0+x1'): 'upper_only: ' + _TIES,
+    ('mul', 'delta', 'mul_delta', 1, 'dx1+x0'): 'upper_only: ' + _TIES,
+    ('mul', 'delta', 'mul_delta', 2, 'dx0+dx1'): 'upper_only: second-order term; ' + _TIES,
+    ('mul', 'backward', 'mul_backward', 0, 'in0: g+x1'): 'exact',
+    ('mul', 'backward', 'mul_backward', 0, 'in1: g+x0'): 'exact',
+    # ----- norm -----
+    ('norm', 'forward', 'l2_norm_output', 0, '1'): 'lower: l2_norm_output_lower',
+    ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
+    ('norm', 'forward', 'rms_norm_output', 0, '1'): 'lower: rms_norm_output_lower',
+    ('norm', 'forward', 'rms_norm_output', 0, 'sigma'): 'lower: rms_norm_output_lower',
+    ('norm', 'delta', 'l2_norm_output', 0, '1'):
+        ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
+         'to the input (a rotation by Theta(1))'),
+    ('norm', 'delta', 'l2_norm_output', 0, 'dx0+sigma-x0'):
+        ('upper_only: the relative change gain + dx - x is attained only by the tangential part of dx; a '
+         "radial change dx = c x is removed by the norm (the backward's radial assumption)"),
+    ('norm', 'delta', 'l2_norm_output', 0, 'dx0-x0'):
+        ('upper_only: the relative change gain + dx - x is attained only by the tangential part of dx; a '
+         "radial change dx = c x is removed by the norm (the backward's radial assumption)"),
+    ('norm', 'delta', 'l2_norm_output', 0, 'sigma'):
+        ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
+         'to the input (a rotation by Theta(1))'),
+    ('norm', 'delta', 'passthrough', 0, 'mu'): "upper_only: the gain's own update: " + _OWN,
+    ('norm', 'delta', 'rms_norm_output', 0, '1'):
+        ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
+         'to the input (a rotation by Theta(1))'),
+    ('norm', 'delta', 'rms_norm_output', 0, 'dx0+sigma-x0'):
+        ('upper_only: the relative change gain + dx - x is attained only by the tangential part of dx; a '
+         "radial change dx = c x is removed by the norm (the backward's radial assumption)"),
+    ('norm', 'delta', 'rms_norm_output', 0, 'dx0-x0'):
+        ('upper_only: the relative change gain + dx - x is attained only by the tangential part of dx; a '
+         "radial change dx = c x is removed by the norm (the backward's radial assumption)"),
+    ('norm', 'delta', 'rms_norm_output', 0, 'sigma'):
+        ("upper_only: the saturated bound (the output's own scale): attained only by a change comparable "
+         'to the input (a rotation by Theta(1))'),
+    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: l2_norm_backward_lower_init',
+    ('norm', 'backward', 'l2_norm_backward', 0, 'in0: g-x0'): 'lower: l2_norm_backward_lower_init',
+    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g+sigma-x0'): 'lower: rms_norm_backward_lower_init',
+    ('norm', 'backward', 'rms_norm_backward', 0, 'in0: g-x0'): 'lower: rms_norm_backward_lower_init',
+    ('norm', 'param_activation', 'gain_param_gradient', 0, '1'):
+        ('upper_only: the coherent term needs sum_c x_c not to cancel (an assumption: random-sign x over-'
+         'estimates)'),
+    ('norm', 'param_activation', 'gain_param_gradient', 1, '1'): 'exact',
+    ('norm', 'param_activation', 'l2_norm_output', 0, '1'): 'exact',
+    # ----- offset -----
+    ('offset', 'forward', 'add_forward', 0, 'x0'): 'lower: offset_lower',
+    ('offset', 'forward', 'add_forward', 1, '1'): 'lower: offset_lower',
+    ('offset', 'delta', 'add_bound', 0, 'dx0'): 'exact',
+    ('offset', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
+    # ----- reshape -----
+    ('reshape', 'forward', 'reshape_forward', 0, 'x0'): 'exact',
+    ('reshape', 'delta', 'reshape_forward', 0, 'dx0'): 'exact',
+    ('reshape', 'backward', 'reshape_forward', 0, 'in0: g'): 'exact',
+    # ----- residual -----
+    ('residual', 'forward', 'normalized_residual_forward', 0, '1'):
+        ('upper_only: ms(out) = ms(h)/(ms(h) + eps) needs ms(h) >= eps: h = (1 - c) x + c b is orthogonal '
+         'at init (so ms(h) >= (1 - c)^2 ms(x)), but h cancels for c = 1/2, b = -x in training'),
+    ('residual', 'forward', 'residual_forward', 0, 'x0'): 'exact',
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain'):
+        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'dx1+factor+gain+sigma'):
+        "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)",
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'):
+        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
+         ' / dilution assumption); '
+         + _OWN),
+    ('residual', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x1'):
+        ("upper_only: the learned step's own update summed over depth: coherent depth sum (depth_alignment"
+         ' / dilution assumption); '
+         + _OWN),
+    ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain'):
+        ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
+         "(noncancel_sum), which holds for the 'prop' / 'local' channels at the first step but is not "
+         'proved for later steps'),
+    ('residual', 'delta', 'equicorrelated_sum', 1, 'dx1+factor+gain+sigma'):
+        ('upper_only: the CLT part of the depth sum is attained for orthogonal block changes '
+         "(noncancel_sum), which holds for the 'prop' / 'local' channels at the first step but is not "
+         'proved for later steps'),
+    ('residual', 'delta', 'passthrough', 0, 'dx0'):
+        ("upper_only: the stream's own change plus the blocks' changes: ties with the branch terms can "
+         'cancel'),
+    ('residual', 'backward', 'add_backward', 0, 'in0: g'): 'exact',
+    ('residual', 'backward', 'normalized_residual_backward', 0, 'in1: factor+g+sigma'):
+        ("upper_only: through the stream's RMS norm (radial cancellation in training; exact factor at init"
+         ' up to 1 - 1/n as in rms_norm_backward_lower_init)'),
+    ('residual', 'backward', 'residual_backward', 0, 'in1: factor+g'): 'exact',
+    ('residual', 'param_activation', 'gain_param_gradient', 0, 'x0+x1'):
+        'upper_only: coherent term needs sum_c (branch - stream)_c not to cancel (assumption)',
+    ('residual', 'param_activation', 'gain_param_gradient', 1, 'x0+x1'): 'exact',
+    # ----- rope -----
+    ('rope', 'forward', 'rope_rotation', 0, 'x0'): 'exact',
+    ('rope', 'delta', 'rope_rotation', 0, 'dx0'): 'exact',
+    ('rope', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    # ----- scale -----
+    ('scale', 'forward', 'gain_forward', 0, 'factor+x0'): 'exact',
+    ('scale', 'delta', 'gain_forward', 0, 'dx0+factor'): 'exact',
+    ('scale', 'backward', 'gain_backward', 0, 'in0: factor+g'): 'exact',
+    # ----- softmax -----
+    ('softmax', 'forward', 'softmax_uniform_init', 0, '1'): 'lower: softmax_spread_lower',
+    ('softmax', 'delta', 'softmax_derivative', 0, 'dx0'):
+        ('upper_only: attained at init (softmax_backward_lower_init) and for spread attention, but sharp '
+         'attention gives dS -> 0 (and ds parallel to a constant shift cancels)'),
+    ('softmax', 'backward', 'softmax_derivative', 0, 'in0: g'):
+        ('upper_only: attained at init (softmax_backward_lower_init: constant 1 - 1/K) and for spread '
+         "attention (softmax_derivative's e^(-4M) bound), but sharp attention gives dS -> 0 (R3)"),
+    # ----- stream -----
+    ('stream', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('stream', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    ('stream', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+}
+
+ATTAIN_KINDS = ("exact", "lower", "upper_only")
+
+
+def attains(kind: str, direction: str, source: str, term: int, role: str) -> tuple[str, str]:
+    """(how, detail): how in ATTAIN_KINDS; detail = the lower-bound claim's name or the reason (empty for exact)."""
+    value = ATTAINS[(kind, direction, source, term, role)]
+    how, _, detail = value.partition(":")
+    return how.strip(), detail.strip()
+
+
+def attains_counts() -> dict[str, int]:
+    counts = {k: 0 for k in ATTAIN_KINDS}
+    for key in ATTAINS:
+        counts[attains(*key)[0]] += 1
+    return counts
+
+
+# the claims, exported by name from `tensor_engine.claims`
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

@@ -1,0 +1,420 @@
+"""Nondegeneracy in training: descent pairing of each optimizer transform with the gradient (the first step's change is nonzero).
+
+For one linear op, a step dW = -eta T(G) changes the loss to first order by -eta <G, T(G)> (`first_step_descent`).
+Each calculus transform T (`tensor_engine/calculus.py`, executed by `torch_precond.EXECUTORS`) pairs positively
+with the gradient at its first live step: <G, T(G)> > 0 whenever G != 0 (one claim per transform below), so the
+first step always does something. Momentum / Adam at later steps does NOT pair with the current gradient in
+general (`momentum_late_step_no_pairing`, plan risk R5): only step 1 (the onset step) is certified. A parameter
+whose gradient is identically zero never moves (`zero_gradient_fixed_point`, the zero-init deadlock). All of this
+is for unconstrained parameters: on a sphere (retraction after the step) the first-order change is
+-<P_T G, u> with the tangent gradient P_T G (`sphere_step_pairing`); SGD still descends, sign / Adam / Lion / Muon
+can ascend (`sphere_step_no_pairing`).
+
+The claims are about the mathematical transforms (Mathlib matrices, `cfc`) and, where the code is executed, about
+the executed recursions of `torch_precond` (zero-initialised EMAs, bias correction by 1 - beta^t, the same operation
+order) and the executable `Ops.orthogonalise` (Muon's Newton-Schulz). None has an exponent reading: they are
+lower bounds (nonvanishing) for the nondegeneracy workstream, not rules. tests/test_claims_pairing.py compares
+them with the executed code.
+
+Lean: statements generated into `formal/TensorEngine/Generated/Pairing.lean`; proofs in
+`formal/TensorEngine/Proofs/Pairing.lean`."""
+from __future__ import annotations
+
+from .core import F, Claim, PROBABILITY  # noqa: F401
+from .updates import NEWTON_SCHULZ_BAND
+
+AREA = "Pairing"
+# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executable
+# Newton-Schulz `Ops.orthogonalise` over ℝ
+LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates",)
+
+_NOT_ROUTED = "nondegeneracy (training does something; not routed: a lower bound, no exponent reading)"
+# appended to every pairing statement about the step dW = -eta T(G) applied as is
+_FREE = (" UNCONSTRAINED parameters only (the step applied as is): on a sphere (calculus.Sphere, "
+         "`torch_optim.EngineOptimizer` with sphere=True: HyperP / nGPT / synthesis) the retraction removes the "
+         "radial part, the pairing is with the tangent gradient, and sign / Adam / Lion / Muon steps can ascend "
+         "(`sphere_step_pairing`, `sphere_step_no_pairing`).")
+
+# ------------------------------------------------------------------------------------------------ one linear op
+
+FIRST_STEP_DESCENT = Claim(
+    name="first_step_descent",
+    used_by=f"{_NOT_ROUTED}: the change of the loss under a step dW = -eta T(G) of one linear op is -eta <G, T(G)>",
+    statement=("One linear op y_q = `Ops.linear` k W x_q applied at P positions q (inputs x_q), output gradients "
+               "delta_q = dL/dy_q, weight gradient G_ij = k sum_q delta_qi x_qj (what torch autograd computes for "
+               "the executed `torch_ops.linear`, checked in tests/test_claims_pairing.py). For any step direction D "
+               "(D = T(G) for an optimizer transform T): (i) the op is linear in W, so the change of its output "
+               "under W -> W - eta D is exactly -eta `Ops.linear` k D x_q (first-step lr homogeneity: the output "
+               "change is linear in eta, no higher order for the op itself); (ii) sum_q <delta_q, linear k D x_q> "
+               "= <G, D>_F (exact); (iii) for any loss L of the outputs, differentiable at the current outputs "
+               "with gradient delta (HasFDerivAt, the derivative represented by delta), "
+               "d/d eta L(outputs at W - eta D) at eta = 0 is -<G, D>_F (PROVED as HasDerivAt). So the first-order "
+               "change of the loss is -eta <G, T(G)>, a descent iff the transform pairs positively with G (the "
+               "per-transform pairing claims below). Exact; the loss's higher-order terms (curvature) are not "
+               "bounded here." + _FREE),
+    terms=(),
+    lean_identity="""
+∀ (P m n : ℕ) (k η : ℝ) (W D : Fin m → Fin n → ℝ) (x : Fin P → Fin n → ℝ) (δ : Fin P → Fin m → ℝ),
+  (∀ q i, Ops.linear k (fun i' j => W i' j - η * D i' j) (x q) i
+      = Ops.linear k W (x q) i - η * Ops.linear k D (x q) i) ∧
+  (∑ q, ∑ i, δ q i * Ops.linear k D (x q) i = ∑ i, ∑ j, (k * ∑ q, δ q i * x q j) * D i j) ∧
+  (∀ (ℓ : (Fin P → Fin m → ℝ) → ℝ) (ℓ' : (Fin P → Fin m → ℝ) →L[ℝ] ℝ),
+    HasFDerivAt ℓ ℓ' (fun q => Ops.linear k W (x q)) →
+    (∀ h, ℓ' h = ∑ q, ∑ i, δ q i * h q i) →
+    HasDerivAt (fun e : ℝ => ℓ (fun q => Ops.linear k (fun i j => W i j - e * D i j) (x q)))
+      (-(∑ i, ∑ j, (k * ∑ q, δ q i * x q j) * D i j)) 0)
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ Identity
+
+SGD_PAIRING = Claim(
+    name="sgd_pairing",
+    used_by=f"{_NOT_ROUTED}: calculus.Identity (SGD, executed `torch_precond._sgd`)",
+    statement=("SGD with the executed momentum buffer M_{t+1} = b M_t + G_t (zero-initialised, `torch_precond._sgd`, "
+               "any b): the first step's direction is M_1 = G_0, so <G_0, M_1>_F = ||G_0||_F^2 >= 0, and > 0 "
+               "whenever G_0 != 0 (exact). Without momentum (b = 0) every step pairs this way: <G_t, M_{t+1}> = "
+               "||G_t||_F^2. With b > 0 later steps need not pair with the current gradient "
+               "(`momentum_late_step_no_pairing`)." + _FREE),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (b : ℝ) (G M : ℕ → Fin m → Fin n → ℝ),
+  (∀ i j, M 0 i j = 0) → (∀ t i j, M (t + 1) i j = b * M t i j + G t i j) →
+  (∑ i, ∑ j, G 0 i j * M 1 i j = ∑ i, ∑ j, G 0 i j ^ 2) ∧
+  (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * M 1 i j) ∧
+  (b = 0 → ∀ t, ∑ i, ∑ j, G t i j * M (t + 1) i j = ∑ i, ∑ j, G t i j ^ 2)
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ Elementwise
+
+SIGN_PAIRING = Claim(
+    name="sign_pairing",
+    used_by=f"{_NOT_ROUTED}: calculus.Elementwise(damped=False) (sign descent / Lion, executed `torch_precond._lion`)",
+    statement=("The executed Lion / sign step u = sign(m b1 + g (1 - b1)) (torch.sign, sign(0) = 0; "
+               "`torch_precond._lion`) with b1 < 1, at the first step (zero-initialised m) or without momentum "
+               "(b1 = 0): u = sign(G), so <G, u>_F = sum_ij |G_ij| = ||G||_1 (exact), which is >= ||G||_F "
+               "((sum |G|)^2 >= sum G^2) and > 0 whenever G != 0. Later steps with b1 > 0 need not pair "
+               "(`momentum_late_step_no_pairing`)." + _FREE),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (b1 : ℝ) (G Mo : Fin m → Fin n → ℝ), b1 < 1 → (b1 = 0 ∨ Mo = 0) →
+  (∑ i, ∑ j, G i j * Real.sign (Mo i j * b1 + G i j * (1 - b1)) = ∑ i, ∑ j, |G i j|) ∧
+  (∑ i, ∑ j, G i j ^ 2 ≤ (∑ i, ∑ j, |G i j|) ^ 2) ∧
+  (G ≠ 0 → 0 < ∑ i, ∑ j, |G i j|)
+""",
+)
+
+ADAM_FIRST_STEP_PAIRING = Claim(
+    name="adam_first_step_pairing",
+    used_by=f"{_NOT_ROUTED}: calculus.Elementwise (Adam, executed `torch_precond._adam`)",
+    statement=("The executed Adam direction U_t = (M_t / (1 - b1^t)) / (sqrt(V_t / (1 - b2^t)) + eps) with "
+               "zero-initialised EMAs M_{t+1} = b1 M_t + (1 - b1) G_t, V_{t+1} = b2 V_t + (1 - b2) G_t^2 "
+               "(`torch_precond._adam`, entrywise), 0 <= b1 < 1, 0 < b2 < 1, eps >= 0. Step 1: U_1 = G_0 / (|G_0| + "
+               "eps) entrywise (exact), so <G_0, U_1>_F = sum G^2 / (|G| + eps) >= 0, > 0 whenever G_0 != 0, at least "
+               "||G_0||_1 - nnz(G_0) eps (G^2/(|G|+eps) >= |G| - eps on nonzero entries, zero entries contribute 0; "
+               "the weaker ||G_0||_1 - m n eps is kept as a corollary), and every nonzero entry with eps <= |G_ij| has |U_ij| >= 1/2 "
+               "and G_ij U_ij >= |G_ij| / 2. Without momentum (b1 = 0, as the schedule-free z step runs it) EVERY "
+               "step pairs entrywise: G_t U_{t+1} >= 0, > 0 where G_t != 0 (the denominator sqrt(V) + eps >= 0 whatever "
+               "the past gradients); no lower bound relative to |G_t| holds then (a large past V shrinks the step). "
+               "With b1 > 0, steps t >= 2 need not pair (`momentum_late_step_no_pairing`). In Lean 0/0 = 0; the "
+               "executed torch code gives NaN for an entry with G = 0 when eps = 0 (eps > 0 in every executed config)." + _FREE),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
+  ∀ (G M V U : ℕ → Fin m → Fin n → ℝ),
+    (∀ i j, M 0 i j = 0) → (∀ i j, V 0 i j = 0) →
+    (∀ t i j, M (t + 1) i j = b1 * M t i j + (1 - b1) * G t i j) →
+    (∀ t i j, V (t + 1) i j = b2 * V t i j + (1 - b2) * G t i j ^ 2) →
+    (∀ t i j, U t i j = (M t i j / (1 - b1 ^ t)) / (Real.sqrt (V t i j / (1 - b2 ^ t)) + ε)) →
+    (∀ i j, U 1 i j = G 0 i j / (|G 0 i j| + ε)) ∧
+    0 ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
+    (G 0 ≠ 0 → 0 < ∑ i, ∑ j, G 0 i j * U 1 i j) ∧
+    ∑ i, ∑ j, |G 0 i j| - (∑ i, ∑ j, if G 0 i j = 0 then (0 : ℝ) else 1) * ε ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
+    ∑ i, ∑ j, |G 0 i j| - m * n * ε ≤ ∑ i, ∑ j, G 0 i j * U 1 i j ∧
+    (∀ i j, G 0 i j ≠ 0 → ε ≤ |G 0 i j| → 1 / 2 ≤ |U 1 i j| ∧ |G 0 i j| / 2 ≤ G 0 i j * U 1 i j) ∧
+    (b1 = 0 → ∀ t i j, 0 ≤ G t i j * U (t + 1) i j ∧ (G t i j ≠ 0 → 0 < G t i j * U (t + 1) i j))
+""",
+)
+
+MOMENTUM_LATE_STEP_NO_PAIRING = Claim(
+    name="momentum_late_step_no_pairing",
+    used_by=(f"{_NOT_ROUTED}: why only the onset step is certified (plan risk R5): SGD momentum, Adam and Lion with "
+             "momentum at step 2"),
+    statement=("A NEGATIVE result (the honest limit of the pairing claims): with momentum, the step at t >= 2 need "
+               "not pair with the current gradient. For every b > 0 (SGD momentum M_{t+1} = b M_t + g_t), every "
+               "0 < b1 < 1, 0 < b2 < 1, eps >= 0 (Adam, the executed recursion and bias correction) and every "
+               "0 < b1, b2 < 1 (Lion: u_t = sign(M_t b1 + g_t (1 - b1)), M_{t+1} = b2 M_t + (1 - b2) g_t) there are "
+               "scalar gradients g_0 = 1, g_1 = -c (c small: b/2, b1/2, b1 (1 - b2)/2) whose second step has "
+               "g_1 u_2 < 0: the step moves AGAINST the current gradient (the first-order loss change on the "
+               "current batch is positive). So a lower bound on |<G_t, T_t>| for t >= 2 needs non-oscillating "
+               "gradients (an assumption), and the engine certifies step 1 (or the onset step) only. Muon's Nesterov "
+               "momentum behaves the same way (checked numerically in tests/test_claims_pairing.py, not proved)."),
+    terms=(),
+    lean_identity="""
+(∀ b : ℝ, 0 < b → ∃ g : ℕ → ℝ, ∀ M : ℕ → ℝ, M 0 = 0 → (∀ t, M (t + 1) = b * M t + g t) → g 1 * M 2 < 0) ∧
+(∀ b1 b2 ε : ℝ, 0 < b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε →
+  ∃ g : ℕ → ℝ, ∀ M V : ℕ → ℝ, M 0 = 0 → V 0 = 0 →
+    (∀ t, M (t + 1) = b1 * M t + (1 - b1) * g t) → (∀ t, V (t + 1) = b2 * V t + (1 - b2) * g t ^ 2) →
+    g 1 * ((M 2 / (1 - b1 ^ 2)) / (Real.sqrt (V 2 / (1 - b2 ^ 2)) + ε)) < 0) ∧
+(∀ b1 b2 : ℝ, 0 < b1 → b1 < 1 → 0 < b2 → b2 < 1 →
+  ∃ g : ℕ → ℝ, ∀ M : ℕ → ℝ, M 0 = 0 → (∀ t, M (t + 1) = b2 * M t + (1 - b2) * g t) →
+    g 1 * Real.sign (M 1 * b1 + g 1 * (1 - b1)) < 0)
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ Orthogonal
+
+ORTHOGONAL_PAIRING = Claim(
+    name="orthogonal_pairing",
+    used_by=f"{_NOT_ROUTED}: calculus.Orthogonal (Muon, executed `torch_precond.orthogonalise` = `Ops.orthogonalise`)",
+    statement=("For G = U diag(s) V^T with orthonormal columns in U and V and s >= 0 (any thin SVD, zero singular "
+               "values allowed): (i) the exact polar factor U V^T pairs as the nuclear norm, <G, U V^T>_F = "
+               "sum_k s_k = ||G||_*, which is >= ||G||_F (exact); (ii) the executed Newton-Schulz quintic "
+               "(`Ops.orthogonalise` steps eps, eps >= 0, any number of steps; it acts on singular values only, "
+               "`newton_schulz_spectral`) pairs nonnegatively and STRICTLY positively whenever G != 0 (each "
+               "normalised singular value t in (0, 1] maps to p^k(t) >= min(3^k t, lo) > 0); (iii) with >= 5 steps "
+               "and every nonzero singular value s_k >= delta (||s||_2 + eps) (the hypothesis of "
+               "`newton_schulz_band`, constants delta and lo read from that claim), <G, NS(G)>_F >= lo ||G||_* "
+               ">= lo ||G||_F. Muon executes orthogonalise(g + mu m) (Nesterov): at step 1 its input is (1 + mu) G, "
+               "and <G, NS((1 + mu) G)> = <(1 + mu) G, NS((1 + mu) G)> / (1 + mu), so (ii) and (iii) apply to the "
+               "SVD of (1 + mu) G (same U, V; singular values (1 + mu) s). "
+               "The SVD of G is a hypothesis (given orthonormal U, V), not Mathlib's SVD." + _FREE),
+    terms=(),
+    constants=(("delta", NEWTON_SCHULZ_BAND.value("delta")), ("lo", NEWTON_SCHULZ_BAND.value("lo"))),
+    lean_identity="""
+∀ (m n r steps : ℕ) (eps : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
+  U.transpose * U = 1 → V.transpose * V = 1 → (∀ k, 0 ≤ s k) → 0 ≤ eps →
+  ∀ G : Matrix (Fin m) (Fin n) ℝ, G = U * Matrix.diagonal s * V.transpose →
+    (∑ i, ∑ j, G i j * (U * V.transpose) i j = ∑ k, s k) ∧
+    Real.sqrt (∑ i, ∑ j, G i j ^ 2) ≤ ∑ k, s k ∧
+    0 ≤ ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j ∧
+    (G ≠ 0 → 0 < ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j) ∧
+    (5 ≤ steps → (∀ k, s k = 0 ∨ {k_delta} * (Real.sqrt (∑ k', s k' ^ 2) + eps) ≤ s k) →
+      {k_lo} * ∑ k, s k ≤ ∑ i, ∑ j, G i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j)
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ Kronecker
+
+KRONECKER_PAIRING = Claim(
+    name="kronecker_pairing",
+    used_by=f"{_NOT_ROUTED}: calculus.Kronecker (Shampoo, executed `torch_precond._shampoo` / `_inverse_root`)",
+    statement=("(i) For positive-definite preconditioners A (m x m) and B (n x n) (Mathlib `Matrix.PosDef`), "
+               "<G, A G B>_F > 0 whenever G != 0 (exact: it is vec(G)^T (A kron B^T) vec(G), and the Kronecker "
+               "product of positive-definite matrices is positive definite). (ii) The executed Shampoo step 1 "
+               "(`torch_precond._shampoo` at t = 1: zero-initialised EMAs, so the bias-corrected statistics are "
+               "G G^T and G^T G and the bias-corrected momentum is G; `_inverse_root(stat, e, eps)` = eigh(stat + "
+               "eps I) with eigenvalues clamped below at eps and raised to -e, i.e. the continuous functional "
+               "calculus cfc(x -> max(x + eps, eps)^-e) of stat) pairs strictly positively with G != 0 for any "
+               "eps > 0 and any exponents e_left, e_right: the clamped damped roots are positive definite. "
+               "Later steps (EMA statistics, stale roots refreshed every `every` steps) keep positive-definite "
+               "preconditioners, so the pairing of the preconditioned MOMENTUM with the momentum holds, but the "
+               "momentum need not pair with the current gradient (`momentum_late_step_no_pairing`)." + _FREE),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (G : Matrix (Fin m) (Fin n) ℝ),
+  (∀ (A : Matrix (Fin m) (Fin m) ℝ) (B : Matrix (Fin n) (Fin n) ℝ), A.PosDef → B.PosDef → G ≠ 0 →
+    0 < ∑ i, ∑ j, G i j * (A * G * B) i j) ∧
+  (∀ ε eL eR : ℝ, 0 < ε → G ≠ 0 →
+    0 < ∑ i, ∑ j, G i j * (cfc (fun x => (max (x + ε) ε) ^ (-eL)) (G * G.transpose) * G
+          * cfc (fun x => (max (x + ε) ε) ^ (-eR)) (G.transpose * G)) i j)
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ Rotated
+
+ROTATED_PAIRING = Claim(
+    name="rotated_pairing",
+    used_by=f"{_NOT_ROUTED}: calculus.Rotated (two-sided SOAP, executed `torch_precond._soap`)",
+    statement=("SOAP's direction QL (R / D) QR^T with R = QL^T G QR the rotated gradient (QL, QR orthogonal: ANY "
+               "eigenbases, fresh or stale, any rank of G) and an entrywise denominator D >= 0: <G, QL (R/D) QR^T>_F "
+               "= sum_kl R_kl^2 / D_kl >= 0 (exact: the trace is invariant under the rotation), and > 0 whenever "
+               "G != 0 and D_kl > 0 wherever R_kl != 0 (R = 0 iff G = 0). The executed step 1 "
+               "(`torch_precond._soap` at t = 1, as in `rotated_damping`: bias-corrected first moment G, second "
+               "moment R^2, D = sqrt(R^2) + eps, eps >= 0) therefore pairs strictly positively with G != 0, and "
+               "<G, step> >= ||G||_F - m n eps (sum |R| >= ||R||_F = ||G||_F). Without momentum (b1 = 0) the "
+               "same holds at every step (D = sqrt(V) + eps >= 0 for any past second moment). With momentum, "
+               "later steps need not pair (`momentum_late_step_no_pairing`). One-sided SOAP and blocked SOAP are "
+               "not executed and not covered." + _FREE),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
+  QL.transpose * QL = 1 → QR.transpose * QR = 1 →
+  ∀ G : Matrix (Fin m) (Fin n) ℝ,
+    (∀ D : Matrix (Fin m) (Fin n) ℝ, (∀ k l, 0 ≤ D k l) →
+      ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l / D k l) * QR.transpose) i j
+          = ∑ k, ∑ l, (QL.transpose * G * QR) k l ^ 2 / D k l ∧
+      0 ≤ ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l / D k l) * QR.transpose) i j ∧
+      (G ≠ 0 → (∀ k l, (QL.transpose * G * QR) k l ≠ 0 → 0 < D k l) →
+        0 < ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l / D k l)
+          * QR.transpose) i j)) ∧
+    (∀ ε : ℝ, 0 ≤ ε →
+      Real.sqrt (∑ i, ∑ j, G i j ^ 2) - m * n * ε
+        ≤ ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l
+            / (Real.sqrt ((QL.transpose * G * QR) k l ^ 2) + ε)) * QR.transpose) i j ∧
+      (G ≠ 0 → 0 < ∑ i, ∑ j, G i j * (QL * Matrix.of (fun k l => (QL.transpose * G * QR) k l
+            / (Real.sqrt ((QL.transpose * G * QR) k l ^ 2) + ε)) * QR.transpose) i j))
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ Grafted
+
+GRAFTED_PAIRING = Claim(
+    name="grafted_pairing",
+    used_by=f"{_NOT_ROUTED}: calculus.Grafted (Q1#Q2; no executor in torch_precond, so a statement about the math)",
+    statement=("Grafting Q1#Q2 takes the direction B = Q2(G) rescaled to the Frobenius norm of A = Q1(G), with the "
+               "grafting damping eps >= 0 on ||B||_F: S = ||A||_F / (||B||_F + eps) B (eps = 0 is `graft_norm`). Then "
+               "<G, S>_F = ||A||_F / (||B||_F + eps) <G, B>_F (exact), and for A != 0, B != 0 the grafted step pairs "
+               "positively iff the direction does: <G, S> > 0 iff <G, B> > 0. So Grafted inherits the pairing of its "
+               "direction transform (the claims above) whenever its norm transform's output is nonzero. Grafted is "
+               "not executed (no `torch_precond` executor)." + _FREE),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (G A B : Fin m → Fin n → ℝ) (ε : ℝ), 0 ≤ ε →
+  (∑ i, ∑ j, G i j * (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / (Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) + ε) * B i j)
+    = Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / (Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) + ε) * ∑ i, ∑ j, G i j * B i j) ∧
+  (A ≠ 0 → B ≠ 0 →
+    (0 < ∑ i, ∑ j, G i j * (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / (Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) + ε) * B i j)
+      ↔ 0 < ∑ i, ∑ j, G i j * B i j))
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ deadlock
+
+ZERO_GRADIENT_FIXED_POINT = Claim(
+    name="zero_gradient_fixed_point",
+    used_by=(f"{_NOT_ROUTED}: the onset analysis (a parameter moves one step after its gradient is first nonzero) "
+             "and the zero-init deadlock (plan risk R2)"),
+    statement=("Two consecutive zero-initialised matrices form an exact saddle that no optimizer leaves. Net: "
+               "z = `Ops.linear` k1 W1 x, h = phi(z), y = `Ops.linear` k2 W2 h, no biases, phi(0) = 0 (relu, tanh, "
+               "silu, gelu); output gradients delta_t arbitrary (any loss). Executed backward: G2 = k2 delta h^T, "
+               "G1 = k1 (`Ops.linearT` k2 W2 delta * phi'(z)) x^T, input gradient `Ops.linearT` k1 W1 (...). Each "
+               "matrix is updated by its optimizer's direction from a state, W <- W - eta_t (direction + wd_t W) "
+               "(any lr / decoupled weight-decay schedule), with ANY executor whose direction and new state are 0 "
+               "at state 0 and gradient 0 (true for every executed transform with eps > 0: SGD, Adam, Lion, "
+               "Shampoo, SOAP, and Muon: `Ops.orthogonalise` steps eps 0 = 0, PROVED as the first conjunct). If "
+               "W1 = W2 = 0 and the states are 0 at init, then for all t both matrices, both states, both weight "
+               "gradients and the gradient passed upstream stay exactly 0: nothing upstream ever trains. (A "
+               "nonzero bias between the layers breaks the deadlock; a zero-initialised one does not, its "
+               "gradient is W2^T delta phi' = 0.) torch computes 0/0 = NaN for Adam / Muon / SOAP when eps = 0; "
+               "every executed config has eps > 0."),
+    terms=(),
+    lean_identity="""
+(∀ (m n steps : ℕ) (eps : ℝ), Ops.orthogonalise steps eps (fun (_ : Fin m) (_ : Fin n) => (0 : ℝ)) = fun _ _ => 0) ∧
+∀ (h n m : ℕ) (k1 k2 : ℝ) (φ φ' : ℝ → ℝ) (x : Fin n → ℝ) (δ : ℕ → Fin m → ℝ)
+  (S1 S2 : Type) [Zero S1] [Zero S2]
+  (step1 : ℕ → S1 → (Fin h → Fin n → ℝ) → S1 × (Fin h → Fin n → ℝ))
+  (step2 : ℕ → S2 → (Fin m → Fin h → ℝ) → S2 × (Fin m → Fin h → ℝ))
+  (η wd : ℕ → ℝ) (W1 G1 : ℕ → Fin h → Fin n → ℝ) (W2 G2 : ℕ → Fin m → Fin h → ℝ) (s1 : ℕ → S1) (s2 : ℕ → S2),
+  φ 0 = 0 → (∀ t, step1 t 0 0 = (0, 0)) → (∀ t, step2 t 0 0 = (0, 0)) →
+  W1 0 = 0 → W2 0 = 0 → s1 0 = 0 → s2 0 = 0 →
+  (∀ t i j, G2 t i j = k2 * δ t i * φ (Ops.linear k1 (W1 t) x j)) →
+  (∀ t j l, G1 t j l = k1 * (Ops.linearT k2 (W2 t) (δ t) j * φ' (Ops.linear k1 (W1 t) x j)) * x l) →
+  (∀ t, s1 (t + 1) = (step1 t (s1 t) (G1 t)).1 ∧
+    W1 (t + 1) = fun j l => W1 t j l - η t * ((step1 t (s1 t) (G1 t)).2 j l + wd t * W1 t j l)) →
+  (∀ t, s2 (t + 1) = (step2 t (s2 t) (G2 t)).1 ∧
+    W2 (t + 1) = fun i j => W2 t i j - η t * ((step2 t (s2 t) (G2 t)).2 i j + wd t * W2 t i j)) →
+  ∀ t, W1 t = 0 ∧ W2 t = 0 ∧ s1 t = 0 ∧ s2 t = 0 ∧ G1 t = 0 ∧ G2 t = 0 ∧
+    Ops.linearT k1 (W1 t) (fun j => Ops.linearT k2 (W2 t) (δ t) j * φ' (Ops.linear k1 (W1 t) x j)) = 0
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ batch gradient
+
+BATCH_GRADIENT_IID = Claim(
+    name="batch_gradient_iid",
+    used_by=(f"{_NOT_ROUTED}: the size of the summed gradient G = sum_p delta_p x_p^T over P samples (the pairing "
+             "claims' ||G||; the P_eff dilution of `sign_update_coherence` is its non-iid version)"),
+    statement=("For P samples with output gradients delta_p (m) and inputs x_p (n), PAIRWISE independent across "
+               "samples (the vector pairs (delta_p, x_p), (delta_q, x_q) independent for p != q, e.g. iid samples) "
+               "and with the same first and second moments of the products, E[delta_pi x_pj] = mu_ij and "
+               "E[(delta_pi x_pj)^2] = s_ij for every p, products in L^2: E||sum_p delta_p x_p^T||_F^2 = "
+               "P sum_ij s_ij + P (P - 1) sum_ij mu_ij^2 = P E[|delta|^2 |x|^2] + P (P - 1) ||E[delta x^T]||_F^2 "
+               "(exact; sum_ij (delta_i x_j)^2 = |delta|^2 |x|^2). A sum of nonnegative terms: the per-sample "
+               "(noise) term P E|delta|^2|x|^2 is always attained, the coherent term needs a nonzero mean gradient. "
+               "Positions within one sequence are not independent: that is the P_eff assumption, not covered."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (P m n : ℕ) (δ : Fin P → Fin m → Ω → ℝ) (x : Fin P → Fin n → Ω → ℝ) (μ s : Fin m → Fin n → ℝ),
+  (∀ p q, p ≠ q → IndepFun (fun ω => ((fun i => δ p i ω), (fun j => x p j ω)))
+      (fun ω => ((fun i => δ q i ω), (fun j => x q j ω)))) →
+  (∀ p i j, MemLp (fun ω => δ p i ω * x p j ω) 2) →
+  (∀ p i j, ∫ ω, δ p i ω * x p j ω = μ i j) →
+  (∀ p i j, ∫ ω, (δ p i ω * x p j ω) ^ 2 = s i j) →
+  ∫ ω, ∑ i, ∑ j, (∑ p, δ p i ω * x p j ω) ^ 2
+    = (P : ℝ) * ∑ i, ∑ j, s i j + (P : ℝ) * ((P : ℝ) - 1) * ∑ i, ∑ j, μ i j ^ 2
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ sphere
+
+SPHERE_STEP_PAIRING = Claim(
+    name="sphere_step_pairing",
+    used_by=(f"{_NOT_ROUTED}: calculus.Sphere (HyperP / nGPT / synthesis presets), executed by "
+             "`torch_optim.EngineOptimizer` with sphere=True (step, then `_retract`)"),
+    statement=("A parameter W on a sphere of radius rho = ||W||_F > 0 (one sphere: the whole matrix for per='matrix'; "
+               "for per='row' each row is its own sphere and the first-order changes of the rows add) takes the "
+               "executed step W - e u followed by the executed retraction W' = (rho / ||W - e u||) (W - e u) "
+               "(`EngineOptimizer._retract`: radius / norm times the entries; its clamp_min(1e-12) is inactive for "
+               "rho > 1e-12). With P_T G = G - (<G, W> / rho^2) W the tangent gradient: for any loss L differentiable "
+               "at W with gradient G (HasFDerivAt, represented by G), d/de L(W'(e)) at e = 0 is -<P_T G, u>_F "
+               "(exact, PROVED as HasDerivAt): the step descends to first order iff <P_T G, u> > 0, NOT iff "
+               "<G, u> > 0. The 'normalized' step only rescales u by rho / ||u|| > 0 (same sign). P_T G is tangent "
+               "(<P_T G, W> = 0), so SGD (u = G) pairs as <P_T G, G> = ||P_T G||^2 >= 0, > 0 unless G is radial "
+               "(G parallel to W: then nothing moves to first order). For sign / Adam / Lion / Muon there is no such "
+               "identity: they can ascend (`sphere_step_no_pairing`)."),
+    terms=(),
+    lean_identity="""
+∀ (m n : ℕ) (W u G PG : Fin m → Fin n → ℝ),
+  0 < ∑ i, ∑ j, W i j ^ 2 →
+  (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) →
+  (∀ (ℓ : (Fin m → Fin n → ℝ) → ℝ) (ℓ' : (Fin m → Fin n → ℝ) →L[ℝ] ℝ),
+    HasFDerivAt ℓ ℓ' W → (∀ h, ℓ' h = ∑ i, ∑ j, G i j * h i j) →
+    HasDerivAt (fun e : ℝ => ℓ (fun i j => Real.sqrt (∑ i', ∑ j', W i' j' ^ 2)
+        / Real.sqrt (∑ i', ∑ j', (W i' j' - e * u i' j') ^ 2) * (W i j - e * u i j)))
+      (-(∑ i, ∑ j, PG i j * u i j)) 0) ∧
+  ∑ i, ∑ j, PG i j * W i j = 0 ∧
+  ∑ i, ∑ j, PG i j * G i j = ∑ i, ∑ j, PG i j ^ 2 ∧
+  (PG ≠ 0 → 0 < ∑ i, ∑ j, PG i j * G i j)
+""",
+)
+
+SPHERE_STEP_NO_PAIRING = Claim(
+    name="sphere_step_no_pairing",
+    used_by=f"{_NOT_ROUTED}: why sign / Adam / Lion / Muon steps on a sphere are not certified (counterexample)",
+    statement=("A NEGATIVE result: on a sphere, normalising transforms need not descend. W = diag(1, 1/2), "
+               "G = diag(1, 1/10) (2 x 2; one Frobenius sphere, or equivalently the vectors (1, 1/2), (1, 1/10) as one "
+               "row): P_T G = diag(4/25, -8/25), and the first-order change -<P_T G, u> (`sphere_step_pairing`) is "
+               "POSITIVE (ascent) for (i) sign descent / Lion step 1, u = sign(G): <P_T G, u> = -4/25; (ii) Adam step "
+               "1, u = G / (|G| + eps), for every 0 <= eps < 1/8; (iii) the exact polar factor U V^T = I of G; "
+               "(iv) the executed Newton-Schulz `Ops.orthogonalise` with >= 5 steps and 0 <= eps <= 1 (the band "
+               "[0.68, 1.21] of `newton_schulz_band` already forces 0.16 p1 - 0.32 p2 < 0). SGD descends on the "
+               "same example (<P_T G, G> = 4/25 - 4/125 > 0). Mechanism: the normalised step weights the small "
+               "gradient coordinate, which the tangent projection makes negative, as much as the large one. "
+               "Reproduced with the real optimizer in tests/test_claims_pairing.py (EngineOptimizer, sphere=True)."),
+    terms=(),
+    lean_identity="""
+∀ (W G PG : Matrix (Fin 2) (Fin 2) ℝ), W = !![1, 0; 0, 1 / 2] → G = !![1, 0; 0, 1 / 10] →
+  (∀ i j, PG i j = G i j - (∑ i', ∑ j', G i' j' * W i' j') / (∑ i', ∑ j', W i' j' ^ 2) * W i j) →
+  PG = !![4 / 25, 0; 0, -(8 / 25)] ∧
+  0 < ∑ i, ∑ j, PG i j * G i j ∧
+  ∑ i, ∑ j, PG i j * Real.sign (G i j) < 0 ∧
+  (∀ ε : ℝ, 0 ≤ ε → ε < 1 / 8 → ∑ i, ∑ j, PG i j * (G i j / (|G i j| + ε)) < 0) ∧
+  ∑ i, ∑ j, PG i j * (1 : Matrix (Fin 2) (Fin 2) ℝ) i j < 0 ∧
+  (∀ (steps : ℕ) (eps : ℝ), 5 ≤ steps → 0 ≤ eps → eps ≤ 1 →
+    ∑ i, ∑ j, PG i j * Ops.orthogonalise steps eps (Matrix.of.symm G) i j < 0)
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (
+    FIRST_STEP_DESCENT, SGD_PAIRING, SIGN_PAIRING, ADAM_FIRST_STEP_PAIRING, MOMENTUM_LATE_STEP_NO_PAIRING,
+    ORTHOGONAL_PAIRING, KRONECKER_PAIRING, ROTATED_PAIRING, GRAFTED_PAIRING, ZERO_GRADIENT_FIXED_POINT,
+    BATCH_GRADIENT_IID, SPHERE_STEP_PAIRING, SPHERE_STEP_NO_PAIRING,
+)
+
+# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+# the claims, exported by name from `tensor_engine.claims`
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

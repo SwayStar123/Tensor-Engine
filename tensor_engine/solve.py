@@ -42,7 +42,7 @@ from scipy.optimize import linprog
 
 from . import rules
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
-from .graph import Graph, Op, Param, Tensor
+from .graph import Graph, Op, Param, Tensor, along_scale
 from .rules import Assumptions, ParamScales
 
 STREAM_OPS = ("stream", "residual")
@@ -261,7 +261,9 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter."""
     from dataclasses import replace
     structures = tuple((name, optimizer.structure_for(p)) for name, p in graph.params.items())
-    return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure, structures=structures),
+    ranks = tuple((name, optimizer.rank_for(p)) for name, p in graph.params.items() if optimizer.rank_for(p) is not None)
+    return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure, structures=structures,
+                                 update_ranks=ranks),
                   init_independent_of, init)
 
 
@@ -282,6 +284,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     """
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
+    assumptions = resolve_assumptions(graph, assumptions)
     # Some constraints need *exact* forward scales of other tensors, not the LP's upper
     # bounds: a norm passes on its input's relative change, and "exactly unit scale" is a
     # lower bound. Solve with unit scales assumed, then re-solve with the scales found,
@@ -291,6 +294,8 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
+    from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
+    onset(graph, zero)                        # raises DegenerateInit, a DerivationError
     fixed = {name: m for name, m in init.items() if isinstance(m, Mono)}
     known: dict[str, Mono] = {}
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
@@ -302,6 +307,24 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
+
+
+def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
+    """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
+    ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`)."""
+    if assumptions.init_coherent is not None:
+        return assumptions
+    from dataclasses import replace
+
+    from .provenance import init_coherence
+    return replace(assumptions, init_coherent=tuple(c.op for c in init_coherence(graph) if c.coherent))
+
+
+def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> Assumptions:
+    """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
+    scales (the rank caps of flat updates)."""
+    from dataclasses import replace
+    return replace(assumptions, update_ranks=tuple((name, along_scale(m, rates)) for name, m in assumptions.update_ranks))
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed,
@@ -337,13 +360,17 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     for axis in axes:
         for v, x in _solve_axis(rows, variables, order, axis, pins(axis)).items():
             values[v][axis] = x
-    def evaluate_at(solution: dict[Var, dict[str, Fraction]], g: Graph = graph) -> Derivation:
+    def evaluate_at(solution: dict[Var, dict[str, Fraction]], rates: dict[str, Fraction] | None = None) -> Derivation:
+        """Evaluate a solution; along a sampled direction (``rates``) the graph and the exponent-valued assumptions
+        are both mapped to its single axis."""
+        g = graph if rates is None else graph.along(rates)
+        a = assumptions if rates is None else _along_assumptions(assumptions, rates)
         solved = {}
         for name in g.params:
             mu = Mono.from_dict(solution[Var("mu", name)])
             solved[name] = ParamScales(None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, mu)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
-        return evaluate(g, solved, assumptions, factors)
+        return evaluate(g, solved, a, factors)
 
     derivation = evaluate_at(values)
     if not couplings:
@@ -403,7 +430,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at):
 
     def solve(w):
         solution = _solve_axis(rows, variables, order, w, pins(w))
-        d = evaluate_at({v: {"t": x} for v, x in solution.items()}, graph.along(w))
+        d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         for name in graph.params:
             solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
         return solution
@@ -534,6 +561,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
     Also usable on a hand-written parameterization (e.g. a paper's table) to audit it.
     """
+    assumptions = resolve_assumptions(graph, assumptions)
     factors = dict(factors or {})
     scales = {name: ParamScales(None if graph.params[name].zero_init else s.sigma, s.mu, s.mu)
               for name, s in scales.items()}
@@ -560,6 +588,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
     for name, value in streams.items():
         ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
+    ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
 
     # gradients are products of output gradients and activations; at "training" scale an activation is
     # as large as it grows (its init scale or its change per step, whichever is larger)
@@ -596,6 +625,63 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
                       own={t.name: combined(t, ("shared", "local")) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, factors=factors)
+
+
+def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
+                          ctx: _EvalContext) -> list[str]:
+    """Check the reading of `claims.LINEAR_INIT_COHERENT` for every init-coherent linear use: it takes the weights' own
+    row (from an earlier use of the same parameter, e.g. the embedding a tied head reads) at the input's full scale.
+    Propagate that own component's scale from the earlier use's output to the input (linear passes, norms dividing by
+    their input's scale, multipliers and gains; activations taken at their slope at 0, an approximation; other random
+    matrices, contractions and attention drop it) and report when it is smaller than the input's scale (the coherent
+    reading then overestimates the output)."""
+    issues = []
+    coherent = set(ctx.assumptions.init_coherent or ())
+    for target in graph.ops:
+        if target.kind != "linear" or target.output.name not in coherent:
+            continue
+        own: dict[Tensor, Mono] = {}
+        for op in graph.ops:
+            if op is target:
+                break
+            if op.kind == "linear" and op.param is target.param:
+                own[op.output] = fwd[op.output]
+                continue
+            ins = [own.get(t) for t in op.inputs]
+            if any(v is not None for v in ins):
+                y = _own_through(op, ins, fwd, scales, ctx)
+                if y is not None:
+                    own[op.output] = y
+        x = target.inputs[0]
+        got = own.get(x)
+        if got is None or not fwd[x].le(got):
+            issues.append(f"assumed: {target.output.name}'s input carries {target.param.name}'s own row at the input's "
+                          f"scale {fwd[x]} (claims.LINEAR_INIT_COHERENT), but its propagated own component is "
+                          f"{'absent' if got is None else got}: the coherent init reading overestimates")
+    return issues
+
+
+def _own_through(op: Op, ins: list, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales], ctx: _EvalContext):
+    """Scale of an own (source-row) component through one op (None: dropped)."""
+    k, a = op.kind, ins[0]
+    present = [v for v in ins if v is not None]
+    if k in ("reshape", "rope", "stream", "expand", "bias", "offset", "act"):
+        return a
+    if k in ("add", "lerp", "concat"):
+        return mono_max(present)
+    if k == "residual":
+        stream, branch = ins
+        return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
+    if k == "scale":
+        return a + ctx.factor(op)
+    if k == "gain":
+        sigma = scales[op.param.name].sigma
+        return None if sigma is None else a + sigma
+    if k == "norm":
+        return a - fwd[op.inputs[0]] + fwd[op.output]
+    if k == "mul":
+        return mono_max([v + fwd[other] for v, other in zip(ins, reversed(op.inputs)) if v is not None])
+    return None                    # another random matrix, a contraction, softmax or attention: dropped
 
 
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono]):

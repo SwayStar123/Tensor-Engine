@@ -4,7 +4,7 @@ compute from the claims in tensor_engine/claims/elementwise.py.
 Per claim: (a) the claim's exponent equals what the current rule computes; (b) changing the claim's coefficient changes
 the rule's output (tests marked ``needs rule integration`` fail until the rule is routed through the claim: the rule must
 read ``rules.<CLAIM_NAME>``; see the integration snippets in the worker report). Further tests record findings
-(sigmoid's O(1) output; the second-order terms the gain / lerp delta rules omit) and sanity-check a few claims numerically.
+(sigmoid's O(1) output; the second-order terms of the gain / lerp deltas; concat's size weighting) and sanity-check a few claims numerically.
 """
 import math
 from dataclasses import replace
@@ -14,6 +14,7 @@ import pytest
 import torch
 
 from tensor_engine import Graph, Mono, rules
+from tensor_engine.exponents import mono_max
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ,
                                   ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD, ADD_BACKWARD, ADD_BOUND, ADD_FORWARD,
                                   BROADCAST_BACKWARD_ADJOINT, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD,
@@ -120,7 +121,7 @@ def test_elementwise_claims_exponent_readings():
     assert ADD_BACKWARD.terms == ((("g", F(1)),),)
     assert GAIN_FORWARD.terms == ((("sigma", F(1)), ("x", F(1))),)
     assert GAIN_BACKWARD.terms == ((("g", F(1)), ("sigma", F(1))),)
-    assert [dict(t) for t in GAIN_DELTA.terms] == [{"sigma": 1, "dx": 1}, {"mu": 1, "x": 1}]
+    assert [dict(t) for t in GAIN_DELTA.terms] == [{"sigma": 1, "dx": 1}, {"mu": 1, "x": 1}, {"grown": 1, "dx": 1}]
     assert [dict(t) for t in RESIDUAL_FORWARD.terms] == [{"stream": 1}, {"factor": 1, "depth": F(1, 2), "branch": 1}]
     assert RESIDUAL_BACKWARD.terms == ((("g", F(1)), ("factor", F(1))),)
     assert NORMALIZED_RESIDUAL_FORWARD.terms == ((),)
@@ -128,8 +129,12 @@ def test_elementwise_claims_exponent_readings():
     assert [dict(t) for t in LERP_FORWARD.terms] == [{"a": 1}, {"sigma": 1, "b": 1}, {"sigma": 1, "a": 1}]
     assert LERP_BACKWARD.terms == ((("g", F(1)), ("sigma", F(1))),)
     assert [dict(t) for t in LERP_DELTA.terms] == [{"da": 1}, {"sigma": 1, "db": 1}, {"sigma": 1, "da": 1},
-                                                   {"mu": 1, "a": 1}, {"mu": 1, "b": 1}]
-    assert CONCAT_FORWARD.terms == ((("a", F(1)),), (("b", F(1)),)) and EXPAND_FORWARD.terms == ((("x", F(1)),),)
+                                                   {"mu": 1, "a": 1}, {"mu": 1, "b": 1},
+                                                   {"grown": 1, "db": 1}, {"grown": 1, "da": 1}]
+    half = F(1, 2)
+    assert [dict(t) for t in CONCAT_FORWARD.terms] == [{"a": 1, "size_a": half, "total": -half},
+                                                       {"b": 1, "size_b": half, "total": -half}]
+    assert EXPAND_FORWARD.terms == ((("x", F(1)),),)
     assert RESHAPE_FORWARD.terms == ((("x", F(1)),),)
     # the sums over copies carry the same coefficients as the generic sum (claims.SUM_OF_MEAN_PLUS_NOISE)
     assert BROADCAST_BACKWARD_SUM.coef(0, "copies") == SUM_OF_MEAN_PLUS_NOISE.coef(0, "size")
@@ -169,7 +174,10 @@ def test_claim_exponent_equals_rule_forward_sums_and_products():
 
 def test_claim_exponent_equals_rule_forward_structural():
     parts = [X, Y]
-    assert rules.forward(CONCAT_OP, parts, None, _Ctx()) == [CONCAT_FORWARD.exponent(a=x, b=x)[0] for x in parts]
+    total = CONCAT_OP.output.size
+    assert rules.forward(CONCAT_OP, parts, None, _Ctx()) == [
+        CONCAT_FORWARD.exponent(a=x, size_a=t.size, total=total, b=x, size_b=t.size)[0]
+        for x, t in zip(parts, CONCAT_OP.inputs)]
     assert rules.forward(EXPAND_OP, [X], None, _Ctx()) == EXPAND_FORWARD.exponent(x=X)
     assert rules.forward(RESHAPE_OP, [X], None, _Ctx()) == RESHAPE_FORWARD.exponent(x=X)
 
@@ -202,13 +210,19 @@ def test_claim_exponent_equals_rule_delta():
         assert rules.delta(OFFSET_OP, [X], [dx], None, ctx) == got
     assert rules.delta(ADD_OP, [X, Y], [DX, DY], None, ctx) == ADD_BOUND.exponent(a=DX, b=DY)
     assert rules.delta(ADD_OP, [X, Y], [DX, None], None, ctx) == [DX]
+    grown = MU * 2          # distinct from mu, to see which one each term reads
     for dx, mu in ((DX, MU), (None, MU), (DX, None)):
-        got = rules.delta(LOGIT_GAIN_OP, [X], [dx], rules.ParamScales(SIGMA, mu), ctx)
-        want = [t for t, ok in ((SIGMA + dx if dx is not None else None, True), (mu + X if mu is not None else None, True)) if t is not None]
-        assert got == want
-    q = rules.ParamScales(SIGMA, MU)
+        got = rules.delta(LOGIT_GAIN_OP, [X], [dx], rules.ParamScales(SIGMA, mu, grown), ctx)
+        want = [SIGMA + dx if dx is not None else None, mu + X if mu is not None else None,
+                grown + dx if dx is not None else None]
+        assert got == [t for t in want if t is not None]
+    q = rules.ParamScales(SIGMA, MU, grown)
     got = rules.delta(LERP_OP, [X, Y], [DX, DY], q, ctx)
-    assert got == LERP_DELTA.exponent(da=DX, db=DY, sigma=SIGMA, mu=MU, a=X, b=Y)
+    assert got == LERP_DELTA.exponent(da=DX, db=DY, sigma=SIGMA, mu=MU, a=X, b=Y, grown=grown)
+    assert rules.delta(LERP_OP, [X, Y], [DX, None], q, ctx) == [DX, SIGMA + DX, MU + X, MU + Y, grown + DX]
+    # a frozen channel (no live update): only the input changes, through the init and grown parts of the weight
+    frozen = rules.ParamScales(SIGMA, None, grown)
+    assert rules.delta(LERP_OP, [X, Y], [DX, DY], frozen, ctx) == [DX, SIGMA + DY, SIGMA + DX, grown + DY, grown + DX]
     # the product delta (mul): the three terms of the claim
     assert rules.delta(MUL_OP, [X, Y], [DX, DY], None, ctx) == MUL_DELTA.exponent(da=DX, b=Y, a=X, db=DY)
     assert rules.delta(MUL_OP, [X, Y], [DX, None], None, ctx) == [DX + Y]
@@ -351,7 +365,10 @@ def test_gain_backward_claim_drives_the_rule(monkeypatch):
 # needs rule integration
 def test_gain_delta_claim_drives_the_rule(monkeypatch):
     monkeypatch.setattr(rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 1, "x", 2), raising=False)
-    assert rules.delta(LOGIT_GAIN_OP, [X], [DX], rules.ParamScales(SIGMA, MU), _Ctx()) == [SIGMA + DX, MU + X * 2]
+    p = rules.ParamScales(SIGMA, MU, MU)
+    assert rules.delta(LOGIT_GAIN_OP, [X], [DX], p, _Ctx()) == [SIGMA + DX, MU + X * 2, MU + DX]
+    monkeypatch.setattr(rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 2, "dx", 2), raising=False)
+    assert rules.delta(LOGIT_GAIN_OP, [X], [DX], p, _Ctx())[2] == MU + DX * 2
 
 
 # needs rule integration
@@ -371,12 +388,11 @@ def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_residual_forward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "RESIDUAL_FORWARD", _scaled(RESIDUAL_FORWARD, 1, "depth", 1), raising=False)
-    ctx = _Ctx()
+    """The kept stream term comes from claims.RESIDUAL_FORWARD; the depth constraint reads claims.RESIDUAL_DEPTH_BOUND
+    (round 2; its drive test is in tests/test_claims_composition.py)."""
+    monkeypatch.setattr(rules, "RESIDUAL_FORWARD", _scaled(RESIDUAL_FORWARD, 0, "stream", 2), raising=False)
     stream, branch = Mono.of(width=F(1, 4)), Mono.of(width=F(-1, 4))
-    rules.forward(RESIDUAL_OP, [stream, branch], None, ctx)
-    ((constraint, _),) = ctx.required
-    assert constraint == RESIDUAL_OP.attrs["depth"] + branch - stream      # depth coefficient 1, not 1/2
+    assert rules.forward(RESIDUAL_OP, [stream, branch], None, _Ctx()) == [stream * 2]
 
 
 # needs rule integration
@@ -401,7 +417,7 @@ def test_normalized_residual_forward_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_lerp_claims_drive_the_rule(monkeypatch):
-    p = rules.ParamScales(SIGMA, MU)
+    p = rules.ParamScales(SIGMA, MU, MU)
     monkeypatch.setattr(rules, "LERP_FORWARD", _scaled(LERP_FORWARD, 1, "sigma", 2), raising=False)
     assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == [X, SIGMA * 2 + Y, SIGMA + X]
     monkeypatch.setattr(rules, "LERP_BACKWARD", _scaled(LERP_BACKWARD, 0, "sigma", 2), raising=False)
@@ -409,12 +425,22 @@ def test_lerp_claims_drive_the_rule(monkeypatch):
     monkeypatch.setattr(rules, "LERP_DELTA", _scaled(LERP_DELTA, 3, "mu", 2), raising=False)
     got = rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())
     assert got[3] == MU * 2 + X
+    monkeypatch.setattr(rules, "LERP_DELTA", _scaled(LERP_DELTA, 5, "db", 2), raising=False)
+    assert rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())[5] == MU + DY * 2
 
 
 # needs rule integration
 def test_structural_claims_drive_the_rule(monkeypatch):
     monkeypatch.setattr(rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "a", 2), raising=False)
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X * 2, Y * 2]
+    assert rules.delta(CONCAT_OP, [X, Y], [DX, None], None, _Ctx()) == [DX * 2]
+    monkeypatch.setattr(rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "size_a", 1), raising=False)
+    # every part goes through the claim's first (per-part) term
+    assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X + CONCAT_OP.inputs[0].size / 2, Y + CONCAT_OP.inputs[1].size / 2]
+    # concat backward: a slice of g (claims.RESHAPE_FORWARD's gather)
+    monkeypatch.setattr(rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2), raising=False)
+    assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
+    monkeypatch.setattr(rules, "RESHAPE_FORWARD", RESHAPE_FORWARD, raising=False)
     monkeypatch.setattr(rules, "EXPAND_FORWARD", _scaled(EXPAND_FORWARD, 0, "x", 2), raising=False)
     assert rules.forward(EXPAND_OP, [X], None, _Ctx()) == [X * 2]
     monkeypatch.setattr(rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2), raising=False)
@@ -470,36 +496,72 @@ def test_sigmoid_output_is_order_one_numerically():
     assert rms["tanh"][-1] == pytest.approx(1.0, abs=0.01) and rms["silu"][-1] == pytest.approx(0.5, abs=0.01)
 
 
-def test_gain_and_lerp_delta_omit_second_order_terms():
-    """The rules for gain / lerp drop the second-order change terms (dx dw; dw db, dw da), which `_product_delta` (mul,
-    contract, attend) keeps. `gain_delta` / `lerp_delta` state the exact identity and which terms the rule has: a gain
-    of scale N^-1 updated by a step of scale N^0 (mu > sigma) changes by dx + mu = dx at second order, above both of the
-    rule's terms (sigma + dx, mu + x) when x is small."""
-    sigma, mu, dx, x = (Mono.of(width=-1),) + (Mono(),) + (Mono(),) + (Mono.of(width=-1),)
-    p = rules.ParamScales(sigma, mu)
+def test_gain_and_lerp_delta_keep_second_order_terms():
+    """Engine finding (fixed in round 2): the gain / lerp delta rules dropped the second-order change terms (dx dw;
+    dw db, dw da), which `_product_delta` (mul, contract, attend) keeps. A gain of scale N^0 on an input of scale
+    N^-1/2 that changes by N^0, updated by a step of scale N^1/2 (mu > sigma), changes its output by dx dw ~ N^1/2,
+    above both first-order terms (sigma + dx = 0, mu + x = 0): the old rule allowed that step (it set the nGPT logit
+    scale's lr to n^1/2 in `deep_transformer(logit_scale=True)`, pre-norm or normalized stream; now 1)."""
+    sigma, mu, dx, x = Mono(), Mono.of(width=F(1, 2)), Mono(), Mono.of(width=F(-1, 2))
+    p = rules.ParamScales(sigma, mu, mu)          # the engine's convention: grown = mu
     terms = rules.delta(LOGIT_GAIN_OP, [x], [dx], p, _Ctx())
-    assert len(terms) == 2
-    omitted = dx + mu
-    assert not omitted.le(terms[0]) and not omitted.le(terms[1])
-    assert len(rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())) == 5
+    assert terms == [sigma + dx, mu + x, mu + dx] and mono_max(terms) == mu + dx
+    assert len(rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())) == 7
+    # measured: (x + dx)(w + dw) - x w with those sizes grows like N^1/2 (the second-order term)
+    gen = torch.Generator().manual_seed(7)
+    slopes = []
+    for N in (256, 4096):
+        xs = torch.randn(N, generator=gen, dtype=torch.float64) * N ** -0.5
+        dxs, w = torch.randn(N, generator=gen, dtype=torch.float64), torch.ones(N, dtype=torch.float64)
+        dw = torch.randn(N, generator=gen, dtype=torch.float64) * N ** 0.5
+        slopes.append(((xs + dxs) * (w + dw) - xs * w).pow(2).mean().sqrt().item())
+    assert math.log(slopes[1] / slopes[0]) / math.log(16) == pytest.approx(0.5, abs=0.05)
 
 
-def test_concat_rule_overestimates_parts_of_unequal_size():
-    """claims.CONCAT_FORWARD: ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), so the scale of a concatenation is the max of
-    the parts' only for comparable sizes. A part of fixed size 1 at scale N next to a part of size N at scale 1 gives
-    RMS ~ N^(1/2) (its energy N^2 is spread over N entries), while the rule's max over the parts says N^1."""
+def test_logit_scale_step_is_order_one():
+    """The finding above in the derivation: the learned logit scale's step is now O(1) (was n^1/2) for every
+    optimizer, with a pre-norm or a normalized (nGPT) stream."""
+    from tensor_engine import derive_for
+    from tensor_engine.calculus import ADAM, MUON, SGD
+    for stream in ("prenorm", "normalized"):
+        kwargs = {"stream": stream} if stream == "normalized" else {}
+        for opt in (ADAM, SGD, MUON):
+            d = derive_for(deep_transformer(logit_scale=True, **kwargs), opt)
+            assert d.params["logit_scale"].mu == Mono(), (stream, opt.name)
+
+
+def test_concat_backward_in_training_follows_the_forward_shares():
+    """In training a downstream grown weight adds a part of g proportional to cat(xs): slice i gets g + x_i - x_cat
+    when that exceeds g. Parts at the same entry scale give g (no change for the engine's graphs); a size-1 part at
+    scale N next to a size-N part at scale 1 (cat ~ N^1/2) gets g + 1/2."""
+    g = Graph()
+    wide, one, cat = g.dim("wide", width=1), g.dim("one"), g.dim("cat", width=1)
+    x = g.input("x", g.dim("in"))
+    op = g.concat([g.linear(x, wide, "Wa"), g.linear(x, one, "Wb")], (cat,), "cat").producer
+    big = Mono.of(width=1)
+    assert rules.backward(op, [Mono(), big], G, None, None, TRAINING) == [G, G + Mono.of(width=F(1, 2))]
+    assert rules.backward(op, [Mono(), big], G, None, None, INIT) == [G, G]
+    assert rules.backward(CONCAT_OP, [X, X], G, None, None, TRAINING) == [G, G]
+
+
+def test_concat_rule_is_size_weighted():
+    """Engine finding (fixed in round 2): ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n) (claims.CONCAT_FORWARD), so the
+    scale of a concatenation is the max of the parts' only for comparable sizes. A part of fixed size 1 at scale N next
+    to a part of size N at scale 1 gives RMS ~ N^(1/2) (its energy N^2 is spread over N entries); the old rule (the max
+    over the parts) said N^1, the size-weighted rule says N^(1/2), as measured."""
     g = Graph()
     wide, one, cat = g.dim("wide", width=1), g.dim("one"), g.dim("cat", width=1)
     x = g.input("x", g.dim("in"))
     op = g.concat([g.linear(x, wide, "Wa"), g.linear(x, one, "Wb")], (cat,), "cat").producer
     scale = Mono.of(width=1)
-    (first, second) = rules.forward(op, [Mono(), scale], None, _Ctx())
-    assert first == Mono() and second == scale                       # the rule: max = N^1
-    N = 4096
+    assert mono_max(rules.forward(op, [Mono(), scale], None, _Ctx())) == Mono.of(width=F(1, 2))
+    assert rules.delta(op, [Mono(), scale], [None, scale], None, _Ctx()) == [Mono.of(width=F(1, 2))]
     gen = torch.Generator().manual_seed(5)
-    out = torch.cat([torch.randn(N, generator=gen, dtype=torch.float64), torch.randn(1, generator=gen, dtype=torch.float64) * N])
-    exponent = math.log(out.pow(2).mean().sqrt().item()) / math.log(N)
-    assert exponent == pytest.approx(0.5, abs=0.1)                   # the measured scale: N^(1/2)
+    rms = []
+    for N in (256, 16384):
+        parts = [torch.randn(N, 64, generator=gen, dtype=torch.float64), torch.randn(1, 64, generator=gen, dtype=torch.float64) * N]
+        rms.append(torch.cat(parts).pow(2).mean().sqrt().item())
+    assert math.log(rms[1] / rms[0]) / math.log(64) == pytest.approx(0.5, abs=0.05)   # measured slope: N^(1/2)
 
 
 # ----- numeric sanity of a few claims (statements are proved in Lean; this guards against vacuous readings) -----------------
@@ -533,3 +595,122 @@ def test_normalized_residual_unit_rms():
     step = torch.rand(128, generator=gen, dtype=torch.float64) * 0.5
     out = torch_ops.normalized_residual(x, br, step, 0.7)
     assert out.pow(2).mean(-1).sub(1).abs().max().item() < 1e-9
+
+
+# ----- the sum identities need only pairwise uncorrelated terms (Lean: hypothesis E[xi_c xi_c'] = 0, c != c') -------
+# The family xi_c = S_c Z (independent random signs S_c, ONE shared Gaussian Z) is mean zero and pairwise
+# uncorrelated, E[S_c S_c' Z^2] = 0, but dependent (xi_c^2 = Z^2 for every c). The weakened claims cover it; the
+# old iIndepFun / IndepFun statements did not (they are kept as the `*_identity_of_indep` corollaries).
+
+from tensor_engine import torch_ops  # noqa: E402  (the executed ops the claims are about)
+
+def _uncorrelated_dependent(samples, K, seed, s=1.0):
+    gen = torch.Generator().manual_seed(seed)
+    z = torch.randn(samples, 1, generator=gen, dtype=torch.float64)
+    signs = torch.randint(0, 2, (samples, K), generator=gen).to(torch.float64) * 2 - 1
+    xi = signs * z * s
+    # the family is dependent (equal squares) yet uncorrelated (the hypothesis of the weakened claims)
+    assert torch.equal(xi[:, 0].pow(2), xi[:, 1].pow(2))
+    assert abs((xi[:, 0] * xi[:, 1]).mean().item()) < 0.02 * s * s
+    return xi
+
+
+def test_weakened_claims_state_the_uncorrelated_hypothesis():
+    for claim in (BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT, RESIDUAL_FORWARD):
+        assert "iIndepFun" not in claim.lean_identity and "≠" in claim.lean_identity
+    for claim in (ADD_FORWARD, LERP_FORWARD):
+        assert "IndepFun" not in claim.lean_identity and "X ω * Y ω = 0" in claim.lean_identity
+    for claim in (MUL_FORWARD, MUL_BACKWARD):               # needs X^2, Y^2 uncorrelated: independence kept
+        assert "IndepFun" in claim.lean_identity
+    from tensor_engine.claims.elementwise import EXTRA_THEOREMS
+    for name in ("add_forward", "lerp_forward", "broadcast_backward_sum", "gain_param_gradient", "residual_forward"):
+        assert f"{name}_identity_of_indep" in EXTRA_THEOREMS
+    for claim in (BROADCAST_BACKWARD_SUM, GAIN_PARAM_GRADIENT, RESIDUAL_FORWARD):   # per-term second moments
+        assert "s ^ 2" not in claim.lean_identity and "∑" in claim.lean_identity
+        assert f"{claim.name}_identity_equal_moments" in EXTRA_THEOREMS
+
+
+def test_broadcast_backward_sum_uncorrelated_dependent_copies():
+    """E[(sum_c (m + xi_c))^2] = K^2 m^2 + K s^2 via torch autograd of torch_ops.bias (the bias's gradient)."""
+    samples, K, m, s = 400000, 8, 0.3, 1.5
+    xi = _uncorrelated_dependent(samples, K, seed=11, s=s)
+    x = torch.zeros(samples, K, 1, dtype=torch.float64)
+    b = torch.zeros(samples, 1, 1, dtype=torch.float64, requires_grad=True)    # one bias per sample, K rows
+    torch_ops.bias(x, b).backward((m + xi).unsqueeze(-1))
+    assert b.grad.pow(2).mean().item() == pytest.approx(K * K * m * m + K * s * s, rel=0.02)
+
+
+def test_gain_param_gradient_uncorrelated_dependent_copies():
+    """E[(sum_c x_c (m + xi_c))^2] = (sum x)^2 m^2 + (sum x^2) s^2 via torch autograd of torch_ops.gain."""
+    samples, K, m, s = 400000, 8, 0.4, 1.2
+    xi = _uncorrelated_dependent(samples, K, seed=12, s=s)
+    xc = torch.linspace(0.2, 1.6, K, dtype=torch.float64)
+    x = xc.view(1, K, 1).expand(samples, K, 1)
+    w = torch.ones(samples, 1, 1, dtype=torch.float64, requires_grad=True)
+    torch_ops.gain(x, w).backward((m + xi).unsqueeze(-1))
+    expected = xc.sum().item() ** 2 * m * m + xc.pow(2).sum().item() * s * s
+    assert w.grad.pow(2).mean().item() == pytest.approx(expected, rel=0.02)
+
+
+def test_residual_stack_uncorrelated_dependent_branches():
+    """E[(x0 + a sum_l b_l)^2] = x0^2 + L a^2 s^2 through torch_ops.residual L times, dependent branches."""
+    samples, L, a, s, x0 = 400000, 16, 0.25, 0.8, 1.0
+    b = _uncorrelated_dependent(samples, L, seed=13, s=s)
+    h = torch.full((samples,), x0, dtype=torch.float64)
+    for layer in range(L):
+        h = torch_ops.residual(h, b[:, layer], a)
+    assert h.pow(2).mean().item() == pytest.approx(x0 ** 2 + L * a * a * s * s, rel=0.02)
+
+
+def test_add_and_lerp_uncorrelated_dependent_parts():
+    """E[(X + Y)^2] = E[X^2] + E[Y^2] and E[lerp(X, Y, w)^2] = (1 - w)^2 E[X^2] + w^2 E[Y^2] for E[XY] = 0."""
+    xi = _uncorrelated_dependent(400000, 2, seed=14)
+    X, Y = xi[:, 0] * 1.3, xi[:, 1] * 0.6 + 0.5          # Y not even mean zero: only E[XY] = 0 is used
+    ex2, ey2 = X.pow(2).mean().item(), Y.pow(2).mean().item()
+    assert torch_ops.bias(X, Y).pow(2).mean().item() == pytest.approx(ex2 + ey2, rel=0.02)
+    w = 0.3
+    assert torch.lerp(X, Y, w).pow(2).mean().item() == pytest.approx((1 - w) ** 2 * ex2 + w * w * ey2, rel=0.02)
+
+
+def test_mul_needs_more_than_uncorrelated():
+    """The product identity E[(XY)^2] = E[X^2] E[Y^2] FAILS for the uncorrelated dependent pair (it is 3x):
+    why mul_forward / mul_backward keep independence."""
+    xi = _uncorrelated_dependent(400000, 2, seed=15)
+    X, Y = xi[:, 0], xi[:, 1]
+    ratio = (X * Y).pow(2).mean().item() / (X.pow(2).mean().item() * Y.pow(2).mean().item())
+    assert ratio == pytest.approx(3.0, rel=0.05)
+
+
+@pytest.mark.parametrize("prenorm", [True, False])
+def test_residual_stack_of_mlp_blocks(prenorm):
+    """The key case of `residual_forward`: branches b_l = W2 relu(W1 rmsnorm(h_l)) computed from the stream
+    (torch_ops.linear / act / norm / residual), fresh Gaussian weights per network. The branches are pairwise
+    uncorrelated (E[W2] = 0, W2 independent of the past) and E[h_L^2] = x0^2 + a^2 sum_l E[b_l^2], the per-term
+    form. With pre-norm every E[b_l^2] = E[relu(z)^2] = 1/2 exactly, so E[h_L^2] = x0^2 + a^2 L / 2; without a
+    norm the branch moments grow with the stream (unequal s_l^2: only the per-term form holds)."""
+    nets, d, d_ff, L, a = 1500, 32, 64, 8, 0.5
+    gen = torch.Generator().manual_seed(21)
+    x0 = torch.randint(0, 2, (d,), generator=gen).to(torch.float64) * 2 - 1        # fixed start, x0_i^2 = 1
+    outs, branches = [], []
+    for _ in range(nets):
+        h, bs = x0.clone(), []
+        for _ in range(L):
+            w1 = torch.randn(d_ff, d, generator=gen, dtype=torch.float64) / math.sqrt(d)
+            w2 = torch.randn(d, d_ff, generator=gen, dtype=torch.float64) / math.sqrt(d_ff)
+            u = torch_ops.norm(h, 1) if prenorm else h
+            b = torch_ops.linear(torch_ops.act(torch_ops.linear(u, w1, 1, 1), "relu"), w2, 1, 1)
+            bs.append(b)
+            h = torch_ops.residual(h, b, a)
+        outs.append(h)
+        branches.append(torch.stack(bs))
+    out, b = torch.stack(outs), torch.stack(branches)                     # (nets, d), (nets, L, d)
+    moments = b.pow(2).mean((0, 2))                                       # E[b_l^2] per block
+    cross = torch.einsum("nld,nmd->lm", b, b) / (nets * d)
+    off = cross - torch.diag(torch.diagonal(cross))
+    assert off.abs().max().item() < 0.05 * moments.max().item()        # pairwise uncorrelated
+    assert out.pow(2).mean().item() == pytest.approx(1.0 + a * a * moments.sum().item(), rel=0.03)
+    if prenorm:
+        assert moments.sub(0.5).abs().max().item() < 0.03                 # equal moments: E[relu(z)^2] = 1/2
+        assert out.pow(2).mean().item() == pytest.approx(1.0 + a * a * L / 2, rel=0.03)
+    else:
+        assert moments[-1].item() > 1.3 * moments[0].item()              # unequal: grow with depth

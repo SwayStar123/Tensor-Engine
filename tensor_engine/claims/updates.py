@@ -98,18 +98,24 @@ SIGN_UPDATE_COHERENCE = Claim(
 
 FLAT_UPDATE_ACTION = Claim(
     name="flat_update_action",
-    used_by="rules.update_gains ('flat': orthogonalised update, Muon; gain fan_in - min(fan_in, fan_out)/2)",
-    statement=("A flat-spectrum update dW = sigma Q of rank r = min(m, n) (Q semi-orthogonal: rows orthonormal "
-               "if m <= n, columns orthonormal if m >= n; Muon's U V^T) acts on x through the executed linear map "
-               "(`Ops.linear`, fused factor k). Exactly: rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - "
-               "||x - Q^T Q x||^2) <= k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: "
-               "sum_i y_i^2 = k^2 ||x||^2; in both cases ||Q||_F^2 = r. So update entries of RMS u have "
-               "sigma^2 = u^2 m n / r, and an input of RMS x in the row space (the maximal-update case: the update "
-               "is built from inputs) gives an output of RMS u n x / sqrt(r): exponent u + f - rank/2 + x for "
-               "n = N^f, r = N^rank (the rule passes rank = min(fan_in, fan_out), a componentwise min; plus the "
-               "factor's exponent, which the rule adds). An input outside the row space acts more weakly (the "
-               "rule's gain is the maximum)."),
-    terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),),
+    used_by=("rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the "
+             "rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2)"),
+    statement=("A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused "
+               "factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns "
+               "orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= "
+               "k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: sum_i y_i^2 = "
+               "k^2 ||x||^2; ||Q||_F^2 = r. Any rank r (Muon's U V^T of a gradient of rank r, e.g. r ~ the "
+               "positions per step when they are fewer than the fans): Q_ij = sum_c U_ic V_jc with r orthonormal "
+               "columns in U (m x r) and in V (n x r): sum_i y_i^2 = k^2 (||x||^2 - ||x - V V^T x||^2) and "
+               "||Q||_F^2 = r (exact). So update entries of RMS u have sigma^2 = u^2 m n / r, and an input of RMS x in "
+               "the row space (the maximal-update case: the update is built from inputs) gives an output of RMS "
+               "u n x / sqrt(r): exponent u + f - rank/2 + x for n = N^f, r = N^rank. The rule's rank is "
+               "r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= "
+               "every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, "
+               "hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. "
+               "An input outside the row space acts more weakly (the rule's gain is the maximum)."),
+    terms=((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 2)), ("x", F(1))),
+           (("update", F(1)), ("fan_in", F(1)), ("cap", F(-1, 2)), ("x", F(1)))),
     lean_identity="""
 ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
   ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →
@@ -118,12 +124,19 @@ FLAT_UPDATE_ACTION = Claim(
     ∑ i, ∑ j, Q i j ^ 2 = m) ∧
   ((∀ j j', ∑ i, Q i j * Q i j' = if j = j' then 1 else 0) →
     ∑ i, (Ops.linear k Q x i) ^ 2 = k ^ 2 * ∑ j, x j ^ 2 ∧
-    ∑ i, ∑ j, Q i j ^ 2 = n)
+    ∑ i, ∑ j, Q i j ^ 2 = n) ∧
+  (∀ (r : ℕ) (U : Fin m → Fin r → ℝ) (V : Fin n → Fin r → ℝ),
+    (∀ c c', ∑ i, U i c * U i c' = if c = c' then 1 else 0) →
+    (∀ c c', ∑ j, V j c * V j c' = if c = c' then 1 else 0) →
+    ∑ i, (Ops.linear k (fun i' j => ∑ c, U i' c * V j c) x i) ^ 2
+      = k ^ 2 * (∑ j, x j ^ 2 - ∑ j, (x j - ∑ c, V j c * ∑ j', V j' c * x j') ^ 2) ∧
+    ∑ i, ∑ j, (∑ c, U i c * V j c) ^ 2 = r)
 """,
     lean_scaling="""
-∀ (N o f r α ξ : ℝ), 0 < N →
-  ((N ^ α) ^ 2 * N ^ o * N ^ f / N ^ r) * (N ^ f * (N ^ ξ) ^ 2) / N ^ o
-    = (N ^ ({c0_update} * α + {c0_fan_in} * f + {c0_rank} * r + {c0_x} * ξ)) ^ 2
+∀ (N o f q p α ξ : ℝ), 1 ≤ N →
+  ((N ^ α) ^ 2 * N ^ o * N ^ f / N ^ (min q p)) * (N ^ f * (N ^ ξ) ^ 2) / N ^ o
+    = max ((N ^ ({c0_update} * α + {c0_fan_in} * f + {c0_rank} * q + {c0_x} * ξ)) ^ 2)
+          ((N ^ ({c1_update} * α + {c1_fan_in} * f + {c1_cap} * p + {c1_x} * ξ)) ^ 2)
 """,
 )
 

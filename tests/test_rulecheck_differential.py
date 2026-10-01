@@ -1,0 +1,527 @@
+"""Differential test: the Lean model of the engine's exponent rules (formal/TensorEngine/Rules/Model.lean, evaluated by
+the `rulecheck` executable) against `tensor_engine/rules.py`, on every rule call of real derivations.
+
+For each graph x optimizer x assumption set (the behaviour-dump set, plus a structural graph covering expand, concat,
+sigmoid, conv and a zero-initialised matrix), the parameterization is solved (the fixed point of `solve.derive`, without
+the multi-axis coupling pass), and its exact `Mono` evaluation (`solve.evaluate`) is re-run with `rules.forward`,
+`rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each call's op, inputs, parameter
+scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
+`ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
+`init_gain`, `update_gains`, `propagation_gain`, `_effective_count` and `_prune` are also queried directly on a grid.
+
+Equality is exact: the same list of monomials in the same order (rational exponents), the same checks, the same
+emitted terms. All queries go through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
+
+The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.lean): for every derivation, the
+Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
+tensor's forward scale and change per channel, the streams' accumulated changes, the convergence and the number of
+sweeps that solve's own run gave (its last `_propagate` call).
+The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...).
+
+What this test cannot see: the model reads the claims' coefficients from a file generated from tensor_engine/claims
+(tests/gen_rulecheck_claims.py), so a wrong coefficient inside a claim's own terms is copied into the model and both
+sides agree; only the claim's `<claim>_scaling_holds` proof (tests/test_claims.py) catches that. The test checks the
+wiring of claims to op inputs, branches, effects and helpers.
+"""
+from __future__ import annotations
+
+import random
+from urllib.parse import quote
+import subprocess
+from dataclasses import replace
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine import Assumptions, Graph, Mono, rules, solve
+from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
+from tensor_engine.graph import total_size
+from tests import models as M
+from tests.lean_runner import FORMAL, LAKE
+
+pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+
+
+def structural() -> Graph:
+    """Ops the reference models do not use: conv, sigmoid, concat, expand (grouped-query style), a zero-initialised
+    matrix, a fixed multiplier, offset and a broadcast gain, all feeding the loss."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    kv, grp, kernel = g.dim("kv", width=1), g.dim("grp"), g.dim("kernel")
+    x = g.input("x", d_in)
+    h1 = g.act(g.conv(x, n, kernel, "C1"), "tanh", "t1")
+    h2 = g.act(g.linear(x, n, "W2"), "sigmoid", "s2")
+    cat = g.concat([h1, h2], (g.dim("cat", width=1),), "cat")
+    rep = g.expand(g.linear(cat, kv, "Wk"), (kv, grp), "rep")
+    flat = g.reshape(rep, (g.dim("flat", width=1),), "flat")
+    z = g.scale(g.linear(flat, n, "Wz", zero_init=True), Mono.of(width="-1/2"), "z")
+    gate = g.offset(g.act(g.linear(cat, n, "Wg"), "silu", "sg"), "gate")
+    y = g.gain(g.mul(z, gate, "zg"), "gain", (n,))
+    g.loss(g.linear(g.add(y, h1, "sum"), d_out, "Wout"))
+    return g
+
+
+GRAPHS = {
+    "mlp2_relu": lambda: M.mlp(2),
+    "mlp3_tanh_nobias": lambda: M.mlp(3, "tanh", biases=False),
+    "mlp2_unitbias": lambda: M.mlp(2, zero_bias=False),
+    "transformer": lambda: M.transformer(),
+    "transformer_heads_qk_glu": lambda: M.transformer(scale_heads=True, qk_norm=True, glu=True),
+    "deep": lambda: M.deep_transformer(),
+    "deep_alpha_half": lambda: M.deep_transformer(branch_scale=Mono.of(depth="-1/2")),
+    "deep_modern_tied_pos": lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1),
+                                                       depth_dilution=Mono.of(positions=1)),
+    "deep_normalized_logit": lambda: M.deep_transformer(stream="normalized", logit_scale=True),
+    "deep_biases_posembed": lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
+    "attn_plain": lambda: M.attention_block(),
+    "attn_scaled": lambda: M.attention_block("scaled"),
+    "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
+    "hdit": lambda: M.hdit_graph(),
+    "structural": structural,
+}
+OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
+        "ngpt": Sphere(ADAM, per="row", step="raw"),
+        # Muon with its update rank capped by the positions per step (update_ranks; FLAT_UPDATE_ACTION's cap term)
+        "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon")}
+ASSUME = {
+    "default": Assumptions(),
+    "init_grads": Assumptions(gradient_scale="init", delta_propagation="independent"),
+    "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
+    "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
+}
+FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural"}   # also run with every assumption set
+SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
+RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu"}     # the graphs run with "muon_rank"
+
+
+# ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
+
+def _m(m: Mono) -> str:
+    return "1" if not m.powers else ",".join(f"{a}:{p}" for a, p in m.powers)
+
+
+def _o(m) -> str:
+    return "_" if m is None else _m(m)
+
+
+def _l(ms) -> str:
+    return "-" if not ms else ";".join(_o(m) for m in ms)
+
+
+def _parse_mono(s: str) -> Mono:
+    if s == "1":
+        return Mono()
+    return Mono.from_dict({a: Fraction(p) for a, p in (item.split(":") for item in s.split(","))})
+
+
+def _parse_opt(s: str):
+    return None if s == "_" else _parse_mono(s)
+
+
+def _name(name: str) -> str:
+    """A tensor or parameter name as one protocol token (names are compared, never interpreted)."""
+    return quote(name, safe="")
+
+
+def _assumption_fields(a: Assumptions) -> dict:
+    ic = "_" if a.init_coherent is None else "|".join(_name(n) for n in a.init_coherent) or "-"
+    return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
+            "dp": a.delta_propagation, "aa": a.activation_alignment, "gs": a.gradient_scale,
+            "da": a.depth_alignment, "lda": a.local_depth_alignment, "vi": a.value_independence,
+            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.update_ranks) or "-", "ic": ic}
+
+
+def _dims(d) -> tuple:
+    return d if isinstance(d, tuple) else (d,)       # rope's `over` is one Dim
+
+
+def _op_fields(op) -> dict:
+    p, at = op.param, op.attrs
+    f = {"kind": op.kind, "fn": at.get("fn", "-"), "pname": _name(p.name) if p else "_",
+         "pin": _m(p.fan_in) if p else "1", "pout": _m(p.fan_out) if p else "1",
+         "transpose": "1" if at.get("transpose") else "0", "norm_kind": at.get("norm_kind") or "-",
+         "over": _m(total_size(_dims(at["over"]))) if "over" in at else "_",
+         "normalized": "1" if at.get("normalized") else "0",
+         "same": "1" if len(op.inputs) == 2 and op.inputs[0] is op.inputs[1] else "0",
+         "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
+         "oname": _name(op.output.name)}
+    for key in ("positions", "keys", "depth", "dilution"):
+        f[key] = _o(at[key]) if key in at else "_"
+    return f
+
+
+def _param_fields(p) -> dict:
+    if p is None:
+        return {"p": "0"}
+    return {"p": "1", "sigma": _o(p.sigma), "mu": _o(p.mu), "grown": _o(p.grown)}
+
+
+def _query(fn: str, fields: dict) -> str:
+    for k, v in fields.items():
+        assert v and " " not in v, (k, v)
+    return fn + " " + " ".join(f"{k}={v}" for k, v in fields.items())
+
+
+class _Context:
+    """A standalone rule context: the channel, the resolved multiplier, the exact input scale and the assumptions
+    of one call; it records the rule's `require_le` and `emit` calls."""
+
+    def __init__(self, assumptions, channel="shared", factor=None, exact=None):
+        self.assumptions, self.channel, self._factor, self._exact = assumptions, channel, factor, exact
+        self.requires, self.emits = [], []
+
+    def require_le(self, expr, bound, why):
+        self.requires.append((expr, bound))
+
+    def emit(self, channel, term):
+        self.emits.append((channel, term))
+
+    def exact(self, op, x):
+        return self._exact
+
+    def factor(self, op):
+        if self._factor is None:
+            raise KeyError("factor")
+        return self._factor
+
+
+def _expected(terms, requires=(), emits=()):
+    return (tuple(terms), tuple(requires), tuple(emits))
+
+
+ERROR = "error"
+VARIANTS = 2       # perturbed copies of every recorded call
+
+
+def _shift(m, rng, axes):
+    """m times a random monomial over ``axes`` (None stays None): breaks coincidences such as equal operand scales."""
+    if m is None:
+        return None
+    return m + Mono.from_dict({ax: Fraction(rng.randint(-4, 4), rng.choice((1, 2, 4))) for ax in axes})
+
+
+def _axes(op, *monos) -> list[str]:
+    """Every axis the call involves (its inputs' scales, the op's sizes and attrs), plus width and depth."""
+    found = {"width", "depth"}
+    sizes = [t.size for t in op.inputs] + [op.output.size]
+    if op.param is not None:
+        sizes += [op.param.fan_in, op.param.fan_out]
+    attrs = [v for v in op.attrs.values() if isinstance(v, Mono)]
+    for m in [*monos, *sizes, *attrs]:
+        if isinstance(m, Mono):
+            found |= m.axes
+    return sorted(found)
+
+
+def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
+    """One query line and its expected answer: the rule `fn` of rules.py (``impl[fn]``) called on these inputs."""
+    has_factor = "factor" in op.attrs
+    fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
+    try:
+        if fn in ("forward", "delta"):
+            ctx = _Context(a, channel, factor if has_factor else None, exact)
+            fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None))
+            if fn == "forward":
+                out = impl["forward"](op, xs, p, ctx)
+            else:
+                fields.update(exact=_o(exact), dxs=_l(dxs))
+                out = impl["delta"](op, xs, dxs, p, ctx)
+            expected = _expected(out, ctx.requires, ctx.emits)
+        elif fn == "backward":
+            fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
+            expected = _expected(impl["backward"](op, xs, g, p, factor, a))
+        else:
+            fields.update(factor=_m(factor))
+            expected = _expected([impl["param_activation"](op, xs, a, factor)])
+    except Exception:            # noqa: BLE001  (the Lean model must fail too)
+        expected = ERROR
+    return _query(fn, fields), expected
+
+
+def _record(args, queries: dict, variants: int = VARIANTS) -> None:
+    """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
+    scale shifted at random) to ``queries`` (query -> expected answer)."""
+    real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
+
+    def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared"):
+        q, expected = _call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel)
+        assert expected != ERROR, q
+        assert queries.setdefault(q, expected) == expected, q
+        rng = random.Random(q)
+        axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
+        for _ in range(variants):
+            sh = lambda m: _shift(m, rng, axes)       # noqa: E731
+            ps = None if p is None else rules.ParamScales(sh(p.sigma), sh(p.mu), sh(p.grown))
+            sxs = [sh(x) for x in xs]
+            q, expected = _call(real, fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
+                                sxs[0] if exact is not None else None, a, channel)
+            queries.setdefault(q, expected)
+
+    def factor_of(op, ctx):
+        return ctx.factor(op) if "factor" in op.attrs else None
+
+    def forward(op, xs, p, ctx):
+        add("forward", op, xs, p=p, factor=factor_of(op, ctx), a=ctx.assumptions, channel=ctx.channel)
+        return real["forward"](op, xs, p, ctx)
+
+    def delta(op, xs, dxs, p, ctx):
+        add("delta", op, xs, dxs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
+            channel=ctx.channel)
+        return real["delta"](op, xs, dxs, p, ctx)
+
+    def backward(op, xs, g, p, factor, a):
+        add("backward", op, xs, g=g, p=p, factor=factor, a=a)
+        return real["backward"](op, xs, g, p, factor, a)
+
+    def param_activation(op, xs, a, factor=Mono()):
+        add("param_activation", op, xs, factor=factor, a=a)
+        return real["param_activation"](op, xs, a, factor)
+
+    real_terms = solve._delta_terms
+
+    def delta_terms(op, xs, change, live, frozen, ctx):
+        out = real_terms(op, xs, change, live, frozen, ctx)
+        # replay on a fresh evaluation context (the same multipliers and assumptions)
+        replay = solve._EvalContext(ctx.assumptions, ctx.factors)
+        expected = real_terms(op, xs, change, live, frozen, replay)
+        fields = {**_op_fields(op), **_param_fields(live), **_assumption_fields(ctx.assumptions),
+                  "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_", "exact": _o(ctx.exact(op, xs[0])),
+                  "xs": _l(xs)}
+        for c, key in (("shared", "dxs_s"), ("local", "dxs_l"), ("prop", "dxs_p")):
+            fields[key] = _l([change[t][c] for t in op.inputs])
+        terms = (*expected["shared"], None, *expected["local"], None, *expected["prop"])
+        q = _query("delta_terms", fields)
+        assert queries.setdefault(q, (terms, (), ())) == (terms, (), ()), q
+        return out
+
+    wrapped = {"forward": forward, "delta": delta, "backward": backward, "param_activation": param_activation}
+    try:
+        for name, fn in wrapped.items():
+            setattr(rules, name, fn)
+        solve._delta_terms = delta_terms
+        solve.evaluate(*args)
+    finally:
+        for name, fn in real.items():
+            setattr(rules, name, fn)
+        solve._delta_terms = real_terms
+
+
+def _sweep_query(args) -> tuple[str, tuple]:
+    """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
+    call recorded; the last one is the result), its convergence and the streams it ends with."""
+    graph = args[0]
+    calls = []
+    real = solve._propagate
+
+    def spy(g, scales, ctx, streams):
+        out = real(g, scales, ctx, streams)
+        calls.append((scales, ctx, dict(streams), out))
+        return out
+
+    solve._propagate = spy
+    try:
+        solve.evaluate(*args)
+    finally:
+        solve._propagate = real
+    scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
+    inputs = [t for t in graph.tensors.values() if t.producer is None]
+    order = inputs + [op.output for op in graph.ops]
+    assert len(order) == len(graph.tensors) == len(fwd), "every tensor is a graph input or one op's output"
+    index = {t: i for i, t in enumerate(order)}
+    encoded = []
+    for op in graph.ops:
+        name = op.param.name if op.param else None
+        fields = {**_op_fields(op), **_param_fields(scales.get(name)), **_assumption_fields(ctx.assumptions),
+                  "factor": _o(ctx.factor(op)) if "factor" in op.attrs else "_",
+                  "exact": _o(fwd[op.inputs[0]]) if op.inputs else "_",
+                  "in": ".".join(str(index[t]) for t in op.inputs) or "-",
+                  "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
+        encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
+    query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "ops": ",".join(encoded) or "-"})
+    converged = updated == streams_in
+    final = streams_in if converged else updated
+    vals = ";".join("~".join([_m(fwd[t])] + [_o(change[t][c]) for c in solve.CHANNELS]) for t in order) or "-"
+    streams = "|".join(f"{_name(k)}>{_o(v)}" for k, v in final.items()) or "-"
+    return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
+
+
+def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions):
+    """Arguments of the exact evaluation `derive_for` ends with: `derive_for` itself runs (so the assumptions it
+    fills in, structures, update ranks, init coherence, are the real ones), with the multi-axis coupling pass
+    skipped (it re-solves the same program after evaluating the same solution); the last evaluation of the graph
+    itself is the final one."""
+    captured = []
+    real, couplings = solve.evaluate, solve._couplings
+
+    def spy(g, scales, assumptions=Assumptions(), factors=None):
+        if g is graph:
+            captured.append((g, scales, assumptions, factors))
+        return real(g, scales, assumptions, factors)
+
+    solve.evaluate, solve._couplings = spy, (lambda *args, **kwargs: ({}, []))
+    try:
+        solve.derive_for(graph, optimizer, assumptions)
+    finally:
+        solve.evaluate, solve._couplings = real, couplings
+    return captured[-1]
+
+
+def _expect(fn, *args) -> tuple | str:
+    """The expected answer of a helper call (a list of monomials), or ERROR if rules.py raises."""
+    try:
+        out = fn(*args)
+    except Exception:            # noqa: BLE001  (the Lean model must fail too)
+        return ERROR
+    return _expected(out if isinstance(out, list) else [out])
+
+
+def _helper_queries(queries: dict) -> None:
+    n, L, P = Mono.of(width=1), Mono.of(depth=1), Mono.of(positions=1)
+    sizes = [Mono(), n, n * 2, n + L, n * Fraction(1, 2) + P, L - n]
+    hows = ["aligned", "independent", "diluted", "1/2", "1/3", "0", "2"]
+    for size in sizes:
+        for how in hows:
+            for dil in (Mono(), P, n + P):
+                queries[_query("sum_gains", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
+                    _expect(rules.sum_gains, size, how, dil)
+                queries[_query("init_gain", {"size": _m(size)})] = _expect(rules.init_gain, size)
+                queries[_query("effective_count", {"size": _m(size), "how": how, "diluted": _m(dil)})] = \
+                    _expect(rules._effective_count, size, how, dil)
+    for fi in sizes:
+        for fo in sizes:
+            for how in ["aligned", "independent", "sign", "flat", "1/2", "diluted"]:
+                for pos in (Mono(), P):
+                    for rank in (None, Mono(), P):
+                        fields = {"fi": _m(fi), "fo": _m(fo), "how": how, "positions": _m(pos), "rank": _o(rank)}
+                        queries[_query("update_gains", fields)] = _expect(rules.update_gains, fi, fo, how, pos, rank)
+            for dp in ("spectral", "independent"):
+                a = Assumptions(delta_propagation=dp)
+                queries[_query("propagation_gain", {"fi": _m(fi), "fo": _m(fo), **_assumption_fields(a)})] = \
+                    _expect(rules.propagation_gain, fi, fo, a)
+    term_lists = [[n, n], [n, L], [n + L, n, L], [Mono(), n * -1, n], [n * Fraction(1, 2) + P, n * Fraction(1, 2), n],
+                  [L, n, L, n + L, Mono()]]
+    for terms in term_lists:
+        queries[_query("prune", {"terms": _l(terms)})] = _expect(rules._prune, list(terms))
+
+
+def _run_lean(queries: list[str]) -> list[str]:
+    build = subprocess.run([LAKE, "build", "rulecheck"], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True,
+                           text=True, encoding="utf-8")
+    assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
+    bin_dir = FORMAL / ".lake" / "build" / "bin"
+    exe = bin_dir / "rulecheck.exe" if (bin_dir / "rulecheck.exe").exists() else bin_dir / "rulecheck"
+    out = subprocess.run([str(exe)], input="\n".join(queries) + "\n", capture_output=True, text=True,
+                         encoding="utf-8", timeout=300)
+    assert out.returncode == 0, out.stderr
+    lines = out.stdout.splitlines()
+    assert len(lines) == len(queries), (len(lines), len(queries))
+    return lines
+
+
+def _parse_answer(line: str):
+    assert line.startswith("ok "), line
+    fields = dict(tok.split("=", 1) for tok in line[3:].split(" "))
+    terms = () if fields["terms"] == "-" else tuple(_parse_opt(t) for t in fields["terms"].split(";"))
+    requires = () if fields["req"] == "-" else tuple(
+        tuple(_parse_mono(x) for x in item.split("<=")) for item in fields["req"].split(";"))
+    emits = () if fields["emit"] == "-" else tuple(
+        (ch, _parse_mono(m)) for ch, m in (item.split(">") for item in fields["emit"].split(";")))
+    return terms, requires, emits
+
+
+def collect() -> tuple[dict, list[str]]:
+    """All queries (query line -> expected answer) and the derivations that failed (skipped)."""
+    queries: dict = {}
+    failed = []
+    for gname, make in GRAPHS.items():
+        for aname, a in ASSUME.items():
+            if aname != "default" and gname not in FULL:
+                continue
+            for oname, opt in OPTS.items():
+                if oname not in SLOW.get(gname, OPTS) or (oname == "muon_rank" and gname not in RANKED):
+                    continue
+                try:
+                    args = _final_evaluation(make(), opt, a)
+                except (solve.DerivationError, NotImplementedError) as e:
+                    failed.append(f"{gname}/{oname}/{aname}: {type(e).__name__}")
+                    continue
+                _record(args, queries)
+                q, expected = _sweep_query(args)
+                assert queries.setdefault(q, expected) == expected, q
+    _helper_queries(queries)
+    return queries, failed
+
+
+def _mismatches(queries: dict) -> list[str]:
+    lines = list(queries)
+    return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
+            for q, ans in zip(lines, _run_lean(lines))
+            if (not ans.startswith("error") if queries[q] == ERROR
+                else ans != queries[q][1] if queries[q][0] == "sweep"
+                else not ans.startswith("ok ") or _parse_answer(ans) != queries[q])]
+
+
+def test_lean_rule_model_equals_rules_py():
+    queries, failed = collect()
+    lines = list(queries)
+    mismatches = _mismatches(queries)
+    counts: dict = {}
+    for q in lines:
+        fn = q.split(" ", 1)[0]
+        counts[fn] = counts.get(fn, 0) + 1
+    print(f"{len(lines)} distinct queries {counts}; derivations skipped: {failed}")
+    assert not mismatches, f"{len(mismatches)} disagreements, first ones:\n" + "\n".join(mismatches[:10])
+    # every op kind and every channel of every rule was exercised
+    kinds = {q.split(" kind=", 1)[1].split(" ", 1)[0] for q in lines if " kind=" in q}
+    assert kinds >= {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope",
+                     "stream", "reshape", "expand", "concat", "contract", "softmax", "attend", "residual"}, kinds
+    assert all(any(q.startswith("delta") and f" channel={c} " in q for q in lines) for c in ("shared", "local", "prop"))
+    # weight reuse (init-coherent ops) and capped Muon ranks occur among the queries
+    assert any(" ic=" in q and " ic=_ " not in q and " ic=- " not in q for q in lines)
+    assert any(" ur=" in q and " ur=- " not in q for q in lines)
+    # the whole propagation: every derivation's sweep, residual streams iterated to their fixed point
+    sweeps = [queries[q][1] for q in lines if q.startswith("sweep ")]
+    assert len(sweeps) == len({q.split(" ops=", 1)[1] for q in lines if q.startswith("sweep ")})
+    assert any(" iters=1 " not in a and " conv=1 " in a for a in sweeps), "a stream needed more than one sweep"
+
+
+def _rewired(kind: str, fn: str, wrong):
+    """rules.<fn> with op kind ``kind`` rewired to ``wrong(real, *args)``: a wiring bug."""
+    real = getattr(rules, fn)
+
+    def patched(op, *args):
+        return wrong(real, op, *args) if op.kind == kind else real(op, *args)
+    return patched
+
+
+# Re-introduce the two rule bugs found earlier (and one more wiring slip) into rules.py, in memory: the comparison must
+# see each one. 1: attention backward to the values without the sum over the keys; 2: sigmoid read as a bounded
+# activation (output scale = the input's); 3: contract backward with the operands swapped.
+WIRING_BUGS = {
+    "attend_values_no_key_sum": ("ATTEND_BACKWARD_VALUES", None),
+    "sigmoid_as_bounded": ("forward", _rewired("act", "forward", lambda real, op, xs, p, ctx:
+                                               [xs[0]] if op.attrs["fn"] == "sigmoid" else real(op, xs, p, ctx))),
+    "contract_backward_swapped": ("backward", _rewired("contract", "backward", lambda real, op, xs, g, p, f, a:
+                                                       real(op, xs[::-1], g, p, f, a))),
+}
+
+
+@pytest.mark.parametrize("bug", sorted(WIRING_BUGS))
+def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
+    name, value = WIRING_BUGS[bug]
+    if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
+        claim = getattr(rules, name)
+        value = replace(claim, terms=(tuple((k, c) for k, c in claim.terms[0] if k != "count"),) + claim.terms[1:])
+    monkeypatch.setattr(rules, name, value)
+    queries: dict = {}
+    for gname in ("attn_norm_unit", "structural"):
+        _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
+    assert _mismatches(queries), bug
+
+
+def test_sweep_comparison_sees_a_loop_change(monkeypatch):
+    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point)."""
+    args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    q, expected = _sweep_query(args)
+    assert _mismatches({q: expected})

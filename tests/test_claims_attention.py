@@ -211,3 +211,137 @@ def test_attend_backward_drives_rule(monkeypatch):
     assert dp == G + X_B + summed * F(3, 4)    # init: the noise term (count 3/4) now dominates the rule's 1/2
     _, dv = rules.backward(op, [X_A, X_B], G, None, None, rules.Assumptions())
     assert dv == G + X_A + keys * 2
+
+
+def test_mean_plus_noise_claims_need_only_uncorrelated_terms():
+    """The mean-plus-noise identities (attend forward, contract / attend backward) assume pairwise uncorrelated terms,
+    not independent ones: on values xi_1 = Z, xi_2 = S Z, xi_3 = T Z (Z uniform on {-2, -1, 1, 2}, S, T independent
+    signs; uncorrelated but dependent) the attend identity E[(sum_k p_k (mu_k + xi_k))^2] = (sum p mu)^2 +
+    (sum p^2) s^2 holds exactly, through the executed torch_ops.attend."""
+    import itertools
+    import torch
+    from tensor_engine.torch_ops import attend
+    outcomes = [(z, s, t) for z in (-2, -1, 1, 2) for s in (-1, 1) for t in (-1, 1)]
+    p = torch.tensor([[0.5, 0.3, 0.2]], dtype=torch.float64)
+    mu = torch.tensor([0.7, -1.1, 0.4], dtype=torch.float64)
+    s2 = sum(z * z for z, _, _ in outcomes) / len(outcomes)
+    second = 0.0
+    for z, s, t in outcomes:
+        v = (mu + torch.tensor([z, s * z, t * z], dtype=torch.float64))[None, :, None]   # (batch, keys, dims)
+        second += attend(p[None], v).item() ** 2 / len(outcomes)
+    xis = [[z, s * z, t * z] for z, s, t in outcomes]
+    for i, j in itertools.combinations(range(3), 2):
+        assert sum(x[i] * x[j] for x in xis) == 0
+    assert second == pytest.approx((p[0] @ mu).item() ** 2 + (p[0] ** 2).sum().item() * s2, rel=1e-12)
+
+
+def test_softmax_spread_bounds_on_executed_softmax():
+    """softmax_uniform_init (spread attention) and softmax_derivative (two-sided bounds), on the executed
+    torch_ops.causal_softmax and torch autograd of it: scores of range <= 2M on each row's unmasked keys give
+    every unmasked weight in [e^{-2M}/K, e^{2M}/K], and sum_k dS_k^2 between e^{-4M} sum (v - mean v)^2 / K^2 and
+    e^{4M} sum v^2 / K^2 (K = q + 1). Also the pmax / pmin forms with the row's own largest / smallest weight."""
+    import math
+    import torch
+    from tensor_engine.torch_ops import causal_softmax
+    T = 40
+    mask = torch.ones(T, T, dtype=torch.bool).tril()
+    for seed, spread in enumerate([0.0, 0.3, 1.0, 2.5]):
+        g = torch.Generator().manual_seed(seed)
+        s = (torch.rand(T, T, generator=g, dtype=torch.float64) * 2 - 1) * spread + 5.0   # offset: shift invariance
+        v = torch.randn(T, T, generator=g, dtype=torch.float64)
+        sr = s.clone().view(1, T, T).requires_grad_(True)
+        p = causal_softmax(sr)
+        (ds,) = torch.autograd.grad(p, sr, v.view(1, T, T))
+        p, ds = p[0].detach(), ds[0]
+        for q in range(T):
+            K = q + 1
+            row, vq = s[q, :K], v[q, :K]
+            M = (row.max() - row.min()).item() / 2            # the smallest M with s_j - s_k <= 2M
+            w = p[q, :K]
+            assert torch.all(p[q, K:] == 0)
+            assert torch.all(w >= math.exp(-2 * M) / K * (1 - 1e-12))
+            assert torch.all(w <= math.exp(2 * M) / K * (1 + 1e-12))
+            total = ds[q].pow(2).sum().item()
+            assert torch.all(ds[q, K:] == 0)                    # masked keys get no gradient
+            centred = (vq - vq.mean()).pow(2).sum().item()
+            assert total <= w.max().item() ** 2 * vq.pow(2).sum().item() * (1 + 1e-12)
+            assert total >= w.min().item() ** 2 * centred * (1 - 1e-12)
+            assert total <= math.exp(4 * M) / K ** 2 * vq.pow(2).sum().item() * (1 + 1e-12)
+            assert total >= math.exp(-4 * M) / K ** 2 * centred * (1 - 1e-12)
+        if spread == 0.0:                                     # constant scores: uniform weights, equality in (2)
+            assert torch.allclose(p[mask], (1.0 / mask.sum(1, keepdim=True).double()).expand(T, T)[mask])
+
+
+
+# ----- init coherence under weight reuse: shared query / key projections (`contract_self_diagonal`, second part) ------
+
+def test_coherent_contract_identity_on_the_executed_contract():
+    """Second part of `contract_self_diagonal` on torch_ops.contract, Monte Carlo: shared projection q = W x, k = W x'
+    with x' = x (the same position: the diagonal) and separate deterministic gains: E[a_c b_c] = rho for every c
+    gives E[S] = factor d rho, and E[S^2] >= (factor d rho)^2."""
+    import torch
+    from tensor_engine.torch_ops import contract
+    gen = torch.Generator().manual_seed(3)
+    S, d, din, factor, s = 200_000, 5, 4, 0.6, 0.9
+    W = s * torch.randn(S, d, din, generator=gen, dtype=torch.float64)
+    x = torch.randn(S, din, generator=gen, dtype=torch.float64)
+    q = torch.einsum("scj,sj->sc", W, x)
+    gq, gk = 1.5, 0.7                                       # deterministic gains (e.g. separate qk-norm gains)
+    a, b = gq * q, gk * q
+    scores = contract(a[:, None, :], b[:, None, :], 1, factor)[:, 0, 0]
+    assert torch.allclose(scores, factor * (a * b).sum(-1), rtol=1e-12)
+    rho = gq * gk * s ** 2 * din                            # E[a_c b_c] = gq gk s^2 E||x||^2
+    mean = factor * d * rho
+    assert abs(scores.mean().item() / mean - 1) < 0.02
+    assert (scores ** 2).mean().item() >= mean ** 2
+
+
+def _shared_block() -> Graph:
+    """`_block` with keys from the query projection (shared W_q = W_k): q and k are different tensors, same values."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q = g.linear(a, (heads, head_dim), "W_q")
+    k = g.linear(a, (heads, head_dim), "W_k", shared="W_q")
+    v = g.linear(a, (heads, head_dim), "W_v")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None)
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
+    h = g.add(h, g.linear(o, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def test_shared_projection_scores_are_derived_coherent():
+    from tensor_engine.provenance import init_coherence
+    coherent = {c.op for c in init_coherence(_shared_block()) if c.coherent}
+    assert coherent == {"scores"}
+    assert not any(c.coherent for c in init_coherence(_block()))
+
+
+# needs rule integration
+def test_coherent_contract_uses_the_diagonal_claim(monkeypatch):
+    op = _op(_shared_block(), "contract")
+    a, b = op.inputs
+    assert a is not b
+    size = total_size(op.attrs["over"])
+    ctx = _Ctx(rules.Assumptions(init_coherent=("scores",)))
+    (claimed,) = CONTRACT_SELF_DIAGONAL.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
+    assert rules.forward(op, [X_A, X_B], None, ctx) == [claimed] == [X_A + X_B + N + FACTOR]
+    assert rules.forward(op, [X_A, X_B], None, _Ctx(rules.Assumptions(init_coherent=()))) ==         CONTRACT_INIT_FORWARD.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
+    monkeypatch.setattr(rules, "CONTRACT_SELF_DIAGONAL", _with_terms(
+        CONTRACT_SELF_DIAGONAL, ((("a", F(1)), ("b", F(1)), ("size", F(2)), ("factor", F(1))),)))
+    assert rules.forward(op, [X_A, X_B], None, ctx) == [X_A + X_B + N * 2 + FACTOR]
+
+
+# needs rule integration
+def test_shared_projection_derivation():
+    """Derived end to end: shared-projection scores are a coherent sum at init, so unit scores need a 1/n multiplier
+    (the CLT reading gave n^-1/2, and the scores then grew like n^1/2; Tensor Programs limit: agrees with 1/n)."""
+    from tensor_engine import SGD, derive_for
+    from tests.tp_models import attention_graph, unit
+    d = derive_for(unit(lambda: attention_graph(shared_qk=True, scale_heads=False), "scores")(), SGD)
+    assert d.assumptions.init_coherent == ("scores",)
+    assert d.factors["scores"] == Mono.of(width=-1)
+    assert d.forward["scores"] == Mono()

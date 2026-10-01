@@ -5,5 +5,17 @@ import TensorEngine.Proofs.Composition
 
 namespace TensorEngine
 
+#print axioms mlp_init_forward_identity_holds
+#print axioms mlp_init_forward_scaling_holds
+#print axioms mlp_init_backward_identity_holds
+#print axioms mlp_init_backward_scaling_holds
+#print axioms residual_depth_bound_identity_holds
+#print axioms residual_depth_bound_scaling_holds
+#print axioms residual_stream_filtration_identity_holds
+#print axioms residual_stream_filtration_scaling_holds
+#print axioms gaussian_row_hypotheses
+#print axioms mlp_init_forward_gaussian
+#print axioms mlp_init_backward_gaussian
+#print axioms residual_stream_filtration_gaussian
 
 end TensorEngine

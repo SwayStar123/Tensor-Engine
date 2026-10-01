@@ -196,11 +196,17 @@ MUL_FORWARD = Claim(
     used_by="rules.forward (mul: [a + b])",
     statement=("The elementwise product as executed (`Ops.mulElem`: a * b) of two independent random entries "
                "X, Y (both with finite second moment): E[(XY)^2] = E[X^2] E[Y^2]. No mean-zero assumption "
-               "is needed, only independence of the two tensors' entries (as at init for a GLU's two "
-               "projections x = W1 u, y = W2 u of independent matrices, which are uncorrelated and, if "
-               "Gaussian, independent). Exponent: a + b. For dependent factors the exponent is the same for "
+               "is needed, only independence of the two tensors' entries. For a GLU's two projections "
+               "x = W1 u, y = W2 u at init (independent matrices, i.i.d. mean-zero entries) the entries are "
+               "independent GIVEN u, for any distribution of the weights; unconditionally they share |u|: "
+               "E[(xy)^2] = E[x^2] E[y^2] E[|u|^4] / E[|u|^2]^2 (= 1 + 2/d for a Gaussian u of dimension d), so "
+               "the identity is exact when |u| is deterministic (after a norm) and holds to leading order when "
+               "|u| concentrates. Exponent: a + b. For dependent factors the exponent is the same for "
                "a Gaussian pair but the constant changes: X = Y gives E[X^4] = 3 E[X^2]^2 (not covered by "
-               "this claim)."),
+               "this claim). Unlike the sums (`add_forward`, `residual_forward`), uncorrelatedness is NOT "
+               "enough here: the identity needs X^2 and Y^2 uncorrelated (a fourth-moment condition); "
+               "X = S Z, Y = S' Z with independent signs S, S' and one Gaussian Z are uncorrelated but "
+               "E[(XY)^2] = E[Z^4] = 3 E[X^2] E[Y^2]. So independence is kept as the hypothesis."),
     terms=((("a", F(1)), ("b", F(1))),),
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ),
@@ -240,7 +246,8 @@ MUL_BACKWARD = Claim(
                "`mul_backward_adjoint`) for an incoming gradient entry DY independent of the other factor's "
                "entry B (the standard gradient-independence approximation: in a real network the gradient is "
                "computed from a pass that used B, so this is exact only in the wide limit): "
-               "E[(DY B)^2] = E[DY^2] E[B^2]. Exponent: g + other."),
+               "E[(DY B)^2] = E[DY^2] E[B^2]. Exponent: g + other. As for `mul_forward`, uncorrelated DY, B "
+               "would not suffice (the identity needs DY^2 and B^2 uncorrelated), so independence is kept."),
     terms=((("g", F(1)), ("other", F(1))),),
     lean_identity=PROBABILITY + """
   (DY B : Ω → ℝ),
@@ -288,17 +295,19 @@ ADD_FORWARD = Claim(
     name="add_forward",
     used_by="rules.forward (bias: [x, b]; add: [a, b]; offset: [x, 1])",
     statement=("The sum of two tensors as executed (`Ops.biasAdd`: x + b; the `add` op; `Ops.offsetBy` for a "
-               "constant): for independent random entries X, Y with finite second moments and E[X] = 0 "
-               "(one of the two mean-zero suffices): E[(X + Y)^2] = E[X^2] + E[Y^2], since "
-               "E[XY] = E[X] E[Y] = 0. So the sum's scale exponent is the max of the parts' (the rule's "
-               "[x, b] / list(xs)). For a constant offset c (Y = c): E[(X + c)^2] = E[X^2] + c^2 (X mean "
-               "zero): exponent max(x, 0). If the parts are correlated or have non-zero means the sum can "
+               "constant): for random entries X, Y with finite second moments that are orthogonal, "
+               "E[XY] = 0 (the only property the identity uses: e.g. uncorrelated with one of them mean "
+               "zero; independence with E[X] = 0 implies it, `add_forward_identity_of_indep`, but so does a "
+               "dependent pair such as X = S Z, Y = S' Z with independent signs S, S' and a shared Z): "
+               "E[(X + Y)^2] = E[X^2] + E[Y^2]. So the sum's scale exponent is the max of the parts' (the "
+               "rule's [x, b] / list(xs)). For a constant offset c (Y = c): E[(X + c)^2] = E[X^2] + c^2 (X mean "
+               "zero): exponent max(x, 0). If the parts are correlated (E[XY] != 0) the sum can "
                "cancel (x = -b gives 0): the max is then only an upper bound up to a constant, see "
                "`add_bound`."),
     terms=((("a", F(1)),), (("b", F(1)),)),
     lean_identity=PROBABILITY + """
   (X Y : Ω → ℝ) (c : ℝ),
-  (MemLp X 2 → MemLp Y 2 → IndepFun X Y → ∫ ω, X ω = 0 →
+  (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
     ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
   (MemLp X 2 → ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2)
 """,
@@ -404,15 +413,18 @@ GAIN_BACKWARD = Claim(
 
 GAIN_DELTA = Claim(
     name="gain_delta",
-    used_by="rules.delta (gain: [sigma + dx, mu + x])",
+    used_by="rules.delta (gain: [sigma + dx, mu + x, grown + dx])",
     statement=("The change of a gain's output as executed (`Ops.gainMul`: x * w) when the input changes by dx and "
                "the gain by dw: (x + dx)(w + dw) - x w = dx w + x dw + dx dw, exactly; for vectors "
-               "ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic). The first two terms are the "
-               "rule's [sigma + dx, mu + x] (gain scale sigma, its update's scale mu); the second-order term "
-               "dx dw (scale dx + mu) is NOT in the rule (it IS in `_product_delta`, the rule for mul / "
-               "contract / attend): it is dominated by sigma + dx when mu <= sigma, i.e. when the gain's step "
-               "is at most its own size, and would otherwise be missing."),
-    terms=((("sigma", F(1)), ("dx", F(1))), (("mu", F(1)), ("x", F(1)))),
+               "ms(change) <= 3 (ms(dx w) + ms(x dw) + ms(dx dw)) (deterministic), the same product identity as "
+               "`mul_delta` (`_product_delta`). The rule's terms: the gain is w = w0 + G (random init part of scale "
+               "sigma, accumulated updates of scale grown), so dx w gives sigma + dx and grown + dx; x dw gives "
+               "mu + x (mu: one step's scale); dx dw gives mu + dx, which grown + dx covers (the engine's "
+               "accumulated scale equals its step's, grown = mu). In a channel without a live update (mu absent) "
+               "the change is dx w: [sigma + dx, grown + dx]. The grown / second-order term exceeds both "
+               "first-order ones only if grown > sigma AND dx > x: an input that is small at init but changes by "
+               "Theta(1), e.g. muP logits (x = n^-1/2, dx = 1) under a learned logit scale."),
+    terms=((("sigma", F(1)), ("dx", F(1))), (("mu", F(1)), ("x", F(1))), (("grown", F(1)), ("dx", F(1)))),
     lean_identity="""
 (∀ x w dx dw : ℝ,
   Ops.gainMul (x + dx) (w + dw) - Ops.gainMul x w
@@ -426,7 +438,8 @@ GAIN_DELTA = Claim(
     lean_scaling="""
 ∀ (N σ δ μ ξ : ℝ), 0 < N →
   (N ^ ({c0_sigma} * σ + {c0_dx} * δ)) ^ 2 = (N ^ σ) ^ 2 * (N ^ δ) ^ 2 ∧
-  (N ^ ({c1_mu} * μ + {c1_x} * ξ)) ^ 2 = (N ^ μ) ^ 2 * (N ^ ξ) ^ 2
+  (N ^ ({c1_mu} * μ + {c1_x} * ξ)) ^ 2 = (N ^ μ) ^ 2 * (N ^ ξ) ^ 2 ∧
+  (N ^ ({c2_grown} * μ + {c2_dx} * δ)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δ) ^ 2
 """,
 )
 
@@ -458,24 +471,30 @@ BROADCAST_BACKWARD_ADJOINT = Claim(
 
 BROADCAST_BACKWARD_SUM = Claim(
     name="broadcast_backward_sum",
-    used_by="rules.param_activation (bias, norm: gradient_sum_gain) and rules.backward (expand)",
+    used_by="rules.param_activation (bias, norm) and rules.backward (expand)",
     statement=("The gradient of a bias broadcast over K rows (`Ops.biasVjpB`) or of a feature repeated K times "
-               "(`Ops.expandVjp`) is the sum over the K incoming gradient entries dy_c = m + xi_c (xi_c independent, "
-               "mean zero, second moment s^2; m a common part, e.g. what training aligns): "
-               "E[(sum_c dy_c)^2] = K^2 m^2 + K s^2 (the same identity as `sum_of_mean_plus_noise`, here for "
-               "the executed backward ops). With K = N^copies: exponent max(copies + mean, copies/2 + noise): "
-               "coherent (m) when training has aligned the entries, a CLT sum (xi) at init. Independence "
-               "across copies is the assumption, and fails for copies that see the same data (e.g. heads "
-               "sharing a query)."),
+               "(`Ops.expandVjp`) is the sum over the K incoming gradient entries dy_c = m + xi_c (xi_c mean zero, "
+               "of finite second moment s_c^2 = E[xi_c^2] and pairwise uncorrelated, E[xi_c xi_c'] = 0 for "
+               "c != c'; m a common part, e.g. what training aligns): E[(sum_c dy_c)^2] = K^2 m^2 + sum_c s_c^2; "
+               "for a common s_c = s this is K^2 m^2 + K s^2 (`broadcast_backward_sum_identity_equal_moments`; "
+               "the same identity as `sum_of_mean_plus_noise`, here for the executed backward ops). Only second "
+               "moments enter: independence implies the hypothesis (`broadcast_backward_sum_identity_of_indep`) "
+               "but is not needed (e.g. xi_c = S_c Z with independent signs S_c and one shared Z are dependent "
+               "and uncorrelated). The exponent reading takes the copies' moments at one scale s = N^noise "
+               "(sum_c s_c^2 = K s^2); if they differ it is an upper bound with s^2 the largest s_c^2 (and exact "
+               "up to a constant when they are all of that scale). "
+               "With K = N^copies: exponent max(copies + mean, copies/2 + noise): coherent (m) "
+               "when training has aligned the entries, a CLT sum (xi) at init. Uncorrelatedness across copies "
+               "is the assumption, and fails for copies whose noise is correlated (e.g. heads sharing a query "
+               "that see the same data)."),
     terms=((("copies", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("noise", F(1)))),
     lean_identity=PROBABILITY + """
-  (K n : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n),
+  (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (j : Fin n),
   (∀ c, MemLp (ξ c) 2) →
-  iIndepFun ξ →
+  (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
   (∀ c, ∫ ω, ξ c ω = 0) →
-  (∀ c, ∫ ω, (ξ c ω) ^ 2 = s ^ 2) →
-  ∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 ∧
-  ∫ ω, (Ops.expandVjp (fun _ c => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2
+  ∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2 ∧
+  ∫ ω, (Ops.expandVjp (fun _ c => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + ∑ c, ∫ ω, (ξ c ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N k μ σ : ℝ), 0 < N →
@@ -486,22 +505,26 @@ BROADCAST_BACKWARD_SUM = Claim(
 
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
-    used_by="rules.param_activation (gain, lerp weight, normalized-residual step: x + gradient_sum_gain)",
+    used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
     statement=("The gradient of a gain vector broadcast over K rows (`Ops.gainVjpW dy x j = sum_c dy_cj x_cj`) for "
-               "incoming gradient entries dy_c = m + xi_c (xi_c independent, mean zero, second moment s^2) and "
-               "fixed x: E[(sum_c x_c (m + xi_c))^2] = (sum_c x_c)^2 m^2 + (sum_c x_c^2) s^2. With K = N^copies "
+               "incoming gradient entries dy_c = m + xi_c (xi_c mean zero, of finite second moment "
+               "s_c^2 = E[xi_c^2], pairwise uncorrelated: E[xi_c xi_c'] = 0 for c != c'; independence implies "
+               "this, `gain_param_gradient_identity_of_indep`, but is not needed) and fixed x: "
+               "E[(sum_c x_c (m + xi_c))^2] = (sum_c x_c)^2 m^2 + sum_c x_c^2 s_c^2; for a common s_c = s, "
+               "(sum_c x_c)^2 m^2 + (sum_c x_c^2) s^2 (`gain_param_gradient_identity_equal_moments`). The "
+               "exponent reading takes the s_c at one scale N^noise; if they differ it is an upper bound with "
+               "s^2 the largest s_c^2. With K = N^copies "
                "entries x_c of scale N^x that do not cancel in sum_c x_c (e.g. one sign, or a common part): "
                "exponent max(copies + x + mean, copies/2 + x + noise); for entries x_c of random sign "
                "(sum_c x_c)^2 ~ K x^2 and the coherent term is an over-estimate."),
     terms=((("copies", F(1)), ("x", F(1)), ("mean", F(1))), (("copies", F(1, 2)), ("x", F(1)), ("noise", F(1)))),
     lean_identity=PROBABILITY + """
-  (K n : ℕ) (m s : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n),
+  (K n : ℕ) (m : ℝ) (ξ : Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ) (j : Fin n),
   (∀ c, MemLp (ξ c) 2) →
-  iIndepFun ξ →
+  (∀ c c', c ≠ c' → ∫ ω, ξ c ω * ξ c' ω = 0) →
   (∀ c, ∫ ω, ξ c ω = 0) →
-  (∀ c, ∫ ω, (ξ c ω) ^ 2 = s ^ 2) →
   ∫ ω, (Ops.gainVjpW (fun c _ => m + ξ c ω) x j) ^ 2
-    = (∑ c, x c j) ^ 2 * m ^ 2 + (∑ c, x c j ^ 2) * s ^ 2
+    = (∑ c, x c j) ^ 2 * m ^ 2 + ∑ c, x c j ^ 2 * ∫ ω, (ξ c ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N k ξ μ σ : ℝ), 0 < N →
@@ -518,24 +541,37 @@ RESIDUAL_FORWARD = Claim(
     used_by="rules.forward (residual: branches summed over depth stay within the stream's scale at init)",
     statement=("A stream x0 through L residual blocks as executed (`Ops.residualStack`: L applications of "
                "`Ops.residualAdd`, h <- h + factor * branch_l, = torch_ops.residual L times) whose branches b_l "
-               "are independent, mean zero and of second moment s^2 (and the stream's start x0 fixed, or random and "
-               "independent of the branches, by conditioning, with x0^2 read as E[x0^2]): "
-               "E[(output)^2] = x0^2 + L factor^2 s^2. This is the CLT stack identity the rule's depth term rests "
-               "on; its hypothesis is an approximation at init, since block l's branch is computed from the "
-               "stream, which contains the earlier branches (it is exact when the blocks' branches are "
-               "independent of each other, as random-weight blocks make them to leading order). Exponent: "
+               "are mean zero, of finite second moment s_l^2 = E[b_l^2] and pairwise uncorrelated, "
+               "E[b_l b_l'] = 0 for l != l': E[(output)^2] = x0^2 + factor^2 sum_l s_l^2; for a common s_l = s, "
+               "x0^2 + L factor^2 s^2 (`residual_forward_identity_equal_moments`). This is the CLT stack identity "
+               "the rule's depth term rests on. x0 is a fixed number; for a random start apply the identity "
+               "given x0: when the branches' last weights are independent of x0 (below) the hypotheses hold "
+               "given x0, so E[out^2 | x0] = x0^2 + factor^2 sum_l E[b_l^2 | x0], and averaging gives "
+               "E[x0^2] + factor^2 sum_l s_l^2 (the equal-moment form needs s_l not to depend on x0, which holds "
+               "for pre-norm blocks with Gaussian weights, since |norm(h)|^2 = d up to the norm's eps). Only "
+               "second moments enter: independent branches satisfy the hypothesis "
+               "(`residual_forward_identity_of_indep`), but it does not need independence, and that matters, "
+               "since block l's branch is computed from the stream, which contains the earlier branches, so the "
+               "branches are in general dependent (single-token pre-norm blocks with Gaussian weights give "
+               "exactly independent branches; dependence comes from blocks without a norm, norm gains, several "
+               "tokens sharing the weights). At init the uncorrelatedness is exact for branches whose last op is "
+               "a random matrix W_l with E[W_l] = 0 entrywise, independent of x0, of all earlier blocks' weights "
+               "and of the block's own other weights, with f(h_l) b_l' integrable: b_l = W_l f(h_l) gives "
+               "E[b_l b_l'] = E[W_l] E[f(h_l) b_l'] = 0 for l' < l, and E[b_l] = 0. The per-branch moments may "
+               "differ (without a norm they grow with depth, as the stream does); the exponent reading takes them "
+               "at one scale N^branch (sum_l s_l^2 = L s^2): an upper bound with s^2 the largest s_l^2 if they "
+               "differ, exact up to a constant when all are of that scale (equal for pre-norm blocks). Exponent: "
                "max(stream, factor + depth/2 + branch); the rule requires the second term to be <= the first "
                "(the stream is not dominated by the branches) and returns [stream]. For branches that share a "
                "common part (what training aligns) the sum is coherent, L^2 instead of L: "
                "`sum_of_mean_plus_noise` (the rule's `sum_gains`)."),
     terms=((("stream", F(1)),), (("factor", F(1)), ("depth", F(1, 2)), ("branch", F(1)))),
     lean_identity=PROBABILITY + """
-  (L : ℕ) (a x0 s : ℝ) (b : Fin L → Ω → ℝ),
+  (L : ℕ) (a x0 : ℝ) (b : Fin L → Ω → ℝ),
   (∀ l, MemLp (b l) 2) →
-  iIndepFun b →
+  (∀ l l', l ≠ l' → ∫ ω, b l ω * b l' ω = 0) →
   (∀ l, ∫ ω, b l ω = 0) →
-  (∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) →
-  ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + (L : ℝ) * (a ^ 2 * s ^ 2)
+  ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + a ^ 2 * ∑ l, ∫ ω, (b l ω) ^ 2
 """,
     lean_scaling="""
 ∀ (N ς k κ β : ℝ), 0 < N →
@@ -639,7 +675,9 @@ LERP_FORWARD = Claim(
     used_by="rules.forward (lerp: [a, sigma + b, sigma + a])",
     statement=("`torch.lerp` as executed (`Ops.lerpMix`: ATen's two-branch formula start + w (end - start) for "
                "|w| < 1/2, end - (end - start)(1 - w) otherwise) equals a + w (b - a) exactly, for every weight. "
-               "For independent, mean-zero entries X, Y and a fixed weight w: E[lerp(X, Y, w)^2] = "
+               "For orthogonal entries X, Y (finite second moments, E[XY] = 0: the only property used; "
+               "independent mean-zero entries satisfy it, `lerp_forward_identity_of_indep`, and so do "
+               "dependent uncorrelated ones) and a fixed weight w: E[lerp(X, Y, w)^2] = "
                "(1 - w)^2 E[X^2] + w^2 E[Y^2]. Deterministically (any entries), lerp^2 <= 3 (a^2 + w^2 b^2 + w^2 a^2): "
                "the three terms of the rule's forward, so the output's scale is the max of them up to a "
                "constant, with an exponent equal to it unless terms cancel (at w = 1 the output is b and the "
@@ -650,7 +688,7 @@ LERP_FORWARD = Claim(
   (X Y : Ω → ℝ) (w : ℝ),
   (∀ a b : ℝ, Ops.lerpMix a b w = a + w * (b - a)) ∧
   (∀ a b : ℝ, (Ops.lerpMix a b w) ^ 2 ≤ 3 * (a ^ 2 + w ^ 2 * b ^ 2 + w ^ 2 * a ^ 2)) ∧
-  (MemLp X 2 → MemLp Y 2 → IndepFun X Y → ∫ ω, X ω = 0 → ∫ ω, Y ω = 0 →
+  (MemLp X 2 → MemLp Y 2 → ∫ ω, X ω * Y ω = 0 →
     ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 = (1 - w) ^ 2 * (∫ ω, (X ω) ^ 2) + w ^ 2 * ∫ ω, (Y ω) ^ 2)
 """,
     lean_scaling="""
@@ -693,20 +731,31 @@ LERP_BACKWARD = Claim(
 
 LERP_DELTA = Claim(
     name="lerp_delta",
-    used_by="rules.delta (lerp: [da, sigma + db, sigma + da, mu + a, mu + b])",
+    used_by="rules.delta (lerp: [da, sigma + db, sigma + da, mu + a, mu + b, grown + db, grown + da])",
     statement=("The change of `torch.lerp` as executed (`Ops.lerpMix`) when start, end and weight change by da, "
                "db, dw: lerp(a + da, b + db, w + dw) - lerp(a, b, w) = (1 - w) da + w db + dw (b - a) + "
-               "dw (db - da), exactly. The first four terms are the rule's five (da with the O(1) factor 1 - w, "
-               "sigma + db, sigma + da from the w da / w db parts, mu + a and mu + b from dw (b - a)); the "
-               "second-order terms dw db and dw da (scales mu + db, mu + da) are NOT in the rule: they are "
-               "dominated when the weight's own update mu is <= 0 (an O(1)-bounded step of the learned "
-               "weight), and would otherwise be missing."),
+               "dw (db - da), exactly; for vectors ms(change) <= 7 (ms(da) + ms(w db) + ms(w da) + ms(dw a) + "
+               "ms(dw b) + ms(dw db) + ms(dw da)) (deterministic), so the change's scale is at most the max of the "
+               "seven terms' (an upper bound: terms can cancel, e.g. b = a). The rule's terms: da (the O(1) factor "
+               "1 - w), the weight w = w0 + G (init part of scale sigma, accumulated updates of scale grown) in "
+               "w db / w da (sigma + db, sigma + da, and grown + db, grown + da), mu + a and mu + b (dw (b - a), mu "
+               "one step's scale), and the second-order dw db / dw da (mu + db, mu + da), which grown + db / "
+               "grown + da cover (the engine's accumulated scale equals its step's, grown = mu). In a channel "
+               "without a live update only the da / db terms remain. The grown terms exceed the others only if "
+               "grown > sigma and db > b (or da > a)."),
     terms=((("da", F(1)),), (("sigma", F(1)), ("db", F(1))), (("sigma", F(1)), ("da", F(1))),
-           (("mu", F(1)), ("a", F(1))), (("mu", F(1)), ("b", F(1)))),
+           (("mu", F(1)), ("a", F(1))), (("mu", F(1)), ("b", F(1))),
+           (("grown", F(1)), ("db", F(1))), (("grown", F(1)), ("da", F(1)))),
     lean_identity="""
-∀ a b w da db dw : ℝ,
+(∀ a b w da db dw : ℝ,
   Ops.lerpMix (a + da) (b + db) (w + dw) - Ops.lerpMix a b w
-    = (1 - w) * da + w * db + dw * (b - a) + dw * (db - da)
+    = (1 - w) * da + w * db + dw * (b - a) + dw * (db - da)) ∧
+  ∀ (n : ℕ) (a b w da db dw : Fin n → ℝ),
+    Ops.meanSquare n (fun i => Ops.lerpMix (a i + da i) (b i + db i) (w i + dw i) - Ops.lerpMix (a i) (b i) (w i))
+      ≤ 7 * (Ops.meanSquare n da + Ops.meanSquare n (fun i => w i * db i)
+        + Ops.meanSquare n (fun i => w i * da i) + Ops.meanSquare n (fun i => dw i * a i)
+        + Ops.meanSquare n (fun i => dw i * b i) + Ops.meanSquare n (fun i => dw i * db i)
+        + Ops.meanSquare n (fun i => dw i * da i))
 """,
     lean_scaling="""
 ∀ (N α β σ δa δb μ : ℝ), 0 < N →
@@ -714,7 +763,9 @@ LERP_DELTA = Claim(
   (N ^ ({c1_sigma} * σ + {c1_db} * δb)) ^ 2 = (N ^ σ) ^ 2 * (N ^ δb) ^ 2 ∧
   (N ^ ({c2_sigma} * σ + {c2_da} * δa)) ^ 2 = (N ^ σ) ^ 2 * (N ^ δa) ^ 2 ∧
   (N ^ ({c3_mu} * μ + {c3_a} * α)) ^ 2 = (N ^ μ) ^ 2 * (N ^ α) ^ 2 ∧
-  (N ^ ({c4_mu} * μ + {c4_b} * β)) ^ 2 = (N ^ μ) ^ 2 * (N ^ β) ^ 2
+  (N ^ ({c4_mu} * μ + {c4_b} * β)) ^ 2 = (N ^ μ) ^ 2 * (N ^ β) ^ 2 ∧
+  (N ^ ({c5_grown} * μ + {c5_db} * δb)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δb) ^ 2 ∧
+  (N ^ ({c6_grown} * μ + {c6_da} * δa)) ^ 2 = (N ^ μ) ^ 2 * (N ^ δa) ^ 2
 """,
 )
 
@@ -749,25 +800,34 @@ RESHAPE_FORWARD = Claim(
 
 CONCAT_FORWARD = Claim(
     name="concat_forward",
-    used_by="rules.forward / rules.delta (concat: [a, b], the max over the parts)",
+    used_by=("rules._concat: forward / delta (concat: per part, scale + (size - total) / 2, the max over the parts; "
+             "total = rules.concat_total) and the training term of rules.backward (concat)"),
     statement=("The concatenation of two feature vectors as executed (`Ops.concat2` = torch.cat) has mean square "
-               "ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), a weighted average (exact), hence "
-               "<= max(ms a, ms b), and >= m/(m+n) ms(a) and >= n/(m+n) ms(b). So the output's scale is the "
-               "max of the parts' scales exactly when the parts' sizes are comparable (m/(m+n) and n/(m+n) "
-               "bounded below: the rule's [a, b], e.g. the two halves of a rotary embedding); for a part "
-               "whose size is a vanishing fraction of the total the true scale is smaller than the rule's "
-               "max (an over-estimate). Deterministic; more than two parts follow by induction."),
-    terms=((("a", F(1)),), (("b", F(1)),)),
+               "ms(cat(a, b)) = (m ms(a) + n ms(b)) / (m + n), the size-weighted mean (exact); each part's share "
+               "m ms(a) / (m + n) is a lower bound and the sum of the shares is at most twice the larger, so "
+               "ms(cat) is the max of the shares up to a factor 2. Stated for two parts; k parts: the exact "
+               "identity sum_i size_i ms_i / sum_i size_i follows by nesting, and k shares sum to at most k times "
+               "the largest (not proved in Lean for k > 2). In exponents (m = N^size_a, n = N^size_b, "
+               "m + n = N^total; the rule takes total = the largest part's size, the leading order of the sum, and "
+               "refuses parts growing along different axes): the output's scale is exactly "
+               "max(a + (size_a - total) / 2, b + (size_b - total) / 2). Parts of comparable size give the max of "
+               "their scales; a part that is a vanishing fraction of the total is diluted by it (a size-1 part at "
+               "scale N next to a size-N part at scale 1 gives N^(1/2), not N). Deterministic."),
+    terms=((("a", F(1)), ("size_a", F(1, 2)), ("total", F(-1, 2))),
+           (("b", F(1)), ("size_b", F(1, 2)), ("total", F(-1, 2)))),
     lean_identity="""
 ∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ),
   ((m : ℝ) + n) * Ops.meanSquare (m + n) (Ops.concat2 a b) = m * Ops.meanSquare m a + n * Ops.meanSquare n b ∧
   (0 < m + n → Ops.meanSquare (m + n) (Ops.concat2 a b) ≤ max (Ops.meanSquare m a) (Ops.meanSquare n b)) ∧
   ((m : ℝ) / (m + n) * Ops.meanSquare m a ≤ Ops.meanSquare (m + n) (Ops.concat2 a b)) ∧
-  ((n : ℝ) / (m + n) * Ops.meanSquare n b ≤ Ops.meanSquare (m + n) (Ops.concat2 a b))
+  ((n : ℝ) / (m + n) * Ops.meanSquare n b ≤ Ops.meanSquare (m + n) (Ops.concat2 a b)) ∧
+  (Ops.meanSquare (m + n) (Ops.concat2 a b)
+    ≤ 2 * max ((m : ℝ) / (m + n) * Ops.meanSquare m a) ((n : ℝ) / (m + n) * Ops.meanSquare n b))
 """,
     lean_scaling="""
-∀ (N α β : ℝ), 0 < N →
-  max ((N ^ α) ^ 2) ((N ^ β) ^ 2) = max ((N ^ ({c0_a} * α)) ^ 2) ((N ^ ({c1_b} * β)) ^ 2)
+∀ (N α β sa sb t : ℝ), 0 < N →
+  (N ^ ({c0_a} * α + {c0_size_a} * sa + {c0_total} * t)) ^ 2 = N ^ sa * (N ^ α) ^ 2 / N ^ t ∧
+  (N ^ ({c1_b} * β + {c1_size_b} * sb + {c1_total} * t)) ^ 2 = N ^ sb * (N ^ β) ^ 2 / N ^ t
 """,
 )
 
@@ -806,7 +866,16 @@ CLAIMS: tuple[Claim, ...] = (
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ("gaussian_relu_sq", "integral_odd_gaussian", "Ops.residualStack_eq",
-                                   "Ops.lerpMix_real")
+                                   "Ops.lerpMix_real",
+                                   # the earlier independence versions of the weakened (pairwise-uncorrelated)
+                                   # identities, proved as corollaries of the new ones
+                                   "add_forward_identity_of_indep", "lerp_forward_identity_of_indep",
+                                   "broadcast_backward_sum_identity_of_indep",
+                                   "gain_param_gradient_identity_of_indep", "residual_forward_identity_of_indep",
+                                   # the common-second-moment (s^2) forms of the per-term-moment identities
+                                   "broadcast_backward_sum_identity_equal_moments",
+                                   "gain_param_gradient_identity_equal_moments",
+                                   "residual_forward_identity_equal_moments")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

@@ -41,7 +41,7 @@ from ..exponents import Envelope, Mono
 from ..graph import Graph, Op, Tensor
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
-from .series import Scalar, Series, par_generic, par_merge
+from .series import Scalar, Series, par_generic, par_merge, source
 from .tape import Layout, Node, Tape
 from .updates import AdamPairs, FiniteRank, Hyper, adam_direction, leading_common, muon_core
 
@@ -308,7 +308,7 @@ class LimitModel:
         value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
             return Node(Series(), axes, shape, key)
-        parity = {} if torch.equal(value, again) else {key: -1}     # a random init is a parity source
+        parity = {} if torch.equal(value, again) else source(key)   # a random init is a parity source
         return Node(Series.of(value, init.exp, parity), axes, shape, key)
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
@@ -410,7 +410,7 @@ class LimitModel:
             f = self.factor(op)
             if (f.coef, f.exp) != (1.0, 0):
                 out = tp.scale(out, f, name)
-                if name in self.fluctuations:
+                if self._fluct_step == 0 and name in self.fluctuations:     # once: forward runs at every step
                     e, c = self.fluctuations[name]
                     self.fluctuations[name] = (e + f.exp, c * abs(f.coef))
         elif k in ("bias", "add"):                      # sums

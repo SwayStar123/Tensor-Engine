@@ -528,4 +528,59 @@ theorem rotated_rank_one_identity_holds : rotated_rank_one_identity := by
   rw [hM, ← hL i, ← hR j]
   simp [Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply, ite_and, mul_ite, ite_mul]
 
+/-! ### SOAP's damping on a rank-one gradient (two-sided and one-sided) -/
+
+theorem rotated_damping_scaling_holds : rotated_damping_scaling := by
+  intro N α β fo fi hN
+  have h : ∀ f x : ℝ, Real.sqrt (N ^ f * (N ^ x) ^ 2) = N ^ (f / 2 + x) := by
+    intro f x
+    rw [rpow_sq_eq hN, ← Real.rpow_add hN, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
+    congr 1; ring
+  rw [h, h, ← Real.rpow_add hN]
+  congr 1; ring
+
+theorem rotated_damping_identity_holds : rotated_damping_identity := by
+  intro m n a b ha hb ε hε QL QR hQL hQR hL hR G hG
+  obtain ⟨part1, -, -⟩ := rotated_rank_one_identity_holds m n a b ha hb QL QR hQL hQR hL hR G hG
+  subst hG
+  have sa : 0 < Real.sqrt (a ⬝ᵥ a) := by
+    refine Real.sqrt_pos.mpr (lt_of_le_of_ne (Finset.sum_nonneg fun i _ => mul_self_nonneg _) ?_)
+    exact Ne.symm fun h => ha (dotProduct_self_eq_zero.mp h)
+  have sb : 0 < Real.sqrt (b ⬝ᵥ b) := by
+    refine Real.sqrt_pos.mpr (lt_of_le_of_ne (Finset.sum_nonneg fun i _ => mul_self_nonneg _) ?_)
+    exact Ne.symm fun h => hb (dotProduct_self_eq_zero.mp h)
+  have haq : ∀ k, a k = Real.sqrt (a ⬝ᵥ a) * QL k 0 := by
+    intro k; rw [hL k]; field_simp
+  refine ⟨fun i j => ?_, fun i j => ?_⟩
+  · -- two-sided: the damped Adam ratio on the single rotated entry |a||b|
+    have hM : (Matrix.of fun k l => (QLᵀ * vecMulVec a b * QR) k l
+          / (Real.sqrt ((QLᵀ * vecMulVec a b * QR) k l ^ 2) + ε))
+        = Matrix.of (fun k l => if k = 0 ∧ l = 0 then
+            Real.sqrt (a ⬝ᵥ a) * Real.sqrt (b ⬝ᵥ b) / (Real.sqrt (a ⬝ᵥ a) * Real.sqrt (b ⬝ᵥ b) + ε)
+          else 0) := by
+      ext k l
+      simp only [Matrix.of_apply, part1]
+      split_ifs
+      · rw [Real.sqrt_sq (by positivity)]
+      · simp
+    rw [hM, ← hL i, ← hR j]
+    simp [Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply, ite_and, mul_ite, ite_mul]
+    ring
+  · -- one-sided (left): the rotated gradient is the single row |a| b
+    have hrot : ∀ k l, (QLᵀ * vecMulVec a b) k l = (if k = 0 then Real.sqrt (a ⬝ᵥ a) else 0) * b l := by
+      intro k l
+      rw [Matrix.mul_vecMulVec, Matrix.vecMulVec_apply, ← rot_vec QL hQL a _ haq k]
+      simp only [Matrix.mulVec, dotProduct, Matrix.transpose_apply]
+    have hM : (Matrix.of fun k l => (QLᵀ * vecMulVec a b) k l
+          / (Real.sqrt ((QLᵀ * vecMulVec a b) k l ^ 2) + ε))
+        = Matrix.of (fun k l => if k = 0 then
+            Real.sqrt (a ⬝ᵥ a) * b l / (Real.sqrt (a ⬝ᵥ a) * |b l| + ε) else 0) := by
+      ext k l
+      simp only [Matrix.of_apply, hrot]
+      split_ifs
+      · rw [Real.sqrt_sq_eq_abs, abs_mul, abs_of_pos sa]
+      · simp
+    rw [hM, ← hL i]
+    simp [Matrix.mul_apply, Matrix.of_apply, mul_ite]
+
 end TensorEngine

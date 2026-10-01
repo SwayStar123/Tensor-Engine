@@ -41,7 +41,7 @@ def rms_norm_output_nonuniform_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
 
-/-- The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: gain * dy with a gain, dy without; this is the vector-Jacobian product torch autograd of `torch_ops.norm` w.r.t. x computes, checked by tests/test_lean_differential_norm.py; that it is the adjoint of the derivative of the forward op is `rms_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and ms + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the output gradient's, gain the gain's entry scale, x the input RMS), assuming ms >> eps. That reading is exact when T^2 is small against n mean(u^2) ms (u independent of x's direction, as at init: the deficit is then ~2/n relative) and an over-estimate when u has a large component along x (radial gradient: u = lambda x gives mean(dx^2) = mean(u^2) / (ms+eps) (eps/(ms+eps))^2, zero for eps = 0).
+/-- The backward map of RMSNorm as executed (`Ops.rmsnormVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / (n r^3), r = sqrt(ms + eps), ms = mean_j x_j^2, u the gradient at the normalised output: gain * dy with a gain, dy without; this is the vector-Jacobian product torch autograd of `torch_ops.norm` w.r.t. x computes, checked by tests/test_lean_differential_norm.py; that it is the adjoint of the derivative of the forward op is `rms_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and ms + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - ms/(ms+eps)) / (n^2 (ms+eps)^2). Hence mean(dx^2) <= mean(u^2) / (ms + eps), with equality iff T = 0 (the gradient orthogonal to the input). The rule reads this bound as the gradient's scale: exponent g + gain - x (g the output gradient's, gain the gain's entry scale, x the input RMS), assuming ms >> eps. With the radial share cos^2(u, x) = T^2 / (n^2 ms mean(u^2)) and r = ms/(ms+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps) (r (2 - r) = 1 - (eps/(ms+eps))^2 <= 1), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(ms+eps) (both proved). The reading assumes the radial share stays below a constant c < 1; then it is exact in exponent, two-sided within the factor 1 - c. Independent of x's direction (init) cos^2 ~ 1/n; measured in a 2-layer qk-norm transformer trained with the engine's Adam lrs (d_model 32-256, up to 1000 steps) cos^2 <= 0.2 for every norm, flat or decreasing in width (docs/findings.md, round-2 rule findings). A purely radial gradient (u = lambda x) gives mean(u^2)/(ms+eps) (eps/(ms+eps))^2, but that would mean no gradient reaches the norm's input.
     Used by: rules.backward (norm, rms kind: gradient = gain times the output gradient over the input RMS). -/
 def rms_norm_backward_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.meanSquare n x + eps →
@@ -51,7 +51,14 @@ def rms_norm_backward_identity : Prop :=
             / ((n : ℝ) ^ 2 * (Ops.meanSquare n x + eps) ^ 2) ∧
       Ops.meanSquare n (Ops.rmsnormVjp eps u x) ≤ Ops.meanSquare n u / (Ops.meanSquare n x + eps) ∧
       (Ops.meanSquare n (Ops.rmsnormVjp eps u x) = Ops.meanSquare n u / (Ops.meanSquare n x + eps)
-        ↔ ∑ j, u j * x j = 0)
+        ↔ ∑ j, u j * x j = 0) ∧
+      (∀ c : ℝ, (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+        Ops.meanSquare n (Ops.rmsnormVjp eps u x)
+          = (1 - c * (Ops.meanSquare n x / (Ops.meanSquare n x + eps))
+                * (2 - Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
+            * (Ops.meanSquare n u / (Ops.meanSquare n x + eps))) ∧
+      (∀ c : ℝ, 0 ≤ c → (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+        (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x))
 
 /-- Exponent reading of `rms_norm_backward_identity` (coefficients generated from the engine). -/
 def rms_norm_backward_scaling : Prop :=
@@ -83,7 +90,7 @@ def l2_norm_output_scaling : Prop :=
   ∀ (N γ f : ℝ), 0 < N →
     (N ^ γ) ^ 2 / N ^ f = (N ^ ((1 : ℝ) * γ + ((-1 : ℝ) / 2) * f)) ^ 2
 
-/-- The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the vector-Jacobian product of `torch_ops.norm(kind='l2')` w.r.t. x, checked by tests/test_lean_differential_norm.py; adjoint of the derivative: `l2_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and S + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (S + eps) - T^2 (2 - S/(S+eps)) / (n (S+eps)^2). Hence mean(dx^2) <= mean(u^2) / (S + eps), with equality iff T = 0. With S = D ms (D = n the size of the normalised dims, ms the input's mean square) the rule reads the bound as the gradient's scale: exponent g + gain - size/2 - x (the l2 shift of -size/2 plus the RMSNorm rule's g + gain - x), assuming S >> eps. Same exactness remarks as `rms_norm_backward`: exact for u independent of x's direction (relative deficit ~2/n), an over-estimate for a radial gradient.
+/-- The backward map of the unit-L2 norm as executed (`Ops.l2normVjp`: dx_i = u_i / r - x_i (sum_j u_j x_j) / r^3, r = sqrt(S + eps), S = sum_j x_j^2, u = gain * dy or dy; the vector-Jacobian product of `torch_ops.norm(kind='l2')` w.r.t. x, checked by tests/test_lean_differential_norm.py; adjoint of the derivative: `l2_norm_backward_adjoint`). For every u and x with n > 0, eps >= 0 and S + eps > 0, with T = sum_j u_j x_j: mean(dx^2) = mean(u^2) / (S + eps) - T^2 (2 - S/(S+eps)) / (n (S+eps)^2). Hence mean(dx^2) <= mean(u^2) / (S + eps), with equality iff T = 0. With S = D ms (D = n the size of the normalised dims, ms the input's mean square) the rule reads the bound as the gradient's scale: exponent g + gain - size/2 - x (the l2 shift of -size/2 plus the RMSNorm rule's g + gain - x), assuming S >> eps. With cos^2(u, x) = T^2 / (n mean(u^2) S) and r = S/(S+eps), exactly mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(S+eps), and if cos^2 <= c then mean(dx^2) >= (1 - c) mean(u^2)/(S+eps) (both proved). Same reading as `rms_norm_backward`: it assumes the radial share stays below a constant c < 1 (init: ~1/n; measured <= 0.2 in training, see there); a purely radial gradient would be an over-estimate.
     Used by: rules.backward (norm, l2 kind: g + gain + l2_shift - x). -/
 def l2_norm_backward_identity : Prop :=
   ∀ (n : ℕ) (eps : ℝ) (u x : Fin n → ℝ), 0 < n → 0 ≤ eps → 0 < Ops.sumSq n x + eps →
@@ -93,7 +100,13 @@ def l2_norm_backward_identity : Prop :=
             / ((n : ℝ) * (Ops.sumSq n x + eps) ^ 2) ∧
       Ops.meanSquare n (Ops.l2normVjp eps u x) ≤ Ops.meanSquare n u / (Ops.sumSq n x + eps) ∧
       (Ops.meanSquare n (Ops.l2normVjp eps u x) = Ops.meanSquare n u / (Ops.sumSq n x + eps)
-        ↔ ∑ j, u j * x j = 0)
+        ↔ ∑ j, u j * x j = 0) ∧
+      (∀ c : ℝ, (∑ j, u j * x j) ^ 2 = c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+        Ops.meanSquare n (Ops.l2normVjp eps u x)
+          = (1 - c * (Ops.sumSq n x / (Ops.sumSq n x + eps)) * (2 - Ops.sumSq n x / (Ops.sumSq n x + eps)))
+            * (Ops.meanSquare n u / (Ops.sumSq n x + eps))) ∧
+      (∀ c : ℝ, 0 ≤ c → (∑ j, u j * x j) ^ 2 ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) →
+        (1 - c) * (Ops.meanSquare n u / (Ops.sumSq n x + eps)) ≤ Ops.meanSquare n (Ops.l2normVjp eps u x))
 
 /-- Exponent reading of `l2_norm_backward_identity` (coefficients generated from the engine). -/
 def l2_norm_backward_scaling : Prop :=

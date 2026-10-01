@@ -31,7 +31,8 @@ WINDOW = Fraction(1)
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
 
-from ..provenance import odd_product, par_even, par_generic, par_merge, par_mul  # noqa: E402,F401
+from ..provenance import (_without_own, odd_product, par_even, par_generic, par_merge, par_mul, source,  # noqa: E402,F401
+                          zdot_parity)
 
 
 # ----- terms and series -------------------------------------------------------------------------

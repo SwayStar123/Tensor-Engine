@@ -143,3 +143,27 @@ def test_l2_norm_output_claim_drives_the_rule(monkeypatch):
     monkeypatch.setattr(rules, "L2_NORM_OUTPUT", changed, raising=False)
     assert rules._l2_shift(op) == -size / 3
     assert rules.forward(op, [X], None, _Ctx()) == [-size / 3]
+
+
+def test_norm_backward_radial_share_form():
+    """rms_norm_backward / l2_norm_backward: with cos^2 = (u.x)^2 / (|u|^2 |x|^2) and r = ms/(ms+eps) (S/(S+eps) for
+    l2), torch autograd of the executed torch_ops.norm gives mean(dx^2) = (1 - cos^2 r (2 - r)) mean(u^2)/(ms+eps)
+    exactly, hence >= (1 - cos^2) mean(u^2)/(ms+eps); including a large eps (r well below 1) and a mostly radial u."""
+    import torch
+    from tensor_engine.torch_ops import norm
+    torch.manual_seed(0)
+    n = 29
+    for kind in ("rms", "l2"):
+        for eps, radial in ((1e-12, 0.0), (0.3, 0.7), (2.0, 3.0)):
+            x = torch.randn(1, n, dtype=torch.float64) * 0.5
+            u = torch.randn(1, n, dtype=torch.float64) + radial * x
+            xr = x.clone().requires_grad_(True)
+            (dx,) = torch.autograd.grad(norm(xr, 1, eps=eps, kind=kind), xr, u)
+            cos2 = ((u * x).sum() ** 2 / ((u * u).sum() * (x * x).sum())).item()
+            base = (x * x).mean() if kind == "rms" else (x * x).sum()
+            R = (base + eps).item()
+            r = base.item() / R
+            mu = (u * u).mean().item()
+            got = (dx * dx).mean().item()
+            assert abs(got - (1 - cos2 * r * (2 - r)) * mu / R) <= 1e-12 * mu / R
+            assert got >= (1 - cos2) * mu / R * (1 - 1e-12)

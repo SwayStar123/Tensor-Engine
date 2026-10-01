@@ -1,0 +1,160 @@
+/- Proofs of the generated claim statements of area ActLower (`TensorEngine/Generated/ActLower.lean`, generated
+   from `tensor_engine/claims/act_lower.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
+   when the claim has an exponent reading) per claim; `TensorEngine/Axioms/ActLower.lean` checks they use no
+   `sorry`. The analysis is in `Proofs/ActLower/*.lean`: pointwise inequalities (`Pointwise`), their Gaussian and
+   moment-only integrals (`Gaussian`), the rational bracket checks and their soundness (`Check`, `Brackets`), the
+   independence factorisation of the backward maps and the kernel positivity (`Compose`). -/
+import TensorEngine.Generated.ActLower
+import TensorEngine.Proofs.ActLower.Brackets
+import TensorEngine.Proofs.ActLower.Compose
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+open Ops
+
+/-- (N^ξ)² ∈ [0, 1] for N ≥ 1, ξ ≤ 0. -/
+lemma ActLower.rpow_sq_le_one {N ξ : ℝ} (hN : 1 ≤ N) (hξ : ξ ≤ 0) : (N ^ ξ) ^ 2 ≤ 1 := by
+  have h1 : N ^ ξ ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hN hξ
+  have h0 : 0 ≤ N ^ ξ := Real.rpow_nonneg (by linarith) ξ
+  nlinarith
+
+/-! ### act_tanh_lower -/
+
+theorem act_tanh_lower_identity_holds : act_tanh_lower_identity := by
+  refine ⟨fun X hX => ActLower.tanh_sq_lower_moments (μ := volume) X hX, fun v => ?_⟩
+  have hlo := ActLower.gauss_tanh_sq_lower v
+  refine ⟨hlo, le_trans ?_ hlo, ActLower.gauss_tanh_sq_upper v⟩
+  have hv : (0 : ℝ) ≤ v := v.2
+  rw [le_div_iff₀ (by positivity)]
+  rcases le_total (v : ℝ) 1 with h | h
+  · rw [min_eq_left h]; nlinarith
+  · rw [min_eq_right h]; nlinarith
+
+theorem act_tanh_lower_scaling_holds : act_tanh_lower_scaling := by
+  intro N ξ hN hξ
+  rw [one_mul]
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  have hw1 := ActLower.rpow_sq_le_one hN hξ
+  have hlo := ActLower.gauss_tanh_sq_lower ((N ^ ξ) ^ 2).toNNReal
+  have hup := ActLower.gauss_tanh_sq_upper ((N ^ ξ) ^ 2).toNNReal
+  rw [Real.coe_toNNReal _ hw0] at hlo hup
+  set w := (N ^ ξ) ^ 2
+  constructor
+  · refine le_trans ?_ hlo
+    rw [le_div_iff₀ (by positivity)]
+    nlinarith
+  · refine hup.trans ?_
+    -- 1 - 1/√(1 + 2w) ≤ w: (1 - w)² (1 + 2w) = 1 - w² (3 - 2w) ≤ 1
+    have h := ActLower.le_one_div_sqrt (d := 1 - w) (x := 1 + 2 * w) (by linarith) (by positivity)
+      (by nlinarith [mul_nonneg (sq_nonneg w) (by linarith : (0 : ℝ) ≤ 3 - 2 * w)])
+    linarith
+
+/-! ### act_silu_lower -/
+
+theorem act_silu_lower_identity_holds : act_silu_lower_identity := by
+  refine ⟨fun v => ?_, fun X R hX hR => ActLower.silu_sq_lower_moments (μ := volume) X hX hR⟩
+  obtain ⟨h1, h2⟩ := ActLower.gauss_silu_sq v
+  constructor <;> linarith
+
+theorem act_silu_lower_scaling_holds : act_silu_lower_scaling := by
+  intro N ξ hN
+  rw [one_mul]
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  obtain ⟨h1, h2⟩ := ActLower.gauss_silu_sq ((N ^ ξ) ^ 2).toNNReal
+  rw [Real.coe_toNNReal _ hw0] at h1 h2
+  constructor <;> linarith
+
+/-! ### act_backward_lower -/
+
+theorem act_backward_lower_identity_holds : act_backward_lower_identity := by
+  refine ⟨fun G X hG hX hGX => ActLower.vjp_sq_indep G X hG hX hGX, fun v hv => ?_,
+    fun v => (ActLower.gauss_tanhVjp_sq v).1, fun v => (ActLower.gauss_sigmoidVjp_sq v).1,
+    fun v => ?_, fun X hX => ⟨ActLower.tanhVjp_sq_lower_moments (μ := volume) X hX,
+      ActLower.sigmoidVjp_sq_lower_moments (μ := volume) X hX⟩⟩
+  · rw [ActLower.gauss_reluVjp_sq v hv]
+  · have := (ActLower.gauss_siluVjp_sq v).1
+    linarith
+
+theorem act_backward_lower_scaling_holds : act_backward_lower_scaling := by
+  intro N γ ξ hN hξ
+  rw [one_mul]
+  have hN0 : 0 < N := lt_of_lt_of_le one_pos hN
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  have hwpos : (0 : ℝ) < (N ^ ξ) ^ 2 := by have := Real.rpow_pos_of_pos hN0 ξ; positivity
+  have hw1 := ActLower.rpow_sq_le_one hN hξ
+  have hc := Real.coe_toNNReal _ hw0
+  set w := (N ^ ξ) ^ 2
+  have hg := sq_nonneg (N ^ γ)
+  -- c (N^γ)² ≤ (N^γ)² E from c ≤ E
+  have key : ∀ c E : ℝ, c ≤ E → c * (N ^ γ) ^ 2 ≤ (N ^ γ) ^ 2 * E := fun c E h => by
+    rw [mul_comm]; exact mul_le_mul_of_nonneg_left h hg
+  refine ⟨key _ _ ?_, key _ _ ?_, key _ _ ?_, key _ _ ?_⟩
+  · rw [ActLower.gauss_reluVjp_sq _ (by
+      intro h0
+      have := congrArg (fun x : NNReal => (x : ℝ)) h0
+      simp only [hc, NNReal.coe_zero] at this
+      linarith)]
+  · have h := (ActLower.gauss_tanhVjp_sq w.toNNReal).1
+    rw [hc] at h
+    refine le_trans ?_ h
+    exact ActLower.le_one_div_sqrt (by norm_num) (by positivity) (by nlinarith)
+  · have h := (ActLower.gauss_sigmoidVjp_sq w.toNNReal).1
+    rw [hc] at h
+    refine le_trans ?_ h
+    have h2 := ActLower.le_one_div_sqrt (d := 1 / 2) (x := 1 + w) (by norm_num) (by positivity) (by nlinarith)
+    have hs : 0 < Real.sqrt (1 + w) := Real.sqrt_pos.mpr (by positivity)
+    have e : 1 / (16 * Real.sqrt (1 + w)) = (1 / Real.sqrt (1 + w)) / 16 := by field_simp
+    rw [e]
+    linarith
+  · have := (ActLower.gauss_siluVjp_sq w.toNNReal).1
+    linarith
+
+/-! ### act_gaussian_brackets -/
+
+theorem act_gaussian_brackets_identity_holds : act_gaussian_brackets_identity := by
+  intro a b lo hi v ha hb
+  exact ⟨fun h => ActLower.bracketOk_sound .tanhSq a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .siluSq a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .sigmoidSq a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .reluD a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .tanhD a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .sigmoidD a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .siluD a b lo hi h v ha hb⟩
+
+/-! ### act_kernel_pos -/
+
+theorem act_kernel_pos_identity_holds : act_kernel_pos_identity := by
+  refine ⟨ActLower.kernel_pos, fun σ q0 hσ hq0 l => ⟨?_, ?_, ?_, ?_⟩⟩
+  · have hfun : (relu : ℝ → ℝ) = fun x => max x 0 := funext relu_real
+    refine ActLower.kernel_pos σ q0 relu 1 1 hσ hq0 (by rw [hfun]; fun_prop) (fun y => ?_) ⟨1, by simp⟩ l
+    rw [relu_real, pow_one, one_mul]
+    rcases le_total y 0 with h | h
+    · rw [max_eq_right h, abs_zero]; positivity
+    · rw [max_eq_left h]; linarith [le_abs_self y, abs_nonneg y]
+  · have hfun : (tanhAct : ℝ → ℝ) = Real.tanh := funext tanhAct_real
+    refine ActLower.kernel_pos σ q0 tanhAct 1 0 hσ hq0 (by rw [hfun]; fun_prop) (fun y => ?_) ⟨1, ?_⟩ l
+    · rw [tanhAct_real, pow_zero, one_mul]
+      linarith [(Real.abs_tanh_lt_one y).le]
+    · rw [tanhAct_real]
+      intro h0
+      have := ActLower.sq_le_tanh_sq_mul 1
+      rw [h0] at this
+      norm_num at this
+  · have hfun : (sigmoid : ℝ → ℝ) = Real.sigmoid := funext sigmoid_real
+    refine ActLower.kernel_pos σ q0 sigmoid 1 0 hσ hq0 (by rw [hfun]; exact continuous_sigmoid) (fun y => ?_)
+      ⟨0, ?_⟩ l
+    · rw [sigmoid_real, pow_zero, one_mul, abs_of_pos (Real.sigmoid_pos y)]
+      linarith [Real.sigmoid_le_one y]
+    · rw [sigmoid_real]; exact (Real.sigmoid_pos 0).ne'
+  · have hfun : (silu : ℝ → ℝ) = fun x => x * Real.sigmoid x := funext silu_real
+    refine ActLower.kernel_pos σ q0 silu 1 1 hσ hq0 (by rw [hfun]; exact continuous_id.mul continuous_sigmoid)
+      (fun y => ?_) ⟨1, ?_⟩ l
+    · rw [pow_one, one_mul]
+      have h := ActLower.silu_sq_le y
+      have : |silu y| ≤ |y| := sq_le_sq.mp h
+      linarith
+    · rw [silu_real, one_mul]; exact (Real.sigmoid_pos 1).ne'
+
+end TensorEngine

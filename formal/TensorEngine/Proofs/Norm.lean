@@ -197,7 +197,30 @@ theorem rms_norm_backward_identity_holds : rms_norm_backward_identity := by
     field_simp
   have hE : 0 ≤ (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2) :=
     div_nonneg (mul_nonneg (sq_nonneg _) (by linarith)) (by positivity)
-  refine ⟨heq, ?_, ?_⟩
+  have hSu : ∑ j, u j ^ 2 = n * meanSquare n u := by
+    rw [meanSquare_eq]; field_simp
+  -- the deficit at radial share c: c (ms/R)(2 - ms/R) mean(u²)/R
+  have hdef : ∀ c : ℝ, c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2)
+      = c * (meanSquare n x / R) * (2 - meanSquare n x / R) * (meanSquare n u / R) := by
+    intro c
+    rw [hSx, hSu]
+    have hRne : R ≠ 0 := hR.ne'
+    field_simp
+  refine ⟨heq, ?_, ?_, fun c hc => ?_, fun c hc0 hc => ?_⟩
+  rotate_left 2
+  · rw [heq, hc, hdef c]; ring
+  · have hr1 : meanSquare n x / R * (2 - meanSquare n x / R) ≤ 1 := by
+      nlinarith [sq_nonneg (1 - meanSquare n x / R)]
+    have hmuR : 0 ≤ meanSquare n u / R := div_nonneg (meanSquare_nonneg n u) hR.le
+    have h1 : (∑ j, u j * x j) ^ 2 * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2)
+        ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - meanSquare n x / R) / ((n : ℝ) ^ 2 * R ^ 2) :=
+      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hc (by linarith)) (by positivity)
+    have h2 : c * (meanSquare n x / R) * (2 - meanSquare n x / R) * (meanSquare n u / R)
+        ≤ c * (meanSquare n u / R) := by
+      have := mul_le_mul_of_nonneg_left hr1 hc0
+      nlinarith [mul_le_mul_of_nonneg_right this hmuR]
+    rw [hdef c] at h1
+    rw [heq]; linarith
   · rw [heq]; linarith
   · constructor
     · intro h
@@ -293,7 +316,30 @@ theorem l2_norm_backward_identity_holds : l2_norm_backward_identity := by
     field_simp
   have hE : 0 ≤ (∑ j, u j * x j) ^ 2 * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2) :=
     div_nonneg (mul_nonneg (sq_nonneg _) (by linarith)) (by positivity)
-  refine ⟨heq, ?_, ?_⟩
+  have hSu : ∑ j, u j ^ 2 = n * meanSquare n u := by
+    rw [meanSquare_eq]; field_simp
+  -- the deficit at radial share c: c (S/R)(2 - S/R) mean(u²)/R
+  have hdef : ∀ c : ℝ, c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2)
+      = c * (sumSq n x / R) * (2 - sumSq n x / R) * (meanSquare n u / R) := by
+    intro c
+    rw [hSx, hSu]
+    have hRne : R ≠ 0 := hR.ne'
+    field_simp
+  refine ⟨heq, ?_, ?_, fun c hc => ?_, fun c hc0 hc => ?_⟩
+  rotate_left 2
+  · rw [heq, hc, hdef c]; ring
+  · have hr1 : sumSq n x / R * (2 - sumSq n x / R) ≤ 1 := by
+      nlinarith [sq_nonneg (1 - sumSq n x / R)]
+    have hmuR : 0 ≤ meanSquare n u / R := div_nonneg (meanSquare_nonneg n u) hR.le
+    have h1 : (∑ j, u j * x j) ^ 2 * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2)
+        ≤ c * ((∑ j, u j ^ 2) * ∑ j, x j ^ 2) * (2 - sumSq n x / R) / ((n : ℝ) * R ^ 2) :=
+      div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right hc (by linarith)) (by positivity)
+    have h2 : c * (sumSq n x / R) * (2 - sumSq n x / R) * (meanSquare n u / R)
+        ≤ c * (meanSquare n u / R) := by
+      have := mul_le_mul_of_nonneg_left hr1 hc0
+      nlinarith [mul_le_mul_of_nonneg_right this hmuR]
+    rw [hdef c] at h1
+    rw [heq]; linarith
   · rw [heq]; linarith
   · constructor
     · intro h

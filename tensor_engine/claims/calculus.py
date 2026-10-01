@@ -59,7 +59,8 @@ RANK_ONE_FROBENIUS = Claim(
 
 SPECTRAL_ENTRY_SCALE = Claim(
     name="spectral_entry_scale",
-    used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank 1 or min(fan_in, fan_out)), "
+    used_by=("calculus.Orthogonal.entry (Muon: U V^T, singular values 1, rank r = min(R, fan_in, fan_out) with R the "
+             "rank of the orthogonalised gradient: 'full' R >= every fan, 'one' R = 1, or a Mono), "
              "calculus.Kronecker.entry (full rank: singular values s^(1-2e)), calculus.Rotated.entry "
              "(two-sided SOAP, full rank: U V^T)"),
     statement=("A matrix Q = U diag(sigma) V^T with U (m x r) and V (n x r) having orthonormal columns "
@@ -68,8 +69,11 @@ SPECTRAL_ENTRY_SCALE = Claim(
                "'flat' assumption of the rule is that the entries are all of this RMS scale (the identity "
                "fixes only the RMS). With m = N^fan_out, n = N^fan_in, r = N^rank and s = N^sing the entry "
                "exponent is sing + (rank - fan_in - fan_out)/2: for r = min(fan_in, fan_out) this is "
-               "sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + fan_out)/2. About the "
-               "mathematical matrix (Mathlib `Matrix`), not an executable op."),
+               "sing - max(fan_in, fan_out)/2, for r = 1 it is sing - (fan_in + fan_out)/2. For r = min(R, "
+               "min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing in r, so it is the min of "
+               "this reading at rank = R and at rank = min(fan_in, fan_out): the rule applies the claim to each and "
+               "takes the min (one power law when R and the fans are ordered on every axis, else an Envelope). About "
+               "the mathematical matrix (Mathlib `Matrix`), not an executable op."),
     terms=((("sing", F(1)), ("rank", F(1, 2)), ("fan_in", F(-1, 2)), ("fan_out", F(-1, 2))),),
     lean_identity="""
 ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ),
@@ -405,10 +409,64 @@ ROTATED_RANK_ONE = Claim(
 """,
 )
 
+ROTATED_DAMPING = Claim(
+    name="rotated_damping",
+    used_by=("calculus.Rotated.eps (SOAP, rank one: eps is added to the rotated entry, g + the rotated sides' "
+             "fans / 2) and calculus.Rotated._rotated (the norm a rotation collects into one coordinate)"),
+    statement=("SOAP's first step as executed (`torch_precond.chain_direction('soap')` at t = 1: zero-initialised "
+               "EMAs, so the bias-corrected first moment is G and the second moment the squared rotated gradient "
+               "R*R; step QL (R / (sqrt(R^2) + eps)) QR^T entrywise; the eigenbases do not depend on the eps "
+               "added to L and R before `eigh`) on a rank-one G = a b^T (a, b nonzero), eigenbases whose leading "
+               "vectors are a/|a| and b/|b| (`rotated_rank_one`), eps > 0. Two-sided: the step is exactly "
+               "(|a||b| / (|a||b| + eps)) (a/|a|)(b/|b|)^T: eps is compared with the single rotated entry "
+               "|a||b| = ||G||_F. One-sided (left rotation only, the right side unrotated): the rotated gradient "
+               "QL^T G has the single nonzero row |a| b, and the step's entry (i, j) is exactly "
+               "(a_i/|a|) |a| b_j / (|a| |b_j| + eps): eps is compared with |a| |b_j|, the gradient's entry "
+               "times the rotated side's collected norm (right-only is the transpose). Exponent reading (eps "
+               "must track the quantity it is added to): |a| = sqrt(m) alpha, |b| = sqrt(n) beta with entry "
+               "scale g = alpha beta give grad + rotated_out/2 + rotated_in/2, with rotated_out = fan_out "
+               "(rotated left side) or 0 (unrotated), likewise rotated_in. The rule also passes the rotated fans "
+               "scaled by (1 - spread) for SOAP with full-rank EMA statistics (`Rotated.spread`): that "
+               "reduction is an assumption, not covered (the identity is the spread-0, rank-one case). The "
+               "full-rank two-sided case (eps on the singular values) is not this claim. About the mathematical "
+               "transform (Mathlib matrices); tests/test_claims_calculus.py compares the two-sided formula with "
+               "the executed `torch_precond` code (the one-sided variant is not executed anywhere). Blocked "
+               "SOAP (the rule passes block sizes: rotated_out = the block's fan) is covered by applying the "
+               "identity per block (each block is its own rank-one problem with its own bases). The claim is "
+               "about step 1 (zero EMAs, fresh bases); that the same reading holds at every later step (EMA "
+               "statistics, stale bases) is an assumption. torch's `eigh` orders the eigenvectors differently "
+               "(ascending eigenvalues) and with arbitrary signs; the step is invariant under reordering and "
+               "sign flips of the basis vectors, which is checked numerically only (not proved: the executed "
+               "step matches the formula in test_executed_soap_first_step_damping)."),
+    terms=((("grad", F(1)), ("rotated_out", F(1, 2)), ("rotated_in", F(1, 2))),),
+    lean_identity="""
+∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 → ∀ ε : ℝ, 0 < ε →
+  ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
+    Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
+    (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
+    (∀ j, QR j 0 = b j / Real.sqrt (dotProduct b b)) →
+    ∀ G : Matrix (Fin (m + 1)) (Fin (n + 1)) ℝ, G = Matrix.vecMulVec a b →
+      (∀ i j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G * QR) k l
+            / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + ε)) * Matrix.transpose QR) i j
+        = Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b)
+            / (Real.sqrt (dotProduct a a) * Real.sqrt (dotProduct b b) + ε)
+          * (a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b)))) ∧
+      (∀ i j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G) k l
+            / (Real.sqrt ((Matrix.transpose QL * G) k l ^ 2) + ε))) i j
+        = a i / Real.sqrt (dotProduct a a)
+          * (Real.sqrt (dotProduct a a) * b j / (Real.sqrt (dotProduct a a) * |b j| + ε)))
+""",
+    lean_scaling="""
+∀ (N α β fo fi : ℝ), 0 < N →
+  Real.sqrt (N ^ fo * (N ^ α) ^ 2) * Real.sqrt (N ^ fi * (N ^ β) ^ 2)
+    = N ^ ({c0_grad} * (α + β) + {c0_rotated_out} * fo + {c0_rotated_in} * fi)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (
     RANK_ONE_FROBENIUS, SPECTRAL_ENTRY_SCALE, FLAT_SINGULAR_VALUE, GRAM_EIGENVALUE, KRONECKER_RANK_ONE,
     KRONECKER_SINGULAR_MAP, ADAM_STEP_BOUND, SIGN_STEP, SGD_MOMENTUM, ADAM_DAMPING, ORTHOGONAL_DAMPING,
-    KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE,
+    KRONECKER_DAMPING, GRAFT_NORM, ROTATED_RANK_ONE, ROTATED_DAMPING,
 )
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check

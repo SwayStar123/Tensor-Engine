@@ -1,0 +1,1141 @@
+"""Coefficient certificates: the limiting coefficient of each witness path's attained term is nonzero
+(claim `coefficient_certificate`, area Coefficients; the nondegeneracy plan, D6 and section 3.5).
+
+A derived exponent is attained only if the tensor its binding row bounds really reaches C N^0 with C != 0. For a
+derivation, `nondegeneracy` gives each maximised variable's witness path (a preferred LP dual) and the onset step
+(D1, D5). Here, for every parameter variable whose witness path is made of init rows, one own-update row and the
+stability row, the coefficient C is built as an expression tree in the configuration's O(1) constants:
+
+* sigma[p] (step 0): C = mean square of p's op output at init, from forward constant readings;
+* mu[p] (the onset step, which must be 1): C = mean square of the change of p's op output over step 1 caused by p's
+  own update (on the gradient's own input: one sample, one loss position), from the forward reading of p's input,
+  the backward reading of its output gradient and the optimizer's first step.
+
+Per-op constant readings (each the limit coefficient c of a mean square c N^e, exact or a lower bound, with the law
+of a coordinate where it is known, and the claims and assumptions it rests on):
+
+* one-hot input over d entries: ms = 1/d, E|x| = 1/d (exact);
+* linear, random init (not a coherent output, `Assumptions.init_coherent`: no reading there): ms(Wx) = s^2 N^(2 sigma) fan_in ms(x) (`linear_init_forward`), with the executed init std s =
+  std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `torch_ops.weight_std`); coordinates
+  Gaussian (exact for a fixed input, in the width limit otherwise: assumption `gp_limit`), E|y| = sqrt(2 ms / pi);
+* zero-init bias: the identity at init; relu of a Gaussian: ms / 2, E|y| = sqrt(ms / pi) (`act_relu_forward`);
+  tanh / silu / sigmoid of an exact Theta(1) Gaussian of variance v: ms = E phi(sqrt(v) Z)^2, a Gaussian-moment atom
+  with rational brackets (`act_gaussian_brackets`; Lean `ActLower.bracketOk`), E|y| >= ms for tanh / sigmoid
+  (|phi| <= 1; assumption-labelled `elementary_sup_bounds`, not a Lean claim);
+* rms norm over a growing dim: ms = g^2 c / (c + eps_norm) (`rms_norm_output`), a lower bound when c is
+  (`rms_norm_output_lower`: x / (x + eps) increases);
+* stream / residual at init: at least the stream's first term (orthogonal branches, `residual_forward`): a lower bound;
+* attend: ms >= ms(v) / K over K keys (`attend_noise_lower` with `softmax_spread_lower`; assumption
+  `value_independence`: values at different keys uncorrelated at init);
+* loss gradient at vanishing logits (logit scale -> 0, assumption `vanishing_logits`: p -> uniform): p - onehot
+  over V classes: ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`);
+* linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
+  `gradient_independence`); relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
+  tanh / sigmoid / silu backward: ms(g) E phi'(z)^2 (`act_backward_lower` (1), a Gaussian-moment atom),
+  E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 11/10; `elementary_sup_bounds`).
+
+First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k):
+
+* SGD (`sgd_pairing`, `first_step_descent`): the change k dW x = -eta k^2 delta |x|^2, so C = eta^2 k^4 ms(delta)
+  (fan_in ms(x))^2 (exact). Bias: eta^2 k^4 ms(delta).
+* Adam step 1 (`adam_first_step_pairing`: <G, U> >= ||G||_1 - nnz(G) eps; `first_step_descent` with Cauchy-Schwarz:
+  |change| >= eta <G, U> / |delta|): C >= eta^2 fan_in^2 (k A_delta A_x - nz eps)^2 / B_delta, A = mean |.|, B = mean
+  square, nz >= the fraction of nonzero gradient entries (1/2 behind a relu, 1/d for a one-hot input, else 1);
+  certified with the side condition k A_delta A_x - nz eps > 0 (a lower bound). Bias: fan_in = A_x = 1; norm
+  gain: A_x = E|x_hat| of the normalised input.
+* Muon step 1 on a rank-one G (`newton_schulz_spectral`, `newton_schulz_band`): the update is s u v^T with s in
+  [0.68, 1.21] (the box of constant `ns_gain`) if the normalised singular value is >= 7/2500, so C = k^2 eta^2 s^2
+  fan_in ms(x) / fan_out (exact given s), with the side condition (2493/2500) ||G||_F - (7/2500) eps > 0. Vectors
+  (biases) run Adam.
+
+Configuration: one sample and one loss position (assumption `one_sample_one_position`: the gradient of a weight is
+rank one), the executed defaults for multipliers (1), norm gains (ones) and init (base gains), and boxes for the
+constants the theory leaves free (`BOXES`: every base lr in [1e-4, 10], optimizer eps in [0, 1e-8] (the executed
+default is 1e-12, torch's Adam default 1e-8), base sizes up to 2^16, relative init stds and gains in [1/2, 2], ...); a certificate holds for
+every configuration in its box. A gradient that is a sum over several uses of a tensor (a residual stream, a norm
+read by q, k and v) has no reading: its terms' correlation is not known (for the matrices of a transformer block it
+would also be a sum over positions, the P_eff assumption).
+
+Expressions are evaluated in exact rational interval arithmetic over the configuration box (the same algorithm as
+Lean's `Coefficients.check`, mirrored by `verify`); a coefficient is certified iff its interval excludes 0, else it is
+reported "undetermined". Products are kept in a normal form (powers of constants), so e.g. d * (1 / d) cancels; never for a constant whose box
+contains 0 (eps), where x * x^-1 = 1 fails at x = 0.
+
+What is not certified, and why, is reported per target (`format_report`): witness paths through local / propagated / grown
+/ stream rows (e.g. a readout init binding through the change of a relu layer, a Gaussian-CDF integral), assumption
+rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP training limit), ops
+without a closed-form constant (gelu forward and backward, the mean |silu| an Adam bound needs, norms over a fixed dim, norm / softmax backward, Theta(1)
+logits), and Adam steps whose eps is not dominated or matched by the gradient.
+
+    python -m tensor_engine.claims.coefficient_certificates [--write] [--report]
+
+prints (or writes) formal/TensorEngine/Proofs/Coefficients/<Name>.lean for every derivation in `CERTIFIED`; --report
+prints the per-target report.
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import re
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+
+from ..exponents import Mono
+from ..graph import Graph, Op
+from . import act_lower
+
+CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
+SQRT_DENOMINATOR = 10 ** 6          # resolution of the sqrt atoms' rational enclosures
+SIGNIFICANT = 6                     # claimed enclosures: the computed interval rounded outward to this many digits
+PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))
+NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
+NS_BAND = (Fraction(17, 25), Fraction(121, 100))
+ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
+# sup |phi'| of the activations with Gaussian derivative brackets (elementary; silu' peaks at ~1.0998)
+SUP_DERIVATIVE = {"tanh": Fraction(1), "sigmoid": Fraction(1, 4), "silu": Fraction(11, 10)}
+
+Expr = tuple   # ("lit", q) | ("theta", name) | ("add", a, b) | ("mul", a, b) | ("neg", a) | ("inv", a) | ("pi",)
+#                | ("sqrt", a, out) | ("gauss", moment, a, out): out = (lo, hi), or None before `annotate`; a gauss
+#                atom is a Gaussian activation moment of the variance a (claims.act_lower: E phi(z)^2 / E phi'(z)^2)
+
+# =============================================================================================================
+# Expressions (products in a normal form: a rational times powers of constants and opaque factors)
+# =============================================================================================================
+
+
+def lit(q) -> Expr:
+    return ("lit", Fraction(q))
+
+
+def theta(name: str) -> Expr:
+    return ("theta", name)
+
+
+PI: Expr = ("pi",)
+ONE_E = lit(1)
+
+
+def _may_vanish(e: Expr) -> bool:
+    """A constant whose box contains 0 (e.g. eps): x * x^-1 = 1 fails at x = 0 (Lean's 0^-1 = 0), so its positive
+    and negative powers are kept apart, never cancelled."""
+    return e[0] == "theta" and BOXES[kind_of(e[1])][0] <= 0
+
+
+def _is_root(e: Expr) -> bool:
+    """sqrt of a constant (before annotation) that cannot vanish: kept as the constant's power 1/2."""
+    return e[0] == "sqrt" and e[1][0] == "theta" and e[2] is None and not _may_vanish(e[1])
+
+
+def _factors(e: Expr, power: Fraction, coef: list, powers: dict) -> None:
+    kind = e[0]
+    if kind == "lit" and power.denominator == 1:
+        coef[0] *= e[1] ** int(power)
+    elif kind == "mul":
+        _factors(e[1], power, coef, powers)
+        _factors(e[2], power, coef, powers)
+    elif kind == "inv" and _may_vanish(e[1]):
+        powers[e] = powers.get(e, Fraction(0)) + power          # (x^-1)^p, kept apart from x^p
+    elif kind == "inv" and (e[1][0] in ("lit", "mul", "inv", "theta") or _is_root(e[1])):
+        _factors(e[1], -power, coef, powers)
+    elif _is_root(e):
+        _factors(e[1], power / 2, coef, powers)
+    else:
+        powers[e] = powers.get(e, Fraction(0)) + power
+
+
+def _power(e: Expr, p: Fraction) -> Expr:
+    """e^p for p a nonzero multiple of 1/2 (half powers only of constants): |p| = a + h with h in {0, 1/2},
+    rendered as e^a sqrt(e)^(2h), inverted for p < 0 (one inverse, so its interval stays tight)."""
+    a, h = divmod(abs(p), 1)
+    parts = [e] * int(a) + ([("sqrt", e, None)] if h else [])
+    out = parts[0]
+    for x in parts[1:]:
+        out = ("mul", out, x)
+    return out if p > 0 else ("inv", out)
+
+
+def mul(*xs: Expr) -> Expr:
+    coef, powers = [Fraction(1)], {}
+    for x in xs:
+        _factors(x, Fraction(1), coef, powers)
+    if coef[0] == 0:
+        return lit(0)
+    parts = [_power(e, p) for e, p in sorted(powers.items(), key=lambda kv: repr(kv[0])) if p != 0]
+    if coef[0] != 1 or not parts:
+        parts.insert(0, lit(coef[0]))
+    out = parts[0]
+    for p in parts[1:]:
+        out = ("mul", out, p)
+    return out
+
+
+def inv(a: Expr) -> Expr:
+    return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) else ("inv", a)
+
+
+def add(a: Expr, b: Expr) -> Expr:
+    if a == lit(0):
+        return b
+    if b == lit(0):
+        return a
+    return ("add", a, b)
+
+
+def neg(a: Expr) -> Expr:
+    return mul(lit(-1), a) if a[0] in ("lit", "mul", "theta") else ("neg", a)
+
+
+def sub(a: Expr, b: Expr) -> Expr:
+    return add(a, neg(b))
+
+
+def sqrt(a: Expr) -> Expr:
+    return mul(("sqrt", a, None)) if _is_root(("sqrt", a, None)) else ("sqrt", a, None)
+
+
+def thetas(e: Expr, out: list | None = None) -> list[str]:
+    """Constant names in order of first appearance."""
+    out = [] if out is None else out
+    if e[0] == "theta":
+        if e[1] not in out:
+            out.append(e[1])
+    else:
+        for x in e[1:]:
+            if isinstance(x, tuple) and x and isinstance(x[0], str):
+                thetas(x, out)
+    return out
+
+
+# ----- exact interval arithmetic (the same algorithm as Lean's `Coefficients.evalI`) ----------------------------
+
+def _imul(a, b):
+    ps = (a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1])
+    return min(min(ps[0], ps[1]), min(ps[2], ps[3])), max(max(ps[0], ps[1]), max(ps[2], ps[3]))
+
+
+def _excludes_zero(a) -> bool:
+    return a[0] > 0 or a[1] < 0
+
+
+def atom_ok_sqrt(arg, out) -> bool:
+    lo, hi = out
+    return (lo <= 0 or lo * lo <= arg[0]) and 0 <= hi and arg[1] <= hi * hi
+
+
+def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
+    """Interval of ``e`` over the box (None where Lean's `evalI` returns none)."""
+    kind = e[0]
+    if kind == "lit":
+        return e[1], e[1]
+    if kind == "theta":
+        return box.get(e[1])
+    if kind == "pi":
+        return PI_INTERVAL
+    if kind == "gauss":
+        a, out = interval(e[2], box), e[3]
+        return out if a is not None and out is not None and act_lower.bracket_ok(e[1], a[0], a[1], *out) else None
+    if kind in ("add", "mul"):
+        a, b = interval(e[1], box), interval(e[2], box)
+        if a is None or b is None:
+            return None
+        return (a[0] + b[0], a[1] + b[1]) if kind == "add" else _imul(a, b)
+    a = interval(e[1], box)
+    if a is None:
+        return None
+    if kind == "neg":
+        return -a[1], -a[0]
+    if kind == "inv":
+        return (1 / a[1], 1 / a[0]) if _excludes_zero(a) else None
+    if kind == "sqrt":
+        out = e[2]
+        return out if out is not None and atom_ok_sqrt(a, out) else None
+    raise ValueError(f"unknown expression {kind!r}")
+
+
+def _sqrt_lo(x: Fraction) -> Fraction:
+    if x <= 0:
+        return Fraction(0)
+    d = SQRT_DENOMINATOR
+    return Fraction(math.isqrt(math.floor(x * d * d)), d)
+
+
+def _sqrt_hi(x: Fraction) -> Fraction:
+    if x <= 0:
+        return Fraction(0)
+    d = SQRT_DENOMINATOR
+    n = math.ceil(x * d * d)
+    r = math.isqrt(n)
+    return Fraction(r if r * r == n else r + 1, d)
+
+
+def annotate(e: Expr, box: dict[str, tuple]) -> Expr:
+    """``e`` with every sqrt atom's enclosure filled in (from its argument's interval over the box)."""
+    kind = e[0]
+    if kind in ("lit", "theta", "pi"):
+        return e
+    if kind == "gauss":
+        a = annotate(e[2], box)
+        arg = interval(a, box)
+        try:
+            out = act_lower.gaussian_bracket(e[1], arg[0], arg[1]) if arg is not None else None
+        except ValueError:
+            out = None
+        return ("gauss", e[1], a, out)
+    if kind == "sqrt":
+        a = annotate(e[1], box)
+        arg = interval(a, box)
+        if arg is None:
+            return ("sqrt", a, None)
+        return ("sqrt", a, (_sqrt_lo(arg[0]), _sqrt_hi(arg[1])))
+    return (kind,) + tuple(annotate(x, box) for x in e[1:])
+
+
+def value(e: Expr, point: dict[str, float]) -> float:
+    """Float value at a point (for the report and the tests; never an input to a certificate)."""
+    kind = e[0]
+    if kind == "lit":
+        return float(e[1])
+    if kind == "theta":
+        return point[e[1]]
+    if kind == "pi":
+        return math.pi
+    if kind == "gauss":
+        return _moment_value(e[1], value(e[2], point))
+    if kind == "add":
+        return value(e[1], point) + value(e[2], point)
+    if kind == "mul":
+        return value(e[1], point) * value(e[2], point)
+    x = value(e[1], point)
+    return {"neg": lambda: -x, "inv": lambda: 1 / x, "sqrt": lambda: math.sqrt(x)}[kind]()
+
+
+def _moment_value(kind: str, v: float) -> float:
+    """A Gaussian activation moment at variance v by Gauss-Hermite quadrature (the report's float values only)."""
+    import numpy as np
+    from ..torch_ops import ACTIVATIONS
+    import torch
+    nodes, weights = np.polynomial.hermite_e.hermegauss(120)
+    fn, what = kind.rsplit("_", 1)
+    z = torch.tensor(nodes * math.sqrt(max(v, 0.0)), dtype=torch.float64, requires_grad=True)
+    y = ACTIVATIONS[fn](z)
+    if what == "d":
+        (y,) = torch.autograd.grad(y.sum(), z)
+    return float((weights * y.detach().numpy() ** 2).sum() / weights.sum())
+
+
+def gauss(kind: str, a: Expr) -> Expr:
+    return ("gauss", kind, a, None)
+
+
+def _round_out(q: Fraction, up: bool) -> Fraction:
+    """q rounded outward (down for a lower end, up for an upper end) to SIGNIFICANT digits."""
+    if q == 0:
+        return q
+    e = math.floor(math.log10(abs(q))) - SIGNIFICANT + 1
+    scale = Fraction(10) ** e
+    k = q / scale
+    k = math.ceil(k) if up else math.floor(k)
+    return k * scale
+
+
+def enclosure(a: tuple) -> tuple:
+    return _round_out(a[0], up=False), _round_out(a[1], up=True)
+
+
+# =============================================================================================================
+# Limit quantities: an expression times N^e (N the scaling ratio per axis)
+# =============================================================================================================
+
+@dataclass(frozen=True)
+class Q:
+    e: Expr
+    x: Mono = Mono()
+
+    def __mul__(self, other: "Q") -> "Q":
+        return Q(mul(self.e, other.e), self.x + other.x)
+
+    def inv(self) -> "Q":
+        return Q(inv(self.e), -self.x)
+
+    def sqrt(self) -> "Q":
+        return Q(sqrt(self.e), self.x / 2)
+
+    def sq(self) -> "Q":
+        return self * self
+
+    def scale(self, q) -> "Q":
+        return Q(mul(lit(q), self.e), self.x)
+
+
+def C(q) -> Q:
+    return Q(lit(q))
+
+
+def _dominated(a: Mono, b: Mono) -> bool:
+    """a < b in the limit: no axis larger, one smaller."""
+    axes = a.axes | b.axes
+    return a != b and all(a.get(ax) <= b.get(ax) for ax in axes)
+
+
+def q_sub(a: Q, b: Q) -> Q | None:
+    """a - b in the limit: the dominant term if one is (the other vanishes), None if b dominates or they are not
+    comparable."""
+    if a.x == b.x:
+        # a (1 - b / a): the factors a and b share cancel inside b / a (interval arithmetic would not see them
+        # cancel across a difference); equal to a - b wherever a != 0, which a certified positive result implies
+        return Q(mul(a.e, sub(ONE_E, mul(b.e, inv(a.e)))), a.x)
+    if _dominated(b.x, a.x):
+        return a
+    return None
+
+
+# =============================================================================================================
+# Configuration: the constants and their box
+# =============================================================================================================
+
+# default boxes by constant kind (name prefix): a point for the executed defaults where one is fixed, else a range
+# the certificate covers (every base lr, base width, ... in it)
+BOXES: dict[str, tuple[Fraction, Fraction]] = {
+    "eta": (Fraction(1, 10 ** 4), Fraction(10)),               # base learning rate
+    "eps": (Fraction(0), Fraction(1, 10 ** 8)),                # base optimizer eps (torch_optim default 1e-12)
+    "eps_norm": (Fraction(0), Fraction(1, 10 ** 12)),          # norm eps (torch_ops: 1e-12, width independent)
+    "std": (Fraction(1, 2), Fraction(2)),                      # init std relative to the base gain (default 1)
+    "gain": (Fraction(1, 2), Fraction(2)),                     # norm gain at init (executed: ones)
+    "size": (Fraction(1), Fraction(2 ** 16)),                  # base size of a dim
+    "classes": (Fraction(2), Fraction(2 ** 16)),               # size of a loss input (classes, vocab)
+    "keys": (Fraction(1), Fraction(2 ** 16)),                  # attended key positions
+    "ns_gain": NS_BAND,                                        # Muon's Newton-Schulz output singular value
+}
+# a typical point, only for the report's float values
+POINT = {"eta": 1e-2, "eps": 0.0, "eps_norm": 1e-12, "std": 1.0, "gain": 1.0, "size": 64.0, "classes": 10.0, "keys": 16.0,
+         "ns_gain": 1.0}
+
+
+def kind_of(name: str) -> str:
+    return name.split("[", 1)[0]
+
+
+def box_of(names) -> dict[str, tuple]:
+    return {n: BOXES[kind_of(n)] for n in names}
+
+
+def point_of(names) -> dict[str, float]:
+    return {n: POINT[kind_of(n)] for n in names}
+
+
+# =============================================================================================================
+# Constant readings
+# =============================================================================================================
+
+@dataclass
+class Reading:
+    """Limit coefficient of a tensor's (or gradient's) mean square, ms ~ c N^e: ``ms`` a lower bound (exact iff
+    ``ms_hi is ms``), ``ms_hi`` an upper bound (None: unknown), ``abs`` a lower bound on the mean absolute value
+    (None: unknown), the law of a coordinate, and the claims / assumptions the reading rests on."""
+    ms: Q
+    ms_hi: Q | None
+    abs: Q | None
+    law: str                       # "gaussian", "half_gaussian", "one_hot", "deterministic", "probs"
+    cites: tuple[str, ...] = ()
+    assumptions: tuple[str, ...] = ()
+    nz: "Q | None" = None          # upper bound on the limit fraction of nonzero coordinates (None: 1)
+
+    @property
+    def nonzero(self) -> "Q":
+        return C(1) if self.nz is None else self.nz
+
+    @property
+    def exact(self) -> bool:
+        return self.ms_hi is self.ms
+
+
+@dataclass
+class Unavailable:
+    reason: str
+
+
+def _abs_of(ms: Q, law: str) -> Q | None:
+    """Mean |x| from the law: Gaussian sqrt(2 ms / pi); relu of / masked Gaussian sqrt(ms / pi). Monotone in ms, so
+    a lower bound on ms gives a lower bound."""
+    if law == "gaussian":
+        return Q(sqrt(mul(lit(2), ms.e, inv(PI))), ms.x / 2)
+    if law == "half_gaussian":
+        return Q(sqrt(mul(ms.e, inv(PI))), ms.x / 2)
+    return None
+
+
+def _reading(ms: Q, ms_hi: Q | None, law: str, cites=(), assumptions=(), abs_: Q | None = None, exact=False,
+             nz: Q | None = None):
+    ms_hi = ms if exact else ms_hi
+    return Reading(ms, ms_hi, abs_ if abs_ is not None else _abs_of(ms, law), law, tuple(cites), tuple(assumptions),
+                   nz)
+
+
+def _merge(*readings) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    cites, assumptions = [], []
+    for r in readings:
+        cites += [c for c in r.cites if c not in cites]
+        assumptions += [a for a in r.assumptions if a not in assumptions]
+    return tuple(cites), tuple(assumptions)
+
+
+class Config:
+    """The constants a derivation's coefficients use (names in order of use) and the parameterisation's
+    exponents."""
+
+    def __init__(self, graph: Graph, derivation, rules):
+        self.graph, self.d, self.rules = graph, derivation, rules
+        # dims of the loss inputs (classes): sizes >= 2
+        self.classes = {dim.name for t in graph.loss_inputs for dim in t.dims}
+
+    def size(self, dims) -> Q:
+        """Size of these dims: base size (a constant per dim) times N^(dim's growth)."""
+        out = C(1)
+        for dim in dims:
+            role = "classes" if dim.name in self.classes else "size"
+            out = out * Q(theta(f"{role}[{dim.name}]"), dim.size)
+        return out
+
+    def std(self, op: Op) -> Q:
+        """Effective init std of an op's parameter at the executed default (`torch_ops.weight_std`): a relative
+        constant std[p] (`base_std` / its executed default 1) times the op's base gain (a linear's 1/sqrt(base
+        fan-in) for dense inputs, 1 for a one-hot input; a norm gain starts at its scale: gain[p]) times N^sigma
+        (base multiplier 1)."""
+        p = op.param.name
+        sigma = self.d.params[p].sigma
+        if op.kind == "norm":
+            return Q(theta(f"gain[{p}]"), sigma)
+        base = C(1)
+        if op.kind == "linear" and not (op.inputs[0].producer is None and op.inputs[0].encoding in ONE_HOT):
+            base = Q(self.size(op.param.in_dims).e).sqrt().inv()
+        return Q(theta(f"std[{p}]"), sigma) * base
+
+    def mult(self, param: str) -> Q:
+        return Q(ONE_E, self.rules[param].multiplier)
+
+    def lr(self, param: str) -> Q:
+        return Q(theta("eta"), self.rules[param].lr)
+
+    def eps(self, param: str) -> Q | None:
+        e = self.rules[param].eps
+        return None if e is None else Q(theta("eps"), e)
+
+
+# ----- forward (init) -----------------------------------------------------------------------------------------
+
+def _forward(op: Op, xs: list, cfg: Config):
+    k, p = op.kind, op.param.name if op.param is not None else None
+    # a residual's lower bound reads only its stream (the branch is orthogonal at init) and attend's only its values
+    # (sum_k p_k^2 >= 1 / K for any weights), so the other input may be unavailable; every other reading needs all
+    needed = xs[:1] if k == "residual" and not op.attrs.get("normalized") else xs[1:] if k == "attend" else xs
+    if any(isinstance(x, Unavailable) for x in needed):
+        return next(x for x in needed if isinstance(x, Unavailable))
+    if k == "linear":
+        if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
+            return Unavailable(f"{op.output.name}: shared, transposed or zero-init weight")
+        if op.output.name in (cfg.d.assumptions.init_coherent or ()):
+            return Unavailable(f"{op.output.name}: coherent init (the input carries this weight's own row: "
+                               "linear_init_coherent), no Gaussian (CLT) reading")
+        x = xs[0]
+        gain = cfg.std(op).sq() * cfg.size(op.inputs[0].dims)
+        exact_law = x.law in ("one_hot", "deterministic")
+        cites, assumptions = _merge(x)
+        return _reading(gain * x.ms, None if x.ms_hi is None else gain * x.ms_hi, "gaussian",
+                        cites + ("linear_init_forward",),
+                        assumptions + (() if exact_law else ("gp_limit",)), exact=x.exact)
+    if k == "bias":
+        if cfg.d.params[p].sigma is not None:
+            return Unavailable(f"{op.output.name}: random bias (no reading)")
+        x = xs[0]
+        return Reading(x.ms, x.ms_hi, x.abs, x.law, x.cites + ("add_forward",), x.assumptions, x.nz)
+    if k == "act":
+        fn, x = op.attrs["fn"], xs[0]
+        if fn == "identity":
+            return x
+        if fn == "relu" and x.law == "gaussian":
+            half = C(Fraction(1, 2))
+            return _reading(half * x.ms, None if x.ms_hi is None else half * x.ms_hi, "half_gaussian",
+                            x.cites + ("act_relu_forward",), x.assumptions, exact=x.exact, nz=half)
+        kind = act_lower.MOMENTS.get(fn, (None, None))[0]
+        if kind is not None and x.law == "gaussian" and x.exact and x.ms.x == Mono():
+            # E phi(z)^2 at the pre-activation's variance: a Gaussian-moment atom (exact value, rational brackets)
+            ms = Q(gauss(kind, x.ms.e))
+            # |tanh|, |sigmoid| <= 1, so E|phi| >= E phi^2 (elementary); silu is unbounded: no mean |.| reading
+            abs_ = ms if fn in ("tanh", "sigmoid") else None
+            return Reading(ms, ms, abs_, "other", x.cites + ("act_gaussian_brackets",),
+                           x.assumptions + (("elementary_sup_bounds",) if abs_ is not None else ()))
+        return Unavailable(f"{op.output.name}: {fn} forward of a {x.law}{'' if x.exact else ' lower-bound'} input "
+                           f"(scale {x.ms.x}): no closed-form moment (act_gaussian_brackets covers tanh / silu / "
+                           "sigmoid of an exact Theta(1) Gaussian)")
+    if k == "norm":
+        x = xs[0]
+        if op.attrs.get("norm_kind", "rms") != "rms":
+            return Unavailable(f"{op.output.name}: l2 norm (no reading)")
+        if not any(d.size.axes for d in op.attrs["over"]):
+            return Unavailable(f"{op.output.name}: norm over fixed dims {[d.name for d in op.attrs['over']]}: the "
+                               "mean square over them stays random, so E[g^2 r / (r + eps)] has no closed form")
+        m = _norm_ratio(x)
+        if isinstance(m, Unavailable):
+            return Unavailable(f"{op.output.name}: {m.reason}")
+        g2 = cfg.std(op).sq() if p is not None else C(1)
+        cites, assumptions = _merge(x)
+        law = "gaussian" if x.law == "gaussian" else "other"
+        return _reading(g2 * m, g2, law, cites + ("rms_norm_output", "rms_norm_output_lower"), assumptions)
+    if k == "stream":
+        x = xs[0]
+        return _reading(x.ms, None, x.law, x.cites + ("residual_forward",),
+                        x.assumptions + ("gp_limit",))
+    if k == "residual":
+        if op.attrs.get("normalized"):
+            return Unavailable(f"{op.output.name}: normalised residual (no reading)")
+        x = xs[0]
+        return _reading(x.ms, None, x.law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+    if k == "reshape":
+        return xs[0]
+    if k == "softmax":
+        keys = Q(theta("keys"))
+        return _reading(keys.sq().inv(), keys.inv(), "probs", ("softmax_spread_lower",))
+    if k == "attend":
+        v = xs[1]
+        keys = Q(theta("keys"))
+        cites, assumptions = _merge(v)
+        return _reading(v.ms * keys.inv(), v.ms_hi, "gaussian" if v.law == "gaussian" else "other",
+                        cites + ("attend_mean_plus_noise", "attend_noise_lower"), assumptions + ("value_independence",))
+    return Unavailable(f"{op.output.name}: no constant reading for op kind {k!r} yet")
+
+
+def _norm_ratio(x: Reading) -> Q | Unavailable:
+    """ms(x) / (ms(x) + eps_norm) in the limit (a lower bound, from x's lower bound; eps_norm is width independent)."""
+    eps = Q(theta("eps_norm"))
+    if x.ms.x == Mono():
+        return Q(mul(x.ms.e, inv(add(x.ms.e, theta("eps_norm")))))
+    if _dominated(eps.x, x.ms.x):
+        return C(1)
+    return Unavailable("norm input vanishes against eps (eps-dominated: rms_norm_output_lower fails)")
+
+
+def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
+    out: dict[str, Reading | Unavailable] = {}
+    for t in cfg.graph.tensors.values():
+        if t.producer is not None:
+            continue
+        if t.encoding in ONE_HOT:
+            d = cfg.size(t.dims)
+            out[t.name] = _reading(d.inv(), None, "one_hot", (), (), abs_=d.inv(), exact=True, nz=d.inv())
+        else:
+            out[t.name] = Unavailable(f"{t.name}: dense input (its constants are data, not in the configuration)")
+    for op in cfg.graph.ops:
+        out[op.output.name] = _forward(op, [out[t.name] for t in op.inputs], cfg)
+    return out
+
+
+# ----- backward (init) ----------------------------------------------------------------------------------------
+
+def _loss_gradient(t, fwd, cfg: Config):
+    logits = fwd[t.name]
+    if isinstance(logits, Unavailable):
+        return Unavailable(f"loss gradient: {logits.reason}")
+    if not _dominated(logits.ms.x, Mono()):
+        return Unavailable(f"loss gradient: logits are Theta(1) at init (scale {logits.ms.x}): E|p - y| has no "
+                           "closed form")
+    v = cfg.size(t.dims)
+    vi = v.inv()
+    one_minus = Q(sub(ONE_E, vi.e))
+    return _reading(vi * one_minus, None, "deterministic", ("cross_entropy_uniform_gradient",),
+                    ("vanishing_logits",),
+                    abs_=vi * one_minus * C(2), exact=True)
+
+
+def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
+    k, p = op.kind, op.param.name if op.param is not None else None
+    if k == "linear":
+        if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
+            return Unavailable(f"backward through {op.output.name}: shared, transposed or zero-init weight")
+        gain = cfg.std(op).sq() * cfg.size(op.output.dims)
+        return _reading(gain * g.ms, None if g.ms_hi is None else gain * g.ms_hi, "gaussian",
+                        g.cites + ("linear_backward_random",), g.assumptions + ("gradient_independence",),
+                        exact=g.exact)
+    if k in ("bias", "reshape"):
+        return g
+    if k == "act" and op.attrs["fn"] == "relu":
+        x = fwd[op.inputs[0].name]
+        if isinstance(x, Unavailable) or x.law != "gaussian" or g.law != "gaussian":
+            return Unavailable(f"relu backward at {op.output.name}: needs a Gaussian pre-activation and gradient")
+        half = C(Fraction(1, 2))
+        return _reading(half * g.ms, None if g.ms_hi is None else half * g.ms_hi, "half_gaussian",
+                        g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero)
+    if k == "act" and op.attrs["fn"] in SUP_DERIVATIVE:
+        fn, x = op.attrs["fn"], fwd[op.inputs[0].name]
+        if isinstance(x, Unavailable) or x.law != "gaussian" or not x.exact or x.ms.x != Mono():
+            return Unavailable(f"{fn} backward at {op.output.name}: needs an exact Theta(1) Gaussian pre-activation")
+        moment = Q(gauss(act_lower.MOMENTS[fn][1], x.ms.e))      # E phi'(z)^2
+        ms = g.ms * moment                                       # act_backward_lower (1): exact under independence
+        abs_ = None if g.abs is None else g.abs * moment * C(1 / SUP_DERIVATIVE[fn])   # E|phi'| >= E phi'^2 / sup|phi'|
+        return Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
+                       g.cites + ("act_backward_lower", "act_gaussian_brackets"),
+                       g.assumptions + ("gradient_independence", "elementary_sup_bounds"), g.nz)
+    if k == "norm":
+        return Unavailable(f"backward through {op.output.name}: norm backward has only an init lower bound "
+                           "(rms_norm_backward_lower_init), no law of the input gradient")
+    return Unavailable(f"backward through {op.output.name}: no gradient reading for op kind {k!r} yet")
+
+
+def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
+    """Readings of the loss gradient of each tensor (one sample, one loss position, at init)."""
+    graph = cfg.graph
+    uses: dict[str, int] = {}
+    for op in graph.ops:
+        for t in op.inputs:
+            uses[t.name] = uses.get(t.name, 0) + 1
+    out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg) for t in graph.loss_inputs}
+    for op in reversed(graph.ops):
+        g = out.get(op.output.name)
+        if g is None:
+            continue
+        for i, t in enumerate(op.inputs):
+            if t.producer is None:
+                continue
+            if uses[t.name] > 1:
+                out[t.name] = Unavailable(f"gradient of {t.name}: a sum over {uses[t.name]} uses (no reading)")
+            elif isinstance(g, Unavailable):
+                out[t.name] = g
+            else:
+                out[t.name] = _backward(op, i, g, fwd, cfg)
+    return out
+
+
+# =============================================================================================================
+# Targets: the coefficient of each witness path's attained term
+# =============================================================================================================
+
+@dataclass
+class Entry:
+    label: str
+    expr: Expr
+    side: bool = False             # a side condition (must be positive), not the coefficient itself
+
+
+@dataclass
+class Target:
+    target: str                    # e.g. "mu[W_h1]"
+    step: int | None               # Theta(1) from this step (0: init)
+    rows: list[str]                # witness rows (index: why) over the solved axes
+    entries: list[Entry] = field(default_factory=list)
+    exact: bool = False            # the coefficient is exact (else a lower bound)
+    cites: tuple[str, ...] = ()
+    assumptions: tuple[str, ...] = ()
+    reason: str = ""               # why not certified (empty: certified)
+    intervals: list[tuple] = field(default_factory=list)   # computed interval per entry
+    values: list[float] = field(default_factory=list)      # float value per entry at POINT
+
+    @property
+    def certified(self) -> bool:
+        return not self.reason
+
+
+def _op_of(graph: Graph, param: str) -> Op:
+    return next(op for op in graph.ops if op.param is not None and op.param.name == param)
+
+
+def _transform(optimizer, param) -> str:
+    name = getattr(optimizer, "name", "")
+    if name == "sgd":
+        return "sgd"
+    if name == "adam":
+        return "adam"
+    if name == "muon":
+        return "muon" if param.is_matrix else "adam"     # torch_precond: Muon runs Adam on vectors
+    raise NotImplementedError(f"no first-step coefficient for optimizer {name!r}")
+
+
+def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q):
+    """Adam step 1 lower bound eta^2 fan^2 (k A_d A_x - nz eps)^2 / B_d and its bracket (None: eps dominates); nz
+    bounds the fraction of nonzero gradient entries (adam_first_step_pairing: <G, U> >= ||G||_1 - nnz(G) eps)."""
+    signal = k * a_delta * a_x
+    bracket = signal if eps is None else q_sub(signal, nz * eps)
+    if bracket is None:
+        return None, None
+    return eta.sq() * fan.sq() * bracket.sq() * b_delta.inv(), bracket
+
+
+def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> None:
+    p = op.param.name
+    delta = bwd.get(op.output.name)
+    if delta is None or isinstance(delta, Unavailable):
+        t.reason = f"gradient of {op.output.name}: " + (delta.reason if delta is not None else "not reached")
+        return
+    kind = _transform(optimizer, op.param)
+    eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    if op.kind == "linear":
+        x = fwd[op.inputs[0].name]
+        fan_in, fan_out = cfg.size(op.inputs[0].dims), cfg.size(op.output.dims)
+    elif op.kind == "bias":
+        x, fan_in, fan_out = None, C(1), cfg.size(op.output.dims)
+    elif op.kind == "norm":
+        x = fwd[op.inputs[0].name]
+        if not isinstance(x, Unavailable):
+            m = _norm_ratio(x)
+            x = m if isinstance(m, Unavailable) else _reading(m, C(1), "gaussian" if x.law == "gaussian" else "other",
+                                                              x.cites + ("rms_norm_output",), x.assumptions)
+        fan_in, fan_out = C(1), cfg.size(op.output.dims)
+    else:
+        t.reason = f"no update coefficient for op kind {op.kind!r}"
+        return
+    if isinstance(x, Unavailable):
+        t.reason = f"input of {p}: {x.reason}"
+        return
+    readings = [delta] + ([x] if x is not None else [])
+    cites, assumptions = _merge(*readings)
+    side = []
+    if kind == "sgd" and op.kind in ("linear", "bias"):
+        coef = eta.sq() * k.sq().sq() * delta.ms
+        if x is not None:
+            coef = coef * (fan_in * x.ms).sq()
+        exact = all(r.exact for r in readings)
+        cites += ("first_step_descent", "sgd_pairing")
+    elif kind == "adam":
+        a_x = C(1) if x is None else x.abs
+        if delta.abs is None or delta.ms_hi is None or a_x is None:
+            t.reason = f"{p}: the Adam bound needs E|delta|, an upper bound on ms(delta) and E|x| (not available)"
+            return
+        nz = delta.nonzero * (C(1) if x is None else x.nonzero)
+        coef, bracket = _pairing(eta, fan_in, k, delta.abs, a_x, nz, eps, delta.ms_hi)
+        if coef is None:
+            t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
+            return
+        if eps is not None and bracket.x == eps.x:
+            side.append(Entry(f"{t.target} side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
+                              bracket.e, side=True))
+        exact = False
+        cites += ("first_step_descent", "adam_first_step_pairing")
+    elif kind == "muon" and op.kind == "linear":
+        s = Q(theta("ns_gain"))
+        coef = k.sq() * eta.sq() * s.sq() * fan_in * x.ms * fan_out.inv()
+        norm_g = (k.sq() * fan_out * delta.ms * fan_in * x.ms).sqrt()
+        if eps is not None:
+            if norm_g.x == eps.x:
+                side.append(Entry(f"{t.target} side: (1 - 7/2500) ||G||_F - (7/2500) eps > 0 "
+                                  "(Newton-Schulz band hypothesis)",
+                                  sub(mul(lit(1 - NS_DELTA), norm_g.e), mul(lit(NS_DELTA), eps.e)), side=True))
+            elif not _dominated(eps.x, norm_g.x):
+                t.reason = f"{p}: Muon's eps ({eps.x}) dominates ||G||_F ({norm_g.x}): the band claim does not apply"
+                return
+        exact = x.exact and delta.exact
+        cites += ("newton_schulz_spectral", "newton_schulz_band", "orthogonal_pairing")
+    else:
+        t.reason = f"{p}: no first-step coefficient for {kind} on a {op.kind} op"
+        return
+    if coef.x != Mono():
+        t.reason = f"{p}: coefficient exponent {coef.x} != 0 (reading inconsistent with the stability row)"
+        return
+    what = {"linear": f"change of {op.output.name} = k dW x", "bias": f"change of {op.output.name} = k db",
+            "norm": f"change of {op.output.name} = k dg * x_hat"}[op.kind]
+    t.entries = [Entry(f"{t.target}: ms({what}) at step 1, {'exact' if exact else 'lower bound'}", coef.e)] + side
+    t.exact, t.cites, t.assumptions = exact, _unique(cites), _unique(assumptions + ("one_sample_one_position",))
+
+
+def _init_coefficient(op: Op, fwd, t: Target) -> None:
+    r = fwd[op.output.name]
+    if isinstance(r, Unavailable):
+        t.reason = r.reason
+        return
+    if r.ms.x != Mono():
+        t.reason = f"{op.output.name}: init scale exponent {r.ms.x} != 0"
+        return
+    t.entries = [Entry(f"{t.target}: ms({op.output.name}) at init, {'exact' if r.exact else 'lower bound'}", r.ms.e)]
+    t.exact, t.cites, t.assumptions = r.exact, _unique(r.cites), _unique(r.assumptions)
+
+
+def _unique(xs) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(xs))
+
+
+ALLOWED = {"sigma": {"init", "stability"}, "mu": {"init", "update", "stability"}}
+
+
+def targets(derivation, rules, optimizer, reports, onset) -> list[Target]:
+    """One `Target` per maximised parameter variable (sigma, mu) and derived multiplier (alpha) of the
+    nondegeneracy report, with its coefficient entries or the reason it is not certified."""
+    graph = derivation.graph
+    cfg = Config(graph, derivation, rules)
+    fwd = forward_readings(cfg)
+    bwd = backward_readings(cfg, fwd)
+    out = []
+    for rep in reports:
+        by_target: dict[str, list] = {}
+        for key, rows in rep.witness.items():
+            by_target.setdefault(key.split(" @ ")[0], []).extend(rows)
+        for name, rows in by_target.items():
+            kind = name.split("[", 1)[0]
+            seen = []
+            for w in rows:
+                label = f"{w.row.index}: {w.row.why}"
+                if label not in seen:
+                    seen.append(label)
+            t = Target(name, None, seen)
+            bad = [w for w in rows if w.row.cls not in ALLOWED.get(kind, set())]
+            if kind == "alpha":
+                why = "; ".join(sorted({f"{w.row.cls} row '{w.row.why}'" + (f" ({w.row.assumption})"
+                                                                          if w.row.assumption else "")
+                                        for w in rows if w.row.cls not in ("stability", "init", "update")}))
+                t.reason = f"multiplier: binds through {why}"
+            elif bad:
+                t.reason = "witness path binds through " + "; ".join(
+                    sorted({f"{w.row.cls} row '{w.row.why}'" for w in bad}))
+            else:
+                op = _op_of(graph, rep.name)
+                if kind == "sigma":
+                    t.step = 0
+                    _init_coefficient(op, fwd, t)
+                else:
+                    t.step = onset.update.get(rep.name)
+                    if t.step != 1:
+                        t.reason = (f"first live step {t.step}: the coefficient at step >= 2 needs the training "
+                                    "limit (not available)")
+                    else:
+                        _update_coefficient(op, cfg, fwd, bwd, optimizer, t)
+            out.append(t)
+    return out
+
+
+# =============================================================================================================
+# Certificates
+# =============================================================================================================
+
+@dataclass
+class Certificate:
+    """Exact data of one derivation's coefficient certificate (field meanings as in Lean's
+    `Coefficients.Certificate`): constants (names, box) and coefficients (label, expression with its sqrt
+    enclosures, claimed enclosure)."""
+    names: list[str]
+    box: dict[str, tuple]
+    coefs: list[tuple[str, Expr, tuple]]
+
+
+def build(tgts: list[Target]) -> Certificate:
+    """The certificate of the targets' entries; fills each target's intervals and float values, and turns a target
+    whose interval contains 0 into "undetermined" (not certified, never forced)."""
+    names: list[str] = []
+    for t in tgts:
+        for e in t.entries:
+            thetas(e.expr, names)
+    box = box_of(names)
+    point = point_of(names)
+    coefs = []
+    for t in tgts:
+        if not t.certified:
+            continue
+        done = []
+        for e in t.entries:
+            expr = annotate(e.expr, box)
+            a = interval(expr, box)
+            t.intervals.append(a)
+            t.values.append(value(expr, point))
+            if a is None or not _excludes_zero(a) or (e.side and a[0] <= 0):
+                t.reason = (f"undetermined: the interval of '{e.label}' over the box is {a} (it contains 0, or a side "
+                            "condition is not positive)")
+                break
+            done.append((e.label, expr, enclosure(a)))
+        if t.certified:
+            coefs += done
+    return Certificate(names, box, coefs)
+
+
+def verify(cert: Certificate) -> list[str]:
+    """Problems with the certificate (empty: valid), in exact arithmetic as Lean's `Coefficients.check`."""
+    problems = [f"box of {n} is empty" for n, (lo, hi) in cert.box.items() if lo > hi]
+    for label, expr, bound in cert.coefs:
+        a = interval(expr, cert.box)
+        if a is None:
+            problems.append(f"{label}: interval evaluation fails")
+        elif not (bound[0] <= a[0] and a[1] <= bound[1]):
+            problems.append(f"{label}: computed {a} not inside the claimed {bound}")
+        elif not _excludes_zero(bound):
+            problems.append(f"{label}: the claimed enclosure {bound} contains 0")
+    return problems
+
+
+# ----- the certified derivations -----------------------------------------------------------------------------
+
+CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon")
+# MLPs with a bounded activation (Gaussian-moment atoms), not among the solver certificates' derivations
+ACTIVATION_MLPS = {"MlpTanhAdam": "tanh", "MlpSiluSgd": "silu", "MlpSigmoidMuon": "sigmoid"}
+
+
+def _optimizers():
+    """The optimizer descriptor of each certified derivation. Muon is the rank-one one (`Orthogonal(rank="one")`):
+    the certificates' configuration is one sample and one position, a rank-one gradient (finding R1: full-rank Muon's
+    entry scale is not attained there, its action is; the lr is the same)."""
+    from .. import ADAM, SGD
+    from ..calculus import Chain, Orthogonal
+    muon = Chain(Orthogonal(rank="one"), "muon")
+    return {"MlpSgd": SGD, "MlpAdam": ADAM, "MlpMuon": muon, "DeepTransformerAdam": ADAM, "MlpTanhAdam": ADAM,
+            "MlpSiluSgd": SGD, "MlpSigmoidMuon": muon}
+
+
+def certify(name: str, run=None, optimizer=None):
+    """(description, derivation, targets, certificate) for one derivation. ``run`` / ``optimizer`` default to the
+    solver certificates' derivation of that name (`solver_certificates._derivations`), re-derived with this module's
+    optimizer descriptor where it differs (Muon: rank one)."""
+    from .. import nondegeneracy as nd
+    from ..parameterize import parameterize
+    from ..solve import derive_for
+    from . import solver_certificates as sc
+    description = name
+    optimizer = optimizer or _optimizers()[name]
+    if run is None and name in ACTIVATION_MLPS:
+        from tests.models import mlp           # the reference models, as solver_certificates (run from the repo root)
+        graph = mlp(act=ACTIVATION_MLPS[name])
+        description = f"derive_for(mlp(act={ACTIVATION_MLPS[name]!r}), {optimizer.name}" + (
+            ", rank one)" if optimizer.name == "muon" else ")")
+        run = lambda: derive_for(graph, optimizer)    # noqa: E731
+    if run is None:
+        description, run = sc._derivations()[name]
+        if name == "MlpMuon":
+            graph = run().graph
+            description = "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))"
+            run = lambda: derive_for(graph, optimizer)    # noqa: E731
+    derivation, onset, _, reports = nd.nondegeneracy(run)
+    rules = parameterize(derivation, optimizer)
+    tgts = targets(derivation, rules, optimizer, reports, onset)
+    return description, derivation, tgts, build(tgts)
+
+
+# ----- Lean rendering --------------------------------------------------------------------------------------------
+
+def _q(x: Fraction) -> str:
+    x = Fraction(x)
+    s = str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
+    return f"({s})" if x < 0 or x.denominator != 1 else s
+
+
+def _lean_expr(e: Expr, index: dict[str, int]) -> str:
+    kind = e[0]
+    if kind == "lit":
+        return f"(.lit {_q(e[1])})"
+    if kind == "theta":
+        return f"(.theta {index[e[1]]})"
+    if kind == "pi":
+        return ".pi"
+    if kind in ("add", "mul"):
+        return f"(.{kind} {_lean_expr(e[1], index)} {_lean_expr(e[2], index)})"
+    if kind in ("neg", "inv"):
+        return f"(.{kind} {_lean_expr(e[1], index)})"
+    if kind == "sqrt":
+        lo, hi = e[2]
+        return f"(.atom .sqrt {_lean_expr(e[1], index)} ⟨{_q(lo)}, {_q(hi)}⟩)"
+    if kind == "gauss":
+        lo, hi = e[3]
+        return (f"(.atom (.gauss .{act_lower.LEAN_MOMENT[e[1]]}) {_lean_expr(e[2], index)} "
+                f"⟨{_q(lo)}, {_q(hi)}⟩)")
+    raise ValueError(kind)
+
+
+def _text(s: str) -> str:
+    return re.sub(r'["\\]', "'", s)
+
+
+def _comment(s: str) -> str:
+    return re.sub(r"-/|/-", "_", s)
+
+
+def lean_file(name: str) -> str:
+    description, _, tgts, cert = certify(name)
+    problems = verify(cert)
+    if problems:
+        raise ValueError(f"{name}: invalid coefficient certificate: {problems}")
+    index = {n: i for i, n in enumerate(cert.names)}
+    lines = [f"/- GENERATED by `python -m tensor_engine.claims.coefficient_certificates --write`: coefficient",
+             f"   certificate of {description}. Do not edit. -/",
+             "import TensorEngine.Proofs.Coefficients.Check", "",
+             f"namespace TensorEngine.Coefficients.{name}", "", "open TensorEngine.Coefficients", ""]
+    lines.append("/-- Not certified (reason), recorded for the report:")
+    for t in tgts:
+        if not t.certified:
+            lines.append(f"    {t.target}: {_comment(t.reason)}")
+    lines.append("-/")
+    lines += ["def certificate : Certificate where",
+              "  names := [" + ", ".join(f'"{n}"' for n in cert.names) + "]",
+              "  box := ["]
+    for i, n in enumerate(cert.names):
+        lo, hi = cert.box[n]
+        lines.append(f"    ⟨{_q(lo)}, {_q(hi)}⟩{',' if i < len(cert.names) - 1 else ''}  -- {i}: {n}")
+    lines.append("  ]")
+    lines.append("  coefs := [")
+    owners = [t for t in tgts if t.certified for _ in t.entries]       # the target of each coefficient, in order
+    for i, (label, expr, (lo, hi)) in enumerate(cert.coefs):
+        sep = "," if i < len(cert.coefs) - 1 else ""
+        t = owners[i]
+        if i == 0 or owners[i - 1] is not t:
+            lines.append(f"    -- {t.target}: Theta(1) from step {t.step}; witness rows {', '.join(t.rows)}")
+            lines.append(f"    --   claims: {', '.join(t.cites)}; assumptions: {', '.join(t.assumptions) or '-'}")
+        lines.append(f'    ⟨"{_text(label)}",')
+        lines.append(f"      {_lean_expr(expr, index)},")
+        lines.append(f"      ⟨{_q(lo)}, {_q(hi)}⟩⟩{sep}")
+    lines.append("  ]")
+    lines += ["", "/-- Kernel evaluation of the exact interval checker on the certificate. -/",
+              "theorem checks : check certificate = true := by decide +kernel", ""]
+    label, expr, (lo, hi) = cert.coefs[0]
+    e = _lean_expr(expr, index)
+    width = hi - lo
+    lines += [f"/-! Negative controls on the first coefficient (certified in [{lo}, {hi}]): a claimed enclosure that",
+              "   misses its interval, and one that contains 0, are rejected. -/",
+              "theorem rejects_wrong_bound :",
+              f'    check {{ certificate with coefs := [⟨"wrong bound", {e},',
+              f"      ⟨{_q(hi + width + 1)}, {_q(hi + 2 * width + 2)}⟩⟩] }} = false := by",
+              "  decide +kernel", "",
+              "theorem rejects_empty_box :",
+              "    check { certificate with box := certificate.box.set 0 ⟨1, 0⟩ } = false := by",
+              "  decide +kernel", "",
+              "theorem rejects_bound_with_zero :",
+              f'    check {{ certificate with coefs := [⟨"bound containing zero", {e},',
+              f"      ⟨{_q(-hi)}, {_q(hi)}⟩⟩] }} = false := by",
+              "  decide +kernel", "",
+              f"end TensorEngine.Coefficients.{name}", ""]
+    return "\n".join(lines)
+
+
+def files() -> dict[Path, str]:
+    return {CERT_DIR / f"{name}.lean": lean_file(name) for name in CERTIFIED}
+
+
+# ----- report ---------------------------------------------------------------------------------------------------
+
+def format_report(name: str, tgts: list[Target], cert: Certificate) -> str:
+    lines = [f"== {name}: {sum(t.certified for t in tgts)} of {len(tgts)} targets certified",
+             "   box: " + ", ".join(f"{n} in [{float(lo):.3g}, {float(hi):.3g}]" for n, (lo, hi) in cert.box.items())]
+    for t in tgts:
+        if t.certified:
+            main = t.intervals[0]
+            lines.append(f"  {t.target}: Theta(1) from step {t.step}, C {'=' if t.exact else '>='} "
+                         f"{t.values[0]:.4g} at the typical point, in [{float(main[0]):.3g}, {float(main[1]):.3g}] "
+                         f"over the box" + (f"; {len(t.entries) - 1} side condition(s) positive"
+                                            if len(t.entries) > 1 else ""))
+            lines.append(f"      cites: {', '.join(t.cites)}" + (f"; assumptions: {', '.join(t.assumptions)}"
+                                                                 if t.assumptions else ""))
+        else:
+            lines.append(f"  {t.target}: NOT certified: {t.reason}")
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--write", action="store_true", help="write the certificate files that changed")
+    ap.add_argument("--report", action="store_true", help="print the per-target report")
+    args = ap.parse_args()
+    if args.report:
+        for name in CERTIFIED:
+            _, _, tgts, cert = certify(name)
+            print(format_report(name, tgts, cert))
+        return
+    for path, text in files().items():
+        if not args.write:
+            print(f"-- {path}\n{text}")
+        elif not path.exists() or path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8", newline="\n")
+            print(f"wrote {path}")
+
+
+if __name__ == "__main__":
+    main()

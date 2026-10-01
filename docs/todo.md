@@ -90,6 +90,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   not in an optimizer group). Found by the cross-architecture suite (LoRA). (Sphere optimizers now skip zero-init
   matrices: `calculus.Sphere.on_sphere`, round 2.)
 
+- `constants.gaussian_mean` / `act_rms` (120-node Gauss–Hermite) are inaccurate for input_rms ≳ 4: kinks at scale 1/r
+  fall between nodes (r = 10: act_rms('tanh')² = 0.954 above the proved bound 0.930, true 0.921; E tanh'² 0.0095 below
+  the proved bound 0.0499). Unit scaling calls them at rms ≈ 1 (error ~1e-10), so nothing current is affected; use a
+  composite / rescaled rule before any large-rms use (`tests/test_claims_act_lower.py` records it). Found by round 2.
+
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval).

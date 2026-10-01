@@ -1,6 +1,6 @@
 name = "TensorEngine"
 defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
-                  "primcheck_updates"]
+                  "primcheck_updates", "rulecheck"]
 
 [[require]]
 name = "mathlib"
@@ -37,3 +37,9 @@ root = "PrimCheck.Elementwise"
 [[lean_exe]]
 name = "primcheck_updates"
 root = "PrimCheck.Updates"
+
+# Rule-level verification: the Lean model of the engine's exponent rules (TensorEngine/Rules), evaluated on
+# exponent vectors; compared with tensor_engine/rules.py by tests/test_rulecheck_differential.py.
+[[lean_exe]]
+name = "rulecheck"
+root = "RuleCheckExe"

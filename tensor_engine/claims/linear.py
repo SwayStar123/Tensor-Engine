@@ -1,4 +1,4 @@
-"""Linear maps: forward at init, backward (W^T g), zero init.
+"""Linear maps: forward at init, zero init (grown part), backward (W^T g).
 
 Lean: statements generated into `formal/TensorEngine/Generated/Linear.lean`; proofs in
 `formal/TensorEngine/Proofs/Linear.lean`."""
@@ -12,22 +12,79 @@ LINEAR_INIT_FORWARD = Claim(
     name="linear_init_forward",
     used_by="rules.forward (linear, random init)",
     statement=("A random linear map at init, as executed (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the "
-               "fused factor k): row i's entries W_ij independent, mean zero, second moment s^2, x fixed: "
-               "E[y_i^2] = k^2 s^2 sum_j x_j^2. With n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, "
-               "the output's scale exponent is sigma + f/2 + x + factor."),
+               "fused factor k). Hypotheses (exactly what the proof uses): row i's entries W_ij in L^2, pairwise "
+               "uncorrelated with mean zero, or more generally orthogonal, E[W_ij W_ij'] = 0 for j != j', with "
+               "second moment s^2; the input x_j random in L^2, and the row vector (W_ij)_j independent of the "
+               "input vector (x_j)_j (as at init: W drawn independently of the data and of the earlier layers; "
+               "a fixed x is the special case; the proof uses only the factorisation E[W_ij W_ij' x_j x_j'] = "
+               "E[W_ij W_ij'] E[x_j x_j'] that this implies). Independence among the W_ij, their mean, and any "
+               "structure of x across j are not needed. Then E[y_i^2] = k^2 s^2 sum_j E[x_j^2] (the round-1 statement, fixed "
+               "x and independent mean-zero W_ij, is the corollary `linear_init_forward_independent`). With "
+               "n = N^f inputs of RMS N^x, s = N^sigma and k = N^factor, the output's scale exponent is "
+               "sigma + f/2 + x + factor."),
     terms=((("sigma", F(1)), ("fan_in", F(1, 2)), ("x", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
-  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → ℝ) (i : Fin m),
+  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (x : Fin n → Ω → ℝ) (i : Fin m),
   (∀ j, MemLp (W i j) 2) →
-  iIndepFun (W i) →
-  (∀ j, ∫ ω, W i j ω = 0) →
+  (∀ j, MemLp (x j) 2) →
+  (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
   (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) x i) ^ 2 = k ^ 2 * (s ^ 2 * ∑ j, x j ^ 2)
+  IndepFun (fun ω j => W i j ω) (fun ω j => x j ω) →
+  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => x j ω) i) ^ 2
+    = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (x j ω) ^ 2)
 """,
     lean_scaling="""
 ∀ (N f σ ξ κ : ℝ), 0 < N →
   (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ ξ) ^ 2))
     = (N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)) ^ 2
+""",
+)
+
+LINEAR_INIT_COHERENT = Claim(
+    name="linear_init_coherent",
+    used_by=("rules.forward (linear, random init, a contraction coherent at init: the input carries the weights' "
+             "own row, e.g. a tied unembedding acting on a stream holding its token's embedding; "
+             "`provenance.init_coherence`). The reading is the largest entry (the input token's logit), with the own "
+             "row at the input's full scale; `solve.evaluate` reports an issue when the propagated own component is "
+             "smaller"),
+    statement=("A random linear map at init whose input contains the weights' own row, as executed (`Ops.linear`: "
+               "y_i = (sum_j W_ij x_j) * k with the fused factor k). Model: x_j = c W_ij + z_j, the row's own "
+               "component with a deterministic coefficient c plus a remainder z. Hypotheses (exactly what the proof "
+               "uses): row i's entries W_ij in L^4, pairwise orthogonal (E[W_ij W_ij'] = 0, j != j'), second moment "
+               "s^2, fourth moment m4, squares pairwise uncorrelated at s^4 (E[W_ij^2 W_ij'^2] = s^4, j != j'; "
+               "e.g. independent entries); z_j in L^2 with mean zero; the row vector (W_ij)_j independent of the "
+               "vector (z_j)_j. Then exactly: E[y_i] = k c n s^2 (the coherent mean, a law-of-large-numbers sum: "
+               "E[W_ij x_j] = c s^2 for every j) and E[y_i^2] = k^2 (c^2 (n m4 + n (n - 1) s^4) + s^2 sum_j E[z_j^2]): "
+               "the squared mean k^2 c^2 n^2 s^4, the fluctuation of sum_j W_ij^2 (k^2 c^2 n (m4 - s^4)), and the "
+               "CLT noise of the remainder (k^2 s^2 sum_j E[z_j^2], `linear_init_forward`). Exponent reading: with "
+               "n = N^f, s = N^sigma, k = N^factor and the own component of RMS c s = N^x (the input's scale: an "
+               "assumption, that the own row is a Theta(1) fraction of the input; provenance only shows "
+               "E[W_ij x_j] can be nonzero), the mean is N^(sigma + f + x + factor). It dominates the CLT term "
+               "sigma + f/2 + x + factor (remainder of RMS <= N^x) and the sum-of-squares fluctuation "
+               "sigma + f/2 + x + factor (m4 = O(s^4), e.g. 3 s^4 for Gaussian weights) since f >= 0, so the rule "
+               "keeps the one term. The decomposition is exact for a tied head reading its own embedding (c = 1, "
+               "z = the other parts of the stream); with a norm in between, c is the norm's 1/RMS, deterministic only "
+               "in the wide limit, and the branches added to the stream are independent of the row only in the "
+               "wide limit (Tensor Programs: a fresh Gaussian matrix's output): approximations."),
+    terms=((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)), ("factor", F(1))),),
+    lean_identity=PROBABILITY + """
+  (m n : ℕ) (k c s m4 : ℝ) (W : Fin m → Fin n → Ω → ℝ) (z : Fin n → Ω → ℝ) (i : Fin m),
+  (∀ j, MemLp (W i j) 4) →
+  (∀ j, MemLp (z j) 2) →
+  (∀ j j', j ≠ j' → ∫ ω, W i j ω * W i j' ω = 0) →
+  (∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+  (∀ j j', j ≠ j' → ∫ ω, (W i j ω) ^ 2 * (W i j' ω) ^ 2 = s ^ 4) →
+  (∀ j, ∫ ω, (W i j ω) ^ 4 = m4) →
+  (∀ j, ∫ ω, z j ω = 0) →
+  IndepFun (fun ω j => W i j ω) (fun ω j => z j ω) →
+  ∫ ω, Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i = k * (c * ((n : ℝ) * s ^ 2)) ∧
+  ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => c * W i j ω + z j ω) i) ^ 2
+    = k ^ 2 * (c ^ 2 * ((n : ℝ) * m4 + (n : ℝ) * ((n : ℝ) - 1) * s ^ 4) + s ^ 2 * ∑ j, ∫ ω, (z j ω) ^ 2)
+""",
+    lean_scaling="""
+∀ (N f σ ξ κ : ℝ), 0 < N →
+  N ^ κ * (N ^ (ξ - σ) * (N ^ f * (N ^ σ) ^ 2))
+    = N ^ ({c0_sigma} * σ + {c0_fan_in} * f + {c0_x} * ξ + {c0_factor} * κ)
 """,
 )
 
@@ -55,22 +112,28 @@ LINEAR_BACKWARD_RANDOM = Claim(
     name="linear_backward_random",
     used_by="rules.backward (linear, random part: CLT over fan_out)",
     statement=("The gradient w.r.t. the input of a random linear map (`Ops.linearT`: (linearT k W g)_j = "
-               "(sum_i g_i W_ij) * k, the executed backward): column j's entries W_ij independent over i, "
-               "mean zero, second moment s^2, the incoming gradient g fixed, i.e. independent of W. In a real "
-               "network g is computed from a forward pass that used W, so this is the standard "
-               "gradient-independence approximation (exact in the wide limit, an assumption at finite "
-               "size); it is the init statement, the training case is the aligned claim: "
-               "E[(linearT k W g)_j^2] = "
-               "k^2 s^2 sum_i g_i^2. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and "
+               "(sum_i g_i W_ij) * k, the executed backward). Hypotheses (exactly what the proof uses): column "
+               "j's entries W_ij in L^2, pairwise orthogonal over i (E[W_ij W_i'j] = 0 for i != i', e.g. "
+               "uncorrelated with mean zero), second moment s^2; the incoming gradient g_i random in L^2, and "
+               "the column vector (W_ij)_i independent of the gradient vector (g_i)_i (the proof uses only the "
+               "factorisation E[W_ij W_i'j g_i g_i'] = E[W_ij W_i'j] E[g_i g_i'] that this implies). That last "
+               "hypothesis is the standard gradient-independence assumption, now explicit: in a real network g is computed "
+               "from a forward pass that used W, so it holds only approximately (exact in the wide limit, an "
+               "assumption at finite size); it is the init statement, the training case is the aligned claim. "
+               "A fixed g (the round-1 statement, with independent mean-zero W_ij: the corollary "
+               "`linear_backward_random_independent`) is the special case. Then E[(linearT k W g)_j^2] = "
+               "k^2 s^2 sum_i E[g_i^2]. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and "
                "k = N^factor, the gradient's scale exponent is sigma + f/2 + g + factor."),
     terms=((("sigma", F(1)), ("fan_out", F(1, 2)), ("g", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
-  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → ℝ) (j : Fin n),
+  (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),
   (∀ i, MemLp (W i j) 2) →
-  iIndepFun (fun i => W i j) →
-  (∀ i, ∫ ω, W i j ω = 0) →
+  (∀ i, MemLp (g i) 2) →
+  (∀ i i', i ≠ i' → ∫ ω, W i j ω * W i' j ω = 0) →
   (∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
-  ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) g j) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, g i ^ 2)
+  IndepFun (fun ω i => W i j ω) (fun ω i => g i ω) →
+  ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) (fun i => g i ω) j) ^ 2
+    = k ^ 2 * (s ^ 2 * ∑ i, ∫ ω, (g i ω) ^ 2)
 """,
     lean_scaling="""
 ∀ (N f σ γ κ : ℝ), 0 < N →
@@ -104,10 +167,51 @@ LINEAR_BACKWARD_ALIGNED = Claim(
 """,
 )
 
-CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED)
+LINEAR_ZERO_INIT_GROWN = Claim(
+    name="linear_zero_init_grown",
+    used_by=("rules.forward (linear, zero init: the grown weight acts on the input like an update, "
+             "p.grown + update gain + x + factor)"),
+    statement=("A zero-initialised weight after T steps is the sum of its updates, W = sum_s dW_s, so through the "
+               "executed linear map (`Ops.linear`, fused factor k) W x = sum_s dW_s x exactly (linearity): every "
+               "term is an update action (`aligned_update_action`, `independent_update_action`, "
+               "`flat_update_action`, `sign_update_coherence`). For aligned (rank-one, input-built) updates "
+               "dW_s = a_s x_s^T: (W x)_i = k sum_s a_s,i (x_s . x) exactly. When the past inputs are aligned "
+               "with the current one, x_s = c_s x, the grown weight is itself one aligned update A x^T with "
+               "A = sum_s c_s a_s, and (W x)_i = k A_i ||x||^2 exactly (`aligned_update_action` with "
+               "update = the grown entries A_i x_j). Exponent reading: with grown = the accumulated entry scale "
+               "(N^(alpha + xi) for A of scale N^alpha and x of RMS N^xi), n = N^f inputs and the aligned gain "
+               "f, the output is grown + gain + x + factor. The rule applies the same reading with the gain of "
+               "the layer's update structure (`rules.update_gains`): that the accumulated sum has the structure "
+               "of one update (e.g. its row space spanned by past inputs correlated with the current input; "
+               "for flat / sign / independent structures, the corresponding update claim) is an assumption, "
+               "not part of this identity; so is the size of `grown` (between sqrt(T) and T times one step's, "
+               "set by the training-duration rules)."),
+    terms=((("grown", F(1)), ("gain", F(1)), ("x", F(1)), ("factor", F(1))),),
+    lean_identity="""
+∀ (m n T : ℕ) (k : ℝ) (x : Fin n → ℝ) (i : Fin m),
+  (∀ dW : Fin T → Fin m → Fin n → ℝ,
+    Ops.linear k (fun i' j => ∑ s, dW s i' j) x i = ∑ s, Ops.linear k (dW s) x i) ∧
+  (∀ (a : Fin T → Fin m → ℝ) (xs : Fin T → Fin n → ℝ),
+    Ops.linear k (fun i' j => ∑ s, a s i' * xs s j) x i = k * ∑ s, a s i * ∑ j, xs s j * x j) ∧
+  (∀ (a : Fin T → Fin m → ℝ) (c : Fin T → ℝ),
+    Ops.linear k (fun i' j => ∑ s, a s i' * (c s * x j)) x i = k * ((∑ s, c s * a s i) * ∑ j, x j ^ 2))
+""",
+    lean_scaling="""
+∀ (N f α ξ κ : ℝ), 0 < N →
+  N ^ κ * (N ^ α * (N ^ f * (N ^ ξ) ^ 2))
+    = N ^ ({c0_grown} * (α + ξ) + {c0_gain} * f + {c0_x} * ξ + {c0_factor} * κ)
+""",
+)
 
-# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
-EXTRA_THEOREMS: tuple[str, ...] = ()
+CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM,
+          LINEAR_BACKWARD_ALIGNED)
+
+# further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
+# weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)
+EXTRA_THEOREMS: tuple[str, ...] = ("linear_init_forward_independent", "linear_backward_random_independent",
+                                   # vector independence implies the pairwise product independence the proofs use;
+                                   # the pairwise form of `linear_init_forward` (used by Proofs/Steps.lean)
+                                   "indepFun_pair_products", "linear_init_forward_pairwise")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
