@@ -25,6 +25,36 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - assumptions as typed enums, not strings;
    - the nGPT residual-step init heuristic and the normalised-residual exemption in solve.py move into
      the primitive.
+
+   **Audit done (2026-10-01).** The exponent core (graph, solve, calculus algebra, sde) is general.
+   Violations:
+   - one primitive in ~9 files and ~150 `kind` dispatch sites;
+   - optimizer semantics in 4 places, already drifted;
+   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers;
+   - Sphere vectors hardcoded to Adam;
+   - causal attention, one-hot inputs and the residual-stream structure hardwired in execution;
+   - frontend pass-throughs with wrong semantics (cos / sin / log, BatchNorm, pooling);
+   - test fixtures imported by `claims/solver_certificates.py`;
+   - bug: `Shape.blocks` ignores the stream's depth Mono.
+
+   Refactor plan:
+   - **Steps 0-5 (running; refactor lead)**, touching execution / frontend / walk:
+     - behaviour-dump golden test, extended to execution;
+     - an optimizer execution registry keyed by transform;
+     - a per-group lr-free walk filter;
+     - execution + structure registries, input encodings, a softmax mask attribute;
+     - frontend correctness and depth detection;
+     - test code moved out of the package.
+   - **Steps 6-11 (wait for the formalization team to free rules.py / calculus / claims):**
+     - a theory registry: one `Primitive` class per op;
+     - Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
+       execution);
+     - `roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
+       Assignment, with HyperP's assignment as preset data;
+     - nGPT residual as norm∘lerp;
+     - typed Assumptions;
+     - per-op keys / positions replacing the global `Graph.seq` / `positions`;
+     - claims `used_by` generated from the registry; `solver_certificates` moved out of the package.
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
