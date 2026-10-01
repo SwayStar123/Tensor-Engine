@@ -140,9 +140,25 @@ Presets: mup, unit, hyperp, ngpt, synthesis. Update structure can differ per par
   `anytime=True`: no lr and no planned training length. DoG until the weights are confined (windowed
   angle below the calibrated noise walk), then the duration rules rendered anytime (`sde.anytime`,
   eta ~ t^-1/2) and a polynomial weight average (r ~ 8) for evaluation. Matches cosine tuned for each
-  length. Status and numbers in `docs/findings.md`.
+  length in one seed. The audit (findings) qualifies this: the switch fired at its first possible check,
+  and the baselines and selection need hardening. Status and numbers in `docs/findings.md`.
 - `validate` — coordinate checks, width/depth LR-transfer sweeps, per-layer
   function-space learning rates (FSLR) as a gauge-invariant verifier.
+
+## Experiment protocol (validation must be as careful as the theory)
+
+- **Every rule has a numerical conformance test.** For each primitive and optimizer transform,
+  measure forward / backward / update / gradient-entry scales in torch at several sizes and assert
+  the engine's exponents (`tests/test_conformance.py`). A new primitive or optimizer gets one
+  automatically.
+- **Every statistic is calibrated against its null at the operating point.** Pure noise, same step
+  size, same geometry (e.g. a random walk on the sphere is already mean-reverting at real angles).
+- **Detectors must be shown able to fire at different times.** A switch that always fires at its
+  first opportunity has detected nothing.
+- **Select constants on held-out data.** Never on the batches the result is reported on.
+- **Baselines tuned per condition.** Peaks per length/width, decay-to-zero and WSD where relevant.
+- **Three seeds** before a claim enters findings; report the spread.
+- **Validate the shipped code path,** not an experiment's reimplementation of it.
 
 ## Published rules are references, not ground truth
 
@@ -171,7 +187,7 @@ standard modern-transformer parameterizations. So:
 ## Known open questions / conflicts to resolve by experiment
 
 - Depth α: CompleteP (only α=1 transfers) vs Complete(d)P (α=½ also works).
-  Measured (findings): blocks' own updates add coherently (c^2 ~ 0.5), so α=1 is the maximal-update
+  Measured (findings): blocks' own updates add coherently (c^2 ~ 0.5 after one step, 0.15-0.37 after five), so α=1 is the maximal-update
   exponent; propagated changes (incoherent, ~L^-1/2) dominate the total by a constant until ~64 blocks.
 - Embedding LR: u-μP (1/√fan_out) vs μS (constant).
 - HyperP unembedding multiplier may let logits grow as √width — verify.

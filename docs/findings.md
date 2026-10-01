@@ -3,7 +3,96 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — Audit: mistakes in the theory and confounds in recent findings
+
+An independent read-only audit of the theory, plus a generalization review. Each item is either
+fixed in code (later commits, with tests) or marked inline in the entries below.
+
+**Derivation bugs (engine).**
+1. Attention-score backward (`rules.backward`, kind "contract") dropped the sum over positions.
+   - dq_i = sum_j dS_ij k_j sums over T keys, and the rule added no gain for it.
+   - The engine gave dq ~ T^-1; measured at init, T^-1/2 (CPU check: 0.0153 / 0.0079 / 0.0039 at
+     T = 64 / 256 / 1024).
+   - So SGD lr for W_q / W_k came out ~ seq (should be at most seq^1/2), and Adam eps was too small.
+2. Gradients used an activation's init scale even where the engine's own delta says the activation
+   grows (W_o's input on the seq axis: forward seq^-1/2, delta 1). This contradicts
+   `gradient_scale="training"`.
+3. The batch/duration rules (`sde.schedule`) add one eps factor, B^-1/2, to every normalising
+   optimizer. That is wrong when the damping sits on g^2:
+   - Adafactor and Shampoo eps should go as B^-1;
+   - Shampoo^2 (update ~ 1/g) was treated as SGD, and crashed.
+4. `Sphere.eps` returned no rule for normalised sphere steps. Adam's sqrt(v) + eps inside AdamH still
+   needs one. All sphere experiments used eps = 1e-12, so the engine's eps exponents are untested
+   there. Shampoo's "eps in eigenvalue units transfers" (calculus entry) is likewise untested: no eps
+   ablation was run.
+
+**Measurement confounds (findings of 2026-10-01).**
+5. **Sphere curvature inside kappa.** The noise walk was calibrated at eta = 1e-3, where the sphere is
+   flat. At operating angles a pure random walk on the sphere is itself mean-reverting
+   (cos theta ~ exp(-Theta_free^2 / 2)). Pure-noise kappa_200:
+   - 0.89 at eta = 2^-6 and 0.97 at 2^-7 (Muon);
+   - 0.77 for schedule-free z at 2^-3.
+
+   Consequences:
+   - The measured relaxation times are part geometry: 30% (2^-6) to 60% (schedule-free z).
+     Corrected, tau_r is ~170 / ~280 steps.
+   - "tau_r grows only 1.4x for a 4x smaller angle" becomes ~1.0x.
+   - "kappa < 1 = confined" has a null below 1 at the operating angle.
+6. **The confinement detector was pinned to its first possible check.** The first check is at a
+   multiple of 50 above window = 200, i.e. step 250, and every run reported t0 = 250.
+   - "Noise regime from step 250 at both widths" is therefore not evidence of a regime change.
+   - The anytime recipe as run is "angle-DoG for 250 steps, then t^-1/2 and averaging".
+7. **The anytime finding overstates its baseline and selection:**
+   - cosine is tuned only at T = 2000; other peaks are extrapolated by the engine's T^-1/2 rule;
+   - cosine decays to 10%, not 0, with no WSD baseline;
+   - r was chosen on the same eval batches it is scored on;
+   - one seed: "beats cosine at 512" is inside the seed spread (~0.01);
+   - "within 0.001-0.006 at every T" fails at T = 8000 for r = 8 (0.007);
+   - the table came from `experiments/anytime.py`'s own loop, not the committed
+     `EngineOptimizer(anytime=True)`, whose confinement test and DoG differ.
+8. **`sde.anytime`'s justification was mis-stated.**
+   - Under eta ~ t^-1/2 the injected noise grows ~ log t; it is not held fixed.
+   - "Use the hyperparameters of a length-t run" is a separate, adiabatic assumption.
+     Complete(d)P reports that optimal short schedules are not prefixes of longer ones.
+   - The 1 - beta ~ 1/t rule is derived for optimizer EMAs, but was applied to an iterate average
+     the SDE model does not contain, while momentum and beta2 stayed fixed.
+9. **Edge of coherence** (2026-09-30): C = 5.5-5.9 was matched to sqrt(tau) = 6.2 from the EMA
+   formula. Muon's real walk is 1.29x smaller (angular-rate entry), so the path is ~1.2-1.3x *more*
+   coherent than momentum alone, not "exactly as coherent". The plain lr-free mode still uses the
+   uncalibrated walk (eta ~0.37 octave low).
+10. **Depth.** c^2 ~ 0.5 is a one-step measurement. The 5-step table implies
+    c^2 = (coherence^2 - 1)/L ~ 0.15 / 0.28 / 0.37 at 4 / 16 / 64 blocks. The conclusion (own
+    updates coherent, sum flat in L under alpha = 1) stands.
+11. Questionable, to state or fix:
+    - On the positions axis, gradient entries carry no 1/sqrt(P_eff) averaging. The engine's eps
+      grows with P_eff, and this overlaps the SDE B^-1/2 without being reconciled.
+    - `CurvatureFeedback` uses the Euclidean Hessian on the sphere. The retraction adds a term that
+      is nonzero for non-scale-invariant matrices (the head), which c absorbs.
+
+**Checked and sound:**
+- width rules: muP SGD/Adam, u-muP gauge, Muon sqrt(fo/fi), CompleteP depth alpha = 1, Complete(d)P
+  width eps, ln_f eps ~ 1/n;
+- `sum_gains`, the sign-update coherence law, propagation_gain, the norm / softmax / attend rules;
+- the calculus width exponents (Kronecker, Rotated incl. spread, Grafted, Orthogonal);
+- the SDE batch exponents;
+- the momentum_walk closed form, the polynomial-averaging recursion, the OU kappa formula itself;
+- the envelope solver's fallback.
+
+**Process change** (CLAUDE.md "Experiment protocol"):
+- every rule has a numerical conformance test;
+- every statistic is calibrated against its null at the operating point;
+- detectors must be shown able to fire at different times;
+- constants are selected on held-out data;
+- baselines are tuned per condition;
+- three seeds before a claim.
+
 ## 2026-10-01 — Duration-free lr-free training matches cosine tuned for each length
+
+> **Audit (above), items 5-8:** t0 = 250 is the detector's first possible check, not a measured
+> regime change. The cosine peaks are extrapolated except at T = 2000, and cosine decays to 10%.
+> r was selected on the eval batches. One seed. The table is from the experiment's loop, not
+> `EngineOptimizer(anytime=True)`. The result stands as "one lr-free run tracks cosine closely"; the
+> mechanism and the margins need the hardened rerun.
 
 **Recipe** (`experiments/anytime.py`; every piece from the engine except one O(1) constant):
 - relative scales per group: engine rules, HyperP geometry;
@@ -59,6 +148,9 @@ evaluated at each T):
 
 ## 2026-10-01 — Confinement schedule: lr-free and anytime, beats the curvature recipe; its clock is not tau_r
 
+> **Audit items 5-6:** kappa and tau_r include sphere curvature, and the detector fired at its first
+> possible check. The losses stand; the reading of tau_r as curvature does not.
+
 `experiments/confinement_schedule.py`, building on the angular-rate finding.
 - Hold the angle while the hidden matrices drift (kappa_200 >= 1).
 - Once confined, decay it at c e-folds per measured OU relaxation time: d ln eta / dt = -c / tau_r.
@@ -98,6 +190,12 @@ evaluated at each T):
   per-step rate whose scale must be derived, not fitted.
 
 ## 2026-10-01 — Angular rate: no drift signal, but a precise confinement signal
+
+> **Audit item 5:** the noise walk was calibrated on a flat sphere.
+> - Pure noise at 2^-6 already gives kappa_200 ~ 0.89, so part of the "confinement" is geometry.
+> - Corrected tau_r: ~170 steps at 2^-6.
+> - "Grows 1.4x for 4x smaller angle" becomes ~1.0x.
+> - The Muon walk calibration (1.29x below the EMA formula) stands.
 
 **Question.** Can the rate of angular change set the schedule? Distance from init (angle-DoG's
 signal) saturates near pi/2 on the sphere: theta_T = 1.45-1.56 rad in schedule-free runs. A
@@ -514,6 +612,9 @@ point.
 
 ## 2026-09-30 — The best angle sits at the "edge of coherence": displacement ~ sqrt(tau) eta sqrt(T)
 
+> **Audit item 9:** sqrt(tau) here came from the EMA formula. Muon's real walk is 1.29x smaller, so
+> at the tuned angle the path is ~1.2-1.3x more coherent than momentum alone, not exactly as coherent.
+
 Setup: HyperP geometry with engine rules on the modern transformer. One scalar is left, the step
 angle eta. `experiments/angle_free.py` measures the RMS angle each sphere matrix has moved from
 init by the end (theta_T), at constant eta:
@@ -823,7 +924,8 @@ steps; `experiments/depth_decompose_channels.py`, `experiments/block_coherence.p
 
 - "own" is s dW x, the engine's "shared" channel. "rest" is changes of the block's input propagated
   through it (the "local"/"prop" channels). A coherent sum has coherence sqrt(blocks) (8 at 64).
-- **Own updates add coherently**: shared fraction c^2 ~ 0.5 after one sign step, only weakly
+- **Own updates add coherently** (audit item 10: the 5-step table above implies c^2 ~ 0.15-0.37,
+  growing with depth; 0.5 is the one-step value): shared fraction c^2 ~ 0.5 after one sign step, only weakly
   dependent on P (0.53 -> 0.42 for P = 8 -> 2048). Their summed size is flat in depth under
   alpha = 1, exactly CompleteP's assumption.
 - This holds although the output gradients of different blocks are nearly orthogonal per position
@@ -1268,6 +1370,8 @@ coherent), and the interior-feature measure cannot separate the two because the 
 own change drives block interiors either way. Needs larger L and loss/LR-transfer tests.
 
 ## 2026-09-30 — Block updates add up far less coherently over depth than assumed
+
+> Superseded by "Correction: blocks' own updates DO add coherently over depth" above.
 
 **Claim tested.** CompleteP's depth derivation (and the engine's `depth_alignment="aligned"`)
 assumes the parameter-driven changes of the L residual blocks add coherently (a factor L),
