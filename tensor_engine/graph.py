@@ -195,8 +195,17 @@ class Graph:
         attrs = {k: v for k, v in (("value", value), ("table", table)) if v is not None}
         return self._op("offset", (x,), x.dims, name, **attrs)
 
-    def concat(self, xs: list[Tensor], dims: tuple[Dim, ...], name: str) -> Tensor:
-        """Concatenate tensors along features (e.g. the two halves in rotary embeddings)."""
+    def concat(self, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features") -> Tensor:
+        """Concatenate tensors along features (e.g. the two halves in rotary embeddings), or with
+        ``along="positions"`` along the implicit positions (e.g. a CLS token before the patches): every part
+        then has the output's dims, and a fixed fraction of the positions comes from each. Either way the
+        output's scale is the max of the parts' and each part's gradient is its slice of the output's."""
+        if along not in ("features", "positions"):
+            raise ValueError(f"unknown concat axis {along!r}")
+        if along == "positions":
+            if any(x.dims != dims for x in xs):
+                raise ValueError(f"concat along positions of {name}: every part must have dims {dims}")
+            return self._op("concat", tuple(xs), dims, name, along=along)
         return self._op("concat", tuple(xs), dims, name)
 
     def expand(self, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
