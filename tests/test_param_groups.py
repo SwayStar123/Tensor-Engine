@@ -58,6 +58,21 @@ def test_traced_module_trains_with_engine_optimizer_on_the_sphere(optimizer):
         assert torch.allclose(r, start[name], rtol=1e-4), name
 
 
+def test_frozen_parameters_get_no_group():
+    """A frozen weight (requires_grad=False, e.g. a LoRA base) is not optimised: no group, so EngineOptimizer
+    (e.g. lr-free's displacement and confinement over its sphere matrices) never sees it."""
+    optimizer = PRESETS["hyperp"].optimizer
+    t, rules = traced_gpt(optimizer)
+    model = GPT(64, n_layer=2)
+    frozen = {"h.0.c_attn.weight", "h.1.c_fc.weight"}
+    for name, p in model.named_parameters():
+        p.requires_grad_(name not in frozen)
+    groups = t.param_groups(model, rules, 64, 1e-2, depths={"depth": 2}, optimizer=optimizer)
+    assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()} - frozen
+    opt = EngineOptimizer(groups, lr_free=True)
+    assert opt.anchors and all(p.requires_grad for p, _ in opt.anchors)
+
+
 def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():
     """nn.Embedding stores (vocab, d) while the engine's weight is (d, vocab): a per-row sphere on the
     stream side (fan-out vectors, nGPT) must normalise each token's d-vector, i.e. torch rows."""

@@ -35,7 +35,8 @@ def init_(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios:
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
                  base_lr: float, base_eps: float | None = None, *, optimizer=None, graph: Graph | None = None,
                  engine_name: Callable[[str], str] | None = None, transposed: Collection[str] = ()) -> list[dict]:
-    """One optimizer param group per parameter, with its engine-scaled lr (and eps, for Adam-like
+    """One optimizer param group per trainable parameter (frozen ones, requires_grad=False, get none),
+    with its engine-scaled lr (and eps, for Adam-like
     optimizers). With an engine ``optimizer`` descriptor, also how the parameter is updated
     (`torch_optim.update_config`, plus ``out_ndim``), for `torch_optim.EngineOptimizer`.
 
@@ -52,6 +53,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     sides = stream_sides(graph) if optimizer is not None else {}
     groups = []
     for key, p in params.items():
+        if not p.requires_grad:
+            continue        # frozen (e.g. a LoRA base weight): not optimised, so no group
         name = engine_name(key)
         rule = rules[name]
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
