@@ -39,6 +39,11 @@ class Optimizer:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
         return self.update_structure
 
+    def noise_powers(self, param) -> tuple:
+        """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
+        to a quantity ~ g^p (None: no damping)."""
+        return (0 if self.normalises_gradient else 1), 1
+
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         raise NotImplementedError
 
@@ -241,6 +246,11 @@ class Chain(Optimizer):
     def structure_for(self, param) -> str:
         return self._for(param).structure
 
+    def noise_powers(self, param) -> tuple:
+        transform, probe = self._for(param), Mono.of(gradient=1)
+        damping = transform.eps(probe, ONE, ONE)
+        return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
+
     @staticmethod
     def _stored(r, alpha) -> tuple[Mono, Mono, Mono]:
         return alpha + r.grad, r.param.fan_in, r.param.fan_out
@@ -313,9 +323,16 @@ class Sphere(Optimizer):
     def eps(self, r, alpha):
         if not r.param.is_matrix:
             return ADAM.eps(r, alpha)
-        if self.on_sphere(r.param) and self.step == "normalized":
-            return None
+        # normalising the step does not remove the damping inside the direction (Adam's sqrt(v) + eps,
+        # Muon's ||G|| + eps): it still tracks the stored gradient
         return self.direction_for(r.param).eps(r, alpha)
+
+    def noise_powers(self, param):
+        inner = self.direction_for(param) if param.is_matrix else ADAM
+        e, p = inner.noise_powers(param)
+        if param.is_matrix and self.on_sphere(param) and self.step == "normalized":
+            e = 0                                 # the step is rescaled to lr * radius
+        return e, p
 
     def weight_decay(self, r, lr):
         return None if self.on_sphere(r.param) else -lr

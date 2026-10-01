@@ -40,7 +40,9 @@ def test_hyperp_mixes_structures_per_parameter():
     _, d, rules = derived("hyperp")
     assert all(d.params[w].structure == "flat" for w in HIDDEN)
     assert d.params["unembed"].structure == "sign"
-    assert all(rules[w].lr.get("width") == 0 and rules[w].eps is None for w in HIDDEN + ["unembed"])
+    # relative steps are width-independent; the damping inside each direction (Muon's ||G||, Adam's
+    # sqrt(v)) still needs an eps, which tracks the stored gradient: width-independent here
+    assert all(rules[w].lr.get("width") == 0 and rules[w].eps.get("width") == 0 for w in HIDDEN + ["unembed"])
     assert rules["embed"].eps is not None and rules["embed"].weight_decay is not None
 
 

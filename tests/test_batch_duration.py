@@ -57,3 +57,21 @@ def test_anytime_rendering_of_the_duration_rules():
     assert anytime(schedule(True), 500, 1000)["lr"] == 1.0                     # before the start: unchanged
     assert anytime(schedule(False), 4000, 1000)["lr"] == pytest.approx(0.5)
     assert anytime(schedule(True, TrainingScale("signal")), 4000, 1000)["lr"] == 1.0
+
+
+def test_batch_rules_come_from_the_optimizer_calculus():
+    """The update ~ g^e and the damping on g^p are read off each transform (audit): Adafactor and Shampoo
+    damp g^2 (eps ~ B^-1); Shampoo^2's update ~ 1/g (lr ~ D^-1/2, no batch factor)."""
+    from tensor_engine import derive_for
+    from tensor_engine.calculus import ADAFACTOR, SHAMPOO, SHAMPOO2
+
+    from .models import mlp
+
+    def w_h1(opt):
+        return parameterize(derive_for(mlp(biases=False), opt), opt, training=TrainingScale())["W_h1"]
+
+    assert w_h1(ADAM).eps.get("batch") == Mono.of(batch="-1/2").get("batch")
+    for opt in (ADAFACTOR, SHAMPOO, SHAMPOO2):
+        assert w_h1(opt).eps.get("batch") == -1, opt.name
+    assert w_h1(SHAMPOO2).lr.get("batch") == 0 and w_h1(SHAMPOO2).lr.get("tokens") == Mono.of(tokens="-1/2").get("tokens")
+    assert w_h1(SGD).lr.get("batch") == 1

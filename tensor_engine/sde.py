@@ -53,13 +53,17 @@ class ScheduleExponents:
     one_minus_beta: Mono
 
 
-def schedule(normalises_gradient: bool, scale: TrainingScale = TrainingScale()) -> ScheduleExponents:
+def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = TrainingScale(), *,
+             update_power=None, eps_power=1) -> ScheduleExponents:
+    """``update_power`` e: the update's size goes as (gradient size)^e (SGD 1, Adam / Muon / Shampoo 0,
+    Shampoo^2 -1; from the optimizer calculus, `Optimizer.noise_powers`); ``normalises_gradient`` is the
+    shorthand e = 0 (True) or 1 (False). ``eps_power`` p: the damping is added to a quantity ~ g^p
+    (Adam's sqrt(v), Muon's ||G||: 1; Adafactor's v, Shampoo's eigenvalues: 2; None: no damping)."""
+    e = update_power if update_power is not None else (0 if normalises_gradient else 1)
     steps = D - B
     sigma = B * (-1) / 2
-    if not normalises_gradient:
-        s = Mono()
-    else:
-        s = sigma if scale.regime == "noise" else Mono()   # |g| does not depend on B
+    noise = sigma if scale.regime == "noise" else Mono()   # the gradient scale per step; |g| ~ B^0 in the signal regime
+    s = noise * (1 - e)                                    # the optimizer's normaliser: update ~ g / s, g^e = g / g^(1-e)
 
     if scale.regime == "signal":
         # Deterministic regime: the learning rate sits at its stability limit and all
@@ -73,7 +77,8 @@ def schedule(normalises_gradient: bool, scale: TrainingScale = TrainingScale()) 
     return ScheduleExponents(
         steps=steps,
         lr=lr,
-        eps=s if normalises_gradient else None,              # eps tracks sqrt(v) ~ s
+        eps=None if eps_power is None or (update_power is None and not normalises_gradient)
+        else noise * eps_power,                              # eps tracks the damped quantity ~ g^p
         weight_decay=tau - lr,                               # lr * wd per unit SDE time fixed
         weight_decay_decoupled=tau,
         one_minus_beta=tau,

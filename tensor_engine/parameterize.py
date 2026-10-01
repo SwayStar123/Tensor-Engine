@@ -64,10 +64,13 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     scales inversely to the lr). With ``training``, batch-size and duration factors from the
     SDE-matching principle (sde.py) multiply lr, eps, weight decay and 1 - beta.
     """
-    extra = schedule(optimizer.normalises_gradient, training) if training else None
     rules = {}
     for name, r in d.params.items():
         alpha = gauge.multiplier(r)
+        extra = None
+        if training:
+            e, p = optimizer.noise_powers(r.param)
+            extra = schedule(scale=training, update_power=e, eps_power=p)
         shape = " x ".join(dim.name for dim in r.param.shape)
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd, beta = optimizer.weight_decay(r, lr), ONE

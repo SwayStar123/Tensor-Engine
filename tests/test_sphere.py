@@ -14,7 +14,7 @@ def test_muonh_relative_step_is_width_independent_for_every_matrix():
     assert d.issues == []
     for name in MATRICES:
         assert rules[name].lr.get("width") == 0, name
-        assert rules[name].weight_decay is None and rules[name].eps is None
+        assert rules[name].weight_decay is None and rules[name].eps is not None   # eps inside the direction (audit)
 
 
 def test_muonh_depth_rule_matches_hyperp():
