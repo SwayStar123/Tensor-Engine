@@ -24,10 +24,9 @@ import torch.nn.functional as F
 
 from .graph import Graph, Op, Tensor
 from .parameterize import Rule
-from .solve import Derivation, STREAM_OPS
+from . import torch_ops as ops
+from .solve import Derivation
 
-ACTIVATIONS = {"identity": lambda x: x, "relu": F.relu, "tanh": torch.tanh, "gelu": F.gelu,
-               "silu": F.silu, "sigmoid": torch.sigmoid}
 
 
 @dataclass
@@ -281,29 +280,16 @@ class GraphModel(torch.nn.Module):
         if op.param is not None:
             w = self.params[self.key(op.param.name, layer)] * self.multiplier(op.param.name)
         if k == "linear":
-            n_out, n_in = len(op.param.out_dims), len(op.param.in_dims)
-            matrix = w.flatten(n_out).flatten(0, n_out - 1) if n_out > 1 else w.flatten(1)   # (out, in)
-            if op.attrs.get("transpose"):
-                x = xs[0].flatten(-n_out) if n_out > 1 else xs[0]
-                y = x @ matrix
-                out = y.unflatten(-1, w.shape[n_out:]) if n_in > 1 else y
-            else:
-                x = xs[0].flatten(-n_in) if n_in > 1 else xs[0]
-                y = x @ matrix.T
-                out = y.unflatten(-1, w.shape[:n_out]) if n_out > 1 else y
-            out = out * self.factor(op)
+            out = ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), self.factor(op),
+                             transpose=bool(op.attrs.get("transpose")))
         elif k == "bias":
-            out = xs[0] + w
+            out = ops.bias(xs[0], w)
         elif k == "act":
-            out = ACTIVATIONS[op.attrs["fn"]](xs[0])
+            out = ops.act(xs[0], op.attrs["fn"])
         elif k == "norm":
-            n = len(op.attrs["over"])
-            dims = tuple(range(-n, 0))
-            out = xs[0] * torch.rsqrt(xs[0].pow(2).mean(dims, keepdim=True) + 1e-12)
-            if op.param is not None:
-                out = out * w
+            out = ops.norm(xs[0], len(op.attrs["over"]), w if op.param is not None else None)
         elif k == "gain":
-            out = xs[0] * w          # w varies along a suffix of x's dims
+            out = ops.gain(xs[0], w)
         elif k == "add":
             out = xs[0] + xs[1]
         elif k == "mul":
@@ -313,29 +299,19 @@ class GraphModel(torch.nn.Module):
         elif k == "reshape":
             out = xs[0].reshape(*xs[0].shape[:2], *[self.shape.size(self.graph, d.name) for d in op.output.dims])
         elif k == "rope":
-            out = _rope(xs[0], len(xs[0].shape) - 2 - (len(op.output.dims) - 1))
+            out = ops.rope(xs[0], len(xs[0].shape) - 2 - (len(op.output.dims) - 1))
         elif k == "contract":
-            n = len(op.attrs["over"])
-            q, kk = xs[0].flatten(-n) if n > 1 else xs[0], xs[1].flatten(-n) if n > 1 else xs[1]
-            # (B, Tq, *lead, d) x (B, Tk, *lead, d) -> (B, Tq, Tk, *lead)
-            out = torch.einsum("bq...d,bk...d->bqk...", q, kk) * self.factor(op)
+            out = ops.contract(xs[0], xs[1], len(op.attrs["over"]), self.factor(op))
         elif k == "softmax":
-            T = xs[0].shape[1]
-            mask = torch.ones(T, T, dtype=torch.bool, device=xs[0].device).tril()
-            mask = mask.view(1, T, T, *([1] * (xs[0].dim() - 3)))
-            out = torch.softmax(xs[0].masked_fill(~mask, float("-inf")), dim=2)
+            out = ops.causal_softmax(xs[0])
         elif k == "attend":
-            p, v = xs   # p: (B, Tq, Tk, *lead), v: (B, Tk, *lead, *rest)
-            extra = v.dim() - (p.dim() - 1)
-            p = p.reshape(*p.shape, *([1] * extra))
-            out = (p * v.unsqueeze(1)).sum(2)
+            out = ops.attend(*xs)
         elif k == "stream":
             out = xs[0]
         elif k == "residual" and op.attrs.get("normalized"):
-            h = xs[0] + self.factor(op) * w * (xs[1] - xs[0])
-            out = h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + 1e-12)
+            out = ops.normalized_residual(xs[0], xs[1], w, self.factor(op))
         elif k == "residual":
-            out = xs[0] + self.factor(op) * xs[1]
+            out = ops.residual(xs[0], xs[1], self.factor(op))
         else:
             raise NotImplementedError(k)
         if (op, layer) in self.op_scale:
@@ -345,19 +321,6 @@ class GraphModel(torch.nn.Module):
             if self._retain and out.requires_grad:
                 out.retain_grad()
             recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
-
-
-def _rope(x: torch.Tensor, lead: int, base: float = 10000.0) -> torch.Tensor:
-    """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` = number of dims between
-    T and the last."""
-    T, d = x.shape[1], x.shape[-1]
-    inv = base ** (-torch.arange(0, d, 2, device=x.device, dtype=x.dtype) / d)
-    angles = torch.arange(T, device=x.device, dtype=x.dtype)[:, None] * inv[None]      # (T, d/2)
-    cos, sin = angles.cos(), angles.sin()
-    shape = (1, T) + (1,) * lead + (d // 2,)
-    cos, sin = cos.view(shape), sin.view(shape)
-    x1, x2 = x[..., : d // 2], x[..., d // 2:]
-    return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None) -> list[dict]:
