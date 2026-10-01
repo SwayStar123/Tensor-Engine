@@ -180,7 +180,8 @@ def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
                    (heads[level],), param_name=f"{name}.scale")
         k = g.gain(g.norm(k, f"{name}.k_l2", gain=False, over=(head_dim,), kind="l2"), f"{name}.k_scaled",
                    (heads[level],), param_name=f"{name}.scale")
-        o = g.attend(g.softmax(g.contract(q, k, over=head_dim, name=f"{name}.scores"), f"{name}.probs"), v, f"{name}.attn")
+        scores = g.contract(q, k, over=head_dim, name=f"{name}.scores")
+        o = g.attend(g.softmax(scores, f"{name}.probs", mask="none"), v, f"{name}.attn")     # image tokens: no mask
         o = g.linear(g.reshape(o, (w[level],), f"{name}.merge_heads"), w[level], f"{name}.out_proj")
         h = g.residual(h, o, f"{name}.res_attn", scale=branch_scale, free_axes=(axis,))
         m = ada_norm(h, level, f"{name}.ff_norm")
