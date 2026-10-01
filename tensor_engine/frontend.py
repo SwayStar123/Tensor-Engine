@@ -524,7 +524,13 @@ class _Builder:
             x = args[0]
             if x.axes[dim].role != "pos":
                 raise FrontendError(f"{n1.name}: softmax over a feature axis is not supported")
-            return Value(self.g.softmax(x.tensor, n1.name), x.axes)
+            table = self.added_table(x.tensor)
+            if table is not None:
+                raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive mask "
+                                    "or position bias) is not modelled")
+            # every key the code computes scores for is attended: masking is only expressible by adding a fixed
+            # table (refused above) or masked_fill (unsupported)
+            return Value(self.g.softmax(x.tensor, n1.name, mask="none"), x.axes)
         if n1.op == "call_method" and t in ("view", "reshape") or t in (torch.reshape,):
             return self.reshape(n1, args[0])
         if n1.op == "call_method" and t in ("transpose", "permute") or t in (torch.transpose, torch.permute):
@@ -571,6 +577,17 @@ class _Builder:
             raise FrontendError(f"{n.name}: adding a constant that differs between builds {cs} is not supported")
         return Value(self.g.offset(x.tensor, n.name, value=cs[0]), x.axes)
 
+    @staticmethod
+    def added_table(t: Tensor) -> str | None:
+        """The fixed table added on the way to ``t`` through ops that keep each entry where it is (scales,
+        reshapes, offsets), if any."""
+        op = t.producer
+        while op is not None and op.kind in ("scale", "reshape", "offset"):
+            if op.kind == "offset" and "table" in op.attrs:
+                return op.attrs["table"]
+            op = op.inputs[0].producer
+        return None
+
     def add_table(self, n, x: Value, x_node, table_node) -> Value:
         """x + T for a fixed table T of O(1) entries (a buffer, or computed from buffers only): an offset like
         a constant (an all-zero table is a no-op)."""
@@ -578,6 +595,8 @@ class _Builder:
             raise FrontendError(f"{n.name}: adding a fixed table to {x.kind} is not supported")
         if not isinstance(x_node, fx.Node) or self.shapes(x_node) != self.shapes(n):
             raise FrontendError(f"{n.name}: a fixed table broadcast to more axes than the tensor it is added to")
+        if not all(torch.isfinite(r[table_node.name]).all() for r in self.records):
+            raise FrontendError(f"{n.name}: adding a fixed table with non-finite entries (e.g. an additive -inf mask)")
         if all(not torch.any(r[table_node.name] != 0) for r in self.records):
             return x
         return Value(self.g.offset(x.tensor, n.name, table=table_node.name), x.axes)

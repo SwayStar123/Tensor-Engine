@@ -1,4 +1,6 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
+import math
+
 import pytest
 import torch
 import torch.nn.functional as F
@@ -166,6 +168,34 @@ def test_sdpa_softmax_mask_follows_is_causal():
     assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"})) == {"none"}
     with pytest.raises(FrontendError, match="attn_mask"):
         trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+
+
+class ManualAttention(nn.Module):
+    """softmax(q k^T / sqrt(d)) v written out, optionally with a fixed mask added to the scores."""
+
+    def __init__(self, width: int, mask: str | None = None):
+        super().__init__()
+        self.mask = mask
+        self.emb, self.qkv, self.head = nn.Embedding(64, width), nn.Linear(width, 3 * width), nn.Linear(width, 64)
+        causal = torch.ones(16, 16).tril()
+        self.register_buffer("additive", torch.zeros(16, 16).masked_fill(causal == 0, -1e4))
+        self.register_buffer("infinite", torch.zeros(16, 16).masked_fill(causal == 0, float("-inf")))
+
+    def forward(self, idx):
+        q, k, v = self.qkv(self.emb(idx)).chunk(3, dim=-1)
+        scores = q @ k.transpose(-2, -1) / math.sqrt(q.shape[-1])
+        if self.mask is not None:
+            scores = scores + getattr(self, self.mask)
+        return self.head(F.softmax(scores, dim=-1) @ v)
+
+
+def test_traced_softmax_is_unmasked_and_added_masks_are_refused():
+    t = trace(ManualAttention, TOKENS, (32, 64), {"idx": "BT"})
+    assert [op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"] == ["none"]
+    with pytest.raises(FrontendError, match="softmax of scores with a fixed table"):
+        trace(lambda w: ManualAttention(w, "additive"), TOKENS, (32, 64), {"idx": "BT"})
+    with pytest.raises(FrontendError, match="non-finite"):
+        trace(lambda w: ManualAttention(w, "infinite"), TOKENS, (32, 64), {"idx": "BT"})
 
 
 class ScaledOutput(nn.Module):
