@@ -481,7 +481,8 @@ class _Builder:
                     raise FrontendError(f"{path}: BatchNorm in eval mode (running statistics) is not a normalisation; "
                                         "trace the model in training mode")
                 if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
-                    raise FrontendError(f"{path}: BatchNorm2d over an input whose channel axis is not its one feature axis")
+                    raise FrontendError(f"{path}: BatchNorm2d over an input whose channel axis is not its one "
+                                        "feature axis")
                 over, affine, stats = (x.axes[1].dim,), mod.affine, "batch_positions"
             else:
                 count = len(mod.normalized_shape)
@@ -587,8 +588,8 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: softmax over a feature axis is not supported")
             table = self.added_table(x.tensor)
             if table is not None:
-                raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive mask "
-                                    "or position bias) is not modelled")
+                raise FrontendError(f"{n1.name}: softmax of scores with a fixed table {table!r} added (an additive "
+                                    "mask or position bias) is not modelled")
             # every key the code computes scores for is attended: masking is only expressible by adding a fixed
             # table (refused above) or masked_fill (unsupported)
             return Value(self.g.softmax(x.tensor, n1.name, mask="none"), x.axes)

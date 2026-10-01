@@ -132,7 +132,8 @@ def test_a_parameter_added_is_a_position_table_or_a_bias():
     _, reference = vit_rules(FlattenViT)
     t, r = vit_rules(TableViT)
     same_rules(r, reference, [k for k in reference if k != "pos_embed.weight"])
-    assert (r["pos"].init_std, r["pos"].lr) == (reference["pos_embed.weight"].init_std, reference["pos_embed.weight"].lr)
+    table = reference["pos_embed.weight"]
+    assert (r["pos"].init_std, r["pos"].lr) == (table.init_std, table.lr)
     assert sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None) == ["dense", "position_index"]
     assert "pos" in t.transposed
     (shift,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "shift"]
