@@ -20,11 +20,19 @@ They are generic over `Affine` (while building the linear program) and `Mono`
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .claims import (ALIGNED_UPDATE_ACTION, ATTEND_MEAN_PLUS_NOISE, LINEAR_INIT_FORWARD, RMS_NORM_OUTPUT,
-                     ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from .claims import (ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ADD_BACKWARD, ADD_BOUND,
+                     ADD_FORWARD, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD, GAIN_BACKWARD, GAIN_DELTA,
+                     GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD, MUL_BACKWARD,
+                     MUL_DELTA, MUL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
+                     RESHAPE_FORWARD, RESIDUAL_BACKWARD, RESIDUAL_FORWARD, ALIGNED_UPDATE_ACTION, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION, SIGN_UPDATE_COHERENCE,
+                     ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
+                     CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+                     L2_NORM_BACKWARD, L2_NORM_OUTPUT, LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM,
+                     LINEAR_INIT_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, ROPE_ROTATION, SOFTMAX_DERIVATIVE,
+                     SOFTMAX_UNIFORM_INIT, SUM_OF_MEAN_PLUS_NOISE)
 from .exponents import ONE, Affine, Mono, frac, mono_max
 from .graph import BOUNDED_INPUT, Graph, Op, total_size
 
@@ -185,11 +193,15 @@ def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mo
         checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
-    if how == "flat":
-        return [fi - fi.min(fo) / 2]
+    if how == "flat":                    # claims.FLAT_UPDATE_ACTION
+        return [fi * FLAT_UPDATE_ACTION.coef(0, "fan_in") + fi.min(fo) * FLAT_UPDATE_ACTION.coef(0, "rank")]
     if how == "aligned":                 # claims.ALIGNED_UPDATE_ACTION
         return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
-    return sum_gains(fi, "diluted" if how == "sign" else how, positions)
+    if how == "sign":                    # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
+        return _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
+    if how == "independent":             # claims.INDEPENDENT_UPDATE_ACTION
+        return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
+    return sum_gains(fi, how, positions)   # fractional coherences ("1/2", ...)
 
 
 def _structure(op: Op, a: Assumptions) -> str:
@@ -217,16 +229,11 @@ def gradient_sum_gain(size: Mono, a: Assumptions) -> Mono:
     return size if a.gradient_scale == "training" else size / 2
 
 
-def key_average_gains(keys: Mono, a: Assumptions) -> list[Mono]:
-    """Sum over the keys of (1/T-sized weights x values), T^beta of them effectively
-    independent: T^(1 - beta/2)."""
-    return sum_gains(keys, a.value_independence)
-
-
 def _l2_shift(op: Op) -> Mono:
     """A unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1)."""
-    if op.kind == "norm" and op.attrs.get("norm_kind") == "l2":
-        return -total_size(op.attrs["over"]) / 2
+    if op.kind == "norm" and op.attrs.get("norm_kind") == "l2":       # claims.L2_NORM_OUTPUT
+        (shift,) = L2_NORM_OUTPUT.exponent(gain=ONE, size=total_size(op.attrs["over"]))
+        return shift
     return ONE
 
 
@@ -260,9 +267,21 @@ def _keep(*terms) -> list:
     return [t for t in terms if t is not None]
 
 
+def _present(claim, **inputs) -> list:
+    """The claim's exponent terms whose inputs are all present (None: no change in this channel)."""
+    present = {name: value for name, value in inputs.items() if value is not None}
+    kept = tuple(term for term in claim.terms if all(name in present for name, _ in term))
+    return replace(claim, terms=kept).exponent(**present)
+
+
+def _pick(terms: list, a: "Assumptions"):
+    """Of a sum's coherent (training) and independent (CLT) terms, the one the assumptions select."""
+    return terms[0] if a.gradient_scale == "training" else terms[1]
+
+
 def _product_delta(a, da, b, db, gain: Mono) -> list:
-    """Change of a bilinear product a*b (summed over `gain`): da*b + a*db + da*db."""
-    return _keep(_sum(da, b, gain), _sum(a, db, gain), _sum(da, db, gain))
+    """Change of a bilinear product a*b (summed over `gain`): da*b + a*db + da*db (claims.MUL_DELTA)."""
+    return [term + gain for term in _present(MUL_DELTA, a=a, da=da, b=b, db=db)]
 
 
 # ----- rules --------------------------------------------------------------------------------
@@ -277,40 +296,50 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
             # zero init: exactly zero at init; downstream ops see the size it grows to
             return [p.grown + gain + x + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
         return LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
-    if kind == "bias":
-        return [x, p.grown if p.sigma is None else p.sigma]     # zero init: downstream sees its grown size
+    if kind == "bias":     # claims.ADD_FORWARD; zero init: downstream sees its grown size
+        return ADD_FORWARD.exponent(a=x, b=p.grown if p.sigma is None else p.sigma)
     if kind == "act":
-        if op.attrs["fn"] in BOUNDED_INPUT:
+        fn = op.attrs["fn"]
+        if fn in BOUNDED_INPUT:
             _bounded(ctx, op, x, "input")
+        if fn == "relu":                    # claims.ACT_RELU_FORWARD
+            return ACT_RELU_FORWARD.exponent(x=x)
+        if fn in ("tanh", "silu", "gelu"):  # claims.ACT_BOUNDED_FORWARD (sigmoid: claims.ACT_SIGMOID_FORWARD, see report)
+            return ACT_BOUNDED_FORWARD.exponent(x=x)
         return [x]
     if kind == "norm":
         return [_norm_output(op, p)]
     if kind == "add":
-        return list(xs)
+        return ADD_FORWARD.exponent(a=xs[0], b=xs[1])
     if kind == "gain":
-        return [p.sigma + x]
+        return GAIN_FORWARD.exponent(sigma=p.sigma, x=x)
     if kind == "lerp":
-        return [xs[0], p.sigma + xs[1], p.sigma + xs[0]]
+        return LERP_FORWARD.exponent(a=xs[0], b=xs[1], sigma=p.sigma)
     if kind == "offset":
-        return [x, ONE]
+        return ADD_FORWARD.exponent(a=x, b=ONE)
     if kind == "mul":
-        return [xs[0] + xs[1]]
+        return MUL_FORWARD.exponent(a=xs[0], b=xs[1])
     if kind == "scale":
-        return [x + ctx.factor(op)]
+        return GAIN_FORWARD.exponent(sigma=ctx.factor(op), x=x)
     if kind == "rope":
         return ROPE_ROTATION.exponent(x=x)
-    if kind in ("reshape", "stream", "expand"):
+    if kind == "stream":
         return [x]
+    if kind == "reshape":
+        return RESHAPE_FORWARD.exponent(x=x)
+    if kind == "expand":
+        return EXPAND_FORWARD.exponent(x=x)
     if kind == "concat":
-        return list(xs)
+        return [part * CONCAT_FORWARD.coef(0, "a") for part in xs]
     if kind == "contract":
         a, b = op.inputs
-        size = total_size(op.attrs["over"])
-        # Independent activations at init (CLT); a tensor with itself sums coherently.
-        return [xs[0] + xs[1] + (size if a is b else init_gain(size)) + ctx.factor(op)]
+        # Independent activations at init (CLT: claims.CONTRACT_INIT_FORWARD); a tensor with itself: its diagonal
+        # score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the largest entry of a row.
+        claim = CONTRACT_SELF_DIAGONAL if a is b else CONTRACT_INIT_FORWARD
+        return claim.exponent(a=xs[0], b=xs[1], size=total_size(op.attrs["over"]), factor=ctx.factor(op))
     if kind == "softmax":
         _bounded(ctx, op, x, "input")
-        return [-op.attrs["keys"]]                  # T weights summing to 1
+        return SOFTMAX_UNIFORM_INIT.exponent(keys=op.attrs["keys"])    # T weights summing to 1, uniform at init
     if kind == "attend":
         # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
         # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
@@ -320,13 +349,15 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         return _prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common, noise=xs[1]))
     if kind == "residual":
         if op.attrs.get("normalized"):
-            return [ONE]            # renormalised to unit RMS after every block
-        # At init the L branches are independent, so they add like a random sum (CLT).
+            return NORMALIZED_RESIDUAL_FORWARD.exponent()     # renormalised to unit RMS after every block
+        # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD).
         # The stream at a typical layer must not be dominated by them.
         stream, branch = xs
-        ctx.require_le(ctx.factor(op) + init_gain(op.attrs["depth"]) + branch - stream, ONE,
+        kept, added = RESIDUAL_FORWARD.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
+                                                branch=branch)
+        ctx.require_le(added - kept, ONE,
                        f"branches of {op.output.name} summed over depth stay within the stream's scale at init")
-        return [stream]
+        return [kept]
     raise NotImplementedError(kind)
 
 
@@ -366,11 +397,11 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
                      random,
                      *(_sum(p.grown, u, dx) for u in updates))            # grown part of W @ dx: aligned
     if kind == "bias":
-        return _keep(dx, mu)
+        return _present(ADD_BOUND, a=dx, b=mu)
     if kind == "act":
         if dx is not None and op.attrs["fn"] in BOUNDED_INPUT:
             _bounded(ctx, op, dx, "input change")
-        return _keep(dx)
+        return _present(ACT_LIPSCHITZ, dx=dx)
     if kind == "norm":
         # A norm divides by its input's scale, so it passes on the *relative* change.
         # Using that needs the input scale exactly, not just an upper bound.
@@ -387,31 +418,36 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
             change = gain   # LP with an input not at unit scale: use the saturated bound
         return _keep(change, mu)
     if kind == "add":
-        return _keep(*dxs)
+        return _present(ADD_BOUND, a=dxs[0], b=dxs[1])
     if kind == "gain":
-        return _keep(_sum(p.sigma, dx), _sum(mu, x))
+        return _present(GAIN_DELTA, sigma=p.sigma, dx=dx, mu=mu, x=x)
     if kind == "lerp":
         (a_, b_), (da, db) = xs, dxs
-        return _keep(da, _sum(p.sigma, db), _sum(p.sigma, da), _sum(mu, a_), _sum(mu, b_))
+        return _present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=mu, a=a_, b=b_)
     if kind == "offset":
-        return _keep(dx)
+        return _present(ADD_BOUND, a=dx)
     if kind == "mul":
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
     if kind == "scale":
-        return _keep(_sum(dx, ctx.factor(op)))
+        return _present(GAIN_FORWARD, sigma=ctx.factor(op), x=dx)     # a linear map: the change is scaled alike
     if kind == "rope":                    # a fixed rotation per position: linear, norm-preserving
         return [] if dx is None else ROPE_ROTATION.exponent(x=dx)
-    if kind in ("reshape", "stream", "expand"):
+    if kind == "stream":
         return _keep(dx)
+    if kind == "reshape":
+        return _present(RESHAPE_FORWARD, x=dx)
+    if kind == "expand":
+        return _present(EXPAND_FORWARD, x=dx)
     if kind == "concat":
-        return _keep(*dxs)
+        return [part * CONCAT_FORWARD.coef(0, "a") for part in dxs if part is not None]
     if kind == "contract":
         gain = aligned_gain(total_size(op.attrs["over"]), a.activation_alignment) + ctx.factor(op)
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
     if kind == "softmax":
         if dx is not None:
             _bounded(ctx, op, dx, "input change")
-        return _keep(_sum(dx, -op.attrs["keys"]))  # d p_k = p_k (d s_k - <p, d s>)
+        # d p_k = p_k (d s_k - <p, d s>): the backward map applied to ds (claims.SOFTMAX_DERIVATIVE)
+        return [] if dx is None else SOFTMAX_DERIVATIVE.exponent(v=dx, keys=op.attrs["keys"])
     if kind == "attend":
         # Learned changes of the weights (or of the values) are aligned with what is
         # attended to, so they add coherently over keys.
@@ -438,51 +474,76 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
     kind = op.kind
     if kind == "linear":
         fi, fo = Graph.fans(op)
-        g = g + factor
+        structure = _structure(op, a)
         terms = []
-        if p.sigma is not None:
-            terms.append(g + p.sigma + init_gain(fo))               # random part: CLT over fan_out
+        if p.sigma is not None:                     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
+            terms += LINEAR_BACKWARD_RANDOM.exponent(sigma=p.sigma, fan_out=fo, g=g, factor=factor)
         if p.grown is not None and (a.gradient_scale == "training" or p.sigma is None):
             # grown part: acts on g like an update acts on x, with the fans swapped
-            terms += [g + p.grown + gain for gain in update_gains(fo, fi, _structure(op, a), _positions(op))]
+            if structure == "aligned":              # claims.LINEAR_BACKWARD_ALIGNED
+                terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
+            else:
+                terms += [g + factor + p.grown + gain for gain in update_gains(fo, fi, structure, _positions(op))]
         return [mono_max(terms)]
-    if kind in ("bias", "act", "reshape", "stream", "rope"):
+    if kind == "bias":
+        return ADD_BACKWARD.exponent(g=g)
+    if kind == "act":
+        return ACT_BACKWARD.exponent(g=g)
+    if kind == "reshape":
+        return RESHAPE_FORWARD.exponent(x=g)
+    if kind in ("stream", "rope"):
         return [g]
-    if kind == "concat":
-        return [g for _ in op.inputs]
+    if kind == "concat":       # the slices of g: the same weighted-average identity (claims.CONCAT_FORWARD)
+        return [g * CONCAT_FORWARD.coef(0, "a") for _ in op.inputs]
     if kind == "expand":
-        # the gradient of a repeated feature sums over its copies
-        return [g + gradient_sum_gain(op.output.size - op.inputs[0].size, a)]
+        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM)
+        return [_pick(BROADCAST_BACKWARD_SUM.exponent(copies=op.output.size - op.inputs[0].size, mean=g, noise=g), a)]
     if kind == "softmax":
-        return [g - op.attrs["keys"]]
+        return SOFTMAX_DERIVATIVE.exponent(v=g, keys=op.attrs["keys"])
     if kind == "residual":
-        return [g, g + _residual_factor(op, p, factor)]
+        claim = NORMALIZED_RESIDUAL_BACKWARD if op.attrs.get("normalized") else RESIDUAL_BACKWARD
+        return [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_residual_factor(op, p, factor))]
     if kind == "norm":
-        return [g + (p.sigma if p else ONE) + _l2_shift(op) - xs[0]]
+        # the gradient times the gain over the input RMS (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD)
+        gain = p.sigma if p else ONE
+        if op.attrs.get("norm_kind") == "l2":
+            return L2_NORM_BACKWARD.exponent(g=g, gain=gain, size=total_size(op.attrs["over"]), x=xs[0])
+        return RMS_NORM_BACKWARD.exponent(g=g, gain=gain, x=xs[0])
     if kind == "gain":
-        return [g + p.sigma]
-    if kind == "lerp":
-        return [g, g + p.sigma]
+        return GAIN_BACKWARD.exponent(g=g, sigma=p.sigma)
+    if kind == "lerp":     # to the start: g (an O(1) weight); to the end: claims.LERP_BACKWARD
+        return [g, *LERP_BACKWARD.exponent(g=g, sigma=p.sigma)]
     if kind == "offset":
-        return [g]
+        return ADD_BACKWARD.exponent(g=g)
     if kind == "add":
-        return [g, g]
+        return [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
     if kind == "mul":
-        return [g + xs[1], g + xs[0]]
+        return [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
     if kind == "scale":
-        return [g + factor]
+        return GAIN_BACKWARD.exponent(g=g, sigma=factor)
     if kind == "contract":
         # scores S_ij = a_i . b_j over the implicit key positions: da_i = sum_j dS_ij b_j sums over the
         # keys, db_j = sum_i dS_ij a_i over the queries (coherent once training correlates dS with b)
+        # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
+        # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
         keys = op.attrs.get("keys", ONE)
-        over = keys if a.gradient_scale == "training" else mono_max(key_average_gains(keys, a))
-        return [g + factor + xs[1] + over, g + factor + xs[0] + over]
+        common = -_effective_count(keys, "aligned" if a.gradient_scale == "training" else a.value_independence) / 2
+        return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
+                for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
     if kind == "attend":
         probs, v = op.inputs
-        summed = v.size - probs.size   # d(probs) sums g * v over v's trailing dims
-        keys = op.attrs["keys"]        # d(v) sums weight * g over the queries attending to it
-        over_queries = keys if a.gradient_scale == "training" else mono_max(key_average_gains(keys, a))
-        return [g + xs[1] + gradient_sum_gain(summed, a), g + xs[0] + over_queries]
+        training = a.gradient_scale == "training"
+        # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
+        # independent terms
+        summed = v.size - probs.size
+        v_common = -_effective_count(summed, "aligned" if training else "independent") / 2
+        d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
+        # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
+        # training, else a common part of relative size T^-beta/2 (value_independence)
+        keys = op.attrs["keys"]
+        g_common = -_effective_count(keys, "aligned" if training else a.value_independence) / 2
+        d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
+        return [mono_max(d_probs), mono_max(d_values)]
     raise NotImplementedError(kind)
 
 
@@ -500,10 +561,13 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     """
     if op.kind == "linear":
         return xs[0] + factor
-    if op.kind in ("bias", "norm"):
-        return gradient_sum_gain(_broadcast(op), a) + (_l2_shift(op) if op.kind == "norm" else ONE)
+    copies = _broadcast(op)
+    if op.kind == "bias":                    # claims.BROADCAST_BACKWARD_SUM
+        return _pick(BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=ONE, noise=ONE), a)
+    if op.kind == "norm":                    # claims.GAIN_PARAM_GRADIENT, x = the normalised input's entry scale
+        return _pick(GAIN_PARAM_GRADIENT.exponent(copies=copies, x=_l2_shift(op), mean=ONE, noise=ONE), a)
     if op.kind == "gain":
-        return xs[0] + gradient_sum_gain(_broadcast(op), a)
+        return _pick(GAIN_PARAM_GRADIENT.exponent(copies=copies, x=xs[0], mean=ONE, noise=ONE), a)
     if op.kind in ("lerp", "residual"):      # residual: the learned step of a normalised residual
-        return xs[0].max(xs[1]) + gradient_sum_gain(_broadcast(op), a)
+        return _pick(GAIN_PARAM_GRADIENT.exponent(copies=copies, x=xs[0].max(xs[1]), mean=ONE, noise=ONE), a)
     raise NotImplementedError(op.kind)

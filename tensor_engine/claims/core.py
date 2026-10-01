@@ -1,0 +1,88 @@
+"""The `Claim` record and its rendering to Lean (shared by every area module)."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from fractions import Fraction
+
+from ..exponents import Mono
+
+F = Fraction
+
+PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]"""
+
+# placeholders filled in from the claim: {c<term>_<input>} (exponent coefficients), {k_<name>} (constants)
+_PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
+
+
+@dataclass(frozen=True)
+class Claim:
+    """One exact finite-size identity the engine uses, with its exponent reading.
+
+    ``terms``: the output's scale exponent is the max over terms of sum coef * input exponent (empty for
+    claims without an exponent reading, e.g. a deterministic algebraic identity used as a constant).
+    ``constants``: named exact constants the rule reads (``value``), filled into the Lean statements as
+    ``{k_<name>}``.
+    ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
+    (``{c<i>_<input>}`` placeholders), or None if the claim has none.
+    """
+    name: str
+    used_by: str                                     # where the engine uses it
+    statement: str                                   # the exact identity, in words
+    terms: tuple[tuple[tuple[str, Fraction], ...], ...]
+    lean_identity: str
+    lean_scaling: str | None = None
+    constants: tuple[tuple[str, Fraction], ...] = ()
+
+    def exponent(self, **inputs: Mono) -> list[Mono]:
+        """The output exponent's terms (their max is the exponent) for the given input exponents."""
+        out = []
+        for term in self.terms:
+            m = Mono()
+            for name, coef in term:
+                # a unit coefficient adds the input as is and a zero one drops it, so inputs that only
+                # support addition (an `Envelope`, a min / max of monomials) pass through such terms
+                if coef == 0:
+                    continue
+                m = m + (inputs[name] if coef == 1 else inputs[name] * coef)
+            out.append(m)
+        return out
+
+    def coef(self, term: int, name: str) -> Fraction:
+        return dict(self.terms[term]).get(name, Fraction(0))
+
+    def value(self, name: str) -> Fraction:
+        return dict(self.constants)[name]
+
+    def theorems(self) -> list[str]:
+        """Names of the Lean theorems that must prove this claim."""
+        parts = ["identity"] + (["scaling"] if self.lean_scaling is not None else [])
+        return [f"{self.name}_{part}_holds" for part in parts]
+
+    def _fill(self, template: str) -> str:
+        values = {f"c{i}_{name}": lean_real(coef) for i, term in enumerate(self.terms) for name, coef in term}
+        values.update({f"k_{name}": lean_real(v) for name, v in self.constants})
+
+        def sub(match):
+            key = match.group(1)
+            if key not in values:
+                raise KeyError(f"claim {self.name}: no value for placeholder {{{key}}}")
+            return values[key]
+        return _PLACEHOLDER.sub(sub, template)
+
+    def lean(self) -> str:
+        out = (f"/-- {self.statement}\n    Used by: {self.used_by}. -/\n"
+               f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
+        if self.lean_scaling is not None:
+            out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine). -/\n"
+                    f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
+        return out
+
+
+def lean_real(q: Fraction) -> str:
+    q = Fraction(q)
+    return f"({q.numerator} : ℝ)" if q.denominator == 1 else f"(({q.numerator} : ℝ) / {q.denominator})"
+
+
+def indent(text: str) -> str:
+    return "\n".join("  " + line if line else line for line in text.strip("\n").splitlines())

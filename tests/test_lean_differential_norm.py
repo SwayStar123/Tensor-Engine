@@ -1,0 +1,121 @@
+"""Differential test for area Norm: the executable Lean ops (formal/TensorEngine/Ops/Norm.lean, evaluated on Float by
+`primcheck_norm`, helpers: tests/lean_runner.py) against `tensor_engine.torch_ops.norm` (float64):
+
+  * `l2norm` (+ gain): the forward of `torch_ops.norm(kind="l2")`;
+  * `rmsnorm_vjp` / `l2norm_vjp` (with and without gain): the backward maps, against `torch.autograd.grad` of
+    `torch_ops.norm` itself w.r.t. x (the gradient the engine's graph executes), never a reimplementation.
+
+The claims in Generated/Norm.lean are proved about these Lean definitions at ℝ, so this test ties them to the
+computation GraphModel runs. Tolerance as in tests/test_lean_differential.py (summation-order rounding). The cases
+include tiny inputs (mean square or sum of squares ~ eps = 1e-12, torch_ops' default), where the eps term changes
+the result at O(1); n_over = 2 (normalised over two trailing dims, flattened); and a gradient direction that is
+neither parallel nor orthogonal to x, so both terms of the backward formula matter.
+"""
+import pytest
+import torch
+
+from tensor_engine import torch_ops
+from tests.lean_runner import LAKE, TOL, floats, runner
+from tests.lean_runner import check as _check
+from tests.lean_runner import randn as _randn
+
+pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+
+EPS = 1e-12      # torch_ops.norm's default
+
+
+@pytest.fixture(scope="module")
+def lean():
+    return runner("primcheck_norm")
+
+
+def _grad(x, dy, n_over, gain, kind, eps=EPS):
+    """torch autograd: the gradient w.r.t. x of <dy, norm(x)> (the executed backward)."""
+    x = x.clone().requires_grad_(True)
+    y = torch_ops.norm(x, n_over, gain, eps, kind)
+    (grad,) = torch.autograd.grad(y, x, grad_outputs=dy)
+    return grad
+
+
+# (n, input scale): scale 1e-6 puts the mean square (rms) / the sum of squares (l2, n = 1 here: ~n * scale^2)
+# at the level of eps
+SHAPES = [(1, 1.0), (4, 1.0), (16, 3.0), (8, 1e-6), (5, 1e-6), (3, 0.5e-6)]
+
+
+def test_l2norm_forward(lean):
+    gen = torch.Generator().manual_seed(20)
+    cases, refs, tiny = [], [], []
+    for n, scale in SHAPES:
+        x, gain = _randn(gen, n, scale=scale), _randn(gen, n)
+        cases.append(["l2norm", str(n), *floats(EPS), "0", *floats(x)])
+        refs.append(torch_ops.norm(x.view(1, 1, n), 1, kind="l2"))
+        cases.append(["l2norm", str(n), *floats(EPS), "1", *floats(gain), *floats(x)])
+        refs.append(torch_ops.norm(x.view(1, 1, n), 1, gain, kind="l2"))
+        if scale < 1e-3:
+            tiny.append((len(cases) - 2, x))
+    x, gain = _randn(gen, 3, 4), _randn(gen, 3, 4)            # normalised over two trailing dims
+    cases.append(["l2norm", "12", *floats(EPS), "1", *floats(gain), *floats(x)])
+    refs.append(torch_ops.norm(x.view(1, 1, 3, 4), 2, gain, kind="l2"))
+    outs = lean(cases)
+    _check(outs, refs, "l2norm")
+    # the comparison can see the eps term and the l2 (sum, not mean) convention
+    for i, x in tiny:
+        ss = x.pow(2).sum()
+        assert (outs[i] - x / ss.sqrt()).abs().max() > 1e3 * TOL
+        assert (outs[i] - x / (ss.sqrt() + EPS)).abs().max() > 1e3 * TOL
+    x = _randn(gen, 6)
+    (rms_out,) = lean([["l2norm", "6", *floats(EPS), "0", *floats(x)]])
+    assert (rms_out - x / x.pow(2).mean().sqrt()).abs().max() > 1e-3          # not an RMSNorm
+
+
+def test_rmsnorm_backward(lean):
+    gen = torch.Generator().manual_seed(21)
+    cases, refs, tiny = [], [], []
+    for n, scale in SHAPES:
+        x, dy, gain = _randn(gen, n, scale=scale), _randn(gen, 1, 1, n), _randn(gen, n)
+        cases.append(["rmsnorm_vjp", str(n), *floats(EPS), "0", *floats(dy), *floats(x)])
+        refs.append(_grad(x.view(1, 1, n), dy, 1, None, "rms"))
+        cases.append(["rmsnorm_vjp", str(n), *floats(EPS), "1", *floats(gain), *floats(dy), *floats(x)])
+        refs.append(_grad(x.view(1, 1, n), dy, 1, gain, "rms"))
+        if scale < 1e-3:
+            tiny.append((len(cases) - 2, x, dy))
+    x, dy, gain = _randn(gen, 3, 4), _randn(gen, 1, 1, 3, 4), _randn(gen, 3, 4)       # n_over = 2
+    cases.append(["rmsnorm_vjp", "12", *floats(EPS), "1", *floats(gain), *floats(dy), *floats(x)])
+    refs.append(_grad(x.view(1, 1, 3, 4), dy, 2, gain, "rms"))
+    # a large eps (not torch_ops' default) so that ms / (ms + eps) is far from 1 at ordinary scale
+    x, dy = _randn(gen, 7), _randn(gen, 1, 1, 7)
+    cases.append(["rmsnorm_vjp", "7", *floats(0.5), "0", *floats(dy), *floats(x)])
+    refs.append(_grad(x.view(1, 1, 7), dy, 1, None, "rms", eps=0.5))
+    outs = lean(cases)
+    _check(outs, refs, "rmsnorm backward")
+    # the comparison can see eps inside the sqrt: without it the tiny cases differ at O(1)
+    for i, x, dy in tiny:
+        n = x.numel()
+        ms = x.pow(2).mean()
+        no_eps = dy[0, 0] / ms.sqrt() - x * (dy[0, 0] @ x) / (n * ms.sqrt() ** 3)
+        assert (outs[i] - no_eps).abs().max() > 1e3 * TOL
+
+
+def test_l2norm_backward(lean):
+    gen = torch.Generator().manual_seed(22)
+    cases, refs, tiny = [], [], []
+    for n, scale in SHAPES:
+        x, dy, gain = _randn(gen, n, scale=scale), _randn(gen, 1, 1, n), _randn(gen, n)
+        cases.append(["l2norm_vjp", str(n), *floats(EPS), "0", *floats(dy), *floats(x)])
+        refs.append(_grad(x.view(1, 1, n), dy, 1, None, "l2"))
+        cases.append(["l2norm_vjp", str(n), *floats(EPS), "1", *floats(gain), *floats(dy), *floats(x)])
+        refs.append(_grad(x.view(1, 1, n), dy, 1, gain, "l2"))
+        if scale < 1e-3:
+            tiny.append((len(cases) - 2, x, dy))
+    x, dy, gain = _randn(gen, 3, 4), _randn(gen, 1, 1, 3, 4), _randn(gen, 3, 4)       # n_over = 2
+    cases.append(["l2norm_vjp", "12", *floats(EPS), "1", *floats(gain), *floats(dy), *floats(x)])
+    refs.append(_grad(x.view(1, 1, 3, 4), dy, 2, gain, "l2"))
+    x, dy = _randn(gen, 7), _randn(gen, 1, 1, 7)
+    cases.append(["l2norm_vjp", "7", *floats(0.5), "0", *floats(dy), *floats(x)])
+    refs.append(_grad(x.view(1, 1, 7), dy, 1, None, "l2", eps=0.5))
+    outs = lean(cases)
+    _check(outs, refs, "l2norm backward")
+    for i, x, dy in tiny:
+        ss = x.pow(2).sum()
+        no_eps = dy[0, 0] / ss.sqrt() - x * (dy[0, 0] @ x) / ss.sqrt() ** 3
+        assert (outs[i] - no_eps).abs().max() > 1e3 * TOL

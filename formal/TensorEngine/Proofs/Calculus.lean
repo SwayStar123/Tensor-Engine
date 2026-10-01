@@ -1,0 +1,531 @@
+/- Proofs of the generated claim statements of area Calculus (`TensorEngine/Generated/Calculus.lean`, generated
+   from `tensor_engine/claims/calculus.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
+   when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Calculus.lean` checks they use no
+   `sorry`. -/
+import TensorEngine.Generated.Calculus
+import TensorEngine.Proofs.Common
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+open Ops Matrix Polynomial
+
+
+/-- For a self-adjoint `A` with `A * A = lam • A`, `lam ≠ 0`, `cfc f A` is affine in `A`. -/
+lemma cfc_of_quadratic {m : ℕ} [Nonempty (Fin m)] (A : Matrix (Fin m) (Fin m) ℝ) (hA : IsSelfAdjoint A)
+    (lam : ℝ) (hlam : lam ≠ 0) (hq : A * A = lam • A) (f : ℝ → ℝ) :
+    cfc f A = f 0 • (1 : Matrix (Fin m) (Fin m) ℝ) + ((f lam - f 0) / lam) • A := by
+  have hspec : ∀ x ∈ spectrum ℝ A, x * (x - lam) = 0 := by
+    intro x hx
+    have h := spectrum.subset_polynomial_aeval A (X * (X - C lam) : ℝ[X]) ⟨x, hx, rfl⟩
+    have hz : aeval A (X * (X - C lam) : ℝ[X]) = 0 := by
+      simp [hq, mul_sub, Algebra.algebraMap_eq_smul_one]
+    rw [hz, spectrum.zero_eq] at h
+    simpa using h
+  set q : ℝ[X] := C (f 0) + C ((f lam - f 0) / lam) * X with hqdef
+  have hcongr : cfc f A = cfc (fun x => q.eval x) A := by
+    apply cfc_congr'
+    intro x hx
+    have h := hspec x hx
+    rcases mul_eq_zero.mp h with h0 | h1
+    · subst h0; simp [hqdef]
+    · have : x = lam := by linarith
+      subst this
+      simp [hqdef]
+      field_simp
+      ring
+  have hpoly := cfc_polynomial q A hA
+  rw [hcongr, hpoly]
+  simp [hqdef, Algebra.algebraMap_eq_smul_one]
+
+
+/-- `(a bᵀ)(b aᵀ) = |b|² a aᵀ` and `(a bᵀ)(b aᵀ)(a bᵀ) = |a|²|b|² a bᵀ`. -/
+lemma gram_rank_one {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) :
+    vecMulVec a b * (vecMulVec a b)ᵀ = vecMulVec a ((b ⬝ᵥ b) • a) := by
+  rw [Matrix.transpose_vecMulVec, Matrix.vecMulVec_mul_vecMulVec]
+
+lemma gram_mul_self {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) :
+    (vecMulVec a b * (vecMulVec a b)ᵀ) * (vecMulVec a b * (vecMulVec a b)ᵀ)
+      = ((a ⬝ᵥ a) * (b ⬝ᵥ b)) • (vecMulVec a b * (vecMulVec a b)ᵀ) := by
+  rw [gram_rank_one, Matrix.vecMulVec_mul_vecMulVec, smul_dotProduct, smul_eq_mul]
+  ext i j
+  simp [Matrix.vecMulVec_apply, smul_eq_mul]
+  ring
+
+lemma gram_mul_G {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) :
+    (vecMulVec a b * (vecMulVec a b)ᵀ) * vecMulVec a b = ((a ⬝ᵥ a) * (b ⬝ᵥ b)) • vecMulVec a b := by
+  rw [gram_rank_one, Matrix.vecMulVec_mul_vecMulVec, smul_dotProduct, smul_eq_mul]
+  ext i j
+  simp [Matrix.vecMulVec_apply, smul_eq_mul]
+  ring
+
+
+lemma frob_rank_one {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) :
+    ∑ i, ∑ j, (vecMulVec a b i j) ^ 2 = (a ⬝ᵥ a) * (b ⬝ᵥ b) := by
+  simp only [vecMulVec_apply, dotProduct, Finset.sum_mul_sum]
+  refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => ?_
+  ring
+
+lemma cfc_gram_apply {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) (ha : a ≠ 0) (hb : b ≠ 0) (f : ℝ → ℝ) :
+    cfc f (vecMulVec a b * (vecMulVec a b)ᵀ) * vecMulVec a b = f ((a ⬝ᵥ a) * (b ⬝ᵥ b)) • vecMulVec a b := by
+  have hsa : a ⬝ᵥ a ≠ 0 := fun h => ha (dotProduct_self_eq_zero.mp h)
+  have hsb : b ⬝ᵥ b ≠ 0 := fun h => hb (dotProduct_self_eq_zero.mp h)
+  have : Nonempty (Fin m) := by
+    by_contra h
+    rw [not_nonempty_iff] at h
+    exact ha (Subsingleton.elim _ _)
+  have hsa' : IsSelfAdjoint (vecMulVec a b * (vecMulVec a b)ᵀ) := by
+    show star _ = _
+    rw [Matrix.star_eq_conjTranspose, Matrix.conjTranspose_eq_transpose_of_trivial, Matrix.transpose_mul,
+      Matrix.transpose_transpose]
+  rw [cfc_of_quadratic _ hsa' _ (mul_ne_zero hsa hsb) (gram_mul_self a b), Matrix.add_mul, Matrix.smul_mul,
+    Matrix.smul_mul, Matrix.one_mul, gram_mul_G, smul_smul]
+  rw [← add_smul]
+  congr 1
+  field_simp
+  ring
+
+
+lemma cfc_gram_apply_right {m n : ℕ} (a : Fin m → ℝ) (b : Fin n → ℝ) (ha : a ≠ 0) (hb : b ≠ 0) (f : ℝ → ℝ) :
+    vecMulVec a b * cfc f ((vecMulVec a b)ᵀ * vecMulVec a b) = f ((a ⬝ᵥ a) * (b ⬝ᵥ b)) • vecMulVec a b := by
+  have hsa : a ⬝ᵥ a ≠ 0 := fun h => ha (dotProduct_self_eq_zero.mp h)
+  have hsb : b ⬝ᵥ b ≠ 0 := fun h => hb (dotProduct_self_eq_zero.mp h)
+  have : Nonempty (Fin n) := by
+    by_contra h
+    rw [not_nonempty_iff] at h
+    exact hb (Subsingleton.elim _ _)
+  have hT : (vecMulVec a b)ᵀ * vecMulVec a b = vecMulVec b a * (vecMulVec b a)ᵀ := by
+    rw [Matrix.transpose_vecMulVec, Matrix.transpose_vecMulVec]
+  have hsa' : IsSelfAdjoint (vecMulVec b a * (vecMulVec b a)ᵀ) := by
+    show star _ = _
+    rw [Matrix.star_eq_conjTranspose, Matrix.conjTranspose_eq_transpose_of_trivial, Matrix.transpose_mul,
+      Matrix.transpose_transpose]
+  have hGA : vecMulVec a b * (vecMulVec b a * (vecMulVec b a)ᵀ)
+      = ((a ⬝ᵥ a) * (b ⬝ᵥ b)) • vecMulVec a b := by
+    rw [Matrix.transpose_vecMulVec, ← Matrix.mul_assoc, Matrix.vecMulVec_mul_vecMulVec,
+      Matrix.vecMulVec_mul_vecMulVec, smul_dotProduct, smul_eq_mul]
+    ext i j
+    simp [Matrix.vecMulVec_apply, smul_eq_mul]
+    ring
+  rw [hT, cfc_of_quadratic _ hsa' ((b ⬝ᵥ b) * (a ⬝ᵥ a)) (mul_ne_zero hsb hsa) (gram_mul_self b a),
+    Matrix.mul_add, Matrix.mul_smul, Matrix.mul_smul, Matrix.mul_one, hGA, smul_smul]
+  rw [mul_comm (b ⬝ᵥ b) (a ⬝ᵥ a), ← add_smul]
+  congr 1
+  field_simp
+  ring
+
+
+/-! ### Frobenius norms -/
+
+theorem rank_one_frobenius_identity_holds : rank_one_frobenius_identity := by
+  intro m n a b α β ha hb
+  simp only [Matrix.vecMulVec_apply, mul_pow]
+  rw [← Finset.sum_mul_sum, ha, hb]
+  ring
+
+theorem rank_one_frobenius_scaling_holds : rank_one_frobenius_scaling := by
+  intro N g fi fo hN
+  rw [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
+  congr 1
+  ring
+
+/-! ### Semi-orthogonal matrices -/
+
+/-- `‖U diag(σ) Vᵀ‖_F² = Σ σ_k²` for `U`, `V` with orthonormal columns. -/
+lemma frob_sq_semi {m n r : ℕ} (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ)
+    (σ : Fin r → ℝ) (hU : Uᵀ * U = 1) (hV : Vᵀ * V = 1) :
+    ∑ i, ∑ j, (U * diagonal σ * Vᵀ) i j ^ 2 = ∑ k, σ k ^ 2 := by
+  set Q := U * diagonal σ * Vᵀ with hQ
+  have h1 : ∑ i, ∑ j, Q i j ^ 2 = trace (Q * Qᵀ) := by
+    simp [Matrix.trace, Matrix.mul_apply, sq]
+  have h2 : Q * Qᵀ = U * (diagonal σ * diagonal σ) * Uᵀ := by
+    have : Q * Qᵀ = U * diagonal σ * (Vᵀ * V) * diagonal σ * Uᵀ := by
+      rw [hQ, Matrix.transpose_mul, Matrix.transpose_mul, Matrix.diagonal_transpose,
+        Matrix.transpose_transpose]
+      simp only [Matrix.mul_assoc]
+    rw [this, hV, Matrix.mul_one, Matrix.mul_assoc U, Matrix.mul_assoc U, Matrix.mul_assoc]
+  have h3 : trace (U * (diagonal σ * diagonal σ) * Uᵀ) = trace (diagonal σ * diagonal σ) := by
+    rw [Matrix.mul_assoc, Matrix.trace_mul_comm, Matrix.mul_assoc (diagonal σ * diagonal σ) Uᵀ U, hU, Matrix.mul_one]
+  rw [h1, h2, h3, Matrix.diagonal_mul_diagonal, Matrix.trace_diagonal]
+  exact Finset.sum_congr rfl fun k _ => by ring
+
+theorem spectral_entry_scale_identity_holds : spectral_entry_scale_identity := by
+  intro m n r U V σ hU hV
+  have h := frob_sq_semi U V σ hU hV
+  refine ⟨h, fun s hs => ?_⟩
+  rw [h]
+  simp [hs]
+
+theorem spectral_entry_scale_scaling_holds : spectral_entry_scale_scaling := by
+  intro N s r fi fo hN
+  rw [rpow_sq_eq hN, ← Real.rpow_add hN, ← Real.rpow_add hN, ← Real.rpow_sub hN, Real.sqrt_eq_rpow,
+    ← Real.rpow_mul hN.le]
+  congr 1
+  ring
+
+theorem flat_singular_value_identity_holds : flat_singular_value_identity := by
+  intro m n r U V s hr hU hV
+  rw [frob_sq_semi U V _ hU hV]
+  have hr' : (r : ℝ) ≠ 0 := by exact_mod_cast hr.ne'
+  have : (∑ k : Fin r, s ^ 2) / r = s ^ 2 := by
+    simp [Finset.sum_const, Finset.card_univ, Fintype.card_fin]
+    field_simp
+  rw [this, Real.sqrt_sq_eq_abs]
+
+theorem flat_singular_value_scaling_holds : flat_singular_value_scaling := by
+  intro N Fr r hN
+  rw [rpow_sq_eq hN, ← Real.rpow_sub hN, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
+  congr 1
+  ring
+
+/-! ### Kronecker -/
+
+theorem gram_eigenvalue_identity_holds : gram_eigenvalue_identity := by
+  intro m n r U V σ hU hV
+  constructor
+  · have : (U * diagonal σ * Vᵀ) * (U * diagonal σ * Vᵀ)ᵀ * U
+        = U * diagonal σ * (Vᵀ * V) * diagonal σ * (Uᵀ * U) := by
+      rw [Matrix.transpose_mul, Matrix.transpose_mul, Matrix.diagonal_transpose, Matrix.transpose_transpose]
+      simp only [Matrix.mul_assoc]
+    rw [this, hV, hU, Matrix.mul_one, Matrix.mul_one, Matrix.mul_assoc, Matrix.diagonal_mul_diagonal]
+    congr 2
+    ext k
+    simp [sq]
+  · have : (U * diagonal σ * Vᵀ)ᵀ * (U * diagonal σ * Vᵀ) * V
+        = V * diagonal σ * (Uᵀ * U) * diagonal σ * (Vᵀ * V) := by
+      rw [Matrix.transpose_mul, Matrix.transpose_mul, Matrix.diagonal_transpose, Matrix.transpose_transpose]
+      simp only [Matrix.mul_assoc]
+    rw [this, hV, hU, Matrix.mul_one, Matrix.mul_one, Matrix.mul_assoc, Matrix.diagonal_mul_diagonal]
+    congr 2
+    ext k
+    simp [sq]
+
+theorem gram_eigenvalue_scaling_holds : gram_eigenvalue_scaling := by
+  intro N s hN
+  rw [rpow_sq_eq hN]
+
+theorem kronecker_rank_one_identity_holds : kronecker_rank_one_identity := by
+  intro m n a b ha hb G lam hG hlam
+  subst hG
+  have hl : lam = (a ⬝ᵥ a) * (b ⬝ᵥ b) := by rw [hlam, frob_rank_one]
+  have hsa : 0 ≤ a ⬝ᵥ a := Finset.sum_nonneg fun i _ => mul_self_nonneg _
+  have hsb : 0 ≤ b ⬝ᵥ b := Finset.sum_nonneg fun i _ => mul_self_nonneg _
+  have hsa' : a ⬝ᵥ a ≠ 0 := fun h => ha (dotProduct_self_eq_zero.mp h)
+  have hsb' : b ⬝ᵥ b ≠ 0 := fun h => hb (dotProduct_self_eq_zero.mp h)
+  have hlpos : 0 < lam := by
+    rw [hl]; exact mul_pos (lt_of_le_of_ne hsa (Ne.symm hsa')) (lt_of_le_of_ne hsb (Ne.symm hsb'))
+  have part1 : ∀ f h : ℝ → ℝ,
+      cfc f (vecMulVec a b * (vecMulVec a b)ᵀ) * vecMulVec a b * cfc h ((vecMulVec a b)ᵀ * vecMulVec a b)
+        = (f lam * h lam) • vecMulVec a b := by
+    intro f h
+    rw [cfc_gram_apply a b ha hb f, Matrix.smul_mul, cfc_gram_apply_right a b ha hb h, smul_smul, ← hl]
+  refine ⟨part1, fun ε eL eR hε => ?_⟩
+  rw [part1, ← Real.rpow_add (by linarith)]
+  congr 2
+  ring
+
+theorem kronecker_rank_one_scaling_holds : kronecker_rank_one_scaling := by
+  intro N g ℓ e hN
+  rw [← Real.rpow_mul hN.le, ← Real.rpow_add hN]
+  congr 1
+  ring
+
+theorem kronecker_singular_map_identity_holds : kronecker_singular_map_identity := by
+  intro m n r U V σ eL eR hU hV hσ
+  have key : ∀ x : ℝ, 0 < x → (x ^ 2) ^ (-eL) * x * (x ^ 2) ^ (-eR) = x ^ (1 - 2 * eL - 2 * eR) := by
+    intro x hx
+    rw [← Real.rpow_natCast x 2, ← Real.rpow_mul hx.le, ← Real.rpow_mul hx.le,
+      show x ^ (1 - 2 * eL - 2 * eR) = x ^ ((2 : ℝ) * (-eL)) * x ^ (1 : ℝ) * x ^ ((2 : ℝ) * (-eR)) by
+        rw [← Real.rpow_add hx, ← Real.rpow_add hx]; congr 1; ring,
+      Real.rpow_one]
+    push_cast
+    ring
+  have : (U * diagonal (fun k => (σ k ^ 2) ^ (-eL)) * Uᵀ) * (U * diagonal σ * Vᵀ)
+        * (V * diagonal (fun k => (σ k ^ 2) ^ (-eR)) * Vᵀ)
+      = U * (diagonal (fun k => (σ k ^ 2) ^ (-eL)) * (Uᵀ * U) * diagonal σ * (Vᵀ * V)
+          * diagonal (fun k => (σ k ^ 2) ^ (-eR))) * Vᵀ := by
+    simp only [Matrix.mul_assoc]
+  rw [this, hU, hV, Matrix.mul_one, Matrix.mul_one, Matrix.diagonal_mul_diagonal,
+    Matrix.diagonal_mul_diagonal]
+  congr 2
+  ext k
+  simp only [Matrix.diagonal_apply]
+  split_ifs with h
+  · exact key _ (hσ k)
+  · rfl
+
+theorem kronecker_singular_map_scaling_holds : kronecker_singular_map_scaling := by
+  intro N s ℓ e hN
+  rw [← Real.rpow_mul hN.le, ← Real.rpow_add hN]
+  congr 1
+  ring
+
+
+/-! ### Exponential moving sums (SGD momentum, Adam / Lion moments) -/
+
+/-- Closed form of a zero-initialised exponential moving sum `m_{t+1} = β m_t + w x_t`. -/
+lemma ema_closed (β w : ℝ) (x m : ℕ → ℝ) (h0 : m 0 = 0) (hrec : ∀ t, m (t + 1) = β * m t + w * x t) :
+    ∀ t, m t = w * ∑ j ∈ Finset.range t, β ^ (t - 1 - j) * x j := by
+  intro t
+  induction t with
+  | zero => simp [h0]
+  | succ t ih =>
+    have hs : ∑ j ∈ Finset.range t, β ^ (t + 1 - 1 - j) * x j
+        = β * ∑ j ∈ Finset.range t, β ^ (t - 1 - j) * x j := by
+      rw [Finset.mul_sum]
+      refine Finset.sum_congr rfl fun j hj => ?_
+      have hj' := Finset.mem_range.mp hj
+      have : t + 1 - 1 - j = (t - 1 - j) + 1 := by omega
+      rw [this, pow_succ]
+      ring
+    rw [hrec, ih, Finset.sum_range_succ, hs]
+    simp
+    ring
+
+/-- Scaling every input of a zero-initialised exponential moving sum by `c` scales the sum by `c`. -/
+lemma ema_scale (β w c : ℝ) (x m m' : ℕ → ℝ) (h0 : m 0 = 0) (h0' : m' 0 = 0)
+    (hrec : ∀ t, m (t + 1) = β * m t + w * x t)
+    (hrec' : ∀ t, m' (t + 1) = β * m' t + w * (c * x t)) : ∀ t, m' t = c * m t := by
+  intro t
+  induction t with
+  | zero => simp [h0, h0']
+  | succ t ih =>
+    rw [hrec', hrec, ih]
+    ring
+
+theorem sgd_momentum_identity_holds : sgd_momentum_identity := by
+  intro b g m hm0 hrec t
+  have := ema_closed b 1 g m hm0 (fun t => by rw [hrec t, one_mul]) t
+  rw [this, one_mul]
+
+theorem sgd_momentum_scaling_holds : sgd_momentum_scaling := by
+  intro b N γ hN g m m' hm0 hm0' hrec hrec' t
+  have := ema_scale b 1 (N ^ γ) g m m' hm0 hm0' (fun t => by rw [hrec t, one_mul])
+    (fun t => by rw [hrec' t, one_mul]) t
+  rw [this, one_mul]
+
+/-! ### Adam -/
+
+lemma sqrt_sq_mul {c : ℝ} (hc : 0 < c) (y : ℝ) : Real.sqrt (c ^ 2 * y) = c * Real.sqrt y := by
+  rw [Real.sqrt_mul (sq_nonneg c), Real.sqrt_sq hc.le]
+
+/-- The second moment of scaled gradients is scaled by `c²`. -/
+lemma second_moment_scale (b2 c : ℝ) (g v v' : ℕ → ℝ) (hv0 : v 0 = 0) (hv0' : v' 0 = 0)
+    (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2)
+    (hv' : ∀ t, v' (t + 1) = b2 * v' t + (1 - b2) * (c * g t) ^ 2) : ∀ t, v' t = c ^ 2 * v t :=
+  ema_scale b2 (1 - b2) (c ^ 2) (fun t => g t ^ 2) v v' hv0 hv0' hv (fun t => by rw [hv' t, mul_pow])
+
+theorem adam_damping_identity_holds : adam_damping_identity := by
+  intro b2 hb2 hb2' c hc g v v' hv0 hv0' hv hv' t
+  rw [second_moment_scale b2 c g v v' hv0 hv0' hv hv' t, mul_div_assoc]
+
+theorem adam_damping_scaling_holds : adam_damping_scaling := by
+  intro b2 hb2 hb2' N γ hN g v v' hv0 hv0' hv hv' t
+  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+  rw [second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' t, mul_div_assoc, sqrt_sq_mul hc, one_mul]
+
+theorem adam_step_bound_scaling_holds : adam_step_bound_scaling := by
+  intro b1 b2 ε hb1 hb1' hb2 hb2' N γ hN g m v m' v' hm0 hv0 hm hv hm0' hv0' hm' hv' n
+  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+  have e1 : m' (n + 1) = N ^ γ * m (n + 1) :=
+    ema_scale b1 (1 - b1) (N ^ γ) g m m' hm0 hm0' hm hm' (n + 1)
+  have e2 := second_moment_scale b2 (N ^ γ) g v v' hv0 hv0' hv hv' (n + 1)
+  have e3 : v' (n + 1) / (1 - b2 ^ (n + 1)) = (N ^ γ) ^ 2 * (v (n + 1) / (1 - b2 ^ (n + 1))) := by
+    rw [e2, mul_div_assoc]
+  have e4 : m' (n + 1) / (1 - b1 ^ (n + 1)) = N ^ γ * (m (n + 1) / (1 - b1 ^ (n + 1))) := by
+    rw [e1, mul_div_assoc]
+  rw [e3, e4, sqrt_sq_mul hc, ← mul_add, zero_mul, Real.rpow_zero, one_mul, mul_div_mul_left _ _ hc.ne']
+
+/-- Each term of `m_t = (1 - b1) Σ_j b1^(t-1-j) g_j` is dominated by the second moment's. -/
+lemma adam_abs_m_le (b1 b2 : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2) (hb2' : b2 < 1)
+    (g m v : ℕ → ℝ) (hm0 : m 0 = 0) (hv0 : v 0 = 0)
+    (hm : ∀ t, m (t + 1) = b1 * m t + (1 - b1) * g t)
+    (hv : ∀ t, v (t + 1) = b2 * v t + (1 - b2) * g t ^ 2) (t : ℕ) :
+    |m t| ≤ (1 - b1) * (∑ k ∈ Finset.range t, (b1 / Real.sqrt b2) ^ k) * Real.sqrt (v t / (1 - b2)) := by
+  have hm_closed := ema_closed b1 (1 - b1) g m hm0 hm t
+  have hv_closed := ema_closed b2 (1 - b2) (fun j => g j ^ 2) v hv0 hv t
+  set V : ℝ := ∑ j ∈ Finset.range t, b2 ^ (t - 1 - j) * g j ^ 2 with hV
+  have h1b2 : 0 < 1 - b2 := by linarith
+  have h1b1 : 0 < 1 - b1 := by linarith
+  have hvV : v t / (1 - b2) = V := by rw [hv_closed]; field_simp
+  rw [hvV]
+  have hsb2 : 0 < Real.sqrt b2 := Real.sqrt_pos.mpr hb2
+  -- every single term is at most the whole sum
+  have hterm : ∀ j ∈ Finset.range t, |g j| ≤ Real.sqrt V / Real.sqrt b2 ^ (t - 1 - j) := by
+    intro j hj
+    have hpos : 0 < Real.sqrt b2 ^ (t - 1 - j) := pow_pos hsb2 _
+    rw [le_div_iff₀ hpos, mul_comm]
+    have hsq : (Real.sqrt b2 ^ (t - 1 - j) * |g j|) ^ 2 ≤ V := by
+      rw [mul_pow, sq_abs, ← pow_mul, mul_comm (t - 1 - j) 2, pow_mul, Real.sq_sqrt hb2.le]
+      exact Finset.single_le_sum (f := fun j => b2 ^ (t - 1 - j) * g j ^ 2)
+        (fun i _ => mul_nonneg (pow_nonneg hb2.le _) (sq_nonneg _)) hj
+    exact le_trans (le_abs_self _) (Real.abs_le_sqrt hsq)
+  rw [hm_closed, abs_mul, abs_of_pos h1b1]
+  have hsum : |∑ j ∈ Finset.range t, b1 ^ (t - 1 - j) * g j|
+      ≤ Real.sqrt V * ∑ j ∈ Finset.range t, (b1 / Real.sqrt b2) ^ (t - 1 - j) := by
+    refine le_trans (Finset.abs_sum_le_sum_abs _ _) ?_
+    rw [Finset.mul_sum]
+    refine Finset.sum_le_sum fun j hj => ?_
+    rw [abs_mul, abs_of_nonneg (pow_nonneg hb1 _), div_pow, ← mul_div_assoc, mul_comm (Real.sqrt V),
+      mul_div_assoc]
+    exact mul_le_mul_of_nonneg_left (hterm j hj) (pow_nonneg hb1 _)
+  rw [Finset.sum_range_reflect (fun k => (b1 / Real.sqrt b2) ^ k) t] at hsum
+  calc (1 - b1) * |∑ j ∈ Finset.range t, b1 ^ (t - 1 - j) * g j|
+      ≤ (1 - b1) * (Real.sqrt V * ∑ k ∈ Finset.range t, (b1 / Real.sqrt b2) ^ k) :=
+        mul_le_mul_of_nonneg_left hsum h1b1.le
+    _ = (1 - b1) * (∑ k ∈ Finset.range t, (b1 / Real.sqrt b2) ^ k) * Real.sqrt V := by ring
+
+theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
+  intro b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv n
+  set t := n + 1 with ht
+  have h1b2 : 0 < 1 - b2 := by linarith
+  have h1b1 : 0 < 1 - b1 := by linarith
+  have hA : 0 < 1 - b1 ^ t := by
+    have : b1 ^ t < 1 := pow_lt_one₀ hb1 hb1' (by omega)
+    linarith
+  have hB : 0 < 1 - b2 ^ t := by
+    have : b2 ^ t < 1 := pow_lt_one₀ hb2.le hb2' (by omega)
+    linarith
+  have hv_closed := ema_closed b2 (1 - b2) (fun j => g j ^ 2) v hv0 hv t
+  have hvnn : 0 ≤ v t := by
+    rw [hv_closed]
+    exact mul_nonneg h1b2.le (Finset.sum_nonneg fun j _ => mul_nonneg (pow_nonneg hb2.le _) (sq_nonneg _))
+  have hm_bound := adam_abs_m_le b1 b2 hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv t
+  set S := ∑ k ∈ Finset.range t, (b1 / Real.sqrt b2) ^ k with hS
+  have hSnn : 0 ≤ S := Finset.sum_nonneg fun k _ => pow_nonneg (div_nonneg hb1 (Real.sqrt_nonneg _)) _
+  set d := Real.sqrt (v t / (1 - b2 ^ t)) with hd
+  have hdnn : 0 ≤ d := Real.sqrt_nonneg _
+  have hroot : Real.sqrt ((1 - b2 ^ t) / (1 - b2)) * d = Real.sqrt (v t / (1 - b2)) := by
+    rw [hd, ← Real.sqrt_mul (div_nonneg hB.le h1b2.le)]
+    congr 1
+    field_simp
+  set B := (1 - b1) / (1 - b1 ^ t) * Real.sqrt ((1 - b2 ^ t) / (1 - b2)) * S with hBdef
+  have hBnn : 0 ≤ B := by positivity
+  have hx : |m t / (1 - b1 ^ t)| ≤ B * d := by
+    rw [abs_div, abs_of_pos hA, div_le_iff₀ hA]
+    calc |m t| ≤ (1 - b1) * S * Real.sqrt (v t / (1 - b2)) := hm_bound
+      _ = (1 - b1) * S * (Real.sqrt ((1 - b2 ^ t) / (1 - b2)) * d) := by rw [hroot]
+      _ = B * d * (1 - b1 ^ t) := by rw [hBdef]; field_simp
+  rcases eq_or_lt_of_le (add_nonneg hdnn hε) with h0 | hpos
+  · rw [← h0, div_zero]; exact hBnn
+  · rw [div_le_iff₀ hpos]
+    nlinarith [mul_nonneg hBnn hε]
+
+/-! ### Sign descent -/
+
+theorem sign_step_identity_holds : sign_step_identity := by
+  constructor
+  · intro x hx
+    rcases lt_or_gt_of_ne hx with h | h
+    · simp [sign_neg h]
+    · simp [sign_pos h]
+  · intro x c hc
+    rw [sign_mul, sign_pos hc, one_mul]
+
+theorem sign_step_scaling_holds : sign_step_scaling := by
+  intro b1 b2 N γ hN g m m' hm0 hm0' hm hm' t
+  have hc : 0 < N ^ γ := Real.rpow_pos_of_pos hN γ
+  have e1 : m' t = N ^ γ * m t := ema_scale b2 (1 - b2) (N ^ γ) g m m' hm0 hm0' hm hm' t
+  have : b1 * m' t + (1 - b1) * (N ^ γ * g t) = N ^ γ * (b1 * m t + (1 - b1) * g t) := by rw [e1]; ring
+  rw [this, sign_mul, sign_pos hc, one_mul, zero_mul, Real.rpow_zero, one_mul]
+
+/-! ### Damping -/
+
+theorem orthogonal_damping_identity_holds : orthogonal_damping_identity := by
+  intro m n G c ε hc hε i j
+  have : ∑ i', ∑ j', (c * G i' j') ^ 2 = c ^ 2 * ∑ i', ∑ j', G i' j' ^ 2 := by
+    simp only [mul_pow, ← Finset.mul_sum]
+  rw [this, sqrt_sq_mul hc, ← mul_add, mul_div_mul_left _ _ hc.ne']
+
+theorem orthogonal_damping_scaling_holds : orthogonal_damping_scaling := by
+  intro N Fr x ε₀ hN
+  rw [one_mul]
+  ring
+
+theorem kronecker_damping_identity_holds : kronecker_damping_identity := by
+  intro c lam ε e hc hlam hε
+  rw [← mul_add, Real.mul_rpow (sq_nonneg c) (add_nonneg hlam hε)]
+
+theorem kronecker_damping_scaling_holds : kronecker_damping_scaling := by
+  intro N ℓ x ε₀ hN
+  rw [one_mul]
+  ring
+
+
+/-! ### Grafting -/
+
+theorem graft_norm_identity_holds : graft_norm_identity := by
+  intro m n A B hB
+  have hBnn : 0 ≤ ∑ i, ∑ j, B i j ^ 2 :=
+    Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => sq_nonneg _
+  have hAnn : 0 ≤ ∑ i, ∑ j, A i j ^ 2 :=
+    Finset.sum_nonneg fun i _ => Finset.sum_nonneg fun j _ => sq_nonneg _
+  have hBpos : 0 < ∑ i, ∑ j, B i j ^ 2 := lt_of_le_of_ne hBnn (Ne.symm hB)
+  have h : ∑ i, ∑ j, (Real.sqrt (∑ i', ∑ j', A i' j' ^ 2) / Real.sqrt (∑ i', ∑ j', B i' j' ^ 2) * B i j) ^ 2
+      = ∑ i, ∑ j, A i j ^ 2 := by
+    simp only [mul_pow, ← Finset.mul_sum, div_pow, Real.sq_sqrt hBnn, Real.sq_sqrt hAnn]
+    field_simp
+  rw [h]
+
+theorem graft_norm_scaling_holds : graft_norm_scaling := by
+  intro N s fi fo hN
+  have h1 : N ^ fo * N ^ fi ≠ 0 := (mul_pos (Real.rpow_pos_of_pos hN _) (Real.rpow_pos_of_pos hN _)).ne'
+  rw [mul_div_cancel_left₀ _ h1, rpow_sq_eq hN, one_mul, Real.sqrt_eq_rpow, ← Real.rpow_mul hN.le]
+  congr 1
+  ring
+
+
+/-! ### SOAP on a rank-one gradient -/
+
+lemma rot_vec {p : ℕ} (Q : Matrix (Fin (p + 1)) (Fin (p + 1)) ℝ) (hQ : Qᵀ * Q = 1) (a : Fin (p + 1) → ℝ)
+    (s : ℝ) (h : ∀ k, a k = s * Q k 0) (i : Fin (p + 1)) :
+    ∑ k, Q k i * a k = if i = 0 then s else 0 := by
+  have : ∑ k, Q k i * a k = s * (Qᵀ * Q) i 0 := by
+    simp only [Matrix.mul_apply, Matrix.transpose_apply, Finset.mul_sum, h]
+    exact Finset.sum_congr rfl fun k _ => by ring
+  rw [this, hQ, Matrix.one_apply]
+  split_ifs <;> simp
+
+theorem rotated_rank_one_identity_holds : rotated_rank_one_identity := by
+  intro m n a b ha hb QL QR hQL hQR hL hR G hG
+  subst hG
+  have sa : 0 < Real.sqrt (a ⬝ᵥ a) := by
+    refine Real.sqrt_pos.mpr (lt_of_le_of_ne (Finset.sum_nonneg fun i _ => mul_self_nonneg _) ?_)
+    exact Ne.symm fun h => ha (dotProduct_self_eq_zero.mp h)
+  have sb : 0 < Real.sqrt (b ⬝ᵥ b) := by
+    refine Real.sqrt_pos.mpr (lt_of_le_of_ne (Finset.sum_nonneg fun i _ => mul_self_nonneg _) ?_)
+    exact Ne.symm fun h => hb (dotProduct_self_eq_zero.mp h)
+  have haq : ∀ k, a k = Real.sqrt (a ⬝ᵥ a) * QL k 0 := by
+    intro k; rw [hL k]; field_simp
+  have hbq : ∀ l, b l = Real.sqrt (b ⬝ᵥ b) * QR l 0 := by
+    intro l; rw [hR l]; field_simp
+  have h1 : ∀ i j, (QLᵀ * vecMulVec a b * QR) i j
+      = (∑ k, QL k i * a k) * (∑ l, QR l j * b l) := by
+    intro i j
+    rw [Matrix.mul_vecMulVec, Matrix.vecMulVec_mul]
+    simp only [Matrix.vecMulVec_apply, Matrix.mulVec, Matrix.vecMul, dotProduct, Matrix.transpose_apply]
+    congr 1
+    exact Finset.sum_congr rfl fun l _ => by ring
+  have part1 : ∀ i j, (QLᵀ * vecMulVec a b * QR) i j
+      = if i = 0 ∧ j = 0 then Real.sqrt (a ⬝ᵥ a) * Real.sqrt (b ⬝ᵥ b) else 0 := by
+    intro i j
+    rw [h1, rot_vec QL hQL a _ haq i, rot_vec QR hQR b _ hbq j]
+    by_cases hi : i = 0 <;> by_cases hj : j = 0 <;> simp [hi, hj]
+  have part2 : ∀ i j, ((SignType.sign ((QLᵀ * vecMulVec a b * QR) i j) : SignType) : ℝ)
+      = if i = 0 ∧ j = 0 then 1 else 0 := by
+    intro i j
+    rw [part1]
+    by_cases h : i = 0 ∧ j = 0
+    · simp [h, sign_pos (mul_pos sa sb)]
+    · simp [h]
+  refine ⟨part1, part2, fun i j => ?_⟩
+  have hM : (Matrix.of fun k l => ((SignType.sign ((QLᵀ * vecMulVec a b * QR) k l) : SignType) : ℝ))
+      = Matrix.of (fun k l => if k = 0 ∧ l = 0 then (1 : ℝ) else 0) := by
+    ext k l
+    simp only [Matrix.of_apply]
+    exact part2 k l
+  rw [hM, ← hL i, ← hR j]
+  simp [Matrix.mul_apply, Matrix.transpose_apply, Matrix.of_apply, ite_and, mul_ite, ite_mul]
+
+end TensorEngine

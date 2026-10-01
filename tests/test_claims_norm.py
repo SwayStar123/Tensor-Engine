@@ -1,0 +1,145 @@
+"""Area Norm: the engine's norm rules compute from the claims in tensor_engine/claims/norm.py.
+
+Per claim: (a) the claim's exponent equals what the current rule computes; (b) changing the claim's coefficient
+changes the rule's output (tests marked ``needs rule integration`` fail until the rule is routed through the
+claim: the rule must read ``rules.<CLAIM_NAME>``; see the integration snippets in the worker report).
+"""
+from fractions import Fraction
+
+from tensor_engine import Graph, Mono, rules
+from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, RMS_NORM_BACKWARD,
+                                  RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
+from tensor_engine.graph import total_size
+from tests.models import hdit_graph, transformer
+
+F = Fraction
+X, G, SIGMA = Mono.of(width=F(1, 3)), Mono.of(width=F(-1, 2), depth=F(1, 5)), Mono.of(width=F(-1, 4))
+A = rules.Assumptions()
+
+
+def _with_terms(claim, terms):
+    return claim.__class__(**{**claim.__dict__, "terms": terms})
+
+
+def _l2_graph():
+    """An l2 norm (with and without a gain) over a dim that grows with width."""
+    g = Graph()
+    h = g.input("x", g.dim("d", width=1))
+    g.norm(g.norm(h, "l2_plain", gain=False, kind="l2"), "l2_gained", kind="l2")
+    return g
+
+
+def _norm_ops(kind):
+    graphs = [transformer(n_layers=1), hdit_graph(), _l2_graph()]
+    ops = [op for g in graphs for op in g.ops if op.kind == "norm" and op.attrs.get("norm_kind", "rms") == kind]
+    assert ops
+    return ops
+
+
+class _Ctx:
+    """Minimal evaluation context for calling a forward/delta rule directly."""
+    assumptions = A
+    channel = "shared"
+
+    def factor(self, op):
+        return Mono()
+
+    def exact(self, op, x):
+        return x
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, *args):
+        pass
+
+
+def _growing_l2_op():
+    return next(op for op in _norm_ops("l2") if total_size(op.attrs["over"]) != Mono())
+
+
+def _gain(op):
+    """The ParamScales of a norm op: a gain of entry scale SIGMA if it has one, else None."""
+    return rules.ParamScales(SIGMA, None) if op.param is not None else None
+
+
+def test_norm_claims_exponent_readings():
+    """The coefficients each claim carries, with the reading they implement."""
+    assert RMS_NORM_BACKWARD.terms == ((("g", F(1)), ("gain", F(1)), ("x", F(-1))),)
+    assert L2_NORM_BACKWARD.terms == ((("g", F(1)), ("gain", F(1)), ("size", F(-1, 2)), ("x", F(-1))),)
+    assert L2_NORM_OUTPUT.terms == ((("gain", F(1)), ("size", F(-1, 2))),)
+    assert RMS_NORM_BACKWARD_ADJOINT.terms == () and L2_NORM_BACKWARD_ADJOINT.terms == ()
+    # the l2 norm's backward is the rms one with the l2 conversion (size^-1/2) added: same g, gain, x coefficients
+    for name in ("g", "gain", "x"):
+        assert L2_NORM_BACKWARD.coef(0, name) == RMS_NORM_BACKWARD.coef(0, name)
+    assert L2_NORM_BACKWARD.coef(0, "size") == L2_NORM_OUTPUT.coef(0, "size")
+    # a non-uniform gain: the same exponent reading as the uniform one (gain's entry scale)
+    assert RMS_NORM_OUTPUT_NONUNIFORM.terms == RMS_NORM_OUTPUT.terms
+
+
+def test_claim_exponent_equals_rule_forward_norm():
+    """rules.forward: an rms norm's output scale is its gain's; an l2 norm's has the -size/2 conversion."""
+    for op in _norm_ops("rms"):
+        p = _gain(op)
+        (got,) = rules.forward(op, [X], p, _Ctx())
+        (claim,) = RMS_NORM_OUTPUT_NONUNIFORM.exponent(gain=p.sigma if p else Mono())
+        assert got == claim
+    for op in _norm_ops("l2"):
+        p = _gain(op)
+        (got,) = rules.forward(op, [X], p, _Ctx())
+        (claim,) = L2_NORM_OUTPUT.exponent(gain=p.sigma if p else Mono(), size=total_size(op.attrs["over"]))
+        assert got == claim
+
+
+def test_claim_exponent_equals_l2_shift():
+    shifts = []
+    for op in _norm_ops("l2"):
+        (claim,) = L2_NORM_OUTPUT.exponent(gain=Mono(), size=total_size(op.attrs["over"]))
+        assert rules._l2_shift(op) == claim
+        shifts.append(claim)
+    assert Mono.of(width=F(-1, 2)) in shifts        # an l2 norm over a width-sized dim: entries d^-1/2
+    for op in _norm_ops("rms"):
+        assert rules._l2_shift(op) == Mono()
+
+
+def test_claim_exponent_equals_rule_backward_norm():
+    """rules.backward: rms: g + gain - x; l2: g + gain - size/2 - x."""
+    for op in _norm_ops("rms"):
+        p = _gain(op)
+        (got,) = rules.backward(op, [X], G, p, None, A)
+        (claim,) = RMS_NORM_BACKWARD.exponent(g=G, gain=p.sigma if p else Mono(), x=X)
+        assert got == claim
+    for op in _norm_ops("l2"):
+        p = _gain(op)
+        (got,) = rules.backward(op, [X], G, p, None, A)
+        (claim,) = L2_NORM_BACKWARD.exponent(g=G, gain=p.sigma if p else Mono(), size=total_size(op.attrs["over"]),
+                                             x=X)
+        assert got == claim
+
+
+# needs rule integration
+def test_rms_norm_backward_claim_drives_the_rule(monkeypatch):
+    op = next(op for op in _norm_ops("rms") if op.param is not None)
+    p = _gain(op)
+    changed = _with_terms(RMS_NORM_BACKWARD, ((("g", F(2)), ("gain", F(1)), ("x", F(-1))),))
+    monkeypatch.setattr(rules, "RMS_NORM_BACKWARD", changed, raising=False)
+    assert rules.backward(op, [X], G, p, None, A) == [G * 2 + SIGMA - X]
+
+
+# needs rule integration
+def test_l2_norm_backward_claim_drives_the_rule(monkeypatch):
+    op = _growing_l2_op()
+    size = total_size(op.attrs["over"])
+    changed = _with_terms(L2_NORM_BACKWARD, ((("g", F(1)), ("gain", F(1)), ("size", F(-1, 3)), ("x", F(-1))),))
+    monkeypatch.setattr(rules, "L2_NORM_BACKWARD", changed, raising=False)
+    assert rules.backward(op, [X], G, None, None, A) == [G - size / 3 - X]
+
+
+# needs rule integration
+def test_l2_norm_output_claim_drives_the_rule(monkeypatch):
+    op = _growing_l2_op()
+    size = total_size(op.attrs["over"])
+    changed = _with_terms(L2_NORM_OUTPUT, ((("gain", F(1)), ("size", F(-1, 3))),))
+    monkeypatch.setattr(rules, "L2_NORM_OUTPUT", changed, raising=False)
+    assert rules._l2_shift(op) == -size / 3
+    assert rules.forward(op, [X], None, _Ctx()) == [-size / 3]

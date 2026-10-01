@@ -1,7 +1,7 @@
 """Differential test: the executable Lean ops (formal/TensorEngine/Ops.lean, evaluated on Float by the
-`primcheck` executable) against `tensor_engine.torch_ops` (float64), on random small inputs.
+`primcheck` executable; area ops: tests/test_lean_differential_<area>.py, helpers: tests/lean_runner.py) against `tensor_engine.torch_ops` (float64), on random small inputs.
 
-The claims in formal/TensorEngine/Generated.lean are proved about these Lean definitions (at ℝ), so this
+The claims in formal/TensorEngine/Generated/<Area>.lean are proved about these Lean definitions (at ℝ), so this
 test is what ties the proofs to the computation GraphModel executes: the torch side calls the
 torch_ops functions themselves, never a reimplementation. Inputs and outputs cross the process
 boundary bit-exactly (IEEE-754 binary64 bit patterns).
@@ -13,71 +13,20 @@ terms per sum that is ~1e-15..1e-14. 1e-12 leaves margin while staying far below
 differences the cases are built to expose (eps placement, causal mask, rotate-half layout, frequency
 formula, transposition, flattening of multi-dim weights).
 """
-import shutil
-import struct
-import subprocess
-from pathlib import Path
-
 import pytest
 import torch
 
 from tensor_engine import torch_ops
-
-FORMAL = Path(__file__).resolve().parent.parent / "formal"
-TOL = 1e-12
-LAKE = shutil.which("lake")
+from tests.lean_runner import LAKE, TOL, floats, runner
+from tests.lean_runner import check as _check
+from tests.lean_runner import randn as _randn
 
 pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
 
 
-def floats(t) -> list[str]:
-    """Tokens for a tensor (row-major) or a number: the decimal value of each float64's bit pattern."""
-    values = t.reshape(-1).tolist() if isinstance(t, torch.Tensor) else [t]
-    return [str(struct.unpack("<Q", struct.pack("<d", float(v)))[0]) for v in values]
-
-
-def _decode(line: str) -> torch.Tensor:
-    return torch.tensor([struct.unpack("<d", struct.pack("<Q", int(b)))[0] for b in line.split()],
-                        dtype=torch.float64)
-
-
 @pytest.fixture(scope="module")
 def lean():
-    build = subprocess.run([LAKE, "build", "primcheck"], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, encoding="utf-8")
-    assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
-    bin_dir = FORMAL / ".lake" / "build" / "bin"
-    exe = bin_dir / "primcheck.exe" if (bin_dir / "primcheck.exe").exists() else bin_dir / "primcheck"
-    assert exe.exists(), exe
-
-    def run(cases: list[list[str]]) -> list[torch.Tensor]:
-        """Each case is its token list (op name first); returns one flat output tensor per case."""
-        out = subprocess.run([str(exe)], input="\n".join(" ".join(c) for c in cases) + "\n",
-                             capture_output=True, text=True, encoding="utf-8", timeout=120)
-        assert out.returncode == 0, out.stderr
-        lines = out.stdout.splitlines()
-        assert len(lines) == len(cases), out.stdout[-2000:]
-        for line in lines:
-            assert not line.startswith("error"), line
-        return [_decode(line) for line in lines]
-
-    return run
-
-
-def _check(lean_out: list[torch.Tensor], refs: list[torch.Tensor], what: str) -> None:
-    worst = 0.0
-    for i, (got, ref) in enumerate(zip(lean_out, refs, strict=True)):
-        ref = ref.reshape(-1)
-        assert got.shape == ref.shape, (what, i, got.shape, ref.shape)
-        assert torch.isfinite(ref).all()
-        err = ((got - ref).abs() / (1 + ref.abs())).max().item()
-        assert err <= TOL, f"{what} case {i}: Lean and torch_ops differ by {err:.3e} (> {TOL})"
-        worst = max(worst, err)
-    print(f"{what}: {len(refs)} cases, max relative difference {worst:.2e}")
-
-
-def _randn(g, *shape, scale=1.0):
-    return torch.randn(*shape, generator=g, dtype=torch.float64) * scale
+    return runner("primcheck")
 
 
 def test_linear(lean):

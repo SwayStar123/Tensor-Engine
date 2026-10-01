@@ -28,6 +28,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .claims import (ANYTIME_RULE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
+                     SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS, SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
 from .exponents import Mono
 
 B = Mono.of(batch=1)
@@ -60,10 +62,11 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
     shorthand e = 0 (True) or 1 (False). ``eps_power`` p: the damping is added to a quantity ~ g^p
     (Adam's sqrt(v), Muon's ||G||: 1; Adafactor's v, Shampoo's eigenvalues: 2; None: no damping)."""
     e = update_power if update_power is not None else (0 if normalises_gradient else 1)
-    steps = D - B
-    sigma = B * (-1) / 2
+    # every step below is a claim (tensor_engine/claims/schedules.py), proved in formal/
+    steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
+    sigma = SDE_GRADIENT_NOISE.exponent(batch=B)[0]
     noise = sigma if scale.regime == "noise" else Mono()   # the gradient scale per step; |g| ~ B^0 in the signal regime
-    s = noise * (1 - e)                                    # the optimizer's normaliser: update ~ g / s, g^e = g / g^(1-e)
+    s = SDE_NORMALISER.exponent(gradient=noise, update_gain=noise * e)[0]   # update ~ g / s = g^e
 
     if scale.regime == "signal":
         # Deterministic regime: the learning rate sits at its stability limit and all
@@ -71,17 +74,17 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
         one = Mono()
         return ScheduleExponents(steps=steps, lr=one, eps=one, weight_decay=one,
                                  weight_decay_decoupled=one, one_minus_beta=one)
-    # K * tau = const with tau = (eta sigma / s)^2  =>  eta = -(K/2) - sigma + s
-    lr = steps * (-1) / 2 - sigma + s
-    tau = (lr + sigma - s) * 2
+    # K * tau = const with tau = (eta sigma / s)^2
+    lr = SDE_LEARNING_RATE.exponent(steps=steps, sigma=sigma, normaliser=s)[0]
+    tau = SDE_INJECTED_VARIANCE.exponent(lr=lr, sigma=sigma, normaliser=s)[0]
     return ScheduleExponents(
         steps=steps,
         lr=lr,
         eps=None if eps_power is None or (update_power is None and not normalises_gradient)
-        else noise * eps_power,                              # eps tracks the damped quantity ~ g^p
-        weight_decay=tau - lr,                               # lr * wd per unit SDE time fixed
-        weight_decay_decoupled=tau,
-        one_minus_beta=tau,
+        else SDE_EPS.exponent(damped=noise * eps_power)[0],   # eps tracks the damped quantity ~ g^p
+        weight_decay=SDE_WEIGHT_DECAY.exponent(tau=tau, lr=lr)[0],   # lr * wd per unit SDE time fixed
+        weight_decay_decoupled=SDE_WEIGHT_DECAY_DECOUPLED.exponent(tau=tau)[0],
+        one_minus_beta=SDE_EMA_COMPLEMENT.exponent(tau=tau)[0],
     )
 
 
@@ -112,7 +115,7 @@ def anytime(exps: ScheduleExponents, tokens_seen: float, tokens_at_start: float)
     ratio = max(tokens_seen, tokens_at_start) / tokens_at_start
 
     def factor(m: Mono | None) -> float:
-        return 1.0 if m is None else float(ratio ** m.get("tokens"))
+        return 1.0 if m is None else float(ratio ** (ANYTIME_RULE.coef(0, "tokens") * m.get("tokens")))
 
     return {"lr": factor(exps.lr), "eps": factor(exps.eps), "weight_decay": factor(exps.weight_decay),
             "one_minus_beta": factor(exps.one_minus_beta)}

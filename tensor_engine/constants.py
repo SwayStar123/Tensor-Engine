@@ -19,6 +19,8 @@ from functools import lru_cache
 
 import numpy as np
 
+from .claims import ACT_RELU_FORWARD
+
 _NODES, _WEIGHTS = np.polynomial.hermite_e.hermegauss(120)     # probabilists' Hermite: E over N(0, 1)
 _WEIGHTS = _WEIGHTS / _WEIGHTS.sum()
 
@@ -43,7 +45,10 @@ def gaussian_mean(f) -> float:
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
-    """RMS of fn(x) for x ~ N(0, input_rms^2)."""
+    """RMS of fn(x) for x ~ N(0, input_rms^2). ReLU is exact (claims.ACT_RELU_FORWARD: E[relu(z)^2] = v / 2);
+    the others by quadrature."""
+    if fn == "relu":
+        return input_rms * math.sqrt(float(ACT_RELU_FORWARD.value("second_moment")))
     f = ACTIVATIONS[fn]
     return math.sqrt(gaussian_mean(lambda z: f(input_rms * z) ** 2))
 

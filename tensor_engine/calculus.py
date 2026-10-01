@@ -18,6 +18,9 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
+from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
+                     KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
+                     RANK_ONE_FROBENIUS, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from .exponents import ONE, Mono
 
 if TYPE_CHECKING:
@@ -69,7 +72,8 @@ class Identity(Transform):
     """SGD: Q(G) = G."""
 
     def entry(self, g, fi, fo):
-        return g
+        (out,) = SGD_MOMENTUM.exponent(grad=g)
+        return out
 
 
 @dataclass(frozen=True)
@@ -82,12 +86,14 @@ class Elementwise(Transform):
     structure = "sign"
 
     def entry(self, g, fi, fo):
-        return ONE
+        (out,) = (ADAM_STEP_BOUND if self.damped else SIGN_STEP).exponent(grad=g)
+        return out
 
     def eps(self, g, fi, fo):
         if not self.damped:
             return None
-        return g if self.power == 1 else g * self.power
+        (root,) = ADAM_DAMPING.exponent(grad=g)       # the exponent of sqrt(v); Adafactor's v is its power
+        return root if self.power == 1 else root * self.power
 
 
 @dataclass(frozen=True)
@@ -104,15 +110,30 @@ class Orthogonal(Transform):
         return "flat" if self.rank == "full" else "aligned"
 
     def entry(self, g, fi, fo):
-        return -fi.max(fo) / 2 if self.rank == "full" else -(fi + fo) / 2
+        return _spectral_entry(ONE, fi.min(fo) if self.rank == "full" else ONE, fi, fo)
 
     def eps(self, g, fi, fo):
-        return g + (fi + fo) / 2
+        (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
+        return out
+
+
+def _frobenius(entry: Mono, fi: Mono, fo: Mono) -> Mono:
+    """Exponent of ||G||_F for a rank-one block with entries of scale ``entry`` (claims.RANK_ONE_FROBENIUS)."""
+    (out,) = RANK_ONE_FROBENIUS.exponent(entry=entry, fan_in=fi, fan_out=fo)
+    return out
+
+
+def _spectral_entry(sing: Mono, rank: Mono, fi: Mono, fo: Mono) -> Mono:
+    """Entry scale of U diag(sing) V^T with ``rank`` orthonormal columns (claims.SPECTRAL_ENTRY_SCALE)."""
+    (out,) = SPECTRAL_ENTRY_SCALE.exponent(sing=sing, rank=rank, fan_in=fi, fan_out=fo)
+    return out
 
 
 def _singular(g: Mono, b_in: Mono, b_out: Mono) -> Mono:
-    """Singular values of a full-rank gradient block: ||G||_F spread over r = min(b_in, b_out) values."""
-    return g + (b_in + b_out) / 2 - b_in.min(b_out) / 2
+    """Singular values of a full-rank gradient block: ||G||_F spread over r = min(b_in, b_out) values
+    (claims.FLAT_SINGULAR_VALUE)."""
+    (out,) = FLAT_SINGULAR_VALUE.exponent(frob=_frobenius(g, b_in, b_out), rank=b_in.min(b_out))
+    return out
 
 
 def _blocks(block, fi, fo):
@@ -137,22 +158,27 @@ class Kronecker(Transform):
         return "flat" if self.rank == "full" else "aligned"
 
     def _lam(self, g, fi, fo):
+        """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
+        only singular value is ||G||_F."""
         b_in, b_out = _blocks(self.block, fi, fo)
-        if self.rank == "full":          # r = min(b_in, b_out) comparable singular values s
-            return _singular(g, b_in, b_out) * 2
-        return g * 2 + b_in + b_out
+        sing = _singular(g, b_in, b_out) if self.rank == "full" else _frobenius(g, b_in, b_out)
+        (out,) = GRAM_EIGENVALUE.exponent(sing=sing)
+        return out
 
     def entry(self, g, fi, fo):
+        lam_power = self._lam(g, fi, fo) * (self.e_left + self.e_right)
         if self.rank == "full":
-            # Q maps every singular value s to s^(1 - 2e): entries s^(1-2e) sqrt(r / (b_in b_out))
+            # Q maps every singular value s to s^(1 - 2e) (claims.KRONECKER_SINGULAR_MAP); entries are
+            # that singular value spread over r = min(b_in, b_out) directions (claims.SPECTRAL_ENTRY_SCALE)
             b_in, b_out = _blocks(self.block, fi, fo)
-            r = b_in.min(b_out)
-            e = self.e_left + self.e_right
-            return _singular(g, b_in, b_out) * (1 - 2 * e) + (r - b_in - b_out) / 2
-        return g - self._lam(g, fi, fo) * (self.e_left + self.e_right)
+            (sing,) = KRONECKER_SINGULAR_MAP.exponent(sing=_singular(g, b_in, b_out), lam_power=lam_power)
+            return _spectral_entry(sing, b_in.min(b_out), b_in, b_out)
+        (out,) = KRONECKER_RANK_ONE.exponent(entry=g, lam_power=lam_power)
+        return out
 
     def eps(self, g, fi, fo):
-        return self._lam(g, fi, fo)
+        (out,) = KRONECKER_DAMPING.exponent(lam=self._lam(g, fi, fo))
+        return out
 
 
 @dataclass(frozen=True)
@@ -191,9 +217,11 @@ class Rotated(Transform):
         return (b_out * (1 - s_left) / 2 if self.left else ONE) + (b_in * (1 - s_right) / 2 if self.right else ONE)
 
     def entry(self, g, fi, fo):
+        b_in, b_out = _blocks(self.block, fi, fo)
         if self.rank == "full" and self.left and self.right:     # = U V^T: entries 1/sqrt(max(b_in, b_out))
-            b_in, b_out = _blocks(self.block, fi, fo)
-            return -b_in.max(b_out) / 2
+            return _spectral_entry(ONE, b_in.min(b_out), b_in, b_out)
+        if self.left and self.right and self._spreads == (0, 0):  # rank one: Q(G) = u v^T, unit u, v
+            return _spectral_entry(ONE, ONE, b_in, b_out)         # (claims.ROTATED_RANK_ONE)
         return -self._rotated(fi, fo)
 
     def eps(self, g, fi, fo):
@@ -216,10 +244,12 @@ class Grafted(Transform):
         return self.direction.structure
 
     def entry(self, g, fi, fo):
-        return self.norm.entry(g, fi, fo)
+        (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
+        return out
 
     def eps(self, g, fi, fo):
-        return self.direction.entry(g, fi, fo) + (fi + fo) / 2
+        (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
+        return out
 
 
 class Chain(Optimizer):

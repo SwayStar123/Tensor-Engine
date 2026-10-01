@@ -1,0 +1,274 @@
+"""Differential test for area Elementwise: the executable Lean ops (formal/TensorEngine/Ops/Elementwise.lean, evaluated
+on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the torch computations the engine
+executes (float64):
+
+  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu) and their backward maps against `torch.autograd` of it;
+  * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
+    row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
+    the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
+    backward against autograd;
+  * the HDiT ops, which GraphModel does not execute but the frontend traces from torch: `torch.lerp` (forward and
+    autograd), `torch.cat`, `torch.repeat_interleave` (forward and autograd of the broadcast ops).
+
+The claims in Generated/Elementwise.lean are proved about these Lean definitions at ℝ, so this test ties them to
+the computation torch runs. Tolerance as in tests/test_lean_differential.py (summation-order rounding); cases
+include saturating inputs, x = 0 (relu's kink), both branches of torch.lerp's formula, and tiny normalised-residual
+inputs where eps matters at O(1).
+"""
+import pytest
+import torch
+
+from tensor_engine import torch_ops
+from tests.lean_runner import LAKE, TOL, floats, runner
+from tests.lean_runner import check as _check
+from tests.lean_runner import randn as _randn
+
+pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+
+EPS = 1e-12      # torch_ops.normalized_residual's default
+FNS = ["relu", "tanh", "sigmoid", "silu"]
+
+
+@pytest.fixture(scope="module")
+def lean():
+    return runner("primcheck_elementwise")
+
+
+def _inputs(gen):
+    """Vectors covering ordinary, saturating, tiny, exactly-zero and large negative entries."""
+    ordinary = _randn(gen, 17) * 2.0
+    wide = torch.tensor([-745.0, -40.0, -30.0, -5.0, -1e-9, 0.0, 1e-9, 0.5, 5.0, 30.0, 40.0, 700.0],
+                        dtype=torch.float64)
+    return [ordinary, wide, _randn(gen, 1), _randn(gen, 64) * 1e-6]
+
+
+def _grad(f, args, dy, wrt):
+    """torch autograd: the gradients w.r.t. args[i], i in wrt, of <dy, f(*args)>."""
+    args = [a.clone().requires_grad_(i in wrt) for i, a in enumerate(args)]
+    y = f(*args)
+    return torch.autograd.grad(y, [args[i] for i in wrt], grad_outputs=dy)
+
+
+def test_activation_forward(lean):
+    gen = torch.Generator().manual_seed(40)
+    cases, refs, outs_by_fn = [], [], {}
+    for fn in FNS:
+        for x in _inputs(gen):
+            cases.append(["act", fn, str(x.numel()), *floats(x)])
+            refs.append(torch_ops.act(x.view(1, 1, -1), fn))
+    outs = lean(cases)
+    _check(outs, refs, "activation forward")
+    # the functions differ from one another and from a tanh-for-everything bug (a mixed-up dispatch would pass
+    # a single-function comparison)
+    x = _randn(gen, 9)
+    by_fn = {fn: lean([["act", fn, "9", *floats(x)]])[0] for fn in FNS}
+    for i, f1 in enumerate(FNS):
+        for f2 in FNS[i + 1:]:
+            assert (by_fn[f1] - by_fn[f2]).abs().max() > 1e-3, (f1, f2)
+    # silu is x * sigmoid(x), relu has a kink at 0 (no smooth stand-in)
+    assert torch.allclose(by_fn["silu"], x * torch.sigmoid(x), atol=1e-14)
+    assert (by_fn["relu"] - torch.nn.functional.softplus(x)).abs().max() > 1e-2
+
+
+def test_activation_backward(lean):
+    gen = torch.Generator().manual_seed(41)
+    cases, refs = [], []
+    for fn in FNS:
+        for x in _inputs(gen):
+            dy = _randn(gen, x.numel())
+            cases.append(["act_vjp", fn, str(x.numel()), *floats(dy), *floats(x)])
+            (grad,) = _grad(lambda t: torch_ops.act(t, fn), [x], dy, [0])
+            refs.append(grad)
+    outs = lean(cases)
+    _check(outs, refs, "activation backward")
+    # relu at exactly 0: torch's subgradient is 0 (the Lean map must agree, not use >= 0)
+    (zero,) = lean([["act_vjp", "relu", "3", *floats(torch.ones(3, dtype=torch.float64)),
+                     *floats(torch.tensor([0.0, 1.0, -1.0], dtype=torch.float64))]])
+    assert zero.tolist() == [0.0, 1.0, 0.0]
+
+
+def test_bias_gain_scale_mul_offset(lean):
+    gen = torch.Generator().manual_seed(42)
+    B, T, C = 2, 3, 5
+    cases, refs = [], []
+    x, b, w = _randn(gen, B, T, C), _randn(gen, C), _randn(gen, C)
+    tiled = lambda p: p.expand(B, T, C).reshape(-1)          # the parameter along x's suffix, flattened
+    cases.append(["bias", str(x.numel()), *floats(x), *floats(tiled(b))])
+    refs.append(torch_ops.bias(x, b))
+    cases.append(["gain", str(x.numel()), *floats(x), *floats(tiled(w))])
+    refs.append(torch_ops.gain(x, w))
+    y = _randn(gen, B, T, C)
+    cases.append(["bias", str(x.numel()), *floats(x), *floats(y)])
+    refs.append(x + y)                                       # the `add` op
+    cases.append(["mul", str(x.numel()), *floats(x), *floats(y)])
+    refs.append(x * y)
+    k = 0.37
+    cases.append(["scale", str(x.numel()), *floats(k), *floats(x)])
+    refs.append(x * k)
+    c = 1.0
+    cases.append(["offset", str(x.numel()), *floats(c), *floats(x)])
+    refs.append(x + c)
+    # the mul backward is dy * the other factor (autograd of a * b)
+    dy = _randn(gen, B, T, C)
+    ga, gb = _grad(lambda a, b_: a * b_, [x, y], dy, [0, 1])
+    cases.append(["mul", str(x.numel()), *floats(dy), *floats(y)])
+    refs.append(ga)
+    cases.append(["mul", str(x.numel()), *floats(dy), *floats(x)])
+    refs.append(gb)
+    # the gain backward w.r.t. x is dy * w
+    (gx,) = _grad(torch_ops.gain, [x, w], dy, [0])
+    cases.append(["gain", str(x.numel()), *floats(dy), *floats(tiled(w))])
+    refs.append(gx)
+    outs = lean(cases)
+    _check(outs, refs, "bias / gain / scale / mul / offset")
+    # the parameter lies along the suffix of x: a gain tiled over the prefix instead is a different map
+    assert (outs[1] - x.reshape(-1) * w.repeat_interleave(B * T)).abs().max() > 1e-3
+
+
+def test_broadcast_backward(lean):
+    """The gradient of a parameter broadcast over K copies (rows) sums over them; so does that of a repeated feature."""
+    gen = torch.Generator().manual_seed(43)
+    cases, refs = [], []
+    for K, n in [(1, 4), (3, 5), (24, 2), (7, 1)]:
+        x, b, w, dy = _randn(gen, K, n), _randn(gen, n), _randn(gen, n), _randn(gen, K, n)
+        (gb,) = _grad(torch_ops.bias, [x, b], dy, [1])
+        cases.append(["bias_vjp", str(K), str(n), *floats(dy)])
+        refs.append(gb)
+        (gw,) = _grad(torch_ops.gain, [x, w], dy, [1])
+        cases.append(["gain_vjp", str(K), str(n), *floats(dy), *floats(x)])
+        refs.append(gw)
+        # expand: x (n,) repeated K times per feature (torch.repeat_interleave), dy of shape (n, K) flattened
+        xe, dye = _randn(gen, n), _randn(gen, n * K)
+        (ge,) = _grad(lambda t: torch.repeat_interleave(t, K), [xe], dye, [0])
+        cases.append(["expand_vjp", str(n), str(K), *floats(dye)])
+        refs.append(ge)
+    outs = lean(cases)
+    _check(outs, refs, "broadcast / expand backward")
+
+
+def test_residual_and_stack(lean):
+    gen = torch.Generator().manual_seed(44)
+    cases, refs = [], []
+    for factor in (1.0, 0.25, 1 / 12):
+        x, br = _randn(gen, 8), _randn(gen, 8)
+        cases.append(["residual", "8", *floats(factor), *floats(x), *floats(br)])
+        refs.append(torch_ops.residual(x, br, factor))
+    # L blocks one after the other: the sequentially applied torch_ops.residual
+    for L, factor in [(1, 1.0), (4, 0.5), (24, 1 / 24), (100, 0.1)]:
+        x0, b = float(_randn(gen, 1)), _randn(gen, L)
+        h = torch.tensor(x0, dtype=torch.float64)
+        for l in range(L):
+            h = torch_ops.residual(h, b[l], factor)
+        cases.append(["residual_stack", str(L), *floats(factor), *floats(x0), *floats(b)])
+        refs.append(h.view(1))
+    outs = lean(cases)
+    _check(outs, refs, "residual / residual stack")
+
+
+def test_normalized_residual(lean):
+    gen = torch.Generator().manual_seed(45)
+    cases, refs, tiny = [], [], []
+    C = 6
+    for scale, factor in [(1.0, 1.0), (1.0, 0.3), (3.0, 0.05), (1e-7, 1.0), (1e-6, 0.5)]:
+        x, br = _randn(gen, C) * scale, _randn(gen, C) * scale
+        step = _randn(gen, C).abs() + 0.1                  # nGPT's learned per-channel eigen learning rate
+        cases.append(["normresidual", str(C), *floats(EPS), *floats(factor), *floats(step), *floats(x),
+                      *floats(br)])
+        refs.append(torch_ops.normalized_residual(x.view(1, 1, C), br.view(1, 1, C), step, factor))
+        if scale < 1e-3:
+            tiny.append((len(cases) - 1, x, br, step, factor))
+    # a large eps (not torch_ops' default) so that ms / (ms + eps) is far from 1 at ordinary scale
+    x, br, step = _randn(gen, C), _randn(gen, C), _randn(gen, C).abs() + 0.1
+    cases.append(["normresidual", str(C), *floats(0.7), *floats(0.5), *floats(step), *floats(x), *floats(br)])
+    refs.append(torch_ops.normalized_residual(x.view(1, 1, C), br.view(1, 1, C), step, 0.5, eps=0.7))
+    outs = lean(cases)
+    _check(outs, refs, "normalized residual")
+    for i, x, br, step, factor in tiny:       # the eps inside the root is visible: without it the output has unit RMS
+        h = x + factor * step * (br - x)
+        assert (outs[i] - h / h.pow(2).mean().sqrt()).abs().max() > 1e3 * TOL
+
+
+def test_normalized_residual_backward(lean):
+    """The backward maps to the stream, the branch and the learned step against autograd of
+    `torch_ops.normalized_residual` (through the RMS norm), incl. tiny inputs where eps matters and a factor * step
+    close to 1 (the output is then almost the branch)."""
+    gen = torch.Generator().manual_seed(48)
+    cases, refs = [], []
+    C = 6
+    for scale, factor, eps in [(1.0, 1.0, EPS), (1.0, 0.3, EPS), (3.0, 0.05, EPS), (1e-7, 1.0, EPS), (1e-6, 0.5, EPS),
+                               (1.0, 0.5, 0.7), (1.0, 20.0, EPS)]:
+        x, br = _randn(gen, C) * scale, _randn(gen, C) * scale
+        step = _randn(gen, C).abs() + 0.1
+        dy = _randn(gen, 1, 1, C)
+        cases.append(["normresidual_vjp", str(C), *floats(eps), *floats(factor), *floats(step), *floats(x),
+                      *floats(br), *floats(dy)])
+        gx, gb, gs = _grad(lambda x_, b_, s_: torch_ops.normalized_residual(x_.view(1, 1, C), b_.view(1, 1, C), s_,
+                                                                         factor, eps), [x, br, step], dy, [0, 1, 2])
+        refs.append(torch.cat([gx, gb, gs]))
+    _check(lean(cases), refs, "normalized residual backward")
+
+
+def test_lerp(lean):
+    gen = torch.Generator().manual_seed(46)
+    cases, refs, grads = [], [], []
+    n = 12
+    # weights on both sides of torch's |w| < 1/2 switch, exactly at it, and outside [0, 1]
+    w = torch.tensor([-1.5, -0.7, -0.5, -0.2, 0.0, 0.2, 0.4999999, 0.5, 0.6, 0.9, 1.0, 2.5], dtype=torch.float64)
+    a, b = _randn(gen, n), _randn(gen, n)
+    cases.append(["lerp", str(n), *floats(a), *floats(b), *floats(w)])
+    refs.append(torch.lerp(a, b, w))
+    wu = torch.rand(n, generator=gen, dtype=torch.float64)                 # the learned interpolation weight in [0, 1]
+    cases.append(["lerp", str(n), *floats(a), *floats(b), *floats(wu)])
+    refs.append(torch.lerp(a, b, wu))
+    dy = _randn(gen, n)
+    for weight in (w, wu):
+        ga, gb, gw = _grad(torch.lerp, [a, b, weight], dy, [0, 1, 2])
+        cases.append(["lerp_vjp", str(n), *floats(dy), *floats(a), *floats(b), *floats(weight)])
+        refs.append(torch.cat([ga, gb, gw]))
+    outs = lean(cases)
+    _check(outs, refs, "lerp forward / backward")
+    # lerp(a, b, w) interpolates from a (w = 0) to b (w = 1): the argument order is part of the semantics
+    assert (outs[0] - torch.lerp(b, a, w)).abs().max() > 1e-3
+
+
+def test_reindex(lean):
+    """reshape / permute / slice as gathers of the flattened features: torch.reshape, a transpose then reshape (the
+    index map of a real permutation), and a slice."""
+    gen = torch.Generator().manual_seed(49)
+    cases, refs = [], []
+    heads, hd = 3, 4
+    x = _randn(gen, heads * hd)
+    identity = torch.arange(heads * hd)
+    permutation = torch.arange(heads * hd).view(heads, hd).T.reshape(-1)          # (heads, hd) -> (hd, heads)
+    slice_ = torch.arange(heads * hd)[3:9]
+    for idx, ref in ((identity, x.view(heads, hd).reshape(-1)), (permutation, x.view(heads, hd).T.reshape(-1)),
+                     (slice_, x[3:9])):
+        cases.append(["reindex", str(x.numel()), str(idx.numel()), *[str(int(i)) for i in idx], *floats(x)])
+        refs.append(ref)
+    _check(lean(cases), refs, "reindex")
+    # the permutation is not the identity (the comparison would not see an ignored index map otherwise)
+    assert (refs[1] - refs[0]).abs().max() > 1e-3
+
+
+def test_concat_and_expand(lean):
+    gen = torch.Generator().manual_seed(47)
+    cases, refs = [], []
+    for m, n in [(3, 4), (1, 1), (5, 2)]:
+        a, b = _randn(gen, m), _randn(gen, n)
+        cases.append(["concat", str(m), str(n), *floats(a), *floats(b)])
+        refs.append(torch.cat([a, b]))
+    for n, K in [(4, 3), (1, 5), (6, 1)]:
+        x = _randn(gen, n)
+        cases.append(["expand", str(n), str(K), *floats(x)])
+        refs.append(torch.repeat_interleave(x, K))
+    outs = lean(cases)
+    _check(outs, refs, "concat / expand")
+    # expand repeats each feature in place (repeat_interleave), not the whole vector (repeat / tile)
+    n, K = 4, 3
+    x = _randn(gen, n)
+    (out,) = lean([["expand", str(n), str(K), *floats(x)]])
+    assert (out - x.repeat(K)).abs().max() > 1e-3
+    # concat is ordered
+    a, b = _randn(gen, 2), _randn(gen, 3)
+    (out,) = lean([["concat", "2", "3", *floats(a), *floats(b)]])
+    assert (out - torch.cat([b, a])).abs().max() > 1e-3

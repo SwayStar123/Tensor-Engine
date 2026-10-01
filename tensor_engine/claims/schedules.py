@@ -1,0 +1,396 @@
+"""Schedules and lr-free identities (`sde.py`, `torch_optim.py`): the iso-horizon exponent algebra of the
+batch / duration rules, the anytime rendering, the momentum random walk, the polynomial averaging weights and
+the confinement null spread.
+
+Two groups:
+
+* `sde.py` claims (the `sde_*` and `anytime_*` ones). Their ``terms`` are the linear forms `sde.schedule` and
+  `sde.anytime` evaluate (Monomial exponents over the axes batch B and tokens D). Where a rule is bilinear in
+  an optimizer parameter (the update's gradient degree e, the damping's degree p) the engine passes the
+  product as its own input (``update_gain`` = e * (gradient exponent), ``damped`` = p * (gradient exponent)),
+  so that the claim stays a linear form in exponents. The Lean ``scaling`` statements hold for ARBITRARY
+  exponent inputs, so any composition of the claims (as `schedule` does) is covered.
+* `torch_optim.py` claims (`momentum_walk_*`, `polynomial_average_*`, `confinement_null_spread`). They state the
+  closed forms of formulas torch_optim evaluates; they have no engine ``terms`` because torch_optim computes
+  the scalar formulas itself (it is not routed through the claims; `tests/test_claims_schedules.py` checks the
+  executed functions against the closed forms).
+
+Lean: statements generated into `formal/TensorEngine/Generated/Schedules.lean`; proofs in
+`formal/TensorEngine/Proofs/Schedules.lean`."""
+from __future__ import annotations
+
+from .core import F, Claim, PROBABILITY
+
+AREA = "Schedules"
+
+# ------------------------------------------------------------------------------------------------ sde.py
+
+SDE_STEPS = Claim(
+    name="sde_steps",
+    used_by="sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step)",
+    statement=("The number of optimizer steps K for a budget of D training tokens at B tokens per step is "
+               "K = D / B (definition of the batch axis). Exponent reading: K = D^1 B^-1."),
+    terms=((("tokens", F(1)), ("batch", F(-1))),),
+    lean_identity="""
+∀ (B D : ℝ), 0 < B → D / B * B = D
+""",
+    lean_scaling="""
+∀ (N b d : ℝ), 0 < N → N ^ d / N ^ b = N ^ ({c0_tokens} * d + {c0_batch} * b)
+""",
+)
+
+SDE_GRADIENT_NOISE = Claim(
+    name="sde_gradient_noise",
+    used_by="sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2)",
+    statement=("Model assumption of the SDE-matching principle: the minibatch gradient is the mean of n = B "
+               "per-sample gradients whose noise parts xi_j are independent (as a family), mean zero, with "
+               "the same second moment s^2 (each in L^2). Then E[(mean_j xi_j)^2] = s^2 / n exactly, so the "
+               "per-step noise scale is sqrt(s^2 / n) = |s| n^(-1/2) (exponent -1/2 in the batch axis). "
+               "Correlated samples (e.g. packed documents), non-identical per-sample variance scale across "
+               "the compared batch sizes, or finite-population effects break the premise; the engine reads "
+               "only the exponent."),
+    terms=((("batch", F(-1, 2)),),),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ),
+  (∀ j, MemLp (ξ j) 2) →
+  iIndepFun ξ →
+  (∀ j, ∫ ω, ξ j ω = 0) →
+  (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
+  ∫ ω, (((n : ℝ))⁻¹ * ∑ j, ξ j ω) ^ 2 = s ^ 2 / n
+""",
+    lean_scaling="""
+∀ (N s b : ℝ), 0 < N → Real.sqrt (s ^ 2 / N ^ b) = |s| * N ^ ({c0_batch} * b)
+""",
+)
+
+SDE_NORMALISER = Claim(
+    name="sde_normaliser",
+    used_by=("sde.schedule (s = noise * (1 - e): the optimizer's normaliser, update = g / s = g^e, where e is "
+             "the update's degree in the gradient, `Optimizer.noise_powers`)"),
+    statement=("An update of degree e in the gradient size g, update = g^e, is the gradient g divided by the "
+               "normaliser s = g / g^e = g^(1 - e): g / (g^1 (g^e)^-1) = g^e (SGD e = 1: s = 1; Adam / sign / "
+               "Muon e = 0: s = g; Shampoo^2 e = -1: s = g^2). Exponent reading: with g ~ N^gradient and "
+               "g^e ~ N^update_gain (= e * gradient), s ~ N^(gradient - update_gain)."),
+    terms=((("gradient", F(1)), ("update_gain", F(-1))),),
+    lean_identity="""
+∀ (g e : ℝ), 0 < g → g / (g ^ {c0_gradient} * (g ^ e) ^ {c0_update_gain}) = g ^ e
+""",
+    lean_scaling="""
+∀ (N γ u : ℝ), 0 < N → N ^ γ / N ^ u = N ^ ({c0_gradient} * γ + {c0_update_gain} * u)
+""",
+)
+
+SDE_LEARNING_RATE = Claim(
+    name="sde_learning_rate",
+    used_by="sde.schedule (lr = -steps/2 - sigma + s: eta = K^-1/2 sigma^-1 s keeps K tau fixed)",
+    statement=("Iso-horizon principle, noise regime (exact): a step of learning rate eta and gradient noise "
+               "scale sigma, normalised by s, injects variance tau = (eta sigma / s)^2 (sde_injected_variance). "
+               "For K steps, positive eta, sigma, s: the total injected variance K tau equals 1 (the base "
+               "run's, after normalising to ratios against it) iff eta = K^-1/2 sigma^-1 s. Exponent "
+               "reading: lr = -(1/2) steps - sigma + s (any exponents steps, sigma, normaliser: K tau = "
+               "N^0). Assumptions of the principle (not of the algebra): the noise is the only thing that "
+               "matters over the horizon and every step's noise is injected incoherently."),
+    terms=((("steps", F(-1, 2)), ("sigma", F(-1)), ("normaliser", F(1))),),
+    lean_identity="""
+∀ (K σ s η : ℝ), 0 < K → 0 < σ → 0 < s → 0 < η →
+  (K * (η * σ / s) ^ 2 = 1 ↔ η = K ^ {c0_steps} * σ ^ {c0_sigma} * s ^ {c0_normaliser})
+""",
+    lean_scaling="""
+∀ (N k σe se : ℝ), 0 < N →
+  N ^ k * (N ^ ({c0_steps} * k + {c0_sigma} * σe + {c0_normaliser} * se) * N ^ σe / N ^ se) ^ 2 = 1
+""",
+)
+
+SDE_INJECTED_VARIANCE = Claim(
+    name="sde_injected_variance",
+    used_by="sde.schedule (tau = 2 (lr + sigma - s): the variance injected per step, which sets SDE time)",
+    statement=("A step's noise part is eta sigma / s times a unit-variance xi. For K steps with independent, "
+               "mean-zero, unit-second-moment xi_k (each in L^2) the total injected variance is exactly "
+               "K (eta sigma / s)^2 = K tau. Exponent reading: tau = (eta sigma / s)^2 = "
+               "N^(2 lr + 2 sigma - 2 normaliser)."),
+    terms=((("lr", F(2)), ("sigma", F(2)), ("normaliser", F(-2))),),
+    lean_identity=PROBABILITY + """
+  (n : ℕ) (η σ s : ℝ) (ξ : Fin n → Ω → ℝ),
+  (∀ k, MemLp (ξ k) 2) →
+  iIndepFun ξ →
+  (∀ k, ∫ ω, ξ k ω = 0) →
+  (∀ k, ∫ ω, (ξ k ω) ^ 2 = 1) →
+  ∫ ω, (∑ k, (η * σ / s) * ξ k ω) ^ 2 = n * (η * σ / s) ^ 2
+""",
+    lean_scaling="""
+∀ (N a b c : ℝ), 0 < N →
+  (N ^ a * N ^ b / N ^ c) ^ 2 = N ^ ({c0_lr} * a + {c0_sigma} * b + {c0_normaliser} * c)
+""",
+)
+
+SDE_EPS = Claim(
+    name="sde_eps",
+    used_by=("sde.schedule (eps = noise * p: the damping eps keeps a fixed ratio to the quantity it is added "
+             "to, ~ g^p, p from `Optimizer.noise_powers`)"),
+    statement=("Definition of the damping rule: eps = r q with q the damped quantity (Adam's sqrt(v) ~ sigma, "
+               "p = 1; Adafactor / Shampoo eigenvalues ~ sigma^2, p = 2) and r the fixed ratio, so eps / q = "
+               "r. This identity is definitional; the content is the value of p, which comes from the "
+               "optimizer calculus claims (e.g. `adam_damping`). Exponent reading: q = sigma^p ~ "
+               "N^(sigma p), with the product p * (gradient exponent) passed as the input ``damped``."),
+    terms=((("damped", F(1)),),),
+    lean_identity="""
+∀ (r σ p : ℝ), 0 < σ → r * σ ^ p / σ ^ p = r
+""",
+    lean_scaling="""
+∀ (N σe p : ℝ), 0 < N → (N ^ σe) ^ p = N ^ ({c0_damped} * (σe * p))
+""",
+)
+
+SDE_WEIGHT_DECAY = Claim(
+    name="sde_weight_decay",
+    used_by=("sde.schedule (weight_decay = tau - lr: PyTorch-coupled decay, step -eta * lambda * theta, "
+             "fixed per unit SDE time)"),
+    statement=("Coupled weight decay shrinks theta by eta lambda per step; per unit SDE time (per unit tau) "
+               "that is eta lambda / tau. Holding it fixed (equal to 1 in ratios against the base run) gives "
+               "lambda = tau / eta. Exponent reading: wd = tau - lr. Definitional given the principle."),
+    terms=((("tau", F(1)), ("lr", F(-1))),),
+    lean_identity="""
+∀ (τ η : ℝ), 0 < τ → 0 < η → η * (τ ^ {c0_tau} * η ^ {c0_lr}) / τ = 1
+""",
+    lean_scaling="""
+∀ (N t l : ℝ), 0 < N → N ^ l * N ^ ({c0_tau} * t + {c0_lr} * l) / N ^ t = 1
+""",
+)
+
+SDE_WEIGHT_DECAY_DECOUPLED = Claim(
+    name="sde_weight_decay_decoupled",
+    used_by=("sde.schedule (weight_decay_decoupled = tau: original AdamW / AdamLH, step -lambda * theta, "
+             "fixed per unit SDE time)"),
+    statement=("Decoupled weight decay shrinks theta by lambda per step; per unit SDE time that is "
+               "lambda / tau. Held fixed (1 in ratios): lambda = tau. Exponent reading: wd = tau. "
+               "Definitional given the principle."),
+    terms=((("tau", F(1)),),),
+    lean_identity="""
+∀ (τ : ℝ), 0 < τ → τ ^ {c0_tau} / τ = 1
+""",
+    lean_scaling="""
+∀ (N t : ℝ), 0 < N → N ^ ({c0_tau} * t) / N ^ t = 1
+""",
+)
+
+SDE_EMA_COMPLEMENT = Claim(
+    name="sde_ema_complement",
+    used_by=("sde.schedule (one_minus_beta = tau: an EMA's horizon 1 / (1 - beta) steps spans a fixed SDE "
+             "time)"),
+    statement=("An EMA with coefficient beta in [0, 1) weights the k-th most recent value by (1 - beta) "
+               "beta^k: the weights sum to 1 and the mean age is beta / (1 - beta) = 1 / (1 - beta) - 1 steps "
+               "(exact; the horizon in steps is 1 / (1 - beta) up to the O(1) offset). The horizon in SDE "
+               "time is tau / (1 - beta); fixing it (to 1 in ratios) gives 1 - beta = tau. Exponent reading: "
+               "1 - beta = N^(tau)."),
+    terms=((("tau", F(1)),),),
+    lean_identity="""
+∀ (β : ℝ), 0 ≤ β → β < 1 →
+  HasSum (fun k : ℕ => (1 - β) * β ^ k) 1 ∧
+  HasSum (fun k : ℕ => (k : ℝ) * ((1 - β) * β ^ k)) (β / (1 - β))
+""",
+    lean_scaling="""
+∀ (N t : ℝ), 0 < N → (N ^ ({c0_tau} * t))⁻¹ * N ^ t = 1
+""",
+)
+
+ANYTIME_RULE = Claim(
+    name="anytime_rule",
+    used_by=("sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses "
+             "the hyperparameters of a planned run of length t, anchored at the value h(t0))"),
+    statement=("The anytime rendering is exactly the planned-length power law h(D) = h* D^p evaluated at "
+               "D = t and anchored at t0: h(t) = h(t0) (t / t0)^p = (h(t0) t0^-p) t^p. Exponent reading: the "
+               "multiplier of a rule whose tokens exponent is p is (t / t0)^(1 * p). This is a rendering "
+               "choice (adiabatic: the iterate relaxes much faster than the schedule changes), not a "
+               "derivation; optimal short-horizon schedules are not prefixes of longer ones."),
+    terms=((("tokens", F(1)),),),
+    lean_identity="""
+∀ (h0 t0 t p : ℝ), 0 < t0 → 0 < t → h0 * (t / t0) ^ p = (h0 * t0 ^ (-p)) * t ^ p
+""",
+    lean_scaling="""
+∀ (ρ p : ℝ), 0 < ρ → ρ ^ p = ρ ^ ({c0_tokens} * p)
+""",
+)
+
+ANYTIME_INJECTED_NOISE = Claim(
+    name="anytime_injected_noise",
+    used_by=("sde.anytime (audit item 8: the anytime rendering is NOT the iso-horizon invariant; under "
+             "lr ~ t^-1/2 the total injected noise grows like log(t / t0))"),
+    statement=("With the anytime learning rate eta_s = eta0 (s / t0)^k, k = the learning rate's tokens "
+               "exponent (= the 'steps' coefficient of `sde_learning_rate` = -1/2, for every update degree e "
+               "in the noise regime), the injected variance per step is eta_s^2 = eta0^2 t0 / s and, for "
+               "natural 1 <= t0 <= T: eta0^2 t0 log((T + 1) / t0) <= sum_{s = t0..T} eta_s^2 <= "
+               "eta0^2 (1 + t0 log(T / t0)) (exact inequalities from log(1 + 1/s) <= 1/s <= log(s / (s - 1))). "
+               "So the sum grows without bound like log(T / t0); at the planned-length iso-horizon rule it "
+               "would be fixed. Exponent reading: the summand eta_s^2 has tokens exponent 2 k (= -1, the "
+               "borderline between a power law and a logarithm). Units: steps and tokens differ by the "
+               "constant factor B, absorbed in t0, T (both measured in steps here)."),
+    terms=((("lr", F(2)),),),
+    constants=(("lr_tokens", SDE_LEARNING_RATE.coef(0, "steps")),),
+    lean_identity="""
+∀ (η0 : ℝ) (t0 T : ℕ), 0 < η0 → 1 ≤ t0 → t0 ≤ T →
+  η0 ^ 2 * t0 * Real.log (((T : ℝ) + 1) / t0)
+      ≤ ∑ s ∈ Finset.Icc t0 T, (η0 * ((s : ℝ) / t0) ^ {k_lr_tokens}) ^ 2 ∧
+  ∑ s ∈ Finset.Icc t0 T, (η0 * ((s : ℝ) / t0) ^ {k_lr_tokens}) ^ 2
+      ≤ η0 ^ 2 * (1 + t0 * Real.log ((T : ℝ) / t0))
+""",
+    lean_scaling="""
+∀ (ρ α : ℝ), 0 < ρ → (ρ ^ α) ^ 2 = ρ ^ ({c0_lr} * α)
+""",
+)
+
+# ------------------------------------------------------------------------------------------------ torch_optim.py
+
+MOMENTUM_WALK_VARIANCE = Claim(
+    name="momentum_walk_variance",
+    used_by=("torch_optim.momentum_walk (not routed: torch_optim must not change; checked numerically in "
+             "tests/test_claims_schedules.py)"),
+    statement=("For beta in [0, 1) and t steps: S(t) = sum_{i,j<t} beta^|i-j| = t tau - 2 beta (1 - beta^t) / "
+               "(1 - beta)^2 with tau = (1 + beta) / (1 - beta) (exact; beta = 0 gives S = t). "
+               "`momentum_walk(t, beta)` is sqrt(S(t)). Meaning of S: it is the variance of the displacement "
+               "sum_{i<t} x_i of a STATIONARY unit-variance AR(1) / EMA-filtered noise x with autocovariance "
+               "beta^|i-j| (see `momentum_walk_ema_covariance`). The docstring's 'EMA momentum filter, in "
+               "units of the step size' holds only with that normalisation: the step size is the stationary "
+               "RMS of the filtered sequence (an EMA m = beta m + (1 - beta) xi of unit noise has stationary "
+               "variance (1 - beta) / (1 + beta) = 1 / tau, so the walk of the EMA itself is sqrt(S / tau)), "
+               "and the filter is already in its stationary state at step 0 (a zero-initialised EMA, or "
+               "Adam's bias-corrected m / sqrt(v), is not)."),
+    terms=(),
+    lean_identity="""
+∀ (β : ℝ) (t : ℕ), 0 ≤ β → β < 1 →
+  ∑ i ∈ Finset.range t, ∑ j ∈ Finset.range t, β ^ Int.natAbs ((i : ℤ) - j)
+    = t * ((1 + β) / (1 - β)) - 2 * β * (1 - β ^ t) / (1 - β) ^ 2
+""",
+)
+
+MOMENTUM_WALK_EMA_COVARIANCE = Claim(
+    name="momentum_walk_ema_covariance",
+    used_by=("torch_optim.momentum_walk (the stationary EMA of unit white noise has autocovariance "
+             "(1 - beta)/(1 + beta) beta^d: the model behind `momentum_walk_variance`)"),
+    statement=("The EMA filter m_k = sum_{l>=0} w_l xi_{k-l}, w_l = (1 - beta) beta^l, of unit white noise xi "
+               "(over the infinite past) has autocovariance Cov(m_k, m_{k+d}) = sum_l w_l w_{l+d} = "
+               "(1 - beta) / (1 + beta) beta^d = beta^d / tau (exact, beta in [0, 1)). Hence the filtered "
+               "sequence normalised to unit stationary variance (times sqrt(tau)) has autocovariance "
+               "beta^|d|, and the variance of its t-step displacement is S(t) of `momentum_walk_variance`."),
+    terms=(),
+    lean_identity="""
+∀ (β : ℝ) (d : ℕ), 0 ≤ β → β < 1 →
+  HasSum (fun l : ℕ => ((1 - β) * β ^ l) * ((1 - β) * β ^ (l + d))) ((1 - β) / (1 + β) * β ^ d)
+""",
+)
+
+POLYNOMIAL_AVERAGE_WEIGHTS = Claim(
+    name="polynomial_average_weights",
+    used_by=("torch_optim.EngineOptimizer._anytime_update (c = (r + 1) / (t + r), a <- (1 - c) a + c x; "
+             "not routed: torch_optim must not change; checked numerically in tests/test_claims_schedules.py)"),
+    statement=("The recursion a_t = (1 - c_t) a_{t-1} + c_t x_t with c_t = (r + 1) / (t + r), t = 1, 2, ... "
+               "(real r >= 0; c_1 = 1, so a_0 is irrelevant) gives exactly a_T = sum_{s=1..T} w_{s,T} x_s with "
+               "w_{s,T} = c_s prod_{u=s+1..T} (1 - c_u) >= 0, and sum_{s=1..T} w_{s,T} = 1 (a convex "
+               "combination). Statement about the scalar recursion (per coordinate); the extrinsic "
+               "renormalisation of sphere parameters after each update is not part of it."),
+    terms=(),
+    lean_identity="""
+∀ (r : ℝ) (x a : ℕ → ℝ), 0 ≤ r →
+  (∀ t : ℕ, a (t + 1) = (1 - (r + 1) / ((t : ℝ) + 1 + r)) * a t + (r + 1) / ((t : ℝ) + 1 + r) * x (t + 1)) →
+  ∀ T : ℕ, 1 ≤ T →
+    a T = ∑ s ∈ Finset.Icc 1 T, ((r + 1) / ((s : ℝ) + r) *
+            ∏ u ∈ Finset.Ioc s T, (1 - (r + 1) / ((u : ℝ) + r))) * x s ∧
+    ∑ s ∈ Finset.Icc 1 T, ((r + 1) / ((s : ℝ) + r) *
+            ∏ u ∈ Finset.Ioc s T, (1 - (r + 1) / ((u : ℝ) + r))) = 1 ∧
+    ∀ s ∈ Finset.Icc 1 T, 0 ≤ (r + 1) / ((s : ℝ) + r) * ∏ u ∈ Finset.Ioc s T, (1 - (r + 1) / ((u : ℝ) + r))
+""",
+)
+
+POLYNOMIAL_AVERAGE_POWER_LAW = Claim(
+    name="polynomial_average_power_law",
+    used_by=("torch_optim.EngineOptimizer._anytime_update (weights ~ s^r: window ~ t / (r + 1); not routed: "
+             "torch_optim must not change)"),
+    statement=("For natural r and 1 <= s <= T the weights of `polynomial_average_weights` are exactly "
+               "w_{s,T} = (r + 1) (s)_r / (T)_{r+1} with the rising factorial (a)_n = a (a + 1) ... "
+               "(a + n - 1), and s^r <= (s)_r <= r! s^r for s >= 1: the weight is proportional to s^r within "
+               "the constant factor r! (and to the exact (s)_r). Real (non-natural) r, which torch_optim "
+               "also accepts, has the Gamma-function form (r + 1) Gamma(T) Gamma(s + r) / (Gamma(s) "
+               "Gamma(T + r + 1)); that form is not stated here. Exponent reading: weights ~ s^(1 r)."),
+    terms=((("power", F(1)),),),
+    lean_identity="""
+∀ (r s T : ℕ), 1 ≤ s → s ≤ T →
+  ((r : ℝ) + 1) / ((s : ℝ) + r) * ∏ u ∈ Finset.Ioc s T, (1 - ((r : ℝ) + 1) / ((u : ℝ) + r))
+    = ((r : ℝ) + 1) * (∏ i ∈ Finset.range r, ((s : ℝ) + i)) / ∏ i ∈ Finset.range (r + 1), ((T : ℝ) + i)
+""",
+    lean_scaling="""
+∀ (r s : ℕ), 1 ≤ s →
+  (s : ℝ) ^ ({c0_power} * (r : ℝ)) ≤ ∏ i ∈ Finset.range r, ((s : ℝ) + i) ∧
+  ∏ i ∈ Finset.range r, ((s : ℝ) + i) ≤ (r.factorial : ℝ) * (s : ℝ) ^ ({c0_power} * (r : ℝ))
+""",
+)
+
+CONFINEMENT_NULL_SPREAD = Claim(
+    name="confinement_null_spread",
+    used_by=("torch_optim.EngineOptimizer null_spread = sqrt(2 / D): relative spread of |displacement|^2 of "
+             "a pure-noise walk (not routed: torch_optim must not change; checked in "
+             "tests/test_claims_schedules.py)"),
+    statement=("Model: the D coordinates of a pure-noise displacement are independent, X_i ~ N(0, v_i) "
+               "(gaussianReal). Exactly: E|X|^2 = sum v_i and Var(|X|^2) = 2 sum v_i^2 (uses E[Z^4] = 3 v^2). "
+               "With equal variances (v_i = w > 0, D >= 1 coordinates): Var(|X|^2) / E[|X|^2]^2 = 2 / D, so "
+               "the relative standard deviation is sqrt(2 / D) (torch_optim's null_spread, used as a "
+               "3-sigma threshold). With unequal variances the ratio is 2 sum v^2 / (sum v)^2 >= 2 / D "
+               "(Cauchy-Schwarz): sqrt(2 / D) is then a LOWER bound on the null spread (the engine's "
+               "sphere matrices have different step sizes `ratio * eta`). The Gaussian model is an "
+               "approximation: sphere / angle constraints and temporal correlation of the walk are ignored."),
+    terms=(),
+    constants=(("numerator", F(2)),),
+    lean_identity=PROBABILITY + """
+  (D : ℕ) (v : Fin D → NNReal) (X : Fin D → Ω → ℝ),
+  (∀ i, HasLaw (X i) (gaussianReal 0 (v i))) →
+  iIndepFun X →
+  (∫ ω, ∑ i, (X i ω) ^ 2 = ∑ i, (v i : ℝ)) ∧
+  (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2 = {k_numerator} * ∑ i, (v i : ℝ) ^ 2) ∧
+  ((∑ i, (v i : ℝ)) ≠ 0 →
+    (D : ℝ) ≠ 0 →
+    {k_numerator} / D ≤ (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2) ∧
+  (∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
+    (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2 = {k_numerator} / D)
+""",
+)
+
+SPHERE_WALK_COSINE = Claim(
+    name="sphere_walk_cosine",
+    used_by=("torch_optim.EngineOptimizer anytime confinement test: cos(theta) = exp(-Theta^2 / 2) for the "
+             "angle moved by a random walk on the sphere (not routed: torch_optim must not change; checked "
+             "against a simulation in tests/test_claims_schedules.py)"),
+    statement=("Random walk on the unit sphere of independent-direction steps: x_{k+1} = cos(e_k) x_k + "
+               "sin(e_k) n_k with unit tangent direction n_k (the retraction of a tangent step of angle e_k). "
+               "With c_k = <x_k, x_0> (c_0 = 1) and m_k = <n_k, x_0> integrable with mean zero (e.g. "
+               "symmetric tangent noise), exactly E[cos theta_T] = E[c_T] = prod_k cos(e_k) (no independence "
+               "or high-dimension needed: only the mean of m_k), and for |e_k| <= pi/2 this is at most "
+               "exp(-Theta^2 / 2) with Theta^2 = sum_k e_k^2 (log cos e <= -e^2/2). So torch_optim's "
+               "exp(-Theta^2 / 2) is the small-step form of the exact product and an UPPER bound on the mean "
+               "cosine (the null angle it implies is a lower bound on E[theta]). What is NOT covered: (i) the "
+               "typical angle equals the angle of the mean cosine only by concentration (high dimension); "
+               "(ii) torch_optim applies the formula with Theta = (step angle) x (measured window walk), "
+               "which for momentum-correlated steps is the RMS displacement, not sqrt(sum e_k^2); the "
+               "product form assumes independent increments."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (T : ℕ) (ε : ℕ → ℝ) (c m : ℕ → Ω → ℝ),
+  (∀ k, Integrable (m k)) →
+  (∀ k, ∫ ω, m k ω = 0) →
+  (∀ ω, c 0 ω = 1) →
+  (∀ k ω, c (k + 1) ω = Real.cos (ε k) * c k ω + Real.sin (ε k) * m k ω) →
+  ∫ ω, c T ω = ∏ k ∈ Finset.range T, Real.cos (ε k) ∧
+  ((∀ k, k < T → |ε k| ≤ Real.pi / 2) →
+    ∫ ω, c T ω ≤ Real.exp (-(∑ k ∈ Finset.range T, ε k ^ 2) / 2))
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (
+    SDE_STEPS, SDE_GRADIENT_NOISE, SDE_NORMALISER, SDE_LEARNING_RATE, SDE_INJECTED_VARIANCE, SDE_EPS,
+    SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED, SDE_EMA_COMPLEMENT, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
+    MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
+    POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
+)
+
+# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+# the claims, exported by name from `tensor_engine.claims`
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

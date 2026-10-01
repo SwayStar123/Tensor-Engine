@@ -1,0 +1,334 @@
+"""Attention: contract (scores), softmax, attend, rope; forward and backward.
+
+Lean: statements generated into `formal/TensorEngine/Generated/Attention.lean`; proofs in
+`formal/TensorEngine/Proofs/Attention.lean`. The backward maps (`Ops.contractBackA/B`, `Ops.causalSoftmaxBackRow`,
+`Ops.attendBackP/V`, in `formal/TensorEngine/Ops/Attention.lean`) are compared with torch autograd of torch_ops by
+`tests/test_lean_differential_attention.py`, and proved to be the adjoints of their forward ops' derivatives
+(`EXTRA_THEOREMS`)."""
+from __future__ import annotations
+
+from .core import F, Claim, PROBABILITY
+
+AREA = "Attention"
+# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
+# executable ops over ℝ (formal/TensorEngine/OpsReal/Attention.lean)
+LEAN_IMPORTS = ("TensorEngine.OpsReal.Attention",)
+
+ROPE_ROTATION = Claim(
+    name="rope_rotation",
+    used_by="rules.forward / rules.delta (rope)",
+    statement=("RoPE as executed (`Ops.rope`, rotate-half, angle_i = t base^(-2i/d)) at any position t and base "
+               "preserves the sum of squares, sum_j rope(x)_j^2 = sum_j x_j^2, and is linear, so a change dx "
+               "of the input changes the output by rope(dx). Deterministic. Exponent: that of its input "
+               "(for the output and for its change)."),
+    terms=((("x", F(1)),),),
+    lean_identity="""
+∀ (base : ℝ) (t h : ℕ) (x dx : Fin (h + h) → ℝ),
+  (∑ j, (Ops.rope base t h x j) ^ 2 = ∑ j, x j ^ 2) ∧
+    ∀ j, Ops.rope base t h (fun j' => x j' + dx j') j - Ops.rope base t h x j = Ops.rope base t h dx j
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N →
+  (N ^ ξ) ^ 2 = (N ^ ({c0_x} * ξ)) ^ 2
+""",
+)
+
+ATTEND_MEAN_PLUS_NOISE = Claim(
+    name="attend_mean_plus_noise",
+    used_by="rules.forward (attend: weights x values summed over the keys)",
+    statement=("Attention's weighted sum as executed (`Ops.attend`: sum_k p_k v_k) of values v_k = m + xi_k "
+               "(xi_k independent, mean zero, second moment s^2) with fixed weights p: "
+               "E[out^2] = (sum_k p_k)^2 m^2 + (sum_k p_k^2) s^2. With K = N^k keys of uniform weight N^w: "
+               "the output's exponent is max(k + w + mean, k/2 + w + noise). Uniform softmax weights "
+               "(w = -k) average independent values down by K^-1/2; the engine's value_independence beta "
+               "sets the common part's relative size K^-beta/2 (an assumption, not part of this identity)."),
+    terms=((("size", F(1)), ("weight", F(1)), ("mean", F(1))),
+           (("size", F(1, 2)), ("weight", F(1)), ("noise", F(1)))),
+    lean_identity=PROBABILITY + """
+  (T : ℕ) (p : Fin T → ℝ) (m s : ℝ) (ξ : Fin T → Ω → ℝ),
+  (∀ k, MemLp (ξ k) 2) →
+  iIndepFun ξ →
+  (∀ k, ∫ ω, ξ k ω = 0) →
+  (∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) →
+  ∫ ω, (Ops.attend p fun k => m + ξ k ω) ^ 2 = (∑ k, p k) ^ 2 * m ^ 2 + (∑ k, p k ^ 2) * s ^ 2
+""",
+    lean_scaling="""
+∀ (N k w μ σ : ℝ), 0 < N →
+  (N ^ k * N ^ w) ^ 2 * (N ^ μ) ^ 2 + (N ^ k * (N ^ w) ^ 2) * (N ^ σ) ^ 2
+    = (N ^ ({c0_size} * k + {c0_weight} * w + {c0_mean} * μ)) ^ 2
+      + (N ^ ({c1_size} * k + {c1_weight} * w + {c1_noise} * σ)) ^ 2
+""",
+)
+
+# ----- contract (scores S_qk = factor * a_q . b_k) ----------------------------------------------------------
+
+CONTRACT_INIT_FORWARD = Claim(
+    name="contract_init_forward",
+    used_by="rules.forward (contract of two different tensors, at init)",
+    statement=("A score as executed (`Ops.contract`: S_qk = (sum_c a_qc b_kc) * factor, d contracted coordinates) "
+               "of a query row a_q and a key row b_k such that a_q's coordinates are independent and mean zero "
+               "with second moment sa^2, b_k's have second moment sb^2, and the vector a_q is independent of the "
+               "vector b_k (as at init conditionally on the block's input: q = W_q x, k = W_k x' with independent "
+               "W_q, W_k of independent rows; b_k's coordinates need not be independent or mean zero; with qk-norm "
+               "or RoPE between, the coordinates are only approximately independent): "
+               "E[S_qk^2] = factor^2 d sa^2 sb^2 (CLT size). Exponent: "
+               "a + b + d/2 + factor. The same identity covers an off-diagonal entry (q != k) of a "
+               "self-contraction when rows q and k are independent."),
+    terms=((("a", F(1)), ("b", F(1)), ("size", F(1, 2)), ("factor", F(1))),),
+    lean_identity=PROBABILITY + """
+  (Tq Tk d : ℕ) (factor sa sb : ℝ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ)
+  (q : Fin Tq) (k : Fin Tk),
+  (∀ c, MemLp (a q c) 2) →
+  (∀ c, MemLp (b k c) 2) →
+  iIndepFun (a q) →
+  IndepFun (fun ω c => a q c ω) (fun ω c => b k c ω) →
+  (∀ c, ∫ ω, a q c ω = 0) →
+  (∀ c, ∫ ω, (a q c ω) ^ 2 = sa ^ 2) →
+  (∀ c, ∫ ω, (b k c ω) ^ 2 = sb ^ 2) →
+  ∫ ω, (Ops.contract factor (fun q' c => a q' c ω) (fun k' c => b k' c ω) q k) ^ 2
+    = factor ^ 2 * ((d : ℝ) * (sa ^ 2 * sb ^ 2))
+""",
+    lean_scaling="""
+∀ (N t α β κ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * (N ^ t * ((N ^ α) ^ 2 * (N ^ β) ^ 2))
+    = (N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)) ^ 2
+""",
+)
+
+CONTRACT_SELF_DIAGONAL = Claim(
+    name="contract_self_diagonal",
+    used_by="rules.forward (contract of a tensor with itself)",
+    statement=("The diagonal score of a self-contraction as executed (`Ops.contract factor x x`, S_qq = "
+               "(sum_c x_qc^2) * factor) is a coherent sum: for any coordinates with E[x_qc^2] = s^2 (no "
+               "independence needed), E[S_qq] = factor d s^2. So its typical size is at least factor d s^2 "
+               "(exponent a + b + d + factor, with a = b the tensor's exponent); it equals that up to relative "
+               "fluctuations O(d^-1/2) when the x_qc^2 are independent with bounded relative variance (not "
+               "formalized). This is the row's largest entry: an off-diagonal entry (q != k, independent rows) "
+               "is only factor sqrt(d) s^2 (`contract_init_forward`), so the rule's exponent for a "
+               "self-contraction is the max entry of a row (what bounds the softmax), not its RMS over the T "
+               "keys, which is max(d - T/2, d/2) + a + b + factor."),
+    terms=((("a", F(1)), ("b", F(1)), ("size", F(1)), ("factor", F(1))),),
+    lean_identity=PROBABILITY + """
+  (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
+  (∀ c, Integrable (fun ω => x q c ω ^ 2)) →
+  (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
+  ∫ ω, Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q = factor * ((d : ℝ) * s ^ 2)
+""",
+    lean_scaling="""
+∀ (N t α β κ : ℝ), 0 < N →
+  N ^ κ * (N ^ t * (N ^ α * N ^ β))
+    = N ^ ({c0_a} * α + {c0_b} * β + {c0_size} * t + {c0_factor} * κ)
+""",
+)
+
+CONTRACT_BACKWARD_KEYS = Claim(
+    name="contract_backward_keys",
+    used_by="rules.backward (contract: gradient to the first input, a sum over the keys)",
+    statement=("The gradient of a score contraction to the queries as executed (`Ops.contractBackA`, torch "
+               "autograd of `torch_ops.contract`, proved to be the adjoint of contract's derivative: "
+               "`contract_vjp`): da_qc = sum_k (dS_qk * factor) b_kc, a sum over the T keys. For keys "
+               "b_kc = mu_k + xi_k (column c; xi_k independent over k, mean zero, second moment s^2; mu_k a "
+               "deterministic part) and a fixed score gradient dS: E[da_qc^2] = factor^2 ((sum_k dS_qk mu_k)^2 "
+               "+ (sum_k dS_qk^2) s^2), and (sum_k dS_qk mu_k)^2 <= (sum_k dS_qk^2)(sum_k mu_k^2) "
+               "(Cauchy-Schwarz; equality iff mu is aligned with the row dS_q). Exponent reading (an upper "
+               "bound, attained in the aligned case): T = N^count terms with dS entries N^grad and mu entries "
+               "N^mean: max(grad + factor + count + mean, grad + factor + count/2 + noise). The rule's "
+               "coherent ('training') case is mean = the keys' scale (aligned); at init it takes a common "
+               "part of relative size T^-beta/2 (value_independence), an assumption outside this identity. "
+               "Note: a common part that is constant over the keys (mu_k = m) contributes exactly 0 when dS "
+               "comes from the softmax, whose rows sum to zero (`softmax_derivative`), so for beta < 1 the "
+               "init reading is an over-estimate in that case."),
+    terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
+           (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    lean_identity=PROBABILITY + """
+  (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tk → Fin d → ℝ)
+  (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (c : Fin d),
+  (∀ k, MemLp (ξ k c) 2) →
+  iIndepFun (fun k => ξ k c) →
+  (∀ k, ∫ ω, ξ k c ω = 0) →
+  (∀ k, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →
+  ∫ ω, (Ops.contractBackA factor dS (fun k c' => μ k c' + ξ k c' ω) q c) ^ 2
+      = factor ^ 2 * ((∑ k, dS q k * μ k c) ^ 2 + (∑ k, dS q k ^ 2) * s ^ 2) ∧
+    (∑ k, dS q k * μ k c) ^ 2 ≤ (∑ k, dS q k ^ 2) * ∑ k, μ k c ^ 2
+""",
+    lean_scaling="""
+∀ (N t γ κ μ σ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
+    = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
+      + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
+""",
+)
+
+CONTRACT_BACKWARD_QUERIES = Claim(
+    name="contract_backward_queries",
+    used_by="rules.backward (contract: gradient to the second input, a sum over the queries)",
+    statement=("The gradient of a score contraction to the keys as executed (`Ops.contractBackB`, torch "
+               "autograd of `torch_ops.contract`; `contract_vjp`): db_kc = sum_q (dS_qk * factor) a_qc, a sum "
+               "over the queries. For queries a_qc = mu_q + xi_q (column c; xi_q independent over q, mean zero, "
+               "second moment s^2) and a fixed dS: E[db_kc^2] = factor^2 ((sum_q dS_qk mu_q)^2 + "
+               "(sum_q dS_qk^2) s^2), with (sum_q dS_qk mu_q)^2 <= (sum_q dS_qk^2)(sum_q mu_q^2). Exponent "
+               "reading as `contract_backward_keys`, with count = the number of queries attending to key k. "
+               "Causal attention: key k is attended by the T - k queries q >= k (dS_qk = 0 for q < k), with "
+               "weights ~ 1/(q+1) at init; for a typical key that is Theta(T) queries (the rule's count = T: "
+               "right in exponent), but the sums differ by log factors and early keys get larger gradients "
+               "(sum_{q>=k} 1/(q+1)^2 ~ 1/k - 1/T), which exponents do not see."),
+    terms=((("grad", F(1)), ("factor", F(1)), ("count", F(1)), ("mean", F(1))),
+           (("grad", F(1)), ("factor", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    lean_identity=PROBABILITY + """
+  (Tq Tk d : ℕ) (factor s : ℝ) (dS : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
+  (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
+  (∀ q, MemLp (ξ q c) 2) →
+  iIndepFun (fun q => ξ q c) →
+  (∀ q, ∫ ω, ξ q c ω = 0) →
+  (∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2) →
+  ∫ ω, (Ops.contractBackB factor dS (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2
+      = factor ^ 2 * ((∑ q, dS q k * μ q c) ^ 2 + (∑ q, dS q k ^ 2) * s ^ 2) ∧
+    (∑ q, dS q k * μ q c) ^ 2 ≤ (∑ q, dS q k ^ 2) * ∑ q, μ q c ^ 2
+""",
+    lean_scaling="""
+∀ (N t γ κ μ σ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * ((N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2)
+    = (N ^ ({c0_grad} * γ + {c0_factor} * κ + {c0_count} * t + {c0_mean} * μ)) ^ 2
+      + (N ^ ({c1_grad} * γ + {c1_factor} * κ + {c1_count} * t + {c1_noise} * σ)) ^ 2
+""",
+)
+
+# ----- causal softmax ------------------------------------------------------------------------------------------
+
+SOFTMAX_UNIFORM_INIT = Claim(
+    name="softmax_uniform_init",
+    used_by="rules.forward (softmax)",
+    statement=("The causal softmax as executed (`Ops.causalSoftmaxRow`, max-shifted, masked keys k > q) at "
+               "constant scores (zero-init queries or keys) gives row q exactly the uniform weights 1/(q+1) on "
+               "its q+1 unmasked keys and 0 on the masked ones; for any scores every weight is in [0, 1] "
+               "(and each row sums to 1: `Ops.causalSoftmaxRow_sum`). Exponent: -keys, reading K = q+1 = N^keys "
+               "for a typical row (q ~ T/2, so K = Theta(T)). The rule uses this exponent for every input "
+               "(only the input's boundedness is required); for non-uniform weights it is the weights' mean "
+               "1/K, while their RMS lies between 1/K and 1/sqrt(K) (a weight concentrated on O(1) keys)."),
+    terms=((("keys", F(-1)),),),
+    lean_identity="""
+(∀ (T : ℕ) (q : Fin T) (c : ℝ) (k : Fin T),
+    Ops.causalSoftmaxRow q (fun _ => c) k = if k ≤ q then 1 / (((q : ℕ) : ℝ) + 1) else 0) ∧
+  ∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k : Fin T),
+    0 ≤ Ops.causalSoftmaxRow q s k ∧ Ops.causalSoftmaxRow q s k ≤ 1
+""",
+    lean_scaling="""
+∀ (N t : ℝ), 0 < N →
+  (N ^ t)⁻¹ = N ^ ({c0_keys} * t)
+""",
+)
+
+SOFTMAX_DERIVATIVE = Claim(
+    name="softmax_derivative",
+    used_by="rules.backward (softmax) and rules.delta (softmax)",
+    statement=("The causal softmax's backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (v_k - "
+               "sum_j v_j P_j), torch autograd of `torch_ops.causal_softmax`) is the adjoint of the row's "
+               "derivative (`causalSoftmax_vjp`) and, the Jacobian being symmetric, also its Jacobian-vector "
+               "product (`causalSoftmaxRow_hasDerivAt`): the same map sends a weight gradient v = dP to the "
+               "score gradient and a score change v = ds to the weights' change. Every row of it sums to 0 "
+               "(any scores). At constant scores (uniform weights, init) row q is (v_k - mean_{j<=q} v_j)/(q+1) "
+               "on its K = q+1 unmasked keys (0 on masked ones), so sum_k dS_k^2 = (sum_{k<=q} v_k^2 - "
+               "(sum_{k<=q} v_k)^2 / K) / K^2 <= sum_{k<=q} v_k^2 / K^2, with equality iff v's unmasked mean is "
+               "zero (mean subtraction can only shrink it). Exponent (RMS over the K keys, an upper bound): "
+               "v - keys, reading K = N^keys for a typical row. Holds at uniform weights only: for weights "
+               "concentrated on O(1) keys (sharp attention in training) dS is O(v), not O(v / K); the rule "
+               "uses v - keys in both regimes."),
+    terms=((("v", F(1)), ("keys", F(-1))),),
+    lean_identity="""
+(∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ), ∑ k, Ops.causalSoftmaxBackRow q s dP k = 0) ∧
+  ∀ (T : ℕ) (q : Fin T) (c : ℝ) (dP : Fin T → ℝ),
+    (∀ k, Ops.causalSoftmaxBackRow q (fun _ => c) dP k
+        = if k ≤ q then (dP k - (∑ j, if j ≤ q then dP j else 0) / (((q : ℕ) : ℝ) + 1)) / (((q : ℕ) : ℝ) + 1)
+          else 0) ∧
+    ∑ k, Ops.causalSoftmaxBackRow q (fun _ => c) dP k ^ 2
+        = ((∑ k, if k ≤ q then dP k ^ 2 else 0)
+            - (∑ k, if k ≤ q then dP k else 0) ^ 2 / (((q : ℕ) : ℝ) + 1)) / (((q : ℕ) : ℝ) + 1) ^ 2 ∧
+    ∑ k, Ops.causalSoftmaxBackRow q (fun _ => c) dP k ^ 2
+        ≤ (∑ k, if k ≤ q then dP k ^ 2 else 0) / (((q : ℕ) : ℝ) + 1) ^ 2
+""",
+    lean_scaling="""
+∀ (N t γ : ℝ), 0 < N →
+  (N ^ γ) ^ 2 / (N ^ t) ^ 2 = (N ^ ({c0_v} * γ + {c0_keys} * t)) ^ 2
+""",
+)
+
+# ----- attend (out_qc = sum_k p_qk v_kc) backward ------------------------------------------------------------------
+
+ATTEND_BACKWARD_VALUES = Claim(
+    name="attend_backward_values",
+    used_by="rules.backward (attend: gradient to the values, a sum over the queries)",
+    statement=("The gradient of attention's weighted sum to the values as executed (`Ops.attendBackV`, torch "
+               "autograd of `torch_ops.attend`; `attend_vjp`): dv_kc = sum_q g_qc p_qk, a sum over the queries "
+               "attending to key k. For output gradients g_qc = mu_q + xi_q (column c; xi_q independent over q, "
+               "mean zero, second moment s^2) and fixed weights p: E[dv_kc^2] = (sum_q p_qk mu_q)^2 + "
+               "(sum_q p_qk^2) s^2, with (sum_q p_qk mu_q)^2 <= (sum_q p_qk^2)(sum_q mu_q^2) (Cauchy-Schwarz, "
+               "equality iff aligned). Exponent reading (upper bound): T = N^count queries, weights N^weight, "
+               "mu entries N^mean: max(weight + count + mean, weight + count/2 + noise). The rule's 'training' "
+               "case is the aligned one (mean = g's scale), its 'init' case a common part of relative size "
+               "T^-beta/2 (value_independence: an assumption). Causal count: T - k queries (see "
+               "`contract_backward_queries`)."),
+    terms=((("weight", F(1)), ("count", F(1)), ("mean", F(1))),
+           (("weight", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    lean_identity=PROBABILITY + """
+  (Tq Tk d : ℕ) (s : ℝ) (p : Fin Tq → Fin Tk → ℝ) (μ : Fin Tq → Fin d → ℝ)
+  (ξ : Fin Tq → Fin d → Ω → ℝ) (k : Fin Tk) (c : Fin d),
+  (∀ q, MemLp (ξ q c) 2) →
+  iIndepFun (fun q => ξ q c) →
+  (∀ q, ∫ ω, ξ q c ω = 0) →
+  (∀ q, ∫ ω, (ξ q c ω) ^ 2 = s ^ 2) →
+  ∫ ω, (Ops.attendBackV p (fun q c' => μ q c' + ξ q c' ω) k c) ^ 2
+      = (∑ q, p q k * μ q c) ^ 2 + (∑ q, p q k ^ 2) * s ^ 2 ∧
+    (∑ q, p q k * μ q c) ^ 2 ≤ (∑ q, p q k ^ 2) * ∑ q, μ q c ^ 2
+""",
+    lean_scaling="""
+∀ (N t w μ σ : ℝ), 0 < N →
+  (N ^ t * (N ^ w) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ w) ^ 2) * (N ^ σ) ^ 2
+    = (N ^ ({c0_weight} * w + {c0_count} * t + {c0_mean} * μ)) ^ 2
+      + (N ^ ({c1_weight} * w + {c1_count} * t + {c1_noise} * σ)) ^ 2
+""",
+)
+
+ATTEND_BACKWARD_PROBS = Claim(
+    name="attend_backward_probs",
+    used_by="rules.backward (attend: gradient to the weights, a sum over the value dims)",
+    statement=("The gradient of attention's weighted sum to the weights as executed (`Ops.attendBackP`, torch "
+               "autograd of `torch_ops.attend`; `attend_vjp`): dp_qk = sum_c g_qc v_kc, a sum over the D value "
+               "dims (per head). For values v_kc = mu_c + xi_c (row k; xi_c independent over c, mean zero, "
+               "second moment s^2) and a fixed output gradient g: E[dp_qk^2] = (sum_c g_qc mu_c)^2 + "
+               "(sum_c g_qc^2) s^2, with (sum_c g_qc mu_c)^2 <= (sum_c g_qc^2)(sum_c mu_c^2). Exponent reading "
+               "(upper bound): D = N^count dims, g entries N^grad, mu entries N^mean: max(grad + count + mean, "
+               "grad + count/2 + noise). The rule's 'training' case is the aligned one (mean = v's scale: "
+               "+ count), its 'init' case independent terms (a common part of relative size D^-1/2: "
+               "+ count/2)."),
+    terms=((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
+           (("grad", F(1)), ("count", F(1, 2)), ("noise", F(1)))),
+    lean_identity=PROBABILITY + """
+  (Tq Tk d : ℕ) (s : ℝ) (g : Fin Tq → Fin d → ℝ) (μ : Fin Tk → Fin d → ℝ)
+  (ξ : Fin Tk → Fin d → Ω → ℝ) (q : Fin Tq) (k : Fin Tk),
+  (∀ c, MemLp (ξ k c) 2) →
+  iIndepFun (ξ k) →
+  (∀ c, ∫ ω, ξ k c ω = 0) →
+  (∀ c, ∫ ω, (ξ k c ω) ^ 2 = s ^ 2) →
+  ∫ ω, (Ops.attendBackP g (fun k' c => μ k' c + ξ k' c ω) q k) ^ 2
+      = (∑ c, g q c * μ k c) ^ 2 + (∑ c, g q c ^ 2) * s ^ 2 ∧
+    (∑ c, g q c * μ k c) ^ 2 ≤ (∑ c, g q c ^ 2) * ∑ c, μ k c ^ 2
+""",
+    lean_scaling="""
+∀ (N t γ μ σ : ℝ), 0 < N →
+  (N ^ t * (N ^ γ) ^ 2) * (N ^ t * (N ^ μ) ^ 2) + (N ^ t * (N ^ γ) ^ 2) * (N ^ σ) ^ 2
+    = (N ^ ({c0_grad} * γ + {c0_count} * t + {c0_mean} * μ)) ^ 2
+      + (N ^ ({c1_grad} * γ + {c1_count} * t + {c1_noise} * σ)) ^ 2
+""",
+)
+
+CLAIMS = (ROPE_ROTATION, ATTEND_MEAN_PLUS_NOISE, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
+          CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, SOFTMAX_UNIFORM_INIT, SOFTMAX_DERIVATIVE,
+          ATTEND_BACKWARD_VALUES, ATTEND_BACKWARD_PROBS)
+
+# further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check: the backward maps
+# are the adjoints of the forward ops' derivatives (and the softmax map its Jacobian-vector product)
+EXTRA_THEOREMS: tuple[str, ...] = ("Ops.causalSoftmaxRow_eq", "Ops.causalSoftmaxRow_sum", "contract_vjp",
+                                   "causalSoftmaxRow_hasDerivAt", "causalSoftmax_vjp", "attend_vjp")
+
+# the claims, exported by name from `tensor_engine.claims`
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

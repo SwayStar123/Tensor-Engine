@@ -18,6 +18,7 @@ from collections import deque
 
 import torch
 
+from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import ADAM, Elementwise, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Sphere
 
 
@@ -191,7 +192,9 @@ class EngineOptimizer(torch.optim.Optimizer):
                         walks[key] = noise_walk(key[:2], config, (window,), device=p.device, betas=betas,
                                                 momentum=momentum, eps=eps, schedule_free=schedule_free)[window]
                     self.walk_window.append(walks[key])
-            self.null_spread = math.sqrt(2 / sum(p.numel() for p, _ in self.anchors))
+            # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
+            # (a lower bound when the matrices' step sizes differ)
+            self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
             self.settle = math.ceil(3 / (1 - self.walk_beta)) if self.walk_beta > 0 else 0
             mean_walk = math.sqrt(sum(w * w for w in self.walk_window) / len(self.walk_window))
             self.walk_scale = mean_walk / momentum_walk(window, self.walk_beta)

@@ -215,14 +215,17 @@ standard modern-transformer parameterizations. So:
 
 ## Reference material
 
-- `formal/` — Lean 4 + Mathlib proofs of the engine's primitive claims. Single source:
-  `tensor_engine/claims.py` holds each claim (exact finite-size identity + exponent coefficients); the
-  rules compute their gains from it and `python -m tensor_engine.claims --write` generates
-  `formal/TensorEngine/Generated.lean`; proofs are in `Proofs.lean`. `tests/test_claims.py` fails if the
-  generated file is stale or a proof uses `sorry`. `Ops.lean` holds executable definitions of the primitives (bridged to ℝ in
-  `OpsReal.lean`); claims are stated about them, and `tests/test_lean_differential.py` (via the `primcheck`
-  exe) checks them against the executed `torch_ops.py`. Toolchain on D: (Lean 4.34.1, Mathlib v4.34.1); set
-  `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/elan/bin` on PATH, otherwise the Lean test is skipped.
+- `formal/` — Lean 4 + Mathlib proofs of the engine's claims. Single source: `tensor_engine/claims/`
+  (one module per area: sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
+  composition) holds each claim (exact finite-size identity + exponent coefficients / constants); the rules,
+  the optimizer calculus and `sde.py` compute from them, and `python -m tensor_engine.claims --write`
+  generates `formal/TensorEngine/{Generated,Axioms}/<Area>.lean`. Proofs: `Proofs/<Area>.lean`. Executable
+  ops: `Ops/<Area>.lean` (bridged to ℝ in `OpsReal/<Area>.lean`); claims are stated about them, and the
+  `primcheck*` exes + `tests/test_lean_differential*.py` check them against the executed `torch_ops.py`
+  (and `torch_optim.orthogonalise`). LP certificates for derivations: `claims/solver_certificates.py`.
+  `tests/test_claims*.py` fail on a stale generated file, a rule not computing from its claim, or any
+  `sorryAx`. Checklist: `docs/formalization.md`. Toolchain on D: (Lean 4.34.1, Mathlib v4.34.1); set
+  `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/elan/bin` on PATH, otherwise the Lean tests are skipped.
 
 - `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/formalization.md` — formalization checklist (what is proved in Lean, what is next); keep it current.

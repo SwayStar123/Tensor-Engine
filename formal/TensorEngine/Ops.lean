@@ -3,8 +3,10 @@
    Each definition is generic over the scalar type: the arithmetic comes from the standard classes
    (`Zero One Add Sub Mul Div Neg Max`) and the remaining functions from `Scalar`. Two instances are
    used: `Float` (here; executed by `primcheck`, compared with torch in `tests/test_lean_differential.py`)
-   and `ℝ` (`TensorEngine/OpsReal.lean`; the claims in `Generated.lean` are stated about these
-   definitions over ℝ and proved in `Proofs.lean`).
+   and `ℝ` (`TensorEngine/OpsReal.lean`; the claims in `Generated/<Area>.lean` are stated about these
+   definitions over ℝ and proved in `Proofs/<Area>.lean`).
+
+   Shared file (edited by the integrator only): further ops go in `TensorEngine/Ops/<Area>.lean`.
 
    Faithfulness to torch_ops (same formula, same operation order within a term):
    * sums are left folds over `Fin n` in index order (`sumFin`). torch sums in a different
@@ -18,9 +20,9 @@
      row max). Over ℝ the shift cancels (`OpsReal.causalSoftmaxRow_eq`).
    * `rope`: rotate-half layout (first half x1, second half x2; out = [x1 cos - x2 sin, x1 sin + x2 cos])
      with angle_i = t * base^(-(2 i) / d), d = h + h, as torch computes it (`-arange(0, d, 2) / d`).
-   Not formalized here: `act` (elementwise library functions), `bias`/`gain`/`residual` (elementwise
-   sums and products), `normalized_residual`, and the reshapes torch_ops does around these maps
-   (the differential test passes flattened, row-major data, so those reshapes are tested, not proved).
+   Not here (see `TensorEngine/Ops/<Area>.lean`): `act`, `bias`/`gain`/`residual`, `normalized_residual`,
+   l2 norm, backward maps. The reshapes torch_ops does around these maps are not formalized (the
+   differential tests pass flattened, row-major data, so those reshapes are tested, not proved).
 -/
 
 namespace TensorEngine.Ops
@@ -32,6 +34,7 @@ class Scalar (α : Type) where
   exp : α → α
   cos : α → α
   sin : α → α
+  tanh : α → α
   rpow : α → α → α
 
 instance : Scalar Float where
@@ -40,6 +43,7 @@ instance : Scalar Float where
   exp := Float.exp
   cos := Float.cos
   sin := Float.sin
+  tanh := Float.tanh
   rpow := Float.pow
 
 variable {α : Type}

@@ -1,16 +1,39 @@
 name = "TensorEngine"
-defaultTargets = ["TensorEngine", "primcheck"]
+defaultTargets = ["TensorEngine", "primcheck", "primcheck_norm", "primcheck_attention", "primcheck_elementwise",
+                  "primcheck_updates"]
 
 [[require]]
 name = "mathlib"
 scope = "leanprover-community"
 rev = "v4.34.1"
 
+# Claims (Generated/<Area>), proofs (Proofs/<Area>), axiom checks (Axioms/<Area>), executable ops.
 [[lean_lib]]
 name = "TensorEngine"
 
-# Float evaluation of the executable ops (TensorEngine/Ops.lean imports only Lean core, so this
-# links without Mathlib's object code); used by tests/test_lean_differential.py.
+# Float evaluation of the executable ops (TensorEngine/Ops.lean and TensorEngine/Ops/<Area>.lean import
+# only Lean core, so these link without Mathlib's object code); used by tests/test_lean_differential*.py.
+# PrimCheck.Parse is the shared parser; each executable is one area's ops.
+[[lean_lib]]
+name = "PrimCheckLib"
+roots = ["PrimCheck.Parse"]
+
 [[lean_exe]]
 name = "primcheck"
 root = "PrimCheck"
+
+[[lean_exe]]
+name = "primcheck_norm"
+root = "PrimCheck.Norm"
+
+[[lean_exe]]
+name = "primcheck_attention"
+root = "PrimCheck.Attention"
+
+[[lean_exe]]
+name = "primcheck_elementwise"
+root = "PrimCheck.Elementwise"
+
+[[lean_exe]]
+name = "primcheck_updates"
+root = "PrimCheck.Updates"

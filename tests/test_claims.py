@@ -1,22 +1,39 @@
 """Single source for the engine's primitive claims: the rules use them, the Lean statements are generated
-from them (`tensor_engine/claims.py`). These tests keep implementation and formalization from diverging."""
+from them (`tensor_engine/claims/`). These tests keep implementation and formalization from diverging.
+
+Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
+has a proof, and no proof uses `sorry`. Area-specific "the rule computes from the claim" tests live in
+``tests/test_claims_<area>.py``."""
+import re
 import shutil
 import subprocess
 from fractions import Fraction
-from pathlib import Path
 
 import pytest
 
-from tensor_engine import Mono, rules
-from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, CLAIMS, GENERATED, LINEAR_INIT_FORWARD,
-                                  RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE, lean_source)
+from tensor_engine import Mono, claims, rules
+from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, FORMAL, LINEAR_INIT_FORWARD, RMS_NORM_OUTPUT,
+                                  ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
 
-FORMAL = GENERATED.parent.parent
+GENERATED = claims.generated_files()
 
 
-def test_generated_lean_is_current():
-    assert GENERATED.read_text(encoding="utf-8") == lean_source(), \
-        "claims changed: run `python -m tensor_engine.claims --write` (then re-check the proofs)"
+@pytest.mark.parametrize("path", sorted(GENERATED), ids=lambda p: p.relative_to(FORMAL).as_posix())
+def test_generated_lean_is_current(path):
+    assert path.exists() and path.read_text(encoding="utf-8") == GENERATED[path],         f"{path.name} is stale: run `python -m tensor_engine.claims --write` (then re-check the proofs)"
+
+
+def test_no_stale_generated_files():
+    assert not claims.stale_files(), "run `python -m tensor_engine.claims --write` to remove them"
+
+
+def test_every_claim_states_its_theorems():
+    """A claim with an exponent reading (terms) states it in Lean, so its coefficients are proved too."""
+    for module in AREAS.values():
+        for c in module.CLAIMS:
+            assert re.fullmatch(r"[a-z][a-z0-9_]*", c.name), c.name
+            if c.terms:
+                assert c.lean_scaling is not None, f"{c.name}: terms without a Lean exponent reading"
 
 
 def test_rules_take_their_coefficients_from_the_claims(monkeypatch):
@@ -91,20 +108,40 @@ def _lake():
     return shutil.which("lake")
 
 
+_AXIOMS_LINE = re.compile(r"'TensorEngine\.([\w.]+)' (depends on axioms: \[[^\]]*\]|does not depend on any axioms)")
+
+
+def _axioms(output: str) -> dict[str, str]:
+    return {m.group(1): m.group(2) for m in _AXIOMS_LINE.finditer(output)}
+
+
+def _run(*args):
+    return subprocess.run([_lake(), *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          encoding="utf-8")
+
+
 @pytest.mark.skipif(_lake() is None, reason="Lean toolchain (lake) not installed")
-def test_lean_proofs_check_against_the_generated_statements():
-    """Lean builds the proofs against the current statements; reports which claims are proved sorry-free."""
-    build = subprocess.run([_lake(), "build"], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           encoding="utf-8")
+@pytest.mark.parametrize("area", list(AREAS))
+def test_lean_proofs_check_against_the_generated_statements(area):
+    """Lean builds the area's proofs against its current statements; every claim is proved without `sorry`
+    (and so are the area's extra theorems, e.g. bridge lemmas)."""
+    module = f"TensorEngine.Axioms.{area}"
+    build = _run("build", module)
     assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
-    check = subprocess.run([_lake(), "env", "lean", "TensorEngine/Axioms.lean"], cwd=FORMAL,
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
-    assert check.returncode == 0, check.stdout[-4000:] + check.stderr[-4000:]
-    lines = check.stdout.splitlines()
-    for name in CLAIMS:
-        for part in ("identity", "scaling"):
-            theorem = f"{name}_{part}_holds"
-            found = [line for line in lines if f".{theorem}'" in line]
-            assert found, f"no proof (even sorry) of {name}_{part} in Proofs.lean"
-            assert "sorryAx" not in found[0], f"{theorem} is not fully proved (uses sorry)"
-    print(check.stdout)
+    found = _axioms(build.stdout)
+    wanted = claims.theorems(area)
+    if not all(t in found for t in wanted):      # Lake did not replay the messages: elaborate the file again
+        check = _run("env", "lean", f"TensorEngine/Axioms/{area}.lean")
+        assert check.returncode == 0, check.stdout[-4000:] + check.stderr[-4000:]
+        found = _axioms(check.stdout)
+    for theorem in wanted:
+        assert theorem in found, f"no proof (even sorry) of {theorem} in Proofs/{area}.lean"
+        assert "sorryAx" not in found[theorem], f"{theorem} is not fully proved (uses sorry)"
+    print("\n".join(f"{t}: {found[t]}" for t in wanted))
+
+
+@pytest.mark.skipif(_lake() is None, reason="Lean toolchain (lake) not installed")
+def test_lake_build_everything():
+    """The whole Lean package (every area, the root and the primcheck executables) builds."""
+    build = _run("build")
+    assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]

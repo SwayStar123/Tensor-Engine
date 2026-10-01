@@ -1,0 +1,136 @@
+"""Solver certificates (claim `lp_certificate`, `tensor_engine/claims/solver_certificates.py`).
+
+The engine's exponents come from float LP solves (HiGHS) rationalised with `limit_denominator(1000)`. For the
+certified derivations, every lexicographic solve of `derive`'s final `_solve` gets an exact certificate
+(point + dual multipliers); Lean's kernel checks them (formal/TensorEngine/Proofs/Solver/<Name>.lean, built by
+`tests/test_claims.py -k Solver`). Here: the files are current, every certificate verifies in exact arithmetic,
+the certified optima are the engine's (per solve, and `derive`'s returned rules, envelopes included, along each
+solved axis or ray), perturbed certificates are rejected, and the certifier catches rounding errors."""
+import re
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine import Mono
+from tensor_engine import solve
+from tensor_engine.claims import FORMAL, solver
+from tensor_engine.claims import solver_certificates as sc
+from tensor_engine.exponents import Affine, Envelope, Var
+
+F = Fraction
+CERTS = {name: sc.certificates(name) for name in sc.CERTIFIED}
+
+
+@pytest.mark.parametrize("name", sc.CERTIFIED)
+def test_certificate_files_are_current(name):
+    path = sc.CERT_DIR / f"{name}.lean"
+    assert path.exists() and path.read_text(encoding="utf-8") == sc.lean_file(name), \
+        f"{path.name} is stale: run `python -m tensor_engine.claims.solver_certificates --write`"
+
+
+def test_no_stale_certificate_files():
+    expected = {"Check.lean"} | {f"{name}.lean" for name in sc.CERTIFIED}
+    assert {p.name for p in sc.CERT_DIR.glob("*.lean")} == expected
+
+
+def test_every_certified_derivation_is_proved_in_lean():
+    """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
+    proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
+    assert solver.EXTRA_THEOREMS == tuple(f"Solver.{name}.{theorem}" for name in sc.CERTIFIED
+                                          for theorem in ("lex_max", "envelopes_exact"))
+    for name in sc.CERTIFIED:
+        assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
+        assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ c ∈ Solver\.{name}\.certificates,", proofs)
+        assert re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,", proofs)
+
+
+@pytest.mark.parametrize("name", sc.CERTIFIED)
+def test_certificates_verify_exactly(name):
+    _, _, calls, certs = CERTS[name]
+    assert calls and len(calls) == len(certs)
+    for cert in certs:
+        assert sc.verify(cert) == [], cert.label
+
+
+def _along(rule, weights):
+    """A Mono or Envelope rule's exponent along a ray of axes (log-size rates ``weights``)."""
+    def at(m):
+        return sum(w * m.get(a) for a, w in weights.items())
+    if isinstance(rule, Envelope):
+        values = [at(t) for t in rule.terms]
+        return min(values) if rule.kind == "min" else max(values)
+    return at(rule)
+
+
+@pytest.mark.parametrize("name", sc.CERTIFIED)
+def test_certified_optima_are_the_engines(name):
+    """Per solve: the certified point is the engine's solution. And `derive`'s returned rules (sigma, mu,
+    multipliers; envelope rules where axes couple) reproduce the certified optimum on every solved axis and
+    every ray `_couplings` solved, including its finite-difference points."""
+    _, d, calls, certs = CERTS[name]
+    for call, cert in zip(calls, certs):
+        values = sc.certified_values(call, cert)
+        assert values == {v: call.solution[v] for v in values}
+        weights = {call.axis: F(1)} if isinstance(call.axis, str) else call.axis
+        for v, x in values.items():
+            if v.kind == "alpha":
+                rule = d.factors[v.owner]
+            elif v.kind == "sigma":
+                rule = d.params[v.owner].sigma
+            else:
+                rule = d.params[v.owner].mu
+            assert _along(rule, weights) == x, (call.axis, v, rule)
+
+
+def test_envelope_rules_reproduce_the_certified_solves():
+    """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
+    its envelopes match every solve that maximises their variable (also checked by Lean's `envelopes_check`);
+    with a piece moved, they do not."""
+    _, d, calls, certs = CERTS["MlpPositionsAdam"]
+    assert isinstance(d.params["W_h"].mu, Envelope)
+    envelopes = sc.envelope_rules(d, calls)
+    assert {str(e.var) for e in envelopes} == {"mu[W_h]", "mu[W_out]"}
+    for env in envelopes:
+        assert len(env.samples) == len(calls)       # every solve, single axes and rays
+        assert sc.verify_envelope(env, certs) == []
+        first, *rest = env.rule.terms
+        moved = Envelope(env.rule.kind, (first + Mono.of(positions=F(1, 8)), *rest))
+        assert sc.verify_envelope(sc.EnvelopeRule(env.var, moved, env.axes, env.samples), certs)
+    for name in sc.CERTIFIED:
+        if name != "MlpPositionsAdam":
+            assert sc.envelope_rules(CERTS[name][1], CERTS[name][2]) == []
+
+
+@pytest.mark.parametrize("name", sc.CERTIFIED)
+def test_perturbed_certificates_are_rejected(name):
+    """Negative control (also in Lean: `rejects_raised` / `rejects_lowered` in each certificate file)."""
+    for cert in CERTS[name][3]:
+        for delta in (sc.NEGATIVE_DELTA, -sc.NEGATIVE_DELTA):
+            assert sc.verify(sc.perturbed(cert, delta)), (cert.label, delta)
+
+
+def _one_variable_lp(coef: int, const: int):
+    """max mu[x] s.t. coef * mu[x] - const <= 0 (as a row of `solve._build`, over the width axis)."""
+    x = Var("mu", "x")
+    rows = [(Affine(Mono.of(width=-const), ((x, F(coef)),)), "test row")]
+    solution = solve._solve_axis(rows, [x], [x], "width", {})
+    return sc.LexSolve(rows, [x], [x], "width", {}, solution), x
+
+
+def test_rounding_error_of_the_engine_is_caught():
+    """max x s.t. 1001 x <= 1: the optimum 1/1001 rationalises (denominator <= 1000) to 1/1000, which is
+    infeasible. The engine returns it; the certifier refuses it."""
+    call, x = _one_variable_lp(1001, 1)
+    assert call.solution[x] == F(1, 1000)
+    with pytest.raises(ValueError, match="infeasible"):
+        sc.certify(call, "lp0")
+
+
+def test_dual_multipliers_are_repaired_exactly():
+    """max x s.t. 1001 x <= 1001: the optimum 1 is exact, but the dual 1/1001 rationalises to 1/1000; the
+    certifier recomputes it exactly on its support."""
+    call, x = _one_variable_lp(1001, 1001)
+    assert call.solution[x] == 1
+    cert = sc.certify(call, "lp0")
+    assert cert.steps == [(0, {0: F(1, 1001)})]
+    assert sc.verify(cert) == []

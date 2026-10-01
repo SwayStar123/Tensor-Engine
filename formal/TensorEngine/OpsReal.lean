@@ -1,6 +1,7 @@
 /- The executable primitives (`TensorEngine/Ops.lean`) over ℝ, and bridge lemmas from their fold
-   forms to Mathlib's `Finset` sums. The claims (`Generated.lean`) are stated about the `Ops`
-   definitions at `ℝ`; their proofs (`Proofs.lean`) go through these lemmas.
+   forms to Mathlib's `Finset` sums. The claims (`Generated/<Area>.lean`) are stated about the `Ops`
+   definitions at `ℝ`; their proofs (`Proofs/<Area>.lean`) go through these lemmas.
+   Shared file (edited by the integrator only): area ops are bridged in `TensorEngine/OpsReal/<Area>.lean`.
 
    The gap between the Float definitions (executed) and these ℝ ones is only the scalar instance:
    the same definition, with Float arithmetic rounded and ℝ arithmetic exact. -/
@@ -17,6 +18,7 @@ noncomputable instance : Scalar ℝ where
   exp := Real.exp
   cos := Real.cos
   sin := Real.sin
+  tanh := Real.tanh
   rpow a b := a ^ b
 
 @[simp] lemma ofNat_real (n : ℕ) : (Scalar.ofNat n : ℝ) = n := rfl
@@ -24,6 +26,7 @@ noncomputable instance : Scalar ℝ where
 @[simp] lemma exp_real (a : ℝ) : Scalar.exp a = Real.exp a := rfl
 @[simp] lemma cos_real (a : ℝ) : Scalar.cos a = Real.cos a := rfl
 @[simp] lemma sin_real (a : ℝ) : Scalar.sin a = Real.sin a := rfl
+@[simp] lemma tanh_real (a : ℝ) : Scalar.tanh a = Real.tanh a := rfl
 @[simp] lemma rpow_real (a b : ℝ) : Scalar.rpow a b = a ^ b := rfl
 
 private lemma foldl_add {M : Type} [AddCommMonoid M] {n : ℕ} (f : Fin n → M) (l : List (Fin n)) (a : M) :

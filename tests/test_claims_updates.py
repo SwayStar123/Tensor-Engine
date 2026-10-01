@@ -1,0 +1,100 @@
+"""Area Updates: `rules.update_gains` computes from the update claims (tensor_engine/claims/updates.py).
+
+(a) the claims' exponent readings reproduce what the rule computes now, for every update structure;
+(b) changing a claim's coefficient changes the rule (no literal of its own). The (b) tests marked
+"needs rule integration" pass once rules.update_gains routes through the claims."""
+from fractions import Fraction as F
+
+import pytest
+
+from tensor_engine import Mono, rules
+from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
+                                  LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE)
+from tensor_engine.exponents import ONE
+
+# fans and position counts over one or several axes (incl. crossovers where neither term dominates)
+FANS = [Mono.of(width=1), Mono.of(width=2), Mono.of(width=1, heads=1), Mono.of(width="1/2", depth=1), ONE]
+POSITIONS = [ONE, Mono.of(seq=1), Mono.of(width=1), Mono.of(width=3), Mono.of(batch=1, seq=1)]
+
+
+def _with_terms(claim, terms):
+    return claim.__class__(**{**claim.__dict__, "terms": terms})
+
+
+# ----- (a) the claims reproduce the current rule --------------------------------------------------
+
+@pytest.mark.parametrize("fi", FANS)
+@pytest.mark.parametrize("fo", FANS)
+def test_flat_claim_matches_rule(fi, fo):
+    rank = fi.min(fo)
+    (claimed,) = FLAT_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, rank=rank, x=ONE)
+    assert rules.update_gains(fi, fo, "flat") == [claimed]
+    # the full reading: entries of scale u, input RMS x
+    u, x = Mono.of(width=-1), Mono.of(depth="-1/2")
+    (full,) = FLAT_UPDATE_ACTION.exponent(update=u, fan_in=fi, rank=rank, x=x)
+    assert full == u + claimed + x
+
+
+@pytest.mark.parametrize("fi", FANS)
+def test_independent_claim_matches_rule(fi):
+    (claimed,) = INDEPENDENT_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, x=ONE)
+    for positions in POSITIONS:
+        assert rules.update_gains(fi, fi, "independent", positions) == [claimed]
+    # same mathematics as the init forward rule (there x is fixed, here random and independent of dW)
+    u, x = Mono.of(width=-1), Mono.of(depth=1)
+    assert INDEPENDENT_UPDATE_ACTION.exponent(update=u, fan_in=fi, x=x) == \
+        LINEAR_INIT_FORWARD.exponent(sigma=u, fan_in=fi, x=x, factor=ONE)
+
+
+@pytest.mark.parametrize("fi", FANS)
+@pytest.mark.parametrize("positions", POSITIONS)
+def test_sign_claim_matches_rule(fi, positions):
+    claimed = rules._prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
+    assert rules.update_gains(fi, fi, "sign", positions) == claimed
+    # and the backward use (fans swapped)
+    assert rules.update_gains(fi, Mono.of(width=1), "sign", positions) == claimed
+
+
+@pytest.mark.parametrize("fi", FANS)
+def test_aligned_claim_matches_rule(fi):
+    (claimed,) = ALIGNED_UPDATE_ACTION.exponent(update=ONE, fan_in=fi, x=ONE)
+    assert rules.update_gains(fi, fi, "aligned") == [claimed]
+
+
+def test_sign_limits():
+    """Coherent (P_eff fixed) gives the aligned gain fan_in; P_eff >= fan_in gives the CLT gain fan_in/2."""
+    n = Mono.of(width=1)
+    assert rules._prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=n, positions=ONE)) == [n]
+    assert rules._prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=n, positions=n * 2)) == [n / 2]
+    assert rules._prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=n, positions=n / 2)) == [n * F(3, 4)]
+
+
+# ----- (b) the rule takes its coefficients from the claims -----------------------------------------
+
+# needs rule integration
+def test_flat_rule_uses_its_claim(monkeypatch):
+    n, m = Mono.of(width=2), Mono.of(width=1)
+    assert rules.update_gains(n, m, "flat") == [n - m / 2]
+    changed = _with_terms(FLAT_UPDATE_ACTION, ((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 4)),
+                                                ("x", F(1))),))
+    monkeypatch.setattr(rules, "FLAT_UPDATE_ACTION", changed, raising=False)
+    assert rules.update_gains(n, m, "flat") == [n - m / 4]
+
+
+# needs rule integration
+def test_independent_rule_uses_its_claim(monkeypatch):
+    n = Mono.of(width=1)
+    assert rules.update_gains(n, n, "independent") == [n / 2]
+    changed = _with_terms(INDEPENDENT_UPDATE_ACTION, ((("update", F(1)), ("fan_in", F(1, 3)), ("x", F(1))),))
+    monkeypatch.setattr(rules, "INDEPENDENT_UPDATE_ACTION", changed, raising=False)
+    assert rules.update_gains(n, n, "independent") == [n / 3]
+
+
+# needs rule integration
+def test_sign_rule_uses_its_claim(monkeypatch):
+    n, p = Mono.of(width=1), Mono.of(seq=1)
+    assert rules.update_gains(n, n, "sign", p) == [n - p / 2, n / 2]
+    changed = _with_terms(SIGN_UPDATE_COHERENCE, ((("fan_in", F(1)), ("positions", F(-1, 4))),
+                                                  (("fan_in", F(1, 2)),)))
+    monkeypatch.setattr(rules, "SIGN_UPDATE_COHERENCE", changed, raising=False)
+    assert rules.update_gains(n, n, "sign", p) == [n - p / 4, n / 2]
