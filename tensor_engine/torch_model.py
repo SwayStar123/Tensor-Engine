@@ -72,10 +72,6 @@ class GraphModel(torch.nn.Module):
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
         self.base_multiplier: dict[str, float] = {}
-        self.ctx = ops.Context(size=lambda d: shape.size(graph, d.name), base_size=lambda d: shape.base[d.name],
-                               factor=self.factor, init_scale=self._init_scale,
-                               multiplier=lambda op: self.multiplier(op.param.name),
-                               base_residuals=self._base_residuals, base_std=self.base_std, unit=unit)
         if unit:
             self.base_multiplier = {op.param.name: ops.execution(op).base_gain(op, self.ctx)
                                     for op in graph.ops if op.param is not None}
@@ -90,6 +86,23 @@ class GraphModel(torch.nn.Module):
                     self.params[key] = self._init(op)
         if unit and seq_len is not None:
             self.op_scale = self.unit_op_scales(seq_len)
+
+    @property
+    def ctx(self) -> ops.Context:
+        """The execution context at the model's current shape (built on demand from bound methods, so the
+        model pickles and copies, and later changes of ``shape`` / ``unit`` reach every op)."""
+        return ops.Context(size=self._dim_size, base_size=self._base_dim_size, factor=self.factor,
+                           init_scale=self._init_scale, multiplier=self._op_multiplier,
+                           base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit)
+
+    def _dim_size(self, d) -> int:
+        return self.shape.size(self.graph, d.name)
+
+    def _base_dim_size(self, d) -> int:
+        return self.shape.base[d.name]
+
+    def _op_multiplier(self, op: Op) -> float:
+        return self.multiplier(op.param.name)
 
     def _init_scale(self, op: Op) -> float | None:
         rule = self.rules[op.param.name]
