@@ -279,6 +279,8 @@ def graph_lines(graph) -> list[str]:
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
             f" zero={p.zero_init}" for p in graph.params.values()]
+    out += [f"  input {t.name}: ({','.join(d.name for d in t.dims)}) {t.encoding}"
+            for t in graph.tensors.values() if t.producer is None]
     for op in graph.ops:
         attrs = " ".join(f"{k}={_attr(v)}" for k, v in sorted(op.attrs.items()))
         out.append(f"  op {op.kind} ({', '.join(t.name for t in op.inputs)}) -> {op.output.name}"
@@ -367,7 +369,8 @@ def model_section(frozen) -> list[str]:
                     continue
                 out += [_group_line(g) for g in groups]
                 out += [f"  op_scale {op.output.name}@{layer} {_fl(v)}" for (op, layer), v in model.op_scale.items()]
-                vocab = shape.size(graph, next(t.dims[0].name for t in graph.tensors.values() if t.producer is None))
+                token_dim = next(t.dims[0] for t in graph.tensors.values() if t.encoding == "one_hot")
+                vocab = shape.size(graph, token_dim.name)
                 gen = torch.Generator().manual_seed(1)
                 tokens = torch.randint(0, vocab, (2, 8), generator=gen)
                 (logits,), rec = model(tokens, record=True)

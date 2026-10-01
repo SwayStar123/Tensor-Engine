@@ -74,6 +74,7 @@ class Value:
     axes: list[Axis]
     kind: str = "float"        # "float", "ids", "const" (a fixed buffer) or "param" (a parameter used directly)
     param: str | None = None   # parameter name, for kind "param"
+    encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
 
 
 ACTIVATION_MODULES = {nn.ReLU: "relu", nn.GELU: "gelu", nn.SiLU: "silu", nn.Tanh: "tanh", nn.Sigmoid: "sigmoid",
@@ -362,7 +363,7 @@ class _Builder:
             axes.append(Axis(role, self.dim(*self.sizes(n, k)) if role == "feat" else None))
         if not self.records[0][n.name].is_floating_point():
             return Value(None, axes, "ids")
-        return Value(self.g.input(n.name, self.feat_dims(axes)), axes)
+        return Value(self.g.input(n.name, self.feat_dims(axes), encoding="dense"), axes)
 
     # ----- modules ------------------------------------------------------------------------------
     def call_module(self, n) -> Value:
@@ -372,7 +373,7 @@ class _Builder:
         path = n.target
         if isinstance(mod, nn.Embedding):
             vocab = self.dim(*(m[n.target].num_embeddings for m in self.modules))
-            ids = self.g.input(n.name + "_ids", vocab)
+            ids = self.g.input(n.name + "_ids", vocab, encoding=x.encoding)
             out = self.dim(*self.sizes(n, -1))
             y = self.param_linear(ids, out, f"{path}.weight", mod.weight, n.name, transpose_storage=True)
             return Value(y, x.axes + [Axis("feat", out)])
@@ -503,7 +504,7 @@ class _Builder:
         if t is operator.getitem:
             return self.getitem(n1, args)
         if t is torch.arange:
-            return Value(None, [Axis("pos")], "ids")
+            return Value(None, [Axis("pos")], "ids", encoding="position_index")
         raise FrontendError(f"unsupported op {t!r} at {n1.name}")
 
     def add(self, n, args) -> Value:
@@ -590,7 +591,7 @@ class _Builder:
         if isinstance(b, Value) and b.kind == "const":
             # a fixed (e.g. random Fourier) projection of an input: a new O(1) input-like tensor
             out = self.dim(*self.sizes(n, -1))
-            return Value(self.g.input(n.name, (out,)), a.axes[:-1] + [Axis("feat", out)])
+            return Value(self.g.input(n.name, (out,), encoding="dense"), a.axes[:-1] + [Axis("feat", out)])
         # q @ k^T: contracts a's last (feature) axis with b's second-to-last (feature) axis,
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":

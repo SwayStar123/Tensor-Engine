@@ -124,3 +124,11 @@ def test_param_groups_cover_every_block_of_a_deeper_model():
     groups = {g["name"]: g for g in t.param_groups(model, r, 32, base_lr=1e-2, depths={"depth": 4})}
     assert abs(groups["h.3.c_proj.weight"]["lr"] - 1e-2 / 4) < 1e-12
     assert groups["h.3.c_fc.weight"]["lr"] == 1e-2
+
+
+def test_inputs_carry_their_encoding():
+    t = trace(GPT, TOKENS, (32, 64), {"idx": "BT"})
+    inputs = sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None)
+    assert inputs == ["one_hot", "position_index"]                     # wte(idx), wpe(torch.arange)
+    images = trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
+    assert [x.encoding for x in images.graph.tensors.values() if x.producer is None] == ["dense"]

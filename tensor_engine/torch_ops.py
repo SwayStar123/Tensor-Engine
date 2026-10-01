@@ -199,12 +199,46 @@ def _same(op: Op, xs, ctx: Context) -> Moments:
     return xs[0]
 
 
+# ----- graph inputs ---------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Encoding:
+    """How a graph input with this encoding (`Graph.input`) is executed. ``build(tokens, size)``: its value from
+    the token ids (None: it must be given to `GraphModel.forward`). ``moments(size, input_rho)``: its init
+    `Moments`. ``selects``: it is one-hot, so a linear map of it selects one weight column (base gain 1)
+    instead of summing over its fan-in (CLT)."""
+    build: Callable | None
+    moments: Callable[[int, float | None], Moments]
+    selects: bool
+
+
+def _position_ids(tokens: torch.Tensor, size: int) -> torch.Tensor:
+    ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
+    return F.one_hot(ids, size).float()
+
+
+ENCODINGS: dict[str, Encoding] = {
+    # random tokens: two positions hold the same token with chance 1/size, unless given
+    "one_hot": Encoding(lambda tokens, size: F.one_hot(tokens, size).float(),
+                        lambda size, input_rho: (1.0, 1.0 / size if input_rho is None else input_rho), True),
+    # different positions never share an index
+    "position_index": Encoding(_position_ids, lambda size, input_rho: (1.0, 0.0), True),
+    # assumed unit RMS, independent and zero-mean across positions
+    "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
+}
+
+
+def selects_column(x) -> bool:
+    """Whether a linear map of ``x`` selects one weight column: x is a one-hot graph input."""
+    return x.producer is None and ENCODINGS[x.encoding].selects
+
+
 # ----- linear ------------------------------------------------------------------------------------------------
 
 def _linear_gain(op: Op, ctx: Context) -> float:
-    """1/sqrt(base fan-in) for dense inputs (CLT), 1 for one-hot inputs (graph inputs: token / position ids
-    select one column)."""
-    if op.inputs and op.inputs[0].producer is None:
+    """1/sqrt(base fan-in) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids select one
+    column)."""
+    if op.inputs and selects_column(op.inputs[0]):
         return 1.0
     return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in op.param.in_dims))
 
@@ -226,7 +260,7 @@ def _linear_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
 def _linear_predict(op: Op, xs, ctx: Context) -> Moments:
     x, rho = xs[0]
     fan_in = ctx.numel(op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims)
-    one_hot = op.inputs[0].producer is None
+    one_hot = selects_column(op.inputs[0])
     return weight_std(op, ctx) * (1.0 if one_hot else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
 

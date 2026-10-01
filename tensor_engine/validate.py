@@ -67,7 +67,9 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     rules = parameterize(d, optimizer)
-    vocab_dim = next(t.dims[0].name for t in graph.tensors.values() if t.producer is None)
+    # token ids feed the one-hot inputs (`GraphModel.forward`; dense inputs are not generated here) and are
+    # also the targets, i.e. the loss is assumed to predict the token vocabulary
+    vocab_dim = next(t.dims[0].name for t in graph.tensors.values() if t.encoding == "one_hot")
     out = {}
     for ratio in ratios:
         shape = Shape(base, _ratios(graph, axis, ratio), base_depth)

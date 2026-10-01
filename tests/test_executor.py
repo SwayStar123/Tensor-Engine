@@ -1,8 +1,9 @@
 """GraphModel's execution of a graph (`torch_ops.EXECUTIONS`, `roles`): structure read from the graph, not
 from names or fixed axes."""
+import pytest
 import torch
 
-from tensor_engine import Graph, Mono, derive_for, parameterize
+from tensor_engine import Graph, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.calculus import ADAM
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -47,3 +48,26 @@ def test_normalized_residual_normalises_every_stream_dim():
     out = rec["res"][-1]                                    # (batch, positions, a, b)
     assert torch.allclose(out.pow(2).mean((-2, -1)), torch.ones(2, 5), atol=1e-5)
     assert not torch.allclose(out.pow(2).mean(-1), torch.ones(2, 5, 4), atol=1e-2)
+
+
+def test_inputs_follow_their_encoding():
+    g = Graph()
+    feats, ctx, vocab, d = g.dim("feats"), g.dim("ctx"), g.dim("vocab"), g.dim("d", width=1)
+    dense = g.linear(g.input("f", feats, encoding="dense"), d, "W_f")
+    pos = g.linear(g.input("pos", ctx, encoding="position_index"), d, "W_p")
+    g.loss(g.linear(g.norm(g.add(dense, pos, "sum"), "ln"), vocab, "head"))
+    with pytest.raises(ValueError):
+        g.input("bad", feats, encoding="positions")
+    torch.manual_seed(0)
+    model = _model(g, Shape({"feats": 16, "ctx": 5, "vocab": 8, "d": 8}, {"width": 1.0}, {}))
+    ops = {op.output.name: op for op in g.ops}
+    assert torch_ops.execution(ops["W_f"]).base_gain(ops["W_f"], model.ctx) == 0.25   # CLT
+    assert torch_ops.execution(ops["W_p"]).base_gain(ops["W_p"], model.ctx) == 1.0                  # one column
+    tokens = torch.zeros(2, 5, dtype=torch.long)
+    with pytest.raises(ValueError, match="inputs="):
+        model(tokens)
+    _, rec = model(tokens, record=True, inputs={"f": torch.randn(2, 5, 16)})
+    w = model.params["W_p__0"] * model.multiplier("W_p")
+    assert torch.allclose(rec["W_p"][0], w.T.expand(2, 5, 8))          # position t reads column t
+    rms = model.predicted_rms(5, with_rho=True)
+    assert rms["W_p"][0][1] == 0.0                                       # positions never share an index
