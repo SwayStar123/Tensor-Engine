@@ -88,10 +88,11 @@ def residual(x: torch.Tensor, branch: torch.Tensor, factor: float = 1.0) -> torc
 
 
 def normalized_residual(x: torch.Tensor, branch: torch.Tensor, step: torch.Tensor, factor: float = 1.0,
-                        eps: float = 1e-12) -> torch.Tensor:
-    """nGPT: h = x + factor * step * (branch - x), renormalised (RMS over the last dim)."""
+                        eps: float = 1e-12, n_over: int = 1) -> torch.Tensor:
+    """nGPT: h = x + factor * step * (branch - x), renormalised (RMS over the trailing ``n_over`` dims: all
+    of the stream's feature dims)."""
     h = x + factor * step * (branch - x)
-    return h * torch.rsqrt(h.pow(2).mean(-1, keepdim=True) + eps)
+    return h * torch.rsqrt(h.pow(2).mean(tuple(range(-n_over, 0)), keepdim=True) + eps)
 
 
 def rope(x: torch.Tensor, lead: int, base: float = 10000.0) -> torch.Tensor:
@@ -291,7 +292,7 @@ def _attend_predict(op: Op, xs, ctx: Context) -> Moments:
 
 def _residual_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
     if op.attrs.get("normalized"):
-        return normalized_residual(xs[0], xs[1], w, ctx.factor(op))
+        return normalized_residual(xs[0], xs[1], w, ctx.factor(op), n_over=len(op.output.dims))
     return residual(xs[0], xs[1], ctx.factor(op))
 
 
