@@ -36,17 +36,17 @@ from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.models import deep_transformer
 
 WINDOW, CHECK = 200, 50
-TUNED_COSINE = {2.0: -6.0, 8.0: -7.0}          # log2 peak angle at 2000 steps (findings)
+TUNED_COSINE = {(2.0, 1.0): -6.0, (8.0, 1.0): -7.0, (2.0, 4.0): -7.0}   # (width, depth): log2 peak at 2000 steps
 POWERS = (0.0, 0.5, 1.0, 2.0)
 
 
-def setup(width: float, seed: int):
+def setup(width: float, seed: int, depth: float = 1.0):
     geometry = PRESETS["hyperp"]
     graph = deep_transformer(modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
     rules = parameterize(d, geometry.optimizer, geometry.gauge)
     torch.manual_seed(seed)
-    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
+    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
     groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer)
     ratio = [g["lr"] for g in groups]
     return model, EngineOptimizer(groups), ratio
@@ -58,9 +58,9 @@ def evaluate(model, split) -> float:
         return float(np.mean([loss_fn(model(x)[0], y).item() for x, y in (batch(split, rng, True) for _ in range(8))]))
 
 
-def cosine(width: float, steps: int, split, seed: int = 0) -> float:
-    model, opt, ratio = setup(width, seed)
-    peak = 2 ** TUNED_COSINE[width] * (steps / 2000) ** -0.5
+def cosine(width: float, steps: int, split, seed: int = 0, depth: float = 1.0) -> float:
+    model, opt, ratio = setup(width, seed, depth)
+    peak = 2 ** TUNED_COSINE[(width, depth)] * (steps / 2000) ** -0.5
     warm = max(1, steps // 20)
     rng = np.random.default_rng(seed)
     for t in range(steps):
@@ -74,8 +74,8 @@ def cosine(width: float, steps: int, split, seed: int = 0) -> float:
     return evaluate(model, split)
 
 
-def anytime_run(width: float, checkpoints, split, seed: int = 0, powers=POWERS):
-    model, opt, ratio = setup(width, seed)
+def anytime_run(width: float, checkpoints, split, seed: int = 0, powers=POWERS, depth: float = 1.0):
+    model, opt, ratio = setup(width, seed, depth)
     hidden = [g["params"][0] for g in opt.param_groups if g["sphere"] and g["direction"] == "muon"]
     sphere = {id(g["params"][0]) for g in opt.param_groups if g["sphere"]}
     params = [g["params"][0] for g in opt.param_groups]
@@ -139,19 +139,20 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--powers", default=",".join(f"{r:g}" for r in POWERS), help="averaging powers r")
     ap.add_argument("--no-cosine", action="store_true")
+    ap.add_argument("--depth", type=float, default=1.0)
     args = ap.parse_args()
     split = data()
     checkpoints = [int(x) for x in args.checkpoints.split(",")]
     for w in (float(x) for x in args.widths.split(",")):
         powers = tuple(float(x) for x in args.powers.split(","))
-        rows, t0, peak = anytime_run(w, checkpoints, split, args.seed, powers)
-        print(f"\nd_model {int(BASE['d_model'] * w)}: noise regime from step {t0}, angle there 2^{math.log2(peak):.2f}")
+        rows, t0, peak = anytime_run(w, checkpoints, split, args.seed, powers, args.depth)
+        print(f"\nseed {args.seed} depth x{args.depth:g} d_model {int(BASE['d_model'] * w)}: noise regime from step {t0}, angle there 2^{math.log2(peak):.2f}")
         cols = ["last"] + [f"avg r{r:g}" for r in powers]
         print("    T   cosine@T (peak 2^)    anytime: log2 eta  " + "  ".join(f"{c:>8s}" for c in cols))
         for row in rows:
             T = row["t"]
-            base = float("nan") if args.no_cosine else cosine(w, T, split, args.seed)
-            k = TUNED_COSINE[w] - 0.5 * math.log2(T / 2000)
+            base = float("nan") if args.no_cosine else cosine(w, T, split, args.seed, args.depth)
+            k = TUNED_COSINE[(w, args.depth)] - 0.5 * math.log2(T / 2000)
             print(f"{T:5d}   {base:.4f} ({k:5.2f})          {math.log2(row['eta']):6.2f}     "
                   + "  ".join(f"{row[c]:8.4f}" for c in cols), flush=True)
 
