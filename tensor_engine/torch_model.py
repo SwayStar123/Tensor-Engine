@@ -42,8 +42,11 @@ class Shape:
         d = graph.dims[dim_name]
         return max(1, round(self.base[dim_name] * d.size.value(self.ratios)))
 
-    def blocks(self, stream: str) -> int:
-        return max(1, round(self.base_depth[stream] * self.ratios.get("depth", 1.0)))
+    def blocks(self, graph: Graph, stream: str) -> int:
+        """Number of blocks of a stream: its base depth scaled by the stream's own depth (`Graph.stream`'s
+        ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
+        depth = graph.tensors[stream].producer.attrs["depth"]
+        return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
 
 
 class GraphModel(torch.nn.Module):
@@ -73,7 +76,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             if op.param is None:
                 continue
-            copies = shape.blocks(self.in_block[op]) if op in self.in_block else 1
+            copies = shape.blocks(graph, self.in_block[op]) if op in self.in_block else 1
             for layer in range(copies):
                 key = self.key(op.param.name, layer)
                 if key not in self.params:   # shared parameters are created at their first use
@@ -165,7 +168,7 @@ class GraphModel(torch.nn.Module):
                 continue
             if op in self.in_block:
                 block = self.blocks[self.in_block[op]]
-                for layer in range(self.shape.blocks(self.in_block[op])):
+                for layer in range(self.shape.blocks(self.graph, self.in_block[op])):
                     for block_op in block.ops:
                         run(block_op, layer)
                     values[block.stream] = values[block.output]

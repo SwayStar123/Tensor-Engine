@@ -30,7 +30,7 @@ for distinct in (256, 4, 1):
     gen = torch.Generator(device="cuda").manual_seed(1234)
     tok = torch.randint(0, distinct, (8, 32), device="cuda", generator=gen)
     tgt = (tok * 7 + 3) % 256
-    L = m.shape.blocks("stream")
+    L = m.shape.blocks(graph, "stream")
     W0 = [m.params[m.key("W_down", l)].detach().clone() for l in range(L)]
     opt = torch.optim.Adam(param_groups(m, 3e-3, 1e-12))
     with torch.no_grad():
