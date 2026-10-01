@@ -76,6 +76,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - choose Muon's rank regime (flat vs `rank="one"`) from batch x positions vs width;
    - r^-1/2 fluctuation corrections after init;
    - longer-horizon depth checks in the limit.
+   - `unit_scores` (independent Q/K, growing head_dim, unit scores): the limit says scores grow ~ r^1/2 at
+     step 2, but finite width shows none up to r = 64 over 3 steps (RMS ~1.1-1.4). Either a tiny coefficient
+     or the limit is wrong there: investigate.
 6. **Cross-architecture validation** (agent running; the project's end goal):
    - lr transfer on ViT, MLP-Mixer/CNN and LoRA through the frontend;
    - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned AdamW;
