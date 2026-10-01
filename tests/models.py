@@ -86,7 +86,8 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     normalized = stream == "normalized"
     x = g.linear(g.input("tokens", vocab), d, "embed")
     if pos_embed:
-        x = g.add(x, g.linear(g.input("positions", g.dim("ctx")), d, "pos_embed"), "embed+pos")
+        positions = g.input("positions", g.dim("ctx"), encoding="position_index")
+        x = g.add(x, g.linear(positions, d, "pos_embed"), "embed+pos")
     h = g.stream(g.norm(x, "embed_norm", gain=False) if normalized else x, "stream", depth=Mono.of(depth=1))
     a = h if normalized else g.norm(h, "ln_attn")
     q, k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "qkv")
@@ -164,7 +165,7 @@ def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
     heads = {0: g.dim("heads0", width=1), 1: g.dim("heads1", width=1)}
     ff = {0: g.dim("ff0", width=1), 1: g.dim("ff1", width=1)}
 
-    cond = g.norm(g.linear(g.input("fourier", d_map), d_map, "time_in"), "map_in")
+    cond = g.norm(g.linear(g.input("fourier", d_map, encoding="dense"), d_map, "time_in"), "map_in")
     a, gate = g.linear(g.norm(cond, "map.norm"), d_map, "map.up"), g.linear(g.norm(cond, "map.norm2"), d_map, "map.gate")
     cond = g.norm(g.add(cond, g.linear(g.mul(a, g.act(gate, "gelu"), "map.geglu"), d_map, "map.down"), "map.res"), "map_out")
 
@@ -186,7 +187,7 @@ def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
         u = g.mul(g.linear(m, ff[level], f"{name}.up"), g.act(g.linear(m, ff[level], f"{name}.gate"), "gelu"), f"{name}.geglu")
         return g.residual(h, g.linear(u, w[level], f"{name}.down"), f"{name}.res_ff", scale=branch_scale, free_axes=(axis,))
 
-    x = g.linear(g.input("patches", patch), w[0], "patch_in")
+    x = g.linear(g.input("patches", patch, encoding="dense"), w[0], "patch_in")
     enc = layer(g.stream(x, "enc", depth=Mono.of(depth_outer=1)), 0, "enc", outer_scale, "depth_outer")
     merged = g.linear(g.slice(enc, (folded,), "fold"), w[1], "merge")
     mid = layer(g.stream(merged, "mid", depth=Mono.of(depth_mid=1)), 1, "mid", mid_scale, "depth_mid")

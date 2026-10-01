@@ -10,8 +10,9 @@ representative block is instantiated ``L`` times with separate parameters.
 Sequence semantics: activations have shape ``(batch, seq, *feature_dims)``. The
 attention ops pair positions: ``contract`` produces scores for every (query, key)
 pair, ``softmax`` normalises over causal keys, ``attend`` sums values over keys.
-Inputs are token ids (one-hot over the input dim); an input named "positions" is the one-hot
-position index instead (for learned position embeddings). The loss is cross-entropy.
+Inputs are built by their declared encoding (`Graph.input`): token ids one-hot over the input dim,
+the one-hot position index (for learned position embeddings), or dense features passed in.
+The loss is cross-entropy.
 
 What each op kind does (its execution, parameter init, init-RMS prediction and base constants) is its
 entry in the registry `torch_ops.EXECUTIONS`; the repeated blocks come from `roles.blocks`.
@@ -124,8 +125,7 @@ class GraphModel(torch.nn.Module):
 
         for t in self.graph.tensors.values():
             if t.producer is None:
-                size = self.ctx.numel(t.dims)
-                state[t] = (1.0, 1.0 / size if input_rho is None else input_rho)
+                state[t] = ops.ENCODINGS[t.encoding].moments(self.ctx.numel(t.dims), input_rho)
         self._walk(run, state)
         return out
 
@@ -176,22 +176,31 @@ class GraphModel(torch.nn.Module):
             else:
                 run(op, 0)
 
-    def forward(self, tokens: torch.Tensor, record: bool = False, retain_grad: bool = False):
+    def forward(self, tokens: torch.Tensor | None, record: bool = False, retain_grad: bool = False,
+                inputs: Mapping[str, torch.Tensor] | None = None):
         """Returns logits for each loss input and, if ``record``, every tensor (block tensors per layer).
 
+        Graph inputs are built by their encoding (`Graph.input`): one-hot inputs from ``tokens`` (batch,
+        positions), position-index inputs from the positions, dense inputs only from ``inputs`` (name ->
+        (batch, positions, *dims)), which may also give any other input directly.
         With ``retain_grad`` the recorded tensors stay in the autograd graph and keep their
         gradients after ``backward()``, for gradient diagnostics.
         """
         self._retain = retain_grad
         values: dict[Tensor, torch.Tensor] = {}
         recorded: dict[str, list[torch.Tensor]] = {}
+        given = dict(inputs or {})
         for inp in (t for t in self.graph.tensors.values() if t.producer is None):
-            size = self.shape.size(self.graph, inp.dims[0].name)
-            if inp.name == "positions":
-                ids = torch.arange(tokens.shape[1], device=tokens.device).expand_as(tokens)
-                values[inp] = F.one_hot(ids, size).float()
-            else:
-                values[inp] = F.one_hot(tokens, size).float()
+            if inp.name in given:
+                values[inp] = given[inp.name]
+                continue
+            build = ops.ENCODINGS[inp.encoding].build
+            if build is None:
+                raise ValueError(f"input {inp.name!r} is {inp.encoding}: pass it as forward(..., inputs={{"
+                                 f"{inp.name!r}: tensor}})")
+            if tokens is None:
+                raise ValueError(f"input {inp.name!r} is built from token ids, but tokens is None")
+            values[inp] = build(tokens, self.shape.size(self.graph, inp.dims[0].name))
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
