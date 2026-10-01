@@ -88,14 +88,24 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
 def anytime(exps: ScheduleExponents, tokens_seen: float, tokens_at_start: float) -> dict[str, float]:
     """The same rules for a run with no planned length (anytime training).
 
-    A run that may stop at any point can only use, after t tokens, the hyperparameters of a run of
-    length t. The power laws above are self-similar under that reading, so the schedule
-    h(t) = h(t0) (t / t0)^p, with p each rule's "tokens" exponent, is the fixed point of the duration
-    rules: lr ~ t^-1/2 for normalising optimizers in the noise regime, 1 - beta ~ 1/t (a running
-    average whose window grows with t, i.e. polynomial iterate averaging), coupled weight decay
-    ~ t^-1/2. It applies from where the noise regime starts (``tokens_at_start``); before that, in the
-    signal regime, nothing depends on duration. Which regime holds is not derivable here; it is a
-    measured input (e.g. the windowed coherence of the weights' motion, `experiments/anytime.py`).
+    The schedule h(t) = h(t0) (t / t0)^p, with p each rule's "tokens" exponent: lr ~ t^-1/2 for
+    normalising optimizers in the noise regime, 1 - beta ~ 1/t, coupled weight decay ~ t^-1/2. It
+    applies from where the noise regime starts (``tokens_at_start``); before that, in the signal regime,
+    nothing depends on duration. Which regime holds is not derivable here; it is a measured input (the
+    windowed coherence of the weights' motion, `EngineOptimizer(anytime=True)`).
+
+    What this rests on (an assumption, stated; audit item 8):
+    * It is *not* the iso-horizon invariant: under lr ~ t^-1/2 the injected noise sum_s tau_s ~
+      sum_s eta_s^2 grows as log(t / t0), not held fixed.
+    * It reads "a run stopped at t should use the hyperparameters of a length-t run" adiabatically: the
+      iterate's relaxation time ~ 1/(eta h) ~ t^1/2 << t, so only the noise of the last relaxation window
+      matters and the iterate tracks the constant-eta(t) noise floor. Optimal short-horizon schedules are
+      not prefixes of longer ones (Complete(d)P), so this is an approximation of the best per-length run.
+    * Stochastic approximation: t^-1/2 is right only with iterate averaging (Polyak-Ruppert); the last
+      iterate is suboptimal (measured: 0.02-0.05 worse than the average).
+    * The 1 - beta ~ 1/t rule is derived for the optimizer's EMAs (momentum, second moments).
+      `EngineOptimizer(anytime=True)` applies it to a separate iterate average and keeps momentum and
+      beta2 fixed; whether those should follow it too is untested.
     Returns the multipliers of lr, eps, weight_decay and one_minus_beta relative to their values at
     ``tokens_at_start``.
     """

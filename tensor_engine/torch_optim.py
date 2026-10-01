@@ -440,6 +440,11 @@ class CurvatureFeedback:
     the loss point moves ~0.5-0.66 t* at every width; c = 0.5-0.7 lands within 0.002-0.007 of the tuned
     angle, c = 1 runs away. Until the first measurement the DoG estimate is used.
 
+    Assumption (audit): t* uses the Euclidean Hessian of the loss in the parameters. The step is
+    retracted to the sphere, which adds -(grad . W) |s|^2 / |W|^2 to the second-order term along s; it
+    vanishes for scale-invariant matrices but not for, e.g., the head, whose norm sets the logit
+    temperature. The fitted c absorbs this bias.
+
     Schedule: the first measurement is at step ``first``; the gap to the next is a fifth of the steps
     so far, between ``min_gap`` (default: ``first``) and ``every``. ``max_rise``: a rising target is followed directly, up to
     that factor per measurement (None: every target is smoothed in log space). Defaults: every 100
