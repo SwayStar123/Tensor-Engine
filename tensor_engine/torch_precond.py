@@ -225,8 +225,6 @@ def chain_direction(kind: str, g: torch.Tensor, state: dict, t: int, betas, eps:
                     stat_beta: float = 0.99, e_left: float = 0.25, e_right: float = 0.25, every: int = 10) -> torch.Tensor:
     """The update direction (per unit lr) of the executor named ``kind`` for matrix gradient g at step t,
     updating ``state``. betas[0] = 0 drops the first moment of the EMA-based kinds (schedule-free's z step)."""
-    if kind == "muon":
-        eps = 1e-7      # (kept as before the registry: no engine eps for Muon here; fixed separately)
     return executor_named(kind).step(g, state, t, betas, eps, momentum, False, stat_beta=stat_beta, e_left=e_left,
                                      e_right=e_right, every=every)
 

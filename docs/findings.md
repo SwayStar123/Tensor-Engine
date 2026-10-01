@@ -57,6 +57,20 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-01 — Generality refactor: fixes
+
+Behaviour changes made while moving execution knowledge into per-transform / per-primitive registries
+(`torch_precond.EXECUTORS`, ...). Each is its own commit; the execution golden
+(`tests/golden/execution.txt`) moved only where stated.
+
+- **ChainOptimizer's Muon now uses the engine's eps.** `torch_precond.chain_direction("muon")` called
+  `orthogonalise` with its default eps 1e-7 instead of the group's eps, which `EngineOptimizer` passes
+  (the `Orthogonal.eps` rule: eps damps the normalisation by ||G||_F and scales with the gradient). With
+  one executor per transform the two paths now share the step, so ChainOptimizer runs the rule the
+  engine derived. Affects only runs with ChainOptimizer(kind="muon") (`experiments/calculus_transfer.py`,
+  `update_gain.py`); at their gradient sizes eps is negligible against ||G||_F unless the derived eps
+  is large.
+
 ## 2026-10-01 — Anytime decay exponent: the noisy-quadratic prediction (alpha = gamma ~ 1/3) is falsified
 
 **Hardened eval** (`experiments/anytime_eval.py`, test loss, r chosen on validation; cosine tuned per
