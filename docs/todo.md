@@ -20,11 +20,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5a. ~~Zero-init embeddings~~: architecture-dependent (helps nanoGPT, dead start on the modern
     model). Under HyperP the embedding init does not matter.
 5b. ~~Head angle drift~~: not reproduced on the modern transformer (2^-2.3 at both widths, ~0.005 nats).
-5c. **Angle-space lr-free (HyperP + engine rules)**: momentum-corrected DoG finds the constant-lr
-    optimum angle at both widths with no lr (beats tuned constant by 0.01-0.03) but trails tuned
-    cosine by 0.05. Schedule-free on the sphere + angle DoG: lr-free within 0.03 of tuned cosine at
-    both widths. Next: stability-type criterion for schedule-free's larger optimal angle (DoG lands
-    1-2 octaves low); depth transfer; longer runs; more seeds.
+5c. **Angle-space lr-free (HyperP + engine rules)**: sphere + schedule-free + `CurvatureFeedback`
+    (c = 1/2) is within ~0.01 of tuned schedule-free, ~0.02-0.03 behind tuned cosine (0.016 at 128 with
+    averaging power r = 1). Open, in order:
+    - why averaging cannot replace annealing a fixed angular step: on the sphere cosine gains 0.04-0.06
+      and schedule-free ~0.003 (findings). Ideas: a principled averaging weight; anneal by the
+      measured Euclidean-equivalent norm growth (the orthogonal-step virtual radius is ~4x too strong).
+    - depth: the curvature target is below the best angle early in deep-model training (measuring
+      sooner does not help).
 
 ## P2 — connect to reality
 
@@ -46,8 +49,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 9. ~~Compositional optimizer calculus~~ (done: `calculus.py`, reproduces Qiu et al. Table 1 + depth +
    blocking + grafting + stable-rank knob; torch execution in `torch_precond`). The hand-written
-   classes are gone (SGD/ADAM/MUON are chains). Remaining: torch Sphere(Chain) execution; SOAP's stable-rank envelope (it
-   transfers ~65% of the way between the rank-one and dense rules, findings).
+   classes are gone (SGD/ADAM/MUON are chains). Torch execution of any chain, also on the sphere, is done. SOAP's drift is explained: measured
+   spread (0.75, 0.2) -> rules that transfer within 0.36 octave (findings). Remaining: predict the
+   spread exponents from theory (gradient covariance spectrum), or measure them in the frontend
+   (with P_eff, item 5).
 10. **O(1) constants.** Measured (findings): per-group constants matter (~0.05 nats), differ by up
     to ~5x (embed vs hidden) and transfer across width. Equal-change theories overshoot. The
     greedy quadratic model is within ~1 octave but recovers only ~1/4 of the gain. Open: a theory

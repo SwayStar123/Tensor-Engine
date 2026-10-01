@@ -3,6 +3,147 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — SOAP's drift explained by a measured spread; the derived rule transfers
+
+**Calculus.** `Rotated(spread=s)` or `spread=(s_left, s_right)`. With full-rank EMA statistics a
+step's rotated gradient is not one coordinate. On each rotated side its mass spreads over fan^s
+coordinates. Adam makes each of them O(1), and rotations keep the Frobenius norm. So the entries move
+(1 - s) of the way from the rank-one value to Adam's O(1):
+- s = 0 is Qiu et al.'s rule (hidden lr constant);
+- s = 1 is exactly Adam's rules (tested);
+- in between, the hidden lr is n^-(s_left + s_right)/2.
+The theory does not fix s. It is a structural input, like P_eff.
+
+**Measured spread** (`experiments/soap_spectrum.py`; SOAP with Adam's rules, near-optimal at every
+width, 300 steps). Participation ratio of the current gradient's energy over SOAP's eigenbases,
+geometric mean over hidden matrices:
+
+| quantity | 128 | 256 | 512 | exponent |
+|---|---:|---:|---:|---:|
+| gradient energy over L's eigenbasis (output side) | 26 | 52 | 74 | +0.75 |
+| gradient energy over R's eigenbasis (input side) | 4.7 | 6.1 | 6.3 | +0.20 |
+| eigenvalue participation of L | 30 | 39 | 56 | +0.46 |
+| eigenvalue participation of R | 5.6 | 5.5 | 5.4 | -0.02 |
+
+- Backward signals spread over more directions as width grows; layer inputs stay concentrated in a
+  handful of directions.
+- Predicted hidden lr: n^-(0.75 + 0.20)/2 = n^-0.48.
+
+**Independent check: logit change per unit lr** (`experiments/update_gain.py`). After 300 steps,
+the next update per unit base lr (a dry run, state restored); its linear logit change vs width.
+With correct rules it is width-independent, and its slope predicts the drift without a sweep:
+
+| rules | gain slope per octave | predicted drift 128->512 | measured drift |
+|---|---:|---:|---:|
+| Adam | -0.14 | +0.3 | 0.0 |
+| Muon | -0.20 | +0.4 | -0.2 |
+| Shampoo | +0.03 | -0.05 | 0.0 |
+| Lion | +0.22 | -0.4 | -0.3 |
+| SOAP with Adam's rules | -0.41 | +0.8 | +0.6 |
+| SOAP with its own rules | -0.28 | +0.6 | **-1.3** |
+
+- Within ~0.5 octave when the rules are near-correct.
+- It fails for SOAP's own rules: width 512 then trains 1.3 octaves too hot, a different, self-limited
+  state. **The probe is only trustworthy near the optimum.**
+- Under Adam's rules the hidden-matrix gain falls 0.48 per octave, so the gain-flat hidden lr is
+  n^-0.52. This agrees with the spread measurement.
+
+**Not basis staleness.** With the eigenbases refreshed every step (`--precondition-every 1`) the drift
+remains: 2^-8.00 -> 2^-9.62. Losses improve (1.079 / 0.949 vs 1.088 / 0.964).
+
+**Validation** (`calculus_transfer --optimizers soap@soap_measured`: SOAP with the engine's rules for
+spread (3/4, 1/5); 1000 steps; 1-octave grid):
+
+| rules | best lr 128 -> 512 | drift | best loss 512 |
+|---|---|---:|---:|
+| rank-one (Qiu et al.) | 2^-8.02 -> 2^-9.3 | -1.3 | 0.964 |
+| Adam's (dense) | 2^-7.24 -> 2^-6.65 | +0.6 | 0.968 |
+| **measured spread** | 2^-7.68 -> 2^-8.04 | **-0.36** | **0.962** |
+
+The residual -0.36 matches the bracket: the sweeps put the effective exponent at ~0.65, vs 0.48 here.
+**Established:** SOAP's drift is the rotated gradient's spread, a measurable structural input.
+Feeding it to the calculus gives a rule that transfers to within ~1/3 octave over 4x width.
+**Not established:** a theory that predicts the spread exponents from the architecture or data.
+
+## 2026-10-01 — Schedule-free on the sphere: the sphere helps cosine, not schedule-free
+
+**Mechanism (hypothesis, supported).** In Euclidean training the hidden matrices' norms grow:
+||z_t|| / ||z_0|| = 1.09 / 1.26 / 1.64 / 2.11 / 2.78 at steps 100 / 200 / 500 / 1000 / 2000
+(muP Adam schedule-free, d_model 128; `experiments/sf_norm_growth.py`), ~t^0.4 over the second half.
+- The network is nearly scale-invariant in each normalised matrix, so only the average's direction
+  matters.
+- A uniform mean of z_t weights each direction by its norm, so later iterates count more: implicit
+  polynomial averaging with power ~0.3-0.4.
+- On the sphere every z_t has the same norm. Early, worse directions count fully.
+
+**Test** (`EngineOptimizer(sf_r=r)`: weights t^r (running max lr)^2, the reference's ``r``;
+`angle_free --sf-r`; HyperP, 2000 steps, seed 0). Tuned schedule-free:
+
+| d_model | angle | r = 0 | r = 0.5 | r = 1 | r = 2 |
+|---|---|---:|---:|---:|---:|
+| 128 | 2^-4 | — | — | 0.960 | 0.956 |
+| 128 | 2^-3.5 | — | 0.951 | 0.950 | — |
+| 128 | 2^-3 | 0.958 | **0.946** | **0.947** | 0.952 |
+| 128 | 2^-2.5 / 2^-2 | — | 0.955 | 0.957 / 0.968 | — / 0.966 |
+| 512 | 2^-3.5 | — | — | 0.854 | — |
+| 512 | 2^-3 | **0.852** | — | 0.853 | — |
+| 512 | 2^-2.5 | — | — | 0.855 | — |
+
+Tuned cosine is 0.940 / 0.831.
+- **At 128**, r = 0.5-2 all beat uniform averaging; r ~ 0.5-1 closes 0.012 of the 0.018 gap.
+- **At 512** r = 1 changes nothing, and the gap there is larger (0.021).
+- Euclidean control (muP Adam, 128): r = 1 gains only 0.002 (0.977 vs 0.979 at 2^-5). As predicted,
+  Euclidean schedule-free already has the late weighting.
+- lr-free recipe (curvature feedback, c = 1/2) with r = 1: 0.956 at 128 (vs 0.965 with r = 0; tuned
+  cosine 0.940); 0.858 at 512 (vs 0.854).
+
+**Reframed by the Euclidean control at 512** (muP Adam, 2000 steps, seed 0):
+
+| d_model | geometry | tuned cosine | tuned schedule-free |
+|---|---|---:|---:|
+| 128 | Euclidean (muP) | 0.999 | 0.979 |
+| 128 | sphere (HyperP) | **0.940** | 0.958 (r = 1: 0.947) |
+| 512 | Euclidean (muP) | 0.869 | 0.855 |
+| 512 | sphere (HyperP) | **0.831** | 0.852 (r = 1: 0.853) |
+
+- Schedule-free does not get worse on the sphere. It barely gains from it: 0.855 -> 0.852 at 512.
+- Cosine gains 0.04-0.06.
+- In Euclidean scale-invariant training the angular step decays implicitly as ||W|| grows (2.8x here),
+  so explicit decay adds little. On the sphere only an explicit schedule anneals the angle.
+- **So the open question is why averaging cannot substitute for annealing a fixed angular step.**
+  Schedule-free's equivalence to a decaying schedule is a convex-case result.
+- Late-iterate weighting (r ~ 0.5-1) is part of it at 128, not at 512.
+
+**Tested and rejected: virtual radius** (`EngineOptimizer(virtual_radius=True)`). This decays the
+sphere angle by the radius a free matrix would reach with orthogonal steps,
+eta / sqrt(1 + sum eta_s^2). Schedule-free, 128: 0.970 / 0.967 / 0.976 at nominal 2^-3 / -2 / -1,
+worse than without it (0.958). The decay is far stronger (~10x by the end) than the real Euclidean
+norm growth (2.8x): Adam's steps are not orthogonal to W.
+
+## 2026-10-01 — Curvature feedback at depth: measuring sooner does not help
+
+The lr-free recipe trailed tuned schedule-free at depth x4 (0.882 vs 0.859). The angle climbed slowly
+(2^-6.1 at step 100, 2^-4.2 at the end vs tuned 2^-4). Variants of `CurvatureFeedback`'s schedule
+(`first`, `min_gap`, `max_rise`; d_model 128, 2000 steps, c = 1/2, schedule-free):
+
+| schedule | depth x1 | depth x4 |
+|---|---:|---:|
+| original: DoG until step 100, then every 100, log-smoothed | 0.965 / 0.973 (seeds 0 / 1) | 0.882 / 0.879 |
+| from step 10, gaps t/5 in [10, 100], rises followed up to x2 | 0.993 / 0.986 | 0.870 |
+| from step 10, same gaps, always smoothed | 0.999 | 0.881 |
+| DoG until 100, then gaps t/5 in [20, 100], rises up to x2 | 0.969 (median of 2) | 0.876 (median of 2) |
+
+- **Measuring from step 10 hurts** at depth 1, with either smoothing. Near init the curvature allows
+  large steps; the matrices move 0.50 rad by step 50 vs 0.33. Skipping the angle-DoG phase removes
+  a natural warmup.
+- **With the warmup kept**, faster tracking afterwards is neutral at depth 1 and within seed noise at
+  depth x4 (0.876 vs 0.879-0.882).
+- At depth x4 the first curvature measurement pulls the angle *down* from the DoG estimate
+  (2^-5.2 -> 2^-6.1 at step 100). So early in deep-model training the greedy curvature step is
+  smaller than the best constant angle; it is not slow adaptation.
+- The defaults stay the original schedule. Open: what early-training criterion schedule-free's
+  optimum follows at depth.
+
 ## 2026-10-01 — Calculus-derived rules transfer in training: Adam, Muon, Shampoo, Lion; SOAP drifts
 
 `experiments/calculus_transfer.py`. Setup:
@@ -170,7 +311,7 @@ steps).
 intrinsic mean; nlerp lags for far-apart points). Best tuned: 0.9585 at 128 and 0.8549 at 512, vs
 0.9577 / 0.8521 extrinsic. Curvature recipe at 128: 0.9652, identical. So how the sphere average is
 formed does not matter. The gap is intrinsic to schedule-free on this constrained geometry; its
-mechanism is open.
+mechanism is open. (Refined above: the sphere helps cosine far more than schedule-free.)
 
 **Curvature along schedule-free steps** (`experiments/sf_curvature.py`): t* = -g.s / s'Hs along the
 optimizer's update direction at y, on a held-out batch, median over training:
@@ -206,7 +347,7 @@ then t* every 100 steps, smoothed in log space; 2000 steps, seed 0):
   - Depth x4: 0.882, vs angle DoG 0.872 and tuned schedule-free 0.859. The angle climbs slowly
     (2^-6.1 at step 100, only 2^-4.2 at the end vs tuned 2^-4), so it spends most of training
     under-stepped. The feedback adapts too slowly at depth. Fix to try: measure more often early, or
-    drop the log-smoothing while the angle is still rising.
+    drop the log-smoothing while the angle is still rising. (Tried, above: neither helps beyond seed noise.)
 - **Without schedule-free it fails** (momentum HyperP + `CurvatureFeedback`, 2000 steps). The angle
   rises throughout training at every c (e.g. 2^-8.5 -> 2^-6.7 at c = 0.25, 2^-6.5 -> 2^-3.7 at c = 1).
   Loss is 1.08-1.42 vs tuned cosine 0.966 / 0.840. Along a momentum direction t* keeps growing with

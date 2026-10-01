@@ -178,7 +178,11 @@ standard modern-transformer parameterizations. So:
   `tests/references.py`.
 - Batch and duration exponents in HyperP are empirical, not derived.
 - Averaging (schedule-free) on a hypersphere: implemented as the extrinsic mean (renormalise z, x, y);
-  works (findings), but its best angle is set by stability, not the coherence criterion.
+  works, but its best angle is set by stability (curvature feedback), and on the sphere cosine decay
+  gains 0.04-0.06 while schedule-free gains ~0 (Euclidean scale-invariant training decays the angle
+  implicitly as ||W|| grows). Why averaging cannot replace that annealing is open (findings).
+- SOAP's lr drift is the rotated gradient's spread, a structural input (`Rotated(spread=...)`),
+  measured ~(0.75, 0.2); not yet predicted from theory.
 - Depth coherence: the *total* stream change adds incoherently at practical depths because
   propagated changes dominate by a constant; blocks' own updates are coherent as CompleteP assumes
   (see `docs/findings.md`). The crossover is an O(1)-constant question.
