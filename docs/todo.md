@@ -77,6 +77,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned AdamW;
    - 3 seeds, held-out selection.
 
+- Frozen (non-trained) parameters: `Param` has no trainable flag, so derivations assume every parameter trains. With a
+  frozen random readout (or a frozen LoRA base) the change is only W·Δh (CLT ~ n^-1/2), not the trained rule. Add
+  `Param.trainable` (default True) whose rules skip updates (solve.py: mu / grown None; parameterize: no lr; executor:
+  not in an optimizer group). Found by the cross-architecture suite (LoRA). (Sphere optimizers now skip zero-init
+  matrices: `calculus.Sphere.on_sphere`, round 2.)
+
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval).
@@ -123,6 +129,19 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     axis; the u-muP vs muS embedding-lr question.
 
 ## P3 — larger refactors
+
+- **TorchLean / FloatLib (later).** github.com/lean-dojo/TorchLean (MIT; arXiv 2602.22631) is a Lean 4
+  framework for neural networks: typed graph IR with semantics, verified autograd, CROWN/IBP certificate
+  checking. It depends on FloatLib (proved rounding semantics, certified intervals).
+  As of 2026-10-01 TorchLean is v0.1.0 with daily API churn. It pins Lean 4.34.0 / Mathlib v4.34.0
+  (ours: 4.34.1) and builds with warningAsError. It is documented for Windows/WSL; it is untested
+  natively here.
+  Look into:
+  - FloatLib for certified interval evaluation in the nondegeneracy certificates (P0.3);
+  - TorchLean's bound-propagation soundness as the template for rule-level verification (P0.2);
+  - its layer specs to replace `formal/.../Ops*.lean` once its API settles (or vendor files).
+  First step: a scratch-directory spike checking that FloatLib (then TorchLean) builds as a dependency
+  of `formal/` on this machine.
 
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). Need a theory that includes
     the long horizon, or online estimation of a few per-group scalars.
