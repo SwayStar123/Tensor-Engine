@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from tensor_engine.prodigy import ScaledProdigy
+from experiments.prodigy import ScaledProdigy
 
 REF = Path(__file__).resolve().parent.parent / "references" / "prodigy"
 

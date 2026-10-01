@@ -554,7 +554,8 @@ def walk_section() -> list[str]:
     import numpy as np
 
     from tensor_engine import walk
-    from tensor_engine.torch_optim import momentum_walk, noise_walk as simulate
+    from tensor_engine.torch_optim import momentum_walk
+    from tests.walk_simulation import noise_walk as simulate
     out = []
     rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
     for direction in ("sgd", "adam", "lion", "muon", "shampoo", "soap"):

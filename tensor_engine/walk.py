@@ -33,7 +33,7 @@ from per-shape measured maps differ from it by <= 1% (64^2 to 1024^2, aspect rat
 Approximations, so a mismatch with simulation can be traced: Marchenko-Pastur is the large-matrix
 singular-value law; h is shape-independent; preconditioner statistics are constant; the walk is
 stationary (the filter has settled) and on a flat sphere (`EngineOptimizer` corrects for curvature).
-The simulator `torch_optim.noise_walk` is the test oracle.
+The simulator `tests/walk_simulation.noise_walk` is the test oracle.
 """
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99), mo
                schedule_free: bool = False) -> dict[int, float]:
     """Derived angle moved over each window of steps, in units of the step angle, by a sphere matrix
     updated like ``group`` (direction, per, side; normalised steps) on pure-noise gradients. Same
-    meaning as the simulator `torch_optim.noise_walk`."""
+    meaning as the simulator `tests/walk_simulation.noise_walk`."""
     if not (group.get("sphere") and group.get("step") == "normalized"):
         raise ValueError("the derived walk is in step-angle units: normalised steps on a sphere only")
     kappa, r = lag_correlation(*momentum_filter(group["direction"], betas, momentum, schedule_free))

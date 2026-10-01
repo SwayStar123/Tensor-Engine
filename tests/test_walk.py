@@ -1,4 +1,4 @@
-"""The derived pure-noise walk (`walk.noise_walk`) against its simulation (`torch_optim.noise_walk`)."""
+"""The derived pure-noise walk (`walk.noise_walk`) against its simulation (`tests/walk_simulation.noise_walk`)."""
 import math
 
 import numpy as np
@@ -6,7 +6,9 @@ import pytest
 import torch
 
 from tensor_engine import walk
-from tensor_engine.torch_optim import momentum_walk, noise_walk as simulate, orthogonalise
+from tensor_engine.torch_optim import momentum_walk, orthogonalise
+
+from .walk_simulation import noise_walk as simulate
 
 WINDOWS = (10, 50, 200)
 

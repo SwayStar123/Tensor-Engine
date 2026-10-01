@@ -25,7 +25,7 @@ lr-free ones take no lr:
                Prodigy + cosine does);
   prodigy      reference Prodigy (references/prodigy), lr = 1, PyTorch default init, constant;
   prodigy-cos  the same with cosine annealing to 0 (the README's recommendation);
-  eprodigy-cos `tensor_engine.prodigy.ScaledProdigy`: one d, each group scaled by its engine mup lr ratio,
+  eprodigy-cos `experiments.prodigy.ScaledProdigy`: one d, each group scaled by its engine mup lr ratio,
                engine mup init, cosine;
   adamg-cos    AdamG (from the paper's Algorithm 2; experiments/xarch_adamg.py), eta_k cosine from 1 to 0
                as in the paper's experiments; PyTorch default init;
@@ -55,7 +55,7 @@ import torch.nn.functional as F
 from tensor_engine import derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.prodigy import ScaledProdigy
+from experiments.prodigy import ScaledProdigy
 from tensor_engine.torch_optim import EngineOptimizer
 from experiments.models import ResNet, ViT
 from experiments.models.lora import load_base, lora_gpt
