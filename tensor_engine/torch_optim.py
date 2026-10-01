@@ -292,15 +292,16 @@ class CurvatureFeedback:
     the loss point moves ~0.5-0.66 t* at every width; c = 0.5-0.7 lands within 0.002-0.007 of the tuned
     angle, c = 1 runs away. Until the first measurement the DoG estimate is used.
 
-    Because t* grows with the angle, reaching the fixed point takes several measurements. The first
-    is at step ``first``; the gap to the next is a fifth of the steps so far, between ``first`` and
-    ``every`` (so early training is measured often, later every ``every`` steps). A rising target is
-    followed directly, up to ``max_rise`` times per measurement; a falling one is smoothed in log space
-    (``first=every, max_rise=None`` reproduces the original fixed-interval, always-smoothed controller).
+    Schedule: the first measurement is at step ``first``; the gap to the next is a fifth of the steps
+    so far, between ``first`` and ``every``. ``max_rise``: a rising target is followed directly, up to
+    that factor per measurement (None: every target is smoothed in log space). Defaults: every 100
+    steps from step 100, always smoothed. Measuring from step 10 hurt (0.993-0.999 vs 0.965, d_model
+    128): near init the curvature allows large steps, and skipping the angle-DoG phase (a natural
+    warmup) moves the sphere matrices too far early (docs/findings.md).
     """
 
-    def __init__(self, optimizer: EngineOptimizer, c: float = 0.5, every: int = 100, first: int = 10,
-                 max_rise: float | None = 2.0):
+    def __init__(self, optimizer: EngineOptimizer, c: float = 0.5, every: int = 100, first: int = 100,
+                 max_rise: float | None = None):
         if not optimizer.lr_free:
             raise ValueError("CurvatureFeedback drives an lr_free EngineOptimizer")
         self.opt, self.c, self.every, self.first, self.max_rise = optimizer, c, every, first, max_rise

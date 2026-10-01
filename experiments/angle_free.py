@@ -66,7 +66,7 @@ def momentum_walk(t: int, beta: float = None) -> float:
 
 def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 1e-3, eta: float | None = None,
         depth: float = 1.0, preset: str = "hyperp", curv_c: float = 0.6, curv_every: int = 100,
-        sphere_average: str = "extrinsic", sf_beta: float = 0.9, curv_first: int = 10, curv_rise: float = 2.0,
+        sphere_average: str = "extrinsic", sf_beta: float = 0.9, curv_first: int = 100, curv_rise: float = 0.0,
         sf_r: float = 0.0):
     geometry = PRESETS[preset]
     graph = deep_transformer(modern=True)
@@ -139,7 +139,7 @@ def main():
     ap.add_argument("--steps", type=int, default=488)
     ap.add_argument("--r-eps", default="1e-4,1e-3,1e-2")
     ap.add_argument("--method", default="dog-momentum")
-    ap.add_argument("--tuned-log2", default="", help="log2 angles for the tuned baseline sweep (default: TUNED)")
+    ap.add_argument("--tuned-log2", default=None, help="log2 angles for the tuned baseline sweep (default: TUNED; empty: none)")
     ap.add_argument("--baseline", default="tuned", choices=("tuned", "tuned-cosine", "sf-tuned"))
     ap.add_argument("--first-seed", type=int, default=0)
     ap.add_argument("--depth", type=float, default=1.0, help="depth ratio (blocks = 2 x depth)")
@@ -148,13 +148,13 @@ def main():
     ap.add_argument("--sf-beta", type=float, default=0.9)
     ap.add_argument("--sf-r", type=float, default=0.0, help="schedule-free polynomial average weighting t^r")
     ap.add_argument("--curv-c", default="0.6", help="comma list of c values for sf-curv")
-    ap.add_argument("--curv-first", type=int, default=10, help="first curvature measurement (gaps grow to 100)")
-    ap.add_argument("--curv-rise", type=float, default=2.0, help="max rise per measurement (0: always smooth)")
+    ap.add_argument("--curv-first", type=int, default=100, help="first curvature measurement (gaps grow to 100)")
+    ap.add_argument("--curv-rise", type=float, default=0.0, help="max rise per measurement (0: always smooth)")
     args = ap.parse_args()
     split = data()
     for w in (float(x) for x in args.widths.split(",")):
         t0 = time.time()
-        for k in ([float(x) for x in args.tuned_log2.split(",")] if args.tuned_log2 else [math.log2(TUNED[w])]):
+        for k in ([float(x) for x in args.tuned_log2.split(",") if x] if args.tuned_log2 is not None else [math.log2(TUNED[w])]):
             seeds = range(args.first_seed, args.first_seed + args.seeds)
             out = [run(w, args.baseline, s, args.steps, split, eta=2 ** k, depth=args.depth, preset=args.preset,
                        sphere_average=args.sphere_average, sf_beta=args.sf_beta, sf_r=args.sf_r)

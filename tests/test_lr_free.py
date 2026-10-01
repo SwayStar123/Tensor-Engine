@@ -69,7 +69,7 @@ def test_lr_free_needs_sphere_parameters():
 def test_curvature_feedback_sets_the_angle():
     from tensor_engine.torch_optim import CurvatureFeedback
     model, opt = setup(schedule_free=True)
-    controller = CurvatureFeedback(opt, c=0.5, every=10)
+    controller = CurvatureFeedback(opt, c=0.5, every=10, first=10)
     tokens, probe = torch.randint(0, 32, (4, 16)), torch.randint(0, 32, (4, 16))
     for _ in range(25):
         controller.maybe_update(lambda: loss_fn([model(probe)[0][0]], probe))

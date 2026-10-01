@@ -26,7 +26,8 @@ from experiments.lr_transfer import fit_optimum
 OPTIMIZERS = {"adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "soap": SOAP}
 
 
-def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base_eps: float = 1e-8) -> float:
+def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base_eps: float = 1e-8,
+          precondition_every: int = 10) -> float:
     """``kind`` may be "<optimizer>@<rules>": run one optimizer with another descriptor's derived rules
     (e.g. "soap@adam": SOAP with Adam's lr/eps exponents, the dense-rotated-gradient limit)."""
     kind, _, rules_from = kind.partition("@")
@@ -41,7 +42,7 @@ def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base
         name = g["name"].rsplit("__", 1)[0]
         g["kind"], g["out_ndim"] = kind, len(graph.params[name].out_dims)
         g.setdefault("eps", base_eps)
-    opt = ChainOptimizer(groups)
+    opt = ChainOptimizer(groups, precondition_every=precondition_every)
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)
     base = [g["lr"] for g in opt.param_groups]
@@ -67,6 +68,7 @@ def main():
     ap.add_argument("--log2-lrs", default="-13,-11,-9,-7,-5,-3,-1")
     ap.add_argument("--steps", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--precondition-every", type=int, default=10, help="Shampoo/SOAP basis refresh interval")
     args = ap.parse_args()
     split = data()
     lrs = [float(k) for k in args.log2_lrs.split(",")]
@@ -75,7 +77,8 @@ def main():
     for kind in args.optimizers.split(","):
         for w in (float(x) for x in args.widths.split(",")):
             t0 = time.time()
-            row = [train(kind, w, 2 ** k, args.seed, args.steps, split) for k in lrs]
+            row = [train(kind, w, 2 ** k, args.seed, args.steps, split, precondition_every=args.precondition_every)
+                   for k in lrs]
             fit = fit_optimum(lrs, row)
             fitted = "edge" if fit is None else f"2^{fit:.2f}"
             print(f"{kind:9s}  {int(BASE['d_model'] * w):<7d}  " + "  ".join(f"{v:7.4f}" for v in row) +
