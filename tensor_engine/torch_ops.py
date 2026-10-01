@@ -38,9 +38,15 @@ def act(x: torch.Tensor, fn: str) -> torch.Tensor:
     return ACTIVATIONS[fn](x)
 
 
-def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12) -> torch.Tensor:
-    """RMSNorm over the trailing ``n_over`` dims, optionally times a gain."""
-    out = x * torch.rsqrt(x.pow(2).mean(tuple(range(-n_over, 0)), keepdim=True) + eps)
+def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: float = 1e-12,
+         kind: str = "rms") -> torch.Tensor:
+    """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
+    size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as F.normalize / cosine-similarity attention)."""
+    dims = tuple(range(-n_over, 0))
+    if kind == "l2":
+        out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
+        return out if gain is None else out * gain
+    out = x * torch.rsqrt(x.pow(2).mean(dims, keepdim=True) + eps)
     return out if gain is None else out * gain
 
 

@@ -219,7 +219,9 @@ standard modern-transformer parameterizations. So:
   `tensor_engine/claims.py` holds each claim (exact finite-size identity + exponent coefficients); the
   rules compute their gains from it and `python -m tensor_engine.claims --write` generates
   `formal/TensorEngine/Generated.lean`; proofs are in `Proofs.lean`. `tests/test_claims.py` fails if the
-  generated file is stale or a proof uses `sorry`. Toolchain on D: (Lean 4.34.1, Mathlib v4.34.1); set
+  generated file is stale or a proof uses `sorry`. `Ops.lean` holds executable definitions of the primitives (bridged to ℝ in
+  `OpsReal.lean`); claims are stated about them, and `tests/test_lean_differential.py` (via the `primcheck`
+  exe) checks them against the executed `torch_ops.py`. Toolchain on D: (Lean 4.34.1, Mathlib v4.34.1); set
   `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/elan/bin` on PATH, otherwise the Lean test is skipped.
 
 - `docs/todo.md` — prioritised todo list; keep it current.

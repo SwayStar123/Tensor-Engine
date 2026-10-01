@@ -287,7 +287,8 @@ class GraphModel(torch.nn.Module):
         elif k == "act":
             out = ops.act(xs[0], op.attrs["fn"])
         elif k == "norm":
-            out = ops.norm(xs[0], len(op.attrs["over"]), w if op.param is not None else None)
+            out = ops.norm(xs[0], len(op.attrs["over"]), w if op.param is not None else None,
+                           kind=op.attrs.get("norm_kind", "rms"))
         elif k == "gain":
             out = ops.gain(xs[0], w)
         elif k == "add":

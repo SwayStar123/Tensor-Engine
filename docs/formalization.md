@@ -27,8 +27,9 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] Single-source claims, generated statements, freshness / sorry test (`test_claims.py`)
 - [x] Negative control: changing a coefficient breaks the proof
 - [x] Primitives as pure torch functions (`torch_ops.py`, bit-identical to the executor)
-- [ ] Executable Lean definitions of the ops (`formal/TensorEngine/Ops.lean`) + bridge lemmas to ℝ (in progress)
-- [ ] Differential test Lean (Float) vs `torch_ops` (in progress)
+- [x] Executable Lean definitions (`Ops.lean`: linear, linearT, rmsnorm, contract, causal softmax, attend, rope) + bridge lemmas to ℝ (`OpsReal.lean`)
+- [ ] Ops still missing: act, bias, gain, residual, normalized_residual, l2 norm
+- [x] Differential test Lean (Float) vs `torch_ops` (`primcheck`, `test_lean_differential.py`; max |diff| 2.9e-16)
 - [ ] Split claims per primitive (`claims/<op>.py`, `formal/TensorEngine/<Op>.lean`) so several agents can work in parallel
 
 ## L2 — sums (behind every rule)
@@ -41,14 +42,15 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [ ] linear, zero init (grown part) — reduces to the update action items below
 - [ ] bias: sum of input and vector (independent / one zero)
 - [ ] act — relu: E[relu(z)²] = σ²/2 for z ~ N(0, σ²) (exact); gelu / silu / tanh: Gaussian-integral constants as stated bounds (`constants.py`)
-- [ ] norm (RMSNorm): mean(out²) = gain² · mean(x²)/(mean(x²)+ε) (deterministic; eps stated) (in progress)
+- [x] norm (RMSNorm): mean(out²) = g² · ms/(ms+ε) ≤ g² (uniform gain; `rms_norm_output`)
+- [ ] norm with a non-uniform gain; l2 norm (entries D^-1/2)
 - [ ] gain, scale, reshape: trivial scalings
 - [ ] add: sum of two (independent / aligned) tensors
 - [ ] mul (SwiGLU): E[(xy)²] = E[x²]E[y²] for independent x, y
-- [ ] rope: norm preservation per position (deterministic) (in progress)
+- [x] rope: norm preservation and linearity (`rope_rotation`)
 - [ ] contract (scores): E[(q·k)²] = d s_q² s_k² for independent mean-zero coordinates
-- [ ] softmax: uniform weights 1/T at init (zero scores); bounded otherwise
-- [ ] attend: average of T independent mean-zero values with weights 1/T: E[out²] = s²/T (in progress)
+- [ ] softmax: uniform weights 1/T at init (zero scores); bounded otherwise (row sums to 1 proved: `causalSoftmaxRow_sum`; rule still uses a literal)
+- [x] attend: E[(Σp v)²] = (Σp)²m² + (Σp²)s² for independent values (`attend_mean_plus_noise`)
 - [ ] residual: x + αb (independent / coherent cases)
 - [ ] normalized residual (nGPT): output RMS 1 (deterministic, eps stated)
 - [ ] lerp, offset, concat, expand (HDiT ops)
