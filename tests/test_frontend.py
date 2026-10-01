@@ -209,3 +209,28 @@ class Reciprocal(nn.Module):
 def test_a_constant_divided_by_a_tensor_is_not_a_scale():
     with pytest.raises(FrontendError, match="reciprocal"):
         trace(Reciprocal, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+class AddsConstants(nn.Module):
+    def __init__(self, width: int, constant=1e-6):
+        super().__init__()
+        self.width, self.constant = width, constant
+        self.fc, self.head = nn.Linear(32, width), nn.Linear(width, 10)
+        self.register_buffer("table", torch.randn(width))
+
+    def forward(self, x):
+        h = self.fc(x) + 0                                  # an exact no-op
+        h = self.constant(self.width) + h if callable(self.constant) else h + self.constant
+        return self.head(h + self.table)
+
+
+def test_constants_added_are_offsets_whatever_their_magnitude():
+    """No magnitude threshold: a fixed nonzero constant (an eps too) is an offset, recording its value; zero is
+    a no-op; a fixed table (buffer) is an offset recording its node; a build-dependent constant is refused."""
+    t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    offsets = [op for op in t.graph.ops if op.kind == "offset"]
+    assert [op.attrs for op in offsets] == [{"value": 1e-6}, {"table": "table"}]
+    assert derive(t.graph).issues == []
+    with pytest.raises(FrontendError, match="differs between builds"):
+        trace(lambda w: AddsConstants(w, constant=lambda width: 1 / width), lambda m: (torch.randn(4, 32),),
+              (32, 64), {"x": "BF"})

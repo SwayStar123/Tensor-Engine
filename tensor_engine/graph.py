@@ -185,9 +185,14 @@ class Graph:
         p = self.params.get(param_name) or self._param(param_name, dims)
         return self._op("lerp", (a, b), a.dims, name, param=p)
 
-    def offset(self, x: Tensor, name: str) -> Tensor:
-        """``x + c`` with an O(1) constant c (e.g. the 1 in AdaNorm's ``1 + scale``)."""
-        return self._op("offset", (x,), x.dims, name)
+    def offset(self, x: Tensor, name: str, value: float | None = None, table: str | None = None) -> Tensor:
+        """``x + c`` with a fixed nonzero constant c (e.g. the 1 in AdaNorm's ``1 + scale``, an eps). At the
+        level of exponents any fixed nonzero constant is O(1), whatever its magnitude (a constant factor, like
+        a fixed multiplier, is below the engine's resolution): the output is max(x, 1), the constant
+        dominating once x is smaller. ``value`` records c, or ``table`` names a fixed table of O(1) entries
+        added instead (e.g. a buffer), for an executor (not used by the derivation)."""
+        attrs = {k: v for k, v in (("value", value), ("table", table)) if v is not None}
+        return self._op("offset", (x,), x.dims, name, **attrs)
 
     def concat(self, xs: list[Tensor], dims: tuple[Dim, ...], name: str) -> Tensor:
         """Concatenate tensors along features (e.g. the two halves in rotary embeddings)."""

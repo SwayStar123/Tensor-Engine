@@ -720,7 +720,7 @@
   op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False
   op norm (patch_in.proj.weight) -> rms_norm[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (down.0.attn.norm.linear.weight) -> add_1[n32] param=None 
+  op offset (down.0.attn.norm.linear.weight) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
   op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
@@ -755,7 +755,7 @@
   op add (down.0.attn.out_proj.weight, patch_in.proj.weight) -> add_4[n32] param=None 
   op norm (add_4) -> rms_norm_1[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (down.0.ff.norm.linear.weight) -> add_5[n32] param=None 
+  op offset (down.0.ff.norm.linear.weight) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
   op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
@@ -768,7 +768,7 @@
   op linear (reshape_7) -> merge.proj.weight[n64] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False
   op norm (merge.proj.weight) -> rms_norm_2[n64] param=None norm_kind=rms over=(n64)
   op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (mid.0.attn.norm.linear.weight) -> add_7[n64] param=None 
+  op offset (mid.0.attn.norm.linear.weight) -> add_7[n64] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64] param=None 
   op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None slice=True
@@ -803,7 +803,7 @@
   op add (mid.0.attn.out_proj.weight, merge.proj.weight) -> add_10[n64] param=None 
   op norm (add_10) -> rms_norm_3[n64] param=None norm_kind=rms over=(n64)
   op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (mid.0.ff.norm.linear.weight) -> add_11[n64] param=None 
+  op offset (mid.0.ff.norm.linear.weight) -> add_11[n64] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64] param=None 
   op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None slice=True
@@ -818,7 +818,7 @@
   op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac 
   op norm (lerp) -> rms_norm_4[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (up.0.attn.norm.linear.weight) -> add_13[n32] param=None 
+  op offset (up.0.attn.norm.linear.weight) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
   op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
@@ -853,7 +853,7 @@
   op add (up.0.attn.out_proj.weight, lerp) -> add_16[n32] param=None 
   op norm (add_16) -> rms_norm_5[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (up.0.ff.norm.linear.weight) -> add_17[n32] param=None 
+  op offset (up.0.ff.norm.linear.weight) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
   op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
@@ -975,7 +975,7 @@
   op stream (patch_in.proj.weight) -> down.stream[n32] param=None depth=depth_outer
   op norm (down.stream) -> rms_norm[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (down.0.attn.norm.linear.weight) -> add_1[n32] param=None 
+  op offset (down.0.attn.norm.linear.weight) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
   op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
@@ -1010,7 +1010,7 @@
   op residual (down.stream, down.0.attn.out_proj.weight) -> add_4[n32] param=None depth=depth_outer dilution=1 factor=1 free_axes=None normalized=False stream=down.stream
   op norm (add_4) -> rms_norm_1[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (down.0.ff.norm.linear.weight) -> add_5[n32] param=None 
+  op offset (down.0.ff.norm.linear.weight) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
   op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
@@ -1024,7 +1024,7 @@
   op stream (merge.proj.weight) -> mid.stream[n64] param=None depth=depth_mid
   op norm (mid.stream) -> rms_norm_2[n64] param=None norm_kind=rms over=(n64)
   op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (mid.0.attn.norm.linear.weight) -> add_7[n64] param=None 
+  op offset (mid.0.attn.norm.linear.weight) -> add_7[n64] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64] param=None 
   op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64] param=None slice=True
@@ -1059,7 +1059,7 @@
   op residual (mid.stream, mid.0.attn.out_proj.weight) -> add_10[n64] param=None depth=depth_mid dilution=1 factor=1 free_axes=None normalized=False stream=mid.stream
   op norm (add_10) -> rms_norm_3[n64] param=None norm_kind=rms over=(n64)
   op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (mid.0.ff.norm.linear.weight) -> add_11[n64] param=None 
+  op offset (mid.0.ff.norm.linear.weight) -> add_11[n64] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64] param=None 
   op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192] param=None slice=True
@@ -1075,7 +1075,7 @@
   op stream (lerp) -> up.stream[n32] param=None depth=depth_outer
   op norm (up.stream) -> rms_norm_4[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (up.0.attn.norm.linear.weight) -> add_13[n32] param=None 
+  op offset (up.0.attn.norm.linear.weight) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
   op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
@@ -1110,7 +1110,7 @@
   op residual (up.stream, up.0.attn.out_proj.weight) -> add_16[n32] param=None depth=depth_outer dilution=1 factor=1 free_axes=None normalized=False stream=up.stream
   op norm (add_16) -> rms_norm_5[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (up.0.ff.norm.linear.weight) -> add_17[n32] param=None 
+  op offset (up.0.ff.norm.linear.weight) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
   op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True
@@ -1233,7 +1233,7 @@
   op linear (reshape_1) -> patch_in.proj.weight[n32] param=patch_in.proj.weight factor=1 free_axes=None positions=1 transpose=False
   op norm (patch_in.proj.weight) -> rms_norm[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.attn.norm.linear.weight[n32] param=down.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (down.0.attn.norm.linear.weight) -> add_1[n32] param=None 
+  op offset (down.0.attn.norm.linear.weight) -> add_1[n32] param=None value=1.0
   op mul (rms_norm, add_1) -> mul_3[n32] param=None 
   op linear (mul_3) -> down.0.attn.qkv_proj.weight[n96] param=down.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (down.0.attn.qkv_proj.weight) -> getitem_11[n32] param=None slice=True
@@ -1268,7 +1268,7 @@
   op add (down.0.attn.out_proj.weight, patch_in.proj.weight) -> add_4[n32] param=None 
   op norm (add_4) -> rms_norm_1[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> down.0.ff.norm.linear.weight[n32] param=down.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (down.0.ff.norm.linear.weight) -> add_5[n32] param=None 
+  op offset (down.0.ff.norm.linear.weight) -> add_5[n32] param=None value=1.0
   op mul (rms_norm_1, add_5) -> mul_13[n32] param=None 
   op linear (mul_13) -> down.0.ff.up_proj.weight[n192] param=down.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (down.0.ff.up_proj.weight) -> getitem_28[n96] param=None slice=True
@@ -1281,7 +1281,7 @@
   op linear (reshape_7) -> merge.proj.weight[n64_2] param=merge.proj.weight factor=1 free_axes=None positions=1 transpose=False
   op norm (merge.proj.weight) -> rms_norm_2[n64_2] param=None norm_kind=rms over=(n64_2)
   op linear (mapping_out.weight) -> mid.0.attn.norm.linear.weight[n64_2] param=mid.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (mid.0.attn.norm.linear.weight) -> add_7[n64_2] param=None 
+  op offset (mid.0.attn.norm.linear.weight) -> add_7[n64_2] param=None value=1.0
   op mul (rms_norm_2, add_7) -> mul_16[n64_2] param=None 
   op linear (mul_16) -> mid.0.attn.qkv_proj.weight[n192_2] param=mid.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (mid.0.attn.qkv_proj.weight) -> getitem_39[n64_2] param=None slice=True
@@ -1316,7 +1316,7 @@
   op add (mid.0.attn.out_proj.weight, merge.proj.weight) -> add_10[n64_2] param=None 
   op norm (add_10) -> rms_norm_3[n64_2] param=None norm_kind=rms over=(n64_2)
   op linear (mapping_out.weight) -> mid.0.ff.norm.linear.weight[n64_2] param=mid.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (mid.0.ff.norm.linear.weight) -> add_11[n64_2] param=None 
+  op offset (mid.0.ff.norm.linear.weight) -> add_11[n64_2] param=None value=1.0
   op mul (rms_norm_3, add_11) -> mul_26[n64_2] param=None 
   op linear (mul_26) -> mid.0.ff.up_proj.weight[n384] param=mid.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (mid.0.ff.up_proj.weight) -> getitem_56[n192_2] param=None slice=True
@@ -1331,7 +1331,7 @@
   op lerp (add_6, reshape_13) -> lerp[n32] param=split.fac 
   op norm (lerp) -> rms_norm_4[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.attn.norm.linear.weight[n32] param=up.0.attn.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (up.0.attn.norm.linear.weight) -> add_13[n32] param=None 
+  op offset (up.0.attn.norm.linear.weight) -> add_13[n32] param=None value=1.0
   op mul (rms_norm_4, add_13) -> mul_30[n32] param=None 
   op linear (mul_30) -> up.0.attn.qkv_proj.weight[n96] param=up.0.attn.qkv_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (up.0.attn.qkv_proj.weight) -> getitem_67[n32] param=None slice=True
@@ -1366,7 +1366,7 @@
   op add (up.0.attn.out_proj.weight, lerp) -> add_16[n32] param=None 
   op norm (add_16) -> rms_norm_5[n32] param=None norm_kind=rms over=(n32)
   op linear (mapping_out.weight) -> up.0.ff.norm.linear.weight[n32] param=up.0.ff.norm.linear.weight factor=1 free_axes=None positions=1 transpose=False
-  op offset (up.0.ff.norm.linear.weight) -> add_17[n32] param=None 
+  op offset (up.0.ff.norm.linear.weight) -> add_17[n32] param=None value=1.0
   op mul (rms_norm_5, add_17) -> mul_40[n32] param=None 
   op linear (mul_40) -> up.0.ff.up_proj.weight[n192] param=up.0.ff.up_proj.weight factor=1 free_axes=None positions=1 transpose=False
   op reshape (up.0.ff.up_proj.weight) -> getitem_84[n96] param=None slice=True

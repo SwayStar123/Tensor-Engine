@@ -526,13 +526,13 @@ class _Builder:
 
     def add(self, n, args) -> Value:
         a, b = args
-        for x, c in ((a, b), (b, a)):
-            if isinstance(x, Value) and isinstance(c, (int, float)) and abs(c) >= 1e-3:
-                return Value(self.g.offset(x.tensor, n.name), x.axes)   # e.g. 1 + scale in AdaNorm
-        if not isinstance(b, Value) or b.kind == "const":
-            return a
-        if not isinstance(a, Value) or a.kind == "const":
-            return b
+        if n.kwargs.get("alpha", 1) != 1:
+            raise FrontendError(f"{n.name}: torch.add with alpha is not supported")
+        for k, x, c in ((1, a, b), (0, b, a)):          # k: the constant's argument position
+            if isinstance(x, Value) and not isinstance(c, Value):
+                return self.add_constant(n, x, self.literal(n, k))
+            if isinstance(x, Value) and x.kind != "const" and isinstance(c, Value) and c.kind == "const":
+                return self.add_table(n, x, n.args[1 - k], n.args[k])
         prefix = self.current_stack
         if prefix is not None:
             for skip, branch in ((a, b), (b, a)):
@@ -542,6 +542,30 @@ class _Builder:
             raise FrontendError(f"{n.name}: adding tensors with different features")
         axes = a.axes if len(a.axes) >= len(b.axes) else b.axes
         return Value(self.g.add(a.tensor, b.tensor, n.name), axes)
+
+    def add_constant(self, n, x: Value, constants: tuple) -> Value:
+        """x + c for a python number c (as each build traced it). Zero is an exact no-op; any other fixed
+        value is an offset (`Graph.offset`: O(1) at the exponent level whatever its magnitude, e.g. AdaNorm's
+        1 or an eps). Shifted ids stay ids."""
+        cs = tuple(float(c) for c in constants)
+        if x.kind == "ids":
+            return x
+        if all(c == 0 for c in cs):
+            return x
+        if len(set(cs)) > 1:
+            raise FrontendError(f"{n.name}: adding a constant that differs between builds {cs} is not supported")
+        return Value(self.g.offset(x.tensor, n.name, value=cs[0]), x.axes)
+
+    def add_table(self, n, x: Value, x_node, table_node) -> Value:
+        """x + T for a fixed table T of O(1) entries (a buffer, or computed from buffers only): an offset like
+        a constant (an all-zero table is a no-op)."""
+        if x.kind != "float":
+            raise FrontendError(f"{n.name}: adding a fixed table to {x.kind} is not supported")
+        if not isinstance(x_node, fx.Node) or self.shapes(x_node) != self.shapes(n):
+            raise FrontendError(f"{n.name}: a fixed table broadcast to more axes than the tensor it is added to")
+        if all(not torch.any(r[table_node.name] != 0) for r in self.records):
+            return x
+        return Value(self.g.offset(x.tensor, n.name, table=table_node.name), x.axes)
 
     def multiply(self, n, args, divide: bool) -> Value:
         a, b = args
