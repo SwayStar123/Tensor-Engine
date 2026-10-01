@@ -1,0 +1,59 @@
+"""Conformance: the engine's exponents against measured scaling of the real computation (`validate.py`).
+
+Every tensor's forward / loss-gradient / parameter-gradient / per-step-change slope is measured in
+torch at several sizes and compared with the engine. Tolerances absorb finite sizes. Known,
+explained deviations are listed per case (EXPECTED) with the reason; anything else fails, so a wrong
+rule, a missing sum, or drift between the rules and the executor shows up here.
+"""
+import pytest
+
+from tensor_engine.calculus import ADAM, MUON, SGD
+from tensor_engine.validate import conformance
+
+from .models import attention_block, deep_transformer, mlp
+
+TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
+
+
+def off(checks, tol, expected=()):
+    return [str(c) for c in checks if abs(c.error) > tol and (c.quantity, c.name) not in expected]
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
+def test_mlp_width(opt):
+    checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=4)
+    assert len(checks) >= 25
+    assert off(checks, 0.15) == []
+
+
+@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
+def test_transformer_width(opt):
+    checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+    # the head's per-step change approaches its width-independent limit only from below at these
+    # small widths (as the MLP's W_out does, flat by width ~1000)
+    assert off(checks, 0.3, expected={("delta", "unembed")}) == []
+
+
+def test_transformer_depth():
+    checks = conformance(deep_transformer(modern=True), ADAM, "depth", ratios=(1, 2, 4, 8), base=TRANSFORMER,
+                         base_depth={"stream": 2}, batch=2, seq=8, seeds=4)
+    # the stream's total per-step change decays with depth: propagated changes add incoherently while
+    # the engine bounds them as coherent (docs/findings.md, depth coherence)
+    assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
+
+
+def test_attention_sequence_gradients():
+    """The audit's bug: dq_i = sum_j dS_ij k_j sums over keys (the engine said T^-1 before the fix).
+    Measured at init, each q, k, v gradient slope must lie between the engine's init-scale value (the
+    keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
+    only through the shared input (relative size n^-1/2), so at d_model 64 the two parts cross near
+    T ~ 64 and the slope sits in between."""
+    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
+    training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
+    init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
+    for name in ("W_q", "W_k", "W_v"):
+        lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
+        assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
+    assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2

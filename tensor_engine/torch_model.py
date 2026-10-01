@@ -73,7 +73,7 @@ class GraphModel(torch.nn.Module):
         self.graph, self.shape, self.rules, self.unit = graph, shape, rules, unit
         self.base_std = dict(base_std or {})
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
-        self.base_multiplier = {op.param.name: 1 / math.sqrt(math.prod(shape.base[d.name] for d in op.param.in_dims))
+        self.base_multiplier = {op.param.name: self._base_gain(op)
                                 for op in graph.ops if unit and op.kind == "linear"}
         self.blocks = block_ops(graph)
         self.in_block = {op: s for s, ops in self.blocks.items() for op in ops}
@@ -91,14 +91,20 @@ class GraphModel(torch.nn.Module):
         if unit and seq_len is not None:
             self.op_scale = self.unit_op_scales(seq_len)
 
+    def _base_gain(self, op: Op) -> float:
+        """The base constant that makes a linear op's output O(1) for O(1) weights: 1/sqrt(base fan-in) for
+        dense inputs (CLT), 1 for one-hot inputs (graph inputs: token / position ids select one column)."""
+        if op.inputs and op.inputs[0].producer is None:
+            return 1.0
+        return 1 / math.sqrt(math.prod(self.shape.base[d.name] for d in op.param.in_dims))
+
     # ----- init-time scale theory ---------------------------------------------------------------
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
         rule, p = self.rules[op.param.name], op.param
         if rule.init_std is None:
             return 0.0
-        base_fan_in = math.prod(self.shape.base[d.name] for d in p.in_dims)
-        base = self.base_std.get(p.name, 1.0 if self.unit else 1 / math.sqrt(base_fan_in))
+        base = self.base_std.get(p.name, 1.0 if self.unit else self._base_gain(op))
         return base * rule.init_std.value(self.shape.ratios) * self.multiplier(p.name)
 
     def _size(self, dims) -> int:
@@ -218,8 +224,7 @@ class GraphModel(torch.nn.Module):
             per_block = sum(o.kind == "residual" for o in self.blocks[stream])
             base = base_std.get(p.name, 1 / (per_block * self.shape.base_depth[stream]))
             return torch.nn.Parameter(torch.ones(shape) * base * scale)
-        base_fan_in = math.prod(self.shape.base[d.name] for d in p.in_dims)
-        std = base_std.get(p.name, 1.0 if self.unit else 1 / math.sqrt(base_fan_in))
+        std = base_std.get(p.name, 1.0 if self.unit else self._base_gain(op))
         return torch.nn.Parameter(torch.randn(shape) * std * scale)
 
     def multiplier(self, name: str) -> float:

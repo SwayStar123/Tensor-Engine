@@ -106,9 +106,18 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
 
 def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
-                base_depth: dict | None = None, **kwargs) -> list[Check]:
-    """Engine exponent vs measured slope along ``axis`` for every tensor and parameter."""
+                base_depth: dict | None = None, gradient_scale: str = "training", **kwargs) -> list[Check]:
+    """Engine exponent vs measured slope along ``axis`` for every tensor and parameter.
+
+    Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
+    gradients (sums over independent terms, CLT); the default "training" scale assumes training has
+    correlated those sums, which a measurement at init cannot confirm."""
     d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
+    grads = d
+    if gradient_scale != d.assumptions.gradient_scale:
+        from dataclasses import replace
+        grads = derive_for(graph, optimizer, replace(d.assumptions, gradient_scale=gradient_scale),
+                           init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     x = np.log(np.array(ratios, dtype=float))
     if axis == "seq":
         x = np.log(np.array([int(round(kwargs.get("seq", 16) * r)) for r in ratios], dtype=float))
@@ -125,11 +134,11 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
                 continue        # by convention the engine reports a zero-init parameter's grown size
             m = d.forward.get(name)
         elif quantity == "grad":
-            m = d.grad.get(name)
+            m = grads.grad.get(name)
         elif quantity == "delta":
             m = d.delta.get(name)
         else:
-            r = d.params.get(name)
+            r = grads.params.get(name)
             m = None if r is None else rules[name].multiplier + r.grad
         if m is None:
             continue
