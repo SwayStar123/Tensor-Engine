@@ -569,6 +569,8 @@ class _Builder:
                 return self.add_constant(n, x, self.literal(n, k))
             if isinstance(x, Value) and x.kind != "const" and isinstance(c, Value) and c.kind == "const":
                 return self.add_table(n, x, n.args[1 - k], n.args[k])
+            if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "param":
+                return self.add_param(n, x, c, n.args[k])
         prefix = self.current_stack
         if prefix is not None:
             for skip, branch in ((a, b), (b, a)):
@@ -578,6 +580,60 @@ class _Builder:
             raise FrontendError(f"{n.name}: adding tensors with different features")
         axes = a.axes if len(a.axes) >= len(b.axes) else b.axes
         return Value(self.g.add(a.tensor, b.tensor, n.name), axes)
+
+    def param_variation(self, n, p: Value, p_node, like: Value) -> list[tuple[Axis, bool]]:
+        """The axes of ``like`` a directly used parameter is aligned with (from the right, as torch broadcasts),
+        each with whether the parameter varies along it: its own size there, not 1 and not a broadcast (an
+        expanded axis has stride 0). It must vary along every feature axis of ``like`` that it covers and along
+        no batch axis."""
+        used = self.records[0][p_node.name]
+        if used.dim() > len(like.axes):
+            raise FrontendError(f"{n.name}: parameter {p.param} has more axes than the tensor it is used with")
+        axes = like.axes[len(like.axes) - used.dim():]
+        varies = [size != 1 and stride != 0 for size, stride in zip(used.shape, used.stride())]
+        for axis, v in zip(axes, varies):
+            if axis.role == "batch" and v:
+                raise FrontendError(f"{n.name}: parameter {p.param} varies along the batch axis")
+        varied = math.prod(s for s, v in zip(used.shape, varies) if v)
+        if varied > self.params[0][p.param].numel():
+            raise FrontendError(f"{n.name}: parameter {p.param} is used through an op that materialises a "
+                                "broadcast; use it directly or through expand")
+        return list(zip(axes, varies))
+
+    def param_tensor(self, n, p: Value, p_node, like: Value) -> Value:
+        """A parameter used directly as an activation shaped like ``like`` (e.g. ViT's (1, N, D) position table,
+        a CLS token): exactly an embedding of the ids that index it. The position axes it varies along are a
+        table of position ids (position_index); varying along none it is one constant id (a one-hot over a single
+        id, as a token from a vocabulary of one). It must vary along every feature axis of ``like``. Stored with
+        its ids before its features, like nn.Embedding (transposed)."""
+        variation = self.param_variation(n, p, p_node, like)
+        if self.feat_dims([a for a, _ in variation]) != self.feat_dims(like.axes) \
+                or any(a.role == "feat" and not v for a, v in variation):
+            raise FrontendError(f"{n.name}: parameter {p.param} broadcast along a feature axis is not an embedding")
+        offset = len(like.axes) - len(variation)
+        positions = [offset + k for k, (a, v) in enumerate(variation) if v and a.role == "pos"]
+        tables = tuple(math.prod(s[k - offset] for k in positions) for s in self.shapes(p_node))
+        ids = self.g.input(f"{n.name}_{p.param}_ids", self.dim(*tables),
+                           encoding="position_index" if positions else "one_hot")
+        feats = self.feat_dims(like.axes)
+        if p.param in self.g.params:
+            return Value(self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param), list(like.axes))
+        self.record_param(p.param, self.params[0][p.param])
+        self.traced.transposed.add(p.param)
+        return Value(self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param)), list(like.axes))
+
+    def add_param(self, n, x: Value, p: Value, p_node) -> Value:
+        """x + P for a parameter used directly. Constant along every position it is a bias over the feature
+        axes it varies along; varying along positions it is a position table: an embedding of the position ids
+        (`param_tensor`) added to x."""
+        variation = self.param_variation(n, p, p_node, x)
+        if any(v and a.role == "pos" for a, v in variation):
+            return Value(self.g.add(x.tensor, self.param_tensor(n, p, p_node, x).tensor, n.name), x.axes)
+        dims = tuple(a.dim for a, v in variation if v and a.role == "feat")
+        if not dims or self.feat_dims(x.axes)[len(self.feat_dims(x.axes)) - len(dims):] != dims:
+            raise FrontendError(f"{n.name}: parameter {p.param} added as a bias must vary along trailing features")
+        self.record_param(p.param, self.params[0][p.param])
+        return Value(self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param)), x.axes)
 
     def add_constant(self, n, x: Value, constants: tuple) -> Value:
         """x + c for a python number c (as each build traced it). Zero is an exact no-op; any other fixed

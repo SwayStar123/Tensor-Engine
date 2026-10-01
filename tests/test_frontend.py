@@ -111,6 +111,34 @@ def test_flattening_position_axes_gives_one_position_axis():
     same_rules(r, reference)
 
 
+class TableViT(FlattenViT):
+    """A learned position table added as a raw (1, N, D) parameter, and a learned (D,) offset."""
+
+    def __init__(self, width: int, **kwargs):
+        super().__init__(width, **kwargs)
+        self.pos = nn.Parameter(torch.randn(1, self.n_patches, width) * 0.02)
+        self.shift = nn.Parameter(torch.zeros(width))
+
+    def forward(self, x):
+        x = self.patch_embed(x).flatten(2).transpose(1, 2) + self.pos + self.shift
+        for block in self.blocks:
+            x = block(x)
+        return self.head(self.ln_f(x).mean(dim=1))
+
+
+def test_a_parameter_added_is_a_position_table_or_a_bias():
+    """x + P: varying along positions, P is an embedding of the position ids (the rules of the nn.Embedding
+    table it replaces); constant along them, a bias."""
+    _, reference = vit_rules(FlattenViT)
+    t, r = vit_rules(TableViT)
+    same_rules(r, reference, [k for k in reference if k != "pos_embed.weight"])
+    assert (r["pos"].init_std, r["pos"].lr) == (reference["pos_embed.weight"].init_std, reference["pos_embed.weight"].lr)
+    assert sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None) == ["dense", "position_index"]
+    assert "pos" in t.transposed
+    (shift,) = [op for op in t.graph.ops if op.param is not None and op.param.name == "shift"]
+    assert shift.kind == "bias" and shift.param.zero_init
+
+
 def test_tied_head_gets_derived_multiplier():
     _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"}, free={"lm_head": ("width",)})
     assert d.issues == [] and d.factors["lm_head"] == n(-1)
