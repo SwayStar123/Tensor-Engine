@@ -97,3 +97,25 @@ def test_softmax_mask_is_executed_and_predicted(mask):
     assert abs(measured / predicted - 1) < 0.1, (measured, predicted)
     with pytest.raises(ValueError):
         graph.softmax(graph.tensors["scores"], "bad", mask="sliding")
+
+
+def test_a_bias_declared_random_starts_random_at_its_rule_scale():
+    """Graph.bias(zero_init=False): the executor initialises it at the rule's init std (not zeros)."""
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    from .models import mlp
+    for zero in (True, False):
+        g = mlp(2, zero_bias=zero)
+        d = derive_for(g, ADAM)
+        rules = parameterize(d, ADAM)
+        torch.manual_seed(0)
+        model = GraphModel(g, d, rules, Shape({"in": 16, "hidden": 256, "out": 8}, {"width": 1.0}, {}))
+        biases = [(name, p) for name, p in model.params.items() if not g.params[name.rsplit("__", 1)[0]].is_matrix]
+        assert biases
+        for name, p in biases:
+            rule = rules[name.rsplit("__", 1)[0]]
+            if zero:
+                assert torch.count_nonzero(p) == 0
+            else:
+                assert p.std().item() == pytest.approx(rule.init_std.value({"width": 1.0}), rel=0.3)

@@ -174,6 +174,11 @@ def _zeros_init(op: Op, shape: list[int], scale: float, ctx: Context) -> torch.T
     return torch.zeros(shape)
 
 
+def _bias_init(op: Op, shape: list[int], scale: float, ctx: Context) -> torch.Tensor:
+    """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
+    return torch.zeros(shape) if op.param.zero_init else _random_init(op, shape, scale, ctx)
+
+
 @dataclass(frozen=True)
 class Execution:
     """How one op kind executes.
@@ -360,7 +365,7 @@ def _step_init(op: Op, shape: list[int], scale: float, ctx: Context) -> torch.Te
 
 EXECUTIONS: dict[str, Execution] = {
     "linear": Execution(_linear_run, _linear_predict, base_gain=_linear_gain, carried=_no_inputs),
-    "bias": Execution(lambda op, xs, w, ctx: bias(xs[0], w), _same, init=_zeros_init),
+    "bias": Execution(lambda op, xs, w, ctx: bias(xs[0], w), _same, init=_bias_init),
     "act": Execution(lambda op, xs, w, ctx: act(xs[0], op.attrs["fn"]), _act_predict, unit_constant=True),
     "norm": Execution(_norm_run, _norm_predict, init=_ones_init),
     "gain": Execution(lambda op, xs, w, ctx: gain(xs[0], w), _gain_predict, init=_ones_init),

@@ -200,6 +200,12 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   parameters' rules), which is wrong for LoRA bases. Theory registry: derivations should accept a set of
   frozen parameters whose updates are zero.
 
+- **A bias declared random starts random.** GraphModel initialised every bias at zero, even when the
+  graph declares it random (Graph.bias(zero_init=False)); the derivation then described a different
+  network from the one executed (e.g. tests.models.mlp(zero_bias=False) with zero-init weights ran as an
+  exact zero-init saddle). A bias declared random now starts Gaussian at the rule's init std (base
+  constant 1); zero_init=True stays zero. Found by the formalization lead's workers.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**
