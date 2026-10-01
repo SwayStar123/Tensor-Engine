@@ -45,7 +45,7 @@ def step_direction(opt: EngineOptimizer) -> dict:
                 u = orthogonalise(g.reshape(rows, -1))
             else:
                 b2 = group["betas"][1]
-                v = state.get("v", torch.zeros_like(p))
+                v = state["v"].view_as(p) if "v" in state else torch.zeros_like(p)   # executor state: (rows, cols)
                 t = state.get("t", 0) + 1
                 v = v * b2 + (1 - b2) * g * g
                 u = (g / ((v / (1 - b2 ** t)).sqrt() + group["eps"])).reshape(rows, -1)

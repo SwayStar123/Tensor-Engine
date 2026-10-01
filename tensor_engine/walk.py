@@ -53,25 +53,22 @@ ORTHOGONAL_HIGHER = (
     (0.995, 0.9426), (1.0, 1.0),
 )
 
-LINEAR = ("sgd", "adam", "shampoo", "soap")
+def _executor(direction: str):
+    from .torch_precond import BY_NAME          # (imports this module)
+    if direction not in BY_NAME:
+        raise ValueError(f"no derived noise walk for direction {direction!r}")
+    return BY_NAME[direction]
 
 
 def momentum_filter(direction: str, betas=(0.9, 0.99), momentum: float = 0.95,
                     schedule_free: bool = False) -> tuple[float, float, float]:
     """(a, c, r): the step's momentum filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
-    as `torch_optim.EngineOptimizer` / `torch_precond.chain_direction` execute ``direction``."""
+    as `torch_optim.EngineOptimizer` / `torch_precond.ChainOptimizer` execute ``direction`` (each
+    executor's own filter, `torch_precond.Executor.momentum_filter`). Schedule-free's z steps have no
+    first moment."""
     if schedule_free:
         return 1.0, 0.0, 0.0
-    b1, b2 = betas
-    if direction in ("adam", "shampoo", "soap"):
-        return 1 - b1, 1 - b1, b1
-    if direction == "sgd":
-        return 1.0, 1.0, b1
-    if direction == "muon":
-        return 1 + momentum, momentum, momentum
-    if direction == "lion":
-        return 1 - b1, b1 * (1 - b2) / b2, b2
-    raise ValueError(f"no derived noise walk for direction {direction!r}")
+    return _executor(direction).momentum_filter(betas, momentum)
 
 
 def lag_correlation(a: float, c: float, r: float) -> tuple[float, float]:
@@ -83,8 +80,8 @@ def lag_correlation(a: float, c: float, r: float) -> tuple[float, float]:
 
 
 def newton_schulz_polynomial(s: np.ndarray) -> np.ndarray:
-    """What `torch_optim.orthogonalise` does to each singular value of G / |G|_F."""
-    from .torch_optim import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
+    """What `torch_precond.orthogonalise` does to each singular value of G / |G|_F."""
+    from .torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS
     a, b, c = NEWTON_SCHULZ
     for _ in range(NEWTON_SCHULZ_STEPS):
         s = a * s + b * s ** 3 + c * s ** 5
@@ -108,16 +105,9 @@ def orthogonal_linear_fraction(rows: int, cols: int, points: int = 4001) -> floa
 
 
 def correlation_map(direction: str, rows: int, cols: int) -> Callable[[np.ndarray], np.ndarray]:
-    """f: the step direction's correlation as a function of its input's (see module docstring)."""
-    if direction in LINEAR:
-        return lambda rho: rho
-    if direction == "lion":
-        return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))
-    if direction == "muon":
-        c1 = orthogonal_linear_fraction(rows, cols)
-        grid, h = (np.array(v) for v in zip(*ORTHOGONAL_HIGHER))
-        return lambda rho: c1 * rho + (1 - c1) * np.sign(rho) * np.interp(np.abs(rho), grid, h)
-    raise ValueError(f"no derived noise walk for direction {direction!r}")
+    """f: the step direction's correlation as a function of its input's (see module docstring; each
+    executor's own map, `torch_precond.Executor.correlation_map`)."""
+    return _executor(direction).correlation_map(rows, cols)
 
 
 def sphere_dim(rows: int, cols: int, per: str, side: str) -> int:
@@ -150,7 +140,7 @@ def orthogonal_map(shape, rhos, samples: int, seed: int = 0) -> list[tuple[float
     h = (f - c1 rho) / (1 - c1) and c1 from `orthogonal_linear_fraction`. Generates `ORTHOGONAL_HIGHER`."""
     import torch
 
-    from .torch_optim import orthogonalise
+    from .torch_precond import orthogonalise
     gen = torch.Generator().manual_seed(seed)
     c1 = orthogonal_linear_fraction(*shape)
     out = []

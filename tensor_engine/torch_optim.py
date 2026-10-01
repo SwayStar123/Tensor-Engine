@@ -1,7 +1,8 @@
 """Execute an engine optimizer descriptor (Adam, Muon, Sphere(...)) on PyTorch parameters.
 
 Every param group carries, besides ``lr`` (and ``eps``), how its parameter is updated:
-``direction`` ("adam", "muon", or another `torch_precond.KINDS` transform), ``sphere`` (kept at its init radius), ``per`` ("matrix" or
+``direction`` (the name of its transform's executor, `torch_precond.EXECUTORS`: "adam", "muon", ...) and
+``transform_args`` (the transform's own parameters), ``sphere`` (kept at its init radius), ``per`` ("matrix" or
 "row") and ``step`` ("normalized", the default as in `Sphere`: the step is rescaled to lr * radius;
 "raw": the direction's own step), and ``out_ndim``: how many leading dims are output dims (the rest
 are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
@@ -20,26 +21,10 @@ from collections import deque
 import torch
 
 from .claims import CONFINEMENT_NULL_SPREAD
-from .calculus import ADAM, Elementwise, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Sphere
+from .calculus import ADAM, Optimizer, Sphere
+from .torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
+from .torch_precond import executor_for, executor_named
 from .walk import noise_walk as derived_walk
-
-
-NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
-NEWTON_SCHULZ_STEPS = 5
-
-
-def orthogonalise(g: torch.Tensor, steps: int = NEWTON_SCHULZ_STEPS, eps: float = 1e-7) -> torch.Tensor:
-    """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (Muon's quintic). ``eps``
-    damps the normalisation by ||G||_F (the engine's `Orthogonal.eps` rule)."""
-    a, b, c = NEWTON_SCHULZ
-    x = g / (g.norm() + eps)
-    transposed = x.shape[0] > x.shape[1]
-    if transposed:
-        x = x.T
-    for _ in range(steps):
-        s = x @ x.T
-        x = a * x + (b * s + c * s @ s) @ x
-    return x.T if transposed else x
 
 
 def momentum_walk(t: int, beta: float) -> float:
@@ -80,25 +65,18 @@ def noise_walk(shape, group: dict, windows, steps: int = 600, eta: float = 1e-3,
 
 
 def _direction(opt: Optimizer, matrix: bool) -> tuple[str, dict]:
-    """How this optimizer executes on a parameter: a `torch_precond.KINDS` name and the transform's own
-    parameters (read from the descriptor, so the executed update is the one the rules were derived
-    for). Vectors follow the chain's vector rule (SGD under SGD, sign under Lion, else Adam)."""
+    """How this optimizer executes on a parameter: its transform's executor (`torch_precond.EXECUTORS`,
+    by name) and the transform's own parameters (read from the descriptor, so the executed update is
+    the one the rules were derived for). Vectors follow the chain's vector rule (SGD under SGD, sign
+    under Lion, else Adam)."""
     transform = getattr(opt, "transform", None)
     if not matrix:
         transform = getattr(opt, "vectors", transform)
-    if isinstance(transform, Identity):
-        return "sgd", {}
-    if isinstance(transform, Elementwise) and transform.power == 1:
-        return ("adam" if transform.damped else "lion"), {}
-    if not matrix:
-        return "adam", {}
-    if isinstance(transform, Orthogonal):
-        return "muon", {}
-    if isinstance(transform, Kronecker) and transform.block is None:
-        return "shampoo", {"e_left": transform.e_left, "e_right": transform.e_right}
-    if isinstance(transform, Rotated) and transform.left and transform.right and transform.block is None:
-        return "soap", {}
-    raise ValueError(f"no torch execution for {opt.name} (transform {transform})")
+    executor = executor_for(transform, matrix)
+    if executor is None:
+        raise ValueError(f"no torch execution for {opt.name} (transform {transform})")
+    fell_back = executor is not executor_for(transform)        # a vector run by Adam: no transform args
+    return executor.name, ({} if fell_back else executor.args(transform))
 
 
 def update_config(optimizer: Optimizer, param, matrix: bool, side: str = "in") -> dict:
@@ -115,8 +93,9 @@ def update_config(optimizer: Optimizer, param, matrix: bool, side: str = "in") -
 
 
 class EngineOptimizer(torch.optim.Optimizer):
-    """Adam or Muon directions, optionally on a sphere of the parameter's init radius (per matrix or
-    per row), with the step either raw or normalised to lr * radius (see module docstring).
+    """Any executed transform's direction (`torch_precond.EXECUTORS`), optionally on a sphere of the
+    parameter's init radius (per matrix or per row), with the step either raw or normalised to
+    lr * radius (see module docstring).
 
     ``schedule_free=True``: schedule-free training (Defazio, Yang, Mehta, Mishchenko, Khaled, Cutkosky
     2024, "The Road Less Scheduled"; references/schedule_free) instead of momentum. Three
@@ -319,8 +298,6 @@ class EngineOptimizer(torch.optim.Optimizer):
                 matrix = p.view(rows, -1)
                 if not state:
                     state["t"] = 0
-                    state["m"] = torch.zeros_like(p)
-                    state["v"] = torch.zeros_like(p)
                     if sphere:
                         state["radius"] = self._norms(matrix, per, side).clone()
                     if self.schedule_free:
@@ -379,37 +356,11 @@ class EngineOptimizer(torch.optim.Optimizer):
         without it the state is left untouched (a probe of the step the optimizer would take)."""
         rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
         t = state["t"] if commit else state["t"] + 1
-        b1, b2 = group["betas"]
-        if group["direction"] not in ("adam", "muon"):       # the other calculus transforms
-            from .torch_precond import chain_direction      # (imports this module)
-            if commit:
-                s = state.setdefault("chain", {})
-            else:
-                s = {k: v.clone() if torch.is_tensor(v) else v for k, v in state.get("chain", {}).items()}
-            betas = (0.0, b2) if self.schedule_free else (b1, b2)
-            u = chain_direction(group["direction"], g.reshape(rows, -1), s, t, betas, group["eps"], group["momentum"],
-                                **group.get("transform_args", {}))
-        elif group["direction"] == "muon":
-            if self.schedule_free:
-                u = orthogonalise(g.reshape(rows, -1), eps=group["eps"])
-            else:
-                m = state["m"].mul(group["momentum"]).add_(g)
-                u = orthogonalise((g + group["momentum"] * m).reshape(rows, -1), eps=group["eps"])    # Nesterov
-                if commit:
-                    state["m"] = m
-        else:
-            v = state["v"].mul(b2).addcmul_(g, g, value=1 - b2)
-            denom = (v / (1 - b2 ** t)).sqrt() + group["eps"]
-            if self.schedule_free:
-                u = g / denom
-            else:
-                m = state["m"].mul(b1).add_(g, alpha=1 - b1)
-                u = (m / (1 - b1 ** t)) / denom
-                if commit:
-                    state["m"] = m
-            if commit:
-                state["v"] = v
-            u = u.reshape(rows, -1)
+        # the executor keeps its moments in the parameter's state; a probe runs on a copy
+        s = state if commit else {k: v.clone() if torch.is_tensor(v) else v for k, v in state.items()}
+        u = executor_named(group["direction"]).step(g.reshape(rows, -1), s, t, group["betas"], group["eps"],
+                                                    group["momentum"], self.schedule_free,
+                                                    **group.get("transform_args", {}))
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
         return u
