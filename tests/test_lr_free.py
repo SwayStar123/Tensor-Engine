@@ -80,3 +80,35 @@ def test_curvature_feedback_sets_the_angle():
         opt.step()
     assert opt.eta_override is not None and opt.eta_override > 0
     assert opt.angle == opt.eta_override
+
+
+def test_noise_walk_matches_the_ema_formula_without_momentum():
+    from tensor_engine.torch_optim import noise_walk
+
+    group = dict(direction="adam", sphere=True, per="matrix", step="normalized", side="in")
+    walk = noise_walk((32, 32), group, (10, 50), schedule_free=True)       # z: memoryless steps
+    assert walk[10] == pytest.approx(math.sqrt(10), rel=0.05) and walk[50] == pytest.approx(math.sqrt(50), rel=0.05)
+
+
+def test_anytime_finds_the_noise_regime_and_decays_as_t_to_the_minus_half():
+    geometry = PRESETS["hyperp"]
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
+    opt = EngineOptimizer(groups, lr_free=True, anytime=True, window=40)
+    for _ in range(300):
+        tokens = torch.randint(0, 32, (4, 16))       # random tokens: pure noise, confined quickly
+        (logits,), _ = model(tokens)
+        opt.zero_grad()
+        loss_fn([logits], tokens).backward()
+        opt.step()
+    assert opt.t0 is not None and opt.t0 < 300
+    assert opt.angle == pytest.approx(opt.eta0 * (301 / opt.t0) ** -0.5)
+    before = [p.detach().clone() for p in opt.params]
+    with opt.use_average():
+        assert any(not torch.equal(p, b) for p, b in zip(opt.params, before))
+    assert all(torch.equal(p, b) for p, b in zip(opt.params, before))

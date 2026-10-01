@@ -132,6 +132,31 @@ def anytime_run(width: float, checkpoints, split, seed: int = 0, powers=POWERS, 
     return out, t0, peak
 
 
+def engine_run(width: float, checkpoints, split, seed: int = 0, depth: float = 1.0, power: float = 8.0):
+    """The same recipe through the engine: `EngineOptimizer(lr_free=True, anytime=True)` only."""
+    geometry = PRESETS["hyperp"]
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": depth}, BASE_DEPTH)).cuda()
+    opt = EngineOptimizer(param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer), lr_free=True,
+                          anytime=True, average_power=power)
+    rng = np.random.default_rng(seed)
+    out = []
+    for t in range(max(checkpoints)):
+        tokens, targets = batch(split, rng, False)
+        opt.zero_grad()
+        loss_fn(model(tokens)[0], targets).backward()
+        opt.step()
+        if t + 1 in checkpoints:
+            row = {"t": t + 1, "eta": opt.angle, "last": evaluate(model, split)}
+            with opt.use_average():
+                row[f"avg r{power:g}"] = evaluate(model, split)
+            out.append(row)
+    return out, opt.t0, opt.eta0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--widths", default="2,8")
@@ -140,12 +165,17 @@ def main():
     ap.add_argument("--powers", default=",".join(f"{r:g}" for r in POWERS), help="averaging powers r")
     ap.add_argument("--no-cosine", action="store_true")
     ap.add_argument("--depth", type=float, default=1.0)
+    ap.add_argument("--engine", action="store_true", help="run EngineOptimizer(anytime=True) with r = first power")
     args = ap.parse_args()
     split = data()
     checkpoints = [int(x) for x in args.checkpoints.split(",")]
     for w in (float(x) for x in args.widths.split(",")):
         powers = tuple(float(x) for x in args.powers.split(","))
-        rows, t0, peak = anytime_run(w, checkpoints, split, args.seed, powers, args.depth)
+        if args.engine:
+            powers = powers[:1]
+            rows, t0, peak = engine_run(w, checkpoints, split, args.seed, args.depth, powers[0])
+        else:
+            rows, t0, peak = anytime_run(w, checkpoints, split, args.seed, powers, args.depth)
         print(f"\nseed {args.seed} depth x{args.depth:g} d_model {int(BASE['d_model'] * w)}: noise regime from step {t0}, angle there 2^{math.log2(peak):.2f}")
         cols = ["last"] + [f"avg r{r:g}" for r in powers]
         print("    T   cosine@T (peak 2^)    anytime: log2 eta  " + "  ".join(f"{c:>8s}" for c in cols))

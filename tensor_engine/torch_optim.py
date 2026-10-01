@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import math
+from collections import deque
 
 import torch
 
@@ -41,6 +42,31 @@ def momentum_walk(t: int, beta: float) -> float:
     orthogonalisation) the measured walk is ~1.29x smaller (`experiments/angular_rate.py`)."""
     tau = (1 + beta) / (1 - beta)
     return math.sqrt(t * tau - 2 * beta * (1 - beta ** t) / (1 - beta) ** 2)
+
+
+def _angle(a: torch.Tensor, b: torch.Tensor) -> float:
+    """Angle between two tensors, from the chord (accurate for small angles, unlike arccos)."""
+    a, b = a.double(), b.double()
+    return 2 * math.asin(min((a / a.norm() - b / b.norm()).norm().item() / 2, 1.0))
+
+
+def noise_walk(shape, group: dict, windows, steps: int = 600, eta: float = 1e-3, seed: int = 0, device="cpu",
+               **kwargs) -> dict:
+    """Angle moved over each window of steps, in units of the step angle, by an `EngineOptimizer` step
+    configured like ``group`` (direction, sphere, ...) on pure-noise gradients: the empirical noise
+    reference for angle-DoG and the confinement test (Muon's Nesterov momentum and orthogonalisation
+    are not a plain EMA, so `momentum_walk` overestimates its walk ~1.29x)."""
+    gen = torch.Generator(device=device).manual_seed(seed)
+    w = torch.nn.Parameter(torch.randn(*shape, generator=gen, device=device) / math.sqrt(shape[1]))
+    opt = EngineOptimizer([{**group, "params": [w], "lr": eta, "out_ndim": 1}], **kwargs)
+    snaps = []
+    for _ in range(steps):
+        w.grad = torch.randn(*shape, generator=gen, device=device)
+        opt.step()
+        snaps.append((opt.state[w]["z"] if opt.schedule_free else w).detach().clone())   # z: the stepped iterate
+    burn = steps // 3
+    return {k: sum(_angle(snaps[t], snaps[t - k]) for t in range(burn + k, steps, 7))
+            / len(range(burn + k, steps, 7)) / eta for k in windows}
 
 
 def _direction(opt: Optimizer, matrix: bool) -> str:
@@ -101,11 +127,24 @@ class EngineOptimizer(torch.optim.Optimizer):
     (`momentum_walk`; sqrt(t) without momentum). At the best constant angle the path is exactly as
     coherent as momentum alone makes it (docs/findings.md). ``r_eps``: the starting angle (radians;
     insensitive over ~10x); ``measure_every``: steps between angle measurements.
+
+    ``anytime=True`` (with ``lr_free``; not schedule-free): no learning rate and no planned training
+    length, so every checkpoint of one run is usable (docs/findings.md, "Duration-free lr-free").
+    * Signal regime: angle-DoG as above, with the walk calibrated by running this optimizer's own step
+      on pure-noise gradients (`noise_walk`; Muon's walk is ~1.29x below the EMA formula).
+    * The noise regime starts when the sphere matrices are confined: their angle over the last
+      ``window`` steps is below the calibrated pure-noise walk (kappa < 1, checked every 50 steps).
+    * From then (step t0, angle eta0) the engine's duration rules rendered anytime (`sde.anytime`):
+      eta = eta0 (t / t0)^-1/2.
+    * A polynomial average of the parameters (weights ~ t^``average_power``; the window, ~t / (r + 1),
+      grows with t as the rules' 1 - beta ~ 1/t says), renormalised to each sphere; evaluate inside
+      `use_average`. r ~ 8 was best at two widths and every length 500-8000; 4-16 within ~0.005.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
-                 sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False):
+                 sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
+                 anytime: bool = False, average_power: float = 8.0, window: int = 200):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
@@ -123,6 +162,34 @@ class EngineOptimizer(torch.optim.Optimizer):
             muon = any(g["sphere"] and g["direction"] == "muon" for g in self.param_groups)
             self.walk_beta = 0.0 if schedule_free else (momentum if muon else betas[0])
             self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
+        self.anytime = anytime
+        if anytime:
+            if not lr_free or schedule_free:
+                raise ValueError("anytime needs lr_free and is not combined with schedule_free")
+            from .sde import schedule
+            self.duration_rules = schedule(normalises_gradient=True)
+            self.average_power, self.window = average_power, window
+            self.t0, self.eta0, self.etas = None, None, []
+            self.snapshots: deque = deque(maxlen=window // 10 + 1)
+            self.params = [p for g in self.param_groups for p in g["params"]]
+            self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
+            self.average = [p.detach().clone() for p in self.params]
+            # the noise walk depends on the matrix's aspect ratio (65-72 eta over 200 Muon steps): one
+            # calibration per distinct (shape, update config), each matrix compared with its own
+            walks, self.walk_window = {}, []
+            for g in self.param_groups:
+                if not g["sphere"]:
+                    continue
+                for p in g["params"]:
+                    rows = p.shape[:g["out_ndim"]].numel()
+                    config = {k: v for k, v in g.items() if k in ("direction", "sphere", "per", "step", "side")}
+                    key = (rows, p.numel() // rows, tuple(sorted(config.items())))
+                    if key not in walks:
+                        walks[key] = noise_walk(key[:2], config, (window,), device=p.device, betas=betas,
+                                                momentum=momentum, eps=eps)[window]
+                    self.walk_window.append(walks[key])
+            mean_walk = math.sqrt(sum(w * w for w in self.walk_window) / len(self.walk_window))
+            self.walk_scale = mean_walk / momentum_walk(window, self.walk_beta)
 
     @property
     def angle(self) -> float:
@@ -130,6 +197,11 @@ class EngineOptimizer(torch.optim.Optimizer):
         measured (`CurvatureFeedback`), else the DoG estimate."""
         if getattr(self, "eta_override", None) is not None:
             return self.eta_override
+        if self.anytime:
+            if self.t0 is not None:
+                from .sde import anytime
+                return self.eta0 * anytime(self.duration_rules, self.t + 1, self.t0)["lr"]
+            return self.r_max / (self.walk_scale * momentum_walk(self.t + 1, self.walk_beta))
         return self.r_max / momentum_walk(self.t + 1, self.walk_beta)
 
     @torch.no_grad()
@@ -149,8 +221,34 @@ class EngineOptimizer(torch.optim.Optimizer):
             group["lr"] = ratio * eta
         self._step()
         self.t += 1
-        if self.t % self.measure_every == 0:
+        if self.anytime:
+            self._anytime_update(eta)
+        elif self.t % self.measure_every == 0:
             self.r_max = max(self.r_max, self.displacement())
+
+    @torch.no_grad()
+    def _anytime_update(self, eta: float) -> None:
+        c = (self.average_power + 1) / (self.t + self.average_power)
+        for a, p in zip(self.average, self.params):
+            a.mul_(1 - c).add_(p.detach(), alpha=c)
+            if id(p) in self.on_sphere:                   # extrinsic mean: back to the radius
+                a.mul_(p.norm() / a.norm().clamp_min(1e-30))
+        if self.t0 is not None:
+            return
+        self.etas.append(eta)
+        self.r_max = max(self.r_max, self.displacement())
+        sphere = [p for p, _ in self.anchors]
+        if self.t % 10 == 0:
+            self.snapshots.append((self.t, [p.detach().clone() for p in sphere]))
+        if self.t % 50 == 0 and self.t > self.window:
+            past = next((snap for s, snap in self.snapshots if s == self.t - self.window), None)
+            if past is None:
+                return
+            moved = sum(_angle(p, q) ** 2 for p, q in zip(sphere, past))
+            eta_rms = math.sqrt(sum(e * e for e in self.etas[-self.window:]) / self.window)
+            noise = sum((eta_rms * w) ** 2 for w in self.walk_window)
+            if moved < noise:                                # confined: the noise regime starts
+                self.t0, self.eta0 = self.t, eta
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:
@@ -272,7 +370,20 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     @contextlib.contextmanager
     def use_average(self):
-        """Temporarily put the averaged point x into the parameters (for evaluation)."""
+        """Temporarily put the averaged point into the parameters (for evaluation): schedule-free's x,
+        or the anytime polynomial average."""
+        if self.anytime:
+            with torch.no_grad():
+                saved = [p.detach().clone() for p in self.params]
+                for p, a in zip(self.params, self.average):
+                    p.copy_(a)
+            try:
+                yield
+            finally:
+                with torch.no_grad():
+                    for p, y in zip(self.params, saved):
+                        p.copy_(y)
+            return
         if not self.schedule_free:
             yield
             return
