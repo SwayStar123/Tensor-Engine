@@ -83,12 +83,17 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   (`walk.filter_walk`: its executor's momentum filter, lag correlation kappa r^d, in closed form),
   scaled to that matrix's derived walk at the window (`EngineOptimizer.walk`). The anytime settle time
   is the slowest filter's. Changes: HyperP's hidden matrices use Nesterov's kappa = 0.84 instead of an
-  EMA's 1 (walk(1) 0.91 vs 0.76 before, so the first angle is ~17% smaller; equal at the window);
-  its Adam head uses beta1 = 0.9 instead of Muon's 0.95; Lion's filter decays with beta2, so its settle
-  time is 300 steps, not 31. Pure-Adam spheres are unchanged (to rounding). Assumption kept: the
-  correlation map's effect (orthogonalisation) is a constant factor over time. Not addressed: DoG's
-  displacement and walk are unweighted RMS over matrices, although each group steps at its own
-  ratio x eta; weighting by the ratios would be the consistent estimator (open).
+  EMA's 1 and its Adam head beta1 = 0.9 instead of Muon's 0.95 (HyperP test model: walk(1) 0.81 -> 0.90,
+  first angle ~9.5% smaller; equal at the window); Lion's filter decays with beta2, so its walk shape
+  follows beta2 and its settle time is 300 steps, not 31. Pure-Adam spheres are unchanged (to rounding);
+  groups that override betas / momentum now use their own. Assumptions kept: the correlation map's
+  effect (orthogonalisation) is a constant factor over time, and the filter is stationary. Review
+  measurement (64x64, pure noise, from init): the stationarity assumption is the larger error early on:
+  the real walk from zero-initialised moments is below the stationary one by 6-15% (Muon, t = 2-50) and
+  25-36% (Lion, t = 50-100); the walk theory applied to the finite filter (rho_ij of steps built from
+  gradients 1..i) matches simulation within ~1% at every t and would remove the window calibration
+  (open; not done here). Also open: DoG's displacement and walk are unweighted RMS over matrices,
+  although each group steps at its own ratio x eta.
 
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 

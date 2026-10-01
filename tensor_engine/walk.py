@@ -1,7 +1,8 @@
 """How far an optimizer's steps move a parameter under pure-noise gradients: derived, not simulated.
 
-Angle-DoG and the anytime confinement test (`torch_optim.EngineOptimizer`) divide by this walk. With
-i.i.d. Gaussian gradients and steps of a fixed angle, the angle moved over W steps, in step units, is
+The anytime confinement test (`torch_optim.EngineOptimizer`) divides by this walk, and angle-DoG scales
+its filter's shape (`filter_walk`) to it. With i.i.d. Gaussian gradients and steps of a fixed angle, the
+angle moved over W steps, in step units, is
 
     walk(W)^2 = (1 - 1/D) sum_{i,j < W} f(rho_|i-j|)
 
@@ -72,9 +73,10 @@ def momentum_filter(direction: str, betas=(0.9, 0.99), momentum: float = 0.95,
 
 
 def filter_walk(t: int, kappa: float, r: float) -> float:
-    """The pure-noise walk of t steps, in step units, for a linear direction whose steps have lag
-    correlation rho_d = kappa r^d (`lag_correlation`): sqrt(t + 2 sum_{d<t} (t - d) kappa r^d), in closed
-    form. kappa = 1 is the EMA's `torch_optim.momentum_walk`; r = 0: sqrt(t)."""
+    """The stationary pure-noise walk of t steps, in step units, for a linear direction whose steps have
+    lag correlation rho_d = kappa r^d (`lag_correlation`): sqrt(t + 2 sum_{1 <= d < t} (t - d) kappa r^d),
+    in closed form (accurate for 1 - r >> 1e-7). kappa = 1 is the EMA's `torch_optim.momentum_walk`;
+    r = 0: sqrt(t)."""
     if r == 0 or kappa == 0:
         return math.sqrt(t)
     return math.sqrt(t + 2 * kappa * r * ((t - 1) - t * r + r ** t) / (1 - r) ** 2)
