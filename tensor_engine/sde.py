@@ -78,3 +78,26 @@ def schedule(normalises_gradient: bool, scale: TrainingScale = TrainingScale()) 
         weight_decay_decoupled=tau,
         one_minus_beta=tau,
     )
+
+
+def anytime(exps: ScheduleExponents, tokens_seen: float, tokens_at_start: float) -> dict[str, float]:
+    """The same rules for a run with no planned length (anytime training).
+
+    A run that may stop at any point can only use, after t tokens, the hyperparameters of a run of
+    length t. The power laws above are self-similar under that reading, so the schedule
+    h(t) = h(t0) (t / t0)^p, with p each rule's "tokens" exponent, is the fixed point of the duration
+    rules: lr ~ t^-1/2 for normalising optimizers in the noise regime, 1 - beta ~ 1/t (a running
+    average whose window grows with t, i.e. polynomial iterate averaging), coupled weight decay
+    ~ t^-1/2. It applies from where the noise regime starts (``tokens_at_start``); before that, in the
+    signal regime, nothing depends on duration. Which regime holds is not derivable here; it is a
+    measured input (e.g. the windowed coherence of the weights' motion, `experiments/anytime.py`).
+    Returns the multipliers of lr, eps, weight_decay and one_minus_beta relative to their values at
+    ``tokens_at_start``.
+    """
+    ratio = max(tokens_seen, tokens_at_start) / tokens_at_start
+
+    def factor(m: Mono | None) -> float:
+        return 1.0 if m is None else float(ratio ** m.get("tokens"))
+
+    return {"lr": factor(exps.lr), "eps": factor(exps.eps), "weight_decay": factor(exps.weight_decay),
+            "one_minus_beta": factor(exps.one_minus_beta)}

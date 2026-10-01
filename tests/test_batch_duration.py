@@ -42,3 +42,18 @@ def test_full_table_multiplies_width_depth_and_schedule():
     # Muon's matrix eps damps its normalisation by ||G||_F (width-independent here); vectors use Adam's
     muon = parameterize(d, MUON, training=TrainingScale())
     assert muon["W_up"].eps == Mono.of(depth=-1, batch="-1/2") and muon["ln_f"].eps == rules["ln_f"].eps
+
+
+def test_anytime_rendering_of_the_duration_rules():
+    """No planned length: lr ~ t^-1/2 (noise regime; also SGD at fixed batch: the total injected noise
+    is held fixed, not Robbins-Monro's 1/t), 1 - beta ~ 1/t (growing-window average); nothing moves
+    in the signal regime."""
+    import pytest
+
+    from tensor_engine.sde import anytime, schedule
+
+    f = anytime(schedule(True), 4000, 1000)
+    assert f["lr"] == pytest.approx(0.5) and f["one_minus_beta"] == pytest.approx(0.25)
+    assert anytime(schedule(True), 500, 1000)["lr"] == 1.0                     # before the start: unchanged
+    assert anytime(schedule(False), 4000, 1000)["lr"] == pytest.approx(0.5)
+    assert anytime(schedule(True, TrainingScale("signal")), 4000, 1000)["lr"] == 1.0
