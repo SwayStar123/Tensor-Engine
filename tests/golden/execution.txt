@@ -704,7 +704,10 @@
   input c_noise: (f1) dense
   input matmul: (n16) dense
   op scale (c_noise) -> mul[f1] param=None factor=1 free_axes=None
-  op concat (matmul, matmul) -> cat[n32] param=None 
+  op offset (matmul) -> cos_shift[n16] param=None value=1.5707963267948966
+  op act (cos_shift) -> cos[n16] param=None fn=sin
+  op act (matmul) -> sin[n16] param=None fn=sin
+  op concat (cos, sin) -> cat[n32] param=None 
   op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight norm_kind=rms over=(n32)
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight norm_kind=rms over=(n32)
@@ -958,7 +961,10 @@
   input c_noise: (f1) dense
   input matmul: (n16) dense
   op scale (c_noise) -> mul[f1] param=None factor=1 free_axes=None
-  op concat (matmul, matmul) -> cat[n32] param=None 
+  op offset (matmul) -> cos_shift[n16] param=None value=1.5707963267948966
+  op act (cos_shift) -> cos[n16] param=None fn=sin
+  op act (matmul) -> sin[n16] param=None fn=sin
+  op concat (cos, sin) -> cat[n32] param=None 
   op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight norm_kind=rms over=(n32)
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight norm_kind=rms over=(n32)
@@ -1217,7 +1223,10 @@
   input c_noise: (f1) dense
   input matmul: (n16) dense
   op scale (c_noise) -> mul[f1] param=None factor=1 free_axes=None
-  op concat (matmul, matmul) -> cat[n32] param=None 
+  op offset (matmul) -> cos_shift[n16] param=None value=1.5707963267948966
+  op act (cos_shift) -> cos[n16] param=None fn=sin
+  op act (matmul) -> sin[n16] param=None fn=sin
+  op concat (cos, sin) -> cat[n32] param=None 
   op linear (cat) -> time_in.weight[n32] param=time_in.weight factor=1 free_axes=None positions=1 transpose=False
   op norm (time_in.weight) -> mapping_in.weight[n32] param=mapping_in.weight norm_kind=rms over=(n32)
   op norm (mapping_in.weight) -> mapping.norm.weight[n32] param=mapping.norm.weight norm_kind=rms over=(n32)

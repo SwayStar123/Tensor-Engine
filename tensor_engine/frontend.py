@@ -43,7 +43,7 @@ import torch.fx as fx
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .activations import traced_functions, traced_methods, traced_modules
+from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Tensor
 from .parameterize import Rule
@@ -82,6 +82,7 @@ class Value:
 ACTIVATION_MODULES = traced_modules()
 ACTIVATION_FUNCTIONS = traced_functions()
 ACTIVATION_METHODS = traced_methods()
+SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
 IDENTITY_MODULES = (nn.Dropout,)
 IDENTITY_FUNCTIONS = {F.dropout}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone", "detach"}
@@ -476,8 +477,15 @@ class _Builder:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
         if t in IDENTITY_FUNCTIONS or (n1.op == "call_method" and t in IDENTITY_METHODS):
             return args[0]
-        if t is operator.neg or t == "neg" or t in (torch.cos, torch.sin, torch.log) or t in ("cos", "sin", "log"):
-            return args[0]   # bounded / O(1)-preserving elementwise maps of O(1) inputs
+        shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
+        if shifted is not None:      # exactly an activation of a shifted input, e.g. cos(x) = sin(x + pi/2)
+            x = self.g.offset(args[0].tensor, n1.name + "_shift", value=shifted.shift)
+            return Value(self.g.act(x, shifted.activation, n1.name), args[0].axes)
+        if t is operator.neg or t == "neg":
+            return args[0]
+        if t is torch.log or t == "log":
+            raise FrontendError(f"{n1.name}: log has no scale rule (unbounded near 0, undefined below it: not an "
+                                "O(1)-preserving map of an O(1) input); not supported")
         if t is torch.lerp:
             return self.lerp(n1, args)
         if t is F.rms_norm:
