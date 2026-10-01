@@ -298,6 +298,19 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   add whose other operand is computed outside the stack), so a stack whose blocks do not add into a
   residual stream still raises.
 
+- **Review caveats on the frontend fixes (open).** (1) An added eps is an offset, and the offset rule
+  (forward max(x, 1)) makes it dominate a shrinking tensor: head(fc2(...) * (1/w) + 1e-6) now derives
+  the same head rules as + 1 (init n^-1/2, lr n^-1) instead of those of + 0. Asymptotically right, but
+  the crossover width (~1e5-1e6 here) is far beyond practical widths; the engine should report such a
+  constant's effect as depending on an O(1) constant (crossover from the recorded value) rather than
+  choose silently. (2) cos traced as sin(x + pi/2) is exact in value, but for an input that shrinks with
+  width its change and gradient are ~x dx and ~x g, below the rules' dx and g bounds (conservative, not
+  unstable), and quadrature on the recorded sin node would give cos the wrong constants if offsets were
+  ever predicted. (3) A learned (T, T) attention bias added to scores is traced as a position table; a
+  fixed one is refused; neither is tested. (4) Activation properties are still also keyed by name in
+  rules.py (act forward dispatch), provenance.py and tp/program.py (ODD_ACTS, ZERO_AT_ZERO, ACT_DEGREE),
+  which do not list sin.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**
