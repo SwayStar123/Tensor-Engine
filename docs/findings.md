@@ -26,8 +26,8 @@ The dated log below is the record; this section is what is currently believed, a
   - it **trails by ~0.008-0.015 at 8000 steps**, and the gap grows with length.
   - Theory (noisy quadratic, power-law spectrum): the gap stays bounded only if the decay exponent
     equals gamma, the horizon exponent of the tuned peak lr. gamma is a landscape quantity
-    (~0.36 estimated vs the engine's 1/2). Being tested (`experiments/anytime_alpha.py`,
-    `experiments/peak_horizon.py`).
+    (~0.36 estimated vs the engine's 1/2). **Tested and falsified for alpha = 1/3** (alpha = 1/2 is near-best;
+    the best alpha drifts down with T); gamma itself is being measured.
 
 **Single seed and/or pre-fix (likely, not established):**
 - nGPT-preset results: per-row spheres normalised W_o (and, without stream ops, embeddings / W_down) along
@@ -56,6 +56,46 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
   project's stated end goal; not yet run).
 - Rerun of the key pre-fix results with 3 seeds.
 
+
+## 2026-10-01 — Anytime decay exponent: the noisy-quadratic prediction (alpha = gamma ~ 1/3) is falsified
+
+**Hardened eval** (`experiments/anytime_eval.py`, test loss, r chosen on validation; cosine tuned per
+length to 10% and to 0). Gap = anytime minus the best tuned cosine:
+
+| T | d_model 128 seed 0 | 128 seed 1 | 512 seed 0 | 512 seed 1 |
+|---:|---:|---:|---:|---:|
+| 1000 | -0.003 | +0.001 | +0.001 | +0.002 |
+| 2000 | +0.006 | +0.003 | -0.004 | +0.002 |
+| 8000 | +0.015 | +0.008 | +0.009 | +0.007 |
+
+Level with tuned cosine to 2000 steps, ~0.01 behind at 8000; cosine-to-0 is the stronger baseline at
+long T.
+
+**Theory** (agent; noisy quadratic with a power-law spectrum). A duration-free schedule keeps a
+bounded loss ratio to per-T tuning only if its decay exponent alpha equals gamma, the horizon
+exponent of the tuned peak lr. Estimated gamma ~ 0.36 from three half-octave tuned peaks. Prediction:
+alpha = 1/3 flat; alpha = 1/2 drifting.
+
+**Test** (`experiments/anytime_alpha.py`, d_model 128, seed 0, best r per cell, test loss):
+
+| alpha | T = 1000 | 2000 | 4000 | 8000 |
+|---|---:|---:|---:|---:|
+| 1/4 | 1.037 | 0.970 | 0.919 | 0.878 |
+| 1/3 | 1.030 | 0.960 | 0.906 | 0.863 |
+| 1/2 | 1.019 | 0.949 | 0.893 | **0.848** |
+| 2/3 | 1.016 | **0.944** | **0.892** | 0.854 |
+| 3/4 | **1.015** | 0.945 | 0.894 | 0.859 |
+| 1 | 1.021 | 0.961 | 0.916 | 0.887 |
+
+- **Falsified by its own criterion:** alpha = 1/2 beats 1/3 at every T, by 0.011-0.015, far beyond
+  seed noise.
+- The engine's t^-1/2 is close to the best constant exponent here.
+- **New: the best alpha drifts down with T** (~3/4 at 1k, 2/3 at 2-4k, 1/2 at 8k), so no constant
+  exponent is optimal across lengths; the model does not capture this pre-asymptotic regime.
+- r = 8-16 is best throughout (constant r, as the theory says).
+- Open: the gamma measurement (`experiments/peak_horizon.py`, quarter-octave tuned peaks at
+  1k / 4k / 16k, queued) and whether the best alpha keeps falling at 16k-32k; an alpha that depends on
+  t (e.g. a slowly decreasing exponent) as a structural input.
 
 ## 2026-10-01 — Hardening: conformance tests, fixes they found, an honest confinement detector, Lean proofs
 
