@@ -15,6 +15,7 @@ Momentum and EMAs change no exponents. Vectors (biases, gains) use SGD under SGD
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 from .exponents import ONE, Mono
@@ -153,21 +154,30 @@ class Kronecker(Transform):
 class Rotated(Transform):
     """SOAP: Adam in the eigenbasis of L (``left``) and/or R (``right``). Rotating a rank-one G on a side
     collects that side's norm into one coordinate, so the rotated gradient's entries are g plus half
-    the rotated fans; Adam makes them O(1), and rotating back spreads them over the rotated fans."""
+    the rotated fans; Adam makes them O(1), and rotating back spreads them over the rotated fans.
+
+    ``spread``: with EMA statistics of full rank the rotated gradient is not one coordinate: its mass
+    spreads over (rotated fan)^spread coordinates per rotated side. Adam makes every one O(1) and the
+    rotations keep the Frobenius norm, so entries are (1 - spread) of the way from the rank-one value
+    to Adam's O(1): spread = 0 is the rank-one model (Qiu et al.), spread = 1 is Adam's rules (dense).
+    The theory does not fix it; it is a structural input like P_eff (`experiments/update_gain.py`
+    measures it)."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
     rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
+    spread: Fraction = Fraction(0)
 
     @property
     def structure(self):
-        if self.left and self.right:
+        if self.left and self.right and self.spread == 0:
             return "flat" if self.rank == "full" else "aligned"   # rank one: Q(G) = unit delta x^T
         return "sign"
 
     def _rotated(self, fi, fo):
         b_in, b_out = _blocks(self.block, fi, fo)
-        return (b_out / 2 if self.left else ONE) + (b_in / 2 if self.right else ONE)
+        side = (b_out / 2 if self.left else ONE) + (b_in / 2 if self.right else ONE)
+        return side * (1 - Fraction(self.spread))
 
     def entry(self, g, fi, fo):
         if self.rank == "full" and self.left and self.right:     # = U V^T: entries 1/sqrt(max(b_in, b_out))

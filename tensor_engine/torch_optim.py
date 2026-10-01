@@ -1,7 +1,7 @@
 """Execute an engine optimizer descriptor (Adam, Muon, Sphere(...)) on PyTorch parameters.
 
 Every param group carries, besides ``lr`` (and ``eps``), how its parameter is updated:
-``direction`` ("adam" or "muon"), ``sphere`` (kept at its init radius), ``per`` ("matrix" or
+``direction`` ("adam", "muon", or another `torch_precond.KINDS` transform), ``sphere`` (kept at its init radius), ``per`` ("matrix" or
 "row") and ``step`` ("normalized": the step is rescaled to lr * radius; "raw": the direction's own
 step), and ``out_ndim``: how many leading dims are output dims (the rest are the fan-in), so a
 (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model) matrix; ``side``: for
@@ -17,7 +17,7 @@ import math
 
 import torch
 
-from .calculus import ADAM, Elementwise, Optimizer, Orthogonal, Sphere
+from .calculus import ADAM, Elementwise, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Sphere
 
 
 def orthogonalise(g: torch.Tensor, steps: int = 5) -> torch.Tensor:
@@ -43,14 +43,22 @@ def momentum_walk(t: int, beta: float) -> float:
 
 
 def _direction(opt: Optimizer, matrix: bool) -> str:
-    """The update direction this optimizer executes with: Muon's or Adam's (vectors always Adam's)."""
+    """The update direction this optimizer executes with (a `torch_precond.KINDS` name). Vectors use
+    Adam's, SGD's under SGD. Shampoo runs with exponents 1/4, 1/4 and SOAP two-sided (the defaults)."""
     transform = getattr(opt, "transform", None)
-    if isinstance(transform, Orthogonal):
-        return "muon" if matrix else "adam"
-    if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
+    if isinstance(transform, Identity):
+        return "sgd"
+    if not matrix:
         return "adam"
-    raise ValueError(f"EngineOptimizer runs Adam or Muon directions, not {opt.name}; "
-                     "torch_precond.ChainOptimizer runs the other calculus transforms")
+    if isinstance(transform, Orthogonal):
+        return "muon"
+    if isinstance(transform, Elementwise) and transform.power == 1:
+        return "adam" if transform.damped else "lion"
+    if isinstance(transform, Kronecker) and transform.block is None:
+        return "shampoo"
+    if isinstance(transform, Rotated) and transform.left and transform.right and transform.block is None:
+        return "soap"
+    raise ValueError(f"no torch execution for {opt.name}")
 
 
 def update_config(optimizer: Optimizer, param, matrix: bool, stream_dims=frozenset()) -> dict:
@@ -77,6 +85,7 @@ class EngineOptimizer(torch.optim.Optimizer):
     (default) blends and renormalises to the radius (nlerp: slower than the arc for far-apart points,
     so the running average lags); "geodesic" interpolates along the great circle (slerp: the
     intrinsic running mean); "euclidean" leaves the average x off the sphere; "free" also y.
+    ``sf_r``: the reference's polynomial weighting, w_t = t^r (running max lr)^2 (r = 0: uniform).
 
     ``lr_free=True``: no learning rate. Each group's ``lr`` is read as its engine ratio (build the
     groups with base lr 1) and the optimizer sets one global step angle eta itself, by
@@ -90,11 +99,11 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
-                 sphere_average: str = "extrinsic"):
+                 sphere_average: str = "extrinsic", sf_r: float = 0.0):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
-        self.schedule_free, self.sf_beta = schedule_free, sf_beta
+        self.schedule_free, self.sf_beta, self.sf_r = schedule_free, sf_beta, sf_r
         if sphere_average not in ("extrinsic", "geodesic", "euclidean", "free"):
             raise ValueError(f"unknown sphere_average {sphere_average!r}")
         self.sphere_average = sphere_average
@@ -180,8 +189,9 @@ class EngineOptimizer(torch.optim.Optimizer):
                 # the reference's weighting: w_t = (running max of lr)^2, so the average turns uniform
                 # once the lr stops rising (Defazio et al.; schedulefree/adamw_schedulefree_reference.py)
                 state["lr_max"] = max(state.get("lr_max", 0.0), group["lr"])
-                state["lr_sq"] += state["lr_max"] ** 2
-                c = state["lr_max"] ** 2 / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
+                weight = state["t"] ** self.sf_r * state["lr_max"] ** 2
+                state["lr_sq"] += weight
+                c = weight / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
                 if self.sphere_average == "geodesic" and sphere:
                     x.copy_(self._slerp(x, z, c, group))
                     matrix.copy_(self._slerp(z, x, self.sf_beta, group))
@@ -216,7 +226,15 @@ class EngineOptimizer(torch.optim.Optimizer):
         rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
         t = state["t"] if commit else state["t"] + 1
         b1, b2 = group["betas"]
-        if group["direction"] == "muon":
+        if group["direction"] not in ("adam", "muon"):       # the other calculus transforms
+            from .torch_precond import chain_direction      # (imports this module)
+            if commit:
+                s = state.setdefault("chain", {})
+            else:
+                s = {k: v.clone() if torch.is_tensor(v) else v for k, v in state.get("chain", {}).items()}
+            betas = (0.0, b2) if self.schedule_free else (b1, b2)
+            u = chain_direction(group["direction"], g.reshape(rows, -1), s, t, betas, group["eps"], group["momentum"])
+        elif group["direction"] == "muon":
             if self.schedule_free:
                 u = orthogonalise(g.reshape(rows, -1))
             else:

@@ -1,4 +1,6 @@
 """Optimizer calculus: rules of any optimizer from its gradient transform, against Qiu et al. 2025 Table 1."""
+from fractions import Fraction
+
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
@@ -26,6 +28,20 @@ def test_chains_give_the_classic_closed_forms():
                        "muon": r.grad + (fi + fo) / 2 if matrix else r.grad}[opt.name]
                 assert rules[name].lr == lr, (opt.name, name)
                 assert rules[name].eps == eps, (opt.name, name)
+
+
+def test_soap_spread_interpolates_from_the_rank_one_rule_to_adams():
+    """spread 0: Qiu et al.'s SOAP (hidden lr constant); spread 1: Adam's rules exactly; in between the
+    hidden lr is n^-spread."""
+    graph = mlp(biases=False)
+    adam = parameterize(derive_for(graph, ADAM), ADAM)
+    for spread in (Fraction(0), Fraction(2, 3), Fraction(1)):
+        opt = Chain(Rotated(True, True, spread=spread), "soap")
+        rules = parameterize(derive_for(graph, opt), opt)
+        assert rules["W_h1"].lr == n(-spread), (spread, rules["W_h1"].lr)
+        if spread == 1:
+            for w in MATRICES:
+                assert (rules[w].lr, rules[w].eps) == (adam[w].lr, adam[w].eps), w
 
 
 def test_rank_one_orthogonal_keeps_muons_lr():
@@ -129,3 +145,68 @@ def test_grafting_matches_qiu_et_al():
     for w, (i, o) in fans.items():
         assert rules[w].lr == -i, w
         assert rules[w].eps == -(o - i) / 2 + (o - i) / 2, w
+
+
+def _tiny_model(optimizer):
+    import torch
+
+    from tensor_engine.torch_model import GraphModel, Shape
+
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    torch.manual_seed(0)
+    return graph, GraphModel(graph, d, parameterize(d, optimizer), Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
+
+
+def _train(model, opt, steps=5):
+    import torch
+
+    from tensor_engine.torch_model import loss_fn
+
+    torch.manual_seed(1)
+    for _ in range(steps):
+        tokens = torch.randint(0, 32, (4, 16))
+        opt.zero_grad()
+        loss_fn(model(tokens)[0], tokens).backward()
+        opt.step()
+
+
+@pytest.mark.parametrize("chain", [SOAP, SHAMPOO, LION, SGD])
+def test_engine_optimizer_runs_every_chain_like_the_chain_optimizer(chain):
+    import torch
+
+    from tensor_engine.torch_model import param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_precond import ChainOptimizer
+
+    graph, a = _tiny_model(chain)
+    _, b = _tiny_model(chain)
+    ga = param_groups(a, 1e-3, 1e-8, optimizer=chain)
+    gb = param_groups(b, 1e-3, 1e-8)
+    for g in gb:
+        name = g["name"].rsplit("__", 1)[0]
+        g["kind"], g["out_ndim"] = chain.name, len(graph.params[name].out_dims)
+        g.setdefault("eps", 1e-8)
+    _train(a, EngineOptimizer(ga))
+    _train(b, ChainOptimizer(gb))
+    for (name, p), q in zip(a.params.items(), b.params.values()):
+        assert torch.allclose(p, q, atol=1e-6), name
+
+
+def test_soap_on_the_sphere_keeps_the_radius():
+    import torch
+
+    from tensor_engine.calculus import Sphere
+    from tensor_engine.torch_model import param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+
+    opt = Sphere(SOAP, edge=ADAM)
+    _, model = _tiny_model(opt)
+    groups = param_groups(model, 1e-2, 1e-8, optimizer=opt)
+    radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
+    _train(model, EngineOptimizer(groups))
+    assert {g["direction"] for g in groups if g["sphere"]} >= {"soap"}
+    for g in groups:
+        if g["sphere"]:
+            assert g["params"][0].norm().item() == pytest.approx(radius[g["name"]], rel=1e-4), g["name"]
