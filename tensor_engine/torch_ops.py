@@ -1,15 +1,22 @@
-"""The primitives' computations as pure torch functions (what `GraphModel` executes).
+"""The primitives' computations as pure torch functions, and the execution registry (what `GraphModel` runs).
 
-One function per op kind, with no model state: `GraphModel._run` calls these, and differential tests
-can evaluate exactly the same code against an independent reference (e.g. the executable Lean
-definitions in `formal/`), so the formalized and the executed computation are the same functions.
+One function per op kind, with no model state, and differential tests can evaluate exactly the same code
+against an independent reference (e.g. the executable Lean definitions in `formal/`), so the formalized and
+the executed computation are the same functions. `EXECUTIONS` (end of the module) holds, per op kind, how
+`GraphModel` runs it, initialises its parameter, predicts its init RMS, and its base constants.
 Layouts: activations are (batch, positions, *dims); weights (*out_dims, *in_dims); attention scores
 (batch, queries, keys, *lead).
 """
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass, field
+from typing import Callable, Mapping
+
 import torch
 import torch.nn.functional as F
+
+from .graph import Dim, Op
 
 ACTIVATIONS = {"identity": lambda x: x, "relu": F.relu, "tanh": torch.tanh, "gelu": F.gelu,
                "silu": F.silu, "sigmoid": torch.sigmoid}
@@ -98,3 +105,255 @@ def rope(x: torch.Tensor, lead: int, base: float = 10000.0) -> torch.Tensor:
     cos, sin = cos.view(shape), sin.view(shape)
     x1, x2 = x[..., : d // 2], x[..., d // 2:]
     return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
+
+
+# ===== the execution registry ===========================================================================
+# One `Execution` per op kind: the executor half of that kind's primitive (the derivation half is its rule in
+# `rules.py`). `GraphModel` (run, init, init-RMS prediction, base constants) and `roles` (which inputs'
+# coordinates an output carries) read a kind's behaviour only from here.
+
+Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
+
+
+@dataclass
+class Context:
+    """What an op's execution needs besides its inputs and parameter, at the model's current shape.
+    Model quantities are callables of the op (not every op has a factor or an init scale)."""
+    size: Callable[[Dim], int]                    # a dim's size at the current shape
+    base_size: Callable[[Dim], int]               # a dim's size at the base shape
+    factor: Callable[[Op], float]                 # the op's fused multiplier (fixed, or derived x its base value)
+    init_scale: Callable[[Op], float | None]      # its parameter's init scale from the rules (None: zero init)
+    multiplier: Callable[[Op], float]             # its parameter's forward multiplier
+    base_residuals: Callable[[Op], int]           # residual ops of the op's stream at the base shape
+    base_std: Mapping[str, float]                 # per-parameter base init std overrides
+    unit: bool = False                            # unit scaling: stored weights start at unit entries
+    seq_len: int | None = None                    # positions (init-RMS prediction)
+    notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
+
+    def numel(self, dims) -> int:
+        return math.prod(self.size(d) for d in dims)
+
+
+def _unit_gain(op: Op, ctx: Context) -> float:
+    return 1.0
+
+
+def _same_factor(op: Op, value: float, ctx: Context) -> float:
+    return value
+
+
+def _all_inputs(op: Op) -> tuple:
+    return op.inputs
+
+
+def _no_inputs(op: Op) -> tuple:
+    return ()
+
+
+def _random_init(op: Op, shape: list[int], scale: float, ctx: Context) -> torch.Tensor:
+    """Gaussian entries: std = the base std (1 for unit scaling, else the op's base gain) x the rule's scale."""
+    std = ctx.base_std.get(op.param.name, 1.0 if ctx.unit else execution(op).base_gain(op, ctx))
+    return torch.randn(shape) * std * scale
+
+
+def _ones_init(op: Op, shape: list[int], scale: float, ctx: Context) -> torch.Tensor:
+    return torch.ones(shape) * scale        # gains start at their scale
+
+
+def _zeros_init(op: Op, shape: list[int], scale: float, ctx: Context) -> torch.Tensor:
+    return torch.zeros(shape)
+
+
+@dataclass(frozen=True)
+class Execution:
+    """How one op kind executes.
+
+    ``run(op, xs, w, ctx)``: the output from the input values and the parameter as used (multiplier x stored;
+    None without one); None: not executed (NotImplementedError). ``predict(op, xs, ctx)``: the output's
+    `Moments` at init from the inputs' (None: no prediction). ``init(op, shape, scale, ctx)``: the stored
+    parameter at init, ``scale`` being its rule's init scale. ``base_gain(op, ctx)``: the base constant that
+    makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base std of a random init,
+    and unit scaling's forward multiplier. ``base_factor(op, value, ctx)``: a derived factor's value from its
+    value relative to the base shape. ``carried(op)``: the inputs whose feature coordinates the output
+    carries (elementwise, per-coordinate and regrouping ops, sums, attention's mixing of values; a linear map
+    or a contraction starts a new space). ``unit_constant``: unit scaling divides the output by its
+    predicted init RMS (`GraphModel.unit_op_scales`)."""
+    run: Callable | None = None
+    predict: Callable | None = None
+    init: Callable = _random_init
+    base_gain: Callable[[Op, Context], float] = _unit_gain
+    base_factor: Callable[[Op, float, Context], float] = _same_factor
+    carried: Callable[[Op], tuple] = _all_inputs
+    unit_constant: bool = False
+
+
+def _mix(a: Moments, b: Moments) -> Moments:
+    """Sum of two independent tensors: RMS and correlation combine by power."""
+    (ra, pa), (rb, pb) = a, b
+    power = ra * ra + rb * rb
+    return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)
+
+
+def _same(op: Op, xs, ctx: Context) -> Moments:
+    return xs[0]
+
+
+# ----- linear ------------------------------------------------------------------------------------------------
+
+def _linear_gain(op: Op, ctx: Context) -> float:
+    """1/sqrt(base fan-in) for dense inputs (CLT), 1 for one-hot inputs (graph inputs: token / position ids
+    select one column)."""
+    if op.inputs and op.inputs[0].producer is None:
+        return 1.0
+    return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in op.param.in_dims))
+
+
+def weight_std(op: Op, ctx: Context) -> float:
+    """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
+    scale = ctx.init_scale(op)
+    if scale is None:
+        return 0.0
+    base = ctx.base_std.get(op.param.name, 1.0 if ctx.unit else execution(op).base_gain(op, ctx))
+    return base * scale * ctx.multiplier(op)
+
+
+def _linear_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
+    return linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
+                  transpose=bool(op.attrs.get("transpose")))
+
+
+def _linear_predict(op: Op, xs, ctx: Context) -> Moments:
+    x, rho = xs[0]
+    fan_in = ctx.numel(op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims)
+    one_hot = op.inputs[0].producer is None
+    return weight_std(op, ctx) * (1.0 if one_hot else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+
+
+# ----- per-coordinate ops --------------------------------------------------------------------------------------
+
+def _norm_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
+    return norm(xs[0], len(op.attrs["over"]), w, kind=op.attrs.get("norm_kind", "rms"))
+
+
+def _norm_predict(op: Op, xs, ctx: Context) -> Moments:
+    return (ctx.init_scale(op) if op.param is not None else 1.0), xs[0][1]
+
+
+def _gain_predict(op: Op, xs, ctx: Context) -> Moments:
+    return xs[0][0] * ctx.init_scale(op), xs[0][1]
+
+
+def _act_predict(op: Op, xs, ctx: Context) -> Moments:
+    from .constants import act_corr, act_rms
+    x, rho = xs[0]
+    return act_rms(op.attrs["fn"], x), act_corr(op.attrs["fn"], x, rho)
+
+
+def _mul_predict(op: Op, xs, ctx: Context) -> Moments:
+    (x, rho), (y, sigma) = xs
+    return x * y, rho * sigma
+
+
+def _scale_predict(op: Op, xs, ctx: Context) -> Moments:
+    return xs[0][0] * ctx.factor(op), xs[0][1]
+
+
+def _reshape_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
+    return xs[0].reshape(*xs[0].shape[:2], *[ctx.size(d) for d in op.output.dims])
+
+
+def _rope_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
+    return rope(xs[0], len(xs[0].shape) - 2 - (len(op.output.dims) - 1))
+
+
+# ----- attention ---------------------------------------------------------------------------------------------
+
+def _contract_base_factor(op: Op, value: float, ctx: Context) -> float:
+    """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
+    return value / math.sqrt(math.prod(ctx.base_size(d) for d in op.attrs["over"]))
+
+
+def _contract_predict(op: Op, xs, ctx: Context) -> Moments:
+    return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), 0.0
+
+
+def _softmax_predict(op: Op, xs, ctx: Context) -> Moments:
+    ctx.notes[op.output] = xs[0][0]          # the score RMS, for the attend that reads these probabilities
+    return float("nan"), 0.0                 # probabilities: not a unit-scale tensor
+
+
+def _attend_predict(op: Op, xs, ctx: Context) -> Moments:
+    from .constants import attend_out
+    return attend_out(ctx.seq_len, ctx.notes[op.inputs[0]], xs[1][0], xs[1][1])
+
+
+# ----- residual stream ------------------------------------------------------------------------------------------
+
+def _residual_run(op: Op, xs, w, ctx: Context) -> torch.Tensor:
+    if op.attrs.get("normalized"):
+        return normalized_residual(xs[0], xs[1], w, ctx.factor(op))
+    return residual(xs[0], xs[1], ctx.factor(op))
+
+
+def _residual_predict(op: Op, xs, ctx: Context) -> Moments:
+    out = _mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
+    return (1.0, out[1]) if op.attrs.get("normalized") else out
+
+
+def _step_init(op: Op, shape: list[int], scale: float, ctx: Context) -> torch.Tensor:
+    """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the
+    base constant, not derived: at the base shape the steps of all the residual ops along the stream sum to
+    ~1, as for nGPT's alpha ~ 1/n_layers."""
+    base = ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op))
+    return torch.ones(shape) * base * scale
+
+
+EXECUTIONS: dict[str, Execution] = {
+    "linear": Execution(_linear_run, _linear_predict, base_gain=_linear_gain, carried=_no_inputs),
+    "bias": Execution(lambda op, xs, w, ctx: bias(xs[0], w), _same, init=_zeros_init),
+    "act": Execution(lambda op, xs, w, ctx: act(xs[0], op.attrs["fn"]), _act_predict, unit_constant=True),
+    "norm": Execution(_norm_run, _norm_predict, init=_ones_init),
+    "gain": Execution(lambda op, xs, w, ctx: gain(xs[0], w), _gain_predict, init=_ones_init),
+    "add": Execution(lambda op, xs, w, ctx: xs[0] + xs[1], lambda op, xs, ctx: _mix(xs[0], xs[1])),
+    "mul": Execution(lambda op, xs, w, ctx: xs[0] * xs[1], _mul_predict),
+    "scale": Execution(lambda op, xs, w, ctx: xs[0] * ctx.factor(op), _scale_predict),
+    "reshape": Execution(_reshape_run, _same),
+    "rope": Execution(_rope_run, lambda op, xs, ctx: (xs[0][0], 0.0)),   # a different rotation at every position
+    "contract": Execution(lambda op, xs, w, ctx: contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op)),
+                          _contract_predict, base_factor=_contract_base_factor, carried=_no_inputs),
+    "softmax": Execution(lambda op, xs, w, ctx: causal_softmax(xs[0]), _softmax_predict, carried=_no_inputs),
+    "attend": Execution(lambda op, xs, w, ctx: attend(*xs), _attend_predict, carried=lambda op: op.inputs[1:],
+                        unit_constant=True),
+    "stream": Execution(lambda op, xs, w, ctx: xs[0], _same),
+    "residual": Execution(_residual_run, _residual_predict, init=_step_init),
+    # defined by the graph, not executed (yet)
+    "expand": Execution(predict=_same),
+    "offset": Execution(),
+    "concat": Execution(),
+    "lerp": Execution(),
+}
+UNSUPPORTED = Execution(carried=_no_inputs)
+
+
+def execution(op: Op) -> Execution:
+    """The registry entry of an op's kind."""
+    return EXECUTIONS.get(op.kind, UNSUPPORTED)
+
+
+def carried(op: Op) -> tuple:
+    """The inputs whose feature coordinates ``op``'s output carries (`Execution.carried`)."""
+    return execution(op).carried(op)
+
+
+def run(op: Op, xs: list[torch.Tensor], w: torch.Tensor | None, ctx: Context) -> torch.Tensor:
+    entry = execution(op)
+    if entry.run is None:
+        raise NotImplementedError(op.kind)
+    return entry.run(op, xs, w, ctx)
+
+
+def predict(op: Op, xs: list[Moments], ctx: Context) -> Moments:
+    entry = execution(op)
+    if entry.predict is None:
+        raise NotImplementedError(op.kind)
+    return entry.predict(op, xs, ctx)
