@@ -293,12 +293,15 @@ def graph_lines(graph) -> list[str]:
 def traced_section() -> list[str]:
     import torch
 
+    from experiments.models import ResNet, ViT, lora_gpt
     from tensor_engine.frontend import trace
     from tests.hdit import HDiT
     from tests.torch_models import CNN, GPT, MLP, Llama
     tokens = lambda m: (torch.randint(0, 64, (2, 16)),)                    # noqa: E731
     llama_tokens = lambda m: (torch.randint(0, 64, (2, 32)),)              # noqa: E731
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))      # noqa: E731
+    cifar = lambda m: (torch.randn(2, 3, 32, 32),)                         # noqa: E731
+    lora_tokens = lambda m: (torch.randint(0, 256, (2, 32)),)              # noqa: E731
     cases = {
         "mlp": lambda: trace(MLP, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}),
         "gpt": lambda: trace(GPT, tokens, (32, 64), {"idx": "BT"}),
@@ -313,6 +316,12 @@ def traced_section() -> list[str]:
                                      stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}),
         "hdit_axes": lambda: trace(HDiT, images, None, {"x": "BCHW", "c_noise": "BF"},
                                    axes={"width_outer": (32, 64), "width_mid": (64, 128)}),
+        # the cross-architecture suite's models (experiments/models), one block per stack
+        "vit": lambda: trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"}),
+        "resnet": lambda: trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},
+                                stacks={"blocks": "depth"}),
+        "lora": lambda: trace(lambda w: lora_gpt(w, 8, n_layer=1, block_size=32, head_dim=32), lora_tokens, (64, 128),
+                              {"idx": "BT"}, stacks={"h": "depth"}),
     }
     out = []
     for name, make in cases.items():

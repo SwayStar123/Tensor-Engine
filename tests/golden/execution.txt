@@ -1425,6 +1425,253 @@
   init up.0.ff.down_proj.weight: const 0.0
   init up.0.ff.norm.linear.weight: const 0.0
   init up.0.ff.up_proj.weight: normal 0.10242464393377304
+=== traced vit
+  axes seq=1 positions=1 depth_dilution=1
+  dim f3: 1
+  dim n64: n
+  dim f16: 1
+  dim f64: 1
+  dim n192: n
+  dim n2: n
+  dim f32: 1
+  dim n256: n
+  dim f10: 1
+  param patch_embed.weight: out=(n64) in=(f3,f16) zero=False
+  param patch_embed.bias: out=(n64) in=() zero=False
+  param pos_embed.weight: out=(n64) in=(f64) zero=False
+  param blocks.0.ln_1.weight: out=(n64) in=() zero=False
+  param blocks.0.ln_1.bias: out=(n64) in=() zero=True
+  param blocks.0.qkv.weight: out=(n192) in=(n64) zero=False
+  param blocks.0.qkv.bias: out=(n192) in=() zero=False
+  param blocks.0.proj.weight: out=(n64) in=(n64) zero=False
+  param blocks.0.proj.bias: out=(n64) in=() zero=False
+  param blocks.0.ln_2.weight: out=(n64) in=() zero=False
+  param blocks.0.ln_2.bias: out=(n64) in=() zero=True
+  param blocks.0.fc1.weight: out=(n256) in=(n64) zero=False
+  param blocks.0.fc1.bias: out=(n256) in=() zero=False
+  param blocks.0.fc2.weight: out=(n64) in=(n256) zero=False
+  param blocks.0.fc2.bias: out=(n64) in=() zero=False
+  param ln_f.weight: out=(n64) in=() zero=False
+  param ln_f.bias: out=(n64) in=() zero=True
+  param head.weight: out=(f10) in=(n64) zero=False
+  param head.bias: out=(f10) in=() zero=False
+  input x: (f3) dense
+  input pos_embed_ids: (f64) position_index
+  op linear (x) -> patch_embed.weight[n64] param=patch_embed.weight factor=1 kernel=f16 positions=1 transpose=False
+  op bias (patch_embed.weight) -> patch_embed.bias[n64] param=patch_embed.bias 
+  op linear (pos_embed_ids) -> pos_embed.weight[n64] param=pos_embed.weight factor=1 free_axes=None positions=1 transpose=False
+  op add (patch_embed.bias, pos_embed.weight) -> add[n64] param=None 
+  op stream (add) -> blocks.stream[n64] param=None depth=L
+  op norm (blocks.stream) -> blocks.0.ln_1.weight[n64] param=blocks.0.ln_1.weight norm_kind=rms over=(n64)
+  op bias (blocks.0.ln_1.weight) -> blocks.0.ln_1.bias[n64] param=blocks.0.ln_1.bias 
+  op linear (blocks.0.ln_1.bias) -> blocks.0.qkv.weight[n192] param=blocks.0.qkv.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (blocks.0.qkv.weight) -> blocks.0.qkv.bias[n192] param=blocks.0.qkv.bias 
+  op reshape (blocks.0.qkv.bias) -> getitem_7[n64] param=None slice=True
+  op reshape (blocks.0.qkv.bias) -> getitem_8[n64] param=None slice=True
+  op reshape (blocks.0.qkv.bias) -> getitem_9[n64] param=None slice=True
+  op reshape (getitem_7) -> view[n2,f32] param=None 
+  op reshape (getitem_8) -> view_1[n2,f32] param=None 
+  op reshape (getitem_9) -> view_2[n2,f32] param=None 
+  op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f32)
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
+  op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f32] param=None keys=1
+  op reshape (scaled_dot_product_attention) -> view_3[n64] param=None 
+  op linear (view_3) -> blocks.0.proj.weight[n64] param=blocks.0.proj.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (blocks.0.proj.weight) -> blocks.0.proj.bias[n64] param=blocks.0.proj.bias 
+  op residual (blocks.stream, blocks.0.proj.bias) -> add_1[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
+  op norm (add_1) -> blocks.0.ln_2.weight[n64] param=blocks.0.ln_2.weight norm_kind=rms over=(n64)
+  op bias (blocks.0.ln_2.weight) -> blocks.0.ln_2.bias[n64] param=blocks.0.ln_2.bias 
+  op linear (blocks.0.ln_2.bias) -> blocks.0.fc1.weight[n256] param=blocks.0.fc1.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (blocks.0.fc1.weight) -> blocks.0.fc1.bias[n256] param=blocks.0.fc1.bias 
+  op act (blocks.0.fc1.bias) -> gelu[n256] param=None fn=gelu
+  op linear (gelu) -> blocks.0.fc2.weight[n64] param=blocks.0.fc2.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (blocks.0.fc2.weight) -> blocks.0.fc2.bias[n64] param=blocks.0.fc2.bias 
+  op residual (add_1, blocks.0.fc2.bias) -> add_2[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
+  op norm (add_2) -> ln_f.weight[n64] param=ln_f.weight norm_kind=rms over=(n64)
+  op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias 
+  op linear (ln_f.bias) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (head.weight) -> head.bias[f10] param=head.bias 
+  loss ['head.bias'] unit []
+  sides [('blocks.0.fc1.weight', 'in'), ('blocks.0.fc2.weight', 'out'), ('blocks.0.proj.weight', 'out'), ('blocks.0.qkv.weight', 'in'), ('head.weight', 'in'), ('patch_embed.weight', 'out'), ('pos_embed.weight', 'out')]
+  bases {'width': 64} stacks {'blocks': 'depth'} transposed ['pos_embed.weight']
+  multipliers [] aliases []
+  init blocks.0.fc1.bias: normal 0.07423405349254608
+  init blocks.0.fc1.weight: normal 0.07181914895772934
+  init blocks.0.fc2.bias: normal 0.03646017611026764
+  init blocks.0.fc2.weight: normal 0.035958632826805115
+  init blocks.0.ln_1.bias: const 0.0
+  init blocks.0.ln_1.weight: const 1.0
+  init blocks.0.ln_2.bias: const 0.0
+  init blocks.0.ln_2.weight: const 1.0
+  init blocks.0.proj.bias: normal 0.07171331346035004
+  init blocks.0.proj.weight: normal 0.07229916006326675
+  init blocks.0.qkv.bias: normal 0.06847123801708221
+  init blocks.0.qkv.weight: normal 0.07230401039123535
+  init head.bias: normal 0.057410892099142075
+  init head.weight: normal 0.07044360041618347
+  init ln_f.bias: const 0.0
+  init ln_f.weight: const 1.0
+  init patch_embed.bias: normal 0.08402930200099945
+  init patch_embed.weight: normal 0.08284475654363632
+  init pos_embed.weight: normal 1.0000766515731812
+=== traced resnet
+  axes seq=1 positions=1 depth_dilution=1
+  dim f3: 1
+  dim n16: n
+  dim f9: 1
+  dim f10: 1
+  param stem.weight: out=(n16) in=(f3,f9) zero=False
+  param blocks.0.bn1.weight: out=(n16) in=() zero=False
+  param blocks.0.bn1.bias: out=(n16) in=() zero=True
+  param blocks.0.conv1.weight: out=(n16) in=(n16,f9) zero=False
+  param blocks.0.bn2.weight: out=(n16) in=() zero=False
+  param blocks.0.bn2.bias: out=(n16) in=() zero=True
+  param blocks.0.conv2.weight: out=(n16) in=(n16,f9) zero=False
+  param bn_f.weight: out=(n16) in=() zero=False
+  param bn_f.bias: out=(n16) in=() zero=True
+  param head.weight: out=(f10) in=(n16) zero=False
+  param head.bias: out=(f10) in=() zero=False
+  input x: (f3) dense
+  op linear (x) -> stem.weight[n16] param=stem.weight factor=1 kernel=f9 positions=1 transpose=False
+  op stream (stem.weight) -> blocks.stream[n16] param=None depth=L
+  op norm (blocks.stream) -> blocks.0.bn1.weight[n16] param=blocks.0.bn1.weight norm_kind=rms over=(n16) stats=batch_positions
+  op bias (blocks.0.bn1.weight) -> blocks.0.bn1.bias[n16] param=blocks.0.bn1.bias 
+  op act (blocks.0.bn1.bias) -> relu[n16] param=None fn=relu
+  op linear (relu) -> blocks.0.conv1.weight[n16] param=blocks.0.conv1.weight factor=1 kernel=f9 positions=1 transpose=False
+  op norm (blocks.0.conv1.weight) -> blocks.0.bn2.weight[n16] param=blocks.0.bn2.weight norm_kind=rms over=(n16) stats=batch_positions
+  op bias (blocks.0.bn2.weight) -> blocks.0.bn2.bias[n16] param=blocks.0.bn2.bias 
+  op act (blocks.0.bn2.bias) -> relu_1[n16] param=None fn=relu
+  op linear (relu_1) -> blocks.0.conv2.weight[n16] param=blocks.0.conv2.weight factor=1 kernel=f9 positions=1 transpose=False
+  op residual (blocks.stream, blocks.0.conv2.weight) -> add[n16] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=blocks.stream
+  op norm (add) -> bn_f.weight[n16] param=bn_f.weight norm_kind=rms over=(n16) stats=batch_positions
+  op bias (bn_f.weight) -> bn_f.bias[n16] param=bn_f.bias 
+  op act (bn_f.bias) -> relu_2[n16] param=None fn=relu
+  op linear (relu_2) -> head.weight[f10] param=head.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (head.weight) -> head.bias[f10] param=head.bias 
+  loss ['head.bias'] unit []
+  sides [('blocks.0.conv1.weight', 'in'), ('blocks.0.conv2.weight', 'out'), ('head.weight', 'in'), ('stem.weight', 'out')]
+  bases {'width': 16} stacks {'blocks': 'depth'} transposed []
+  multipliers [] aliases []
+  init blocks.0.bn1.bias: const 0.0
+  init blocks.0.bn1.weight: const 1.0
+  init blocks.0.bn2.bias: const 0.0
+  init blocks.0.bn2.weight: const 1.0
+  init blocks.0.conv1.weight: normal 0.048221468925476074
+  init blocks.0.conv2.weight: normal 0.04738115146756172
+  init bn_f.bias: const 0.0
+  init bn_f.weight: const 1.0
+  init head.bias: normal 0.12304345518350601
+  init head.weight: normal 0.14535190165042877
+  init stem.weight: normal 0.1110449954867363
+=== traced lora
+  axes seq=1 positions=1 depth_dilution=1
+  dim f256: 1
+  dim n64: n
+  dim f32: 1
+  dim n192: n
+  dim f8: 1
+  dim n2: n
+  dim n256: n
+  param wte.weight: out=(n64) in=(f256) zero=False
+  param wpe.weight: out=(n64) in=(f32) zero=False
+  param h.0.ln_1.weight: out=(n64) in=() zero=False
+  param h.0.ln_1.bias: out=(n64) in=() zero=True
+  param h.0.c_attn.base.weight: out=(n192) in=(n64) zero=False
+  param h.0.c_attn.base.bias: out=(n192) in=() zero=False
+  param h.0.c_attn.A.weight: out=(f8) in=(n64) zero=False
+  param h.0.c_attn.B.weight: out=(n192) in=(f8) zero=True
+  param h.0.c_proj.base.weight: out=(n64) in=(n64) zero=False
+  param h.0.c_proj.base.bias: out=(n64) in=() zero=False
+  param h.0.c_proj.A.weight: out=(f8) in=(n64) zero=False
+  param h.0.c_proj.B.weight: out=(n64) in=(f8) zero=True
+  param h.0.ln_2.weight: out=(n64) in=() zero=False
+  param h.0.ln_2.bias: out=(n64) in=() zero=True
+  param h.0.c_fc.base.weight: out=(n256) in=(n64) zero=False
+  param h.0.c_fc.base.bias: out=(n256) in=() zero=False
+  param h.0.c_fc.A.weight: out=(f8) in=(n64) zero=False
+  param h.0.c_fc.B.weight: out=(n256) in=(f8) zero=True
+  param h.0.c_out.base.weight: out=(n64) in=(n256) zero=False
+  param h.0.c_out.base.bias: out=(n64) in=() zero=False
+  param h.0.c_out.A.weight: out=(f8) in=(n256) zero=False
+  param h.0.c_out.B.weight: out=(n64) in=(f8) zero=True
+  param ln_f.weight: out=(n64) in=() zero=False
+  param ln_f.bias: out=(n64) in=() zero=True
+  param lm_head.weight: out=(f256) in=(n64) zero=False
+  input wte_ids: (f256) one_hot
+  input wpe_ids: (f32) position_index
+  op linear (wte_ids) -> wte.weight[n64] param=wte.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (wpe_ids) -> wpe.weight[n64] param=wpe.weight factor=1 free_axes=None positions=1 transpose=False
+  op add (wte.weight, wpe.weight) -> add[n64] param=None 
+  op stream (add) -> h.stream[n64] param=None depth=L
+  op norm (h.stream) -> h.0.ln_1.weight[n64] param=h.0.ln_1.weight norm_kind=rms over=(n64)
+  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n64] param=h.0.ln_1.bias 
+  op linear (h.0.ln_1.bias) -> h.0.c_attn.base.weight[n192] param=h.0.c_attn.base.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (h.0.c_attn.base.weight) -> h.0.c_attn.base.bias[n192] param=h.0.c_attn.base.bias 
+  op linear (h.0.ln_1.bias) -> h.0.c_attn.A.weight[f8] param=h.0.c_attn.A.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.c_attn.A.weight) -> h.0.c_attn.B.weight[n192] param=h.0.c_attn.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op add (h.0.c_attn.base.bias, h.0.c_attn.B.weight) -> add_1[n192] param=None 
+  op reshape (add_1) -> getitem_4[n64] param=None slice=True
+  op reshape (add_1) -> getitem_5[n64] param=None slice=True
+  op reshape (add_1) -> getitem_6[n64] param=None slice=True
+  op reshape (getitem_4) -> view[n2,f32] param=None 
+  op reshape (getitem_5) -> view_1[n2,f32] param=None 
+  op reshape (getitem_6) -> view_2[n2,f32] param=None 
+  op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f32)
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
+  op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f32] param=None keys=1
+  op reshape (scaled_dot_product_attention) -> view_3[n64] param=None 
+  op linear (view_3) -> h.0.c_proj.base.weight[n64] param=h.0.c_proj.base.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (h.0.c_proj.base.weight) -> h.0.c_proj.base.bias[n64] param=h.0.c_proj.base.bias 
+  op linear (view_3) -> h.0.c_proj.A.weight[f8] param=h.0.c_proj.A.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.c_proj.A.weight) -> h.0.c_proj.B.weight[n64] param=h.0.c_proj.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op add (h.0.c_proj.base.bias, h.0.c_proj.B.weight) -> add_2[n64] param=None 
+  op residual (h.stream, add_2) -> add_3[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
+  op norm (add_3) -> h.0.ln_2.weight[n64] param=h.0.ln_2.weight norm_kind=rms over=(n64)
+  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n64] param=h.0.ln_2.bias 
+  op linear (h.0.ln_2.bias) -> h.0.c_fc.base.weight[n256] param=h.0.c_fc.base.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (h.0.c_fc.base.weight) -> h.0.c_fc.base.bias[n256] param=h.0.c_fc.base.bias 
+  op linear (h.0.ln_2.bias) -> h.0.c_fc.A.weight[f8] param=h.0.c_fc.A.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.c_fc.A.weight) -> h.0.c_fc.B.weight[n256] param=h.0.c_fc.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op add (h.0.c_fc.base.bias, h.0.c_fc.B.weight) -> add_4[n256] param=None 
+  op act (add_4) -> gelu[n256] param=None fn=gelu
+  op linear (gelu) -> h.0.c_out.base.weight[n64] param=h.0.c_out.base.weight factor=1 free_axes=None positions=1 transpose=False
+  op bias (h.0.c_out.base.weight) -> h.0.c_out.base.bias[n64] param=h.0.c_out.base.bias 
+  op linear (gelu) -> h.0.c_out.A.weight[f8] param=h.0.c_out.A.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.c_out.A.weight) -> h.0.c_out.B.weight[n64] param=h.0.c_out.B.weight factor=1 free_axes=None positions=1 transpose=False
+  op add (h.0.c_out.base.bias, h.0.c_out.B.weight) -> add_5[n64] param=None 
+  op residual (add_3, add_5) -> add_6[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
+  op norm (add_6) -> ln_f.weight[n64] param=ln_f.weight norm_kind=rms over=(n64)
+  op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias 
+  op linear (ln_f.bias) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
+  loss ['lm_head.weight'] unit []
+  sides [('h.0.c_attn.A.weight', 'in'), ('h.0.c_attn.B.weight', 'in'), ('h.0.c_attn.base.weight', 'in'), ('h.0.c_fc.A.weight', 'in'), ('h.0.c_fc.B.weight', 'in'), ('h.0.c_fc.base.weight', 'in'), ('h.0.c_out.A.weight', 'in'), ('h.0.c_out.B.weight', 'out'), ('h.0.c_out.base.weight', 'out'), ('h.0.c_proj.A.weight', 'in'), ('h.0.c_proj.B.weight', 'out'), ('h.0.c_proj.base.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
+  bases {'width': 64} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']
+  multipliers [] aliases []
+  init h.0.c_attn.A.weight: normal 0.07312752306461334
+  init h.0.c_attn.B.weight: const 0.0
+  init h.0.c_attn.base.bias: normal 0.07419899851083755
+  init h.0.c_attn.base.weight: normal 0.07172570377588272
+  init h.0.c_fc.A.weight: normal 0.07550209015607834
+  init h.0.c_fc.B.weight: const 0.0
+  init h.0.c_fc.base.bias: normal 0.07275962084531784
+  init h.0.c_fc.base.weight: normal 0.07202357798814774
+  init h.0.c_out.A.weight: normal 0.03605879843235016
+  init h.0.c_out.B.weight: const 0.0
+  init h.0.c_out.base.bias: normal 0.03590461611747742
+  init h.0.c_out.base.weight: normal 0.035920657217502594
+  init h.0.c_proj.A.weight: normal 0.06948470324277878
+  init h.0.c_proj.B.weight: const 0.0
+  init h.0.c_proj.base.bias: normal 0.07530997693538666
+  init h.0.c_proj.base.weight: normal 0.07199123501777649
+  init h.0.ln_1.bias: const 0.0
+  init h.0.ln_1.weight: const 1.0
+  init h.0.ln_2.bias: const 0.0
+  init h.0.ln_2.weight: const 1.0
+  init lm_head.weight: normal 0.07226011902093887
+  init ln_f.bias: const 0.0
+  init ln_f.weight: const 1.0
+  init wpe.weight: normal 1.0123913288116455
+  init wte.weight: normal 1.004207968711853
 === engine names gpt_stack, 3 layers
   wte.weight -> wte.weight
   wpe.weight -> wpe.weight
