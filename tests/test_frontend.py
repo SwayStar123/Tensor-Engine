@@ -262,6 +262,22 @@ def test_gpt_depth_from_plain_residual_code():
     assert t.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
 
 
+def test_depth_stacks_found_by_building_two_depths():
+    """A depth axis traced at depths 1 and 2: the parameters the deeper build adds (h.1.*) are copies of the
+    block h.0, so h is the stack; the same graph and rules as declaring stacks={"h": "depth"}."""
+    declared = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
+    found = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
+                  axes={"width": (32, 64), "depth": (1, 2)})
+    assert found.stacks == {"h": "depth"} and found.bases == {"width": 32}
+    assert found.engine_name("h.7.c_fc.weight") == "h.0.c_fc.weight"
+    rules = [parameterize(derive(t.graph), ADAM) for t in (declared, found)]
+    assert rules[0].keys() == rules[1].keys()
+    same_rules(rules[1], rules[0])
+    with pytest.raises(FrontendError, match="one block per stack"):
+        trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
+              axes={"width": (32, 64), "depth": (2, 3)})
+
+
 def test_param_groups_cover_every_block_of_a_deeper_model():
     t = trace(lambda w: GPT(w, n_layer=1), TOKENS, (32, 64), {"idx": "BT"}, stacks={"h": "depth"})
     r = parameterize(derive(t.graph), ADAM)

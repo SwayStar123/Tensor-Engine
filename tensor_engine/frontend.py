@@ -11,23 +11,29 @@ Engine parameter names are the torch parameter names, so derived rules turn dire
 optimizer param groups and a re-initialisation (`Traced.param_groups`, `Traced.init_`).
 
 Supported: nn.Linear, nn.Embedding, nn.Conv2d, nn.LayerNorm / nn.RMSNorm / nn.BatchNorm2d,
-activation modules and functions, dropout, adds, scalar multiplies/divides (fused into a
-preceding matmul/linear, as kernels do), elementwise products, view/reshape/transpose/
-permute/flatten/contiguous, split/chunk + indexing along features, softmax, q @ k^T and
-probs @ v matmuls, F.scaled_dot_product_attention, mean over positions, pooling, tied
-weights (the same parameter used by two modules), buffers used as fixed tables (e.g. rotary
-cos/sin: multiplying by them keeps the entry scale), negation, feature slicing and
-concatenation, and repeat_interleave of heads (grouped-query attention); parameters used
-directly (e.g. a per-head temperature, a lerp factor) as broadcast gains; scalar offsets
-(``1 + x``); F.rms_norm and F.normalize (unit-L2); reshapes that fold positions into features
-and back (token merge / split, patching); matmul with a fixed buffer (Fourier features). Anything else raises an error naming the
-op.
+activation modules, functions and methods (`activations.ACTIVATIONS`; cos as a shifted sin), dropout,
+adds, scalar multiplies/divides (fused into a preceding matmul/linear, as kernels do), elementwise
+products, view/reshape/transpose/permute/flatten/unsqueeze/contiguous, split/chunk + indexing along
+features, softmax (unmasked), q @ k^T and probs @ v matmuls, F.scaled_dot_product_attention, mean over
+positions, pooling, tied weights (the same parameter used by two modules), buffers used as fixed tables
+(e.g. rotary cos/sin: multiplying by them keeps the entry scale), negation, feature slicing and
+concatenation, concatenation along positions, and repeat_interleave of heads (grouped-query attention);
+parameters used directly as broadcast gains (e.g. a per-head temperature, a lerp factor), added biases or
+position tables, or CLS tokens; offsets (``1 + x``, an eps, a fixed table); F.rms_norm and F.normalize
+(unit-L2); reshapes that fold positions into features and back (token merge / split, patching); matmul with
+a fixed buffer (Fourier features). Anything else raises an error naming the op.
 
-Depth: ``stacks`` names module prefixes that are repeated residual stacks and the depth axis each
-grows along, e.g. {"h": "depth"} or HDiT's {"down": "depth_outer", "up": "depth_outer",
-"mid": "depth_mid"}. Trace the model with one block per stack; residual adds inside a stack
-become residual ops on that stack's stream (at the branch scale the code uses), and every
-block's parameters map to the representative block's rules.
+Depth: a residual stack is a module prefix whose blocks repeat, with the depth axis it grows along,
+e.g. {"h": "depth"} or HDiT's {"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}. Found by
+building at depths 1 and 2 (a depth axis in ``axes``: the parameters the deeper build adds are copies of
+a block, `repeated_blocks`), or declared with ``stacks``. The model is traced with one block per stack;
+residual adds inside a stack become residual ops on that stack's stream (at the branch scale the code
+uses), and every block's parameters map to the representative block's rules.
+
+Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a
+norm whose statistics are per channel over batch x positions (same scale rules as a feature norm); pools and
+position means require a pooled count that does not change between builds; a parameter used directly as an
+activation (a position table, a CLS token) is an embedding of the ids indexing it.
 """
 from __future__ import annotations
 
@@ -177,6 +183,11 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     {"x": "BCHW"} for images (integer inputs are ids, embedded later). ``free`` names modules
     whose use gets a multiplier for the engine to derive, with the axes it may depend on, e.g.
     {"lm_head": ("width",)} for a tied output head.
+
+    Depth axes are found by building: an axis of ``axes`` whose build has parameters the base build does not
+    (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
+    `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
+    ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced.
     """
     if axes is None:
         axes = {"width": tuple(widths)}
@@ -184,8 +195,17 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     else:
         call = lambda config: build(**config)  # noqa: E731
     base = {a: v[0] for a, v in axes.items()}
-    configs = [base] + [{**base, a: v[1]} for a, v in axes.items()]
-    models = [call(c) for c in configs]
+    built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
+    found: dict[str, str] = {}
+    for a in axes:
+        for prefix in repeated_blocks(built[None], built[a]):
+            if axes[a][0] != 1:
+                raise FrontendError(f"depth axis {a!r}: trace one block per stack (base value 1, not {axes[a][0]})")
+            if found.setdefault(prefix, a) != a:
+                raise FrontendError(f"stack {prefix!r} grows along two axes, {found[prefix]!r} and {a!r}")
+    axes = {a: v for a, v in axes.items() if a not in found.values()}
+    stacks = {**found, **(stacks or {})}
+    models = [built[None]] + [built[a] for a in axes]
     gms = [fx.symbolic_trace(m) for m in models]
     records = []
     for m, gm in zip(models, gms):
@@ -196,6 +216,37 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}))
     builder.run()
     return builder.result
+
+
+def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
+    """Module prefixes of the stacks that a deeper build repeats: the parameters it adds over ``base`` are new
+    copies of a block, ``prefix.<i>.rest`` where ``base`` has ``prefix.<j>.rest`` (the outermost such index).
+    Empty when the builds have the same parameters (a width axis)."""
+    old = {name for name, _ in base.named_parameters()}
+    new = {name for name, _ in deeper.named_parameters()}
+    if old - new:
+        raise FrontendError(f"a build lacks parameters of the base build: {sorted(old - new)[:3]}")
+    prefixes = set()
+    for name in sorted(new - old):
+        parts = name.split(".")
+        for i, part in enumerate(parts):
+            if part.isdigit() and _matches(old, parts, i):
+                prefixes.add(".".join(parts[:i]))
+                break
+        else:
+            raise FrontendError(f"{name}: a deeper build's parameter that is not a copy of a base build's block")
+    for prefix in prefixes:
+        indices = {name[len(prefix) + 1:].split(".")[0] for name in old if name.startswith(prefix + ".")}
+        if len(indices) != 1:
+            raise FrontendError(f"stack {prefix!r}: trace one block per stack (the base build has {sorted(indices)})")
+    return prefixes
+
+
+def _matches(old: set[str], parts: list[str], i: int) -> bool:
+    """Whether ``old`` has a name equal to ``parts`` except for another integer at position i."""
+    head, tail = parts[:i], parts[i + 1:]
+    return any(o[:i] == head and o[i + 1:] == tail and o[i].isdigit() for o in (n.split(".") for n in old)
+               if len(o) == len(parts))
 
 
 class _Builder:

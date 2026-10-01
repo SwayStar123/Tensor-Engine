@@ -73,6 +73,23 @@ def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
         assert r[name].lr == n(-1), name
 
 
+def test_hdit_stacks_found_by_building_two_depths():
+    """Building at depth_outer 1 and 2 adds down.1 and up.1 (two stacks on one axis), depth_mid adds mid.1:
+    the stacks found are the ones declared above, with the same rules."""
+    images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))  # noqa: E731
+    layouts = {"x": "BCHW", "c_noise": "BF"}
+    declared = trace(HDiT, images, (32, 64), layouts,
+                     stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"})
+    found = trace(lambda width, depth_outer, depth_mid: HDiT(width, depth_outer=depth_outer, depth_mid=depth_mid),
+                  images, None, layouts, axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)})
+    assert found.stacks == declared.stacks and found.bases == declared.bases
+    r_declared, r_found = (parameterize(derive(t.graph), ADAM) for t in (declared, found))
+    assert r_declared.keys() == r_found.keys()
+    for k in r_declared:
+        assert (r_found[k].init_std, r_found[k].lr, r_found[k].eps) == \
+            (r_declared[k].init_std, r_declared[k].lr, r_declared[k].eps), k
+
+
 def test_couplings_only_where_a_quantity_feeds_several_stacks():
     from .models import deep_transformer
     assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
