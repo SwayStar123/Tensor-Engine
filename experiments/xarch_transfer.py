@@ -1,0 +1,158 @@
+"""Learning-rate transfer across width or depth on architectures beyond the GPT (validation target 2).
+
+For each arm (sp: standard parameterization, one AdamW lr; mup / hyperp: the engine's rules for the
+traced model, base lr at the trace's base width and depth 1) and each width (or depth), sweep the lr
+over an octave grid with several seeds, cosine to 0 with 5% warmup. The grid is extended by an octave
+at an edge while the best lr (mean val loss over seeds) sits there. Results are JSON lines (one per
+run; reruns skip runs already recorded, so a killed job resumes).
+
+With correct rules the best lr (selected on val) stays put across the axis; under sp it drifts.
+Reported per arm: mean val loss per lr, the best lr, the test loss there (mean +- sd over seeds),
+the sub-grid optimum (parabola through the best point and its neighbours, per seed), the drift of
+that optimum per doubling of the axis, and the transfer regret: test loss at each size using the lr
+selected at the smallest size, minus the test loss at that size's own best lr.
+
+    python -m experiments.xarch_transfer --task vit --axis width --values 64,128,256,512 --depth 4
+    python -m experiments.xarch_transfer --task vit --axis depth --values 2,4,8,16 --width 128
+    python -m experiments.xarch_transfer --task vit --axis width --report results/xarch_transfer_vit_width.jsonl
+"""
+from __future__ import annotations
+
+import argparse
+import math
+from collections import defaultdict
+
+import numpy as np
+
+from experiments.xarch_common import TASKS, cached_run, load
+
+OFFSETS = (-3, -2, -1, 0, 1, 2)       # initial grid: octaves around the task's centre for the arm
+
+
+def fit_optimum(log2_lrs, losses):
+    """Vertex of a parabola in (log2 lr, log loss) through the minimum and up to two neighbours each
+    side; None at a grid edge or if not convex (as experiments/lr_transfer.py)."""
+    x, y = np.asarray(log2_lrs, float), np.log(np.asarray(losses, float))
+    finite = np.isfinite(y)
+    if not finite.any():
+        return None
+    i = int(np.nanargmin(np.where(finite, y, np.inf)))
+    if i == 0 or i == len(x) - 1 or not (finite[i - 1] and finite[i + 1]):
+        return None
+    keep = [k for k in range(max(0, i - 2), min(len(x), i + 3)) if finite[k]]
+    a, b, _ = np.polyfit(x[keep], y[keep], 2)
+    return float(-b / (2 * a)) if a > 0 else None
+
+
+def mean_val(records, log2_lr):
+    vals = [r["val_loss"] for r in records if round(math.log2(r["lr"]), 3) == round(log2_lr, 3)]
+    return float(np.mean(vals)) if vals and all(np.isfinite(vals)) else float("inf")
+
+
+def sweep(path, task, method, width, depth, steps, seeds, centre, max_extend=3):
+    """Octave grid around ``centre``, extended at an edge while the best mean val loss is there."""
+    grid = [centre + o for o in OFFSETS]
+    records = []
+
+    def run_point(e):
+        for s in seeds:
+            records.append(cached_run(path, task_name=task, method=method, width=width, depth=depth, seed=s,
+                                      steps=steps, lr=2.0 ** e))
+
+    for e in grid:
+        run_point(e)
+    for _ in range(max_extend):
+        best = min(grid, key=lambda e: mean_val(records, e))
+        if best == min(grid) and math.isfinite(mean_val(records, best)):
+            grid.insert(0, best - 1)
+            run_point(best - 1)
+        elif best == max(grid):
+            grid.append(best + 1)
+            run_point(best + 1)
+        else:
+            break
+    return records
+
+
+def report(path, axis):
+    rows = defaultdict(list)
+    for r in load(path):
+        rows[(r["method"], r[axis])].append(r)
+    methods = sorted({m for m, _ in rows}, key=lambda m: ("sp", "mup", "hyperp").index(m) if m in ("sp", "mup", "hyperp") else 9)
+    for method in methods:
+        sizes = sorted(v for m, v in rows if m == method)
+        lrs = sorted({round(math.log2(r["lr"]), 3) for v in sizes for r in rows[(method, v)]})
+        print(f"\n{method}: mean val loss over seeds (log2 lr columns); best on val; test at best (mean +- sd);"
+              f" fitted optimum per seed (median [min, max])")
+        print(f"{axis:>6} " + " ".join(f"{e:>7g}" for e in lrs) + "   best   test at best        fit")
+        best_lr, test_at, optima = {}, {}, {}
+        for v in sizes:
+            recs = rows[(method, v)]
+            means = [mean_val(recs, e) for e in lrs]
+            b = lrs[int(np.argmin(means))]
+            best_lr[v] = b
+            tests = [r["test_loss"] for r in recs if round(math.log2(r["lr"]), 3) == b]
+            test_at[v] = {e: [r["test_loss"] for r in recs if round(math.log2(r["lr"]), 3) == e] for e in lrs}
+            seeds = sorted({r["seed"] for r in recs})
+            fits = []
+            for s in seeds:
+                per = {round(math.log2(r["lr"]), 3): r["val_loss"] for r in recs if r["seed"] == s}
+                xs = [e for e in lrs if e in per]
+                f = fit_optimum(xs, [per[e] for e in xs])
+                if f is not None:
+                    fits.append(f)
+            optima[v] = float(np.median(fits)) if len(fits) == len(seeds) else None
+            fit = (f"{np.median(fits):+.2f} [{min(fits):+.2f}, {max(fits):+.2f}]" if len(fits) == len(seeds)
+                   else f"edge for {len(seeds) - len(fits)} seed(s)")
+            acc = [r.get("test_acc") for r in recs if round(math.log2(r["lr"]), 3) == b]
+            acc_s = f" acc {np.mean(acc):.3f}" if acc and acc[0] is not None else ""
+            print(f"{v:>6} " + " ".join(f"{m:7.4f}" if math.isfinite(m) else "    inf" for m in means)
+                  + f"  {b:+5g}   {np.mean(tests):.4f} +- {np.std(tests):.4f}{acc_s}   {fit}")
+        fitted = [(v, o) for v, o in optima.items() if o is not None]
+        if len(fitted) >= 2:
+            slope = np.polyfit(np.log2([v for v, _ in fitted]), [o for _, o in fitted], 1)[0]
+            print(f"  drift of the fitted optimum: {slope:+.2f} octaves per doubling of {axis}"
+                  f" (0 = perfect transfer; sp under muP theory: about -1 for hidden-dominated width)")
+        base = sizes[0]
+        regrets = []
+        for v in sizes[1:]:
+            at_base = test_at[v].get(best_lr[base], [])
+            own = test_at[v][best_lr[v]]
+            if at_base:
+                regrets.append(f"{v}: {np.mean(at_base) - np.mean(own):+.4f}")
+            else:
+                regrets.append(f"{v}: (lr 2^{best_lr[base]:g} not run)")
+        print(f"  transfer regret (test, lr selected at {axis} {base}): " + ", ".join(regrets))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--task", default="vit", choices=sorted(TASKS))
+    ap.add_argument("--axis", default="width", choices=("width", "depth"))
+    ap.add_argument("--values", default="64,128,256,512")
+    ap.add_argument("--width", type=int, default=128, help="fixed width when sweeping depth")
+    ap.add_argument("--depth", type=int, default=4, help="fixed depth when sweeping width")
+    ap.add_argument("--methods", default="sp,mup,hyperp")
+    ap.add_argument("--steps", type=int, default=2000)
+    ap.add_argument("--seeds", default="0,1,2")
+    ap.add_argument("--out", default=None)
+    ap.add_argument("--report", default=None, help="only print the report of this results file")
+    args = ap.parse_args()
+    if args.report:
+        report(args.report, args.axis)
+        return
+    out = args.out or f"results/xarch_transfer_{args.task}_{args.axis}.jsonl"
+    task = TASKS[args.task]
+    seeds = [int(s) for s in args.seeds.split(",")]
+    for method in args.methods.split(","):
+        for v in (int(x) for x in args.values.split(",")):
+            width, depth = (v, args.depth) if args.axis == "width" else (args.width, v)
+            recs = sweep(out, args.task, method, width, depth, args.steps, seeds, task.centre[method])
+            best = min({round(math.log2(r["lr"]), 3) for r in recs}, key=lambda e: mean_val(recs, e))
+            print(f"{method} {args.axis} {v}: best log2 lr {best:g}, val {mean_val(recs, best):.4f}"
+                  f" ({sum(r['seconds'] for r in recs):.0f}s)", flush=True)
+    report(out, args.axis)
+
+
+if __name__ == "__main__":
+    main()

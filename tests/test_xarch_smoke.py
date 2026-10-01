@@ -1,0 +1,112 @@
+"""CPU smoke tests of the cross-architecture validation suite (experiments/xarch_*.py): every model
+traces through the frontend, gets engine param groups for each preset, and trains a few steps under
+every optimizer arm (tuned and lr-free) with a finite loss."""
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from experiments import xarch_common as X
+from experiments.models.lora import add_lora, load_base
+from experiments.xarch_adamg import AdamG
+from tensor_engine.torch_optim import EngineOptimizer
+from tests.torch_models import GPT
+
+SIZES = {"vit": (64, 2), "resnet": (16, 2), "lora": (64, 2)}
+
+
+@pytest.fixture(scope="module")
+def data():
+    rng = np.random.default_rng(0)
+    text = X.Text({k: rng.integers(0, 256, 4000, dtype=np.uint8) for k in ("train", "val", "test")}, eval_windows=16)
+    return {"vit": X.Images(limit=64), "resnet": X.Images(limit=64), "lora": text}
+
+
+@pytest.mark.parametrize("task", sorted(SIZES))
+@pytest.mark.parametrize("preset", ["mup", "hyperp"])
+def test_traces_and_groups_cover_trainable_parameters(task, preset):
+    traced, rules, geometry = X.engine(task, preset)
+    width, depth = SIZES[task]
+    model = X.TASKS[task].build(width, depth)
+    optimizer = geometry.optimizer if preset == "hyperp" else None
+    groups = traced.param_groups(model, rules, width, 1e-3, 1e-8, depths={"depth": depth}, optimizer=optimizer)
+    assert {g["name"] for g in groups} == {n for n, _ in model.named_parameters()}
+    assert all(math.isfinite(g["lr"]) and g["lr"] > 0 for g in groups)
+    if preset == "hyperp":
+        assert any(g["sphere"] for g in X.trainable(groups))
+
+
+@pytest.mark.parametrize("method", X.TUNED + X.LR_FREE)
+@pytest.mark.parametrize("task", sorted(SIZES))
+def test_every_arm_trains(task, method, data):
+    width, depth = SIZES[task]
+    r = X.run(task, method, width, depth, seed=0, steps=3, lr=1e-3 if method in X.TUNED else None, batch_size=4,
+              data=data[task], allow_random_base=True)
+    assert r["diverged"] is None
+    assert math.isfinite(r["val_loss"]) and math.isfinite(r["test_loss"])
+    if method == "anytime":
+        assert set(r["evals"]) == {"last"} | {f"r={p:g}" for p in X.POWERS}
+
+
+def test_lora_keeps_the_base_frozen_and_puts_only_adapters_in_the_groups(data):
+    traced, rules, geometry = X.engine("lora", "hyperp")
+    arm = X.make_arm(X.TASKS["lora"], "anytime", 64, 2, seed=0, allow_random_base=True)
+    names = {n for n, p in arm.model.named_parameters() if p.requires_grad}
+    assert names and all(".A." in n or ".B." in n for n in names)
+    grouped = {id(p) for g in arm.opt.param_groups for p in g["params"]}
+    assert grouped == {id(p) for p in arm.model.parameters() if p.requires_grad}
+    # A (width -> rank) is on the sphere, B (rank -> width, zero init) is not: a zero matrix has no sphere
+    spheres = {n: g["sphere"] for n, p in arm.model.named_parameters() for g in arm.opt.param_groups
+               if g["params"][0] is p}
+    assert all(spheres[n] for n in spheres if ".A." in n)
+    assert not any(spheres[n] for n in spheres if ".B." in n)
+    before = {n: p.detach().clone() for n, p in arm.model.named_parameters() if not p.requires_grad}
+    text = data["lora"]
+    gen = torch.Generator().manual_seed(0)
+    for _ in range(3):
+        (idx,), target = text.batch(gen, 4)
+        loss = X.lm_loss(arm.model(idx), target)
+        arm.opt.zero_grad()
+        loss.backward()
+        arm.opt.step()
+    for n, p in arm.model.named_parameters():
+        if not p.requires_grad:
+            assert torch.equal(p.detach(), before[n]), n
+
+
+def test_lora_base_loads_from_a_plain_gpt_state():
+    gpt = GPT(64, n_layer=2, vocab=256, block_size=128, head_dim=32)
+    lora = add_lora(GPT(64, n_layer=2, vocab=256, block_size=128, head_dim=32), 4)
+    load_base(lora, gpt.state_dict())
+    idx = torch.randint(0, 256, (2, 16))
+    assert torch.allclose(lora(idx), gpt(idx), atol=1e-5)    # B = 0: the adapted model is the base
+
+
+def test_adamg_first_steps_match_algorithm_2():
+    """Two steps on a scalar against the paper's Algorithm 2 written out by hand."""
+    x = torch.nn.Parameter(torch.tensor([1.0]))
+    opt = AdamG([x])
+    b1, b2, b3, p, q, eps = 0.95, 0.999, 0.95, 0.2, 0.24, 1e-8
+    v = m = r = 0.0
+    xv = 1.0
+    for k, g in ((1, 0.5), (2, -0.3)):
+        x.grad = torch.tensor([g])
+        opt.step()
+        v = b2 * v + (1 - b2) * g * g
+        r = b3 * r + (1 - b3) * p * v ** q
+        m = b1 * m + (1 - b1) * r * g
+        xv -= min(1.0, 1 / math.sqrt(k)) * (m / (1 - b1 ** k)) / (math.sqrt(v / (1 - b2 ** k)) + eps)
+        assert abs(x.item() - xv) < 1e-6
+
+
+def test_anytime_arm_is_the_shipped_optimizer():
+    arm = X.make_arm(X.TASKS["vit"], "anytime", 64, 1, seed=0)
+    assert isinstance(arm.opt, EngineOptimizer) and arm.opt.lr_free and arm.opt.anytime
+
+
+def test_cosine_schedule_warms_up_and_reaches_zero():
+    steps = 100
+    f = [X.cosine(t, steps) for t in range(steps)]
+    assert f[0] == pytest.approx(1 / 5) and max(f) == pytest.approx(1.0) and f[-1] < 1e-2
+    assert X.cosine(0, steps, warmup=0) == 1.0
