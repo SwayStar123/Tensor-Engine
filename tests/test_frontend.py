@@ -58,6 +58,26 @@ def test_batchnorm_is_a_norm_with_batch_statistics():
         trace(lambda w: CNN(w).eval(), images, (32, 64), {"x": "BCHW"})
 
 
+class MeanPooled(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.fc, self.head = nn.Linear(3, width), nn.Linear(width, 10)
+
+    def forward(self, x):                      # x: (B, T, 3)
+        return self.head(self.fc(x).mean(dim=1))
+
+
+def test_pooling_needs_a_fixed_number_of_pooled_positions():
+    """Average / max pooling and means over positions are the identity on exponents only for a fixed pooled
+    count; images (or sequences) whose size changes between builds are refused."""
+    with pytest.raises(FrontendError, match="differs between builds"):
+        trace(CNN, lambda m: (torch.randn(2, 3, m.conv1.out_channels // 4, m.conv1.out_channels // 4),), (32, 64),
+              {"x": "BCHW"})
+    trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"})
+    with pytest.raises(FrontendError, match="differs between builds"):
+        trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
+
+
 def test_tied_head_gets_derived_multiplier():
     _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"}, free={"lm_head": ("width",)})
     assert d.issues == [] and d.factors["lm_head"] == n(-1)
