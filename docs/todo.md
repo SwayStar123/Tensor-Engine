@@ -28,6 +28,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       measured Euclidean-equivalent norm growth (the orthogonal-step virtual radius is ~4x too strong).
     - depth: the curvature target is below the best angle early in deep-model training (measuring
       sooner does not help).
+    - **Confinement schedule** (findings): lr-free via DoG + decay once the weights are confined; best
+      lr-free so far (0.957 / 0.843 vs cosine 0.940 / 0.832), no horizon, no HVP. Open: its decay rate
+      (c per tau_r does not transfer; the best rate is ~fixed per step). Try the horizon (decay over the
+      remaining steps once confined) and the basin-drift velocity from three windows; then depth.
 
 ## P2 — connect to reality
 

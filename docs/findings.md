@@ -3,6 +3,46 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — Confinement schedule: lr-free and anytime, beats the curvature recipe; its clock is not tau_r
+
+`experiments/confinement_schedule.py`, building on the angular-rate finding.
+- Hold the angle while the hidden matrices drift (kappa_200 >= 1).
+- Once confined, decay it at c e-folds per measured OU relaxation time: d ln eta / dt = -c / tau_r.
+- lr-free mode ("free"): angle-DoG on the hidden matrices with the calibrated Muon noise walk until
+  the first confinement; that angle is the peak.
+- Momentum HyperP (no schedule-free), no horizon. 2000 steps.
+
+| d_model | cosine (tuned peak), seeds 0 / 1 / 2 | lr-free confinement, c = 1/4, seeds 0 / 1 / 2 | lr-free curvature recipe (schedule-free) |
+|---:|---|---|---|
+| 128 | 0.940 / 0.943 / 0.939 | 0.957 / 0.965 / 0.957 | 0.965 (seed 0), 0.973 (median seeds 1-2) |
+| 512 | 0.831 / 0.833 / 0.833 | 0.834 / 0.843 / 0.845 | 0.854 (seed 0), 0.861 (median seeds 1-2) |
+
+- **Best lr-free result so far.** Medians 0.957 / 0.843: 0.017 / 0.010 behind tuned cosine, and
+  0.01-0.02 ahead of the schedule-free + curvature recipe. It needs no Hessian-vector product and no
+  horizon.
+- DoG reaches 2^-7.0-7.1 at the first confinement (step ~250) at both widths.
+
+**c sweep** (seed 0):
+
+| d_model | start | c = 0.125 | c = 0.25 | c = 0.5 | c = 1 | c = 2 |
+|---:|---|---:|---:|---:|---:|---:|
+| 128 | tuned peak 2^-6 | 0.948 | 0.948 | 0.978 | 1.018 | 1.062 |
+| 512 | tuned peak 2^-7 | 0.868 | 0.844 | — | — | — |
+| 512 | lr-free | 0.862 | 0.834 | **0.830** | — | — |
+
+- **The best c does not transfer.** It is ~0.125-0.25 at 128 and >= 0.5 at 512. tau_r is ~2.3x longer
+  at 512 (~270 vs ~115 steps), so a decay counted in relaxation times is slower per step there.
+- Per step, the best rates agree: ~0.001-0.002 at 128 and ~0.002 at 512.
+- Cosine decays its angle 10x over the run; in its decay phase it runs c ~ 0.14-0.3 per tau_r at 128.
+- **So tau_r is not the clock.** The adiabatic argument (decay no faster than the iterate
+  re-equilibrates) is falsified: the best decay is ~20x slower than one e-fold per tau_r, and is
+  roughly a fixed rate per step.
+- Confinement is a good *start* signal; the decay speed seems tied to the horizon (as in cosine) or
+  to something not measured yet.
+- Candidates: an explicit horizon (decay over the remaining steps once confined); the basin's drift
+  velocity (fit E|delta|^2 = 2 sigma^2 (1 - e^(-W/tau)) + v^2 W^2 over three windows); or a fixed
+  per-step rate whose scale must be derived, not fitted.
+
 ## 2026-10-01 — Angular rate: no drift signal, but a precise confinement signal
 
 **Question.** Can the rate of angular change set the schedule? Distance from init (angle-DoG's
