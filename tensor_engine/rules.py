@@ -23,8 +23,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from .claims import ALIGNED_UPDATE_ACTION, LINEAR_INIT_FORWARD, SUM_OF_MEAN_PLUS_NOISE
-from .exponents import ONE, Mono, frac, mono_max
+from .claims import (ALIGNED_UPDATE_ACTION, ATTEND_MEAN_PLUS_NOISE, LINEAR_INIT_FORWARD, RMS_NORM_OUTPUT,
+                     ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from .exponents import ONE, Affine, Mono, frac, mono_max
 from .graph import BOUNDED_INPUT, Graph, Op, total_size
 
 
@@ -128,22 +129,42 @@ def sum_gains(size: Mono, how: str, diluted_by: Mono = ONE) -> list[Mono]:
     When the axes of K and K_eff differ, neither term dominates everywhere; the solver then finds
     the min-of-power-laws rule (`solve._couplings`).
     """
-    if how == "aligned":
-        independent = ONE
-    elif how == "independent":
-        independent = size
-    elif how == "diluted":
-        independent = diluted_by
-    else:
-        independent = size * frac(how)
     # claims.SUM_OF_MEAN_PLUS_NOISE: E[(sum (m + xi_j))^2] = K^2 m^2 + K s^2, with a common part of
     # relative size m = K_eff^-1/2 and unit noise
-    coherent, random = SUM_OF_MEAN_PLUS_NOISE.exponent(size=size, mean=-independent / 2, noise=ONE)
-    if random.le(coherent):
-        return [coherent]
-    if coherent.le(random):
-        return [random]
-    return [coherent, random]
+    independent = _effective_count(size, how, diluted_by)
+    return _prune(SUM_OF_MEAN_PLUS_NOISE.exponent(size=size, mean=-independent / 2, noise=ONE))
+
+
+def _effective_count(size: Mono, how: str, diluted_by: Mono = ONE) -> Mono:
+    """K_eff of a sum of K = `size` terms (see `sum_gains`)."""
+    if how == "aligned":
+        return ONE
+    if how == "independent":
+        return size
+    if how == "diluted":
+        return diluted_by
+    return size * frac(how)
+
+
+def _prune(terms: list) -> list:
+    """Drop terms another term dominates on every axis (of two equal ones, the first is kept).
+
+    Terms are compared through their difference, so this also works on `Affine` terms that differ by a
+    constant (the same unknowns in each)."""
+    def le(a, b) -> bool:
+        diff = b - a
+        if isinstance(diff, Affine):
+            if diff.coeffs:
+                return False
+            diff = diff.const
+        return ONE.le(diff)
+
+    kept = []
+    for i, t in enumerate(terms):
+        if any(le(t, u) and (j < i or not le(u, t)) for j, u in enumerate(terms) if j != i):
+            continue
+        kept.append(t)
+    return kept
 
 
 def aligned_gain(size: Mono, how: str) -> Mono:
@@ -209,6 +230,13 @@ def _l2_shift(op: Op) -> Mono:
     return ONE
 
 
+def _norm_output(op: Op, p: ParamScales | None):
+    """Output scale of a norm: its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2
+    conversion for an "l2" norm."""
+    (out,) = RMS_NORM_OUTPUT.exponent(gain=p.sigma if p else ONE)
+    return out + _l2_shift(op)
+
+
 def _broadcast(op: Op) -> Mono:
     """Size of the dims a vector parameter is shared (broadcast) across."""
     return op.output.size - op.param.fan_out
@@ -248,8 +276,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         if p.sigma is None:
             # zero init: exactly zero at init; downstream ops see the size it grows to
             return [p.grown + gain + x + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
-        (out,) = LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x)
-        return [out + k]
+        return LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
     if kind == "bias":
         return [x, p.grown if p.sigma is None else p.sigma]     # zero init: downstream sees its grown size
     if kind == "act":
@@ -257,7 +284,7 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
             _bounded(ctx, op, x, "input")
         return [x]
     if kind == "norm":
-        return [(p.sigma if p else ONE) + _l2_shift(op)]
+        return [_norm_output(op, p)]
     if kind == "add":
         return list(xs)
     if kind == "gain":
@@ -270,7 +297,9 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         return [xs[0] + xs[1]]
     if kind == "scale":
         return [x + ctx.factor(op)]
-    if kind in ("reshape", "stream", "expand", "rope"):
+    if kind == "rope":
+        return ROPE_ROTATION.exponent(x=x)
+    if kind in ("reshape", "stream", "expand"):
         return [x]
     if kind == "concat":
         return list(xs)
@@ -283,9 +312,12 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         _bounded(ctx, op, x, "input")
         return [-op.attrs["keys"]]                  # T weights summing to 1
     if kind == "attend":
-        # At init the weights are spread over the keys; how much the average shrinks
-        # depends on how independent the values are.
-        return [xs[0] + xs[1] + gain for gain in key_average_gains(op.attrs["keys"], ctx.assumptions)]
+        # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
+        # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
+        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE).
+        keys = op.attrs["keys"]
+        common = -_effective_count(keys, ctx.assumptions.value_independence) / 2
+        return _prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common, noise=xs[1]))
     if kind == "residual":
         if op.attrs.get("normalized"):
             return [ONE]            # renormalised to unit RMS after every block
@@ -344,7 +376,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         # Using that needs the input scale exactly, not just an upper bound.
         # Its output lies on a sphere, so the change saturates at a full rotation.
         x_exact = ctx.exact(op, x)
-        gain = (p.sigma if p else ONE) + _l2_shift(op)
+        gain = _norm_output(op, p)       # also bounds any change of the output (claims.RMS_NORM_OUTPUT)
         if dx is None:
             change = None
         elif isinstance(dx, Mono):
@@ -367,7 +399,9 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         return _product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
     if kind == "scale":
         return _keep(_sum(dx, ctx.factor(op)))
-    if kind in ("reshape", "stream", "expand", "rope"):   # rope: a fixed rotation per position
+    if kind == "rope":                    # a fixed rotation per position: linear, norm-preserving
+        return [] if dx is None else ROPE_ROTATION.exponent(x=dx)
+    if kind in ("reshape", "stream", "expand"):
         return _keep(dx)
     if kind == "concat":
         return _keep(*dxs)

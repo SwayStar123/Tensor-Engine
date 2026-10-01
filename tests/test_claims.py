@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from tensor_engine import Mono, rules
-from tensor_engine.claims import CLAIMS, GENERATED, LINEAR_INIT_FORWARD, SUM_OF_MEAN_PLUS_NOISE, lean_source
+from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, CLAIMS, GENERATED, LINEAR_INIT_FORWARD,
+                                  RMS_NORM_OUTPUT, ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE, lean_source)
 
 FORMAL = GENERATED.parent.parent
 
@@ -30,9 +31,60 @@ def test_rules_take_their_coefficients_from_the_claims(monkeypatch):
 
 
 def test_claim_exponents_match_the_rules():
-    sigma, f, x = Mono.of(width="-1/2"), Mono.of(width=1), Mono()
-    (out,) = LINEAR_INIT_FORWARD.exponent(sigma=sigma, fan_in=f, x=x)
-    assert out == sigma + rules.init_gain(f) + x
+    sigma, f, x, k = Mono.of(width="-1/2"), Mono.of(width=1), Mono(), Mono.of(depth=-1)
+    (out,) = LINEAR_INIT_FORWARD.exponent(sigma=sigma, fan_in=f, x=x, factor=k)
+    assert out == sigma + rules.init_gain(f) + x + k
+
+
+def _with_terms(claim, terms):
+    return claim.__class__(**{**claim.__dict__, "terms": terms})
+
+
+def _op(graph, kind):
+    return next(op for op in graph.ops if op.kind == kind)
+
+
+class _Ctx:
+    """Minimal evaluation context for calling a forward/delta rule directly."""
+    assumptions = rules.Assumptions()
+    channel = "shared"
+
+    def factor(self, op):
+        return Mono()
+
+    def exact(self, op, x):
+        return x
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, *args):
+        pass
+
+
+def test_new_claims_drive_their_rules(monkeypatch):
+    """The norm, rope and attend rules take their exponents from their claims (no literals of their own)."""
+    from tests.models import attention_block, deep_transformer
+    graph = deep_transformer(modern=True)
+    ctx, F = _Ctx(), Fraction
+    n = Mono.of(width=1)
+    norm, rope, attend = _op(graph, "norm"), _op(graph, "rope"), _op(attention_block(), "attend")
+    gain = rules.ParamScales(Mono.of(width=F(-1, 2)), None)
+    assert rules.forward(norm, [n], gain, ctx) == [gain.sigma]
+    assert rules.forward(rope, [n], None, ctx) == [n]
+    assert rules.delta(rope, [n], [n / 2], None, ctx) == [n / 2]
+    keys = attend.attrs["keys"]
+    assert keys == Mono.of(seq=1)
+    assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 2]
+    monkeypatch.setattr(rules, "RMS_NORM_OUTPUT", _with_terms(RMS_NORM_OUTPUT, ((("gain", F(2)),),)))
+    monkeypatch.setattr(rules, "ROPE_ROTATION", _with_terms(ROPE_ROTATION, ((("x", F(3)),),)))
+    monkeypatch.setattr(rules, "ATTEND_MEAN_PLUS_NOISE", _with_terms(
+        ATTEND_MEAN_PLUS_NOISE, ((("size", F(1)), ("weight", F(1)), ("mean", F(1))),
+                                 (("size", F(3, 4)), ("weight", F(1)), ("noise", F(1))))))
+    assert rules.forward(norm, [n], gain, ctx) == [gain.sigma * 2]
+    assert rules.forward(rope, [n], None, ctx) == [n * 3]
+    assert rules.delta(rope, [n], [n / 2], None, ctx) == [n * F(3, 2)]
+    assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
 
 
 def _lake():
@@ -42,10 +94,11 @@ def _lake():
 @pytest.mark.skipif(_lake() is None, reason="Lean toolchain (lake) not installed")
 def test_lean_proofs_check_against_the_generated_statements():
     """Lean builds the proofs against the current statements; reports which claims are proved sorry-free."""
-    build = subprocess.run([_lake(), "build"], cwd=FORMAL, capture_output=True, text=True, encoding="utf-8")
+    build = subprocess.run([_lake(), "build"], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           encoding="utf-8")
     assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
     check = subprocess.run([_lake(), "env", "lean", "TensorEngine/Axioms.lean"], cwd=FORMAL,
-                           capture_output=True, text=True, encoding="utf-8")
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8")
     assert check.returncode == 0, check.stdout[-4000:] + check.stderr[-4000:]
     lines = check.stdout.splitlines()
     for name in CLAIMS:

@@ -1,5 +1,5 @@
 name = "TensorEngine"
-defaultTargets = ["TensorEngine"]
+defaultTargets = ["TensorEngine", "primcheck"]
 
 [[require]]
 name = "mathlib"
@@ -8,3 +8,9 @@ rev = "v4.34.1"
 
 [[lean_lib]]
 name = "TensorEngine"
+
+# Float evaluation of the executable ops (TensorEngine/Ops.lean imports only Lean core, so this
+# links without Mathlib's object code); used by tests/test_lean_differential.py.
+[[lean_exe]]
+name = "primcheck"
+root = "PrimCheck"
