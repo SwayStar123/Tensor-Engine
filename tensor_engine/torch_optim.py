@@ -293,7 +293,7 @@ class CurvatureFeedback:
     angle, c = 1 runs away. Until the first measurement the DoG estimate is used.
 
     Schedule: the first measurement is at step ``first``; the gap to the next is a fifth of the steps
-    so far, between ``first`` and ``every``. ``max_rise``: a rising target is followed directly, up to
+    so far, between ``min_gap`` (default: ``first``) and ``every``. ``max_rise``: a rising target is followed directly, up to
     that factor per measurement (None: every target is smoothed in log space). Defaults: every 100
     steps from step 100, always smoothed. Measuring from step 10 hurt (0.993-0.999 vs 0.965, d_model
     128): near init the curvature allows large steps, and skipping the angle-DoG phase (a natural
@@ -301,10 +301,11 @@ class CurvatureFeedback:
     """
 
     def __init__(self, optimizer: EngineOptimizer, c: float = 0.5, every: int = 100, first: int = 100,
-                 max_rise: float | None = None):
+                 max_rise: float | None = None, min_gap: int | None = None):
         if not optimizer.lr_free:
             raise ValueError("CurvatureFeedback drives an lr_free EngineOptimizer")
         self.opt, self.c, self.every, self.first, self.max_rise = optimizer, c, every, first, max_rise
+        self.min_gap = first if min_gap is None else min_gap
         self.next_at = first
         self.history: list[tuple[int, float, float]] = []      # (step, t*, angle set)
 
@@ -328,7 +329,7 @@ class CurvatureFeedback:
         opt = self.opt
         if opt.t < self.next_at:
             return
-        self.next_at = opt.t + min(self.every, max(self.first, opt.t // 5))
+        self.next_at = opt.t + min(self.every, max(self.min_gap, opt.t // 5))
         t_star = self.t_star(closure)
         if not math.isfinite(t_star) or t_star <= 0:
             return

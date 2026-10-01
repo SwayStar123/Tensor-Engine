@@ -66,7 +66,7 @@ def momentum_walk(t: int, beta: float = None) -> float:
 
 def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 1e-3, eta: float | None = None,
         depth: float = 1.0, preset: str = "hyperp", curv_c: float = 0.6, curv_every: int = 100,
-        sphere_average: str = "extrinsic", sf_beta: float = 0.9, curv_first: int = 100, curv_rise: float = 0.0,
+        sphere_average: str = "extrinsic", sf_beta: float = 0.9, curv_first: int = 100, curv_rise: float = 0.0, curv_gap: int | None = None,
         sf_r: float = 0.0):
     geometry = PRESETS[preset]
     graph = deep_transformer(modern=True)
@@ -85,7 +85,7 @@ def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 
         from tensor_engine.torch_optim import CurvatureFeedback
         opt.lr_free, opt.eta_override, opt.t = True, None, 0   # the controller's precondition only;
         controller = CurvatureFeedback(opt, c=curv_c, every=curv_every, first=curv_first,
-                                       max_rise=curv_rise or None)
+                                       max_rise=curv_rise or None, min_gap=curv_gap)
         opt.lr_free = False                                     # this loop sets the lr itself
     spheres = [(g["params"][0], g["params"][0].detach().clone()) for g in groups if g["sphere"]]
     if not spheres:     # no sphere (e.g. muP): angles of all matrices, for reporting only
@@ -149,6 +149,7 @@ def main():
     ap.add_argument("--sf-r", type=float, default=0.0, help="schedule-free polynomial average weighting t^r")
     ap.add_argument("--curv-c", default="0.6", help="comma list of c values for sf-curv")
     ap.add_argument("--curv-first", type=int, default=100, help="first curvature measurement (gaps grow to 100)")
+    ap.add_argument("--curv-gap", type=int, default=None, help="min gap between measurements (default: --curv-first)")
     ap.add_argument("--curv-rise", type=float, default=0.0, help="max rise per measurement (0: always smooth)")
     args = ap.parse_args()
     split = data()
@@ -168,6 +169,7 @@ def main():
           for c in (float(x) for x in args.curv_c.split(",")) if args.method in ("sf-curv", "curv") else [0.6]:
             results = [run(w, args.method, s, args.steps, split, r_eps=r_eps, depth=args.depth, curv_c=c,
                            sphere_average=args.sphere_average, curv_first=args.curv_first, curv_rise=args.curv_rise,
+                           curv_gap=args.curv_gap,
                            sf_beta=args.sf_beta, sf_r=args.sf_r)
                        for s in range(args.first_seed, args.first_seed + args.seeds)]
             losses = [r[0] for r in results]
