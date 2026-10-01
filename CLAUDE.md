@@ -223,6 +223,7 @@ standard modern-transformer parameterizations. So:
   `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/elan/bin` on PATH, otherwise the Lean test is skipped.
 
 - `docs/todo.md` — prioritised todo list; keep it current.
+- `docs/formalization.md` — formalization checklist (what is proved in Lean, what is next); keep it current.
 - `docs/findings.md` — dated log of engine findings and validation results (what is
   established vs hypothesis). Add to it when validation contradicts or refines the theory.
 - `references/` (gitignored) — shallow clones of reference implementations (nanoGPT-mup
