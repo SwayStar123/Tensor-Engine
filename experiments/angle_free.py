@@ -67,7 +67,7 @@ def momentum_walk(t: int, beta: float = None) -> float:
 def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 1e-3, eta: float | None = None,
         depth: float = 1.0, preset: str = "hyperp", curv_c: float = 0.6, curv_every: int = 100,
         sphere_average: str = "extrinsic", sf_beta: float = 0.9, curv_first: int = 100, curv_rise: float = 0.0, curv_gap: int | None = None,
-        sf_r: float = 0.0):
+        sf_r: float = 0.0, virtual_radius: bool = False):
     geometry = PRESETS[preset]
     graph = deep_transformer(modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
@@ -78,7 +78,7 @@ def run(width: float, method: str, seed: int, steps: int, split, r_eps: float = 
     ratio = [g["lr"] for g in groups]                   # engine lr ratio of each group (base lr 1)
     schedule_free = method.startswith("sf-")
     opt = EngineOptimizer(groups, schedule_free=schedule_free, sphere_average=sphere_average, sf_beta=sf_beta,
-                          sf_r=sf_r)
+                          sf_r=sf_r, virtual_radius=virtual_radius)
     opt.ratios = ratio
     probe_rng = np.random.default_rng(777)
     if method in ("curv", "sf-curv"):
@@ -146,6 +146,7 @@ def main():
     ap.add_argument("--preset", default="hyperp")
     ap.add_argument("--sphere-average", default="extrinsic", choices=("extrinsic", "geodesic", "euclidean", "free"))
     ap.add_argument("--sf-beta", type=float, default=0.9)
+    ap.add_argument("--virtual-radius", action="store_true", help="decay sphere angles by the virtual Euclidean radius")
     ap.add_argument("--sf-r", type=float, default=0.0, help="schedule-free polynomial average weighting t^r")
     ap.add_argument("--curv-c", default="0.6", help="comma list of c values for sf-curv")
     ap.add_argument("--curv-first", type=int, default=100, help="first curvature measurement (gaps grow to 100)")
@@ -158,11 +159,12 @@ def main():
         for k in ([float(x) for x in args.tuned_log2.split(",") if x] if args.tuned_log2 is not None else [math.log2(TUNED[w])]):
             seeds = range(args.first_seed, args.first_seed + args.seeds)
             out = [run(w, args.baseline, s, args.steps, split, eta=2 ** k, depth=args.depth, preset=args.preset,
-                       sphere_average=args.sphere_average, sf_beta=args.sf_beta, sf_r=args.sf_r)
+                       sphere_average=args.sphere_average, sf_beta=args.sf_beta, sf_r=args.sf_r,
+                       virtual_radius=args.virtual_radius)
                    for s in seeds]
             tuned = [o[0] for o in out]
             r_T = out[0][1][-1][2]
-            print(f"{args.preset}/{args.sphere_average}/b{args.sf_beta:g}/r{args.sf_r:g} d_model {int(BASE['d_model'] * w)} depth x{args.depth:g}: {args.baseline} angle 2^{k:.1f}: loss {np.median(tuned):.4f}"
+            print(f"{args.preset}/{args.sphere_average}/b{args.sf_beta:g}/r{args.sf_r:g}{'/vr' if args.virtual_radius else ''} d_model {int(BASE['d_model'] * w)} depth x{args.depth:g}: {args.baseline} angle 2^{k:.1f}: loss {np.median(tuned):.4f}"
                   f"   theta_T {r_T:.3f}  C = theta_T/(eta sqrt T) = {r_T / (2 ** k * math.sqrt(args.steps)):.2f}",
                   flush=True)
         for r_eps in (float(x) for x in args.r_eps.split(",") if x):
@@ -170,7 +172,7 @@ def main():
             results = [run(w, args.method, s, args.steps, split, r_eps=r_eps, depth=args.depth, curv_c=c,
                            sphere_average=args.sphere_average, curv_first=args.curv_first, curv_rise=args.curv_rise,
                            curv_gap=args.curv_gap,
-                           sf_beta=args.sf_beta, sf_r=args.sf_r)
+                           sf_beta=args.sf_beta, sf_r=args.sf_r, virtual_radius=args.virtual_radius)
                        for s in range(args.first_seed, args.first_seed + args.seeds)]
             losses = [r[0] for r in results]
             trace = "  ".join(f"t={t}: lr 2^{math.log2(lr):.1f} r {r:.3f}" for t, lr, r in results[0][1])

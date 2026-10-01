@@ -87,6 +87,11 @@ class EngineOptimizer(torch.optim.Optimizer):
     intrinsic running mean); "euclidean" leaves the average x off the sphere; "free" also y.
     ``sf_r``: the reference's polynomial weighting, w_t = t^r (running max lr)^2 (r = 0: uniform).
 
+    ``virtual_radius=True``: on a sphere with normalised steps, divide each step angle by the radius the
+    matrix would have grown to without the sphere. Steps orthogonal to W grow a free matrix as
+    R_t^2 = R_0^2 (1 + sum_s eta_s^2), so its angular step decays as eta_t / sqrt(1 + sum eta_s^2): the
+    implicit schedule of Euclidean (scale-invariant) training, with no new constant.
+
     ``lr_free=True``: no learning rate. Each group's ``lr`` is read as its engine ratio (build the
     groups with base lr 1) and the optimizer sets one global step angle eta itself, by
     Distance-over-Gradients in angle units: eta_t = max_s theta_s / walk(t), where theta is the RMS
@@ -99,11 +104,12 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
-                 sphere_average: str = "extrinsic", sf_r: float = 0.0):
+                 sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
         self.schedule_free, self.sf_beta, self.sf_r = schedule_free, sf_beta, sf_r
+        self.virtual_radius = virtual_radius
         if sphere_average not in ("extrinsic", "geodesic", "euclidean", "free"):
             raise ValueError(f"unknown sphere_average {sphere_average!r}")
         self.sphere_average = sphere_average
@@ -179,12 +185,16 @@ class EngineOptimizer(torch.optim.Optimizer):
                         state["lr_sq"] = 0.0
                 state["t"] += 1
                 u = self._direction(group, p, state, p.grad, commit=True)
+                lr = group["lr"]
+                if self.virtual_radius and sphere and group["step"] == "normalized":
+                    state["grown"] = state.get("grown", 1.0) + lr ** 2
+                    lr = lr / math.sqrt(state["grown"])
                 if not self.schedule_free:
-                    matrix.sub_(u, alpha=group["lr"])
+                    matrix.sub_(u, alpha=lr)
                     self._retract(matrix, group, state)
                     continue
                 z, x = state["z"], state["x"]
-                z.sub_(u, alpha=group["lr"])
+                z.sub_(u, alpha=lr)
                 self._retract(z, group, state)
                 # the reference's weighting: w_t = (running max of lr)^2, so the average turns uniform
                 # once the lr stops rising (Defazio et al.; schedulefree/adamw_schedulefree_reference.py)
