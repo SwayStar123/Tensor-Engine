@@ -192,6 +192,14 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   approximation). The engine's exponent rules do not depend on the mask (both average Theta(T) keys for
   a typical query). The Lean claims and differential tests still cover only the causal softmax.
 
+- **Frozen parameters get no optimizer group.** Parameter groups included frozen parameters
+  (requires_grad=False), so lr-free EngineOptimizer measured displacement / confinement over frozen
+  sphere matrices too, diluting its angle statistics in LoRA-style fine-tuning; frozen parameters now
+  get no group. The engine itself has no notion of a frozen parameter: a frozen weight is still derived
+  as if it were trained (its update contributes to the derived activation changes and hence to the other
+  parameters' rules), which is wrong for LoRA bases. Theory registry: derivations should accept a set of
+  frozen parameters whose updates are zero.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**
