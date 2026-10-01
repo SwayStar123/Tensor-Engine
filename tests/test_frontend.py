@@ -156,3 +156,56 @@ def test_sdpa_softmax_mask_follows_is_causal():
     assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"})) == {"none"}
     with pytest.raises(FrontendError, match="attn_mask"):
         trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
+
+
+class ScaledOutput(nn.Module):
+    """A width-dependent literal: 1 / self.width is a python float in each build's trace."""
+
+    def __init__(self, width: int):
+        super().__init__()
+        self.width = width
+        self.fc, self.head = nn.Linear(32, width), nn.Linear(width, 10)
+
+    def forward(self, x):
+        return self.head(F.relu(self.fc(x))) * (1 / self.width)
+
+
+class ExplicitScaleAttention(nn.Module):
+    """sdpa with scale=1/head_dim (muP's attention) and head_dim ~ width."""
+
+    def __init__(self, width: int):
+        super().__init__()
+        self.head_dim = width // 2
+        self.emb, self.qkv, self.head = nn.Embedding(64, width), nn.Linear(width, 3 * width), nn.Linear(width, 64)
+
+    def forward(self, idx):
+        B, T = idx.shape
+        q, k, v = self.qkv(self.emb(idx)).chunk(3, dim=-1)
+        q = q.view(B, T, 2, self.head_dim).transpose(1, 2)
+        k = k.view(B, T, 2, self.head_dim).transpose(1, 2)
+        v = v.view(B, T, 2, self.head_dim).transpose(1, 2)
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=1 / self.head_dim)
+        return self.head(y.transpose(1, 2).reshape(B, T, -1))
+
+
+def test_literal_scalars_are_read_from_every_build():
+    t = trace(ScaledOutput, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (scale,) = [op for op in t.graph.ops if op.kind == "scale"]
+    assert scale.attrs["factor"] == n(-1)                    # 1 / width, not a constant
+    t = trace(ExplicitScaleAttention, TOKENS, (32, 64), {"idx": "BT"})
+    (scores,) = [op for op in t.graph.ops if op.kind == "contract"]
+    assert scores.attrs["factor"] == n(-1)                   # scale=1/head_dim, head_dim ~ width
+
+
+class Reciprocal(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.fc = nn.Linear(32, width)
+
+    def forward(self, x):
+        return 2 / self.fc(x)
+
+
+def test_a_constant_divided_by_a_tensor_is_not_a_scale():
+    with pytest.raises(FrontendError, match="reciprocal"):
+        trace(Reciprocal, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})

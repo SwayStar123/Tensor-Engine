@@ -205,6 +205,7 @@ class _Builder:
         self.g = Graph()
         self.dims: dict[tuple[int, ...], Dim] = {}
         self.values: dict[str, Any] = {}
+        self.groups: dict[str, tuple] = {}         # node name -> the node in every build (base first)
         self.param_owner: dict[int, str] = {}      # data_ptr -> first parameter name (tied weights)
         self.traced = Traced(self.g, {a: v[0] for a, v in axes.items()}, stacks=dict(stacks))
         self.modules = [dict(m.named_modules()) for m in models]
@@ -247,6 +248,21 @@ class _Builder:
 
     def sizes(self, node, k: int) -> tuple[int, ...]:
         return tuple(s[k] for s in self.shapes(node))
+
+    def literal(self, n, index: int | None, key: str | None = None, default=None) -> tuple:
+        """A python argument of node ``n`` (positional ``index`` or keyword ``key``) as each build traced it,
+        base first. A scalar computed from a build's configuration (e.g. ``1 / width``, LoRA's ``alpha / r``, an
+        sdpa ``scale=``) differs between builds; one computed from a traced shape is a node, read from each
+        build's record."""
+        def one(node, record):
+            if key is not None and key in node.kwargs:
+                arg = node.kwargs[key]
+            elif index is not None and len(node.args) > index:
+                arg = node.args[index]
+            else:
+                arg = default
+            return record[arg.name] if isinstance(arg, fx.Node) else arg
+        return tuple(one(node, record) for node, record in zip(self.groups[n.name], self.records))
 
     def val(self, arg):
         if not isinstance(arg, fx.Node):
@@ -319,10 +335,11 @@ class _Builder:
             if any((n.op, n.target, n.name) != (n1.op, n1.target, n1.name) for n in group):
                 raise FrontendError(f"the builds trace differently at {n1.name}")
             self.current_stack = self.stack_of(n1)
-            self.values[n1.name] = self.visit(n1, n1)
+            self.groups[n1.name] = group
+            self.values[n1.name] = self.visit(n1)
         self.current_stack = None
 
-    def visit(self, n1, n2):
+    def visit(self, n1):
         op = n1.op
         if op == "placeholder":
             return self.placeholder(n1)
@@ -351,7 +368,7 @@ class _Builder:
             return tuple(r[n1.name] for r in self.records)
         if op == "call_module":
             return self.call_module(n1)
-        return self.call_function(n1, n2)
+        return self.call_function(n1)
 
     def placeholder(self, n) -> Value:
         layout = self.layouts.get(n.name)
@@ -446,7 +463,7 @@ class _Builder:
         return self.g.bias(y, name, zero_init=self.is_zero(name))
 
     # ----- functions and methods ----------------------------------------------------------------
-    def call_function(self, n1, n2) -> Value:
+    def call_function(self, n1) -> Value:
         t = n1.target
         args = [self.val(a) for a in n1.args]
         if t is multiplier:
@@ -538,8 +555,11 @@ class _Builder:
             if divide:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
             return Value(self.g.mul(a.tensor, b.tensor, n.name), a.axes)
-        x, c = (a, b) if isinstance(a, Value) else (b, a)
-        cs = c if isinstance(c, tuple) else (c,) * len(self.records)
+        k = 1 if isinstance(a, Value) else 0           # the constant's argument position
+        x, c = (a, b) if k == 1 else (b, a)
+        if divide and k == 0:
+            raise FrontendError(f"{n.name}: dividing a constant by a tensor (a reciprocal) is not supported")
+        cs = c if isinstance(c, tuple) else self.literal(n, k)    # as each build traced it
         if divide:
             cs = tuple(1 / v for v in cs)
         factor = self.factor(*(float(v) for v in cs))
@@ -617,8 +637,8 @@ class _Builder:
         if arg("attn_mask", 3) is not None:
             raise FrontendError(f"{n.name}: scaled_dot_product_attention with an attn_mask is not supported")
         heads = self.sizes(n.args[0], -1)
-        scale = arg("scale", 6)
-        cs = (scale,) * len(heads) if scale is not None else tuple(1 / math.sqrt(h) for h in heads)
+        scales = self.literal(n, 6, "scale")              # as each build traced it
+        cs = tuple(1 / math.sqrt(h) if s is None else s for s, h in zip(scales, heads))
         over = q.axes[-1].dim
         scores = self.g.contract(q.tensor, k.tensor, over=over, name=n.name + "_scores",
                                  scale=self.factor(*(float(v) for v in cs)))
