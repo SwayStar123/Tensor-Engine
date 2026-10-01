@@ -84,6 +84,12 @@ run, sweep or fitted constant to produce a rule.
 
 ## Design principles (lessons from the previous attempt)
 
+- **Fully general, no special cases.** Nothing in the engine may be specific to an architecture,
+  a layer role (embedding, head, attention, ...) or an optimizer. Knowledge lives only in per-primitive
+  rules and per-transform rules (the optimizer calculus); roles that matter are derived from graph
+  structure, never from names. Presets and test models are data. If supporting a new architecture or
+  optimizer needs an edit outside its primitives or its transform, the abstraction is wrong (docs/todo.md P0.1).
+
 The old GPT-pro implementation is kept **for reference only** in
 `signal_engine_case_a_source_verified1/`. Do not import from it, extend it, or copy
 its structure. Its sound ideas: graph IR with symbolic power counting, the CLT/LLN

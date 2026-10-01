@@ -3,69 +3,114 @@
 Prioritised. Each item lands as its own commit with tests and, where it changes what the engine
 predicts, a `findings.md` entry. Items should *replace* special cases, not add to them.
 
-## P1 — generalise the compiler
+**Generality rule (non-negotiable; the lesson of the GPT-pro attempt):**
+- Nothing in the engine may be specific to an architecture (transformer, MLP, CNN, DiT), a layer
+  role (embedding, head, attention, MLP block) or an optimizer (Adam, Muon, ...).
+- Knowledge lives in exactly two places: per-primitive rules (one op = one small rule) and
+  per-transform rules in the optimizer calculus (one optimizer = one transform).
+- Roles that matter (input / hidden / output, stream-writing, ...) are *derived* from graph
+  structure, never from names.
+- Presets (`geometry.py`) and test models are data, not engine logic.
+- A new architecture or optimizer must need no engine edits outside its primitives or transform.
 
-1. ~~Correlation-aware sums~~ (done: `rules.sum_gains`).
-2. ~~Envelopes for multipliers and gradients~~ (done: joint extraction over coupled axis groups).
-   Remaining: envelopes for init scales (sigma is still pinned to per-axis values).
-3. ~~What sets the depth dilution K~~ (resolved: no dilution; own updates coherent, propagated
-   changes dominate by a constant at practical depths). Follow-up belongs with item 10 (constants):
-   predict the own/propagated crossover depth.
+## P0 — generality and verification (in progress)
 
-4. ~~Composable geometry~~ (done: nGPT stream, generalized Sphere, unit gauge, presets).
-   Open: unit-scaling *constants* (Gaussian-integral activation gains, as muNit Scaling) are not
-   derived yet, only exponents + unit matmul base scales; nGPT's s_qk / s_u / s_z scaling vectors
-   beyond the engine's gains; SLERP vs LERP.
+1. **Generality audit and refactor.** Find every place the engine names an architecture, a layer role
+   or an optimizer outside its own rule, and remove it. A read-only audit is running. Known so far:
+   - an op registry: a primitive is one class with forward / delta / backward / param_activation /
+     execute / claims, instead of ~60 `kind ==` branches across rules.py, torch_model.py, solve.py,
+     frontend.py and torch_precond.py;
+   - optimizer execution dispatched on the calculus transform (a registry keyed by transform class),
+     with no `direction == "muon"` branches;
+   - assumptions as typed enums, not strings;
+   - the nGPT residual-step init heuristic and the normalised-residual exemption in solve.py move into
+     the primitive.
+2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
+   exponent rule as an executable Lean function proved sound from its claims, and a graph-level
+   soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
+   dump. Both real engine bugs so far were rules applying correct facts wrongly.
+3. **Nondegeneracy through primitives** (workstream F):
+   - positivity lemmas that compose at init;
+   - analyticity plus engine-generated interval certificates checked in Lean for training
+     ("Θ(1) from step k").
+4. **Tensor Programs Master Theorem, staged** (workstream D):
+   1. single-matrix Gaussian conditioning;
+   2. NETSOR in probability;
+   3. NETSOR⊤;
+   4. training (TP4).
+   Plus the remaining L2/L3 items in `docs/formalization.md`.
+5. **TP limit calculator + derived alignment** (agent running). A numerical infinite-width limit of any
+   Graph under the engine's rules, validating every exponent. W / Wᵀ provenance bookkeeping turns
+   `update_alignment` from a config knob into something derived from the graph.
+6. **Cross-architecture validation** (agent running; the project's end goal):
+   - lr transfer on ViT, MLP-Mixer/CNN and LoRA through the frontend;
+   - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned AdamW;
+   - 3 seeds, held-out selection.
 
-5a. ~~Zero-init embeddings~~: architecture-dependent (helps nanoGPT, dead start on the modern
-    model). Under HyperP the embedding init does not matter.
-5b. ~~Head angle drift~~: not reproduced on the modern transformer (2^-2.3 at both widths, ~0.005 nats).
-5b'. **Duration-free lr-free training** (findings, `experiments/anytime.py`): DoG until the weights are
-    confined, then `sde.anytime` (eta ~ t^-1/2) and polynomial averaging r ~ 8. Matches cosine tuned per
-    T at 128 and 512, 500-8000 steps. Next: seeds; depth x4; 32k steps; derive or estimate r; move it
-    into EngineOptimizer (anytime mode); other architectures / the ViT and LoRA validation targets.
-5c. **Angle-space lr-free (HyperP + engine rules)**: sphere + schedule-free + `CurvatureFeedback`
-    (c = 1/2) is within ~0.01 of tuned schedule-free, ~0.02-0.03 behind tuned cosine (0.016 at 128 with
-    averaging power r = 1). Open, in order:
-    - why averaging cannot replace annealing a fixed angular step: on the sphere cosine gains 0.04-0.06
-      and schedule-free ~0.003 (findings). Ideas: a principled averaging weight; anneal by the
-      measured Euclidean-equivalent norm growth (the orthogonal-step virtual radius is ~4x too strong).
-    - depth: the curvature target is below the best angle early in deep-model training (measuring
-      sooner does not help).
-    - **Confinement schedule** (findings): lr-free via DoG + decay once the weights are confined; best
-      lr-free so far (0.957 / 0.843 vs cosine 0.940 / 0.832), no horizon, no HVP. Open: its decay rate
-      (c per tau_r does not transfer; the best rate is ~fixed per step). Try the horizon (decay over the
-      remaining steps once confined) and the basin-drift velocity from three windows; then depth.
+## P1 — the lr-free recipe
+
+7. **Duration exponent gamma** (findings: theory + hardened eval).
+   - The anytime gap to per-length tuned cosine grows with T (≈0 at 2k, 0.008–0.015 at 8k) because the
+     decay exponent should equal gamma, the horizon exponent of the tuned peak lr. gamma is a landscape
+     quantity, estimated ~0.36 vs the engine's 1/2.
+   - Running: the alpha sweep (`anytime_alpha.py`) and the gamma measurement (`peak_horizon.py`).
+   - If confirmed: `sde` reports the D exponent as undetermined / a measured structural input (also in
+     the fixed-horizon rule lr ~ sqrt(B) D^-gamma), and anytime uses alpha = gamma.
+   - Then: how to measure gamma online from the run itself (structural probe), so it stays lr-free.
+8. **Rerun key pre-fix results with 3 seeds** (everything before commit dc7c72e had embeddings at
+   1/sqrt(V)): geometry presets, calculus-derived transfer (incl. SOAP's measured spread), per-group
+   constants, depth coherence.
+9. **Averaging power r from theory.** It is constant in the noisy-quadratic analysis (set by bias lag vs
+   the (r+1)^2/(2r+1) noise cost). Derive its value, or justify measuring it.
+10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
+11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay)
+    are superseded by the anytime recipe. Revisit only if the anytime recipe fails somewhere.
 
 ## P2 — connect to reality
 
-5. **Probe-measured structural inputs.** The frontend measures P_eff (and its growth with width),
-   position correlation beta, gradient noise scale from one forward/backward and annotates the
-   IR. Inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
-6. ~~Measure P_eff at widths 1024-2048~~ (done: saturates by 512-1024; finite-width correction only).
-7. **Validate the final-norm epsilon finding**: large-width run where a constant eps freezes ln_f.
-   Note: ln_f's gradient is ~0.044/n, so a typical eps (1e-8) only binds at n ~ 1e6: the exponent
-   is right but practically harmless unless eps is large. Low priority.
-8. **Validate the batch/token epsilon disagreement** with Complete(d)P (B and D grown together).
+12. **Probe-measured structural inputs.** The frontend measures, from one or a few forward/backward
+    passes, and annotates the IR:
+    - P_eff (and its growth with width);
+    - position correlation beta;
+    - gradient noise scale;
+    - SOAP's spread;
+    - gamma (item 7).
+    These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
+13. **Parameter gradients summing over positions** (audit item 11): model it, and reconcile it with
+    the batch axis in `sde.py` (eps ~ B^-1/2).
+14. Rule findings to settle with evidence (formalization lead, workstream A):
+    - gain / lerp deltas' second-order terms;
+    - concat part sizes;
+    - softmax derivative's 1/T under sharp attention;
+    - contract backward with dependent values;
+    - norm backward's radial over-estimate.
+15. Validate the final-norm epsilon finding (large width; low priority) and the batch/token epsilon
+    disagreement with Complete(d)P (B and D grown together).
+16. Weight-decay principle: derive it (equilibrium radius = init scale) rather than hardcode
+    lr·wd invariant; validate with a wd-transfer sweep.
+17. Input norm types (one-hot vs dense RMS) in the IR, with operator norms per layer from them. The
+    executor's base constant is fixed; the engine side still assumes O(1) inputs. Vocab as a scaling
+    axis; the u-muP vs muS embedding-lr question.
 
 ## P3 — larger refactors
 
-- Alignment derived from weight history (Tensor Programs). Demoted: in end-to-end training nearly
-  every change's history passes through W^T, so it would mostly re-derive today's defaults.
-- Epsilon inside preconditioners (Shampoo/Adafactor): part of item 9. Adam's eps already tracks
-  the stored gradient (sqrt(v)), including through envelopes.
+18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). Need a theory that includes
+    the long horizon, or online estimation of a few per-group scalars.
+19. **Codegen**: emit a patched `nn.Module` + param groups directly.
+20. Envelopes for init scales (sigma is still pinned to per-axis values).
+21. SOAP's spread from theory (the gradient covariance spectrum) or from the probe (item 12).
 
-9. ~~Compositional optimizer calculus~~ (done: `calculus.py`, reproduces Qiu et al. Table 1 + depth +
-   blocking + grafting + stable-rank knob; torch execution in `torch_precond`). The hand-written
-   classes are gone (SGD/ADAM/MUON are chains). Torch execution of any chain, also on the sphere, is done. SOAP's drift is explained: measured
-   spread (0.75, 0.2) -> rules that transfer within 0.36 octave (findings). Remaining: predict the
-   spread exponents from theory (gradient covariance spectrum), or measure them in the frontend
-   (with P_eff, item 5).
-10. **O(1) constants.** Measured (findings): per-group constants matter (~0.05 nats), differ by up
-    to ~5x (embed vs hidden) and transfer across width. Equal-change theories overshoot. The
-    greedy quadratic model is within ~1 octave but recovers only ~1/4 of the gain. Open: a theory
-    that includes the long horizon, or estimate a few per-group scalars online (lr-free).
-11. **Codegen**: emit a patched `nn.Module` + param groups directly.
+## Done (recent)
+
+- Optimizer calculus.
+- Hardening:
+  - conformance tests;
+  - attention backward fix;
+  - embedding-constant fix;
+  - batch rules from the calculus.
+- Honest confinement detector; derived noise walk; one param-group builder.
+- Formalization round 1: about 150 theorems, LP certificates, differential tests.
+- Sigmoid rule fix.
 
 ## Open questions (not tasks yet)
 
