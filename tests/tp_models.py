@@ -1,0 +1,72 @@
+"""Graphs probing weight reuse and degenerate first steps, for the Tensor Programs limit checks
+(`tensor_engine.tp`, `tensor_engine.provenance`, experiments/tp_*.py)."""
+from tensor_engine import Graph
+
+
+def mlp_zero_readout() -> Graph:
+    """muP's zero-init readout: the hidden layers get no gradient at the first step."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
+    h = g.act(g.linear(h, n, "W_h1"), "relu", name="h1")
+    g.loss(g.linear(h, d_out, "W_out", zero_init=True))
+    return g
+
+
+def mlp_looped() -> Graph:
+    """One hidden matrix applied twice (weight reuse across depth, as in looped / universal nets)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
+    h = g.act(g.linear(h, n, "W_h"), "relu", name="h1")
+    h = g.act(g.linear(h, n, "W_h2", shared="W_h"), "relu", name="h2")
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+def mlp_autoencoder_tied() -> Graph:
+    """A weight and its transpose in sequence (tied encoder/decoder): W^T W x is coherent at init."""
+    g = Graph()
+    d_in, n, m, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("code", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "tanh", name="h0")
+    z = g.act(g.linear(h, m, "W_enc"), "tanh", name="code_act")
+    h2 = g.linear(z, n, "W_dec", shared="W_enc")
+    g.loss(g.linear(g.act(h2, "tanh", name="h2"), d_out, "W_out"))
+    return g
+
+
+def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads: bool = True,
+                    cross: bool = False) -> Graph:
+    """A pre-norm transformer layer (residual adds, depth fixed) with options:
+    ``shared_qk``: keys use the query projection (Reformer's shared-QK attention);
+    ``zero_out``: zero-initialised attention output projection;
+    ``cross``: keys and values come from a second, independent token stream (cross-attention)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
+    head_dim = g.dim("head_dim") if scale_heads else g.dim("head_dim", width=1)
+    d_ff = g.dim("d_ff", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln_attn")
+    src = a
+    if cross:
+        src = g.norm(g.linear(g.input("positions", g.dim("ctx")), d, "embed_src"), "ln_src")
+    q = g.linear(a, (heads, head_dim), "W_q")
+    k = g.linear(src, (heads, head_dim), "W_k", shared="W_q" if shared_qk else None)
+    v = g.linear(src, (heads, head_dim), "W_v")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o", zero_init=zero_out), "res_attn")
+    m = g.norm(h, "ln_mlp")
+    h = g.add(h, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "res_mlp")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def unit(build, tensor: str):
+    """Unit scaling: require ``tensor`` to be exactly unit scale at init (a binding init constraint)."""
+    def make() -> Graph:
+        g = build()
+        g.require_unit(g.tensors[tensor])
+        return g
+    return make

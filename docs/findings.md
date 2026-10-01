@@ -57,6 +57,67 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-01 — Tensor Programs limit: the engine's exponents hold; weight reuse breaks init independence
+
+**Tool.** `tensor_engine/tp/` trains a graph in the infinite-width limit under the engine's rules:
+NETSOR-transpose Z-variables by Monte Carlo (Gaussian conditioning for W / W^T reuse, Stein regression
+for Z-dot), SGD / Muon updates as finite-rank outer products, Adam entrywise (TP IVb). Values are
+series in r = width ratio, so it reports for each tensor and step the leading order and its
+coefficient. `tensor_engine/provenance.py` does the same bookkeeping symbolically (parities per init
+source, W^T history, exact-zero dataflow). Validation only.
+
+**The limit is right** (`experiments/tp_convergence.py`, same batch, finite = GraphModel +
+EngineOptimizer). MLP, 3 steps, max relative error over tensors of the change since init:
+
+| r | 4 | 16 | 64 | 256 |
+|---|---:|---:|---:|---:|
+| SGD | 0.10 | 0.04 | 0.018 | 0.010 |
+| Adam | 0.03 | 0.05 | 0.021 | 0.005 |
+
+Muon matches to ~1% at r = 256 once the batch's targets are distinct. With repeated targets the
+limit's gradient has rank 2. At finite width the r^-1/2 logit fluctuations add two tiny singular
+directions, and Newton-Schulz boosts them by ~3.44^5 ~ 490x. Finite width then converges extremely
+slowly (25% off at r = 256): Muon's update is not continuous at rank-deficient G.
+
+**Engine vs TP** (`experiments/tp_engine_check.py`: 17 graphs x SGD / Adam / Muon, 3 steps;
+forward / per-step change / gradient for every tensor, update size for every parameter; ~150-290
+checks per run). Everything agrees, except:
+
+- **Tied embeddings: init logits are O(1), not n^-1/2.** The transposed embedding acts on a stream
+  holding its own column: an LLN sum, E[w_tok h] != 0, where the engine assumes a CLT sum. Measured:
+  2.27 in the limit; finite width 6.1, 3.6, 2.8, 2.5 at r = 1, 4, 16, 64.
+- **Shared query/key projection with growing head_dim: scores at init are O(1)** (1.59), not n^-1/2.
+  E[q k] = E[a a'] != 0. The engine treats only `contract(a, a)` as coherent.
+- **A wrong rule follows under unit scaling.** Requiring unit logits (tied) or unit scores (shared
+  QK), the engine derives an n^-1/2 head / score multiplier from the CLT assumption. The quantity
+  then grows like n^1/2: finite-width RMS 6.1 / 8.6 / 16.3 / 32.0 (logits), 2.0 / 3.3 / 6.0 / 11.6
+  (scores) at r = 1 / 4 / 16 / 64. The default maximal-update rules are unaffected: there the LLN
+  bound gives the same 1/n factor.
+- **Muon: hidden update entries are n^-1 in the limit, not n^-1/2.** At fixed batch x positions the
+  update has rank B*P (the "flat" structure assumes rank ~ n). The learning rates and actions are the
+  same. `Chain(Orthogonal(rank="one"))` agrees with the limit everywhere (MLP 71/71, transformer
+  131/131). The default "flat" describes the B*P >> n regime, which TP's limit cannot test.
+- **Degenerate first steps are exact zeros, then the engine's order:**
+  - zero-init readout: hidden features and their updates from step 2;
+  - zero-init W_o: W_q / W_k / W_v / ln_attn from step 2;
+  - a learned logit scale: from step 2 (its gradient sum g * logits vanishes with the init logits).
+
+**Depth at infinite width** (`experiments/tp_depth.py`, SGD, engine-derived L^-1 multiplier): every
+per-step change after 2 steps flattens to a constant (residual stream 0.3454 at L = 32, 0.3447 at
+L = 64), as the engine's L^0 says. This is a short-horizon check: 2 steps.
+
+**Derived alignment** (`experiments/tp_alignment.py`). Update alignment derived from provenance is
+"aligned" for every matrix, optimizer and graph in the zoo, because each use's current input is
+correlated with its own past inputs. That includes looped weights, tied encoder/decoder and
+cross-attention. `delta_propagation` (spectral) and `activation_alignment` (aligned) are derived
+equal to the defaults everywhere. The configured defaults that are wrong are the *init* coherence
+cases above, and Muon's rank regime.
+
+Not established:
+- fluctuation (r^-1/2) corrections after init are not computed;
+- depth only up to L = 64 at two steps;
+- the B*P >~ n regime (Adam's P_eff dilution, Muon's flat rank) is outside TP's limit.
+
 ## 2026-10-01 — Generality refactor: fixes
 
 Behaviour changes made while moving execution knowledge into per-transform / per-primitive registries

@@ -1,0 +1,10 @@
+"""Tensor Programs infinite-width limit of engine graphs (validation of the engine, never an input).
+
+series    width series of per-coordinate random variables (orders in r, parity bookkeeping)
+gaussian  NETSOR-transpose Gaussian matrices (Z-hat by conditioning, Z-dot by Stein regression)
+tape      reverse-mode differentiation of series; array layout (virtual widths)
+updates   SGD / Muon (finite rank) and Adam (entrywise) updates in the limit
+program   `LimitModel`: a graph trained in the limit under the engine's rules
+finite    the same run at finite width (GraphModel + EngineOptimizer)
+compare   engine exponents vs the limit's leading orders
+"""

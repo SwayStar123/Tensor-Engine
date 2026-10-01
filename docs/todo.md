@@ -69,9 +69,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`.
-5. **TP limit calculator + derived alignment** (agent running). A numerical infinite-width limit of any
-   Graph under the engine's rules, validating every exponent. W / Wᵀ provenance bookkeeping turns
-   `update_alignment` from a config knob into something derived from the graph.
+5. ~~TP limit calculator + derived alignment~~ (done: `tensor_engine/tp/`, `provenance.py`; findings
+   2026-10-01). Open:
+   - wire `provenance.init_coherence` into `rules.forward` (tied heads, shared QK: wrong rules under
+     unit scaling);
+   - choose Muon's rank regime (flat vs `rank="one"`) from batch x positions vs width;
+   - r^-1/2 fluctuation corrections after init;
+   - longer-horizon depth checks in the limit.
 6. **Cross-architecture validation** (agent running; the project's end goal):
    - lr transfer on ViT, MLP-Mixer/CNN and LoRA through the frontend;
    - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned AdamW;

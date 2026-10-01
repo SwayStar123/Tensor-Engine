@@ -1,0 +1,162 @@
+"""The Tensor Programs limit calculator (`tensor_engine.tp`): its machinery against explicit finite
+computations, its limit against finite-width training, and its verdicts on the engine's exponents."""
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine.torch_optim import orthogonalise
+from tensor_engine.tp.compare import compare
+from tensor_engine.tp.finite import finite_trace, rms
+from tensor_engine.tp.gaussian import GaussianMatrix
+from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.updates import newton_schulz_core
+
+from .models import deep_transformer, mlp
+from .tp_models import attention_graph, mlp_zero_readout, unit
+
+MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
+TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+TF_BASE = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+
+
+def _moments(d):
+    return {"vv": (d["v"] ** 2).mean().item(), "vx": (d["v"] * d["x"]).mean().item(),
+            "zh": (d["z"] * d["h"]).mean().item(), "zu": (d["z"] * d["u"]).mean().item()}
+
+
+def test_gaussian_matrix_matches_random_matrices():
+    """W and W^T reused in a nonlinear program (Z-hat + Z-dot), non-square: moments match explicit matrices."""
+    def finite(seed, n_in=800, n_out=1600):
+        g = torch.Generator().manual_seed(seed)
+        w = torch.randn(n_out, n_in, generator=g, dtype=torch.float64) / math.sqrt(n_in)
+        x = torch.randn(n_in, 1, generator=g, dtype=torch.float64)
+        h = w @ x
+        u = torch.tanh(h)
+        v = w.T @ u
+        z = w @ (torch.relu(v) + x)
+        return {"x": x, "h": h, "u": u, "v": v, "z": z}
+
+    def limit(seed, c=40000):
+        g = torch.Generator().manual_seed(seed)
+        m = GaussianMatrix("W", c, 2 * c, 2.0, g)
+        x = torch.randn(c, 1, generator=g, dtype=torch.float64)
+        h, _ = m.apply(x, {})
+        u = torch.tanh(h)
+        v, _ = m.apply_t(u, {"W": 0})
+        z, _ = m.apply(torch.relu(v) + x, {"W": 0})
+        return {"x": x, "h": h, "u": u, "v": v, "z": z}
+
+    fin = [_moments(finite(s)) for s in range(12)]
+    lim = _moments(limit(0))
+    for k in lim:
+        f = sum(m[k] for m in fin) / len(fin)
+        assert abs(f - lim[k]) < 0.05 * abs(lim[k]) + 0.02, (k, f, lim[k])
+
+
+def test_muon_core_is_newton_schulz_on_the_span():
+    torch.manual_seed(0)
+    d = torch.randn(2000, 4, dtype=torch.float64) @ torch.randn(4, 4, dtype=torch.float64)
+    x = torch.randn(2000, 4, dtype=torch.float64)
+    full = orthogonalise((d @ x.T).float(), eps=0.0).double()
+    core = d @ newton_schulz_core(torch.eye(4, dtype=torch.float64), d.T @ d, x.T @ x) @ x.T
+    assert (full - core).norm() / full.norm() < 5e-3
+
+
+@pytest.mark.parametrize("opt, lr", [(SGD, 0.5), (ADAM, 0.02)], ids=["sgd", "adam"])
+def test_finite_width_converges_to_the_limit(opt, lr):
+    """Feature and logit changes after 2 steps at width ratio 64 are within a few % of the limit."""
+    g = mlp(depth=2)
+    d = derive_for(g, opt)
+    rules = parameterize(d, opt)
+    traces = [LimitModel(g, d, rules, opt, MLP_BASE, base_lr=lr, virtual=256, sample=1024, seed=s)
+              .train(TOKENS, TARGETS, 2) for s in range(2)]
+    fins = [finite_trace(g, d, rules, opt, MLP_BASE, {"width": 64.0}, TOKENS, TARGETS, 2, base_lr=lr, seed=s)
+            for s in range(3)]
+    for key in [("h0", 0), ("h1", 0), ("W_out", 0)]:
+        lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
+        fin = math.sqrt(sum(rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins) / 3)
+        assert abs(fin / lim - 1) < 0.06, (key, fin, lim)
+
+
+def test_logits_at_init_are_a_fluctuation():
+    g = mlp(depth=2)
+    d = derive_for(g, ADAM)
+    trace = LimitModel(g, d, parameterize(d, ADAM), ADAM, MLP_BASE, virtual=256).train(TOKENS, TARGETS, 0)
+    assert trace.values[0][("W_out", 0)].is_zero                      # LLN limit exactly zero (parity)
+    e, c = trace.fluctuations["W_out@0"]
+    assert e == Fraction(-1, 2) and 0.3 < c < 0.8
+
+
+def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02):
+    d = derive_for(graph, opt, init_independent_of=("depth",))
+    return compare(graph, d, parameterize(d, opt), opt, base, tokens, targets, steps, base_depth=base_depth,
+                   base_lr=lr, virtual=64, sample=256)
+
+
+def _bad(rows):
+    return [r for r in rows if r.verdict != "agree" and r.name not in ("x", "tokens")]
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_engine_agrees_with_the_limit_on_mlps(opt):
+    assert [str(r) for r in _bad(_verdicts(mlp(depth=3, act="tanh"), opt, MLP_BASE))] == []
+
+
+def test_muon_updates_are_finite_rank_in_the_limit():
+    """Engine (flat, rank ~ n): hidden update entries n^-1/2. TP (rank B*P): n^-1, same action on inputs."""
+    bad = _bad(_verdicts(mlp(depth=2), MUON, MLP_BASE))
+    assert {(r.quantity, r.name, r.engine, r.tp) for r in bad} == {("update", "W_h1", Fraction(-1, 2), Fraction(-1))}
+
+
+def test_zero_init_readout_learns_features_from_step_two():
+    bad = _bad(_verdicts(mlp_zero_readout(), SGD, MLP_BASE, lr=0.5))
+    assert bad and all(r.step == 1 and "from step 2" in r.verdict for r in bad)
+
+
+def _tf_data():
+    gen = torch.Generator().manual_seed(0)
+    return torch.randint(0, 16, (2, 4), generator=gen), torch.randint(0, 16, (2, 4), generator=gen)
+
+
+def test_tied_head_logits_are_order_one_at_init():
+    """The engine says n^-1/2 (CLT); the transposed embedding acts on a stream holding its own column."""
+    tokens, targets = _tf_data()
+    bad = _bad(_verdicts(deep_transformer(tied=True), ADAM, TF_BASE, {"stream": 2}, tokens, targets, steps=1))
+    assert [(r.quantity, r.name, r.engine, r.tp) for r in bad] == [("forward", "unembed", Fraction(-1, 2), Fraction(0))]
+
+
+def test_unit_scaled_tied_head_blows_up():
+    """With unit logits required, the engine derives a head multiplier n^-1/2 from the CLT assumption."""
+    tokens, targets = _tf_data()
+    with pytest.raises(RuntimeError, match="grow like r"):
+        _verdicts(unit(lambda: deep_transformer(tied=True), "unembed")(), ADAM, TF_BASE, {"stream": 2}, tokens,
+                  targets, steps=1)
+
+
+def test_shared_qk_scores_are_order_one_at_init():
+    tokens, targets = _tf_data()
+    base = {**TF_BASE, "ctx": 4}
+    bad = _bad(_verdicts(attention_graph(shared_qk=True, scale_heads=False), SGD, base, None, tokens, targets,
+                         steps=1, lr=0.5))
+    assert ("forward", "scores", Fraction(-1, 2), Fraction(0)) in {(r.quantity, r.name, r.engine, r.tp) for r in bad}
+
+
+def test_standard_parameterization_blows_up():
+    """SP with Adam (fan-in init, width-independent lr): after one step the hidden features change like r^1
+    and the logits grow, which the limit detects (TP4's instability of SP at a fixed lr)."""
+    from dataclasses import replace
+    from tensor_engine import Mono
+    g = mlp(depth=2)
+    d = derive_for(g, ADAM)
+    rules = {k: replace(r, lr=Mono()) for k, r in parameterize(d, ADAM).items()}
+    model = LimitModel(g, d, rules, ADAM, MLP_BASE, virtual=64, sample=256)
+    model.forward(TOKENS)
+    model.backward(TARGETS)
+    model.step(1)
+    values = model.forward(TOKENS, step=1)
+    assert values[("h1", 0)].value.lead == 1                 # features: r^1 instead of O(1)
+    with pytest.raises(RuntimeError, match="grow like r"):
+        model.backward(TARGETS)

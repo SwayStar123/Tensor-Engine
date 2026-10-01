@@ -1,0 +1,205 @@
+"""Reverse-mode differentiation of width series, and the layout of the limit's arrays.
+
+Every value is a `Node` holding a `Series` and the axes of its arrays: "B" (batch), "P" (positions;
+also the query positions of attention scores), "K" (key positions), or a graph `Dim`. A width-growing
+dim (exponent 1 in width) has a *virtual* size (its particles); fixed dims keep their size.
+
+Backward passes use each op's derivative at its leading-order inputs (the Master Theorem limit of
+the gradient), applied to every order of the incoming gradient. Exponent bookkeeping:
+* a sum over a width-growing dim of true size base * r is ``base * mean`` over its particles, one
+  more power of r (moments, see `bilinear(..., moment=...)`);
+* the derivative of such a sum with respect to one coordinate has no such factor;
+* a broadcast over a width-growing dim in the forward pass is such a sum in the backward pass.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from fractions import Fraction
+
+import torch
+
+from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, par_even,
+                     par_generic, par_mul, smooth as series_smooth)
+from ..graph import Dim, Graph
+
+
+class Layout:
+    """Base and virtual sizes of a graph's dims. ``virtual``: particles per unit of base size of a
+    width-growing dim (a virtual width ratio)."""
+
+    def __init__(self, graph: Graph, base: dict, virtual: int):
+        self.graph, self.base, self.virtual = graph, dict(base), virtual
+        for d in graph.dims.values():
+            w = d.size.get("width")
+            if w not in (0, 1):
+                raise NotImplementedError(f"dim {d.name} grows like width^{w}; only fixed or linear dims are supported")
+
+    @staticmethod
+    def grows(d: Dim) -> bool:
+        return d.size.get("width") == 1
+
+    def vsize(self, d: Dim) -> int:
+        return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
+
+    def shape(self, axes, batch: int, positions: int) -> tuple:
+        sizes = {"B": batch, "P": positions, "K": positions}
+        return tuple(sizes[a] if isinstance(a, str) else self.vsize(a) for a in axes)
+
+    def sum_factor(self, dims) -> tuple[float, int]:
+        """(coefficient, power of r) turning a sum over the particles of these dims into the true sum."""
+        coef, power = 1.0, 0
+        for d in dims:
+            if isinstance(d, Dim) and self.grows(d):
+                coef *= self.base[d.name] / self.vsize(d)
+                power += 1
+        return coef, power
+
+    def space(self, dims) -> tuple[int, float, int]:
+        """(virtual size, base size, number of growing dims) of the flattened dims."""
+        c = math.prod(self.vsize(d) for d in dims)
+        b = math.prod(self.base[d.name] for d in dims)
+        return c, b, sum(1 for d in dims if self.grows(d))
+
+
+class Node:
+    __slots__ = ("value", "axes", "shape", "grad", "name")
+
+    def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = ""):
+        self.value, self.axes, self.shape, self.name = value, tuple(axes), tuple(shape), name
+        self.grad: Series | None = None
+
+    def zeros(self, dtype) -> torch.Tensor:
+        return torch.zeros(self.shape, dtype=dtype)
+
+    def __repr__(self) -> str:
+        return f"Node({self.name}: {self.value})"
+
+
+@dataclass
+class _Entry:
+    out: Node
+    inputs: list
+    vjp: object
+
+
+def _broadcast_dims(out_axes, in_axes) -> list:
+    """Dims of the output that an input was broadcast along (summed in its gradient)."""
+    present = {a for a in in_axes if isinstance(a, Dim)}
+    return [a for a in out_axes if isinstance(a, Dim) and a not in present]
+
+
+class Tape:
+    def __init__(self, layout: Layout, dtype=torch.float64):
+        self.layout, self.dtype = layout, dtype
+        self.entries: list[_Entry] = []
+        self.recording = True
+
+    def record(self, out: Node, inputs: list, vjp) -> Node:
+        if self.recording:
+            self.entries.append(_Entry(out, inputs, vjp))
+        return out
+
+    def clear(self) -> None:
+        self.entries = []
+
+    def backward(self, seeds: list[tuple[Node, Series]]) -> None:
+        for node, g in seeds:
+            node.grad = g if node.grad is None else node.grad + g
+        for entry in reversed(self.entries):
+            g = entry.out.grad
+            if g is None or g.is_zero:
+                continue
+            for node, gi in zip(entry.inputs, entry.vjp(g)):
+                if node is None or gi is None or gi.is_zero:
+                    continue
+                node.grad = gi if node.grad is None else node.grad + gi
+
+    # ----- helpers --------------------------------------------------------------------------
+    def _unbroadcast(self, g: torch.Tensor, shape: tuple) -> torch.Tensor:
+        while g.dim() > len(shape):
+            g = g.sum(0)
+        for i, s in enumerate(shape):
+            if s == 1 and g.shape[i] != 1:
+                g = g.sum(i, keepdim=True)
+        return g
+
+    def _rescale_broadcast(self, gs: Series, out: Node, inp: Node) -> Series:
+        coef, power = self.layout.sum_factor(_broadcast_dims(out.axes, inp.axes))
+        return gs if power == 0 and coef == 1.0 else gs.scale(coef, power)
+
+    # ----- primitives -----------------------------------------------------------------------
+    def add(self, a: Node, b: Node, name: str = "") -> Node:
+        shape = torch.broadcast_shapes(a.shape, b.shape)
+        axes = a.axes if len(a.axes) >= len(b.axes) else b.axes
+        out = Series()
+        for x in (a.value, b.value):
+            for e, t in x.terms.items():
+                out.add_term(e, t.coef.expand(shape), t.parity)
+        node = Node(out.prune(), axes, shape, name)
+
+        def vjp(g: Series):
+            return [self._rescale_broadcast(g.map(lambda c: self._unbroadcast(c, a.shape)), node, a),
+                    self._rescale_broadcast(g.map(lambda c: self._unbroadcast(c, b.shape)), node, b)]
+        return self.record(node, [a, b], vjp)
+
+    def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
+        node = Node(x.value.times(s), x.axes, x.shape, name)
+        return self.record(node, [x], lambda g: [g.times(s)])
+
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "") -> Node:
+        """A fixed linear map of the arrays (reshape, rope, ...)."""
+        out = x.value.map(fn)
+        shape = tuple(fn(x.zeros(self.dtype)).shape)
+        node = Node(out, axes, shape, name)
+
+        def vjp(g: Series):
+            _, back = torch.func.vjp(fn, x.zeros(self.dtype))
+            return [g.map(lambda c: back(c)[0])]
+        return self.record(node, [x], vjp)
+
+    def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "") -> Node:
+        """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
+        sum is base * mean (one power of r each); odd integrands vanish exactly."""
+        coef, power = self.layout.sum_factor(moment)
+        value = series_bilinear(fn, a.value, b.value, shift=Fraction(shift) + power, rescale=coef, moment=bool(moment))
+        shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
+        node = Node(value, axes, shape, name)
+
+        def vjp(g: Series):
+            ga, gb = Series(), Series()
+            for eg, tg in g.terms.items():
+                for eb, tb in b.value.terms.items():
+                    _, back = torch.func.vjp(lambda u: fn(u, tb.coef), a.zeros(self.dtype))
+                    ga.add_term(eg + eb + shift, back(tg.coef)[0], par_mul(tg.parity, tb.parity))
+                for ea, ta in a.value.terms.items():
+                    _, back = torch.func.vjp(lambda u: fn(ta.coef, u), b.zeros(self.dtype))
+                    gb.add_term(eg + ea + shift, back(tg.coef)[0], par_mul(tg.parity, ta.parity))
+            return [self._rescale_broadcast(ga.prune(), node, a), self._rescale_broadcast(gb.prune(), node, b)]
+        return self.record(node, [a, b], vjp)
+
+    def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
+               name: str = "") -> Node:
+        """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`)."""
+        likes = [x.zeros(self.dtype) for x in inputs]
+        value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes)
+        shape = tuple(fn(*likes).shape)
+        node = Node(value, axes, shape, name)
+        bases = base_points([x.value for x in inputs], degrees)
+        arrays = [t.coef if t is not None else z for (_, t), z in zip(bases, likes)]
+        pars = [t.parity if t is not None else {} for _, t in bases]
+        out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None),
+                                      Fraction(0))
+        jac_par = par_even(pars[0]) if (odd and len(inputs) == 1) else par_generic(*pars)
+
+        def vjp(g: Series):
+            _, back = torch.func.vjp(fn, *arrays)
+            outs = [Series() for _ in inputs]
+            for eg, tg in g.terms.items():
+                for i, gi in enumerate(back(tg.coef)):
+                    outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(tg.parity, jac_par))
+            return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
+        return self.record(node, list(inputs), vjp)
+
+
+__all__ = ["Layout", "Node", "Tape", "Saturated", "Scalar", "Series", "Term", "WINDOW"]

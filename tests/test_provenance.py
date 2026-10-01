@@ -1,0 +1,56 @@
+"""Alignment derived from the graph (Tensor Programs bookkeeping) vs the engine's configured defaults."""
+from tensor_engine import ADAM, MUON, SGD
+from tensor_engine.provenance import (change_coherence, coherence_disagreements, first_steps, init_provenance,
+                                      odd_product, par_merge, par_mul, update_structures)
+
+from .models import deep_transformer, mlp, transformer
+from .tp_models import attention_graph, mlp_autoencoder_tied, mlp_zero_readout
+
+
+def test_parity_algebra():
+    assert par_mul({"W": -1}, {"W": -1}) == {}
+    assert par_merge({"W": -1}, {}) == {"W": 0}
+    assert odd_product({"W": -1}, {"V": -1})
+    assert not odd_product({"W": 0}, {"W": -1})
+
+
+def test_standard_graphs_match_the_engine():
+    for g in (mlp(depth=3), transformer(n_layers=2), deep_transformer(), deep_transformer(scale_heads=False),
+              deep_transformer(modern=True), attention_graph(cross=True)):
+        assert coherence_disagreements(g) == []
+        assert all(c.derived == c.configured for c in change_coherence(g))
+        for opt in (SGD, ADAM):
+            assert all(u.agrees for u in update_structures(g, opt))
+
+
+def test_mup_head_is_independent_of_its_input_at_init():
+    (c,) = init_provenance(mlp(depth=2)).contractions
+    assert c.op == "W_out" and not c.coherent
+
+
+def test_weight_reuse_makes_init_contractions_coherent():
+    tied = coherence_disagreements(deep_transformer(tied=True))
+    assert [(c.op, c.coherent, c.engine) for c in tied] == [("unembed", True, False)]
+    qk = coherence_disagreements(attention_graph(shared_qk=True, scale_heads=False))
+    assert [(c.op, c.coherent) for c in qk] == [("scores", True)]
+
+
+def test_transpose_after_matrix_is_a_z_dot_site():
+    assert init_provenance(mlp_autoencoder_tied()).zdot == ["W_dec"]
+
+
+def test_muon_hidden_updates_are_finite_rank():
+    rows = {u.param: u for u in update_structures(mlp(depth=2), MUON)}
+    assert not rows["W_h1"].agrees               # configured flat (rank ~ n); TP: rank B*P
+    assert rows["W_in"].agrees and rows["W_out"].agrees     # a fixed side caps the rank either way
+
+
+def test_first_steps_of_zero_init_readout():
+    f = first_steps(mlp_zero_readout())
+    assert f["update"] == {"W_out": 1, "W_h1": 2, "W_in": 2}
+    assert f["delta"]["h1"] == 2 and f["delta"]["W_out"] == 1
+
+
+def test_zero_init_attention_output_delays_qkv():
+    f = first_steps(attention_graph(zero_out=True))
+    assert {n: f["update"][n] for n in ("W_q", "W_k", "W_v", "W_o")} == {"W_q": 2, "W_k": 2, "W_v": 2, "W_o": 1}
