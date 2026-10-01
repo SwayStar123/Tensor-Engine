@@ -417,9 +417,16 @@ class _Builder:
             axes = [x.axes[0], Axis("feat", out)] + [Axis("pos") for _ in s1[2:]]
             return Value(y, axes)
         if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, nn.BatchNorm2d)):
+            stats = "features"
             if isinstance(mod, nn.BatchNorm2d):
-                over = self.feat_dims(x.axes)
-                affine = mod.affine
+                # each channel normalised over the batch and the positions: the same scale rules as a feature
+                # norm (`Graph.norm` stats); in eval mode with running statistics it is a fixed affine map instead
+                if not mod.training and mod.track_running_stats:
+                    raise FrontendError(f"{path}: BatchNorm in eval mode (running statistics) is not a normalisation; "
+                                        "trace the model in training mode")
+                if x.axes[1].role != "feat" or [a.role for a in x.axes].count("feat") != 1:
+                    raise FrontendError(f"{path}: BatchNorm2d over an input whose channel axis is not its one feature axis")
+                over, affine, stats = (x.axes[1].dim,), mod.affine, "batch_positions"
             else:
                 count = len(mod.normalized_shape)
                 over = self.feat_dims(x.axes)[-count:]
@@ -427,7 +434,7 @@ class _Builder:
             name = f"{path}.weight"
             if affine:
                 self.record_param(name, mod.weight)
-            y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over)
+            y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over, stats=stats)
             if getattr(mod, "bias", None) is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias, n.name)
             return Value(y, x.axes)

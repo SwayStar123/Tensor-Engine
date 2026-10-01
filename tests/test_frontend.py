@@ -46,6 +46,16 @@ def test_cnn_is_mup():
     assert (r["fc.weight"].init_std, r["fc.weight"].lr) == (n(-1), n(-1))
 
 
+def test_batchnorm_is_a_norm_with_batch_statistics():
+    """BatchNorm2d: the feature norm's scale rules, recorded as normalising each channel over the batch and
+    positions; in eval mode (running statistics) it is not a normalisation and is refused."""
+    images = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
+    t = trace(CNN, images, (32, 64), {"x": "BCHW"})
+    assert [op.attrs.get("stats") for op in t.graph.ops if op.kind == "norm"] == ["batch_positions"] * 2
+    with pytest.raises(FrontendError, match="eval mode"):
+        trace(lambda w: CNN(w).eval(), images, (32, 64), {"x": "BCHW"})
+
+
 def test_tied_head_gets_derived_multiplier():
     _, d, r = rules_for(lambda w: GPT(w, tied=True), TOKENS, {"idx": "BT"}, free={"lm_head": ("width",)})
     assert d.issues == [] and d.factors["lm_head"] == n(-1)
