@@ -443,6 +443,11 @@ class _Builder:
         if isinstance(mod, IDENTITY_MODULES):
             return x
         if isinstance(mod, POOL_MODULES):
+            if [a.role for a in x.axes[1:]].count("feat") != 1 or x.axes[1].role != "feat":
+                raise FrontendError(f"{path}: pooling an input whose channel axis is not its one feature axis")
+            spatial = range(2, len(s1))
+            self.fixed_count(n.args[0], spatial, path)
+            self.fixed_count(n, spatial, path)
             return Value(x.tensor, x.axes[:2] + [Axis("pos") for _ in s1[2:]])   # positions only
         if isinstance(mod, nn.Flatten):
             return self.flatten(n, x, mod.start_dim)
@@ -787,12 +792,23 @@ class _Builder:
     def mean(self, n, args) -> Value:
         x = args[0]
         dims = n.kwargs.get("dim", n.args[1] if len(n.args) > 1 else None)
-        dims = [dims] if isinstance(dims, int) else list(dims)
+        dims = range(len(x.axes)) if dims is None else [dims] if isinstance(dims, int) else list(dims)
         if any(x.axes[d].role == "feat" for d in dims):
             raise FrontendError(f"{n.name}: mean over features is not supported")
+        self.fixed_count(n.args[0], [d % len(x.axes) for d in dims], n.name)
         keep = n.kwargs.get("keepdim", False)
         axes = [a for k, a in enumerate(x.axes) if keep or k not in [d % len(x.axes) for d in dims]]
         return replace(x, axes=axes)
+
+    def fixed_count(self, node, axes, what: str) -> None:
+        """Averaging or pooling over non-feature axes is scale-preserving (the identity on exponents) only when
+        the number of entries pooled does not grow with a scaling axis: the average of k independent O(1)
+        entries is k^-1/2 of their scale (k^0 if they share a mean), the max of k is O(1) up to sqrt(log k);
+        with k fixed both are constants. So the pooled axes must have the same sizes in every build."""
+        sizes = {tuple(shape[k] for k in axes) for shape in self.shapes(node)}
+        if len(sizes) > 1:
+            raise FrontendError(f"{what}: pools over positions whose number differs between builds {sorted(sizes)}; "
+                                "a pooled count that grows with a scaling axis is not modelled")
 
     def feature_slice(self, n, x: Value) -> Value:
         axes = list(x.axes)
