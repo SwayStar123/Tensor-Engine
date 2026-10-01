@@ -385,12 +385,12 @@
   input x: (f3) dense
   op linear (x) -> conv1.weight[n32] param=conv1.weight factor=1 kernel=f9 positions=1 transpose=False
   op bias (conv1.weight) -> conv1.bias[n32] param=conv1.bias 
-  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight norm_kind=rms over=(n32)
+  op norm (conv1.bias) -> bn1.weight[n32] param=bn1.weight norm_kind=rms over=(n32) stats=batch_positions
   op bias (bn1.weight) -> bn1.bias[n32] param=bn1.bias 
   op act (bn1.bias) -> relu[n32] param=None fn=relu
   op linear (relu) -> conv2.weight[n64] param=conv2.weight factor=1 kernel=f9 positions=1 transpose=False
   op bias (conv2.weight) -> conv2.bias[n64] param=conv2.bias 
-  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight norm_kind=rms over=(n64)
+  op norm (conv2.bias) -> bn2.weight[n64] param=bn2.weight norm_kind=rms over=(n64) stats=batch_positions
   op bias (bn2.weight) -> bn2.bias[n64] param=bn2.bias 
   op act (bn2.bias) -> relu_1[n64] param=None fn=relu
   op linear (relu_1) -> fc.weight[f10] param=fc.weight factor=1 free_axes=None positions=1 transpose=False
