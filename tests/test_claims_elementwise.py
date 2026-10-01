@@ -151,7 +151,7 @@ def test_claim_exponent_equals_rule_forward_act():
         else:
             assert [got] == claim.exponent(x=x)
     (got,) = rules.forward(_act("sigmoid"), [Mono.of(width=F(-1, 3))], None, _Ctx())
-    assert got == Mono.of(width=F(-1, 3))          # the rule today: [x] (see the sigmoid finding below)
+    assert [got] == ACT_SIGMOID_FORWARD.exponent()  # O(1) whatever the input's scale (the fixed sigmoid finding)
 
 
 def test_claim_exponent_equals_rule_forward_sums_and_products():
@@ -452,9 +452,8 @@ def test_act_relu_constant_agrees_with_quadrature():
 
 # ----- findings ---------------------------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(strict=True, reason="engine finding: sigmoid(z) -> 1/2 as z -> 0, so a sigmoid's output is O(1) "
-                   "(claims.ACT_SIGMOID_FORWARD), not the input's scale; rules.forward returns [x]")
 def test_sigmoid_forward_rule_matches_claim():
+    """Engine finding (fixed): sigmoid(z) -> 1/2 as z -> 0, so a sigmoid's output is O(1) (claims.ACT_SIGMOID_FORWARD)."""
     x = Mono.of(width=F(-1, 3))
     assert rules.forward(_act("sigmoid"), [x], None, _Ctx()) == ACT_SIGMOID_FORWARD.exponent()
 

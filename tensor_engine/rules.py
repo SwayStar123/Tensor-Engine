@@ -23,15 +23,16 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
-from .claims import (ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ADD_BACKWARD, ADD_BOUND,
-                     ADD_FORWARD, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD, EXPAND_FORWARD, GAIN_BACKWARD, GAIN_DELTA,
-                     GAIN_FORWARD, GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD, MUL_BACKWARD,
-                     MUL_DELTA, MUL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
-                     RESHAPE_FORWARD, RESIDUAL_BACKWARD, RESIDUAL_FORWARD, ALIGNED_UPDATE_ACTION, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION, SIGN_UPDATE_COHERENCE,
-                     ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE,
-                     CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
-                     L2_NORM_BACKWARD, L2_NORM_OUTPUT, LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM,
-                     LINEAR_INIT_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, ROPE_ROTATION, SOFTMAX_DERIVATIVE,
+from .claims import (ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD,
+                     ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, ALIGNED_UPDATE_ACTION, ATTEND_BACKWARD_PROBS,
+                     ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD,
+                     CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD,
+                     CONTRACT_SELF_DIAGONAL, EXPAND_FORWARD, FLAT_UPDATE_ACTION, GAIN_BACKWARD, GAIN_DELTA,
+                     GAIN_FORWARD, GAIN_PARAM_GRADIENT, INDEPENDENT_UPDATE_ACTION, L2_NORM_BACKWARD, L2_NORM_OUTPUT,
+                     LERP_BACKWARD, LERP_DELTA, LERP_FORWARD, LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM,
+                     LINEAR_INIT_FORWARD, MUL_BACKWARD, MUL_DELTA, MUL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD,
+                     NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD, RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
+                     RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, ROPE_ROTATION, SIGN_UPDATE_COHERENCE, SOFTMAX_DERIVATIVE,
                      SOFTMAX_UNIFORM_INIT, SUM_OF_MEAN_PLUS_NOISE)
 from .exponents import ONE, Affine, Mono, frac, mono_max
 from .graph import BOUNDED_INPUT, Graph, Op, total_size
@@ -304,8 +305,10 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
             _bounded(ctx, op, x, "input")
         if fn == "relu":                    # claims.ACT_RELU_FORWARD
             return ACT_RELU_FORWARD.exponent(x=x)
-        if fn in ("tanh", "silu", "gelu"):  # claims.ACT_BOUNDED_FORWARD (sigmoid: claims.ACT_SIGMOID_FORWARD, see report)
+        if fn in ("tanh", "silu", "gelu"):  # claims.ACT_BOUNDED_FORWARD
             return ACT_BOUNDED_FORWARD.exponent(x=x)
+        if fn == "sigmoid":                 # claims.ACT_SIGMOID_FORWARD: sigmoid(0) = 1/2, so its output is O(1)
+            return ACT_SIGMOID_FORWARD.exponent()   # whatever the input's scale (the rule said the input's scale)
         return [x]
     if kind == "norm":
         return [_norm_output(op, p)]
