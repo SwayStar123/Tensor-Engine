@@ -34,7 +34,7 @@ from __future__ import annotations
 import math
 import operator
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from typing import Any, Callable, Mapping
 
@@ -541,6 +541,15 @@ class _Builder:
             return self.mean(n1, args)
         if t is operator.getitem:
             return self.getitem(n1, args)
+        if n1.op == "call_method" and t == "unsqueeze" or t is torch.unsqueeze:
+            dim = n1.args[1] if len(n1.args) > 1 else n1.kwargs["dim"]
+            axes = list(args[0].axes)
+            axes.insert(dim % (len(axes) + 1), Axis("pos"))       # a size-1 axis, as indexing with None
+            return replace(args[0], axes=axes)
+        if n1.op == "call_method" and t == "expand" and args[0].kind == "ids":
+            # ids repeated along new leading (batch) axes or size-1 axes: still the same ids per position
+            new = len(self.shapes(n1)[0]) - len(args[0].axes)
+            return replace(args[0], axes=[Axis("batch") for _ in range(new)] + list(args[0].axes))
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding="position_index")
         raise FrontendError(f"unsupported op {t!r} at {n1.name}")
@@ -658,7 +667,7 @@ class _Builder:
         axes = [x.axes[k] for k in order]
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
-            return Value(x.tensor, axes)
+            return replace(x, axes=axes)
         return Value(self.g.reshape(x.tensor, new, n.name), axes)
 
     def uses(self, t: Tensor) -> int:
@@ -743,7 +752,7 @@ class _Builder:
     def regroup(self, n, x: Value, axes: list[Axis]) -> Value:
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
-            return Value(x.tensor, axes)
+            return replace(x, axes=axes)
         if sum((d.size for d in new), ONE) == x.tensor.size:
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
         return Value(self.g.slice(x.tensor, new, n.name), axes)   # e.g. positions folded into features
@@ -759,7 +768,7 @@ class _Builder:
         axes = [x.axes[k] for k in order]
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
-            return Value(x.tensor, axes)
+            return replace(x, axes=axes)
         return Value(self.g.reshape(x.tensor, new, n.name), axes)
 
     def flatten(self, n, x: Value, start: int) -> Value:
@@ -772,7 +781,7 @@ class _Builder:
         dim = self.dim(*self.sizes(n, -1))
         axes = x.axes[:start] + [Axis("feat", dim)]
         if len(feats) == 1 and feats[0].dim == dim:
-            return Value(x.tensor, axes)
+            return replace(x, axes=axes)
         return Value(self.g.reshape(x.tensor, (dim,), n.name), axes)
 
     def mean(self, n, args) -> Value:
@@ -783,7 +792,7 @@ class _Builder:
             raise FrontendError(f"{n.name}: mean over features is not supported")
         keep = n.kwargs.get("keepdim", False)
         axes = [a for k, a in enumerate(x.axes) if keep or k not in [d % len(x.axes) for d in dims]]
-        return Value(x.tensor, axes)
+        return replace(x, axes=axes)
 
     def feature_slice(self, n, x: Value) -> Value:
         axes = list(x.axes)
@@ -792,7 +801,7 @@ class _Builder:
                 axes[k] = Axis("feat", self.dim(*self.sizes(n, k)))
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
-            return Value(x.tensor, axes)
+            return replace(x, axes=axes)
         return Value(self.g.slice(x.tensor, new, n.name), axes)
 
     def concat(self, n, parts, dim: int) -> Value:

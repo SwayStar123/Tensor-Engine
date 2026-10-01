@@ -150,6 +150,30 @@ def test_inputs_carry_their_encoding():
     assert [x.encoding for x in images.graph.tensors.values() if x.producer is None] == ["dense"]
 
 
+class PositionIds(nn.Module):
+    def __init__(self, width: int, form: str):
+        super().__init__()
+        self.form = form
+        self.wte, self.wpe, self.head = nn.Embedding(64, width), nn.Embedding(16, width), nn.Linear(width, 64)
+
+    def forward(self, idx):
+        B, T = idx.shape
+        pos = torch.arange(T, device=idx.device)
+        if self.form == "index":
+            pos = pos[None, :]
+        elif self.form == "unsqueeze":
+            pos = pos.unsqueeze(0)
+        elif self.form == "expand":
+            pos = pos.unsqueeze(0).expand(B, -1)
+        return self.head(self.wte(idx) + self.wpe(pos))
+
+
+@pytest.mark.parametrize("form", ["plain", "index", "unsqueeze", "expand"])
+def test_position_ids_keep_their_encoding_through_indexing(form):
+    t = trace(lambda w: PositionIds(w, form), TOKENS, (32, 64), {"idx": "BT"})
+    assert sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None) == ["one_hot", "position_index"]
+
+
 class MaskedAttention(nn.Module):
     def __init__(self, width: int):
         super().__init__()
