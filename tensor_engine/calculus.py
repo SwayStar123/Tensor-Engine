@@ -157,27 +157,33 @@ class Rotated(Transform):
     the rotated fans; Adam makes them O(1), and rotating back spreads them over the rotated fans.
 
     ``spread``: with EMA statistics of full rank the rotated gradient is not one coordinate: its mass
-    spreads over (rotated fan)^spread coordinates per rotated side. Adam makes every one O(1) and the
+    spreads over (rotated fan)^spread coordinates on a rotated side. Adam makes every one O(1) and the
     rotations keep the Frobenius norm, so entries are (1 - spread) of the way from the rank-one value
     to Adam's O(1): spread = 0 is the rank-one model (Qiu et al.), spread = 1 is Adam's rules (dense).
-    The theory does not fix it; it is a structural input like P_eff (`experiments/update_gain.py`
-    measures it)."""
+    One value for both sides, or (left, right): the output side (backward signals) spreads far more
+    than the input side (measured ~0.75 vs ~0.2, `experiments/soap_spectrum.py`); the hidden lr is
+    n^-(left + right)/2. The theory does not fix it; it is a structural input like P_eff."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
     rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
-    spread: Fraction = Fraction(0)
+    spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
+
+    @property
+    def _spreads(self) -> tuple[Fraction, Fraction]:
+        s = self.spread if isinstance(self.spread, tuple) else (self.spread, self.spread)
+        return Fraction(s[0]), Fraction(s[1])
 
     @property
     def structure(self):
-        if self.left and self.right and self.spread == 0:
+        if self.left and self.right and self._spreads == (0, 0):
             return "flat" if self.rank == "full" else "aligned"   # rank one: Q(G) = unit delta x^T
         return "sign"
 
     def _rotated(self, fi, fo):
         b_in, b_out = _blocks(self.block, fi, fo)
-        side = (b_out / 2 if self.left else ONE) + (b_in / 2 if self.right else ONE)
-        return side * (1 - Fraction(self.spread))
+        s_left, s_right = self._spreads
+        return (b_out * (1 - s_left) / 2 if self.left else ONE) + (b_in * (1 - s_right) / 2 if self.right else ONE)
 
     def entry(self, g, fi, fo):
         if self.rank == "full" and self.left and self.right:     # = U V^T: entries 1/sqrt(max(b_in, b_out))

@@ -42,6 +42,9 @@ def test_soap_spread_interpolates_from_the_rank_one_rule_to_adams():
         if spread == 1:
             for w in MATRICES:
                 assert (rules[w].lr, rules[w].eps) == (adam[w].lr, adam[w].eps), w
+    sides = Chain(Rotated(True, True, spread=(Fraction(3, 4), Fraction(1, 4))), "soap")
+    rules = parameterize(derive_for(graph, sides), sides)
+    assert rules["W_h1"].lr == n(Fraction(-1, 2))       # -(3/4 + 1/4) / 2
 
 
 def test_rank_one_orthogonal_keeps_muons_lr():
