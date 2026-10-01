@@ -206,6 +206,98 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   exact zero-init saddle). A bias declared random now starts Gaussian at the rule's init std (base
   constant 1); zero_init=True stays zero. Found by the formalization lead's workers.
 
+- **Literal scalars are read from every traced build.** The PyTorch frontend traced python scalars from
+  the base-width build only, so any multiplier the model code computes from its configuration (1 / width
+  output scales, LoRA's alpha / r, an explicit attention scale=1/head_dim) lost its width or rank
+  dependence and was derived as a fixed constant; the derived rules for the surrounding parameters then
+  compensated for a multiplier that does not exist at the base shape's ratio. Literals are now read per
+  build, so such multipliers carry their exponents (log of the value ratio over the size ratio, as for
+  every other traced size). No dumped or experiment model was affected (the xarch LoRA keeps alpha / r =
+  1). Separately, c / x was traced as a scale by 1 / c; it is now rejected.
+
+- **Added constants are offsets recording their value; no magnitude threshold.** The frontend decided
+  whether an added constant mattered by a magic magnitude threshold (|c| >= 1e-3: an O(1) offset;
+  smaller: dropped), and dropped added fixed tables (buffers) entirely. Both are now offsets (output
+  scale max(x, 1)), which is what the engine's exponent model says of any fixed nonzero constant; an eps
+  is therefore conservative: it makes a tensor that would shrink with width count as O(1) after the add,
+  which is right asymptotically and only matters where the tensor really is below the eps. No traced
+  test or experiment model adds an eps or a buffer, so no derived rule moved; the recorded value / table
+  makes offsets executable later (they are not executed yet).
+
+- **sin is a bounded activation, cos a shifted sin, log refused.** The frontend treated cos, sin and log
+  as identities, which is right at the exponent level only for sin of an O(1) input; cos of a small
+  input is ~1 (not ~input) and log has no scale rule at all. sin is now a bounded-input activation, cos
+  is traced exactly as sin(x + pi/2) (an offset then sin) so its output is O(1) whatever the input's
+  scale, and log is refused. HDiT's Fourier features (cos / sin of a fixed random projection of the
+  noise level, a dense O(1) input) keep their rules. Approximation: sin has no Lean claim of its own
+  (like GELU); its bounds are stated in activations.py, and the bounded-input forward [x] assumes an
+  O(1) input (a large input makes sin non-monotone, which the O(1)-input requirement excludes).
+
+- **BatchNorm is traced as a norm with batch statistics.** BatchNorm2d was traced as a per-position
+  feature norm. At the exponent level that is equivalent (output O(1) times the gain, input-scale
+  invariant, gradient g * gain / x, relative change passed on) because the batch and positions BN
+  averages over do not scale; the norm op now records that BatchNorm's statistics are per channel over
+  batch x positions, so an executor cannot mistake it for a feature norm, and eval-mode BatchNorm is
+  refused. Approximations, shared with LayerNorm traced as an RMS norm: centring is ignored (the input's
+  mean is assumed no larger than its fluctuation), and BN's coupling of samples within a batch is not
+  modelled beyond its scale.
+
+- **A traced softmax is unmasked; masks added to scores are refused.** Hand-written attention (F.softmax
+  of q k^T) was traced as causal attention whatever the code did, and an additive mask buffer was
+  dropped, so a bidirectional model was predicted and executed as causal and a masked one silently lost
+  its mask. The exponent rules do not depend on the mask (a typical query averages Theta(T) keys either
+  way); the executor's softmax and the unit-scaling attention constants (constants.attend_out) do. A
+  traced softmax is now unmasked, as traced; masks the frontend cannot represent (added tables,
+  masked_fill) are refused rather than dropped.
+
+- **Position ids keep their encoding through indexing.** Position ids reshaped before their embedding
+  (arange(T)[None, :], common in GPT-2 style code) were traced as one-hot token ids, so the executor
+  would have built the position table's input from the token ids and predicted its correlation across
+  positions as that of random tokens (1 / vocab instead of 0). The derived exponents are unaffected
+  (both encodings select one weight column), but the executed and predicted model was wrong. Values now
+  keep their kind and encoding through ops that only relabel axes, and unsqueeze / expand of ids are
+  supported.
+
+- **Pooling and position means require a fixed pooled count.** The frontend treated every average / max
+  pool and position mean as exactly scale-preserving. That holds on exponents only for a fixed pooled
+  count; when the pooled positions grow with a scaling axis (an image or sequence resized with the
+  model) the average shrinks like k^-1/2 for independent entries but not at all for entries sharing a
+  mean, so the exponent depends on the inputs' cross-position correlation, which the engine does not
+  derive. Such graphs are now refused rather than silently given the identity rule; models at a fixed
+  resolution are unchanged.
+
+- **flatten merges position axes.** The frontend could not trace the standard ViT patch-embedding code
+  (flatten(2) of the H x W position grid) and silently mis-traced flatten with an end_dim. Flattening
+  only positions is now one position axis (positions are implicit, so no engine op), and flatten merges
+  exactly the axes asked for. No rule changes for already-traceable models.
+
+- **A parameter added directly is a position table or a bias.** A learned position table or offset added
+  as a raw nn.Parameter (the usual ViT code) could not be traced. It is now the same engine graph as the
+  equivalent nn.Embedding of position ids (or a bias when it is constant along positions), so it gets
+  the same rules; derived from the parameter's shape and broadcasting, not from its name. Caveat: its
+  stored shape has size-1 leading axes that the executor's matrix views (out_ndim) do not yet skip.
+
+- **Concatenation along positions; a CLS token is an embedding of one id.** CLS tokens could not be
+  traced. A learned vector concatenated before the positions is now exactly an embedding of a constant
+  id, and concatenation along positions keeps the features (output scale the max of the parts', each
+  part's gradient its own positions'). Approximation: the engine's positions are typical and implicit,
+  so the CLS position is treated like any other position (its own scale and update are those of a one-
+  hot embedding); the executor has no "constant id" encoding yet (a one_hot input of size 1 built from
+  token ids fails loudly rather than running), and concat is not executed (as before).
+
+- **Token mixing raises.** The engine cannot derive rules for a learned linear map over positions (MLP-
+  Mixer token mixing, a learned (T, T) mixing matrix): positions are implicit in the IR and sequence
+  length is not a width-like dim of a weight. The frontend now says so instead of failing with a
+  misleading or internal error. A token-mixing primitive (fan-in T, scaling with the seq axis) is future
+  work.
+
+- **Depth stacks found by building at two depths.** Depth scaling of a traced model no longer needs its
+  residual stacks declared by module prefix: building it at one and two blocks per depth axis shows
+  which parameters repeat, and those blocks become the residual stacks (GPT and HDiT give exactly the
+  hand-declared graphs and rules). The stream detection inside a stack is unchanged (the first residual
+  add whose other operand is computed outside the stack), so a stack whose blocks do not add into a
+  residual stream still raises.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**
