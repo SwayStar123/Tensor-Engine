@@ -76,6 +76,15 @@ def causal_softmax(scores: torch.Tensor) -> torch.Tensor:
     return torch.softmax(scores.masked_fill(~mask, float("-inf")), dim=2)
 
 
+def softmax(scores: torch.Tensor, mask: str = "causal") -> torch.Tensor:
+    """Softmax over keys (dim 2) with a `Graph.softmax` mask: "causal" (`causal_softmax`) or "none"."""
+    if mask == "causal":
+        return causal_softmax(scores)
+    if mask == "none":
+        return torch.softmax(scores, dim=2)
+    raise ValueError(f"unknown softmax mask {mask!r}")
+
+
 def attend(p: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
     """Weighted average of values: p (B, Tq, Tk, *lead), v (B, Tk, *lead, *rest) -> (B, Tq, *lead, *rest)."""
     extra = v.dim() - (p.dim() - 1)
@@ -312,14 +321,20 @@ def _contract_predict(op: Op, xs, ctx: Context) -> Moments:
     return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), 0.0
 
 
+def _softmax_mask(op: Op) -> str:
+    return op.attrs.get("mask", "causal")
+
+
 def _softmax_predict(op: Op, xs, ctx: Context) -> Moments:
-    ctx.notes[op.output] = xs[0][0]          # the score RMS, for the attend that reads these probabilities
+    # the score RMS and the mask, for the attend that reads these probabilities
+    ctx.notes[op.output] = (xs[0][0], _softmax_mask(op))
     return float("nan"), 0.0                 # probabilities: not a unit-scale tensor
 
 
 def _attend_predict(op: Op, xs, ctx: Context) -> Moments:
     from .constants import attend_out
-    return attend_out(ctx.seq_len, ctx.notes[op.inputs[0]], xs[1][0], xs[1][1])
+    score_rms, mask = ctx.notes[op.inputs[0]]
+    return attend_out(ctx.seq_len, score_rms, xs[1][0], xs[1][1], mask=mask)
 
 
 # ----- residual stream ------------------------------------------------------------------------------------------
@@ -356,7 +371,8 @@ EXECUTIONS: dict[str, Execution] = {
     "rope": Execution(_rope_run, lambda op, xs, ctx: (xs[0][0], 0.0)),   # a different rotation at every position
     "contract": Execution(lambda op, xs, w, ctx: contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op)),
                           _contract_predict, base_factor=_contract_base_factor, carried=_no_inputs),
-    "softmax": Execution(lambda op, xs, w, ctx: causal_softmax(xs[0]), _softmax_predict, carried=_no_inputs),
+    "softmax": Execution(lambda op, xs, w, ctx: softmax(xs[0], _softmax_mask(op)), _softmax_predict,
+                         carried=_no_inputs),
     "attend": Execution(lambda op, xs, w, ctx: attend(*xs), _attend_predict, carried=lambda op: op.inputs[1:],
                         unit_constant=True),
     "stream": Execution(lambda op, xs, w, ctx: xs[0], _same),

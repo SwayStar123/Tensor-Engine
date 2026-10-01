@@ -1,9 +1,13 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
+import pytest
 import torch
+import torch.nn.functional as F
+from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.frontend import trace
+from tensor_engine.frontend import FrontendError, trace
 
+from .hdit import HDiT
 from .torch_models import CNN, GPT, MLP
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -132,3 +136,23 @@ def test_inputs_carry_their_encoding():
     assert inputs == ["one_hot", "position_index"]                     # wte(idx), wpe(torch.arange)
     images = trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
     assert [x.encoding for x in images.graph.tensors.values() if x.producer is None] == ["dense"]
+
+
+class MaskedAttention(nn.Module):
+    def __init__(self, width: int):
+        super().__init__()
+        self.emb, self.qkv, self.head = nn.Embedding(64, width), nn.Linear(width, 3 * width), nn.Linear(width, 64)
+        self.register_buffer("mask", torch.ones(16, 16, dtype=torch.bool).tril())
+
+    def forward(self, idx):
+        q, k, v = self.qkv(self.emb(idx)).chunk(3, dim=-1)
+        return self.head(F.scaled_dot_product_attention(q, k, v, attn_mask=self.mask))
+
+
+def test_sdpa_softmax_mask_follows_is_causal():
+    masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
+    assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
+    images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
+    assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"})) == {"none"}
+    with pytest.raises(FrontendError, match="attn_mask"):
+        trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})

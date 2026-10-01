@@ -82,7 +82,7 @@
   op reshape (getitem_5) -> view_1[n2,f16] param=None 
   op reshape (getitem_6) -> view_2[n2,f16] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -107,7 +107,7 @@
   op reshape (getitem_11) -> view_5[n2,f16] param=None 
   op reshape (getitem_12) -> view_6[n2,f16] param=None 
   op contract (view_4, view_5) -> scaled_dot_product_attention_1_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, view_6) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -210,7 +210,7 @@
   op reshape (getitem_5) -> view_1[n2,f16] param=None 
   op reshape (getitem_6) -> view_2[n2,f16] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -235,7 +235,7 @@
   op reshape (getitem_11) -> view_5[n2,f16] param=None 
   op reshape (getitem_12) -> view_6[n2,f16] param=None 
   op contract (view_4, view_5) -> scaled_dot_product_attention_1_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, view_6) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> h.1.c_proj.weight[n32] param=h.1.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -327,7 +327,7 @@
   op reshape (getitem_5) -> view_1[n2,f16] param=None 
   op reshape (getitem_6) -> view_2[n2,f16] param=None 
   op contract (view, view_1) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, view_2) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> h.0.c_proj.weight[n32] param=h.0.c_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -460,7 +460,7 @@
   op expand (add_1) -> repeat_interleave[n2,f16] param=None 
   op expand (view_2) -> repeat_interleave_1[n2,f16] param=None 
   op contract (add, repeat_interleave) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 transpose=False
@@ -490,7 +490,7 @@
   op expand (add_5) -> repeat_interleave_2[n2,f16] param=None 
   op expand (view_6) -> repeat_interleave_3[n2,f16] param=None 
   op contract (add_4, repeat_interleave_2) -> scaled_dot_product_attention_1_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 transpose=False
@@ -580,7 +580,7 @@
   op expand (add_1) -> repeat_interleave[n2,f16] param=None 
   op expand (view_2) -> repeat_interleave_1[n2,f16] param=None 
   op contract (add, repeat_interleave) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_probs, repeat_interleave_1) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> view_3[n32] param=None 
   op linear (view_3) -> blocks.0.wo.weight[n32] param=blocks.0.wo.weight factor=1 free_axes=None positions=1 transpose=False
@@ -610,7 +610,7 @@
   op expand (add_5) -> repeat_interleave_2[n2,f16] param=None 
   op expand (view_6) -> repeat_interleave_3[n2,f16] param=None 
   op contract (add_4, repeat_interleave_2) -> scaled_dot_product_attention_1_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n2] param=None keys=1 mask=causal
   op attend (scaled_dot_product_attention_1_probs, repeat_interleave_3) -> scaled_dot_product_attention_1[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> view_7[n32] param=None 
   op linear (view_7) -> blocks.1.wo.weight[n32] param=blocks.1.wo.weight factor=1 free_axes=None positions=1 transpose=False
@@ -748,7 +748,7 @@
   op add (getitem_21, cat_3) -> add_3[n2,f8] param=None 
   op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None 
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None 
   op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -796,7 +796,7 @@
   op add (getitem_49, cat_7) -> add_9[n4,f8] param=None 
   op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None 
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64] param=None 
   op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -846,7 +846,7 @@
   op add (getitem_77, cat_11) -> add_15[n2,f8] param=None 
   op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None 
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None 
   op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1003,7 +1003,7 @@
   op add (getitem_21, cat_3) -> add_3[n2,f8] param=None 
   op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None 
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None 
   op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1052,7 +1052,7 @@
   op add (getitem_49, cat_7) -> add_9[n4,f8] param=None 
   op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None 
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64] param=None 
   op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1103,7 +1103,7 @@
   op add (getitem_77, cat_11) -> add_15[n2,f8] param=None 
   op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None 
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None 
   op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1261,7 +1261,7 @@
   op add (getitem_21, cat_3) -> add_3[n2,f8] param=None 
   op concat (add_3, getitem_22) -> cat_4[n2,f16] param=None 
   op contract (cat_2, cat_4) -> scaled_dot_product_attention_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_scores) -> scaled_dot_product_attention_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_probs, reshape_4) -> scaled_dot_product_attention[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention) -> reshape_5[n32] param=None 
   op linear (reshape_5) -> down.0.attn.out_proj.weight[n32] param=down.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1309,7 +1309,7 @@
   op add (getitem_49, cat_7) -> add_9[n4,f8] param=None 
   op concat (add_9, getitem_50) -> cat_8[n4,f16] param=None 
   op contract (cat_6, cat_8) -> scaled_dot_product_attention_1_scores[n4] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1
+  op softmax (scaled_dot_product_attention_1_scores) -> scaled_dot_product_attention_1_probs[n4] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_1_probs, reshape_10) -> scaled_dot_product_attention_1[n4,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_1) -> reshape_11[n64_2] param=None 
   op linear (reshape_11) -> mid.0.attn.out_proj.weight[n64_2] param=mid.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1359,7 +1359,7 @@
   op add (getitem_77, cat_11) -> add_15[n2,f8] param=None 
   op concat (add_15, getitem_78) -> cat_12[n2,f16] param=None 
   op contract (cat_10, cat_12) -> scaled_dot_product_attention_2_scores[n2] param=None factor=1 free_axes=None keys=1 over=(f16)
-  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1
+  op softmax (scaled_dot_product_attention_2_scores) -> scaled_dot_product_attention_2_probs[n2] param=None keys=1 mask=none
   op attend (scaled_dot_product_attention_2_probs, reshape_16) -> scaled_dot_product_attention_2[n2,f16] param=None keys=1
   op reshape (scaled_dot_product_attention_2) -> reshape_17[n32] param=None 
   op linear (reshape_17) -> up.0.attn.out_proj.weight[n32] param=up.0.attn.out_proj.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1491,7 +1491,7 @@
   op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim
   op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
-  op softmax (scores) -> probs[heads] param=None keys=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
@@ -2867,7 +2867,7 @@
   op linear (ln_attn) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False
   op bias (W_v) -> b_v[heads,head_dim] param=b_v 
   op contract (b_q, b_k) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
-  op softmax (scores) -> probs[heads] param=None keys=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, b_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
@@ -4565,7 +4565,7 @@
   op rope (q_norm) -> q_rope[heads,head_dim] param=None over=head_dim
   op rope (k_norm) -> k_rope[heads,head_dim] param=None over=head_dim
   op contract (q_rope, k_rope) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
-  op softmax (scores) -> probs[heads] param=None keys=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
@@ -5935,7 +5935,7 @@
   op norm (W_q) -> q_norm[heads,head_dim] param=q_norm norm_kind=rms over=(head_dim)
   op norm (W_k) -> k_norm[heads,head_dim] param=k_norm norm_kind=rms over=(head_dim)
   op contract (q_norm, k_norm) -> scores[heads] param=None factor=None free_axes=('width',) keys=1 over=(head_dim)
-  op softmax (scores) -> probs[heads] param=None keys=1
+  op softmax (scores) -> probs[heads] param=None keys=1 mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=1
   op reshape (attn) -> merge[d_model] param=None 
   op linear (merge) -> W_o[d_model] param=W_o factor=1 free_axes=None positions=1 transpose=False
@@ -7448,7 +7448,7 @@
   op linear (ln) -> W_k[heads,head_dim] param=W_k factor=1 free_axes=None positions=1 transpose=False
   op linear (ln) -> W_v[heads,head_dim] param=W_v factor=1 free_axes=None positions=1 transpose=False
   op contract (W_q, W_k) -> scores[heads] param=None factor=None free_axes=('width',) keys=seq over=(head_dim)
-  op softmax (scores) -> probs[heads] param=None keys=seq
+  op softmax (scores) -> probs[heads] param=None keys=seq mask=causal
   op attend (probs, W_v) -> attn[heads,head_dim] param=None keys=seq
   op reshape (attn) -> merge[d_model] param=None 
   op norm (merge) -> attn_norm[d_model] param=None norm_kind=rms over=(d_model)

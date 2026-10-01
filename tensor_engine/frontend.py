@@ -607,14 +607,22 @@ class _Builder:
         raise FrontendError(f"{n.name}: unsupported matmul pattern")
 
     def sdpa(self, n, args) -> Value:
+        """F.scaled_dot_product_attention(q, k, v, attn_mask, dropout_p, is_causal, scale): a scaled
+        contraction, a softmax (causal iff is_causal) and an attend. An explicit attn_mask is not modelled."""
         q, k, v = args[:3]
+
+        def arg(name, index, default=None):
+            return n.kwargs.get(name, n.args[index] if len(n.args) > index else default)
+
+        if arg("attn_mask", 3) is not None:
+            raise FrontendError(f"{n.name}: scaled_dot_product_attention with an attn_mask is not supported")
         heads = self.sizes(n.args[0], -1)
-        scale = n.kwargs.get("scale")
+        scale = arg("scale", 6)
         cs = (scale,) * len(heads) if scale is not None else tuple(1 / math.sqrt(h) for h in heads)
         over = q.axes[-1].dim
         scores = self.g.contract(q.tensor, k.tensor, over=over, name=n.name + "_scores",
                                  scale=self.factor(*(float(v) for v in cs)))
-        probs = self.g.softmax(scores, n.name + "_probs")
+        probs = self.g.softmax(scores, n.name + "_probs", mask="causal" if arg("is_causal", 5, False) else "none")
         return Value(self.g.attend(probs, v.tensor, n.name), q.axes[:-1] + [v.axes[-1]])
 
     def reshape(self, n, x: Value) -> Value:

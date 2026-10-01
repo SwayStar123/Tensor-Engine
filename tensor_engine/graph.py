@@ -92,6 +92,7 @@ HOMOGENEOUS = {"identity", "relu"}
 BOUNDED_INPUT = {"tanh", "gelu", "silu", "sigmoid"}
 
 INPUT_ENCODINGS = ("one_hot", "position_index", "dense")    # `Graph.input`
+SOFTMAX_MASKS = ("causal", "none")                          # `Graph.softmax`
 
 
 def _dims(d: Dim | tuple[Dim, ...]) -> tuple[Dim, ...]:
@@ -266,9 +267,12 @@ class Graph:
         self._suffix(x, (over,))
         return self._op("rope", (x,), x.dims, name, over=over)
 
-    def softmax(self, x: Tensor, name: str) -> Tensor:
-        """Softmax over the implicit key positions (``self.seq`` of them)."""
-        return self._op("softmax", (x,), x.dims, name, keys=self.seq)
+    def softmax(self, x: Tensor, name: str, mask: str = "causal") -> Tensor:
+        """Softmax over the implicit key positions (``self.seq`` of them). ``mask``: "causal" (each query
+        sees itself and earlier positions) or "none" (every query sees every key)."""
+        if mask not in SOFTMAX_MASKS:
+            raise ValueError(f"unknown softmax mask {mask!r}; one of {SOFTMAX_MASKS}")
+        return self._op("softmax", (x,), x.dims, name, keys=self.seq, mask=mask)
 
     def attend(self, probs: Tensor, v: Tensor, name: str) -> Tensor:
         """Attention-weighted sum of values over key positions; probs broadcast over v's trailing dims."""

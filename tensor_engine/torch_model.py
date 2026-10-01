@@ -9,7 +9,8 @@ representative block is instantiated ``L`` times with separate parameters.
 
 Sequence semantics: activations have shape ``(batch, seq, *feature_dims)``. The
 attention ops pair positions: ``contract`` produces scores for every (query, key)
-pair, ``softmax`` normalises over causal keys, ``attend`` sums values over keys.
+pair, ``softmax`` normalises over the keys its mask allows (causal or all), ``attend`` sums values over
+keys.
 Inputs are built by their declared encoding (`Graph.input`): token ids one-hot over the input dim,
 the one-hot position index (for learned position embeddings), or dense features passed in.
 The loss is cross-entropy.
