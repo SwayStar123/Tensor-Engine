@@ -57,6 +57,27 @@ ACTIVATIONS: dict[str, Activation] = {
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",)),
+    # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
+    # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
+    # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.
+    "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",)),
+}
+
+
+@dataclass(frozen=True)
+class Shifted:
+    """An elementwise function that is exactly an activation of its input shifted by a constant,
+    f(x) = act(x + shift): traced as an offset by ``shift`` (`Graph.offset`) and then the activation, so the
+    derivation needs no rule of its own. E.g. cos(x) = sin(x + pi/2): its output is O(1) even for a small input
+    (the offset's max(x, 1)), which the bounded-input class alone would get wrong (it says output ~ input)."""
+    activation: str
+    shift: float
+    functions: tuple[str, ...] = ()
+    methods: tuple[str, ...] = ()
+
+
+SHIFTED: dict[str, Shifted] = {
+    "cos": Shifted("sin", math.pi / 2, functions=("torch.cos",), methods=("cos",)),
 }
 
 
@@ -98,3 +119,9 @@ def traced_functions() -> dict[Callable, str]:
 def traced_methods() -> dict[str, str]:
     """tensor-method name -> activation name."""
     return {m: name for name, a in ACTIVATIONS.items() for m in a.methods}
+
+
+def traced_shifted() -> tuple[dict[Callable, Shifted], dict[str, Shifted]]:
+    """(torch function -> `Shifted`, tensor-method name -> `Shifted`) (needs torch)."""
+    return ({resolve(f): s for s in SHIFTED.values() for f in s.functions},
+            {m: s for s in SHIFTED.values() for m in s.methods})

@@ -211,6 +211,34 @@ def test_a_constant_divided_by_a_tensor_is_not_a_scale():
         trace(Reciprocal, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
 
 
+class Elementwise(nn.Module):
+    def __init__(self, width: int, fn):
+        super().__init__()
+        self.fn, self.fc, self.head = fn, nn.Linear(32, width), nn.Linear(width, 10)
+
+    def forward(self, x):
+        return self.head(self.fn(self.fc(x)))
+
+
+def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
+    """sin traces to its own bounded-input activation; cos(x) = sin(x + pi/2) exactly (an offset, then sin); both
+    get the MLP's muP rules. log has no scale rule and is refused (it used to pass through as the identity)."""
+    example = lambda m: (torch.randn(4, 32),)  # noqa: E731
+    reference = parameterize(derive(trace(lambda w: Elementwise(w, torch.tanh), example, (32, 64), {"x": "BF"}).graph),
+                             ADAM)
+    for fn, kinds in ((torch.sin, ["act"]), (lambda x: x.sin(), ["act"]), (torch.cos, ["offset", "act"]),
+                      (lambda x: x.cos(), ["offset", "act"])):
+        t = trace(lambda w: Elementwise(w, fn), example, (32, 64), {"x": "BF"})
+        ops = [op for op in t.graph.ops if op.kind in ("act", "offset")]
+        assert [op.kind for op in ops] == kinds and ops[-1].attrs["fn"] == "sin"
+        d = derive(t.graph)
+        assert d.issues == [] and d.lazy() == {}
+        r = parameterize(d, ADAM)
+        assert all((r[k].init_std, r[k].lr) == (reference[k].init_std, reference[k].lr) for k in reference), fn
+    with pytest.raises(FrontendError, match="log"):
+        trace(lambda w: Elementwise(w, torch.log), example, (32, 64), {"x": "BF"})
+
+
 class AddsConstants(nn.Module):
     def __init__(self, width: int, constant=1e-6):
         super().__init__()

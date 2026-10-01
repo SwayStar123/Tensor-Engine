@@ -27,6 +27,14 @@ def test_mlp_width(opt):
     assert off(checks, 0.15) == []
 
 
+def test_mlp_width_sin():
+    """sin, a bounded-input activation from the registry (`activations.ACTIVATIONS`), measured like relu."""
+    checks = conformance(mlp(act="sin"), ADAM, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+                         batch=1, seq=1, seeds=4)
+    assert len(checks) >= 25
+    assert off(checks, 0.15) == []
+
+
 @pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
 def test_transformer_width(opt):
     checks = conformance(deep_transformer(modern=True), opt, "width", ratios=(1, 2, 4, 8), base=TRANSFORMER,

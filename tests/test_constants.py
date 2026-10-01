@@ -22,6 +22,11 @@ def test_activation_constants_match_closed_forms():
     z = np.random.default_rng(0).standard_normal(2_000_000)
     silu = z / (1 + np.exp(-z))
     assert abs(act_corr("silu", 1.0, 0.0) - silu.mean() ** 2 / (silu ** 2).mean()) < 2e-3
+    # sin: E sin(s z)^2 = (1 - exp(-2 s^2)) / 2; E sin(x) sin(y) = exp(-s^2) sinh(rho s^2) for correlated inputs
+    for s in (0.5, 1.0, 2.0):
+        assert abs(act_rms("sin", s) - math.sqrt((1 - math.exp(-2 * s * s)) / 2)) < 1e-6
+        ms = (1 - math.exp(-2 * s * s)) / 2
+        assert abs(act_corr("sin", s, 0.5) - math.exp(-s * s) * math.sinh(0.5 * s * s) / ms) < 1e-4
 
 
 def test_attention_output_scale_and_correlation():
