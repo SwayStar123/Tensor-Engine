@@ -35,11 +35,16 @@ def setup(schedule_free: bool):
 @pytest.mark.parametrize("schedule_free", [False, True])
 def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
     model, opt = setup(schedule_free)
-    assert opt.walk_beta == (0.0 if schedule_free else 0.95)       # HyperP: Muon momentum on hidden matrices
-    # starts at r_eps over the calibrated walk factor: Muon's walk is ~1.29x below the EMA formula over
-    # long windows (less over the first step); schedule-free z (no momentum): the formula is exact
-    assert opt.angle == pytest.approx(1e-2 / opt.walk_scale)
-    assert (0.7 < opt.walk_scale < 0.9) if not schedule_free else (opt.walk_scale == pytest.approx(1.0, rel=0.03))
+    # each sphere matrix walks with its own group's filter: HyperP's hidden matrices with Muon's Nesterov
+    # momentum (0.95), its head with Adam's EMA (0.9); schedule-free z steps have no first moment
+    rates = {r for _, _, r in opt.walk_filters}
+    assert rates == ({0.0} if schedule_free else {0.95, 0.9})
+    # the walk at the calibration window is the RMS of the matrices' derived walks; Muon's is below
+    # the EMA formula (orthogonalisation); schedule-free z (no momentum): ~sqrt(t)
+    assert opt.walk(100) == pytest.approx(math.sqrt(sum(w * w for w in opt.walk_window) / len(opt.walk_window)))
+    ratio = opt.walk(100) / momentum_walk(100, 0.0 if schedule_free else 0.95)
+    assert (0.7 < ratio < 0.9) if not schedule_free else (ratio == pytest.approx(1.0, rel=0.03))
+    assert opt.angle == pytest.approx(1e-2 / opt.walk(1))         # starts at r_eps over one step's walk
     tokens = torch.randint(0, 32, (4, 16))
     losses, angles = [], []
     for _ in range(40):
@@ -53,7 +58,7 @@ def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
     assert losses[-1] < losses[0]
     assert opt.displacement() > 1e-2 and opt.r_max >= opt.displacement() - 1e-9
     # the angle is the distance moved over what this optimizer's noise would move in as many steps
-    assert opt.angle == pytest.approx(opt.r_max / (opt.walk_scale * momentum_walk(opt.t + 1, opt.walk_beta)))
+    assert opt.angle == pytest.approx(opt.r_max / opt.walk(opt.t + 1))
     if schedule_free:
         assert max(angles) > 1e-2       # memoryless z steps: grows while the path is coherent
 

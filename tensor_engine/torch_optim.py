@@ -24,6 +24,7 @@ from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import ADAM, Optimizer, Sphere
 from .torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import executor_for, executor_named
+from .walk import filter_walk, lag_correlation, momentum_filter
 from .walk import noise_walk as derived_walk
 
 
@@ -117,8 +118,8 @@ class EngineOptimizer(torch.optim.Optimizer):
     groups with base lr 1) and the optimizer sets one global step angle eta itself, by
     Distance-over-Gradients in angle units: eta_t = max_s theta_s / walk(t), where theta is the RMS
     angle the sphere matrices (their z iterate if schedule-free) have moved from init and walk(t)
-    is how far t steps of pure noise move, in step units, after the optimizer's own momentum filter
-    (`momentum_walk`; sqrt(t) without momentum). At the best constant angle the path is exactly as
+    is how far t steps of pure noise move them, in step units (RMS over the sphere matrices), each
+    after its own group's momentum filter and direction (`walk`). At the best constant angle the path is exactly as
     coherent as momentum alone makes it (docs/findings.md). ``r_eps``: the starting angle (radians;
     insensitive over ~10x); ``measure_every``: steps between angle measurements. Sphere groups must
     take normalised steps: a raw step's angle, lr |u_row| / radius, depends on the size of the
@@ -168,14 +169,15 @@ class EngineOptimizer(torch.optim.Optimizer):
                     f"lr_free sets one global step angle, but sphere groups {raw} take raw steps, whose angle "
                     "(lr |u_row| / radius) depends on the direction's size, which changes with the gradient's "
                     "signal-to-noise ratio; no lr is an angle there. Use Sphere(..., step='normalized').")
-            muon = any(g["sphere"] and g["direction"] == "muon" for g in self.param_groups)
-            self.walk_beta = 0.0 if schedule_free else (momentum if muon else betas[0])
             self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
-            # the pure-noise walk of this optimizer's own step per distinct (shape, update config), derived
-            # (`walk.noise_walk`: Muon's Nesterov momentum and orthogonalisation put it ~1.29x below the EMA
-            # formula, and it depends on the matrix's aspect ratio). DoG divides by it (`walk_scale`), the
-            # anytime confinement test compares each matrix with its own.
-            walks, self.walk_window, self.sphere_ratio = {}, [], []
+            # the pure-noise walk of each sphere matrix's own step, derived per distinct (shape, update
+            # config) (`walk.noise_walk`: e.g. Muon's Nesterov momentum and orthogonalisation put it ~1.29x
+            # below the EMA formula, and it depends on the matrix's aspect ratio). The anytime confinement
+            # test compares each matrix with its own walk over ``window`` steps; DoG divides by their RMS at
+            # every step (`walk`): each matrix's filter gives the time dependence (`walk.filter_walk`, its
+            # momentum filter's lag correlation), scaled to its derived walk at ``window`` (the direction's
+            # correlation map, assumed constant over time).
+            walks, self.walk_window, self.sphere_ratio, self.walk_filters = {}, [], [], []
             for g, ratio in zip(self.param_groups, self.ratios):
                 if not g["sphere"]:
                     continue
@@ -189,12 +191,14 @@ class EngineOptimizer(torch.optim.Optimizer):
                         walks[key] = derived_walk(*key[:2], config, (window,), betas=g["betas"],
                                                   momentum=g["momentum"], schedule_free=schedule_free)[window]
                     self.walk_window.append(walks[key])
+                    kappa, r = lag_correlation(*momentum_filter(g["direction"], g["betas"], g["momentum"],
+                                                                schedule_free))
+                    self.walk_filters.append((walks[key] / filter_walk(window, kappa, r), kappa, r))
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
             # (a lower bound when the matrices' step sizes differ)
             self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
-            self.settle = math.ceil(3 / (1 - self.walk_beta)) if self.walk_beta > 0 else 0
-            mean_walk = math.sqrt(sum(w * w for w in self.walk_window) / len(self.walk_window))
-            self.walk_scale = mean_walk / momentum_walk(window, self.walk_beta)
+            # the slowest filter must have settled (r^t < e^-3) before the anytime window starts
+            self.settle = max(math.ceil(3 / (1 - r)) if r > 0 else 0 for _, _, r in self.walk_filters)
         self.anytime = anytime
         if anytime:
             if not lr_free or schedule_free:
@@ -218,7 +222,13 @@ class EngineOptimizer(torch.optim.Optimizer):
         if self.anytime and self.t0 is not None:
             from .sde import anytime
             return self.eta0 * anytime(self.duration_rules, self.t + 1, self.t0)["lr"]
-        return self.r_max / (self.walk_scale * momentum_walk(self.t + 1, self.walk_beta))
+        return self.r_max / self.walk(self.t + 1)
+
+    def walk(self, t: int) -> float:
+        """How far t steps of pure noise move the sphere matrices, in step units (RMS over the matrices,
+        each with its own group's filter and direction; see ``lr_free`` in the class docstring)."""
+        return math.sqrt(sum((scale * filter_walk(t, kappa, r)) ** 2 for scale, kappa, r in self.walk_filters)
+                         / len(self.walk_filters))
 
     @torch.no_grad()
     def displacement(self) -> float:

@@ -76,6 +76,59 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   through that convention (it passes `schedule_free` to each executor), and `chain_direction` now takes
   `schedule_free` explicitly, dropping the first moment of every kind. No caller passed betas[0] = 0
   for Muon, so no run changes.
+- **lr-free: each sphere matrix's noise walk uses its own group's momentum filter.** Angle-DoG divided by
+  one global walk: the EMA formula with beta = Muon's momentum if any sphere group ran Muon, else
+  Adam's beta1 (an optimizer-specific branch), scaled to the derived walks at the calibration window.
+  Now walk(t) is the RMS over the sphere matrices of each matrix's own filter walk
+  (`walk.filter_walk`: its executor's momentum filter, lag correlation kappa r^d, in closed form),
+  scaled to that matrix's derived walk at the window (`EngineOptimizer.walk`). The anytime settle time
+  is the slowest filter's. Changes: HyperP's hidden matrices use Nesterov's kappa = 0.84 instead of an
+  EMA's 1 (walk(1) 0.91 vs 0.76 before, so the first angle is ~17% smaller; equal at the window);
+  its Adam head uses beta1 = 0.9 instead of Muon's 0.95; Lion's filter decays with beta2, so its settle
+  time is 300 steps, not 31. Pure-Adam spheres are unchanged (to rounding). Assumption kept: the
+  correlation map's effect (orthogonalisation) is a constant factor over time. Not addressed: DoG's
+  displacement and walk are unweighted RMS over matrices, although each group steps at its own
+  ratio x eta; weighting by the ratios would be the consistent estimator (open).
+
+## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
+
+**Rule fixes (behaviour changes, decided before this round).**
+- Gain / lerp deltas now carry the second-order terms of their exact product identities (`gain_delta`:
+  grown + dx; `lerp_delta`: grown + db, grown + da). Only the learned logit scale changes: its input (μP logits)
+  is n^-1/2 at init but changes by Θ(1), so the old first-order terms allowed a step n^1/2 of a gain of size 1;
+  its lr goes n^1/2 → 1 in `deep_transformer(logit_scale=True)` (pre-norm and normalized stream, every
+  optimizer). A short CPU run (memorisation task, d_model 32 × ratios 1-8) could not separate the two rules at
+  small base lr (the second-order term is suppressed by lr²); at base lr 0.1 the logit scale drifts further under
+  the old rule (|s| 2.2 vs 1.45 at ratio 8). Weak evidence; the identity is exact.
+- Concat reads the exact size-weighted mean square (a fixed-size part at scale N next to a width part at scale 1
+  gives N^1/2, measured, not N). No dump graph has unequal parts, so nothing changed there.
+
+**Round-1 findings assessed (no rule change; stated assumptions / stronger claims).** Scripts were in the
+session scratchpad (`findings2/`); loose checks are in `tests/test_rule_findings.py`.
+- Softmax derivative −keys: proved two-sided for any score range ≤ 2M (weights in [e^-2M, e^2M]/K). One row,
+  slope of RMS(Jv)/RMS(v) over K = 64..4096 (rule −1): constant scores −1.00; uniform [−1, 1] −1.00; uniform
+  [−3, 3] −1.00; Gaussian σ = 1 about −0.95 (seed-dependent, −0.8 to −1.05), σ = 2 about −0.8 (−0.5 to −0.95);
+  one key at +ln K: −0.49 (v random), −0.05 (v on the top key). Sharp attention (score range ~ c ln K) is outside
+  the rule; Gaussian O(1) scores are right only up to K^o(1).
+- Contract backward at init with β < 1: the β reading is exact for repeated content (slope −0.25 at β = ½),
+  over-estimates a part constant over the keys (annihilated: rows of the softmax derivative sum to 0) and
+  queries' gradients independent across positions (db: −0.45 vs −¼), and misses a T-independent part of
+  relative size n^-1/2 when keys and values share their input (slope about −0.1 to −0.2 vs −½ at β = 1,
+  d_model 32-64). The training (aligned) reading bounds all of them.
+- Norm backward: exact mean(dx²) = (1 − cos²(u, x)·r(2 − r))·mean(u²)/(ms + ε), r = ms/(ms + ε). Radial share
+  measured in a 2-layer qk-norm transformer (d_model 32→256, engine Adam lrs, up to 1000 steps): ≤ 0.2 for every
+  norm, flat or decreasing in width (init ~1/n). The rule's bound is exact in exponent there.
+
+**L3 / L4 results worth knowing.**
+- `transpose_reuse_action`: W acting on a change built through its own transpose, dx = Wᵀdy, has ms gain
+  max(fi − fo/2, fi/2): exactly the engine's 'spectral' `propagation_gain`, so that rule is attained (not only an
+  upper bound) by the backprop-correlated change. Any iid L⁴ law: Σ E z² = k⁴m((m + p − 2)s⁴ + μ4)|dy|².
+- After one SGD step layer 2's weights and layer 1's output are provably correlated:
+  E[W2_ij h'_j] = −η1k1²k2|x|²s²dy_i ≠ 0 — the point where the init independence (and the CLT reading) stops.
+- MLP backward at init: the per-op CLT lemma does not apply at layer 1 (a weight column is not independent of
+  the relu mask); the exact second moment still holds by row symmetry (E[W² 1[h > 0]] = s²/2).
+- GP limit of an MLP at init and the NETSOR master theorem (each matrix used once) are proved in Lean; reuse,
+  transposes and training are open (docs/formalization.md, L4).
 
 ## 2026-10-01 — Anytime decay exponent: the noisy-quadratic prediction (alpha = gamma ~ 1/3) is falsified
 

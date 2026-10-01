@@ -92,3 +92,12 @@ def test_raw_steps_are_not_derived():
     with pytest.raises(ValueError):
         walk.noise_walk(64, 64, {**group("adam"), "step": "raw"}, (10,))
     assert math.isfinite(walk.noise_walk(64, 64, group("adam"), (1,))[1])
+
+
+@pytest.mark.parametrize("beta", [0.0, 0.5, 0.9, 0.95])
+def test_filter_walk_is_the_ema_formula_at_unit_kappa_and_the_double_sum_otherwise(beta):
+    for t in (1, 2, 7, 100):
+        assert walk.filter_walk(t, 1.0, beta) == pytest.approx(momentum_walk(t, beta), rel=1e-12)
+        kappa = 0.6
+        double = t + 2 * sum((t - d) * kappa * beta ** d for d in range(1, t))
+        assert walk.filter_walk(t, kappa, beta) == pytest.approx(math.sqrt(double), rel=1e-12)

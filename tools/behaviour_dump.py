@@ -501,7 +501,7 @@ def optimizer_section() -> list[str]:
                    "per": "matrix", "step": "raw"}]
         try:
             opt = EngineOptimizer(groups, lr_free=True, **kwargs)
-            line = [f"walk_beta={opt.walk_beta!r} walk_scale={_fl(opt.walk_scale)} settle={opt.settle}",
+            line = [f"walk(1,10,100)={' '.join(_fl(opt.walk(t)) for t in (1, 10, 100))} settle={opt.settle}",
                     "windows=" + " ".join(_fl(x) for x in opt.walk_window)]
             angles = []
             for s in range(40 if opt.anytime else 12):

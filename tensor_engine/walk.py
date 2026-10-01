@@ -71,6 +71,15 @@ def momentum_filter(direction: str, betas=(0.9, 0.99), momentum: float = 0.95,
     return _executor(direction).momentum_filter(betas, momentum)
 
 
+def filter_walk(t: int, kappa: float, r: float) -> float:
+    """The pure-noise walk of t steps, in step units, for a linear direction whose steps have lag
+    correlation rho_d = kappa r^d (`lag_correlation`): sqrt(t + 2 sum_{d<t} (t - d) kappa r^d), in closed
+    form. kappa = 1 is the EMA's `torch_optim.momentum_walk`; r = 0: sqrt(t)."""
+    if r == 0 or kappa == 0:
+        return math.sqrt(t)
+    return math.sqrt(t + 2 * kappa * r * ((t - 1) - t * r + r ** t) / (1 - r) ** 2)
+
+
 def lag_correlation(a: float, c: float, r: float) -> tuple[float, float]:
     """(kappa, r) with rho_d = kappa r^d (d >= 1) for the filter h_0 = a, h_k = c r^k."""
     if r == 0 or c == 0:
