@@ -1,0 +1,94 @@
+"""The derived pure-noise walk (`walk.noise_walk`) against its simulation (`torch_optim.noise_walk`)."""
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import walk
+from tensor_engine.torch_optim import momentum_walk, noise_walk as simulate, orthogonalise
+
+WINDOWS = (10, 50, 200)
+
+
+@pytest.fixture(autouse=True)
+def one_thread():
+    """Small matmuls are much faster single-threaded (and the simulation is serial anyway)."""
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    yield
+    torch.set_num_threads(threads)
+
+
+def group(direction, per="matrix", side="in"):
+    return dict(direction=direction, transform_args={}, sphere=True, per=per, step="normalized", side=side)
+
+
+@pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
+def test_lag_correlation_is_the_filters_autocorrelation(filt):
+    a, c, r = filt
+    h = np.array([a] + [c * r ** k for k in range(1, 5000)])
+    kappa, ratio = walk.lag_correlation(a, c, r)
+    for d in (1, 2, 7, 30):
+        assert kappa * ratio ** d == pytest.approx((h[:-d] * h[d:]).sum() / (h * h).sum(), rel=1e-9)
+
+
+def test_ema_with_a_linear_direction_is_momentum_walk():
+    g = group("adam")
+    derived = walk.noise_walk(1000, 1000, g, WINDOWS, betas=(0.9, 0.99))
+    for w in WINDOWS:
+        assert derived[w] == pytest.approx(momentum_walk(w, 0.9), rel=1e-5)
+
+
+@pytest.mark.parametrize("shape", [(64, 64), (512, 512), (128, 352), (64, 256), (16, 512)])
+def test_orthogonal_linear_fraction_matches_simulation(shape):
+    """c1 = (E<O(A), A>)^2 / (D E|O(A)|^2), derived by quadrature over Marchenko-Pastur. It depends on
+    the aspect ratio and, through the unconverged small singular values, on the size."""
+    gen = torch.Generator().manual_seed(0)
+    samples = max(2, 200_000 // (shape[0] * shape[1]))
+    dot = norm = 0.0
+    for _ in range(samples):
+        a = torch.randn(*shape, generator=gen)
+        o = orthogonalise(a)
+        dot += (o * a).sum().item()
+        norm += (o * o).sum().item()
+    measured = (dot / samples) ** 2 / (a.numel() * norm / samples)
+    assert walk.orthogonal_linear_fraction(*shape) == pytest.approx(measured, abs=0.015)
+
+
+def test_orthogonal_table_regenerates():
+    rhos = [r for r, _ in walk.ORTHOGONAL_HIGHER if 0 < r < 1]
+    regenerated = walk.orthogonal_map(walk.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1)
+    for (rho, _, h), (_, stored) in zip(regenerated, walk.ORTHOGONAL_HIGHER[1:-1]):
+        assert h == pytest.approx(stored, abs=0.01), rho
+
+
+CASES = [
+    ("muon", (64, 64), "matrix", "in"), ("muon", (128, 128), "matrix", "in"), ("muon", (128, 352), "matrix", "in"),
+    ("muon", (352, 128), "row", "in"), ("muon", (64, 256), "row", "out"), ("muon", (128, 128), "row", "in"),
+    ("adam", (128, 352), "matrix", "in"), ("adam", (64, 64), "row", "in"),
+    ("lion", (128, 352), "matrix", "in"), ("lion", (64, 64), "row", "out"),
+    ("sgd", (128, 352), "row", "in"), ("sgd", (64, 64), "matrix", "in"),
+]
+
+
+@pytest.mark.parametrize("schedule_free", [False, True], ids=["momentum", "schedule_free"])
+@pytest.mark.parametrize("direction,shape,per,side", CASES)
+def test_derived_walk_matches_simulation(direction, shape, per, side, schedule_free):
+    g = group(direction, per, side)
+    simulated = simulate(shape, g, WINDOWS, schedule_free=schedule_free)
+    derived = walk.noise_walk(*shape, g, WINDOWS, schedule_free=schedule_free)
+    for w in WINDOWS:
+        assert derived[w] == pytest.approx(simulated[w], rel=0.025), w
+
+
+def test_muon_walk_depends_on_aspect_ratio_and_is_below_the_ema_formula():
+    square = walk.noise_walk(128, 128, group("muon"), (200,))[200]
+    wide = walk.noise_walk(128, 352, group("muon"), (200,))[200]
+    assert 1.2 < momentum_walk(200, 0.95) / square < 1.35 and wide > 1.05 * square
+
+
+def test_raw_steps_are_not_derived():
+    with pytest.raises(ValueError):
+        walk.noise_walk(64, 64, {**group("adam"), "step": "raw"}, (10,))
+    assert math.isfinite(walk.noise_walk(64, 64, group("adam"), (1,))[1])

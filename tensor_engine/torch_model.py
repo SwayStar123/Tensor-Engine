@@ -26,6 +26,7 @@ from .graph import Graph, Op, Tensor
 from .parameterize import Rule
 from . import torch_ops as ops
 from .solve import Derivation
+from .torch_bridge import param_groups as bridge_param_groups
 
 
 
@@ -325,22 +326,11 @@ class GraphModel(torch.nn.Module):
 
 
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None) -> list[dict]:
-    """One group per parameter with its scaled lr (and eps). With an engine ``optimizer`` descriptor,
-    also how the parameter is updated, for `torch_optim.EngineOptimizer`."""
-    from .torch_optim import update_config
-    groups = []
-    for key, p in model.params.items():
-        name = key.rsplit("__", 1)[0]
-        rule = model.rules[name]
-        group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(model.shape.ratios)}
-        if base_eps is not None and rule.eps is not None:
-            group["eps"] = base_eps * rule.eps.value(model.shape.ratios)
-        if optimizer is not None:
-            param = model.graph.params[name]
-            stream_dims = {d for op in model.graph.ops if op.kind == "stream" for d in op.output.dims}
-            group.update(update_config(optimizer, param, param.is_matrix, stream_dims), out_ndim=len(param.out_dims))
-        groups.append(group)
-    return groups
+    """`torch_bridge.param_groups` for a `GraphModel`: one group per parameter copy (named
+    ``{engine name}__{layer}``) with its scaled lr (and eps); with an engine ``optimizer`` descriptor,
+    also how it is updated, for `torch_optim.EngineOptimizer`."""
+    return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
+                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0])
 
 
 def loss_fn(logits: list[torch.Tensor], targets: torch.Tensor) -> torch.Tensor:

@@ -46,6 +46,7 @@ import torch.nn.functional as F
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Tensor
 from .parameterize import Rule
+from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
 
@@ -107,6 +108,7 @@ class Traced:
     multiplier_names: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # module prefix -> depth axis
+    transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
 
     def engine_name(self, torch_name: str) -> str:
         for prefix in self.stacks:
@@ -122,15 +124,14 @@ class Traced:
         return {**{a: values[a] / self.bases[a] for a in self.bases}, **dict(depths or {})}
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
-                     base_eps: float | None = None, depths: Mapping[str, float] | None = None) -> list[dict]:
-        ratios, groups = self.ratios(width, depths), []
-        for name, p in model.named_parameters():
-            r = rules[self.engine_name(name)]
-            group = {"params": [p], "name": name, "lr": base_lr * r.lr.value(ratios)}
-            if base_eps is not None and r.eps is not None:
-                group["eps"] = base_eps * r.eps.value(ratios)
-            groups.append(group)
-        return groups
+                     base_eps: float | None = None, depths: Mapping[str, float] | None = None,
+                     optimizer=None) -> list[dict]:
+        """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
+        engine-scaled lr (and eps); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also how
+        it is updated, for `torch_optim.EngineOptimizer`."""
+        return param_groups(dict(model.named_parameters()), rules, self.ratios(width, depths), base_lr, base_eps,
+                            optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
+                            transposed=self.transposed)
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
@@ -432,6 +433,8 @@ class _Builder:
                                     "otherwise it duplicates the weight's own scale")
             self.param_owner[weight.data_ptr()] = name
             self.record_param(name, weight)
+            if transpose_storage:
+                self.traced.transposed.add(name)
             return self.g.linear(x, out, name, zero_init=self.is_zero(name))
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         self.traced.aliases[name] = owner

@@ -22,10 +22,14 @@ from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import ADAM, Elementwise, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Sphere
 
 
-def orthogonalise(g: torch.Tensor, steps: int = 5, eps: float = 1e-7) -> torch.Tensor:
+NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
+NEWTON_SCHULZ_STEPS = 5
+
+
+def orthogonalise(g: torch.Tensor, steps: int = NEWTON_SCHULZ_STEPS, eps: float = 1e-7) -> torch.Tensor:
     """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (Muon's quintic). ``eps``
     damps the normalisation by ||G||_F (the engine's `Orthogonal.eps` rule)."""
-    a, b, c = 3.4445, -4.7750, 2.0315
+    a, b, c = NEWTON_SCHULZ
     x = g / (g.norm() + eps)
     transposed = x.shape[0] > x.shape[1]
     if transposed:
@@ -40,8 +44,9 @@ def momentum_walk(t: int, beta: float) -> float:
     """RMS displacement, in units of the step size, of t steps of pure noise after an EMA momentum
     filter with coefficient beta: sqrt(sum_ij beta^|i-j|) = sqrt(t tau - 2 beta (1 - beta^t) / (1 - beta)^2),
     tau = (1 + beta) / (1 - beta). ~ t for t << tau (momentum makes short paths coherent), ~ sqrt(tau t)
-    for t >> tau; sqrt(t) without momentum. Exact without momentum; for Muon (Nesterov momentum, then
-    orthogonalisation) the measured walk is ~1.29x smaller (`experiments/angular_rate.py`)."""
+    for t >> tau; sqrt(t) without momentum. Exact for linear directions without momentum or with an
+    EMA; other filters and nonlinear directions (Muon: Nesterov, then orthogonalisation, ~1.29x smaller)
+    are `walk.noise_walk`."""
     tau = (1 + beta) / (1 - beta)
     return math.sqrt(t * tau - 2 * beta * (1 - beta ** t) / (1 - beta) ** 2)
 
@@ -55,9 +60,10 @@ def _angle(a: torch.Tensor, b: torch.Tensor) -> float:
 def noise_walk(shape, group: dict, windows, steps: int = 600, eta: float = 1e-3, seed: int = 0, device="cpu",
                **kwargs) -> dict:
     """Angle moved over each window of steps, in units of the step angle, by an `EngineOptimizer` step
-    configured like ``group`` (direction, sphere, ...) on pure-noise gradients: the empirical noise
-    reference for angle-DoG and the confinement test (Muon's Nesterov momentum and orthogonalisation
-    are not a plain EMA, so `momentum_walk` overestimates its walk ~1.29x)."""
+    configured like ``group`` (direction, sphere, ...) on pure-noise gradients, simulated: the test
+    oracle for the derived walk (`walk.noise_walk`), and the fallback for steps it does not cover
+    (raw, unnormalised sphere steps, whose angle depends on the radius; the simulation's radius is ~1
+    per row, not the parameter's own)."""
     gen = torch.Generator(device=device).manual_seed(seed)
     w = torch.nn.Parameter(torch.randn(*shape, generator=gen, device=device) / math.sqrt(shape[1]))
     opt = EngineOptimizer([{**group, "params": [w], "lr": eta, "out_ndim": 1}], **kwargs)
@@ -137,8 +143,8 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     ``anytime=True`` (with ``lr_free``; not schedule-free): no learning rate and no planned training
     length, so every checkpoint of one run is usable (docs/findings.md, "Duration-free lr-free").
-    * Signal regime: angle-DoG as above, with the walk calibrated by running this optimizer's own step
-      on pure-noise gradients (`noise_walk`; Muon's walk is ~1.29x below the EMA formula).
+    * Signal regime: angle-DoG as above, with this optimizer's own pure-noise walk, derived from its
+      momentum filter and direction (`walk.noise_walk`; Muon's walk is ~1.29x below the EMA formula).
     * The noise regime starts when the sphere matrices are confined: their angle over the last
       ``window`` steps is below the pure-noise walk at the current angle (kappa < 1, checked every
       ``check_every`` steps). The noise walk is calibrated on a flat sphere and corrected for the
@@ -173,11 +179,10 @@ class EngineOptimizer(torch.optim.Optimizer):
             muon = any(g["sphere"] and g["direction"] == "muon" for g in self.param_groups)
             self.walk_beta = 0.0 if schedule_free else (momentum if muon else betas[0])
             self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
-            # the pure-noise walk of this optimizer's own step (Muon's Nesterov momentum and
-            # orthogonalisation make it ~1.29x below the EMA formula, `momentum_walk`), calibrated per
-            # distinct (shape, update config); it depends on the matrix's aspect ratio (65-72 eta over
-            # 200 Muon steps). DoG divides by it (`walk_scale`), the anytime confinement test compares
-            # each matrix with its own.
+            # the pure-noise walk of this optimizer's own step per distinct (shape, update config), derived
+            # (`walk.noise_walk`: Muon's Nesterov momentum and orthogonalisation put it ~1.29x below the EMA
+            # formula, and it depends on the matrix's aspect ratio). DoG divides by it (`walk_scale`), the
+            # anytime confinement test compares each matrix with its own.
             walks, self.walk_window, self.sphere_ratio = {}, [], []
             for g, ratio in zip(self.param_groups, self.ratios):
                 if not g["sphere"]:
@@ -187,10 +192,9 @@ class EngineOptimizer(torch.optim.Optimizer):
                     rows = p.shape[:g["out_ndim"]].numel()
                     config = {k: v for k, v in g.items()
                               if k in ("direction", "sphere", "per", "step", "side", "transform_args")}
-                    key = (rows, p.numel() // rows, repr(sorted(config.items())))
+                    key = (rows, p.numel() // rows, repr(sorted(config.items())), g["betas"], g["momentum"])
                     if key not in walks:
-                        walks[key] = noise_walk(key[:2], config, (window,), device=p.device, betas=betas,
-                                                momentum=momentum, eps=eps, schedule_free=schedule_free)[window]
+                        walks[key] = self._noise_walk(key[:2], config, window, g, device=p.device)
                     self.walk_window.append(walks[key])
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
             # (a lower bound when the matrices' step sizes differ)
@@ -211,6 +215,16 @@ class EngineOptimizer(torch.optim.Optimizer):
             self.params = [p for g in self.param_groups for p in g["params"]]
             self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
             self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
+
+    def _noise_walk(self, shape, config: dict, window: int, group: dict, device) -> float:
+        """Pure-noise walk over ``window`` steps of a sphere matrix updated like ``config``: derived for
+        normalised steps (`walk.noise_walk`), simulated otherwise (`noise_walk`)."""
+        if config["step"] == "normalized":
+            from .walk import noise_walk as derived
+            return derived(*shape, config, (window,), betas=group["betas"], momentum=group["momentum"],
+                           schedule_free=self.schedule_free)[window]
+        return noise_walk(shape, config, (window,), device=device, betas=group["betas"], momentum=group["momentum"],
+                          eps=group["eps"], schedule_free=self.schedule_free)[window]
 
     @property
     def angle(self) -> float:
