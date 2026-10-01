@@ -55,7 +55,7 @@ GRAPHS = {
 
 def data(graph: Graph, base: dict):
     gen = torch.Generator().manual_seed(0)
-    vocab = next(base[t.dims[0].name] for t in graph.tensors.values() if t.producer is None and t.name != "positions")
+    vocab = next(base[t.dims[0].name] for t in graph.tensors.values() if t.producer is None and t.encoding == "one_hot")
     if vocab == 8:
         return torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
     out_dim = base[graph.loss_inputs[0].dims[-1].name]

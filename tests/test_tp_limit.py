@@ -15,7 +15,7 @@ from tensor_engine.tp.program import LimitModel
 from tensor_engine.tp.updates import newton_schulz_core
 
 from .models import deep_transformer, mlp
-from .tp_models import attention_graph, mlp_zero_readout, unit
+from .tp_models import attention_graph, executor_features, mlp_zero_readout, unit
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 TOKENS, TARGETS = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
@@ -79,6 +79,29 @@ def test_finite_width_converges_to_the_limit(opt, lr):
         lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
         fin = math.sqrt(sum(rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins) / 3)
         assert abs(fin / lim - 1) < 0.06, (key, fin, lim)
+
+
+def test_limit_runs_the_executors_network():
+    """The limit takes blocks, encodings, masks and inits from the executor: a stream repeated along its own
+    depth axis, a position-index input, an unmasked softmax and a random bias all match finite width."""
+    g = executor_features(mask="none")
+    d = derive_for(g, SGD)
+    rules = parameterize(d, SGD)
+    tokens, targets = _tf_data()
+    base, ratios = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "ctx": 4}, {"depth_outer": 2.0}
+    lims = [LimitModel(g, d, rules, SGD, base, {"stream": 1}, ratios, base_lr=0.5, virtual=128, seed=s)
+            .train(tokens, targets, 1) for s in range(2)]
+    fins = [finite_trace(g, d, rules, SGD, base, {"width": 64.0, **ratios}, tokens, targets, 1,
+                         base_depth={"stream": 1}, base_lr=0.5, seed=s) for s in range(2)]
+    inputs = {t.name for t in g.tensors.values() if t.producer is None}
+    assert {k for k in lims[0].values[0] if k[0] not in inputs} == set(fins[0]["values"][0])
+    assert ("attn", 1) in fins[0]["values"][0]                         # two blocks: depth_outer = 2
+    for t in (0, 1):
+        for key in fins[0]["values"][t]:
+            lim = math.sqrt(sum(tr.values[t][key].value_rms(64) ** 2 for tr in lims) / 2)
+            fin = math.sqrt(sum(rms(f["values"][t][key]) ** 2 for f in fins) / 2)
+            if lim > 0.1:
+                assert abs(fin / lim - 1) < 0.06, (t, key, fin, lim)
 
 
 def test_logits_at_init_are_a_fluctuation():

@@ -1,6 +1,6 @@
 """Graphs probing weight reuse and degenerate first steps, for the Tensor Programs limit checks
 (`tensor_engine.tp`, `tensor_engine.provenance`, experiments/tp_*.py)."""
-from tensor_engine import Graph
+from tensor_engine import Graph, Mono
 
 
 def mlp_zero_readout() -> Graph:
@@ -40,7 +40,8 @@ def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads
     """A pre-norm transformer layer (residual adds, depth fixed) with options:
     ``shared_qk``: keys use the query projection (Reformer's shared-QK attention);
     ``zero_out``: zero-initialised attention output projection;
-    ``cross``: keys and values come from a second, independent token stream (cross-attention)."""
+    ``cross``: keys and values come from a second, independent input, the position index embedded by its
+    own matrix (cross-attention)."""
     g = Graph()
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
     heads = g.dim("heads", width=1) if scale_heads else g.dim("heads")
@@ -50,7 +51,8 @@ def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads
     a = g.norm(h, "ln_attn")
     src = a
     if cross:
-        src = g.norm(g.linear(g.input("positions", g.dim("ctx")), d, "embed_src"), "ln_src")
+        positions = g.input("positions", g.dim("ctx"), encoding="position_index")
+        src = g.norm(g.linear(positions, d, "embed_src"), "ln_src")
     q = g.linear(a, (heads, head_dim), "W_q")
     k = g.linear(src, (heads, head_dim), "W_k", shared="W_q" if shared_qk else None)
     v = g.linear(src, (heads, head_dim), "W_v")
@@ -59,6 +61,26 @@ def attention_graph(shared_qk: bool = False, zero_out: bool = False, scale_heads
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o", zero_init=zero_out), "res_attn")
     m = g.norm(h, "ln_mlp")
     h = g.add(h, g.linear(g.act(g.linear(m, d_ff, "W_up"), "gelu", name="act"), d, "W_down"), "res_mlp")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def executor_features(mask: str = "none") -> Graph:
+    """An attention block exercising what the executor declares rather than infers: a stream repeated
+    along its own depth axis (depth_outer), a position-index input, a softmax ``mask`` and a randomly
+    initialised bias (on the values)."""
+    g = Graph()
+    vocab, d, ctx = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ctx")
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    x = g.add(g.linear(g.input("tokens", vocab), d, "embed"),
+              g.linear(g.input("positions", ctx, encoding="position_index"), d, "pos_embed"), "embed+pos")
+    h = g.stream(x, "stream", depth=Mono.of(depth_outer=1))
+    a = g.norm(h, "ln_attn")
+    q, k = g.linear(a, (heads, head_dim), "W_q"), g.linear(a, (heads, head_dim), "W_k")
+    v = g.bias(g.linear(a, (heads, head_dim), "W_v"), "b_v", zero_init=False)
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs", mask=mask), v, "attn")
+    h = g.residual(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
 

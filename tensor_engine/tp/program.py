@@ -1,12 +1,19 @@
 """Train an engine graph in the infinite-width limit (Tensor Programs), under the engine's rules.
 
-`LimitModel` mirrors `torch_model.GraphModel` (same graph semantics, base shapes, init constants,
-multipliers, derived factors, one-hot inputs, cross-entropy loss, `EngineOptimizer`'s Adam / Muon /
-SGD with the engine's per-parameter lr and eps), but every tensor is a `Series` in the width ratio r:
-the exact limit of (tensor / r^e) for each order e, sampled over particles. Matrices whose two sides
-grow are never materialised: their init part is a `GaussianMatrix` (NETSOR-transpose), their updates
-finite-rank or entrywise (`updates.py`). Everything else (embeddings, heads, gains, biases) is an
-explicit series of arrays.
+`LimitModel` runs the network `torch_model.GraphModel` runs (cross-entropy loss, `EngineOptimizer`'s
+Adam / Muon / SGD with the engine's per-parameter lr and eps), but every tensor is a `Series` in the
+width ratio r: the exact limit of (tensor / r^e) for each order e, sampled over particles. Matrices
+whose two sides grow are never materialised: their init part is a `GaussianMatrix` (NETSOR-transpose),
+their updates finite-rank or entrywise (`updates.py`). Everything else (embeddings, heads, gains,
+biases) is an explicit series of arrays.
+
+What the network *is* comes from the executor's single sources, not from this module: each op's
+computation on arrays, its parameter's init and its base constants (`torch_ops.EXECUTIONS`), the
+inputs' encodings (`torch_ops.ENCODINGS`), the repeated blocks (`roles.blocks`) and each stream's
+block count (`torch_model.Shape.blocks`). What is specific to the limit stays here: which series
+operation an op kind is (a moment over growing dims, a smooth map expanded in r, a fixed linear map,
+a sum), Gaussian conditioning, parities and the update terms. Two properties of a smooth map, being
+odd and its degree of positive homogeneity, are probed numerically on the registry's function.
 
 Scope and approximations (each one says where a mismatch with finite width could come from):
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
@@ -14,7 +21,9 @@ Scope and approximations (each one says where a mismatch with finite width could
 * moments are their LLN limits; their r^-1/2 fluctuations are dropped. At init a moment whose LLN
   limit is exactly zero (e.g. the logits of a muP head) is reported with its fluctuation in
   `Trace.fluctuations` (exact at init: coordinates are i.i.d. there);
-* entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`).
+* entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
+* a random init (one that differs between two seeds) is assumed sign-symmetric: it is a parity
+  source (true of the registry's Gaussian inits).
 """
 from __future__ import annotations
 
@@ -25,11 +34,12 @@ from fractions import Fraction
 import torch
 import torch.nn.functional as F
 
+from .. import roles
 from .. import torch_ops as ops
 from ..calculus import Chain, Elementwise, Identity, Orthogonal
 from ..exponents import Envelope, Mono
 from ..graph import Graph, Op, Tensor
-from ..torch_model import block_ops
+from ..torch_model import Shape
 from .gaussian import GaussianMatrix
 from .series import Scalar, Series, par_generic, par_merge
 from .tape import Layout, Node, Tape
@@ -80,8 +90,17 @@ def mark_init(value: Series, init: Series | None) -> None:
             t.init = (t0.coef, t0.parity)
 
 
-ACT_DEGREE = {"relu": 1, "identity": 1}
-ODD_ACTS = {"tanh", "identity"}
+def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
+    """(degree, odd) of an array map, probed on a random input of ``shape``: degree 0 or 1 if fn is
+    positively homogeneous of that degree (fn(2x) = 2^d fn(x)), else None; odd if fn(-x) = -fn(x)."""
+    x = torch.randn(shape, generator=torch.Generator().manual_seed(0), dtype=dtype)
+    y = fn(x)
+
+    def same(a, b):
+        return torch.allclose(a, b, rtol=1e-9, atol=1e-12)
+    y2 = fn(2 * x)
+    degree = 0 if same(y2, y) else 1 if same(y2, 2 * y) else None
+    return degree, same(fn(-x), -y)
 
 
 @dataclass
@@ -220,17 +239,25 @@ class LimitModel:
         self.dtype, self.sample = dtype, sample
         self.gen = torch.Generator().manual_seed(seed)
         self.betas, self.momentum = betas, momentum
-        self.blocks = block_ops(graph)
-        self.in_block = {op: s for s, ops_ in self.blocks.items() for op in ops_}
-        self.last = {s: [o for o in ops_ if o.kind == "residual"][-1].output for s, ops_ in self.blocks.items()}
+        self.shape = Shape(self.layout.base, _Ones({**self.ratios, "width": 1.0}), self.base_depth)
+        self.blocks = roles.blocks(graph)
+        self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}
         self.hyper = {}
+        self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
             r = rules[name]
             lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
             eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
             self.hyper[name] = Hyper(direction_of(optimizer, p), lr, eps, to_scalar(r.multiplier, self.ratios),
                                      betas, momentum)
+            self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
+        # the executor's context at the base shape (growing dims at their virtual size); factors and multipliers
+        # are 1 there because the limit applies them as series scalars (their exponents in r)
+        self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
+                               factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
+                               base_residuals=self._base_residuals, base_std={})
+        self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
         self.state: dict[str, dict] = {}
         for op in graph.ops:
@@ -249,73 +276,90 @@ class LimitModel:
 
     # ----- setup ----------------------------------------------------------------------------
     def blocks_of(self, stream: str) -> int:
-        return max(1, round(self.base_depth[stream] * self.ratios.get("depth", 1.0)))
+        """Blocks of a stream: its base depth scaled by its own depth axis (`Shape.blocks`)."""
+        return self.shape.blocks(self.graph, stream)
 
     def _copies(self, op: Op) -> int:
         return self.blocks_of(self.in_block[op]) if op in self.in_block else 1
 
-    def _base_std(self, op: Op) -> float:
-        if op.inputs and op.inputs[0].producer is None:
-            return 1.0
-        return 1 / math.sqrt(math.prod(self.layout.base[d.name] for d in op.param.in_dims))
+    def _init_coef(self, op: Op) -> float | None:
+        init = self.init[op.param.name]
+        return None if init is None else init.coef
+
+    def _base_residuals(self, op: Op) -> int:
+        stream = self.in_block[op]
+        return self.blocks[stream].residuals * self.base_depth[stream]
 
     def _init(self, op: Op, key: str):
-        p, rule, h = op.param, self.rules[op.param.name], self.hyper[op.param.name]
+        p, h, init = op.param, self.hyper[op.param.name], self.init[op.param.name]
         shape = tuple(self.layout.vsize(d) for d in p.shape)
         axes = tuple(p.shape)
         grows_out = any(self.layout.grows(d) for d in p.out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
-        init = None if rule.init_std is None else to_scalar(rule.init_std, self.ratios) * h.mult
         if op.kind == "linear" and grows_out and grows_in:
             scale = None
-            if init is not None:
+            if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)
-                scale = Scalar(self._base_std(op) * init.coef * math.sqrt(base_in), init.exp + Fraction(1, 2))
+                scale = Scalar(ops.weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
             return GrownMatrix(key, self.layout, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
-        if init is None or op.kind == "bias":
+        if init is None:
             return Node(Series(), axes, shape, key)
-        if op.kind == "linear":
-            coef = torch.randn(shape, generator=self.gen, dtype=self.dtype) * self._base_std(op) * init.coef
-            return Node(Series.of(coef, init.exp, {key: -1}), axes, shape, key)
-        if op.kind == "residual":
-            stream = self.in_block[op]
-            per_block = sum(o.kind == "residual" for o in self.blocks[stream])
-            base = 1 / (per_block * self.base_depth[stream])
-            return Node(Series.of(torch.full(shape, base * init.coef, dtype=self.dtype), init.exp), axes, shape, key)
-        return Node(Series.of(torch.full(shape, init.coef, dtype=self.dtype), init.exp), axes, shape, key)
+        seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
+        value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
+        if not bool(torch.any(value != 0)):
+            return Node(Series(), axes, shape, key)
+        parity = {} if torch.equal(value, again) else {key: -1}     # a random init is a parity source
+        return Node(Series.of(value, init.exp, parity), axes, shape, key)
+
+    def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
+        """The parameter's init as the executor draws it (`Execution.init`), at the virtual shape."""
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(seed)
+            return ops.execution(op).init(op, list(shape), scale, self.ctx).to(self.dtype)
 
     def factor(self, op: Op) -> Scalar:
+        """The op's fused multiplier: fixed, or derived times its base value (`Execution.base_factor`)."""
         fixed = op.attrs.get("factor")
         if fixed is not None:
             return to_scalar(fixed, self.ratios)
         s = self.factors[op.output.name]
-        if op.kind == "contract":
-            s = Scalar(s.coef / math.sqrt(math.prod(self.layout.base[d.name] for d in op.attrs["over"])), s.exp)
-        return s
+        return Scalar(ops.execution(op).base_factor(op, s.coef, self.ctx), s.exp)
 
     # ----- forward ----------------------------------------------------------------------------
     def _key(self, t: Tensor, layer: int, block: str | None) -> tuple:
         op = t.producer
-        if op is not None and op.kind == "stream" and t.name in self.last:
+        if op is not None and op.kind == "stream" and t.name in self.blocks:
+            last = self.blocks[t.name].output.name
             if block == t.name:
-                return (t.name, 0) if layer == 0 else (self.last[t.name].name, layer - 1)
-            return (self.last[t.name].name, self.blocks_of(t.name) - 1)
+                return (t.name, 0) if layer == 0 else (last, layer - 1)
+            return (last, self.blocks_of(t.name) - 1)
         if op is not None and op in self.in_block:
             stream = self.in_block[op]
             return (t.name, layer) if block == stream else (t.name, self.blocks_of(stream) - 1)
         return (t.name, 0)
 
-    def forward(self, tokens: torch.Tensor, step: int = 0) -> dict:
-        """One forward pass on the tape; returns {(tensor, layer): Node}."""
+    def forward(self, tokens: torch.Tensor, step: int = 0, inputs: dict | None = None) -> dict:
+        """One forward pass on the tape; returns {(tensor, layer): Node}. Graph inputs are built by their
+        encoding (`torch_ops.ENCODINGS`) from ``tokens`` (batch, positions), or given in ``inputs`` (name ->
+        (batch, positions, *dims)), as `GraphModel.forward`."""
         self.tape.clear()
         self.batch, self.positions = tokens.shape
         values: dict[tuple, Node] = {}
+        given = dict(inputs or {})
         for t in self.graph.tensors.values():
-            if t.producer is None:
-                size = self.layout.base[t.dims[0].name]
-                ids = torch.arange(self.positions).expand_as(tokens) if t.name == "positions" else tokens
-                x = F.one_hot(ids, size).to(self.dtype)
-                values[(t.name, 0)] = Node(Series.of(x), ("B", "P") + t.dims, tuple(x.shape), t.name)
+            if t.producer is not None:
+                continue
+            if any(self.layout.grows(d) for d in t.dims):
+                raise NotImplementedError(f"input {t.name!r} has a width-growing dim")
+            if t.name in given:
+                x = given[t.name]
+            else:
+                build = ops.ENCODINGS[t.encoding].build
+                if build is None:
+                    raise ValueError(f"input {t.name!r} is {t.encoding}: pass it as inputs={{{t.name!r}: tensor}}")
+                x = build(tokens, self.layout.base[t.dims[0].name])
+            x = x.to(self.dtype)
+            values[(t.name, 0)] = Node(Series.of(x), ("B", "P") + t.dims, tuple(x.shape), t.name)
         done = set()
         self._fluct_step = step
         for op in self.graph.ops:
@@ -323,11 +367,11 @@ class LimitModel:
                 continue
             if op in self.in_block:
                 stream = self.in_block[op]
-                ops_ = self.blocks[stream]
+                block = self.blocks[stream].ops
                 for layer in range(self.blocks_of(stream)):
-                    for bop in ops_:
+                    for bop in block:
                         self._run(bop, values, layer, stream)
-                done.update(ops_)
+                done.update(block)
             else:
                 self._run(op, values, 0, None)
         self.values = values
@@ -339,10 +383,28 @@ class LimitModel:
     def _act_axes(self, dims) -> tuple:
         return ("B", "P") + tuple(dims)
 
+    def _fn(self, op: Op):
+        """The op's computation on arrays, as the executor runs it (`torch_ops.EXECUTIONS`), at factor 1:
+        fn(*inputs) without a parameter, fn(input, w) with one."""
+        if op.param is None:
+            return lambda *xs: ops.run(op, list(xs), None, self.ctx)
+        return lambda x, w: ops.run(op, [x], w, self.ctx)
+
+    def _smooth(self, fn, op: Op, x: Node, axes, name: str, shift=0) -> Node:
+        """A single-input smooth map, its degree and oddness probed once per op (`symmetry`)."""
+        if op not in self._symmetry:
+            self._symmetry[op] = symmetry(fn, x.shape, self.dtype)
+        degree, odd = self._symmetry[op]
+        return self.tape.smooth(fn, [x], [degree], axes, shift=shift, odd=odd, name=name)
+
     def _run(self, op: Op, values: dict, layer: int, block: str | None) -> None:
+        if ops.execution(op).run is None:
+            raise NotImplementedError(f"op kind {op.kind!r} is not executed (torch_ops.EXECUTIONS)")
         xs = [values[self._key(t, layer, block)] for t in op.inputs]
         tp, k, name = self.tape, op.kind, f"{op.output.name}@{layer}"
         axes = self._act_axes(op.output.dims)
+        fn = self._fn(op)
+        # which series operation each kind is (the limit's own knowledge); the arrays' computation is fn
         if k == "linear":
             out = self._linear(op, xs[0], layer, name)
             f = self.factor(op)
@@ -351,43 +413,23 @@ class LimitModel:
                 if name in self.fluctuations:
                     e, c = self.fluctuations[name]
                     self.fluctuations[name] = (e + f.exp, c * abs(f.coef))
-        elif k == "bias":
-            out = tp.add(xs[0], self._param(op, layer), name)
-        elif k == "act":
-            fn = op.attrs["fn"]
-            out = tp.smooth(ops.ACTIVATIONS[fn], [xs[0]], [ACT_DEGREE.get(fn)], axes, odd=fn in ODD_ACTS, name=name)
+        elif k in ("bias", "add"):                      # sums
+            other = self._param(op, layer) if k == "bias" else xs[1]
+            out = tp.add(xs[0], other, name)
+        elif k in ("act", "softmax"):
+            out = self._smooth(fn, op, xs[0], axes if k == "act" else xs[0].axes, name)
         elif k == "norm":
             out = self._norm(op, xs[0], layer, axes, name)
-        elif k == "add":
-            out = tp.add(xs[0], xs[1], name)
         elif k == "gain":
-            out = tp.bilinear(lambda a, w: a * w, xs[0], self._param(op, layer), axes, name=name)
-        elif k == "lerp":
-            a, b = xs
-            w = self._param(op, layer)
-            diff = tp.add(b, tp.scale(a, Scalar(-1.0)))
-            out = tp.add(a, tp.bilinear(lambda d, ww: d * ww, diff, w, axes), name)
-        elif k == "offset":
-            one = Node(Series.of(torch.ones((), dtype=self.dtype)), (), (), "one")
-            out = tp.add(xs[0], one, name)
-        elif k == "mul":
-            out = tp.bilinear(lambda a, b: a * b, xs[0], xs[1], axes, name=name)
+            out = tp.bilinear(fn, xs[0], self._param(op, layer), axes, name=name)
+        elif k in ("mul", "attend"):
+            out = tp.bilinear(fn, xs[0], xs[1], axes, name=name)
         elif k == "scale":
             out = tp.scale(xs[0], self.factor(op), name)
-        elif k == "reshape":
-            if op.attrs.get("slice"):
-                raise NotImplementedError("slice")
-            sizes = [self.layout.vsize(d) for d in op.output.dims]
-            out = tp.linear_map(xs[0], lambda c: c.reshape(*c.shape[:2], *sizes), axes, name)
-        elif k == "rope":
-            lead = len(op.output.dims) - 1
-            out = tp.linear_map(xs[0], lambda c: ops.rope(c, lead), axes, name)
+        elif k in ("reshape", "rope"):                  # fixed linear maps
+            out = tp.linear_map(xs[0], fn, axes, name)
         elif k == "contract":
             out = self._contract(op, xs, name)
-        elif k == "softmax":
-            out = tp.smooth(ops.causal_softmax, [xs[0]], [None], xs[0].axes, name=name)
-        elif k == "attend":
-            out = tp.bilinear(ops.attend, xs[0], xs[1], axes, name=name)
         elif k == "stream":
             out = xs[0]
         elif k == "residual":
@@ -429,28 +471,30 @@ class LimitModel:
         w = self._param(op, layer)
         if isinstance(w, GrownMatrix):
             return self._grown(w, x, transpose, out_dims, axes, name)
-        summed = [d for d in in_dims if self.layout.grows(d)]
-        n_out, n_in = len(p.out_dims), len(p.in_dims)
-        node = self.tape.bilinear(lambda ww, xx: ops.linear(xx, ww, n_out, n_in, 1.0, transpose), w, x, axes,
-                                  moment=tuple(summed), name=name)
-        if summed and self._fluct_step == 0:
-            self._fluctuation(node, w.value, x.value, summed, transpose, n_out, n_in)
+        summed = tuple(d for d in in_dims if self.layout.grows(d))
+        fn = self._fn(op)
+
+        def moment(ww, xx):
+            return fn(xx, ww)
+        node = self.tape.bilinear(moment, w, x, axes, moment=summed, name=name)
+        if summed and self._fluct_step == 0 and node.value.is_zero:
+            out = self._moment_fluctuation(moment, w.value, x.value, summed)
+            if out is not None:
+                self.fluctuations[node.name] = out
         return node
 
-    def _fluctuation(self, node: Node, a: Series, b: Series, summed, transpose, n_out, n_in) -> None:
-        """At init, a moment whose LLN limit is exactly zero (odd integrand) fluctuates by r^-1/2:
-        (1/sqrt n) sum_j (a_j b_j) -> N(0, base * E[a^2 b^2]) per output entry (independent coordinates)."""
+    def _moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
+        """At init, a moment ``fn(a, b)`` over growing dims whose LLN limit is exactly zero (odd integrand)
+        fluctuates by r^-1/2: (1/sqrt n) sum_j a_j b_j -> N(0, base * E[a^2 b^2]) per output entry
+        (independent coordinates). (exponent, RMS coefficient) of its leading order."""
         coef, power = self.layout.sum_factor(summed)
-        out = None
+        best = None
         for ea, ta in a.terms.items():
             for eb, tb in b.terms.items():
-                sq = ops.linear(tb.coef ** 2, ta.coef ** 2, n_out, n_in, 1.0, transpose) * coef
                 e = ea + eb + Fraction(power, 2)
-                rms = sq.mean().sqrt().item()
-                if out is None or e > out[0]:
-                    out = (e, rms)
-        if out is not None and node.value.is_zero:
-            self.fluctuations[node.name] = out
+                if best is None or e > best[0]:
+                    best = (e, (fn(ta.coef ** 2, tb.coef ** 2) * coef).mean().sqrt().item())
+        return best
 
     def _grown(self, w: GrownMatrix, x: Node, transpose: bool, out_dims, axes, name) -> Node:
         m = self.batch * self.positions
@@ -468,54 +512,47 @@ class LimitModel:
         return self.tape.record(node, [x], vjp)
 
     def _norm(self, op: Op, x: Node, layer: int, axes, name) -> Node:
-        over = op.attrs["over"]
-        n_over = len(over)
-        kind = op.attrs.get("norm_kind", "rms")
-        grows = [d for d in over if self.layout.grows(d)]
-        if kind == "l2" and grows:
-            base = math.prod(self.layout.base[d.name] for d in over)
-            out = self.tape.smooth(lambda a: ops.norm(a, n_over, None) / math.sqrt(base), [x], [0], axes,
-                                   shift=Fraction(-len(grows), 2), odd=True, name=name)
+        """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm
+        over growing dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""
+        def normalise(a):
+            return ops.run(op, [a], None, self.ctx)
+        grows = [d for d in op.attrs["over"] if self.layout.grows(d)]
+        if op.attrs.get("norm_kind", "rms") == "l2" and grows:
+            coef, power = self.layout.sum_factor(grows)
+            out = self._smooth(lambda a: normalise(a) / math.sqrt(coef), op, x, axes, name,
+                               shift=Fraction(-power, 2))
         else:
-            out = self.tape.smooth(lambda a: ops.norm(a, n_over, None, kind=kind), [x], [0], axes, odd=True, name=name)
+            out = self._smooth(normalise, op, x, axes, name)
         if op.param is not None:
-            out = self.tape.bilinear(lambda a, gw: a * gw, out, self._param(op, layer), axes, name=name)
+            out = self.tape.bilinear(ops.gain, out, self._param(op, layer), axes, name=name)
         return out
 
     def _contract(self, op: Op, xs, name) -> Node:
         a, b = xs
-        over = op.attrs["over"]
-        n_over = len(over)
-        lead = op.output.dims
-        axes = ("B", "P", "K") + tuple(lead)
-        grows = [d for d in over if self.layout.grows(d)]
-        node = self.tape.bilinear(lambda q, kk: ops.contract(q, kk, n_over, 1.0), a, b, axes, moment=tuple(grows),
-                                  name=name)
-        if grows and self._fluct_step == 0 and node.value.is_zero:
-            coef, power = self.layout.sum_factor(grows)
-            best = None
-            for ea, ta in a.value.terms.items():
-                for eb, tb in b.value.terms.items():
-                    sq = ops.contract(ta.coef ** 2, tb.coef ** 2, n_over, 1.0) * coef
-                    e = ea + eb + Fraction(power, 2)
-                    if best is None or e > best[0]:
-                        best = (e, sq.mean().sqrt().item())
-            if best is not None:
-                f = self.factor(op)
-                self.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
+        axes = ("B", "P", "K") + tuple(op.output.dims)
+        grows = tuple(d for d in op.attrs["over"] if self.layout.grows(d))
+        fn = self._fn(op)
+        node = self.tape.bilinear(fn, a, b, axes, moment=grows, name=name)
         f = self.factor(op)
+        if grows and self._fluct_step == 0 and node.value.is_zero:
+            best = self._moment_fluctuation(fn, a.value, b.value, grows)
+            if best is not None:
+                self.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
         return self.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
 
     def _residual(self, op: Op, xs, layer: int, axes, name) -> Node:
+        """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its
+        `normalized_residual` with a zero step leaves h unchanged before renormalising)."""
         x, branch = xs
         f = self.factor(op)
         if not op.attrs.get("normalized"):
             return self.tape.add(x, self.tape.scale(branch, f), name)
         step = self._param(op, layer)
         diff = self.tape.add(branch, self.tape.scale(x, Scalar(-1.0)))
-        moved = self.tape.scale(self.tape.bilinear(lambda d, a: d * a, diff, step, axes), f)
+        moved = self.tape.scale(self.tape.bilinear(ops.gain, diff, step, axes), f)
         h = self.tape.add(x, moved)
-        return self.tape.smooth(lambda a: ops.norm(a, 1, None), [h], [0], axes, odd=True, name=name)
+        zero, n_over = torch.zeros((), dtype=self.dtype), len(op.output.dims)
+        return self._smooth(lambda a: ops.normalized_residual(a, a, zero, n_over=n_over), op, h, axes, name)
 
     # ----- loss, backward, update ----------------------------------------------------------------
     def backward(self, targets: torch.Tensor) -> None:
@@ -608,11 +645,11 @@ class LimitModel:
                          term.parity)
 
     # ----- training --------------------------------------------------------------------------------
-    def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int) -> Trace:
+    def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:
         trace = Trace()
         self.fluctuations = trace.fluctuations
         for t in range(steps + 1):
-            values = self.forward(tokens, step=t)
+            values = self.forward(tokens, step=t, inputs=inputs)
             trace.values.append({k: v.value for k, v in values.items()})
             if t == steps:
                 break

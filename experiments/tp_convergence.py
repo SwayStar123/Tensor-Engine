@@ -82,17 +82,17 @@ def run(graph: str, opt: str, ratios, steps: int, lim_seeds: int, fin_seeds: int
                                                   base_depth=base_depth, base_lr=LR[opt], seed=s), steps)
                         for s in range(fin_seeds)])
         rows[r] = (lim, fin)
-    return rows
+    return rows, {t.name for t in g.tensors.values() if t.producer is None}
 
 
-def summarize(rows: dict, steps: int) -> list[str]:
+def summarize(rows: dict, steps: int, inputs=()) -> list[str]:
     """Per ratio: median and max relative error over tensors of (value at the last step, change since init
-    at the last step), skipping inputs and tiny quantities."""
+    at the last step), skipping the graph's ``inputs`` and tiny quantities."""
     lines = []
     for r, (lim, fin) in rows.items():
         errs_v, errs_d = [], []
         for k in lim:
-            if k[0] in ("tokens", "positions") or k not in fin:
+            if k[0] in inputs or k not in fin:
                 continue
             for i, errs in ((steps, errs_v), (2 * steps, errs_d)):
                 if lim[k][i] > 1e-6:
@@ -116,9 +116,10 @@ def main():
     ap.add_argument("--sample", type=int, default=2048)
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
-    rows = run(args.graph, args.opt, args.ratios, args.steps, args.lim_seeds, args.fin_seeds, args.virtual, args.sample)
+    rows, inputs = run(args.graph, args.opt, args.ratios, args.steps, args.lim_seeds, args.fin_seeds, args.virtual,
+                       args.sample)
     print(f"{args.graph} / {args.opt}: relative error |finite / limit - 1| at the last step")
-    for line in summarize(rows, args.steps):
+    for line in summarize(rows, args.steps, inputs):
         print("  " + line)
     if args.verbose:
         for r, (lim, fin) in rows.items():
