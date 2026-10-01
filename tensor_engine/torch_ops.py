@@ -16,10 +16,10 @@ from typing import Callable, Mapping
 import torch
 import torch.nn.functional as F
 
+from .activations import torch_functions
 from .graph import Dim, Op
 
-ACTIVATIONS = {"identity": lambda x: x, "relu": F.relu, "tanh": torch.tanh, "gelu": F.gelu,
-               "silu": F.silu, "sigmoid": torch.sigmoid}
+ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 
 
 def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: float = 1.0,

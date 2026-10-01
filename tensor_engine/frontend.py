@@ -43,6 +43,7 @@ import torch.fx as fx
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .activations import traced_functions, traced_methods, traced_modules
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Tensor
 from .parameterize import Rule
@@ -77,11 +78,10 @@ class Value:
     encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
 
 
-ACTIVATION_MODULES = {nn.ReLU: "relu", nn.GELU: "gelu", nn.SiLU: "silu", nn.Tanh: "tanh", nn.Sigmoid: "sigmoid",
-                      nn.Identity: "identity"}
-ACTIVATION_FUNCTIONS = {F.relu: "relu", torch.relu: "relu", F.gelu: "gelu", F.silu: "silu", torch.tanh: "tanh",
-                        F.tanh: "tanh", torch.sigmoid: "sigmoid", F.sigmoid: "sigmoid"}
-ACTIVATION_METHODS = {"relu": "relu", "tanh": "tanh", "sigmoid": "sigmoid"}
+# what traces to each activation (`activations.ACTIVATIONS`)
+ACTIVATION_MODULES = traced_modules()
+ACTIVATION_FUNCTIONS = traced_functions()
+ACTIVATION_METHODS = traced_methods()
 IDENTITY_MODULES = (nn.Dropout,)
 IDENTITY_FUNCTIONS = {F.dropout}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone", "detach"}
