@@ -172,6 +172,29 @@ class EngineOptimizer(torch.optim.Optimizer):
             muon = any(g["sphere"] and g["direction"] == "muon" for g in self.param_groups)
             self.walk_beta = 0.0 if schedule_free else (momentum if muon else betas[0])
             self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
+            # the pure-noise walk of this optimizer's own step (Muon's Nesterov momentum and
+            # orthogonalisation make it ~1.29x below the EMA formula, `momentum_walk`), calibrated per
+            # distinct (shape, update config); it depends on the matrix's aspect ratio (65-72 eta over
+            # 200 Muon steps). DoG divides by it (`walk_scale`), the anytime confinement test compares
+            # each matrix with its own.
+            walks, self.walk_window, self.sphere_ratio = {}, [], []
+            for g, ratio in zip(self.param_groups, self.ratios):
+                if not g["sphere"]:
+                    continue
+                for p in g["params"]:
+                    self.sphere_ratio.append(ratio)
+                    rows = p.shape[:g["out_ndim"]].numel()
+                    config = {k: v for k, v in g.items()
+                              if k in ("direction", "sphere", "per", "step", "side", "transform_args")}
+                    key = (rows, p.numel() // rows, repr(sorted(config.items())))
+                    if key not in walks:
+                        walks[key] = noise_walk(key[:2], config, (window,), device=p.device, betas=betas,
+                                                momentum=momentum, eps=eps, schedule_free=schedule_free)[window]
+                    self.walk_window.append(walks[key])
+            self.null_spread = math.sqrt(2 / sum(p.numel() for p, _ in self.anchors))
+            self.settle = math.ceil(3 / (1 - self.walk_beta)) if self.walk_beta > 0 else 0
+            mean_walk = math.sqrt(sum(w * w for w in self.walk_window) / len(self.walk_window))
+            self.walk_scale = mean_walk / momentum_walk(window, self.walk_beta)
         self.anytime = anytime
         if anytime:
             if not lr_free or schedule_free:
@@ -185,25 +208,6 @@ class EngineOptimizer(torch.optim.Optimizer):
             self.params = [p for g in self.param_groups for p in g["params"]]
             self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
             self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
-            # the noise walk depends on the matrix's aspect ratio (65-72 eta over 200 Muon steps): one
-            # calibration per distinct (shape, update config), each matrix compared with its own
-            walks, self.walk_window, self.sphere_ratio = {}, [], []
-            for g, ratio in zip(self.param_groups, self.ratios):
-                if not g["sphere"]:
-                    continue
-                for p in g["params"]:
-                    self.sphere_ratio.append(ratio)
-                    rows = p.shape[:g["out_ndim"]].numel()
-                    config = {k: v for k, v in g.items() if k in ("direction", "sphere", "per", "step", "side")}
-                    key = (rows, p.numel() // rows, tuple(sorted(config.items())))
-                    if key not in walks:
-                        walks[key] = noise_walk(key[:2], config, (window,), device=p.device, betas=betas,
-                                                momentum=momentum, eps=eps)[window]
-                    self.walk_window.append(walks[key])
-            self.null_spread = math.sqrt(2 / sum(p.numel() for p, _ in self.anchors))
-            self.settle = math.ceil(3 / (1 - self.walk_beta)) if self.walk_beta > 0 else 0
-            mean_walk = math.sqrt(sum(w * w for w in self.walk_window) / len(self.walk_window))
-            self.walk_scale = mean_walk / momentum_walk(window, self.walk_beta)
 
     @property
     def angle(self) -> float:
@@ -211,12 +215,10 @@ class EngineOptimizer(torch.optim.Optimizer):
         measured (`CurvatureFeedback`), else the DoG estimate."""
         if getattr(self, "eta_override", None) is not None:
             return self.eta_override
-        if self.anytime:
-            if self.t0 is not None:
-                from .sde import anytime
-                return self.eta0 * anytime(self.duration_rules, self.t + 1, self.t0)["lr"]
-            return self.r_max / (self.walk_scale * momentum_walk(self.t + 1, self.walk_beta))
-        return self.r_max / momentum_walk(self.t + 1, self.walk_beta)
+        if self.anytime and self.t0 is not None:
+            from .sde import anytime
+            return self.eta0 * anytime(self.duration_rules, self.t + 1, self.t0)["lr"]
+        return self.r_max / (self.walk_scale * momentum_walk(self.t + 1, self.walk_beta))
 
     @torch.no_grad()
     def displacement(self) -> float:

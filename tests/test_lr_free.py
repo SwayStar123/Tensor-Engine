@@ -36,7 +36,10 @@ def setup(schedule_free: bool):
 def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
     model, opt = setup(schedule_free)
     assert opt.walk_beta == (0.0 if schedule_free else 0.95)       # HyperP: Muon momentum on hidden matrices
-    assert opt.angle == pytest.approx(1e-2)                        # starts at r_eps
+    # starts at r_eps over the calibrated walk factor: Muon's walk is ~1.29x below the EMA formula over
+    # long windows (less over the first step); schedule-free z (no momentum): the formula is exact
+    assert opt.angle == pytest.approx(1e-2 / opt.walk_scale)
+    assert (0.7 < opt.walk_scale < 0.9) if not schedule_free else (opt.walk_scale == pytest.approx(1.0, rel=0.03))
     tokens = torch.randint(0, 32, (4, 16))
     losses, angles = [], []
     for _ in range(40):
@@ -49,8 +52,8 @@ def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
         angles.append(opt.angle)
     assert losses[-1] < losses[0]
     assert opt.displacement() > 1e-2 and opt.r_max >= opt.displacement() - 1e-9
-    # the angle is the distance moved over what momentum-filtered noise would move in as many steps
-    assert opt.angle == pytest.approx(opt.r_max / momentum_walk(opt.t + 1, opt.walk_beta))
+    # the angle is the distance moved over what this optimizer's noise would move in as many steps
+    assert opt.angle == pytest.approx(opt.r_max / (opt.walk_scale * momentum_walk(opt.t + 1, opt.walk_beta)))
     if schedule_free:
         assert max(angles) > 1e-2       # memoryless z steps: grows while the path is coherent
 
