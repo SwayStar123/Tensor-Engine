@@ -90,7 +90,7 @@ def test_noise_walk_matches_the_ema_formula_without_momentum():
     assert walk[10] == pytest.approx(math.sqrt(10), rel=0.05) and walk[50] == pytest.approx(math.sqrt(50), rel=0.05)
 
 
-def test_anytime_finds_the_noise_regime_and_decays_as_t_to_the_minus_half():
+def _anytime_model():
     geometry = PRESETS["hyperp"]
     graph = deep_transformer(modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
@@ -98,17 +98,36 @@ def test_anytime_finds_the_noise_regime_and_decays_as_t_to_the_minus_half():
     base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
-    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
-    opt = EngineOptimizer(groups, lr_free=True, anytime=True, window=40)
-    for _ in range(300):
-        tokens = torch.randint(0, 32, (4, 16))       # random tokens: pure noise, confined quickly
+    return model, param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
+
+
+def test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half():
+    """Training on one fixed batch drives the weights into a basin: the detector fires (after its first
+    possible check, so it detected something), then the angle decays as (t / t0)^-1/2."""
+    model, groups = _anytime_model()
+    opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=(8.0, 2.0), window=50, check_every=10)
+    tokens = torch.randint(0, 32, (4, 16))
+    for _ in range(600):
         (logits,), _ = model(tokens)
         opt.zero_grad()
         loss_fn([logits], tokens).backward()
         opt.step()
-    assert opt.t0 is not None and opt.t0 < 300
-    assert opt.angle == pytest.approx(opt.eta0 * (301 / opt.t0) ** -0.5)
+    assert opt.t0 is not None and opt.window < opt.t0 < 600
+    assert opt.angle == pytest.approx(opt.eta0 * (601 / opt.t0) ** -0.5)
     before = [p.detach().clone() for p in opt.params]
-    with opt.use_average():
+    with opt.use_average(2.0):
         assert any(not torch.equal(p, b) for p, b in zip(opt.params, before))
     assert all(torch.equal(p, b) for p, b in zip(opt.params, before))
+
+
+def test_anytime_does_not_fire_on_a_random_walk():
+    """Pure-noise gradients: a random walk on the sphere is not confinement (the curvature-corrected
+    null). Before the audit's fix the detector fired on this."""
+    model, groups = _anytime_model()
+    opt = EngineOptimizer(groups, lr_free=True, anytime=True, window=50, check_every=10)
+    torch.manual_seed(1)
+    for _ in range(400):
+        for p in opt.params:
+            p.grad = torch.randn_like(p)
+        opt.step()
+    assert opt.t0 is None

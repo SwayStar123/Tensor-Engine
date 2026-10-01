@@ -133,18 +133,22 @@ class EngineOptimizer(torch.optim.Optimizer):
     * Signal regime: angle-DoG as above, with the walk calibrated by running this optimizer's own step
       on pure-noise gradients (`noise_walk`; Muon's walk is ~1.29x below the EMA formula).
     * The noise regime starts when the sphere matrices are confined: their angle over the last
-      ``window`` steps is below the calibrated pure-noise walk (kappa < 1, checked every 50 steps).
+      ``window`` steps is below the pure-noise walk at the current angle (kappa < 1, checked every
+      ``check_every`` steps). The noise walk is calibrated on a flat sphere and corrected for the
+      sphere's own curvature: a free walk of angle Theta ends at arccos(exp(-Theta^2 / 2)) (within ~2-3%
+      of simulation up to 2^-5); without the correction a pure random walk reads as confined at real
+      angles (audit). Measured onset: steps ~150-250, varying with width and depth (findings).
     * From then (step t0, angle eta0) the engine's duration rules rendered anytime (`sde.anytime`):
       eta = eta0 (t / t0)^-1/2.
-    * A polynomial average of the parameters (weights ~ t^``average_power``; the window, ~t / (r + 1),
-      grows with t as the rules' 1 - beta ~ 1/t says), renormalised to each sphere; evaluate inside
-      `use_average`. r ~ 8 was best at two widths and every length 500-8000; 4-16 within ~0.005.
+    * Polynomial averages of the parameters (weights ~ t^r; the window, ~t / (r + 1), grows with t),
+      renormalised to each sphere; evaluate inside `use_average(r)`. ``average_power``: one r or a
+      tuple of them (kept in parallel, e.g. to choose r on held-out data); the first is the default.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
                  sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
-                 anytime: bool = False, average_power: float = 8.0, window: int = 200):
+                 anytime: bool = False, average_power=8.0, window: int = 100, check_every: int = 25):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
                         per="matrix", step="raw", out_ndim=1, side="in")
         super().__init__(groups, defaults)
@@ -168,19 +172,21 @@ class EngineOptimizer(torch.optim.Optimizer):
                 raise ValueError("anytime needs lr_free and is not combined with schedule_free")
             from .sde import schedule
             self.duration_rules = schedule(normalises_gradient=True)
-            self.average_power, self.window = average_power, window
+            powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
+            self.average_powers, self.window, self.check_every = powers, window, check_every
             self.t0, self.eta0, self.etas = None, None, []
-            self.snapshots: deque = deque(maxlen=window // 10 + 1)
+            self.snapshots: deque = deque(maxlen=window // check_every + 1)
             self.params = [p for g in self.param_groups for p in g["params"]]
             self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
-            self.average = [p.detach().clone() for p in self.params]
+            self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
             # the noise walk depends on the matrix's aspect ratio (65-72 eta over 200 Muon steps): one
             # calibration per distinct (shape, update config), each matrix compared with its own
-            walks, self.walk_window = {}, []
-            for g in self.param_groups:
+            walks, self.walk_window, self.sphere_ratio = {}, [], []
+            for g, ratio in zip(self.param_groups, self.ratios):
                 if not g["sphere"]:
                     continue
                 for p in g["params"]:
+                    self.sphere_ratio.append(ratio)
                     rows = p.shape[:g["out_ndim"]].numel()
                     config = {k: v for k, v in g.items() if k in ("direction", "sphere", "per", "step", "side")}
                     key = (rows, p.numel() // rows, tuple(sorted(config.items())))
@@ -188,6 +194,8 @@ class EngineOptimizer(torch.optim.Optimizer):
                         walks[key] = noise_walk(key[:2], config, (window,), device=p.device, betas=betas,
                                                 momentum=momentum, eps=eps)[window]
                     self.walk_window.append(walks[key])
+            self.null_spread = math.sqrt(2 / sum(p.numel() for p, _ in self.anchors))
+            self.settle = math.ceil(3 / (1 - self.walk_beta)) if self.walk_beta > 0 else 0
             mean_walk = math.sqrt(sum(w * w for w in self.walk_window) / len(self.walk_window))
             self.walk_scale = mean_walk / momentum_walk(window, self.walk_beta)
 
@@ -228,26 +236,34 @@ class EngineOptimizer(torch.optim.Optimizer):
 
     @torch.no_grad()
     def _anytime_update(self, eta: float) -> None:
-        c = (self.average_power + 1) / (self.t + self.average_power)
-        for a, p in zip(self.average, self.params):
-            a.mul_(1 - c).add_(p.detach(), alpha=c)
-            if id(p) in self.on_sphere:                   # extrinsic mean: back to the radius
-                a.mul_(p.norm() / a.norm().clamp_min(1e-30))
+        for r, average in self.averages.items():
+            c = (r + 1) / (self.t + r)
+            for a, p in zip(average, self.params):
+                a.mul_(1 - c).add_(p.detach(), alpha=c)
+                if id(p) in self.on_sphere:               # extrinsic mean: back to the radius
+                    a.mul_(p.norm() / a.norm().clamp_min(1e-30))
         if self.t0 is not None:
             return
         self.etas.append(eta)
         self.r_max = max(self.r_max, self.displacement())
         sphere = [p for p, _ in self.anchors]
-        if self.t % 10 == 0:
+        if self.t % self.check_every == 0:
             self.snapshots.append((self.t, [p.detach().clone() for p in sphere]))
-        if self.t % 50 == 0 and self.t > self.window:
+        # the window must start after the momentum filter has settled (beta^t < e^-3): before that the
+        # walk is not the stationary one the noise reference was calibrated on
+        if self.t % self.check_every == 0 and self.t >= self.window + self.settle:
             past = next((snap for s, snap in self.snapshots if s == self.t - self.window), None)
             if past is None:
                 return
             moved = sum(_angle(p, q) ** 2 for p, q in zip(sphere, past))
             eta_rms = math.sqrt(sum(e * e for e in self.etas[-self.window:]) / self.window)
-            noise = sum((eta_rms * w) ** 2 for w in self.walk_window)
-            if moved < noise:                                # confined: the noise regime starts
+            # each matrix's pure-noise walk at its own angle (ratio x eta), curvature-corrected
+            noise = sum(math.acos(math.exp(-(eta_rms * ratio * w) ** 2 / 2)) ** 2
+                        for ratio, w in zip(self.sphere_ratio, self.walk_window))
+            # significant at 3 standard errors: a random walk over D coordinates has |displacement|^2
+            # fluctuating by sqrt(2 / D) relative (the geodesic correction's own residual, <~1% at
+            # operating angles 2^-6..2^-7, is not included)
+            if moved < noise * (1 - 3 * self.null_spread):   # confined: the noise regime starts
                 self.t0, self.eta0 = self.t, eta
 
     @staticmethod
@@ -369,13 +385,14 @@ class EngineOptimizer(torch.optim.Optimizer):
         return u
 
     @contextlib.contextmanager
-    def use_average(self):
+    def use_average(self, power=None):
         """Temporarily put the averaged point into the parameters (for evaluation): schedule-free's x,
-        or the anytime polynomial average."""
+        or an anytime polynomial average (``power``: which r; default the first)."""
         if self.anytime:
+            average = self.averages[self.average_powers[0] if power is None else power]
             with torch.no_grad():
                 saved = [p.detach().clone() for p in self.params]
-                for p, a in zip(self.params, self.average):
+                for p, a in zip(self.params, average):
                     p.copy_(a)
             try:
                 yield
