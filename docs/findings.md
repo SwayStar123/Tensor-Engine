@@ -30,6 +30,8 @@ The dated log below is the record; this section is what is currently believed, a
     `experiments/peak_horizon.py`).
 
 **Single seed and/or pre-fix (likely, not established):**
+- nGPT-preset results: per-row spheres normalised W_o (and, without stream ops, embeddings / W_down) along
+  the wrong axis until the stream side was derived from graph structure (commit after 62f68a3).
 - Per-group lr constants (~0.05 nats, transfer across width); HyperP best of the geometry presets;
   nGPT stream hurts at this scale.
 - Calculus-derived lr transfer (Adam / Muon / Shampoo / Lion); SOAP's drift explained by the

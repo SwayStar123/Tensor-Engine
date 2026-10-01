@@ -2,13 +2,14 @@
 
 Every param group carries, besides ``lr`` (and ``eps``), how its parameter is updated:
 ``direction`` ("adam", "muon", or another `torch_precond.KINDS` transform), ``sphere`` (kept at its init radius), ``per`` ("matrix" or
-"row") and ``step`` ("normalized": the step is rescaled to lr * radius; "raw": the direction's own
-step), and ``out_ndim``: how many leading dims are output dims (the rest are the fan-in), so a
-(heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model) matrix; ``side``: for
-per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out vectors, columns).
-nGPT normalises the vectors along the model (residual stream) dimension, which is the fan-in of
-W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
-`update_config` gives these from the engine descriptor.
+"row") and ``step`` ("normalized", the default as in `Sphere`: the step is rescaled to lr * radius;
+"raw": the direction's own step), and ``out_ndim``: how many leading dims are output dims (the rest
+are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
+matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
+vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
+the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
+`update_config` gives these from the engine descriptor (the side from the graph's structure,
+`torch_bridge.stream_sides`).
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import torch
 
 from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import ADAM, Elementwise, Identity, Kronecker, Optimizer, Orthogonal, Rotated, Sphere
+from .walk import noise_walk as derived_walk
 
 
 NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic: s -> a s + b s^3 + c s^5 per singular value
@@ -61,9 +63,9 @@ def noise_walk(shape, group: dict, windows, steps: int = 600, eta: float = 1e-3,
                **kwargs) -> dict:
     """Angle moved over each window of steps, in units of the step angle, by an `EngineOptimizer` step
     configured like ``group`` (direction, sphere, ...) on pure-noise gradients, simulated: the test
-    oracle for the derived walk (`walk.noise_walk`), and the fallback for steps it does not cover
-    (raw, unnormalised sphere steps, whose angle depends on the radius; the simulation's radius is ~1
-    per row, not the parameter's own)."""
+    oracle for the derived walk (`walk.noise_walk`). Step-angle units presume normalised steps; with
+    raw steps the result is the angle per unit lr at this simulation's radius (~1 per row), which is
+    why lr_free rejects them (`EngineOptimizer`)."""
     gen = torch.Generator(device=device).manual_seed(seed)
     w = torch.nn.Parameter(torch.randn(*shape, generator=gen, device=device) / math.sqrt(shape[1]))
     opt = EngineOptimizer([{**group, "params": [w], "lr": eta, "out_ndim": 1}], **kwargs)
@@ -99,10 +101,10 @@ def _direction(opt: Optimizer, matrix: bool) -> tuple[str, dict]:
     raise ValueError(f"no torch execution for {opt.name} (transform {transform})")
 
 
-def update_config(optimizer: Optimizer, param, matrix: bool, stream_dims=frozenset()) -> dict:
-    """How the engine descriptor updates one parameter (``param``: the engine Param; ``stream_dims``:
-    the dims of residual streams, which pick the side of per-row spheres)."""
-    side = "out" if set(param.out_dims) <= set(stream_dims) and not set(param.in_dims) <= set(stream_dims) else "in"
+def update_config(optimizer: Optimizer, param, matrix: bool, side: str = "in") -> dict:
+    """How the engine descriptor updates one parameter (``param``: the engine Param; ``side``: which of
+    its vectors run along the residual stream, the unit vectors of a per-row sphere, "in" or "out":
+    `torch_bridge.stream_sides`)."""
     if isinstance(optimizer, Sphere):
         inner = optimizer.direction_for(param) if matrix else ADAM
         kind, args = _direction(inner, matrix)
@@ -139,7 +141,12 @@ class EngineOptimizer(torch.optim.Optimizer):
     is how far t steps of pure noise move, in step units, after the optimizer's own momentum filter
     (`momentum_walk`; sqrt(t) without momentum). At the best constant angle the path is exactly as
     coherent as momentum alone makes it (docs/findings.md). ``r_eps``: the starting angle (radians;
-    insensitive over ~10x); ``measure_every``: steps between angle measurements.
+    insensitive over ~10x); ``measure_every``: steps between angle measurements. Sphere groups must
+    take normalised steps: a raw step's angle, lr |u_row| / radius, depends on the size of the
+    direction u, which moves with the gradient's signal-to-noise ratio (Adam's |m / sqrt(v)| per
+    entry: ~sqrt((1 - beta1) / (1 + beta1)) on pure noise, ~1 on a steady signal). No fixed
+    conversion then makes eta an angle, and DoG's comparison of the distance moved with the noise walk
+    in step units would confound larger steps with a more coherent path.
 
     ``anytime=True`` (with ``lr_free``; not schedule-free): no learning rate and no planned training
     length, so every checkpoint of one run is usable (docs/findings.md, "Duration-free lr-free").
@@ -163,7 +170,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                  sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
                  anytime: bool = False, average_power=8.0, window: int = 100, check_every: int = 25):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
-                        per="matrix", step="raw", out_ndim=1, side="in")
+                        per="matrix", step="normalized", out_ndim=1, side="in")
         super().__init__(groups, defaults)
         self.schedule_free, self.sf_beta, self.sf_r = schedule_free, sf_beta, sf_r
         self.virtual_radius = virtual_radius
@@ -176,6 +183,12 @@ class EngineOptimizer(torch.optim.Optimizer):
             self.anchors = [(p, p.detach().clone()) for g in self.param_groups if g["sphere"] for p in g["params"]]
             if not self.anchors:
                 raise ValueError("lr_free measures angles on sphere parameters; the optimizer has none")
+            raw = [g.get("name", i) for i, g in enumerate(self.param_groups) if g["sphere"] and g["step"] == "raw"]
+            if raw:
+                raise ValueError(
+                    f"lr_free sets one global step angle, but sphere groups {raw} take raw steps, whose angle "
+                    "(lr |u_row| / radius) depends on the direction's size, which changes with the gradient's "
+                    "signal-to-noise ratio; no lr is an angle there. Use Sphere(..., step='normalized').")
             muon = any(g["sphere"] and g["direction"] == "muon" for g in self.param_groups)
             self.walk_beta = 0.0 if schedule_free else (momentum if muon else betas[0])
             self.t, self.r_max, self.r_eps, self.measure_every = 0, r_eps, r_eps, measure_every
@@ -194,7 +207,8 @@ class EngineOptimizer(torch.optim.Optimizer):
                               if k in ("direction", "sphere", "per", "step", "side", "transform_args")}
                     key = (rows, p.numel() // rows, repr(sorted(config.items())), g["betas"], g["momentum"])
                     if key not in walks:
-                        walks[key] = self._noise_walk(key[:2], config, window, g, device=p.device)
+                        walks[key] = derived_walk(*key[:2], config, (window,), betas=g["betas"],
+                                                  momentum=g["momentum"], schedule_free=schedule_free)[window]
                     self.walk_window.append(walks[key])
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
             # (a lower bound when the matrices' step sizes differ)
@@ -215,16 +229,6 @@ class EngineOptimizer(torch.optim.Optimizer):
             self.params = [p for g in self.param_groups for p in g["params"]]
             self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
             self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
-
-    def _noise_walk(self, shape, config: dict, window: int, group: dict, device) -> float:
-        """Pure-noise walk over ``window`` steps of a sphere matrix updated like ``config``: derived for
-        normalised steps (`walk.noise_walk`), simulated otherwise (`noise_walk`)."""
-        if config["step"] == "normalized":
-            from .walk import noise_walk as derived
-            return derived(*shape, config, (window,), betas=group["betas"], momentum=group["momentum"],
-                           schedule_free=self.schedule_free)[window]
-        return noise_walk(shape, config, (window,), device=device, betas=group["betas"], momentum=group["momentum"],
-                          eps=group["eps"], schedule_free=self.schedule_free)[window]
 
     @property
     def angle(self) -> float:

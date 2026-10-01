@@ -69,6 +69,26 @@ def test_lr_free_needs_sphere_parameters():
         EngineOptimizer(param_groups(model, 1.0, optimizer=geometry.optimizer), lr_free=True)
 
 
+def test_lr_free_rejects_raw_sphere_steps():
+    """A raw sphere step's angle depends on the direction's size (Adam's |m / sqrt(v)| shrinks on noise),
+    so no lr is an angle: lr_free refuses nGPT's raw steps. Groups that do not say take normalised
+    steps, as `Sphere` does by default."""
+    geometry = PRESETS["ngpt"]
+    graph = deep_transformer(stream=geometry.stream)
+    d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, geometry.optimizer, geometry.gauge)
+    model = GraphModel(graph, d, rules, Shape({"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32},
+                                              {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)
+    assert any(g["sphere"] and g["step"] == "raw" for g in groups)
+    with pytest.raises(ValueError, match="raw steps"):
+        EngineOptimizer(groups, lr_free=True)
+    EngineOptimizer(groups)                                   # with a learning rate they are fine
+    w = torch.nn.Parameter(torch.randn(8, 8))
+    opt = EngineOptimizer([{"params": [w], "lr": 1.0, "sphere": True}], lr_free=True)
+    assert opt.param_groups[0]["step"] == "normalized"
+
+
 def test_curvature_feedback_sets_the_angle():
     from tensor_engine.torch_optim import CurvatureFeedback
     model, opt = setup(schedule_free=True)

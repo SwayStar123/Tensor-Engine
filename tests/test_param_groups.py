@@ -6,11 +6,11 @@ import torch.nn.functional as F
 from tensor_engine import ADAM, Sphere, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_bridge import param_groups
+from tensor_engine.torch_bridge import param_groups, stream_sides
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import deep_transformer
-from .torch_models import GPT
+from .models import deep_transformer, mlp
+from .torch_models import GPT, Llama
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 ROW_SPHERE = Sphere(ADAM, per="row", step="raw")     # nGPT's optimizer on a prenorm model
@@ -68,6 +68,91 @@ def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():
     wte = groups["wte.weight"]
     assert (wte["side"], wte["out_ndim"]) == ("in", 1)          # rows of the (vocab, d) storage
     assert groups["h.0.c_out.weight"]["side"] == "out"           # writes the stream: fan-out vectors
+
+
+# nGPT's sides: the residual-stream vectors are the fan-in of weights that read the stream (q / k / v,
+# up / gate, head) and the fan-out of weights that write it (embeddings, attention output, down)
+GPT_SIDES = {"wte.weight": "out", "wpe.weight": "out", "h.0.c_attn.weight": "in", "h.0.c_proj.weight": "out",
+             "h.0.c_fc.weight": "in", "h.0.c_out.weight": "out", "lm_head.weight": "in"}
+LLAMA_SIDES = {"tok.weight": "out", "blocks.0.wq.weight": "in", "blocks.0.wk.weight": "in",
+               "blocks.0.wv.weight": "in", "blocks.0.wo.weight": "out", "blocks.0.w1.weight": "in",
+               "blocks.0.w3.weight": "in", "blocks.0.w2.weight": "out", "out.weight": "in"}
+
+
+def _trace(model, stacks):
+    """A traced GPT or Llama: one representative block with ``stacks``, else two plain blocks."""
+    stack = {"gpt": "h", "llama": "blocks"}[model]
+    cls = {"gpt": GPT, "llama": Llama}[model]
+    n_layer = 1 if stacks else 2
+    t = trace(lambda w: cls(w, n_layer=n_layer), lambda m: (torch.randint(0, 64, (2, 32)),), (32, 64),
+              {"idx": "BT"}, stacks={stack: "depth"} if stacks else None)
+    return t, n_layer
+
+
+@pytest.mark.parametrize("stacks", [True, False], ids=["stacks", "plain"])
+@pytest.mark.parametrize("model", ["gpt", "llama"])
+def test_traced_stream_sides_are_ngpts(model, stacks):
+    """The side is read from the graph's structure (which side of a weight connects to the residual stream),
+    not from dim names: a traced d -> d weight has the same dim on both sides, and without ``stacks``
+    there is no declared stream at all, only adds."""
+    t, n_layer = _trace(model, stacks)
+    expected = GPT_SIDES if model == "gpt" else LLAMA_SIDES
+    sides = stream_sides(t.graph)
+    for block in range(n_layer):
+        for name, side in expected.items():
+            assert sides[name.replace(".0.", f".{block}.")] == side, name
+
+
+def test_hand_built_stream_sides_are_ngpts():
+    expected = {"embed": "out", "W_q": "in", "W_k": "in", "W_v": "in", "W_o": "out", "W_up": "in", "W_down": "out",
+                "unembed": "in"}
+    for stream in ("prenorm", "normalized"):
+        assert stream_sides(deep_transformer(stream=stream)) == expected
+    # tied: both uses (embedding writes, transposed head reads) put the stream on the weight's fan-out
+    tied = stream_sides(deep_transformer(tied=True))
+    assert tied["embed"] == "out" and "unembed" not in tied
+    # no residual stream: every weight falls back to its fan-in vectors
+    assert set(stream_sides(mlp()).values()) == {"in"}
+
+
+# the torch dim holding each weight's stream vectors: torch stores nn.Linear as (fan-out, fan-in) and
+# nn.Embedding as (vocab, d), so stream vectors are rows (norm over dim 1) except for writers' columns
+GPT_STREAM_NORM_DIM = {"wte.weight": 1, "wpe.weight": 1, "c_attn.weight": 1, "c_proj.weight": 0, "c_fc.weight": 1,
+                       "c_out.weight": 0, "lm_head.weight": 1}
+
+
+@pytest.mark.parametrize("stacks", [True, False], ids=["stacks", "plain"])
+def test_per_row_sphere_keeps_each_stream_vector_norm(stacks):
+    t, _ = _trace("gpt", stacks)
+    d = derive_for(t.graph, ROW_SPHERE)
+    assert d.issues == []
+    rules = parameterize(d, ROW_SPHERE)
+    torch.manual_seed(0)
+    model = GPT(64, n_layer=2, block_size=32)
+    depths = {"depth": 2} if stacks else None
+    t.init_(model, rules, 64, depths=depths)
+    groups = t.param_groups(model, rules, 64, 1e-2, 1e-8, depths=depths, optimizer=ROW_SPHERE)
+    params = dict(model.named_parameters())
+    stream_dim = {name: dim for name in params for suffix, dim in GPT_STREAM_NORM_DIM.items()
+                  if name.endswith(suffix)}
+    assert {g["name"] for g in groups if g["sphere"]} == set(stream_dim)
+    start = {name: params[name].detach().norm(dim=dim) for name, dim in stream_dim.items()}
+    across = params["h.0.c_proj.weight"].detach().norm(dim=1)
+    opt = EngineOptimizer(groups)
+    tokens = torch.randint(0, 64, (4, 32))
+    losses = []
+    for _ in range(8):
+        logits = model(tokens)
+        loss = F.cross_entropy(logits[:, :-1].flatten(0, 1), tokens[:, 1:].flatten())
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        losses.append(loss.item())
+    assert losses[-1] < losses[0]
+    for name, dim in stream_dim.items():
+        assert torch.allclose(params[name].detach().norm(dim=dim), start[name], rtol=1e-4), name
+    # the square c_proj's other vectors (its rows, along the attention output) are not held fixed
+    assert not torch.allclose(params["h.0.c_proj.weight"].detach().norm(dim=1), across, rtol=1e-4)
 
 
 def test_graph_model_groups_are_the_bridge_groups():
