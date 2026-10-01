@@ -19,24 +19,14 @@ from functools import lru_cache
 
 import numpy as np
 
+from .activations import numpy_functions
 from .claims import ACT_RELU_FORWARD
 
 _NODES, _WEIGHTS = np.polynomial.hermite_e.hermegauss(120)     # probabilists' Hermite: E over N(0, 1)
 _WEIGHTS = _WEIGHTS / _WEIGHTS.sum()
 
 
-def _erf(x):
-    return np.vectorize(math.erf)(x)
-
-
-ACTIVATIONS = {
-    "identity": lambda x: x,
-    "relu": lambda x: np.maximum(x, 0.0),
-    "gelu": lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
-    "silu": lambda x: x / (1.0 + np.exp(-x)),
-    "sigmoid": lambda x: 1.0 / (1.0 + np.exp(-x)),
-    "tanh": np.tanh,
-}
+ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTIVATIONS`)
 
 
 def gaussian_mean(f) -> float:

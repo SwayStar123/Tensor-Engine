@@ -19,6 +19,7 @@ import copy
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+from .activations import of_scale
 from .exponents import ONE, Mono, Number
 
 
@@ -86,10 +87,10 @@ class Op:
     attrs: dict = field(default_factory=dict)
 
 
-# Elementwise nonlinearities. Homogeneous ones pass any scale through; the others
-# only behave as intended (neither saturated nor linearised) at O(1) inputs.
-HOMOGENEOUS = {"identity", "relu"}
-BOUNDED_INPUT = {"tanh", "gelu", "silu", "sigmoid"}
+# Elementwise nonlinearities by scale class (`activations.ACTIVATIONS`). Homogeneous ones pass any scale
+# through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
+HOMOGENEOUS = of_scale("homogeneous")
+BOUNDED_INPUT = of_scale("bounded_input")
 
 INPUT_ENCODINGS = ("one_hot", "position_index", "dense")    # `Graph.input`
 SOFTMAX_MASKS = ("causal", "none")                          # `Graph.softmax`
