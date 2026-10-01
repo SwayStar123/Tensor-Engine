@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from .claims import ALIGNED_UPDATE_ACTION, LINEAR_INIT_FORWARD, SUM_OF_MEAN_PLUS_NOISE
 from .exponents import ONE, Mono, frac, mono_max
 from .graph import BOUNDED_INPUT, Graph, Op, total_size
 
@@ -111,8 +112,8 @@ class ParamScales:
 # ----- gains of a sum over `size` terms (all exponents) -------------------------------------
 
 def init_gain(size: Mono) -> Mono:
-    """Sum of `size` independent random terms (CLT)."""
-    return size / 2
+    """Sum of `size` independent random terms (CLT): the noise term of `claims.SUM_OF_MEAN_PLUS_NOISE`."""
+    return size * SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
 
 
 def sum_gains(size: Mono, how: str, diluted_by: Mono = ONE) -> list[Mono]:
@@ -135,7 +136,9 @@ def sum_gains(size: Mono, how: str, diluted_by: Mono = ONE) -> list[Mono]:
         independent = diluted_by
     else:
         independent = size * frac(how)
-    coherent, random = size - independent / 2, size / 2
+    # claims.SUM_OF_MEAN_PLUS_NOISE: E[(sum (m + xi_j))^2] = K^2 m^2 + K s^2, with a common part of
+    # relative size m = K_eff^-1/2 and unit noise
+    coherent, random = SUM_OF_MEAN_PLUS_NOISE.exponent(size=size, mean=-independent / 2, noise=ONE)
     if random.le(coherent):
         return [coherent]
     if coherent.le(random):
@@ -163,6 +166,8 @@ def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE) -> list[Mo
     """
     if how == "flat":
         return [fi - fi.min(fo) / 2]
+    if how == "aligned":                 # claims.ALIGNED_UPDATE_ACTION
+        return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
     return sum_gains(fi, "diluted" if how == "sign" else how, positions)
 
 
@@ -243,7 +248,8 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
         if p.sigma is None:
             # zero init: exactly zero at init; downstream ops see the size it grows to
             return [p.grown + gain + x + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op))]
-        return [p.sigma + init_gain(fi) + x + k]
+        (out,) = LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x)
+        return [out + k]
     if kind == "bias":
         return [x, p.grown if p.sigma is None else p.sigma]     # zero init: downstream sees its grown size
     if kind == "act":
