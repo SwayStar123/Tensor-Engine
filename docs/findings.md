@@ -170,6 +170,20 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   It now normalises over all of the stream's feature dims. Only executed models with multi-dim
   normalised streams change (none in the existing experiments); derivations are unaffected.
 
+- **Graph inputs declare their encoding.** GraphModel treated every graph input as one-hot token ids
+  (base gain 1, prediction "selects one column", input correlation 1/size) and recognised a position
+  index only by the input's name. Inputs now declare an encoding: one_hot, position_index or dense. Two
+  corrections follow: a dense input (Fourier features, image patches) gets the CLT base gain 1/sqrt(base
+  fan-in) instead of 1 (it would otherwise start at RMS sqrt(fan-in)), and a position-index input has
+  cross-position correlation 0 instead of 1/ctx, since different positions never share an index; the
+  latter lowers the predicted rho downstream (e.g. 0.047 -> 0.016 after the embedding sum at ctx=16) and
+  the unit-scaling attention constants that depend on it. Dense inputs are assumed unit-RMS, independent
+  and zero-mean across positions (an approximation for images). Derivations are unaffected.
+
+- **A traced bias is zero-initialised only if the module's bias is zero.** The frontend declared every
+  traced bias zero-init (Graph.bias's default) although nn.Linear / nn.Conv biases start uniform; it now
+  passes the recorded init (another agent's edit, committed during the refactor's integration).
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**

@@ -4,11 +4,11 @@
   dim n32: n
   dim f10: 1
   param fc1.weight: out=(n32) in=(f32) zero=False
-  param fc1.bias: out=(n32) in=() zero=True
+  param fc1.bias: out=(n32) in=() zero=False
   param fc2.weight: out=(n32) in=(n32) zero=False
-  param fc2.bias: out=(n32) in=() zero=True
+  param fc2.bias: out=(n32) in=() zero=False
   param head.weight: out=(f10) in=(n32) zero=False
-  param head.bias: out=(f10) in=() zero=True
+  param head.bias: out=(f10) in=() zero=False
   input x: (f32) dense
   op linear (x) -> fc1.weight[n32] param=fc1.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (fc1.weight) -> fc1.bias[n32] param=fc1.bias 
@@ -42,27 +42,27 @@
   param h.0.ln_1.weight: out=(n32) in=() zero=False
   param h.0.ln_1.bias: out=(n32) in=() zero=True
   param h.0.c_attn.weight: out=(n96) in=(n32) zero=False
-  param h.0.c_attn.bias: out=(n96) in=() zero=True
+  param h.0.c_attn.bias: out=(n96) in=() zero=False
   param h.0.c_proj.weight: out=(n32) in=(n32) zero=False
-  param h.0.c_proj.bias: out=(n32) in=() zero=True
+  param h.0.c_proj.bias: out=(n32) in=() zero=False
   param h.0.ln_2.weight: out=(n32) in=() zero=False
   param h.0.ln_2.bias: out=(n32) in=() zero=True
   param h.0.c_fc.weight: out=(n128) in=(n32) zero=False
-  param h.0.c_fc.bias: out=(n128) in=() zero=True
+  param h.0.c_fc.bias: out=(n128) in=() zero=False
   param h.0.c_out.weight: out=(n32) in=(n128) zero=False
-  param h.0.c_out.bias: out=(n32) in=() zero=True
+  param h.0.c_out.bias: out=(n32) in=() zero=False
   param h.1.ln_1.weight: out=(n32) in=() zero=False
   param h.1.ln_1.bias: out=(n32) in=() zero=True
   param h.1.c_attn.weight: out=(n96) in=(n32) zero=False
-  param h.1.c_attn.bias: out=(n96) in=() zero=True
+  param h.1.c_attn.bias: out=(n96) in=() zero=False
   param h.1.c_proj.weight: out=(n32) in=(n32) zero=False
-  param h.1.c_proj.bias: out=(n32) in=() zero=True
+  param h.1.c_proj.bias: out=(n32) in=() zero=False
   param h.1.ln_2.weight: out=(n32) in=() zero=False
   param h.1.ln_2.bias: out=(n32) in=() zero=True
   param h.1.c_fc.weight: out=(n128) in=(n32) zero=False
-  param h.1.c_fc.bias: out=(n128) in=() zero=True
+  param h.1.c_fc.bias: out=(n128) in=() zero=False
   param h.1.c_out.weight: out=(n32) in=(n128) zero=False
-  param h.1.c_out.bias: out=(n32) in=() zero=True
+  param h.1.c_out.bias: out=(n32) in=() zero=False
   param ln_f.weight: out=(n32) in=() zero=False
   param ln_f.bias: out=(n32) in=() zero=True
   param lm_head.weight: out=(f64) in=(n32) zero=False
@@ -171,27 +171,27 @@
   param h.0.ln_1.weight: out=(n32) in=() zero=False
   param h.0.ln_1.bias: out=(n32) in=() zero=True
   param h.0.c_attn.weight: out=(n96) in=(n32) zero=False
-  param h.0.c_attn.bias: out=(n96) in=() zero=True
+  param h.0.c_attn.bias: out=(n96) in=() zero=False
   param h.0.c_proj.weight: out=(n32) in=(n32) zero=False
-  param h.0.c_proj.bias: out=(n32) in=() zero=True
+  param h.0.c_proj.bias: out=(n32) in=() zero=False
   param h.0.ln_2.weight: out=(n32) in=() zero=False
   param h.0.ln_2.bias: out=(n32) in=() zero=True
   param h.0.c_fc.weight: out=(n128) in=(n32) zero=False
-  param h.0.c_fc.bias: out=(n128) in=() zero=True
+  param h.0.c_fc.bias: out=(n128) in=() zero=False
   param h.0.c_out.weight: out=(n32) in=(n128) zero=False
-  param h.0.c_out.bias: out=(n32) in=() zero=True
+  param h.0.c_out.bias: out=(n32) in=() zero=False
   param h.1.ln_1.weight: out=(n32) in=() zero=False
   param h.1.ln_1.bias: out=(n32) in=() zero=True
   param h.1.c_attn.weight: out=(n96) in=(n32) zero=False
-  param h.1.c_attn.bias: out=(n96) in=() zero=True
+  param h.1.c_attn.bias: out=(n96) in=() zero=False
   param h.1.c_proj.weight: out=(n32) in=(n32) zero=False
-  param h.1.c_proj.bias: out=(n32) in=() zero=True
+  param h.1.c_proj.bias: out=(n32) in=() zero=False
   param h.1.ln_2.weight: out=(n32) in=() zero=False
   param h.1.ln_2.bias: out=(n32) in=() zero=True
   param h.1.c_fc.weight: out=(n128) in=(n32) zero=False
-  param h.1.c_fc.bias: out=(n128) in=() zero=True
+  param h.1.c_fc.bias: out=(n128) in=() zero=False
   param h.1.c_out.weight: out=(n32) in=(n128) zero=False
-  param h.1.c_out.bias: out=(n32) in=() zero=True
+  param h.1.c_out.bias: out=(n32) in=() zero=False
   param ln_f.weight: out=(n32) in=() zero=False
   param ln_f.bias: out=(n32) in=() zero=True
   input wte_ids: (f64) one_hot
@@ -298,15 +298,15 @@
   param h.0.ln_1.weight: out=(n32) in=() zero=False
   param h.0.ln_1.bias: out=(n32) in=() zero=True
   param h.0.c_attn.weight: out=(n96) in=(n32) zero=False
-  param h.0.c_attn.bias: out=(n96) in=() zero=True
+  param h.0.c_attn.bias: out=(n96) in=() zero=False
   param h.0.c_proj.weight: out=(n32) in=(n32) zero=False
-  param h.0.c_proj.bias: out=(n32) in=() zero=True
+  param h.0.c_proj.bias: out=(n32) in=() zero=False
   param h.0.ln_2.weight: out=(n32) in=() zero=False
   param h.0.ln_2.bias: out=(n32) in=() zero=True
   param h.0.c_fc.weight: out=(n128) in=(n32) zero=False
-  param h.0.c_fc.bias: out=(n128) in=() zero=True
+  param h.0.c_fc.bias: out=(n128) in=() zero=False
   param h.0.c_out.weight: out=(n32) in=(n128) zero=False
-  param h.0.c_out.bias: out=(n32) in=() zero=True
+  param h.0.c_out.bias: out=(n32) in=() zero=False
   param ln_f.weight: out=(n32) in=() zero=False
   param ln_f.bias: out=(n32) in=() zero=True
   param lm_head.weight: out=(f64) in=(n32) zero=False
@@ -373,15 +373,15 @@
   dim n64: n
   dim f10: 1
   param conv1.weight: out=(n32) in=(f3,f9) zero=False
-  param conv1.bias: out=(n32) in=() zero=True
+  param conv1.bias: out=(n32) in=() zero=False
   param bn1.weight: out=(n32) in=() zero=False
   param bn1.bias: out=(n32) in=() zero=True
   param conv2.weight: out=(n64) in=(n32,f9) zero=False
-  param conv2.bias: out=(n64) in=() zero=True
+  param conv2.bias: out=(n64) in=() zero=False
   param bn2.weight: out=(n64) in=() zero=False
   param bn2.bias: out=(n64) in=() zero=True
   param fc.weight: out=(f10) in=(n64) zero=False
-  param fc.bias: out=(f10) in=() zero=True
+  param fc.bias: out=(f10) in=() zero=False
   input x: (f3) dense
   op linear (x) -> conv1.weight[n32] param=conv1.weight factor=1 kernel=f9 positions=1 transpose=False
   op bias (conv1.weight) -> conv1.bias[n32] param=conv1.bias 

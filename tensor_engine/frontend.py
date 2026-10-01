@@ -443,7 +443,7 @@ class _Builder:
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, node: str) -> Tensor:
         self.record_param(name, bias)
-        return self.g.bias(y, name)
+        return self.g.bias(y, name, zero_init=self.is_zero(name))
 
     # ----- functions and methods ----------------------------------------------------------------
     def call_function(self, n1, n2) -> Value:
