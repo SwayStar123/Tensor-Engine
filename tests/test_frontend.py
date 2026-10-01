@@ -472,3 +472,41 @@ def test_constants_added_are_offsets_whatever_their_magnitude():
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(lambda w: AddsConstants(w, constant=lambda width: 1 / width), lambda m: (torch.randn(4, 32),),
               (32, 64), {"x": "BF"})
+
+
+class LiteralScale(nn.Module):
+    def __init__(self, width: int, literal):
+        super().__init__()
+        self.w, self.literal = width, literal
+        self.fc, self.head = nn.Linear(32, width), nn.Linear(width, 10)
+
+    def forward(self, x):
+        return self.head(self.fc(x) * self.literal(self.w))
+
+
+def test_literal_scalars_must_be_power_laws_of_the_size_and_keep_their_sign():
+    t = trace(lambda w: LiteralScale(w, lambda n: -1.0 / n), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    (scale,) = [op for op in t.graph.ops if op.kind == "scale"]
+    assert scale.attrs["factor"] == n(-1)                    # -1/width: a constant times n^-1
+    with pytest.raises(FrontendError, match="not a power law"):
+        trace(lambda w: LiteralScale(w, math.log), lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+
+
+class PairBias(nn.Module):
+    """Scores plus a learned (T, T) table (relative-position / attention bias)."""
+
+    def __init__(self, width: int, T: int = 8):
+        super().__init__()
+        self.qk, self.v = nn.Linear(16, width), nn.Linear(16, width)
+        self.bias = nn.Parameter(torch.zeros(T, T))
+        self.head = nn.Linear(width, 10)
+
+    def forward(self, x):
+        q = self.qk(x)
+        scores = q @ q.transpose(-2, -1) + self.bias
+        return self.head(F.softmax(scores, dim=-1) @ self.v(x))
+
+
+def test_a_learned_table_over_position_pairs_is_refused():
+    with pytest.raises(FrontendError, match="pairs of positions"):
+        trace(PairBias, lambda m: (torch.randn(2, 8, 16),), (32, 64), {"x": "BTF"})

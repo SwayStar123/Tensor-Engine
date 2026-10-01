@@ -317,6 +317,12 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   right by luck); fixed and tested for 1-3 dims. A norm with batch statistics (BatchNorm) is now refused
   by the executor rather than executed as a feature norm.
 
+- **Literal scalars must be power laws; pairwise position tables refused.** Literal scalars read per
+  build are now accepted only as power laws of the sizes (the fitted rational exponent must reproduce
+  the measured ratio; a log(width) factor used to become n^(4/15) silently) and only their sign must be
+  constant (-1/width was refused). A learned table over pairs of positions (an attention bias added to
+  scores) is refused as unmodelled instead of being traced as a position-id embedding.
+
 ## 2026-10-01 — Formal verification round 2: rule fixes, rule findings, L3 / L4 results
 
 **Rule fixes (behaviour changes, decided before this round).**

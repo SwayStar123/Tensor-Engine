@@ -276,9 +276,12 @@ class _Builder:
         base, out = values[0], {}
         for (axis, ratio), v in zip(zip(self.axes, self.axis_ratios), values[1:]):
             if v != base:
-                if base <= 0 or v <= 0:
-                    raise FrontendError(f"cannot scale non-positive quantities {values}")
-                out[axis] = Fraction(math.log(v / base) / math.log(ratio)).limit_denominator(16)
+                if base == 0 or v == 0 or (base < 0) != (v < 0):
+                    raise FrontendError(f"cannot scale quantities that vanish or change sign: {values}")
+                exponent = Fraction(math.log(v / base) / math.log(ratio)).limit_denominator(16)
+                if not math.isclose(ratio ** float(exponent), v / base, rel_tol=1e-6):
+                    raise FrontendError(f"{values} is not a power law along {axis} (e.g. a logarithm of a size)")
+                out[axis] = exponent
         return out
 
     def dim(self, *sizes: int) -> Dim:
@@ -684,6 +687,9 @@ class _Builder:
         axes it varies along; varying along positions it is a position table: an embedding of the position ids
         (`param_tensor`) added to x."""
         variation = self.param_variation(n, p, p_node, x)
+        if sum(1 for a, v in variation if v and a.role == "pos") > 1:
+            raise FrontendError(f"{n.name}: a learned table over pairs of positions (e.g. an attention bias) "
+                                "is not modelled")
         if any(v and a.role == "pos" for a, v in variation):
             return Value(self.g.add(x.tensor, self.param_tensor(n, p, p_node, x).tensor, n.name), x.axes)
         dims = tuple(a.dim for a, v in variation if v and a.role == "feat")
