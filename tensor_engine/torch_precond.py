@@ -222,11 +222,13 @@ def executor_named(name: str) -> Executor:
 
 
 def chain_direction(kind: str, g: torch.Tensor, state: dict, t: int, betas, eps: float, momentum: float = 0.95,
-                    stat_beta: float = 0.99, e_left: float = 0.25, e_right: float = 0.25, every: int = 10) -> torch.Tensor:
+                    stat_beta: float = 0.99, e_left: float = 0.25, e_right: float = 0.25, every: int = 10,
+                    schedule_free: bool = False) -> torch.Tensor:
     """The update direction (per unit lr) of the executor named ``kind`` for matrix gradient g at step t,
-    updating ``state``. betas[0] = 0 drops the first moment of the EMA-based kinds (schedule-free's z step)."""
-    return executor_named(kind).step(g, state, t, betas, eps, momentum, False, stat_beta=stat_beta, e_left=e_left,
-                                     e_right=e_right, every=every)
+    updating ``state``. ``schedule_free`` drops the first moment of every kind (Muon's momentum included):
+    schedule-free's z step, as `torch_optim.EngineOptimizer` runs it."""
+    return executor_named(kind).step(g, state, t, betas, eps, momentum, schedule_free, stat_beta=stat_beta,
+                                     e_left=e_left, e_right=e_right, every=every)
 
 
 class ChainOptimizer(torch.optim.Optimizer):

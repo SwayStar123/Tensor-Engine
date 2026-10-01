@@ -70,6 +70,12 @@ Behaviour changes made while moving execution knowledge into per-transform / per
   engine derived. Affects only runs with ChainOptimizer(kind="muon") (`experiments/calculus_transfer.py`,
   `update_gain.py`); at their gradient sizes eps is negligible against ||G||_F unless the derived eps
   is large.
+- **One meaning of "no first moment" for every transform.** `chain_direction` documented
+  betas[0] = 0 as schedule-free's z step (no first moment), but Muon ignores betas[0] and kept its
+  Nesterov momentum, while `EngineOptimizer` drops it under schedule-free. EngineOptimizer no longer goes
+  through that convention (it passes `schedule_free` to each executor), and `chain_direction` now takes
+  `schedule_free` explicitly, dropping the first moment of every kind. No caller passed betas[0] = 0
+  for Muon, so no run changes.
 
 ## 2026-10-01 — Anytime decay exponent: the noisy-quadratic prediction (alpha = gamma ~ 1/3) is falsified
 
