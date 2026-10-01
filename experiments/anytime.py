@@ -74,7 +74,7 @@ def cosine(width: float, steps: int, split, seed: int = 0) -> float:
     return evaluate(model, split)
 
 
-def anytime_run(width: float, checkpoints, split, seed: int = 0):
+def anytime_run(width: float, checkpoints, split, seed: int = 0, powers=POWERS):
     model, opt, ratio = setup(width, seed)
     hidden = [g["params"][0] for g in opt.param_groups if g["sphere"] and g["direction"] == "muon"]
     sphere = {id(g["params"][0]) for g in opt.param_groups if g["sphere"]}
@@ -84,7 +84,7 @@ def anytime_run(width: float, checkpoints, split, seed: int = 0):
     walk_scale = walk / momentum_walk(WINDOW, beta)
     exps = schedule(normalises_gradient=True)
     anchors = [p.detach().clone() for p in hidden]
-    averages = {r: [p.detach().clone() for p in params] for r in POWERS}
+    averages = {r: [p.detach().clone() for p in params] for r in powers}
     snaps: deque = deque(maxlen=WINDOW // 10 + 1)
     r_max, t0, peak, etas = 1e-2, None, None, []
     rng = np.random.default_rng(seed)
@@ -137,17 +137,20 @@ def main():
     ap.add_argument("--widths", default="2,8")
     ap.add_argument("--checkpoints", default="500,1000,2000,4000,8000")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--powers", default=",".join(f"{r:g}" for r in POWERS), help="averaging powers r")
+    ap.add_argument("--no-cosine", action="store_true")
     args = ap.parse_args()
     split = data()
     checkpoints = [int(x) for x in args.checkpoints.split(",")]
     for w in (float(x) for x in args.widths.split(",")):
-        rows, t0, peak = anytime_run(w, checkpoints, split, args.seed)
+        powers = tuple(float(x) for x in args.powers.split(","))
+        rows, t0, peak = anytime_run(w, checkpoints, split, args.seed, powers)
         print(f"\nd_model {int(BASE['d_model'] * w)}: noise regime from step {t0}, angle there 2^{math.log2(peak):.2f}")
-        cols = ["last"] + [f"avg r{r:g}" for r in POWERS]
+        cols = ["last"] + [f"avg r{r:g}" for r in powers]
         print("    T   cosine@T (peak 2^)    anytime: log2 eta  " + "  ".join(f"{c:>8s}" for c in cols))
         for row in rows:
             T = row["t"]
-            base = cosine(w, T, split, args.seed)
+            base = float("nan") if args.no_cosine else cosine(w, T, split, args.seed)
             k = TUNED_COSINE[w] - 0.5 * math.log2(T / 2000)
             print(f"{T:5d}   {base:.4f} ({k:5.2f})          {math.log2(row['eta']):6.2f}     "
                   + "  ".join(f"{row[c]:8.4f}" for c in cols), flush=True)

@@ -20,6 +20,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5a. ~~Zero-init embeddings~~: architecture-dependent (helps nanoGPT, dead start on the modern
     model). Under HyperP the embedding init does not matter.
 5b. ~~Head angle drift~~: not reproduced on the modern transformer (2^-2.3 at both widths, ~0.005 nats).
+5b'. **Duration-free lr-free training** (findings, `experiments/anytime.py`): DoG until the weights are
+    confined, then `sde.anytime` (eta ~ t^-1/2) and polynomial averaging r ~ 8. Matches cosine tuned per
+    T at 128 and 512, 500-8000 steps. Next: seeds; depth x4; 32k steps; derive or estimate r; move it
+    into EngineOptimizer (anytime mode); other architectures / the ViT and LoRA validation targets.
 5c. **Angle-space lr-free (HyperP + engine rules)**: sphere + schedule-free + `CurvatureFeedback`
     (c = 1/2) is within ~0.01 of tuned schedule-free, ~0.02-0.03 behind tuned cosine (0.016 at 128 with
     averaging power r = 1). Open, in order:

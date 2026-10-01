@@ -3,6 +3,60 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-01 — Duration-free lr-free training matches cosine tuned for each length
+
+**Recipe** (`experiments/anytime.py`; every piece from the engine except one O(1) constant):
+- relative scales per group: engine rules, HyperP geometry;
+- before the noise regime (hidden matrices' kappa_200 >= 1): angle-DoG with the calibrated Muon walk;
+- from the first confinement t0: `sde.anytime`, the duration rules rendered for a run with no
+  planned length. eta = eta(t0) (t / t0)^-1/2;
+- evaluate a growing-window average: 1 - beta_t ~ 1/t from the same rules, i.e. polynomial averaging
+  x <- x + c (W - x), c = (r + 1) / (t + r + 1), renormalised to each sphere. The power r is the
+  constant.
+
+No lr, no horizon, no Hessian-vector product. Noise regime from step 250 at both widths; angle there
+2^-7.04 (128) / 2^-7.11 (512).
+
+**Against cosine tuned to end at each T** (peak from the engine's duration rule,
+eta(T) = eta(2000) (T/2000)^-1/2, with the tuned optimum at 2000; seed 0; one anytime run per width,
+evaluated at each T):
+
+| d_model | T | cosine@T | anytime, last iterate | average r = 2 | r = 8 | r = 16 |
+|---:|---:|---:|---:|---:|---:|---:|
+| 128 | 500 | 1.109 | 1.159 | 1.144 | 1.114 | 1.114 |
+| 128 | 1000 | 1.017 | 1.057 | 1.036 | 1.018 | 1.020 |
+| 128 | 2000 | 0.940 | 0.980 | 0.960 | 0.942 | 0.942 |
+| 128 | 4000 | 0.884 | 0.921 | 0.899 | 0.886 | 0.886 |
+| 128 | 8000 | 0.839 | 0.872 | 0.856 | 0.846 | 0.845 |
+| 512 | 500 | 0.979 | 1.035 | 1.002 | 0.988 | 0.993 |
+| 512 | 1000 | 0.891 | 0.932 | 0.903 | 0.892 | 0.897 |
+| 512 | 2000 | 0.831 | 0.854 | 0.837 | **0.825** | 0.826 |
+| 512 | 4000 | 0.772 | 0.802 | 0.778 | **0.768** | 0.770 |
+| 512 | 8000 | 0.730 | 0.752 | 0.734 | **0.726** | 0.727 |
+
+(r = 0 / 0.5 / 1 are worse than r = 2 everywhere; r = 4 is between r = 2 and r = 8.)
+
+- **One run, no lr and no planned length, tracks the tuned-cosine curve.**
+  - Width 128: within 0.001-0.006 of cosine at every T.
+  - Width 512: 0.001-0.009 behind at T <= 1000; *better* by 0.004-0.007 at T >= 2000.
+- That is what scaling-law fits need: every checkpoint of one long run is a usable data point.
+- **r ~ 8 transfers.** It is best (or tied with 16) at both widths and at every T from 500 to 8000.
+  The optimum is broad: 4-16 are within ~0.005.
+- **Prediction falsified:** I expected the best r to scale with the relaxation time, i.e. smaller at
+  512 (tau_r ~2.3x longer). It does not. The window ~t/9 is a fixed fraction of elapsed time.
+- Averaging is worth 0.02-0.05 over the last iterate; it supplies what cosine's final decay supplies.
+- The decay alone (t^-1/2) under-anneals at any fixed endpoint, as expected.
+- The earlier sphere schedule-free gap came from schedule-free's coupling (gradient at the
+  interpolation point y with a constant angle). Plain momentum + t^-1/2 + a separate average does not
+  show it.
+
+**Caveats.**
+- One seed.
+- The cosine peaks at T != 2000 come from the engine's T^-1/2 rule, not tuned per T (the rule was
+  validated at 8000 steps).
+- Depth, longer runs and other architectures are untested.
+- r is fitted, not derived.
+
 ## 2026-10-01 — Confinement schedule: lr-free and anytime, beats the curvature recipe; its clock is not tau_r
 
 `experiments/confinement_schedule.py`, building on the angular-rate finding.
