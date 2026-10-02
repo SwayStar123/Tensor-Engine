@@ -1,7 +1,7 @@
 """How far an optimizer's steps move a parameter under pure-noise gradients: derived, not simulated.
 
-The anytime confinement test (`torch_optim.EngineOptimizer`) divides by this walk, and angle-DoG scales
-its filter's shape (`filter_walk`) to it. With i.i.d. Gaussian gradients and steps of a fixed angle, the
+Angle-DoG (`torch_optim.EngineOptimizer`) scales its filter's shape (`filter_walk`) to this walk; the
+anytime confinement test uses the same pieces followed exactly on the sphere (`window_null`, last section). With i.i.d. Gaussian gradients and steps of a fixed angle, the
 angle moved over W steps, in step units, is
 
     walk(W)^2 = (1 - 1/D) sum_{i,j < W} f(rho_|i-j|)
@@ -166,3 +166,223 @@ def orthogonal_map(shape, rhos, samples: int, seed: int = 0) -> list[tuple[float
         f = dot / norm
         out.append((rho, f, (f - c1 * rho) / (1 - c1)))
     return out
+
+
+# ----- the confinement null: the executed walk on the sphere, exactly (`torch_optim` anytime test) -----------
+#
+# The flat walk above, bent onto the sphere by arccos(exp(-Theta^2 / 2)), is exact only to second order in
+# the angle: a coherent stretch of momentum steps follows a great circle (cos Theta), an incoherent one
+# multiplies step cosines (exp(-Theta^2 / 2)), and their fourth-order terms differ by Theta^4 / 12, a few
+# percent of the angle at the operating Theta ~ 0.6: more than the detector's margin. Below, the walk is
+# followed exactly in the high-dimensional limit: the unit steps' Gram matrix is derived (the momentum
+# filter truncated at the first step, then the transform's correlation map), every inner product between
+# the iterate, the window's start and the steps then follows from the executed retraction, and the angle
+# concentrates on the result (fluctuations O(D^-1/2), mean correction O(1/D)). Its spread comes from the
+# same recursion, first order in the Gram matrix's sampling fluctuations (`sphere_walk_null`).
+
+def filter_gram(filt: tuple[float, float, float], start: int, stop: int) -> np.ndarray:
+    """Correlations of the inputs the transform sees at steps start..stop-1 (step 0: the filter's first,
+    its state starting at zero), for the filter h_0 = a, h_j = c r^j truncated at the first gradient: step
+    k's input is sum_{j <= k} h_j g_{k-j}, so for i < k = i + d, with s_i = r^2 (1 - r^(2i)) / (1 - r^2),
+    <in_i, in_k> = c r^d (a + c s_i) and |in_i|^2 = a^2 + c^2 s_i. Stationary limit: kappa r^d
+    (`lag_correlation`)."""
+    a, c, r = filt
+    i = np.arange(start, stop, dtype=float)
+    if r == 0 or c == 0:
+        return np.eye(len(i))
+    s = r * r * (1 - r ** (2 * i)) / (1 - r * r)
+    norm = a * a + c * c * s
+    lo = np.minimum.outer(i, i)
+    d = np.abs(np.subtract.outer(i, i))
+    cross = c * r ** d * (a + c * r * r * (1 - r ** (2 * lo)) / (1 - r * r))
+    gram = np.where(d > 0, cross, np.diag(norm))
+    return gram / np.sqrt(np.outer(norm, norm))
+
+
+def step_gram(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], start: int,
+              stop: int) -> np.ndarray:
+    """E<u_i, u_k> for the unit steps taken on pure noise at steps start..stop-1: the transform's
+    correlation map f (`correlation_map`) applied to its inputs' correlations (`filter_gram`)."""
+    gram = np.array(f(filter_gram(filt, start, stop)), dtype=float)
+    np.fill_diagonal(gram, 1.0)
+    return gram
+
+
+def history_start(t: int, window: int, filt: tuple[float, float, float], tol: float = 1e-6) -> int:
+    """The first step the exact null at step t needs: earlier steps correlate with the window's by less
+    than ``tol`` (lag correlation <= r^lag, since f(rho) <= rho), so the walk may restart there from a
+    point independent of the steps."""
+    r = filt[2]
+    burn = 0 if r == 0 or filt[1] == 0 else math.ceil(math.log(tol) / math.log(r))
+    return max(0, t - window - burn)
+
+
+def sphere_walk_null(gram: np.ndarray, angles, window: int, dim: int, numel: int | None = None
+                     ) -> tuple[float, float, float]:
+    """(E theta^2, Var theta^2 / (E theta^2)^2, map sensitivity) for theta, the angle between the iterate
+    after the last ``window`` steps and before them, of a point on a sphere of dimension ``dim`` taking the executed
+    normalised steps and retraction x <- (x - a_k u_k) / |x - a_k u_k| with angles a_k = ``angles`` along
+    unit directions u_k with Gram matrix ``gram``, independent of the start point (pure noise).
+
+    Mean: in high dimension the inner products concentrate and the walk is followed exactly: with
+    p_k = (<x_k, u_j>)_j and q_k = <x_k, x_s> (s: the window's start), n_k^2 = 1 - 2 a_k p_k[k] + a_k^2,
+    p_{k+1} = (p_k - a_k gram[k]) / n_k, q_{k+1} = (q_k - a_k p_s[k]) / n_k, theta = arccos q_end. The
+    step's random radial part (variance 1/dim) is removed by the retraction, so the tangent step is
+    a_k sqrt(1 - 1/dim) (the leading finite-size correction).
+
+    Spread: theta^2 is a function of the Gram matrix A of (x_0, u_0, u_1, ...). Its sampling fluctuations
+    are those of ``numel`` (default ``dim``) i.i.d. Gaussian coordinates, each vector normalised (every
+    step is rescaled to its exact length): Cov(dA_ij, dA_kl) = (A_ik A_jl + A_il A_jk) / numel, so to
+    first order Var theta^2 = (2 / numel) tr(M A M A) with M = d theta^2 / dA (normalisation included).
+    A coherent path of exactly normalised steps fluctuates less than sqrt(2 / numel) (a fully coherent
+    one not at all). Assumption: the steps' fourth moments are those of normalised Gaussian vectors
+    (the inner products' sampling noise is Wishart): exact to first order for linear directions of
+    Gaussian noise, an approximation for nonlinear ones (sign, orthogonalisation). M is computed by the
+    recursion's adjoint (reverse mode by hand: O(n^2)).
+
+    Map sensitivity: the relative change of E theta^2 per unit error in the steps' correlation map, at
+    most (the error shifts every off-diagonal Gram entry): sum_{i != j} |d theta^2 / dG_ij| / theta^2.
+    It sets how precisely a measured map must be known (`torch_optim.EngineOptimizer.confinement_null`)."""
+    gram = np.asarray(gram, dtype=float)
+    n = len(gram)
+    eta = np.asarray(angles, dtype=float) * math.sqrt(1 - 1 / dim)
+    start = n - window
+    # forward: p starts as <x_0, u_j> = 0 (the start point is independent of the steps)
+    p, ps, q = np.zeros(n), None, 1.0
+    history = []                                   # (p_k, n_k, q_{k+1}) for the adjoint
+    for k in range(n):
+        if k == start:
+            ps, q = p.copy(), 1.0
+        norm = math.sqrt(1 - 2 * eta[k] * p[k] + eta[k] ** 2)
+        if k >= start:
+            q = (q - eta[k] * ps[k]) / norm
+        p = (p - eta[k] * gram[k]) / norm
+        history.append((p, norm, q))
+    theta = 2 * math.asin(math.sqrt(max((1 - q) / 2, 0.0)))
+    # adjoint: d theta^2 / d (the normalised Gram matrix G of x_0, u_0, ..., read row-wise)
+    m_g = np.zeros((n + 1, n + 1))
+    lam_q = -2 * theta / math.sin(theta) if theta > 0 else 0.0
+    lam_p, lam_ps = np.zeros(n), np.zeros(n)
+    for k in range(n - 1, -1, -1):
+        p_next, norm, q_next = history[k]
+        d_norm = -(lam_p @ p_next) / norm
+        if k >= start:
+            d_norm -= lam_q * q_next / norm
+            lam_ps[k] -= eta[k] * lam_q / norm
+            lam_q = lam_q / norm
+        m_g[k + 1, 1:] -= eta[k] * lam_p / norm
+        lam_p = lam_p / norm
+        lam_p[k] -= d_norm * eta[k] / norm
+        if k == start:
+            lam_p = lam_p + lam_ps
+    m_g[0, 1:] = lam_p
+    # through the normalisation G_ij = A_ij / sqrt(A_ii A_jj) at unit diagonal; the diagonal of G is fixed
+    a = np.eye(n + 1)
+    a[1:, 1:] = gram
+    np.fill_diagonal(m_g, 0.0)
+    m = m_g.copy()
+    np.fill_diagonal(m, -0.5 * ((m_g + m_g.T) * a).sum(axis=1))
+    m = 0.5 * (m + m.T)
+    ma = m @ a
+    var = 2.0 / (numel or dim) * float(np.sum(ma * ma.T))
+    # an error e(rho) in the correlation map shifts the steps' Gram by e at every pair: |d theta^2| <=
+    # max|e| sum_{i != j} |dtheta^2 / dG_ij|
+    sensitivity = float(np.abs(m_g[1:, 1:]).sum()) / theta ** 2
+    return theta * theta, var / theta ** 4, sensitivity
+
+
+# input correlations at which an approximate correlation map is measured for the null (the steps' lag
+# correlations kappa r^d sweep (0, kappa]; the correction is interpolated linearly, zero at 0 and 1). The
+# correction is convex at small rho (up to 0.03 at 128 x 344), so a sparse grid's chords bias the walk: at
+# spacing 0.05 the interpolation error is ~1e-4.
+NULL_MAP_GRID = tuple(round(0.05 * k, 2) for k in range(1, 20)) + (0.975, 0.99)
+
+
+class SampledMap:
+    """f at one shape, measured: E<u(A), u(B)> for the normalised outputs of the stateless ``direction``
+    on jointly Gaussian (rows x cols) pairs of entry correlation rho (the null's own input distribution:
+    a numerical expectation, no data), at `NULL_MAP_GRID`; elsewhere ``base`` plus the measured
+    correction, interpolated. The samples are common to all rho. ``refine(error)`` draws more until the
+    standard error at every grid point is below ``error`` (square matrices need ~1 / (D error^2) samples,
+    as their steps' inner products fluctuate by ~1 / sqrt(D) at any correlation)."""
+
+    def __init__(self, direction: Callable, rows: int, cols: int, base: Callable[[np.ndarray], np.ndarray],
+                 seed: int = 0, device="cpu"):
+        import torch
+
+        self.rows, self.cols, self.base, self.device = rows, cols, base, device
+        self.gen = torch.Generator(device=device).manual_seed(seed)
+        self.batched = torch.func.vmap(direction)       # the executed function, per sample (bit-identical)
+        self.grid = np.array(NULL_MAP_GRID)
+        self.values = self._draw(32)                    # a pilot: the per-sample spread
+        self._update()
+
+    def _draw(self, count: int) -> np.ndarray:
+        import torch
+
+        def unit(u):
+            u = u.double()
+            return u / u.norm(dim=(1, 2), keepdim=True)
+
+        rows, cols = self.rows, self.cols
+        chunk = max(1, 2 ** 21 // (rows * cols))        # samples per batch (bounded memory)
+        out = []
+        for size in [chunk] * (count // chunk) + ([count % chunk] if count % chunk else []):
+            a = torch.randn(size, rows, cols, generator=self.gen, device=self.device)
+            z = torch.randn(size, rows, cols, generator=self.gen, device=self.device)
+            ua = unit(self.batched(a))
+            out.append(np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
+                                 .sum(dim=(1, 2)).cpu().numpy() for rho in self.grid], axis=1))
+        return np.concatenate(out)
+
+    def _update(self) -> None:
+        correction = self.values.mean(axis=0) - self.base(self.grid)
+        self.knots = np.concatenate([[0.0], self.grid, [1.0]])
+        self.shift = np.concatenate([[0.0], correction, [0.0]])
+        self.standard_error = float(self.values.std(axis=0, ddof=1).max() / math.sqrt(len(self.values)))
+
+    def refine(self, error: float, max_samples: int = 50_000) -> "SampledMap":
+        spread = self.values.std(axis=0, ddof=1).max()
+        more = min(max_samples, math.ceil((spread / error) ** 2)) - len(self.values)
+        if more > 0:
+            self.values = np.concatenate([self.values, self._draw(more)])
+            self._update()
+        return self
+
+    def __call__(self, rho):
+        rho = np.asarray(rho, dtype=float)
+        return self.base(rho) + np.sign(rho) * np.interp(np.abs(rho), self.knots, self.shift)
+
+
+def sampled_correlation_map(direction: Callable, rows: int, cols: int, base: Callable[[np.ndarray], np.ndarray],
+                            error: float = 1e-3, seed: int = 0, device="cpu") -> SampledMap:
+    """`SampledMap` of ``direction`` at (rows x cols), measured to standard error ``error``."""
+    return SampledMap(direction, rows, cols, base, seed, device).refine(error)
+
+
+_NULL_MAPS: dict = {}
+
+
+def null_correlation_map(direction: str, rows: int, cols: int, device="cpu") -> Callable[[np.ndarray], np.ndarray]:
+    """The correlation map the confinement null uses: the transform's derived map, or, where the transform
+    says the derived one is approximate (``Executor.map_sampler``: orthogonalisation's higher-chaos part is
+    tabulated at one shape, off by up to 2-3% at 32 x 32, 32 x 96 or 128 x 344), the map measured at this
+    shape (`SampledMap`, on ``device``; the caller refines it to the precision it needs). Cached per
+    (direction, shape)."""
+    key = (direction, rows, cols)
+    if key not in _NULL_MAPS:
+        executor = _executor(direction)
+        base = executor.correlation_map(rows, cols)
+        sampler = executor.map_sampler
+        _NULL_MAPS[key] = base if sampler is None else SampledMap(sampler, rows, cols, base, device=device)
+    return _NULL_MAPS[key]
+
+
+def window_null(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], angles, window: int,
+                dim: int, numel: int) -> tuple[float, float, float]:
+    """`sphere_walk_null` for the last ``window`` of the steps taken so far, ``angles`` (one per step since
+    the filter's first, the executed step angles): the steps' Gram from the momentum filter ``filt`` and
+    correlation map ``f``, from the first step still correlated with the window (`history_start`)."""
+    t = len(angles)
+    start = history_start(t, window, filt)
+    return sphere_walk_null(step_gram(filt, f, start, t), angles[start:], window, dim, numel)

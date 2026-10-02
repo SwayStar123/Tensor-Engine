@@ -163,7 +163,10 @@ class Executor:
     the gradient sequence, h_0 = a, h_k = c r^k (k >= 1), without schedule-free; ``correlation_map(rows,
     cols)``: f, the direction's correlation as a function of its input's (`walk.py`); ``vectors``: whether
     it also runs on vector parameters (else they use Adam); ``args``: the transform's parameters as passed
-    to ``step``; ``transposed``: those parameters for the matrix stored transposed (rows = fan-in)."""
+    to ``step``; ``transposed``: those parameters for the matrix stored transposed (rows = fan-in);
+    ``map_sampler``: when ``correlation_map`` is only approximate at a given shape, the direction's
+    stateless form (one gradient in, the step out), whose map the confinement null measures at the
+    matrix's own shape (`walk.null_correlation_map`)."""
     name: str
     step: Callable
     momentum_filter: Callable
@@ -171,6 +174,7 @@ class Executor:
     vectors: bool = False
     args: Callable[[Transform], dict] = field(default=lambda transform: {})
     transposed: Callable[[dict], dict] = field(default=lambda args: dict(args))
+    map_sampler: Callable | None = None
 
 
 SGD_EXECUTOR = Executor("sgd", _sgd, lambda betas, momentum: (1.0, 1.0, betas[0]), _linear_map, vectors=True)
@@ -178,7 +182,8 @@ ADAM_EXECUTOR = Executor("adam", _adam, _ema_filter, _linear_map, vectors=True)
 LION_EXECUTOR = Executor("lion", _lion,
                          lambda betas, momentum: (1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1]),
                          _sign_map, vectors=True)
-MUON_EXECUTOR = Executor("muon", _muon, lambda betas, momentum: (1 + momentum, momentum, momentum), _orthogonal_map)
+MUON_EXECUTOR = Executor("muon", _muon, lambda betas, momentum: (1 + momentum, momentum, momentum), _orthogonal_map,
+                         map_sampler=orthogonalise)      # its higher-chaos part is tabulated at one shape
 SHAMPOO_EXECUTOR = Executor("shampoo", _shampoo, _ema_filter, _linear_map,
                             args=lambda t: {"e_left": t.e_left, "e_right": t.e_right},
                             transposed=lambda a: {**a, "e_left": a["e_right"], "e_right": a["e_left"]})

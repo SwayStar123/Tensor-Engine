@@ -24,7 +24,8 @@ from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import ADAM, Optimizer, Sphere
 from .torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import executor_for, executor_named
-from .walk import filter_walk, lag_correlation, momentum_filter
+from .walk import (filter_walk, lag_correlation, momentum_filter, null_correlation_map, sphere_dim,
+                   window_null)
 from .walk import noise_walk as derived_walk
 
 
@@ -112,12 +113,16 @@ class EngineOptimizer(torch.optim.Optimizer):
     length, so every checkpoint of one run is usable (docs/findings.md, "Duration-free lr-free").
     * Signal regime: angle-DoG as above, with this optimizer's own pure-noise walk, derived from its
       momentum filter and direction (`walk.noise_walk`; Muon's walk is ~1.29x below the EMA formula).
-    * The noise regime starts when the sphere matrices are confined: their angle over the last
-      ``window`` steps is below the pure-noise walk at the current angle (kappa < 1, checked every
-      ``check_every`` steps). The noise walk is calibrated on a flat sphere and corrected for the
-      sphere's own curvature: a free walk of angle Theta ends at arccos(exp(-Theta^2 / 2)) (within ~2-3%
-      of simulation up to 2^-5); without the correction a pure random walk reads as confined at real
-      angles (audit). Measured onset: steps ~150-250, varying with width and depth (findings).
+    * The noise regime starts when the sphere matrices are confined: their angles over the last
+      ``window`` steps are below what pure noise would move them (checked every ``check_every`` steps).
+      Each matrix's angle^2 is divided by its own exact pure-noise expectation at the executed step angles
+      (`walk.window_null`: the walk on its sphere followed exactly, not the flat walk bent by
+      arccos(exp(-Theta^2 / 2)), whose fourth-order error biased the old null by -0.4%), and the ratios
+      are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). It fires 3
+      null standard deviations below 1, the sd derived from each matrix's own spread (normalised,
+      momentum-coherent steps fluctuate less than sqrt(2 / D)). Without the sphere's curvature a pure
+      random walk reads as confined at real angles (audit). Measured onset: steps ~120-250, varying
+      with width, batch and window (findings).
     * From then (step t0, angle eta0) the engine's duration rules rendered anytime (`sde.anytime`):
       eta = eta0 (t / t0)^-1/2.
     * Polynomial averages of the parameters (weights ~ t^r; the window, ~t / (r + 1), grows with t),
@@ -174,8 +179,20 @@ class EngineOptimizer(torch.optim.Optimizer):
                     kappa, r = lag_correlation(*momentum_filter(g["direction"], g["betas"], g["momentum"],
                                                                 schedule_free))
                     self.walk_filters.append((walks[key] / filter_walk(window, kappa, r), kappa, r))
+            # the anytime confinement test's exact null (`walk.window_null`), per sphere matrix: its step's
+            # momentum filter and correlation map, its sphere's dimension, its size, its lr ratio
+            self.null_models = []
+            for g, ratio in zip(self.param_groups, self.ratios):
+                for p in (g["params"] if g["sphere"] else ()):
+                    rows = p.shape[:g["out_ndim"]].numel()
+                    cols = p.numel() // rows
+                    filt = momentum_filter(g["direction"], g["betas"], g["momentum"], schedule_free)
+                    dim = sphere_dim(rows, cols, g.get("per", "matrix"), g.get("side", "in"))
+                    self.null_models.append((filt, (g["direction"], rows, cols), dim, p.numel(), ratio))
+            self.null_device = self.anchors[0][0].device
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
-            # (a lower bound when the matrices' step sizes differ)
+            # (a lower bound when the matrices' step sizes differ). Not the detector's spread any more: exactly
+            # normalised, momentum-coherent steps fluctuate less (`confinement_null`)
             self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
             # the slowest filter must have settled (r^t < e^-3) before the anytime window starts
             self.settle = max(math.ceil(3 / (1 - r)) if r > 0 else 0 for _, _, r in self.walk_filters)
@@ -188,6 +205,7 @@ class EngineOptimizer(torch.optim.Optimizer):
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
             self.average_powers, self.window, self.check_every = powers, window, check_every
             self.t0, self.eta0, self.etas = None, None, []
+            self.checks: list[tuple[int, float, float]] = []     # (step, statistic, its null sd)
             self.snapshots: deque = deque(maxlen=window // check_every + 1)
             self.params = [p for g in self.param_groups for p in g["params"]]
             self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
@@ -253,16 +271,58 @@ class EngineOptimizer(torch.optim.Optimizer):
             past = next((snap for s, snap in self.snapshots if s == self.t - self.window), None)
             if past is None:
                 return
-            moved = sum(_angle(p, q) ** 2 for p, q in zip(sphere, past))
-            eta_rms = math.sqrt(sum(e * e for e in self.etas[-self.window:]) / self.window)
-            # each matrix's pure-noise walk at its own angle (ratio x eta), curvature-corrected
-            noise = sum(math.acos(math.exp(-(eta_rms * ratio * w) ** 2 / 2)) ** 2
-                        for ratio, w in zip(self.sphere_ratio, self.walk_window))
-            # significant at 3 standard errors: a random walk over D coordinates has |displacement|^2
-            # fluctuating by sqrt(2 / D) relative (the geodesic correction's own residual, <~1% at
-            # operating angles 2^-6..2^-7, is not included)
-            if moved < noise * (1 - 3 * self.null_spread):   # confined: the noise regime starts
+            moved = [_angle(p, q) ** 2 for p, q in zip(sphere, past)]
+            statistic, spread = self.confinement_statistic(moved)
+            self.checks.append((self.t, statistic, spread))
+            if statistic < 1 - 3 * spread:                # confined: the noise regime starts
                 self.t0, self.eta0 = self.t, eta
+
+    def confinement_null(self) -> list[tuple[float, float]]:
+        """Per sphere matrix, (E theta^2, Var theta^2 / E^2) of the angle it would move over the last
+        ``window`` steps on pure noise, at the executed step angles (ratio x eta_s for every step so far):
+        `walk.window_null`, the exact walk on its sphere (beyond the arccos(exp(-Theta^2 / 2)) bending).
+
+        A correlation map measured by sampling (`walk.SampledMap`) is refined until its standard error
+        can move the statistic by at most 0.1 null sd: the bound is each matrix's map sensitivity
+        (`walk.sphere_walk_null`) times its weight, summed over the matrices sharing the map."""
+        for _ in range(3):
+            null = self._window_nulls()
+            weights = [1 / rel_var for _, rel_var, _ in null]
+            total = sum(weights)
+            sd = math.sqrt(1 / total)
+            impact: dict = {}
+            for (_, shape, *_), w, (_, _, sensitivity) in zip(self.null_models, weights, null):
+                impact[shape] = impact.get(shape, 0.0) + w / total * sensitivity
+            coarse = [(f, 0.1 * sd / s) for f, s in ((null_correlation_map(*shape, device=self.null_device), s)
+                                                     for shape, s in impact.items())
+                      if hasattr(f, "refine") and f.standard_error * s > 0.1 * sd]
+            if not coarse:
+                break
+            for f, error in coarse:
+                f.refine(error)
+        return [(mean, rel_var) for mean, rel_var, _ in null]
+
+    def _window_nulls(self) -> list[tuple[float, float, float]]:
+        cache, out = {}, []
+        for key in self.null_models:
+            if key not in cache:
+                filt, shape, dim, numel, ratio = key
+                angles = [ratio * e for e in self.etas]
+                f = null_correlation_map(*shape, device=self.null_device)
+                cache[key] = window_null(filt, f, angles, self.window, dim, numel)
+            out.append(cache[key])
+        return out
+
+    def confinement_statistic(self, moved) -> tuple[float, float]:
+        """(statistic, its null sd) for the angles^2 the sphere matrices moved over the window: the
+        inverse-variance-weighted mean of each matrix's ratio to its own exact null (`confinement_null`),
+        1 on pure noise, with sd sqrt(1 / sum_m 1 / s_m^2) from the matrices' own relative spreads s_m
+        (independent under pure noise)."""
+        null = self.confinement_null()
+        weights = [1 / rel_var for _, rel_var in null]
+        total = sum(weights)
+        statistic = sum(w * m / mean for w, m, (mean, _) in zip(weights, moved, null)) / total
+        return statistic, math.sqrt(1 / total)
 
     @staticmethod
     def _norms(m: torch.Tensor, per: str, side: str) -> torch.Tensor:

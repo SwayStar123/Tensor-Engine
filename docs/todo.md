@@ -134,6 +134,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay)
     are superseded by the anytime recipe. Revisit only if the anytime recipe fails somewhere.
+11a. **Confinement detector follow-ups** (findings 2026-10-02, exact null):
+    - The settle delay (3 / (1 - r) steps) is no longer needed by the null (the truncated filter is
+      exact from step 0); dropping it would allow checks from step ``window``. Decide, then re-measure
+      firing times.
+    - DoG's walk (`walk.noise_walk`) still uses the shape-independent orthogonalisation table (off by
+      up to ~2% at 32-64 wide matrices); move it to the per-shape map if DoG's ~1% matters.
+    - Claim `confinement_null_spread` (sqrt(2 / D)) no longer describes the detector's spread; the
+      formalization lead should state the per-matrix first-order spread (Wishart model) instead.
+    - The spread model treats the steps' fourth moments as those of normalised Gaussian vectors; it
+      matches Muon at 64-172 wide matrices within 3%, but is untested for sign (Lion) steps.
 
 ## P2 — connect to reality
 
@@ -191,6 +201,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - embedding-constant fix;
   - batch rules from the calculus.
 - Honest confinement detector; derived noise walk; one param-group builder.
+- Confinement detector's null derived exactly (2026-10-02): the executed walk on each matrix's sphere,
+  per-matrix ratios with inverse-variance weights, the null sd from each matrix's own spread, Muon's
+  correlation map measured at the matrix's shape (findings).
 - Formalization round 1: about 150 theorems, LP certificates, differential tests.
 - Sigmoid rule fix.
 
