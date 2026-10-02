@@ -59,6 +59,45 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-03 — Formalization round 4: trained-network rule soundness, and what it found about the engine
+
+Round 4 (commits 142a477, 8c4d03e; details and every hypothesis in docs/formalization.md) proved that the
+engine's exponents bound a trained 2-hidden-layer relu MLP under Adam or Muon with no gradient-independence
+assumption and no assumed update actions, for any training history of executed update directions (init
+actions bounded by the operator norm on a Gaussian event; the restriction is to that event / in probability,
+and the bounded quantities are the model's channel decomposition, not executed activations). It also
+proved Tensor Programs limits for batches, Adam/Muon/relu, RMS norm, a no-norm residual stream and causal
+attention, all about the executed ops. What it found about the engine (finding numbers as in
+docs/formalization.md):
+
+- **Bug, fixed (13):** `Dropout.backward` returned two terms for its one input and `solve._backward` kept
+  only the first, so the input-gradient exponent dropped the dropout-ratio term whenever the ratio grows.
+  Constant rates (everything validated so far) were unaffected. Regression test added.
+- **The default 'spectral' propagation reading is right and necessary (7):** it is exactly the operator-norm
+  bound, proved for every layer shape. The opt-in 'independent' reading under-estimates layers with
+  fan_in > fan_out (readouts, LM heads) in trained networks: measured ratio ~N^1.04 after real Adam steps.
+- **Grown-bias base point (7):** at the hybrid base point (layers at init, biases grown) the readout's
+  forward value is ~flat in width, not the engine's init exponent (-1/2). A convention mismatch, not a rule
+  bug: forward exponents are init values and the O(1) readout output is a tracked change. The trained
+  theorems keep the base point's forward independence as a hypothesis.
+- **Residual depth reading (8):** the propagated-change channel is read as independent over blocks (L), which
+  needs propagated changes of different blocks to be orthogonal: true for independently initialised blocks
+  (measured coherence ~1/L), false for tied blocks (factor ~0.65 L). By hand arithmetic this changes the
+  derived exponents at alpha = 1/2 but not at alpha = 1: that orthogonality is what separates CompleteP from
+  Complete(d)P. Depth-uniformity of one SGD step is proved only at alpha = 1.
+- **Attention learns one step late (9):** in the muP limit the scores are still 0 after one SGD step (dP_0
+  contracts independent Gaussians); W_Q / W_K reach their maximal-update envelope at step 2. Numeric
+  (n = 128..2048); alignment is time-dependent, not a rule error.
+- **Adam's sign gain with growing positions (6)** needs a coherence hypothesis not derived for trained nets;
+  **Adam's step constant (10)** grows like 2/sqrt(1-beta) under duration scaling (true sup 1, proved only
+  for beta1 = beta2); **the L^(alpha-1) init factor (11)** comes from a trained weight upstream of the
+  stream-writer, not from the norm (alpha is gauge when init is free).
+- **Statement bug, fixed (12):** see the 2026-10-03 correction below (vacuous size convention).
+
+Main gaps left: trained (no-GIA) theorems for attention / residual / norm graphs, a nonzero-history witness,
+pre-norm blocks, multi-head attention and a trained embedding, Adam + relu with momentum, singular-Gram
+batches, rank-capped Muon, 18 uncertified coefficients.
+
 ## 2026-10-03 — The confinement detector's schedule, derived: it now localises the onset (steps 70-320)
 
 Follows "The confinement detector's null, derived exactly" (2026-10-02): with that null, the real task was confined
