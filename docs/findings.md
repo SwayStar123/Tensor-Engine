@@ -97,6 +97,41 @@ changing only by n^-1/2 (lazy): the A inits still take precedence over the head.
 depend on modelling its grown part (`ParamScales(sigma, None, grown)`) and on whether upstream-first is the right
 order when the readout is fixed (todo).
 
+## 2026-10-02 — Two unstated assumptions found by formalization: spread attention and a flat update spectrum
+
+Both are found and proved in round 3 of the formalization (independently reviewed). Neither is a bug at
+init; both are assumptions the rules make silently. No engine change yet.
+
+**Softmax derivative assumes spread attention.** The rules read the softmax derivative's exponent as
+v - keys for any input whose score exponent is <= 0.
+- Proved (Lean `softmax_derivative`, any scores): sum dS^2 <= 1/4 sum dP^2; the worst-case gain is
+  Theta(p_max (1 - p_max)), with lower bound (P_k (1 - P_k))^2 for a unit gradient on key k.
+- With p_max = K^-mu (a score gap ~(1 - mu) ln K, invisible to exponents) the worst-case exponent is
+  v - mu keys. For dP independent of the scores (as at init) gain^2 ~ sum P^2 / K, set by the effective
+  number of keys K_eff = 1 / sum P^2.
+- So the rule holds when K_eff = Theta(K): at init with Theta(1) Gaussian scores it does (constant
+  e^{sigma^2/2}, measured 1.65 at sigma = 1). It under-estimates for mu < 1/2: sharp trained retrieval
+  heads and attention sinks at long context are mu ~ 0 (measured slope ~ -0.5 instead of -1).
+- Action: state the assumption (K_eff ~ K) explicitly; later, model K_eff (a probe-measured structural
+  input, todo P2.12).
+
+**Orthogonal (Muon) assumes a flat spectrum over the update's rank.** `calculus.Orthogonal` takes unit
+singular values; the executed `orthogonalise` runs 5 Newton-Schulz steps after Frobenius normalisation.
+- Proved: output singular values lie in [0.68, 1.21] once the normalised value t >= 0.0028.
+- With a flat spectrum, output sigma <= 487 r^-1/2 as the rank r -> infinity, so the strict infinite-width
+  exponent is -rank/2, not 0; in practice this needs r > ~4e5 (at n <= 4096 RMS output sigma is
+  0.88-0.94, 1-6% below 0.68 for square Gaussian gradients).
+- The practical gap is spectral decay. At n = 2048 with s_i = i^-a: a = 1 puts 75% of output singular
+  values below 0.68 (RMS 0.57); a = 1.5 gives RMS 0.20 (median 0.013). So Muon's effective rank is set
+  by the gradient spectrum's shape, not by min(R, fans).
+- Action: record "flat spectrum over the rank" as an assumption of Orthogonal; the effective rank is a
+  candidate probe-measured input, like SOAP's spread.
+
+**SOAP's spread (note).** Exact for a rank-one gradient (separates per side). Theory gives s = 0 with fresh
+paired eigenbases (distinct singular values) and s = 1 on a side with stale or generic bases; a flat
+spectrum in eigh bases gives r^2 entries, not r. The measured (0.75, 0.2) is not fixed by theory: keep
+`spread` structural, check each side is in [0, 1].
+
 ## 2026-10-02 — Cross-architecture validation (first results) and the measured duration exponent gamma
 
 **Cross-architecture, lr-free** (`experiments/xarch_lrfree.py`; 3 seeds; test loss; constants selected on
