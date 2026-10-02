@@ -36,6 +36,7 @@ PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()
                         if type(p).param_activation is not Primitive.param_activation)
 # the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)
 CLAIMS_USED = frozenset(rules.HELPER_CLAIMS).union(*(p.claims for p in PRIMITIVES.values()))
+rules.bind_claims(CLAIMS_USED)      # each readable from rules by name (tests patch claims there)
 
 
 def of(op) -> Primitive:
