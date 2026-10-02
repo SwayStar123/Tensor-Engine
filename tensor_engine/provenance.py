@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from .assumptions import Coherence, Propagation, Structure
+from .assumptions import Structure
 from .graph import Graph, Op, Param
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -90,10 +90,7 @@ def shared_sources(p: dict, q: dict) -> list[str]:
     return sorted(s for s in p.keys() & q.keys())
 
 
-ODD_ACTS = {"tanh", "identity"}
-
-
-def _grows(dims) -> bool:
+def grows(dims) -> bool:
     return any(d.size.get("width") > 0 for d in dims)
 
 
@@ -102,12 +99,14 @@ def kind_of(p: Param) -> str:
     "vector": a gain / bias."""
     if not p.is_matrix:
         return "vector"
-    return ("n" if _grows(p.out_dims) else "f") + ("n" if _grows(p.in_dims) else "f")
+    return ("n" if grows(p.out_dims) else "f") + ("n" if grows(p.in_dims) else "f")
 
 
 def random_init(op: Op) -> bool:
-    """Whether the op's parameter is a random source at init (matrices, unless zero-initialised)."""
-    return op.kind == "linear" and op.param is not None and not op.param.zero_init
+    """Whether the op's parameter is a random source at init (a weight matrix, `Primitive.applies_matrix`, unless
+    zero-initialised)."""
+    from .primitives import of
+    return of(op).applies_matrix and not op.param.zero_init
 
 
 # ----- init parities and coherence --------------------------------------------------------------
@@ -116,7 +115,7 @@ def random_init(op: Op) -> bool:
 class Contraction:
     """A sum over a growing dim at init: a linear use summing over its growing side, or a contract."""
     op: str                  # output tensor name
-    kind: str                # "linear" or "contract"
+    kind: str                # the op kind ("linear", "contract")
     coherent: bool           # E[...] can be nonzero (LLN); False: exactly zero (CLT fluctuation)
     engine: bool             # what the engine's forward rule assumes by default: since round 2 the derived value
                              # (Assumptions.init_coherent defaults to this analysis), or contract(a, a)
@@ -138,90 +137,32 @@ class InitProvenance:
     zdot: list[str] = field(default_factory=list)                    # W x products with a W^T input (TP's Z-dot)
 
 
-def _summed_side(op: Op) -> tuple:
-    """The dims a linear use sums over (its input side as used)."""
-    p = op.param
-    return p.out_dims if op.attrs.get("transpose") else p.in_dims
+@dataclass
+class Sweep:
+    """The state of `init_provenance` a primitive's `init_parity` reads and extends: the result so far, the parities
+    of the vectors fed to each weight (by (parameter, transposed use)), and the current op's transpose history (the
+    W^T products its inputs depend on; a rule adds its own use)."""
+    out: InitProvenance
+    fed: dict[tuple, dict] = field(default_factory=dict)
+    hist: set = field(default_factory=set)
 
 
 def init_provenance(graph: Graph) -> InitProvenance:
-    """Parities of every tensor at init, and the coherence of every growing contraction. A graph's
-    representative block stands for L blocks with independent parameters, which only adds more
-    independent sources: the analysis of one block holds for each."""
+    """Parities of every tensor at init, and the coherence of every growing contraction (each op's rule:
+    `Primitive.init_parity`). A graph's representative block stands for L blocks with independent parameters,
+    which only adds more independent sources: the analysis of one block holds for each."""
+    from .primitives import of
     out = InitProvenance()
     par, trans = out.parity, out.transposes
-    fed: dict[tuple, dict] = {}            # (param, transposed use) -> parity of the vectors it was applied to
+    sweep = Sweep(out)
     for t in graph.tensors.values():
         if t.producer is None:
             par[t.name], trans[t.name] = {}, set()
     for op in graph.ops:
         xs = [par[t.name] for t in op.inputs]
-        hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
-        name, k = op.output.name, op.kind
-        if k == "linear":
-            p, x = op.param, xs[0]
-            src = source(p.name)
-            kind = kind_of(p)
-            if p.zero_init:
-                y = {}
-            elif kind == "nn":
-                transpose = bool(op.attrs.get("transpose"))
-                # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
-                # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
-                # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
-                y = par_mul(_without_own(x), src)
-                if (p.name, not transpose) in hist:             # x passed through the other side: Z-dot term,
-                    out.zdot.append(name)                       # a combination of the vectors fed to it
-                    f = fed[(p.name, not transpose)]
-                    y = par_merge(y, zdot_parity(f, x, par_mul(_without_own(f), src)))
-                fed[(p.name, transpose)] = par_merge(fed[(p.name, transpose)], x)                     if (p.name, transpose) in fed else dict(x)
-                hist = hist | {(p.name, transpose)}
-            elif _grows(_summed_side(op)):                      # a moment of the weight's vectors with x
-                coherent = not odd_product(src, x)
-                reason = (f"input shares source {p.name}" if coherent else f"input independent of {p.name}")
-                out.contractions.append(Contraction(name, "linear", coherent, coherent, reason))
-                y = {}                                          # an LLN limit is deterministic
-            else:                                               # columns times fixed-size inputs
-                y = par_mul(x, src)
-        elif k in ("bias", "reshape", "rope", "scale", "stream", "expand", "concat"):
-            y = xs[0] if k != "concat" else _merge_all(xs)
-        elif k == "act":
-            y = xs[0] if op.attrs["fn"] in ODD_ACTS else par_generic(xs[0])
-        elif k == "norm":
-            y = xs[0]                                           # x / rms(x) is odd; gains are deterministic
-        elif k in ("add", "residual"):
-            y = par_merge(xs[0], xs[1])
-            if k == "residual" and op.attrs.get("normalized"):
-                y = par_merge(y, xs[0])
-        elif k == "offset":
-            y = par_merge(xs[0], {})
-        elif k == "lerp":
-            y = par_merge(xs[0], xs[1])
-        elif k in ("mul", "attend"):
-            y = par_mul(xs[0], xs[1])
-        elif k == "gain":
-            y = xs[0]
-        elif k == "softmax":
-            y = par_generic(xs[0])
-        elif k == "contract":
-            a, b = op.inputs
-            if _grows(op.attrs["over"]):
-                coherent = not odd_product(xs[0], xs[1])
-                if a is b:
-                    reason = "an operand with itself"
-                elif coherent:
-                    shared = [k for k in shared_sources(xs[0], xs[1]) if not k.endswith(OWN)]
-                    reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
-                else:
-                    reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(OWN) else k
-                                                      for k in odd_sources(xs[0], xs[1]))
-                out.contractions.append(Contraction(name, "contract", coherent, coherent or a is b, reason, a is b))
-                y = {}
-            else:
-                y = par_mul(xs[0], xs[1])
-        else:
-            raise NotImplementedError(k)
-        par[name], trans[name] = y, hist
+        sweep.hist = set().union(*(trans[t.name] for t in op.inputs)) if op.inputs else set()
+        par[op.output.name] = of(op).init_parity(op, xs, sweep)
+        trans[op.output.name] = sweep.hist
     return out
 
 
@@ -240,9 +181,10 @@ def source(name: str) -> dict:
 OWN = "~"
 
 
-def _without_own(p: dict) -> dict:
+def without_own(p: dict) -> dict:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
     return {k: v for k, v in p.items() if not k.endswith(OWN)}
+
 
 
 def zdot_parity(fed: dict, x: dict, fed_leaf: dict) -> dict:
@@ -251,13 +193,6 @@ def zdot_parity(fed: dict, x: dict, fed_leaf: dict) -> dict:
     x's parity times W's (as the Gaussian part); under an own-values flip it is f's times x's, which the fed vector's
     parity alone would miss."""
     return par_mul(par_mul(fed, x), fed_leaf)
-
-
-def _merge_all(ps):
-    out = ps[0]
-    for p in ps[1:]:
-        out = par_merge(out, p)
-    return out
 
 
 def init_coherence(graph: Graph) -> list[Contraction]:
@@ -311,6 +246,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     optimizer's entrywise or orthogonalising map: aligned. Uses whose inputs are independent of each
     other (odd product at init) only get coherence from their own factors."""
     from .param_geometry import param_geometry
+    from .primitives import of
     prov = init_provenance(graph)
     first = first or first_steps(graph)
     geometry = param_geometry(graph)
@@ -322,7 +258,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
         notes = []
         for op in uses:
             x = prov.parity[op.inputs[0].name]
-            others = [o for o in uses if o is not op and o.attrs.get("transpose") == op.attrs.get("transpose")]
+            others = [o for o in uses if o is not op and of(o).param_transposed(o) == of(op).param_transposed(op)]
             cross = [o.output.name for o in others if odd_product(prov.parity[o.inputs[0].name], x)]
             step = first["grad"].get(op.output.name)
             note = f"{op.output.name}: own inputs" + (f" from step {step}" if step and step > 1 else "")
@@ -383,21 +319,14 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
     So E[w dx] (E[dq b]) is generically nonzero: coherent, the "spectral" / "aligned" assumptions; it is
     "independent" (CLT) only if nothing upstream is trained. Matrices whose two sides grow alike act on a
     change with the same gain either way (Z-hat and Z-dot are both O(1)), so only contractions over a
-    growing side are listed."""
+    growing side are listed (`Primitive.change_coherence`)."""
+    from .primitives import of
     from .rules import Assumptions
     a = assumptions or Assumptions()
-    dep = _trainable_upstream(graph)
+    trained = _trainable_upstream(graph)
     out = []
     for op in graph.ops:
-        if op.kind == "linear" and kind_of(op.param) != "nn" and _grows(_summed_side(op)) and not op.param.zero_init:
-            x = op.inputs[0].name
-            derived = Propagation.SPECTRAL if dep[x] else Propagation.INDEPENDENT
-            out.append(ChangeCoherence(op.output.name, "delta_propagation", derived, a.delta_propagation,
-                                       "input changes by updates whose gradient passed through W^T" if dep[x]
-                                       else "input not trained"))
-        if op.kind == "contract" and _grows(op.attrs["over"]):
-            q, k = op.inputs
-            derived = Coherence.ALIGNED if (dep[q.name] or dep[k.name]) else Coherence.INDEPENDENT
-            out.append(ChangeCoherence(op.output.name, "activation_alignment", derived, a.activation_alignment,
-                                       "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"))
+        c = of(op).change_coherence(op, trained, a)
+        if c is not None:
+            out.append(c)
     return out

@@ -1,0 +1,134 @@
+"""contract: scaled inner products of two activations over ``over`` for every (query, key) pair of positions (e.g.
+attention scores); the ``factor`` is fused, as in attention kernels."""
+from __future__ import annotations
+
+import math
+
+from .. import provenance, rules
+from ..assumptions import Coherence, GradientScale, Stated
+from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
+from ..exponents import ONE, Mono, mono_max
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from .base import Primitive
+
+
+class Contract(Primitive):
+    kind = "contract"
+    assumes = (Stated("gradient independence",
+                      "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
+                      "the operands' common part (value_independence beta) is exact for repeated content only"),)
+    output_factor = True
+
+    claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
+              "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    builders = ("contract",)
+
+    @staticmethod
+    def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
+                 scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None,
+                 keys: Mono | None = None) -> Tensor:
+        """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
+        (query, key) pair of positions; ``keys``: how the number of key positions grows (default: the graph's
+        ``seq``).
+
+        The scale is fused (as in attention kernels): the unscaled product is never a
+        tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
+        derive, varying only along ``free_axes`` (default: all axes).
+        """
+        graph._same(a, b)
+        over = graph._suffix(a, as_dims(over))
+        return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
+                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys)
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        a, b = op.inputs
+        # Independent activations at init (CLT: claims.CONTRACT_INIT_FORWARD); a tensor with itself, or operands
+        # coherent at init (e.g. shared query / key projections): the diagonal score is a coherent sum
+        # (claims.CONTRACT_SELF_DIAGONAL), the largest entry of a row.
+        coherent = a is b or op.output.name in (ctx.assumptions.init_coherent or ())
+        claim = CONTRACT_SELF_DIAGONAL if coherent else CONTRACT_INIT_FORWARD
+        return claim.exponent(a=xs[0], b=xs[1], size=total_size(op.attrs["over"]), factor=ctx.factor(op))
+
+    def delta(self, op, xs, dxs, p, ctx):
+        gain = rules.aligned_gain(total_size(op.attrs["over"]), ctx.assumptions.activation_alignment) + ctx.factor(op)
+        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+
+    def backward(self, op, xs, g, p, factor, a):
+        # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
+        # for repeated content only (claims.CONTRACT_BACKWARD_KEYS)
+        # scores S_ij = a_i . b_j over the implicit key positions: da_i = sum_j dS_ij b_j sums over the
+        # keys, db_j = sum_i dS_ij a_i over the queries (coherent once training correlates dS with b)
+        # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
+        # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
+        keys = op.attrs.get("keys", ONE)
+        training = a.gradient_scale == GradientScale.TRAINING
+        common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
+        return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
+                for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
+
+    def carried(self, op):
+        return ()                           # a new space (scores over pairs of positions)
+
+    # ----- structural zeros: a . b ---------------------------------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0] or z[1]
+
+    def backward_zero(self, op, z, pz):
+        return [z[1], z[0]], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
+
+    # ----- parities ------------------------------------------------------------------------------------------------
+    def init_parity(self, op, xs, sweep):
+        a, b = op.inputs
+        if not provenance.grows(op.attrs["over"]):
+            return provenance.par_mul(xs[0], xs[1])
+        coherent = not provenance.odd_product(xs[0], xs[1])
+        if a is b:
+            reason = "an operand with itself"
+        elif coherent:
+            shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
+            reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
+        else:
+            reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
+                                              for k in provenance.odd_sources(xs[0], xs[1]))
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
+                                                             reason, a is b))
+        return {}                           # an LLN limit is deterministic
+
+    def change_coherence(self, op, trained, assumptions):
+        if not provenance.grows(op.attrs["over"]):
+            return None
+        q, k = op.inputs
+        derived = Coherence.ALIGNED if (trained[q.name] or trained[k.name]) else Coherence.INDEPENDENT
+        reason = "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"
+        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
+                                          assumptions.activation_alignment, reason)
+
+    # ----- execution -----------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        from .. import torch_ops
+        return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
+
+    def predict(self, op, xs, ctx):
+        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), 0.0
+
+    def base_factor(self, op, value, ctx):
+        """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
+        return value / math.sqrt(math.prod(ctx.base_size(d) for d in op.attrs["over"]))
+
+    def limit(self, op, model, xs, layer, name):
+        a, b = xs
+        axes = ("B", "P", "K") + tuple(op.output.dims)
+        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
+        fn = model.fn(op)
+        node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name)
+        f = model.factor(op)
+        if grows and model.at_init and node.value.is_zero:
+            best = model.moment_fluctuation(fn, a.value, b.value, grows)
+            if best is not None:
+                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
+        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node

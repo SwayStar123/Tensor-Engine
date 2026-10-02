@@ -34,13 +34,14 @@ from unittest import mock
 import numpy as np
 from scipy.optimize import linprog
 
-from . import rules, solve
+from . import primitives, rules, solve
+from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
 from .claims import CLAIMS
 from .claims import core as claims_core
 from .claims import solver_certificates as sc
 from .exponents import ONE, Affine, Var
 from .graph import Graph, Op
-from .onset import DegenerateInit, Onset, activation_at_zero, onset  # noqa: F401  (re-exported)
+from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
 # =============================================================================================================
 # Witness paths: preferred LP duals
@@ -337,7 +338,7 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         infos.append(RowInfo(r, why, cls, channel, owner, op.output.name if op else None, op.kind if op else None,
                              phase == "forward", str(term) if term is not None else "", refs, assumption,
                              _symbols(term, op) if term is not None and op is not None else (),
-                             op.attrs.get("fn") if op is not None else None,
+                             primitives.of(op).variant(op) if op is not None else None,
                              channel == "Dlocal" and any(v.kind == "Dshared" for v in _vars(term))))
     return infos
 

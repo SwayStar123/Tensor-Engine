@@ -49,7 +49,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - frontend correctness and depth detection;
      - test code moved out of the package.
    - **Steps 6-11 (wait for the formalization team to free rules.py / calculus / claims):**
-     - a theory registry: one `Primitive` class per op;
+     - ~~a theory registry: one `Primitive` class per op~~ (done 2026-10-02: `tensor_engine/primitives/`, one
+       module per op kind with its theory (rules, claims, stated assumptions), structure (stream role,
+       carried inputs, multiplier parameters, own-component propagation), onset and provenance rules, execution,
+       Tensor Programs limit and its `Graph` builders; `rules.py` keeps the shared helpers and dispatches;
+       findings 2026-10-02 "Generality refactor: fixes (registry)"). Left outside the primitives: see the
+       registry findings entry;
      - ~~Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
        execution)~~ (done 2026-10-02: param groups carry the transform; Muon's execution knowledge in
        `newton_schulz.py`; the TP limit's update rules are a registry keyed by transform class);
@@ -66,8 +71,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - stated assumptions (`assumptions.Stated`, `Derivation.stated`): the softmax primitive (spread attention,
        K_eff ~ K) and the Orthogonal transform (flat singular spectrum over the update's rank) declare theirs
        (findings 2026-10-02). Transform side done 2026-10-02: `Transform.assumes`, `calculus.FLAT_SPECTRUM` on
-       Orthogonal, `derive_for` fills `Derivation.stated`, Rotated checks spread in [0, 1]; softmax open;
-     - per-op keys / positions replacing the global `Graph.seq` / `positions`;
+       Orthogonal, `derive_for` fills `Derivation.stated`, Rotated checks spread in [0, 1]. Primitive side done
+       2026-10-02: `Primitive.assumes` (softmax / attend: spread attention; norm; contract);
+     - ~~per-op keys / positions replacing the global `Graph.seq` / `positions`~~ (done 2026-10-02: builders take
+       ``keys=`` / ``positions=`` / ``dilution=``; the graph's values are only their defaults; `validate` draws
+       inputs from their encodings and needs no tokens or "seq" axis);
      - claims `used_by` generated from the registry; the `solver_certificates` compatibility shims removed.
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -86,7 +94,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5. ~~TP limit calculator + derived alignment~~ (done: `tensor_engine/tp/`, `provenance.py`; findings
    2026-10-01). Open:
    - wire `provenance.init_coherence` into `rules.forward` (tied heads, shared QK: wrong rules under
-     unit scaling);
+     unit scaling). Executor side done 2026-10-02: unit scaling's base multiplier is per use, so a tied
+     embedding and head both start at unit scale (findings "Generality refactor: fixes (registry)");
    - choose Muon's rank regime (flat vs `rank="one"`) from batch x positions vs width;
    - r^-1/2 fluctuation corrections after init;
    - longer-horizon depth checks in the limit.
@@ -135,7 +144,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Then: how to measure gamma online from the run itself (structural probe), so it stays lr-free.
 8. **Rerun key pre-fix results with 3 seeds** (everything before commit dc7c72e had embeddings at
    1/sqrt(V)): geometry presets, calculus-derived transfer (incl. SOAP's measured spread), per-group
-   constants, depth coherence.
+   constants, depth coherence. Rerun `calculus_transfer` SOAP at base eps >= 1e-5: it ran at 1e-8
+   (eps / ||G||_F ~ 4e-9, below float32 resolution), so the measured spread (0.75, 0.2) and drift may be affected.
 9. **Averaging power r from theory.** It is constant in the noisy-quadratic analysis (set by bias lag vs
    the (r+1)^2/(2r+1) noise cost). Derive its value, or justify measuring it.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
@@ -167,7 +177,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - SOAP's spread;
     - Muon's effective rank, set by the decay of the gradient's singular spectrum (`Orthogonal` assumes a
       flat spectrum over min(R, fans), `calculus.FLAT_SPECTRUM`; findings 2026-10-02), like SOAP's spread;
-    - gamma (item 7).
+    - gamma (item 7);
+    - attention's effective number of keys K_eff = 1 / sum_k p_k^2: the softmax / attend rules assume spread
+      attention (K_eff ~ keys, `assumptions.SPREAD_ATTENTION`); sharp heads and attention sinks at long
+      context have K_eff ~ O(1), where the rules under-estimate (findings 2026-10-02, spread attention).
     These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
 13. **Parameter gradients summing over positions** (audit item 11): model it, and reconcile it with
     the batch axis in `sde.py` (eps ~ B^-1/2).
@@ -205,9 +218,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 19. **Codegen**: emit a patched `nn.Module` + param groups directly.
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread from theory (the gradient covariance spectrum) or from the probe (item 12).
-22. SOAP fails the MLP width conformance check at a rank-one gradient (per-step changes ~ width^1.5-2, engine 0;
-    findings 2026-10-02, `tests/test_conformance.py` xfail): find out whether it is the tiny eps on numerically zero
-    rotated coordinates or a rule error.
+22. SOAP's rank-one rule needs eps / ||G||_F above float32's noise (findings 2026-10-02; the conformance failure was
+    the harness's base eps 1e-12, now `validate.BASE_EPS = 1e-4`; SOAP passes). Stated as
+    `calculus.DAMPING_ABOVE_ROUNDOFF` on two-sided rank-one `Rotated`. Open: a dtype-aware damping floor in the
+    executor relative to ||G||_F (a numerical constant, not a fitted one; a clean floor needs ~sqrt(n) u ||G||_F,
+    which starts to damp genuine dense coordinates near n ~ 4096 in float32): decide with evidence.
 
 ## Done (recent)
 

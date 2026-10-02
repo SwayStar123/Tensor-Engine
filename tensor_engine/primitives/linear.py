@@ -1,0 +1,245 @@
+"""linear: y = factor * W x, contracting all of x's dims with a weight matrix (also convolutions and tied uses)."""
+from __future__ import annotations
+
+import math
+
+from .. import provenance, rules
+from ..assumptions import GradientScale, Propagation, Structure
+from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
+                      LINEAR_ZERO_INIT_GROWN)
+from ..exponents import ONE, Mono, mono_max
+from ..graph import Dim, Graph, Tensor, as_dims
+from .base import Primitive, weight_std
+
+
+def summed_side(op) -> tuple:
+    """The dims a linear use sums over (its input side as used: a transposed shared weight sums its out dims)."""
+    p = op.param
+    return p.out_dims if op.attrs.get("transpose") else p.in_dims
+
+
+class Linear(Primitive):
+    kind = "linear"
+    output_factor = True
+    applies_matrix = True
+
+    claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_BACKWARD_RANDOM",
+              "LINEAR_BACKWARD_ALIGNED")
+
+    builders = ("linear", "conv")
+
+    # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
+    @staticmethod
+    def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
+               scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
+               positions: Mono | None = None) -> Tensor:
+        """Contract all of x's dims with a weight matrix of shape ``out + x.dims``.
+
+        ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
+        one; it may be used as declared or transposed (e.g. tied input/output embeddings).
+        ``scale`` is a multiplier fused into this use; ``None`` lets the engine derive it (only
+        meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
+        ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
+        the graph's ``positions``).
+        """
+        out = as_dims(out)
+        positions = graph.positions if positions is None else positions
+        if shared is None:
+            p = graph._param(name, out, x.dims, zero_init=zero_init)
+            return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False,
+                             factor=scale, free_axes=free_axes, positions=positions)
+        p = graph.params[shared]
+        if (p.out_dims, p.in_dims) == (out, x.dims):
+            transpose = False
+        elif (p.in_dims, p.out_dims) == (out, x.dims):
+            transpose = True
+        else:
+            raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {x.dims} -> {out}")
+        return graph._op(Linear.kind, (x,), out, name, param=p, transpose=transpose,
+                         factor=scale, free_axes=free_axes, positions=positions)
+
+    @staticmethod
+    def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
+             positions: Mono | None = None) -> Tensor:
+        """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
+        applied at every spatial position (positions are implicit, like token positions)."""
+        p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
+        return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
+                         positions=graph.positions if positions is None else positions)
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        x = xs[0]
+        fi, fo = Graph.fans(op)
+        k, a = ctx.factor(op), ctx.assumptions
+        if p.sigma is None:
+            # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
+            return [term for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))
+                    for term in LINEAR_ZERO_INIT_GROWN.exponent(grown=p.grown, gain=gain, x=x, factor=k)]
+        if op.output.name in (a.init_coherent or ()):
+            # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
+            return LINEAR_INIT_COHERENT.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
+        return LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
+
+    def delta(self, op, xs, dxs, p, ctx):
+        a = ctx.assumptions
+        x, dx = xs[0], dxs[0]
+        mu = p.mu if p else None
+        fi, fo = Graph.fans(op)
+        k = ctx.factor(op)                                                    # fused multiplier of this use
+        updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
+        random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, a), dx, k)   # random part of W @ dx
+        if ctx.channel == rules.Channel.SHARED and random is not None:
+            ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
+            random = None
+        return rules._keep(*(rules._sum(mu, u, x) for u in updates),           # dW @ x
+                           random,
+                           *(rules._sum(p.grown, u, dx) for u in updates))     # grown part of W @ dx: aligned
+
+    def backward(self, op, xs, g, p, factor, a):
+        fi, fo = Graph.fans(op)
+        structure = _structure(op, a)
+        terms = []
+        if p.sigma is not None:                     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
+            terms += LINEAR_BACKWARD_RANDOM.exponent(sigma=p.sigma, fan_out=fo, g=g, factor=factor)
+        if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
+            # grown part: acts on g like an update acts on x, with the fans swapped
+            if structure == Structure.ALIGNED:      # claims.LINEAR_BACKWARD_ALIGNED
+                terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
+            else:
+                terms += [g + factor + p.grown + gain
+                          for gain in rules.update_gains(fo, fi, structure, _positions(op), _rank(op, a))]
+        return [mono_max(terms)]
+
+    def param_activation(self, op, xs, a, factor=ONE):
+        return xs[0] + factor                       # a fused multiplier scales this use's gradient contribution
+
+    # ----- structure -----------------------------------------------------------------------------------------------
+    def param_transposed(self, op):
+        return bool(op.attrs.get("transpose"))
+
+    def carried(self, op):
+        return ()                           # a new coordinate space
+
+    # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0] or pz
+
+    def backward_zero(self, op, z, pz):
+        return [bool(pz)], z[0]
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (dp and not z1[0]) or (not pz0 and d[0])        # dW x1 + W0 dx
+
+    # ----- parities ------------------------------------------------------------------------------------------------
+    def init_parity(self, op, xs, sweep):
+        p, x = op.param, xs[0]
+        src = provenance.source(p.name)
+        if p.zero_init:
+            return {}
+        if provenance.kind_of(p) == "nn":
+            transpose = bool(op.attrs.get("transpose"))
+            # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
+            # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
+            # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
+            y = provenance.par_mul(provenance.without_own(x), src)
+            if (p.name, not transpose) in sweep.hist:          # x passed through the other side: Z-dot term,
+                sweep.out.zdot.append(op.output.name)          # a combination of the vectors fed to it
+                fed = sweep.fed[(p.name, not transpose)]
+                leaf = provenance.par_mul(provenance.without_own(fed), src)
+                y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
+            key = (p.name, transpose)
+            sweep.fed[key] = provenance.par_merge(sweep.fed[key], x) if key in sweep.fed else dict(x)
+            sweep.hist = sweep.hist | {key}
+            return y
+        if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
+            coherent = not provenance.odd_product(src, x)
+            reason = f"input shares source {p.name}" if coherent else f"input independent of {p.name}"
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent, reason))
+            return {}                                          # an LLN limit is deterministic
+        return provenance.par_mul(x, src)                      # columns times fixed-size inputs
+
+    def change_coherence(self, op, trained, assumptions):
+        if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.zero_init:
+            return None
+        x = op.inputs[0].name
+        derived = Propagation.SPECTRAL if trained[x] else Propagation.INDEPENDENT
+        reason = "input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained"
+        return provenance.ChangeCoherence(op.output.name, "delta_propagation", derived, assumptions.delta_propagation,
+                                          reason)
+
+    # ----- execution -----------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        from .. import torch_ops
+        if op.attrs.get("kernel") is not None:
+            # the executor has no spatial layout: the kernel window would be read off the positions axis
+            raise NotImplementedError(f"convolution {op.output.name} is not executed")
+        return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
+                                transpose=bool(op.attrs.get("transpose")))
+
+    def predict(self, op, xs, ctx):
+        x, rho = xs[0]
+        fan_in = ctx.numel(summed_side(op))
+        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+
+    def base_gain(self, op, ctx):
+        """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
+        select one column)."""
+        if _selects(op):
+            return 1.0
+        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
+
+    # ----- the infinite-width limit --------------------------------------------------------------------------------
+    def limit(self, op, model, xs, layer, name):
+        out = _product(op, model, xs[0], layer, name)
+        f = model.factor(op)
+        if (f.coef, f.exp) != (1.0, 0):
+            out = model.tape.scale(out, f, name)
+            if model.at_init and name in model.fluctuations:     # once: forward runs at every step
+                e, c = model.fluctuations[name]
+                model.fluctuations[name] = (e + f.exp, c * abs(f.coef))
+        return out
+
+
+def _selects(op) -> bool:
+    """Whether the op's input is a one-hot graph input, so the map selects one weight column."""
+    from ..torch_ops import selects_column
+    return selects_column(op.inputs[0])
+
+
+def _product(op, model, x, layer: int, name: str):
+    """W x at factor 1: a Gaussian matrix with its updates (both sides grow), or a moment over the growing side."""
+    p = op.param
+    transpose = bool(op.attrs.get("transpose"))
+    out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
+    axes = model.act_axes(out_dims)
+    w = model.param(op, layer)
+    if model.is_grown(w):
+        return model.grown(w, x, transpose, out_dims, axes, name)
+    summed = tuple(d for d in in_dims if model.layout.grows(d))
+    fn = model.fn(op)
+
+    def moment(ww, xx):
+        return fn(xx, ww)
+    node = model.tape.bilinear(moment, w, x, axes, moment=summed, name=name)
+    if summed and model.at_init and node.value.is_zero:
+        out = model.moment_fluctuation(moment, w.value, x.value, summed)
+        if out is not None:
+            model.fluctuations[node.name] = out
+    return node
+
+
+def _structure(op, a):
+    """Update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for hidden
+    matrices, Adam for the head)."""
+    return dict(a.structures).get(op.param.name, a.update_alignment)
+
+
+def _positions(op):
+    """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
+    return op.attrs.get("positions", ONE)
+
+
+def _rank(op, a):
+    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan)."""
+    return dict(a.update_ranks).get(op.param.name)

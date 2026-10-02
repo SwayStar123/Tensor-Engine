@@ -1,0 +1,91 @@
+"""concat: concatenate tensors along features, or along the implicit positions (``along="positions"``). Not
+executed (yet)."""
+from __future__ import annotations
+
+from .. import provenance, rules
+from ..assumptions import GradientScale
+from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
+from ..exponents import Mono, mono_max
+from ..graph import Dim, Graph, Tensor
+from .base import Primitive
+
+
+class Concat(Primitive):
+    kind = "concat"
+
+    claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
+
+    builders = ("concat",)
+
+    @staticmethod
+    def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features") -> Tensor:
+        """Concatenate tensors along features (e.g. the two halves in rotary embeddings), or with
+        ``along="positions"`` along the implicit positions (e.g. a CLS token before the patches): every part
+        then has the output's dims, and a fixed fraction of the positions comes from each. Either way the
+        output's scale is the max of the parts' and each part's gradient is its slice of the output's."""
+        if along not in ("features", "positions"):
+            raise ValueError(f"unknown concat axis {along!r}")
+        if along == "positions":
+            if any(x.dims != dims for x in xs):
+                raise ValueError(f"concat along positions of {name}: every part must have dims {dims}")
+            return graph._op(Concat.kind, tuple(xs), dims, name, along=along)
+        return graph._op(Concat.kind, tuple(xs), dims, name)
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return _scale(op, xs)
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return _scale(op, dxs)
+
+    def backward(self, op, xs, g, p, factor, a):
+        # each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over
+        # the parts (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) /
+        # total fixes only the slices' weighted mean. In training a downstream grown weight adds a part of g
+        # proportional to the forward activation cat(xs), whose slice i has relative scale x_i - x_cat
+        # (claims.CONCAT_FORWARD).
+        slices = [mono_max(RESHAPE_FORWARD.exponent(x=g)) for _ in op.inputs]
+        if a.gradient_scale != GradientScale.TRAINING:
+            return slices
+        cat = mono_max(_scale(op, xs))
+        return [s.max(s + x - cat) for s, x in zip(slices, xs)]
+
+    def carried(self, op):
+        return op.inputs
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        return mono_max([v for v in ins if v is not None])
+
+    def forward_zero(self, op, z, pz):
+        return all(z)
+
+    def backward_zero(self, op, z, pz):
+        return [False] * len(op.inputs), None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return any(d)
+
+    def init_parity(self, op, xs, sweep):
+        out = xs[0]
+        for p in xs[1:]:
+            out = provenance.par_merge(out, p)
+        return out
+
+
+def _scale(op, parts: list) -> list:
+    """Scale of a concatenation (or of its change): the size-weighted mean square, ms = sum_i size_i ms_i / total
+    (claims.CONCAT_FORWARD), so each part contributes scale_i + (size_i - total) / 2. A part without a change
+    (None) contributes nothing."""
+    return [term for part, x in zip(parts, op.inputs) if part is not None
+            for term in rules._present(CONCAT_FORWARD, a=part, size_a=x.size, total=total(op))]
+
+
+def total(op) -> Mono:
+    """Leading order of a concatenation's size, sum_i N^size_i: the largest part's size. Every axis grows, so that
+    is the componentwise max; it must be one of the parts' sizes (parts growing along different axes have no
+    single leading part, and their sum is not a power law)."""
+    sizes = [x.size for x in op.inputs]
+    largest = mono_max(sizes)
+    if largest not in sizes:
+        raise NotImplementedError(f"concat {op.output.name}: no part dominates the size ({sizes})")
+    return largest

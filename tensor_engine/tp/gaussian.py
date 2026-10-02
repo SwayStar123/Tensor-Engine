@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import torch
 
-from .series import _without_own, odd_product, par_merge, par_mul, source, zdot_parity
+from .series import odd_product, par_merge, par_mul, source, without_own, zdot_parity
 
 PINV_RTOL = 1e-9
 
@@ -94,7 +94,7 @@ class GaussianMatrix:
         n_in = x.shape[0]
         # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of
         # W's Gaussian family, whose law depends on its inputs only through deterministic Gram entries (provenance.source)
-        leaf_par = par_mul(_without_own(parity), source(self.source))
+        leaf_par = par_mul(without_own(parity), source(self.source))
         noise = torch.randn(n_out, m, generator=self.gen, dtype=self.dtype)
         g_nn = x.T @ x / n_in
         repeat = next((i for i, (prev, pp) in enumerate(zip(same.inputs, same.in_par))

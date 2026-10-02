@@ -510,3 +510,30 @@ class PairBias(nn.Module):
 def test_a_learned_table_over_position_pairs_is_refused():
     with pytest.raises(FrontendError, match="pairs of positions"):
         trace(PairBias, lambda m: (torch.randn(2, 8, 16),), (32, 64), {"x": "BTF"})
+
+
+def test_a_constant_times_the_residual_stream_is_refused():
+    """``(x + f(x)) * c`` rescales the stream at every block. It used to be fused into the residual op's factor,
+    which scales only the branch; it is now refused (`Primitive.output_factor` marks the ops whose factor scales
+    the whole output)."""
+    class Block(nn.Module):
+        def __init__(self, w):
+            super().__init__()
+            self.fc = nn.Linear(w, w)
+
+        def forward(self, x):
+            return (x + self.fc(torch.relu(x))) * 0.5
+
+    class Net(nn.Module):
+        def __init__(self, w):
+            super().__init__()
+            self.inp, self.blocks, self.out = nn.Linear(8, w), nn.ModuleList([Block(w)]), nn.Linear(w, 4)
+
+        def forward(self, x):
+            h = self.inp(x)
+            for block in self.blocks:
+                h = block(h)
+            return self.out(h)
+
+    with pytest.raises(FrontendError, match="residual stream"):
+        trace(Net, lambda m: (torch.randn(2, 8),), (32, 64), {"x": "BF"}, stacks={"blocks": "depth"})

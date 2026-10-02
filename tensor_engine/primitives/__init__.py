@@ -1,0 +1,62 @@
+"""The primitive registry: one `Primitive` per op kind (`base.py` holds the contract, one module per primitive).
+
+Adding a primitive means writing its module and listing it here; nothing else in the engine names op kinds. Its
+builders (the `Graph` methods that add its ops) are installed on `Graph` by `install`, which graph.py calls once.
+"""
+from __future__ import annotations
+
+from .. import rules
+from .act import Act
+from .add import Add
+from .attend import Attend
+from .base import Primitive
+from .bias import Bias
+from .concat import Concat
+from .contract import Contract
+from .expand import Expand
+from .gain import Gain
+from .lerp import Lerp
+from .linear import Linear
+from .mul import Mul
+from .norm import Norm
+from .offset import Offset
+from .reshape import Reshape
+from .residual import Residual
+from .rope import Rope
+from .scale import Scale
+from .softmax import Softmax
+from .stream import Stream
+
+PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
+    Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
+    Expand(), Concat(), Contract(), Softmax(), Attend(), Residual())}
+KINDS = frozenset(PRIMITIVES)
+# the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
+PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()
+                        if type(p).param_activation is not Primitive.param_activation)
+# the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)
+CLAIMS_USED = frozenset(rules.HELPER_CLAIMS).union(*(p.claims for p in PRIMITIVES.values()))
+rules.bind_claims(CLAIMS_USED)      # each readable from rules by name (tests patch claims there)
+
+
+def of(op) -> Primitive:
+    """The primitive of an op (by its kind)."""
+    try:
+        return PRIMITIVES[op.kind]
+    except KeyError:
+        raise NotImplementedError(f"no primitive for op kind {op.kind!r}") from None
+
+
+def stream_kinds() -> tuple[str, ...]:
+    """The kinds that are part of a residual stream (start or update), in registry order."""
+    return tuple(kind for kind, p in PRIMITIVES.items() if p.stream_role is not None)
+
+
+def install(graph_class: type) -> None:
+    """Install every primitive's builders (`Primitive.builders`: names of static methods taking the graph first) as
+    methods of ``graph_class``, so ``graph.linear(...)`` calls `Linear.linear(graph, ...)`."""
+    for primitive in PRIMITIVES.values():
+        for name in primitive.builders:
+            if name in vars(graph_class):
+                raise RuntimeError(f"Graph.{name} is defined twice (by {primitive.kind} and before it)")
+            setattr(graph_class, name, getattr(type(primitive), name))

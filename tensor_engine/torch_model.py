@@ -15,8 +15,8 @@ Inputs are built by their declared encoding (`Graph.input`): token ids one-hot o
 the one-hot position index (for learned position embeddings), or dense features passed in.
 The loss is cross-entropy.
 
-What each op kind does (its execution, parameter init, init-RMS prediction and base constants) is its
-entry in the registry `torch_ops.EXECUTIONS`; the repeated blocks come from `roles.blocks`.
+What each op kind does (its execution, parameter init, init-RMS prediction and base constants) is the
+execution half of its primitive (`tensor_engine.primitives`); the repeated blocks come from `roles.blocks`.
 """
 from __future__ import annotations
 
@@ -30,6 +30,8 @@ from .graph import Graph, Op, Tensor
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
+from .primitives import of
+from .primitives.base import Moments, weight_std
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -52,7 +54,8 @@ class Shape:
     def blocks(self, graph: Graph, stream: str) -> int:
         """Number of blocks of a stream: its base depth scaled by the stream's own depth (`Graph.stream`'s
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
-        depth = graph.tensors[stream].producer.attrs["depth"]
+        start = graph.tensors[stream].producer
+        depth = of(start).stream_depth(start)
         return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
 
 
@@ -71,10 +74,15 @@ class GraphModel(torch.nn.Module):
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
-        self.base_multiplier: dict[str, float] = {}
+        # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
+        # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
+        self.base_multiplier: dict[Op, float] = {}
         if unit:
-            self.base_multiplier = {op.param.name: ops.execution(op).base_gain(op, self.ctx)
-                                    for op in graph.ops if op.param is not None}
+            self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in graph.ops if op.param is not None}
+        self.first_use = {}                 # parameter name -> the op it is created (and initialised) at
+        for op in graph.ops:
+            if op.param is not None:
+                self.first_use.setdefault(op.param.name, op)
         self.params = torch.nn.ParameterDict()
         for op in graph.ops:
             if op.param is None:
@@ -92,17 +100,18 @@ class GraphModel(torch.nn.Module):
         """The execution context at the model's current shape (built on demand from bound methods, so the
         model pickles and copies, and later changes of ``shape`` / ``unit`` reach every op)."""
         return ops.Context(size=self._dim_size, base_size=self._base_dim_size, factor=self.factor,
-                           init_scale=self._init_scale, multiplier=self._op_multiplier,
-                           base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit)
+                           init_scale=self._init_scale, multiplier=self.use_multiplier,
+                           base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
+                           init_op=self._init_op)
+
+    def _init_op(self, op: Op) -> Op:
+        return self.first_use[op.param.name]
 
     def _dim_size(self, d) -> int:
         return self.shape.size(self.graph, d.name)
 
     def _base_dim_size(self, d) -> int:
         return self.shape.base[d.name]
-
-    def _op_multiplier(self, op: Op) -> float:
-        return self.multiplier(op.param.name)
 
     def _init_scale(self, op: Op) -> float | None:
         rule = self.rules[op.param.name]
@@ -115,7 +124,7 @@ class GraphModel(torch.nn.Module):
     # ----- init-time scale theory ---------------------------------------------------------------
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
-        return ops.weight_std(op, self.ctx)
+        return weight_std(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False):
@@ -130,13 +139,13 @@ class GraphModel(torch.nn.Module):
         predicted output is exactly unit (unit scaling's op constants).
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
         ctx = replace(self.ctx, seq_len=seq_len, notes={})
-        state: dict[Tensor, ops.Moments] = {}
+        state: dict[Tensor, Moments] = {}
         out: dict[str, list] = {}
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            y = ops.predict(op, xs, ctx)
-            if make_unit and ops.execution(op).unit_constant and y[0] > 0:
+            y = of(op).predict(op, xs, ctx)
+            if make_unit and of(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])
             state[op.output] = y
@@ -163,19 +172,26 @@ class GraphModel(torch.nn.Module):
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
         shape = [self.shape.size(self.graph, d.name) for d in op.param.shape]
         scale = self._init_scale(op)
-        value = torch.zeros(shape) if scale is None else ops.execution(op).init(op, shape, scale, self.ctx)
+        value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
+    def use_multiplier(self, op: Op) -> float:
+        """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
+        scaling (`Primitive.base_gain`)."""
+        return self.rules[op.param.name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(op, 1.0)
+
     def multiplier(self, name: str) -> float:
-        return self.rules[name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(name, 1.0)
+        """The forward multiplier of a parameter at its first use (`use_multiplier`; the same at every use unless
+        the parameter is shared between uses with different base gains under unit scaling)."""
+        return self.use_multiplier(self.first_use[name])
 
     def factor(self, op: Op) -> float:
         """The op's fused multiplier: fixed, or derived (relative to the base shape) times the op's base
-        value (`torch_ops.Execution.base_factor`)."""
+        value (`Primitive.base_factor`)."""
         fixed = op.attrs["factor"]
         if fixed is not None:
             return fixed.value(self.shape.ratios)
-        return ops.execution(op).base_factor(op, self.factors[op.output.name], self.ctx)
+        return of(op).base_factor(op, self.factors[op.output.name], self.ctx)
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, values: dict) -> None:
@@ -227,8 +243,8 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            w = self.params[self.key(op.param.name, layer)] * self.multiplier(op.param.name)
-        out = ops.run(op, xs, w, self.ctx)
+            w = self.params[self.key(op.param.name, layer)] * self.use_multiplier(op)
+        out = of(op).run(op, xs, w, self.ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
         values[op.output] = out

@@ -1,0 +1,215 @@
+"""The primitive contract: everything the engine knows about one op kind, in one class.
+
+A primitive is one small class (`Primitive` subclass, one module per op kind) registered in
+`tensor_engine.primitives.PRIMITIVES`. Its builders (``builders``: static methods taking the graph first, e.g.
+`Linear.linear`) are the `Graph` methods that add its ops; graph.py installs them and keeps only the IR's
+infrastructure. Every part of the engine that needs to know what an op does asks its
+primitive (`primitives.of(op)`), never the op's kind:
+
+* theory (`rules.forward` / `delta` / `backward` / `param_activation` dispatch here): scale exponents of the
+  output at init, of its change per step, of the gradients, and of a parameter's gradient activation, each
+  computed from the claims the primitive declares in ``claims`` (claim names in `tensor_engine.claims`), under
+  the fixed assumptions it states in ``assumes`` (reported with every derivation of a graph using it,
+  `solve.Derivation.stated`);
+* structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
+  (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
+  (`own_through`, `solve`);
+* analysis: structural zeros (`forward_zero`, `backward_zero`, `changes`, `eps_dominated`; `onset`), parities at
+  init and training-time coherence (`init_parity`, `change_coherence`; `provenance`);
+* execution (`torch_model.GraphModel`): `run`, the init-RMS prediction `predict`, its parameter's `init`, its base
+  constants (`base_gain`, `base_factor`) and whether unit scaling divides its output by a constant
+  (``unit_constant``). torch is imported inside these methods only, so a derivation never imports torch;
+* the infinite-width limit (`tp.program.LimitModel`): which series operation it is (`limit`) and whether it
+  carries an init fluctuation (`limit_fluctuation`).
+
+Methods without a default must be defined by every primitive; the defaults are the ones that hold for any op
+(e.g. a parameter-free op has no parameter gradient). Rules must read claims and the shared helpers through
+module globals (``from ..claims import X``; ``rules.helper(...)``) so tests can patch them in every module.
+"""
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING, Any
+
+from ..assumptions import Stated
+from ..exponents import ONE
+
+if TYPE_CHECKING:
+    from ..graph import Op
+
+Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
+
+
+class Primitive:
+    kind: str = ""                          # the `Op.kind` it handles
+    claims: tuple[str, ...] = ()            # names of the claims its rules read (`rules.CLAIMS_USED`)
+    assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
+    builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
+
+    # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
+    def forward(self, op: Op, xs: list, p, ctx) -> list:
+        """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
+        `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
+        raise NotImplementedError(self.kind)
+
+    def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
+        """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
+        scales and changes (``dxs[i]`` None: no change in this channel)."""
+        raise NotImplementedError(self.kind)
+
+    def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
+        """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
+        without one) and the `Assumptions` ``a``."""
+        raise NotImplementedError(self.kind)
+
+    def param_activation(self, op: Op, xs: list, a, factor=ONE):
+        """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
+        ops with a parameter define it."""
+        raise NotImplementedError(f"{self.kind} has no parameter")
+
+    # ----- structure ---------------------------------------------------------------------------------------------
+    # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).
+    # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
+    # The solver gives every stream op's output the stream's single accumulated change.
+    stream_role: str | None = None
+    sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
+    output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
+    unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
+    # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
+    # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
+    # infinite-width limit when both its sides grow
+    applies_matrix: bool = False
+
+    def param_transposed(self, op: Op) -> bool:
+        """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
+        tied head): `Graph.fans`, the stream sides of weights (`roles`)."""
+        return False
+
+    def stream_depth(self, op: Op):
+        """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
+        raise NotImplementedError(f"{self.kind} does not start a stream")
+
+    def keeps_entries(self, op: Op) -> bool:
+        """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
+        a fixed table added upstream)."""
+        return False
+
+    def added_table(self, op: Op) -> str | None:
+        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
+        return None
+
+    def variant(self, op: Op) -> str | None:
+        """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
+        ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
+        return None
+
+    def carried(self, op: Op) -> tuple:
+        """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
+        sums, attention's mixing of values; a linear map or a contraction starts a new space). Read by `roles`."""
+        raise NotImplementedError(f"{self.kind}: carried")
+
+    def param_is_multiplier(self, op: Op) -> bool:
+        """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
+        ``init_independent_of`` then leaves it free)."""
+        return False
+
+    def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
+        """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
+        own components ``ins`` (None: absent) and forward scales ``fwd``; None: dropped. The default drops it (a
+        random matrix, a contraction, softmax or attention mixes it with independent sources)."""
+        return None
+
+    # ----- structural zeros (`onset`) ----------------------------------------------------------------------------
+    def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
+        """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
+        raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
+
+    def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
+        """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
+        without a parameter)."""
+        raise NotImplementedError(f"onset: no backward-zero rule for op kind {self.kind!r}")
+
+    def changes(self, op: Op, d: list[bool], z0: list[bool], z1: list[bool], dp: bool, pz0: bool | None) -> bool:
+        """Does the output change over a step? ``d``: input changes; ``z0`` / ``z1``: input zero flags before /
+        after; ``dp``: the parameter changes; ``pz0``: it is zero before. From the op's exact finite difference."""
+        raise NotImplementedError(f"onset: no change rule for op kind {self.kind!r}")
+
+    def eps_dominated(self, op: Op, z: list[bool]) -> bool:
+        """Whether a zero input leaves the output set by a normaliser's eps (`onset.Onset.eps_dominated`)."""
+        return False
+
+    # ----- parities and coherence (`provenance`) -----------------------------------------------------------------
+    def init_parity(self, op: Op, xs: list[dict], sweep) -> dict:
+        """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
+        analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
+        raise NotImplementedError(f"provenance: no parity rule for op kind {self.kind!r}")
+
+    def change_coherence(self, op: Op, trained: dict[str, bool], assumptions):
+        """How a contraction over a growing dim acts on changes in training (`provenance.change_coherence`), or None
+        for an op that sums over no growing dim."""
+        return None
+
+    # ----- execution (`torch_model.GraphModel`) ------------------------------------------------------------------
+    @property
+    def executed(self) -> bool:
+        return type(self).run is not Primitive.run
+
+    def run(self, op: Op, xs: list, w, ctx):
+        """The output from the input values and the parameter as used (multiplier x stored; None without one)."""
+        raise NotImplementedError(self.kind)
+
+    def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
+        """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
+        consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
+        records its scores' RMS and mask for the attend that averages with its probabilities."""
+        raise NotImplementedError(self.kind)
+
+    def init(self, op: Op, shape: list[int], scale: float, ctx):
+        """The stored parameter at init, ``scale`` being its rule's init scale: Gaussian entries with std = the
+        base std (1 for unit scaling, else the op's base gain) x scale."""
+        import torch
+        return torch.randn(shape) * base_std(op, ctx) * scale
+
+    def base_gain(self, op: Op, ctx) -> float:
+        """The base constant that makes the output O(1) for O(1) weights (e.g. a CLT 1/sqrt(base fan-in)): the base
+        std of a random init, and unit scaling's forward multiplier."""
+        return 1.0
+
+    def base_factor(self, op: Op, value: float, ctx) -> float:
+        """A derived factor's value from its value relative to the base shape."""
+        return value
+
+    # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
+    def limit(self, op: Op, model, xs: list, layer: int, name: str):
+        """The output's tape node from the inputs' (which series operation the op is)."""
+        raise NotImplementedError(f"limit of op kind {self.kind!r}")
+
+    def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
+        """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output, or None if the
+        op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
+        return None
+
+
+# ----- shared execution helpers -------------------------------------------------------------------------------------
+
+def base_std(op: Op, ctx) -> float:
+    """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is
+    initialised at (`Context.init_op`; a shared weight's later uses read the same entries)."""
+    from . import of
+    first = ctx.init_op(op) if ctx.init_op is not None else op
+    return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
+
+
+def weight_std(op: Op, ctx) -> float:
+    """Entry std of an op's effective weight (multiplier x stored) at init, from the rules."""
+    scale = ctx.init_scale(op)
+    if scale is None:
+        return 0.0
+    return base_std(op, ctx) * scale * ctx.multiplier(op)
+
+
+def mix(a: Moments, b: Moments) -> Moments:
+    """Sum of two independent tensors: RMS and correlation combine by power."""
+    (ra, pa), (rb, pb) = a, b
+    power = ra * ra + rb * rb
+    return math.sqrt(power), ((ra * ra * pa + rb * rb * pb) / power if power > 0 else 0.0)

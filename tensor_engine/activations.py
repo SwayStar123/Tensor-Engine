@@ -3,20 +3,31 @@ constants and the frontend.
 
 Each `Activation` says, for one activation name (what `Graph.act` records as ``fn``):
 
-* ``scale``: its scale class, all the derivation reads (`rules.py`). "homogeneous" activations pass any
-  input scale through (relu(c x) = c relu(x)); "bounded_input" ones only behave as intended (neither
-  saturated nor linearised) at O(1) inputs, so the derivation requires their input to be O(1).
+* ``scale``: its scale class (`primitives.act`). "homogeneous" activations pass any input scale through
+  (relu(c x) = c relu(x)); "bounded_input" ones only behave as intended (neither saturated nor linearised)
+  at O(1) inputs, so the derivation requires their input to be O(1).
+* ``forward_claim``: the name of the claim (`tensor_engine.claims`) giving its output's scale exponent from
+  its input's (None: output ~ input, as for the identity or sin at an O(1) input).
 * ``torch``: the executed function (`torch_ops.act`), a callable or the dotted path of a torch function
   (resolved on use, so that this module, and the IR importing it, do not need torch).
 * ``numpy``: the same function on numpy arrays, for the unit-scaling quadrature (`constants.act_rms`).
 * ``modules`` / ``functions`` / ``methods``: what traces to it in torch code (`frontend`): module classes,
   functions (dotted paths) and tensor-method names.
+* ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
+* ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
+  0), which the structural-zero analysis reads (`onset`).
+* ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
+  E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
+
+`at_zero` evaluates phi(0) == 0 and phi'(0) == 0 on the executed function, for the test that the declared facts
+match it.
 """
 from __future__ import annotations
 
 import importlib
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Callable
 
 import numpy as np
@@ -40,27 +51,36 @@ class Activation:
     modules: tuple[str, ...] = ()
     functions: tuple[str, ...] = ()
     methods: tuple[str, ...] = ()
+    odd: bool = False
+    forward_claim: str | None = None
+    zero_at_zero: bool = True
+    flat_at_zero: bool = False
+    second_moment_claim: str | None = None
 
 
 ACTIVATIONS: dict[str, Activation] = {
-    "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",)),
+    "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
-                       methods=("relu",)),
+                       methods=("relu",), forward_claim="ACT_RELU_FORWARD", flat_at_zero=True,
+                       second_moment_claim="ACT_RELU_FORWARD"),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
-                       functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",)),
+                       functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True,
+                       forward_claim="ACT_BOUNDED_FORWARD"),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
-                       modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",)),
+                       modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
+                       forward_claim="ACT_BOUNDED_FORWARD"),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
-                       modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",)),
+                       modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
+                       forward_claim="ACT_BOUNDED_FORWARD"),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
-                          methods=("sigmoid",)),
+                          methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False),
     # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.
-    "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",)),
+    "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True),
 }
 
 
@@ -94,6 +114,20 @@ def resolve(ref: Callable | str) -> Any:
         return ref
     module, _, attr = ref.rpartition(".")
     return getattr(importlib.import_module(module), attr)
+
+
+@lru_cache(maxsize=None)
+def at_zero(fn: str) -> tuple[bool, bool]:
+    """(phi(0) == 0, phi'(0) == 0) for an activation, evaluated (value and autograd at 0, float64) on the executed
+    function (`torch_functions`): the same functions `GraphModel` runs (e.g. torch's relu'(0) = 0). An activation
+    missing from the registry is an error, never a guess."""
+    if fn not in ACTIVATIONS:
+        raise NotImplementedError(f"onset: activation {fn!r} is not in activations.ACTIVATIONS")
+    import torch                                    # only when a graph has activations at an exact zero
+    x = torch.zeros((), dtype=torch.float64, requires_grad=True)
+    y = resolve(ACTIVATIONS[fn].torch)(x)
+    (dy,) = torch.autograd.grad(y, x)
+    return y.item() == 0.0, dy.item() == 0.0
 
 
 def torch_functions() -> dict[str, Callable]:

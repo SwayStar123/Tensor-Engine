@@ -1,0 +1,78 @@
+"""reshape: regroup feature dims (same entries, new dims); also a slice of the features (``slice=True``)."""
+from __future__ import annotations
+
+import math
+
+from .. import rules
+from ..claims import RESHAPE_FORWARD
+from ..graph import Dim, Graph, Tensor, total_size
+from .base import Primitive
+
+
+class Reshape(Primitive):
+    kind = "reshape"
+
+    claims = ("RESHAPE_FORWARD",)
+
+    builders = ("reshape", "slice")
+
+    @staticmethod
+    def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
+        if total_size(dims) != x.size:
+            raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
+        return graph._op(Reshape.kind, (x,), dims, name)
+
+    @staticmethod
+    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """A part of x's features (e.g. q out of a fused qkv projection), or x's features regrouped with folded
+        positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's."""
+        return graph._op(Reshape.kind, (x,), dims, name, slice=True)
+
+    # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return RESHAPE_FORWARD.exponent(x=xs[0])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._present(RESHAPE_FORWARD, x=dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return RESHAPE_FORWARD.exponent(x=g)
+
+    def keeps_entries(self, op):
+        return not op.attrs.get("slice")    # a slice may fold positions into features
+
+    def carried(self, op):
+        return op.inputs
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        return ins[0]
+
+    def forward_zero(self, op, z, pz):
+        return z[0]
+
+    def backward_zero(self, op, z, pz):
+        return [False], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return any(d)
+
+    def init_parity(self, op, xs, sweep):
+        return xs[0]
+
+    def run(self, op, xs, w, ctx):
+        sizes = [ctx.size(d) for d in op.output.dims]
+        if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
+            # which features it keeps (or which positions it folds in) is not recorded
+            raise NotImplementedError(f"slice {op.output.name} changes the number of features "
+                                      f"({math.prod(xs[0].shape[2:])} -> {math.prod(sizes)}): not executed")
+        return xs[0].reshape(*xs[0].shape[:2], *sizes)
+
+    def predict(self, op, xs, ctx):
+        return xs[0]
+
+    def limit(self, op, model, xs, layer, name):
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map
+
+    def limit_fluctuation(self, op, model, layer, exponent, coef):
+        return exponent, coef

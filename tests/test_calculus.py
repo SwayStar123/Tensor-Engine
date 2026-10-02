@@ -198,6 +198,27 @@ def test_engine_optimizer_runs_every_chain_like_the_chain_optimizer(chain):
         assert torch.allclose(p, q, atol=1e-6), name
 
 
+def test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise():
+    """SOAP's rank-one step u v^T (claims.ROTATED_DAMPING: Frobenius ||G|| / (||G|| + eps) <= 1) holds for any eps > 0
+    in exact arithmetic, but a float32 gradient a b^T is rank one only to ~1e-7 relative and the float32 rotation adds
+    ~1e-7 ||G||_F per coordinate. Adam in the rotated basis makes every noise coordinate above eps O(1) or larger, so
+    the step needs eps / ||G||_F well above float32's unit roundoff (findings 2026-10-02, `validate.BASE_EPS`)."""
+    import torch
+
+    from tensor_engine.torch_precond import chain_direction
+
+    gen = torch.Generator().manual_seed(3)
+    a, b = torch.randn(128, generator=gen), torch.randn(96, generator=gen).clamp_min(0)     # relu-like input
+    for dtype in (torch.float32, torch.float64):
+        G = torch.outer(a.to(dtype), b.to(dtype))       # rounded in dtype: rank one only to its unit roundoff
+        frob = G.norm().item()
+        exact = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-4 * frob)
+        assert abs(exact.norm().item() - 1) < 1e-3, dtype
+        assert torch.linalg.matrix_rank(exact.double(), rtol=1e-3) == 1, dtype
+        tiny = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-13 * frob).norm().item()
+        assert (tiny > 10) if dtype == torch.float32 else (abs(tiny - 1) < 1e-2), (dtype, tiny)
+
+
 def test_soap_on_the_sphere_keeps_the_radius():
     import torch
 
@@ -375,7 +396,8 @@ def test_executed_transforms_come_from_the_transform_classes():
 
 
 def test_assumptions_follow_the_rank_regime():
-    from tensor_engine.calculus import FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Kronecker
+    from tensor_engine.calculus import DAMPING_ABOVE_ROUNDOFF, FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Kronecker
     assert Orthogonal(rank="one").assumes == () and Orthogonal().assumes == (FLAT_SPECTRUM,)
     assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
-    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM) and Rotated().assumes == ()
+    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM)
+    assert Rotated().assumes == (DAMPING_ABOVE_ROUNDOFF,) and Rotated(spread=Fraction(1, 2)).assumes == ()

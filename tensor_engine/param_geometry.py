@@ -45,12 +45,13 @@ class ParamGeometry:
 
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
+    from .primitives import of
     lookup = set()
     for op in graph.ops:
-        p = op.param
-        if p is not None and p.is_matrix and not op.attrs.get("transpose"):
+        # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
+        if of(op).applies_matrix and not of(op).param_transposed(op):
             if any(t.producer is None and t.encoding in LOOKUP_ENCODINGS for t in op.inputs):
-                lookup.add(p.name)
+                lookup.add(op.param.name)
     return {name: ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if name in lookup else "RMS", not p.is_matrix)
             for name, p in graph.params.items()}
 

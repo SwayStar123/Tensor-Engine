@@ -25,6 +25,7 @@ import torch
 import torch.nn.functional as F
 
 from .assumptions import GradientScale
+from .exponents import ONE, Mono
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
@@ -55,39 +56,78 @@ def _ratios(graph, axis: str, ratio: float, all_axes: bool = False) -> dict:
     return _Ones({axis: float(ratio)})
 
 
+# The base eps of the measured step (times each rule's eps exponent). Small enough to leave every rule's damped
+# quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below the arithmetic's
+# noise is not resolved. SOAP at a rank-one gradient needs it (findings 2026-10-02): the float32 gradient is rank
+# one only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes
+# every such noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
+BASE_EPS = 1e-4
+
+
 def _rms(xs) -> float:
     return math.sqrt(float(np.mean([x.detach().double().pow(2).mean().item() for x in xs])))
 
 
+def _positions(seq: int, positions: Mono, ratios) -> int:
+    """The number of positions executed: ``seq`` scaled by how the positions grow."""
+    return int(round(seq * positions.value(ratios)))
+
+
+def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
+    """A random value of every graph input, drawn from its encoding (`torch_ops.ENCODINGS`) in graph order: ids
+    uniform over the first dim of an input built from ids (one-hot), the position index, unit Gaussian dense
+    features."""
+    from .torch_ops import ENCODINGS
+    values = {}
+    for t in (t for t in graph.tensors.values() if t.producer is None):
+        build = ENCODINGS[t.encoding].build
+        if build is None:
+            values[t.name] = torch.randn(batch, T, *(shape.size(graph, d.name) for d in t.dims))
+            continue
+        size = shape.size(graph, t.dims[0].name)
+        from_ids = ENCODINGS[t.encoding].from_ids
+        ids = torch.randint(0, size, (batch, T)) if from_ids else torch.zeros(batch, T, dtype=torch.long)
+        values[t.name] = build(ids, size)
+    return values
+
+
+def _classes(graph, shape: Shape) -> int:
+    """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
+    (logits,) = graph.loss_inputs
+    if len(logits.dims) != 1:
+        raise NotImplementedError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
+    return shape.size(graph, logits.dims[0].name)
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
-            base_lr: float = 1e-3, seeds: int = 3, assumptions=None, init_independent_of=("depth",),
-            derivation: Derivation | None = None):
+            base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
+            init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
-    (derivation, rules, {ratio: {(quantity, name): value}})."""
+    (derivation, rules, {ratio: {(quantity, name): value}}).
+
+    ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
+    ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
+    (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`)."""
     from .parameterize import parameterize
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
     rules = parameterize(d, optimizer)
-    # token ids feed the one-hot inputs (`GraphModel.forward`; dense inputs are not generated here) and are
-    # also the targets, i.e. the loss is assumed to predict the token vocabulary
-    vocab_dim = next(t.dims[0].name for t in graph.tensors.values() if t.encoding == "one_hot")
     out = {}
     for ratio in ratios:
         shape = Shape(base, _ratios(graph, axis, ratio), base_depth)
-        T = int(round(seq * ratio)) if axis == "seq" else seq
+        T = _positions(seq, positions, shape.ratios)
         acc: dict[tuple[str, str], list[float]] = {}
         for seed in range(seeds):
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape)
-            vocab = shape.size(graph, vocab_dim)
-            tokens = torch.randint(0, vocab, (batch, T))
-            targets = torch.randint(0, vocab, (batch, T))
+            inputs = _inputs(graph, shape, batch, T)
+            targets = torch.randint(0, _classes(graph, shape), (batch, T))
 
             def loss_of(logits):
                 (y,) = logits
                 return F.cross_entropy(y.flatten(0, 1), targets.flatten(), reduction="sum") / batch
 
-            logits, rec = model(tokens, record=True, retain_grad=True)
+            logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
             loss_of(logits).backward()
             for name, xs in rec.items():
                 acc.setdefault(("forward", name), []).append(_rms(xs))
@@ -98,10 +138,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 if p.grad is not None:
                     acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
-            opt = EngineOptimizer(param_groups(model, base_lr, 1e-12, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
             opt.step()
             with torch.no_grad():
-                _, rec2 = model(tokens, record=True)
+                _, rec2 = model(None, record=True, inputs=inputs)
             for name, xs in rec2.items():
                 acc.setdefault(("delta", name), []).append(_rms([a - b for a, b in zip(xs, before[name])]))
         out[ratio] = {k: (math.sqrt(np.mean(v)) if k[0] == "param" else float(np.mean(v))) for k, v in acc.items()}
@@ -122,8 +162,10 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
         grads = derive_for(graph, optimizer, replace(d.assumptions, gradient_scale=gradient_scale),
                            init_independent_of=kwargs.get("init_independent_of", ("depth",)))
     x = np.log(np.array(ratios, dtype=float))
-    if axis == "seq":
-        x = np.log(np.array([int(round(kwargs.get("seq", 16) * r)) for r in ratios], dtype=float))
+    positions = kwargs.get("positions", ONE)
+    if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
+        x = np.log(np.array([_positions(kwargs.get("seq", 16), positions, _ratios(graph, axis, r)) for r in ratios],
+                            dtype=float)) / float(positions.get(axis))
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
