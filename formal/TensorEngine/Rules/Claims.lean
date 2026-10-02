@@ -71,6 +71,38 @@ def ACT_SILU_LOWER : Claim :=
 def ACT_TANH_LOWER : Claim :=
   { name := "act_tanh_lower", terms := [[("x", (1 : Rat))]], constants := [("min_coef", (1 / 4 : Rat))] }
 
+/-- `adam_batch_diag_pivots` -/
+def ADAM_BATCH_DIAG_PIVOTS : Claim :=
+  { name := "adam_batch_diag_pivots", terms := [], constants := [] }
+
+/-- `adam_batch_executed` -/
+def ADAM_BATCH_EXECUTED : Claim :=
+  { name := "adam_batch_executed", terms := [], constants := [] }
+
+/-- `adam_batch_gradient` -/
+def ADAM_BATCH_GRADIENT : Claim :=
+  { name := "adam_batch_gradient", terms := [], constants := [] }
+
+/-- `adam_batch_limit` -/
+def ADAM_BATCH_LIMIT : Claim :=
+  { name := "adam_batch_limit", terms := [], constants := [] }
+
+/-- `adam_batch_outer_consistent` -/
+def ADAM_BATCH_OUTER_CONSISTENT : Claim :=
+  { name := "adam_batch_outer_consistent", terms := [], constants := [] }
+
+/-- `adam_batch_pivots` -/
+def ADAM_BATCH_PIVOTS : Claim :=
+  { name := "adam_batch_pivots", terms := [], constants := [] }
+
+/-- `adam_batch_tanh_diag` -/
+def ADAM_BATCH_TANH_DIAG : Claim :=
+  { name := "adam_batch_tanh_diag", terms := [], constants := [] }
+
+/-- `adam_batch_tanh_logistic` -/
+def ADAM_BATCH_TANH_LOGISTIC : Claim :=
+  { name := "adam_batch_tanh_logistic", terms := [], constants := [] }
+
 /-- `adam_damping` -/
 def ADAM_DAMPING : Claim :=
   { name := "adam_damping", terms := [[("grad", (1 : Rat))]], constants := [] }
@@ -95,13 +127,49 @@ def ADAM_MLP_T_STEPS_EXECUTED : Claim :=
 def ADAM_MLP_T_STEPS_LIMIT : Claim :=
   { name := "adam_mlp_t_steps_limit", terms := [], constants := [] }
 
+/-- `adam_net_avg_degree` -/
+def ADAM_NET_AVG_DEGREE : Claim :=
+  { name := "adam_net_avg_degree", terms := [], constants := [] }
+
+/-- `adam_net_avg_degree_free` -/
+def ADAM_NET_AVG_DEGREE_FREE : Claim :=
+  { name := "adam_net_avg_degree_free", terms := [], constants := [] }
+
 /-- `adam_outer_consistent` -/
 def ADAM_OUTER_CONSISTENT : Claim :=
   { name := "adam_outer_consistent", terms := [], constants := [] }
 
+/-- `adam_relu_logistic_beta0` -/
+def ADAM_RELU_LOGISTIC_BETA0 : Claim :=
+  { name := "adam_relu_logistic_beta0", terms := [], constants := [] }
+
+/-- `adam_relu_nondegenerate` -/
+def ADAM_RELU_NONDEGENERATE : Claim :=
+  { name := "adam_relu_nondegenerate", terms := [], constants := [] }
+
+/-- `adam_relu_outer_pair` -/
+def ADAM_RELU_OUTER_PAIR : Claim :=
+  { name := "adam_relu_outer_pair", terms := [], constants := [] }
+
+/-- `adam_relu_t_steps_limit` -/
+def ADAM_RELU_T_STEPS_LIMIT : Claim :=
+  { name := "adam_relu_t_steps_limit", terms := [], constants := [] }
+
+/-- `adam_relu_t_steps_limit_beta0` -/
+def ADAM_RELU_T_STEPS_LIMIT_BETA0 : Claim :=
+  { name := "adam_relu_t_steps_limit_beta0", terms := [], constants := [] }
+
 /-- `adam_step_bound` -/
 def ADAM_STEP_BOUND : Claim :=
   { name := "adam_step_bound", terms := [[("grad", (0 : Rat))]], constants := [] }
+
+/-- `adam_step_half` -/
+def ADAM_STEP_HALF : Claim :=
+  { name := "adam_step_half", terms := [], constants := [] }
+
+/-- `adam_step_lower` -/
+def ADAM_STEP_LOWER : Claim :=
+  { name := "adam_step_lower", terms := [], constants := [] }
 
 /-- `adam_transposed_pivots` -/
 def ADAM_TRANSPOSED_PIVOTS : Claim :=
@@ -131,6 +199,14 @@ def ANYTIME_INJECTED_NOISE : Claim :=
 def ANYTIME_RULE : Claim :=
   { name := "anytime_rule", terms := [[("tokens", (1 : Rat))]], constants := [] }
 
+/-- `atom_arctan_enclosure` -/
+def ATOM_ARCTAN_ENCLOSURE : Claim :=
+  { name := "atom_arctan_enclosure", terms := [], constants := [] }
+
+/-- `atom_cdf_enclosure` -/
+def ATOM_CDF_ENCLOSURE : Claim :=
+  { name := "atom_cdf_enclosure", terms := [], constants := [] }
+
 /-- `atom_gauss_enclosure` -/
 def ATOM_GAUSS_ENCLOSURE : Claim :=
   { name := "atom_gauss_enclosure", terms := [], constants := [] }
@@ -159,9 +235,57 @@ def ATTEND_MEAN_PLUS_NOISE : Claim :=
 def ATTEND_NOISE_LOWER : Claim :=
   { name := "attend_noise_lower", terms := [[("size", (1 / 2 : Rat)), ("weight", (1 : Rat)), ("noise", (1 : Rat))]], constants := [] }
 
+/-- `attention_backward_is_gradient` -/
+def ATTENTION_BACKWARD_IS_GRADIENT : Claim :=
+  { name := "attention_backward_is_gradient", terms := [], constants := [] }
+
+/-- `attention_init_uniform` -/
+def ATTENTION_INIT_UNIFORM : Claim :=
+  { name := "attention_init_uniform", terms := [], constants := [] }
+
+/-- `attention_limit` -/
+def ATTENTION_LIMIT : Claim :=
+  { name := "attention_limit", terms := [], constants := [] }
+
+/-- `attention_t_steps_executed` -/
+def ATTENTION_T_STEPS_EXECUTED : Claim :=
+  { name := "attention_t_steps_executed", terms := [], constants := [] }
+
+/-- `attention_t_steps_limit` -/
+def ATTENTION_T_STEPS_LIMIT : Claim :=
+  { name := "attention_t_steps_limit", terms := [], constants := [] }
+
 /-- `batch_gradient_iid` -/
 def BATCH_GRADIENT_IID : Claim :=
   { name := "batch_gradient_iid", terms := [], constants := [] }
+
+/-- `batch_mlp_gradient` -/
+def BATCH_MLP_GRADIENT : Claim :=
+  { name := "batch_mlp_gradient", terms := [], constants := [] }
+
+/-- `batch_mlp_tanh_logistic` -/
+def BATCH_MLP_TANH_LOGISTIC : Claim :=
+  { name := "batch_mlp_tanh_logistic", terms := [], constants := [] }
+
+/-- `batch_mlp_trained_averages` -/
+def BATCH_MLP_TRAINED_AVERAGES : Claim :=
+  { name := "batch_mlp_trained_averages", terms := [], constants := [] }
+
+/-- `batch_mlp_t_steps_executed` -/
+def BATCH_MLP_T_STEPS_EXECUTED : Claim :=
+  { name := "batch_mlp_t_steps_executed", terms := [], constants := [] }
+
+/-- `batch_mlp_t_steps_executed_free` -/
+def BATCH_MLP_T_STEPS_EXECUTED_FREE : Claim :=
+  { name := "batch_mlp_t_steps_executed_free", terms := [], constants := [] }
+
+/-- `batch_mlp_t_steps_free` -/
+def BATCH_MLP_T_STEPS_FREE : Claim :=
+  { name := "batch_mlp_t_steps_free", terms := [], constants := [] }
+
+/-- `batch_relu_mlp_t_steps` -/
+def BATCH_RELU_MLP_T_STEPS : Claim :=
+  { name := "batch_relu_mlp_t_steps", terms := [], constants := [] }
 
 /-- `broadcast_backward_adjoint` -/
 def BROADCAST_BACKWARD_ADJOINT : Claim :=
@@ -215,6 +339,14 @@ def CROSS_ENTROPY_UNIFORM_GRADIENT : Claim :=
 def DEEP_MLP_INIT : Claim :=
   { name := "deep_mlp_init", terms := [], constants := [] }
 
+/-- `degree_transfer` -/
+def DEGREE_TRANSFER : Claim :=
+  { name := "degree_transfer", terms := [], constants := [] }
+
+/-- `degree_upgrade` -/
+def DEGREE_UPGRADE : Claim :=
+  { name := "degree_upgrade", terms := [], constants := [] }
+
 /-- `dropout_forward` -/
 def DROPOUT_FORWARD : Claim :=
   { name := "dropout_forward", terms := [[("x", (1 : Rat))], [("x", (1 : Rat)), ("ratio", (1 : Rat))]], constants := [] }
@@ -238,6 +370,30 @@ def ENVELOPE_CERTIFICATE : Claim :=
 /-- `equicorrelated_sum` -/
 def EQUICORRELATED_SUM : Claim :=
   { name := "equicorrelated_sum", terms := [[("size", (1 : Rat)), ("effective", (-1 / 2 : Rat))], [("size", (1 / 2 : Rat))]], constants := [("aligned_fraction", (0 : Rat)), ("independent_fraction", (1 : Rat))] }
+
+/-- `erf_bridge_continued_fraction` -/
+def ERF_BRIDGE_CONTINUED_FRACTION : Claim :=
+  { name := "erf_bridge_continued_fraction", terms := [], constants := [] }
+
+/-- `erf_bridge_float_is_generic` -/
+def ERF_BRIDGE_FLOAT_IS_GENERIC : Claim :=
+  { name := "erf_bridge_float_is_generic", terms := [], constants := [] }
+
+/-- `erf_bridge_gelu` -/
+def ERF_BRIDGE_GELU : Claim :=
+  { name := "erf_bridge_gelu", terms := [], constants := [] }
+
+/-- `erf_bridge_series` -/
+def ERF_BRIDGE_SERIES : Claim :=
+  { name := "erf_bridge_series", terms := [], constants := [] }
+
+/-- `erf_bridge_tail` -/
+def ERF_BRIDGE_TAIL : Claim :=
+  { name := "erf_bridge_tail", terms := [], constants := [] }
+
+/-- `erf_bridge_total` -/
+def ERF_BRIDGE_TOTAL : Claim :=
+  { name := "erf_bridge_total", terms := [], constants := [] }
 
 /-- `expand_forward` -/
 def EXPAND_FORWARD : Claim :=
@@ -294,6 +450,10 @@ def GAUSSIAN_LAYER_KURTOSIS : Claim :=
 /-- `gaussian_matrix_operator_norm` -/
 def GAUSSIAN_MATRIX_OPERATOR_NORM : Claim :=
   { name := "gaussian_matrix_operator_norm", terms := [], constants := [] }
+
+/-- `gaussian_regression` -/
+def GAUSSIAN_REGRESSION : Claim :=
+  { name := "gaussian_regression", terms := [], constants := [] }
 
 /-- `gaussian_stein` -/
 def GAUSSIAN_STEIN : Claim :=
@@ -411,6 +571,10 @@ def MLP_INIT_FORWARD : Claim :=
 def MLP_INIT_RATE : Claim :=
   { name := "mlp_init_rate", terms := [], constants := [] }
 
+/-- `mlp_kernel_rate` -/
+def MLP_KERNEL_RATE : Claim :=
+  { name := "mlp_kernel_rate", terms := [], constants := [] }
+
 /-- `mlp_layer_concentration` -/
 def MLP_LAYER_CONCENTRATION : Claim :=
   { name := "mlp_layer_concentration", terms := [], constants := [] }
@@ -418,6 +582,18 @@ def MLP_LAYER_CONCENTRATION : Claim :=
 /-- `mlp_pair_rate` -/
 def MLP_PAIR_RATE : Claim :=
   { name := "mlp_pair_rate", terms := [], constants := [] }
+
+/-- `mlp_pair_rate_unbounded` -/
+def MLP_PAIR_RATE_UNBOUNDED : Claim :=
+  { name := "mlp_pair_rate_unbounded", terms := [], constants := [] }
+
+/-- `mlp_training_step_rate` -/
+def MLP_TRAINING_STEP_RATE : Claim :=
+  { name := "mlp_training_step_rate", terms := [], constants := [] }
+
+/-- `mlp_t_steps_degree` -/
+def MLP_T_STEPS_DEGREE : Claim :=
+  { name := "mlp_t_steps_degree", terms := [], constants := [] }
 
 /-- `momentum_late_step_no_pairing` -/
 def MOMENTUM_LATE_STEP_NO_PAIRING : Claim :=
@@ -450,6 +626,22 @@ def MUL_FORWARD : Claim :=
 /-- `mul_lower_glu` -/
 def MUL_LOWER_GLU : Claim :=
   { name := "mul_lower_glu", terms := [[("a", (1 : Rat)), ("b", (1 : Rat))]], constants := [] }
+
+/-- `muon_batch_executed` -/
+def MUON_BATCH_EXECUTED : Claim :=
+  { name := "muon_batch_executed", terms := [], constants := [] }
+
+/-- `muon_batch_gradient` -/
+def MUON_BATCH_GRADIENT : Claim :=
+  { name := "muon_batch_gradient", terms := [], constants := [] }
+
+/-- `muon_batch_limit` -/
+def MUON_BATCH_LIMIT : Claim :=
+  { name := "muon_batch_limit", terms := [], constants := [] }
+
+/-- `muon_batch_witness` -/
+def MUON_BATCH_WITNESS : Claim :=
+  { name := "muon_batch_witness", terms := [], constants := [] }
 
 /-- `muon_mlp_t_steps_executed` -/
 def MUON_MLP_T_STEPS_EXECUTED : Claim :=
@@ -623,6 +815,42 @@ def NORMALIZED_RESIDUAL_FORWARD : Claim :=
 def NORMAL_CDF_BRACKETS : Claim :=
   { name := "normal_cdf_brackets", terms := [], constants := [] }
 
+/-- `norm_l2_gauge` -/
+def NORM_L2_GAUGE : Claim :=
+  { name := "norm_l2_gauge", terms := [], constants := [] }
+
+/-- `norm_mlp_executed_limits` -/
+def NORM_MLP_EXECUTED_LIMITS : Claim :=
+  { name := "norm_mlp_executed_limits", terms := [], constants := [] }
+
+/-- `norm_mlp_gradient_is_derivative` -/
+def NORM_MLP_GRADIENT_IS_DERIVATIVE : Claim :=
+  { name := "norm_mlp_gradient_is_derivative", terms := [], constants := [] }
+
+/-- `norm_mlp_init_backward_attained` -/
+def NORM_MLP_INIT_BACKWARD_ATTAINED : Claim :=
+  { name := "norm_mlp_init_backward_attained", terms := [], constants := [] }
+
+/-- `norm_mlp_init_eps0` -/
+def NORM_MLP_INIT_EPS0 : Claim :=
+  { name := "norm_mlp_init_eps0", terms := [], constants := [] }
+
+/-- `norm_mlp_init_scale` -/
+def NORM_MLP_INIT_SCALE : Claim :=
+  { name := "norm_mlp_init_scale", terms := [], constants := [] }
+
+/-- `norm_mlp_tanh_logistic` -/
+def NORM_MLP_TANH_LOGISTIC : Claim :=
+  { name := "norm_mlp_tanh_logistic", terms := [], constants := [] }
+
+/-- `norm_mlp_t_steps_executed` -/
+def NORM_MLP_T_STEPS_EXECUTED : Claim :=
+  { name := "norm_mlp_t_steps_executed", terms := [], constants := [] }
+
+/-- `norm_mlp_t_steps_limit` -/
+def NORM_MLP_T_STEPS_LIMIT : Claim :=
+  { name := "norm_mlp_t_steps_limit", terms := [], constants := [] }
+
 /-- `offset_lower` -/
 def OFFSET_LOWER : Claim :=
   { name := "offset_lower", terms := [[("a", (1 : Rat))], [("b", (1 : Rat))]], constants := [] }
@@ -659,6 +887,10 @@ def PROGRAM_STABILITY_QUANTITATIVE : Claim :=
 def RANK_ONE_FROBENIUS : Claim :=
   { name := "rank_one_frobenius", terms := [[("entry", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("fan_out", (1 / 2 : Rat))]], constants := [] }
 
+/-- `relu_shift_tail_lower` -/
+def RELU_SHIFT_TAIL_LOWER : Claim :=
+  { name := "relu_shift_tail_lower", terms := [], constants := [] }
+
 /-- `reshape_forward` -/
 def RESHAPE_FORWARD : Claim :=
   { name := "reshape_forward", terms := [[("x", (1 : Rat))]], constants := [] }
@@ -679,13 +911,41 @@ def RESIDUAL_DEPTH_BOUND : Claim :=
 def RESIDUAL_FORWARD : Claim :=
   { name := "residual_forward", terms := [[("stream", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("branch", (1 : Rat))]], constants := [] }
 
+/-- `residual_init_depth` -/
+def RESIDUAL_INIT_DEPTH : Claim :=
+  { name := "residual_init_depth", terms := [], constants := [] }
+
+/-- `residual_init_limit` -/
+def RESIDUAL_INIT_LIMIT : Claim :=
+  { name := "residual_init_limit", terms := [], constants := [] }
+
 /-- `residual_mlp_stream` -/
 def RESIDUAL_MLP_STREAM : Claim :=
   { name := "residual_mlp_stream", terms := [], constants := [] }
 
+/-- `residual_sgd_gradients` -/
+def RESIDUAL_SGD_GRADIENTS : Claim :=
+  { name := "residual_sgd_gradients", terms := [], constants := [] }
+
+/-- `residual_step_alpha1_uniform` -/
+def RESIDUAL_STEP_ALPHA1_UNIFORM : Claim :=
+  { name := "residual_step_alpha1_uniform", terms := [], constants := [] }
+
+/-- `residual_step_depth_uniform` -/
+def RESIDUAL_STEP_DEPTH_UNIFORM : Claim :=
+  { name := "residual_step_depth_uniform", terms := [], constants := [] }
+
 /-- `residual_stream_filtration` -/
 def RESIDUAL_STREAM_FILTRATION : Claim :=
   { name := "residual_stream_filtration", terms := [[("stream", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("k", (1 : Rat)), ("sigma", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("gain", (1 : Rat))]], constants := [] }
+
+/-- `residual_t_steps_executed` -/
+def RESIDUAL_T_STEPS_EXECUTED : Claim :=
+  { name := "residual_t_steps_executed", terms := [], constants := [] }
+
+/-- `residual_t_steps_limit` -/
+def RESIDUAL_T_STEPS_LIMIT : Claim :=
+  { name := "residual_t_steps_limit", terms := [], constants := [] }
 
 /-- `rms_norm_backward` -/
 def RMS_NORM_BACKWARD : Claim :=
@@ -843,6 +1103,10 @@ def SPHERE_STEP_PAIRING : Claim :=
 def SPHERE_WALK_COSINE : Claim :=
   { name := "sphere_walk_cosine", terms := [], constants := [] }
 
+/-- `stable_master_degree` -/
+def STABLE_MASTER_DEGREE : Claim :=
+  { name := "stable_master_degree", terms := [], constants := [] }
+
 /-- `sum_of_mean_plus_noise` -/
 def SUM_OF_MEAN_PLUS_NOISE : Claim :=
   { name := "sum_of_mean_plus_noise", terms := [[("size", (1 : Rat)), ("mean", (1 : Rat))], [("size", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
@@ -850,6 +1114,10 @@ def SUM_OF_MEAN_PLUS_NOISE : Claim :=
 /-- `training_adam_multistep_limit` -/
 def TRAINING_ADAM_MULTISTEP_LIMIT : Claim :=
   { name := "training_adam_multistep_limit", terms := [], constants := [] }
+
+/-- `training_adam_relu_limit_horizon` -/
+def TRAINING_ADAM_RELU_LIMIT_HORIZON : Claim :=
+  { name := "training_adam_relu_limit_horizon", terms := [], constants := [] }
 
 /-- `training_adam_step_limit` -/
 def TRAINING_ADAM_STEP_LIMIT : Claim :=
@@ -859,9 +1127,33 @@ def TRAINING_ADAM_STEP_LIMIT : Claim :=
 def TRAINING_BATCH_SGD_LIMIT : Claim :=
   { name := "training_batch_sgd_limit", terms := [], constants := [] }
 
+/-- `training_batch_sgd_relu_limit` -/
+def TRAINING_BATCH_SGD_RELU_LIMIT : Claim :=
+  { name := "training_batch_sgd_relu_limit", terms := [], constants := [] }
+
+/-- `training_batch_sgd_relu_limit_bounded` -/
+def TRAINING_BATCH_SGD_RELU_LIMIT_BOUNDED : Claim :=
+  { name := "training_batch_sgd_relu_limit_bounded", terms := [], constants := [] }
+
+/-- `training_batch_sgd_relu_limit_horizon` -/
+def TRAINING_BATCH_SGD_RELU_LIMIT_HORIZON : Claim :=
+  { name := "training_batch_sgd_relu_limit_horizon", terms := [], constants := [] }
+
 /-- `training_multistep_mup_limit` -/
 def TRAINING_MULTISTEP_MUP_LIMIT : Claim :=
   { name := "training_multistep_mup_limit", terms := [], constants := [] }
+
+/-- `training_noatom_sgd` -/
+def TRAINING_NOATOM_SGD : Claim :=
+  { name := "training_noatom_sgd", terms := [], constants := [] }
+
+/-- `training_noatom_sgd_sharp` -/
+def TRAINING_NOATOM_SGD_SHARP : Claim :=
+  { name := "training_noatom_sgd_sharp", terms := [], constants := [] }
+
+/-- `training_sgd_piecewise_linear` -/
+def TRAINING_SGD_PIECEWISE_LINEAR : Claim :=
+  { name := "training_sgd_piecewise_linear", terms := [], constants := [] }
 
 /-- `training_step_exact` -/
 def TRAINING_STEP_EXACT : Claim :=

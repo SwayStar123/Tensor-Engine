@@ -4,8 +4,9 @@ Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE
 material"):
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
-  nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients; registry in
-  `claims/__init__.py`);
+  nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:
+  batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit, attention_limit, stable_degree,
+  training_noatom, rates_pair, erf_bridge; registry in `claims/__init__.py`);
 - the rules compute from it;
 - the Lean statements are generated from it (`python -m tensor_engine.claims --write` writes
   `formal/TensorEngine/Generated/<Area>.lean`, `Axioms/<Area>.lean` and the root `TensorEngine.lean`);
@@ -39,7 +40,11 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] Float erf for the exact GELU (`Ops.floatErf`, `Ops/Gelu.lean`: Maclaurin series for |t| < 1, Laplace's continued
   fraction for erfc on 1 ≤ |t| < 6, ±1 beyond): numeric only, within ~2e-16 of torch forward and backward on a dense
   grid (`test_lean_differential_elementwise.py`). Over ℝ gelu is x Φ(x), Φ = `cdf (gaussianReal 0 1)`
-  (`act_gelu_exact`); the Float algorithm itself is not proved (as Float rounding is not, for every op)
+  (`act_gelu_exact`). Round 4 (`claims/erf_bridge.py`): the algorithm is written once generically and equals
+  `Ops.floatErf` at Float by `rfl`; the same code over ℝ (`realErf`: 40 series terms, continued-fraction depth 300,
+  thresholds 1 and 6) is within 5e-17 of erf for every x (1e-40 on [0, 1), 1e-18 on [1, 6), the tail beyond 6), and the
+  GELU and its VJP with it within (|x|/2)·5e-17 of xΦ(x) and Φ + xφ (`erf_bridge_*`). Float rounding itself is not
+  proved (as for every op): the float64 emulation measures ≤ 2.9 ulp on [−7, 7]
 - [x] Differential test Lean (Float) vs `torch_ops` (`primcheck`, `test_lean_differential.py`; max |diff| 2.9e-16;
   shared helpers `tests/lean_runner.py`, per-area `tests/test_lean_differential_<area>.py`)
 - [x] Split claims per area (`claims/<area>.py`, `formal/TensorEngine/{Generated,Proofs,Axioms,Ops,OpsReal}/<Area>.lean`,
@@ -263,8 +268,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   E tanh'² ≥ 1/√(1+4v), E σ'² ≥ 1/(16√(1+v)), E silu'² ≥ 1/8, v/4 ≤ E gelu² ≤ v/2 and 1/4 ≤ E gelu'² ≤ 13/16 at every v
   (`act_gelu_lower`, `act_gelu_backward_lower`), E|silu| = E|gelu| = E|z|/2 (`act_abs_mean`); moment-only (any L⁴ law)
   forms; GP kernel stays > 0 for any non-zero activation; kernel-checkable rational brackets of nine Gaussian moments
-  (atoms for the certificates); rational brackets of Φ over any box (`normal_cdf_brackets`, ~1e-12 for |q| ≤ 4), proved
-  but not yet read by any certificate
+  (atoms for the certificates); rational brackets of Φ over any box (`normal_cdf_brackets`, ~1e-12 for |q| ≤ 4), read by
+  the certificates' `Atom.cdf` since round 4
 - [x] Onset ("Θ(1) from step k") by structural zeros, and witness paths from the LP duals (`nondegeneracy.py`); an
   exact zero-init saddle (e.g. two consecutive zero matrices with zero biases) is now rejected by `derive`
 - [x] Coefficient certificates (`coefficients.py`, emitter `coefficient_certificates.py`): a Lean checker for exact
@@ -275,10 +280,19 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   gain in its band) and deep transformer + Adam (12 of 29; its GELU MLP now certified). Validated on CPU (never an input). Lean proves the formula
   is nonzero over the box; that it is the network's limiting coefficient is composed in Python from the per-op claims
   under named assumptions (gp_limit, gradient_independence, value_independence, vanishing_logits,
-  elementary_sup_bounds). Not certified (stated reasons): rows needing Gaussian-CDF integrals (relu-layer changes
-  through the readout; the Φ atom exists, no certificate composes it yet), gradients summed over several uses / through
+  elementary_sup_bounds). Not certified (stated reasons): gradients summed over several uses / through
   norm backward, fixed-dim norms (qk-norm over head_dim), assumption-bound rows (depth alignment, requirements),
   steps ≥ 2
+- [x] Round 4, the readout rows (`coefficients.py`: `atom_cdf_enclosure`, `atom_arctan_enclosure`,
+  `relu_shift_tail_lower`, `gaussian_regression`, `adam_step_lower`, `adam_step_half`; `Proofs/Coefficients/Readout.lean`):
+  checker atoms Φ (via `normal_cdf_brackets`) and arctan with proved brackets, soundness extended; certified 68 → 74 of
+  92 (the readout init through a relu layer, and through tanh / sigmoid under Adam / Muon; the deep transformer's
+  unembedding). New named assumptions, listed in each generated certificate: init_independence,
+  readout_mean_lower_bound, relu_shift_lower_bound, monotone_shift_taylor, orthant_probability,
+  readout_term_noncancellation (the certified term is the source-only bias / gain change through W_out(0), not the
+  total change of its input; non-cancellation is not certified). Adam readout bounds valid but loose (1e-9 vs 1e-4
+  measured). Not certified: silu / gelu readouts (non-monotone), 16 deep-transformer targets (summed gradients 11, norm
+  backward 3, qk-norm 2)
 
 ## L3 — composition (research; hypotheses stated)
 - [x] Two-layer MLP at init (`mlp_init_forward`, `mlp_init_backward`). Assumed: x fixed; entries within each row of
@@ -398,8 +412,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   restriction does not apply to it). Discharged in Lean for tanh (gelu / silu satisfy it, not formalized)
 - [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
   Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
-- [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; degree > 1 test functions in the
-  stable theorem; the initial-weight law in network form (U, v from the program's arrays have iid N(0, 1) entries) is
+- [ ] Open: products of two unbounded G-vars in NETSOR⊤+ without rank stability; TailUI (below) for programs that are
+  not rank stable (degree ≥ 2 tests of h2_t, δh2_t in Adam; round 4, `stable_degree`); the initial-weight law in network form (U, v from the program's arrays have iid N(0, 1) entries) is
   not restated for any MLP instance (SGD, Adam, Muon, relu); almost-sure convergence; non-Gaussian weights
 - [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
   finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
@@ -412,8 +426,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`training_batch_sgd_limit`) and T Adam steps (the shipped `_adam` with EMA moments and bias correction,
   `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
   (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
-  rules are these networks in another gauge (tests). Open: no-atom beyond step 0 in these fixed-fan-in theorems (needs
-  root counting: there is no fresh Gaussian coordinate to apply Fubini to). Adam / Muon / relu on an n×n hidden matrix
+  rules are these networks in another gauge (tests). No-atom beyond step 0: round 4 (`training_noatom`, below). Adam / Muon / relu on an n×n hidden matrix
   over T steps: the sections below
 
 ## L4 — stability (`claims/stability.py`)
@@ -427,8 +440,16 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   sufficient conditions: rowwise Lipschitz inputs, a bounded Lipschitz factor times a coordinate under empirical uniform
   integrability, which the master theorem supplies by cutoffs (`program_stability_inputs`). Infrastructure
   (`Proofs/Programs/Outer/*`): a uniform conditional LLN for outer nonlinearities (1/n)Σ_j Q(R_i, R_j) → F(R_i)
-  (degree-1 hypothesis), row bounds, elementwise-form regularity. Open: degree p > 1 tests (need higher moments of the
-  difference); inputs neither rowwise Lipschitz nor of the product form, case by case
+  (degree-1 hypothesis), row bounds, elementwise-form regularity. Open: inputs neither rowwise Lipschitz nor of the
+  product form, case by case
+- [x] Round 4, degree p tests (`claims/stable_degree.py`). Convention: `PseudoLipschitz f L p` grows like ‖u‖^(p+1), so
+  ms(h), inner products and ms(h_t − h_0) are degree 1 (round 3 covered them); the gap was cubic and higher tests.
+  Given degree 1, degree-p convergence ⇔ empirical uniform integrability of the executed rows' (p+1)-th powers
+  (`TailUI (p+1)`; `degree_transfer`, `degree_upgrade` with the converse, so the hypothesis cannot be dropped); TailUI
+  is automatic for p ≤ 1 and, for rank-stable programs, at every order (`stable_master_degree`); `mlp_t_steps_degree`;
+  Adam: `adam_net_avg_degree` (⇔ TailUI), `adam_net_avg_degree_free` (h1_t, act(h1_t), v_t at every degree under Reg +
+  pivots; only the step-0 part unconditional). Muon already covered every degree. Open: TailUI for programs that are
+  not rank stable (h2_t, δh2_t: ℓ'(f_t) is an unbounded random scalar)
 
 ## L4 — non-smooth activations (relu; `claims/nonsmooth.py`)
 - [x] No atoms by Fubini over one Gaussian coordinate: a G-var with a nonzero limit pivot is affine in its own ξ_j, so
@@ -443,7 +464,26 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] T μP SGD steps with relu (`netsor_relu_mlp_t_steps`): hypotheses only ℓ' Lipschitz and never 0, η ≠ 0;
   `NonDegenerateG`, the last forward pivot and `KinksOK` are proved (pivots by positive-measure residuals, Fubini;
   kinks by induction from h1_0 = ξ_0); averages, moments and the executed output after t ≤ T steps converge
-- Open: no-atom beyond step 0 in the fixed-fan-in Training theorems (above); initial-weight law in network form
+- [x] Round 4, no atom beyond step 0 in the fixed-fan-in training theorems (`claims/training_noatom.py`): for a two-slope
+  activation (relu; torch's value 0 at the kink) the per-row batch-SGD step is, on each activation pattern, the linear
+  map I − ηK_w (pieces indexed by subsets of the batch), injective iff η²|w_S|² ≠ 1, so null sets pull back to null
+  sets and P(pre-activation = 0) = 0 at every step under `NonDeg` (`training_sgd_piecewise_linear`,
+  `training_noatom_sgd`). `training_batch_sgd_relu_limit`: `training_batch_sgd_limit` for relu with the no-atom
+  hypothesis discharged (ℓ' continuous, ξ_b ≠ 0, `NonDeg` on the LIMIT gradients θ*); `_bounded` replaces it by
+  |ℓ'| ≤ M, η²M²γ²Σξ² < Bd (logistic loss with small η; not formalized for logistic; squared loss not covered);
+  `_horizon`. Adam only in a small-η/ε regime a_T < 1 (sufficient, not sharp: fails at η = 0.5, ε = 0.3, T = 3)
+  (`training_adam_relu_limit_horizon`). `NonDeg` cannot be dropped for arbitrary θ (atom of mass 3/8,
+  `training_noatom_sgd_sharp`; that a continuous loss produces it is Monte Carlo only)
+- [x] Round 4, Adam with relu on the n×n MLP (`claims/adam_relu.py`): consistent limit outer functions without
+  boundedness of act (`adam_relu_outer_pair`); `NonDegenerateG` of the ideal program and no atom of h2* at 0 for ℓ'
+  Lipschitz and never 0, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0 (`adam_relu_nondegenerate`); executed outputs and degree-1
+  averages converge assuming the limit P(h1*_r = 0) = 0 (`adam_relu_t_steps_limit`; proved satisfiable only for
+  β1 = 0); β1 = 0 with that hypothesis proved (`adam_relu_t_steps_limit_beta0`), and with the logistic loss nothing
+  beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: a piecewise master theorem with
+  moments in the test function (`netsorPW_master_mom`), kink-aware closeness. Caveat: the Lean run uses hand-coded
+  gradients and relu'(0) = 0 (torch's convention); the link to autograd at the kink is a numerical test. Open: h1*
+  no-atom for β1 > 0
+- Open: initial-weight law in network form
 
 ## L4 — Adam on n×n matrices (TP IVb; `claims/adam_limit.py`)
 - [x] The shipped Adam update of a gradient history is bounded and globally Lipschitz in it (0 < β2 < 1, ε > 0; no
@@ -456,7 +496,15 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   quantities (h1, act(h1), h2, v, δh2) converge. Pivots discharged for η ≠ 0, act injective, act' never 0 and not
   constant, ℓ' never 0, 0 ≤ β1 < 1 (`adam_transposed_pivots`); tanh + logistic loss needs only the hyperparameter
   ranges (`adam_mlp_tanh_logistic`). ε → 0 (pure sign) is excluded
-- Open: relu with Adam (not combined with the piecewise theorem yet); batch > 1; initial-weight law in network form
+- [x] Round 4, batch B > 1 (`claims/adam_batch.py`): x ↦ ⟨v, act(W act(U x)/√n)⟩/n with U : n×d, batch-mean loss:
+  gradients (`adam_batch_gradient`), exact executed program (`adam_batch_executed`), consistent limit outer functions of
+  the batch-mean gradient history, limit under nonzero transposed pivots (`adam_batch_limit`); forward pivots ⇒
+  transposed pivots (`adam_batch_pivots`); tanh + logistic under the forward-pivot condition (`adam_batch_tanh_logistic`);
+  DIAGONAL batches x_b = λ_b e_σ(b) (σ injective, so d ≥ B): every pivot proved, hypothesis-free limit
+  (`adam_batch_diag_pivots`, `adam_batch_tanh_diag`). Open: forward pivots for general (non-orthogonal) batches (hold
+  numerically, 0 for repeated inputs); U_t as a selectable quantity
+- [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
+- Open: initial-weight law in network form; ε → 0; that the limit moves (checked numerically)
 
 ## L4 — Muon (`claims/muon_limit.py`)
 - [x] Newton–Schulz on A C Bᵀ stays A R Bᵀ with R computed from the Gram moments only (`muon_orthogonalise_core`)
@@ -467,7 +515,13 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   engine's Muon μP exponents (lr and ε width-independent in the multiplier-free gauge). Caveat: the band [0.68, 1.21]
   needs each normalised singular value ≥ 0.0028; at step 1 of the test configuration the second is 0.0084, and
   aligned gradients or longer horizons can leave a direction below the band (engine finding 2)
-- Open: initial-weight law in network form; batch > 1 (U and v take SGD steps here)
+- [x] Round 4, batch B ≥ 1 (`claims/muon_batch.py`): executed Muon (Nesterov) on W, μP SGD on U, v, batch-mean gradient,
+  every width (`muon_batch_executed`; `muon_orthogonalise_core` with (w+1)B columns), gradients (`muon_batch_gradient`);
+  limit under round 3's act conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1 and a NONSINGULAR input Gram (so d ≥ B): τ*_w > 0, moments,
+  averages and outputs converge (`muon_batch_limit`; new generic pivot lemmas `pivot_ne_of_shift`, `exists_coords`);
+  witness for every B, T (`muon_batch_witness`). Not covered: B > d, repeated or dependent inputs (the second forward
+  pivot is 0 for identical inputs). Newton–Schulz band caveat as above
+- Open: initial-weight law in network form (U and v take SGD steps here)
 
 ## L4 — rates (`claims/rates.py`)
 - [x] MLP at init, one fixed input, Lipschitz φ (relu, tanh, gelu, ...), Gaussian weights, no biases:
@@ -475,7 +529,50 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   decreasing in n; loose (geometric in depth, measured slack 2x to 2000x) (`mlp_init_rate`)
 - [x] Two inputs through the same weights: cross kernel and pair test functions at O(1/n), for φ bounded and Lipschitz
   (a proof convenience: excludes relu / gelu / silu), n ≥ 2, non-degenerate limit kernels (`mlp_pair_rate`)
-- Open: unbounded φ for pairs; more than two inputs; rates for training
+- [x] Round 4 (`claims/rates_pair.py`): K ≥ 1 inputs through the same weights, φ only Lipschitz (relu, gelu, silu): the
+  layer-input Gram, every pre-activation Gram entry and every ℓ¹-Lipschitz K-input test function at O(1/n) (mean square;
+  L¹ forms), given lower bounds lam_k > 0 on the limit kernels (`mlp_kernel_rate`); the pair case in round 3's language
+  without boundedness or n ≥ 2 (`mlp_pair_rate_unbounded`); one μP SGD step of the fixed-fan-in network, L¹ rate
+  n^−1/2, ℓ' bounded Lipschitz (`mlp_training_step_rate`). Constants explicit and loose (up to ~1e11; training bound
+  ~2e5–3.4e5 × the measured error). Lean non-vacuity witness linear (φ = id); relu / gelu / silu nondegeneracy numerical
+  (arc-cosine argument stated)
+- Open: degenerate limit kernels; several steps, Adam, batches, deeper training networks; sharper constants
+
+## L4 — round 4: Tensor Program instances beyond the MLP
+All width-only limits (n → ∞ at fixed depth, positions, steps), Gaussian init, the executed ops; the initial-weight law in
+network form is not restated (as for the MLP instances).
+- [x] SGD with a batch B > 1 on the n×n MLP (`claims/batch_limit.py`): batch-mean gradient (`batch_mlp_gradient`),
+  exact executed program with evaluation inputs that do not affect training (`batch_mlp_t_steps_executed`), limit with no
+  pivot / rank / nondegeneracy hypothesis (act, act', ℓ' Lipschitz, act' bounded; `batch_mlp_t_steps_free`,
+  `batch_mlp_t_steps_executed_free`, `batch_mlp_trained_averages`), tanh + logistic with no hypothesis, any batch incl.
+  repeated inputs and B > d (`batch_mlp_tanh_logistic`). relu (`batch_relu_mlp_t_steps`) assumes `NonDegenerateG` and
+  `KinksOK` (false for repeated inputs; checked numerically only; the step is torch's relu'(0) = 0 convention)
+- [x] RMSNorm / L2 norm (`claims/norm_limit.py`): pre-norm MLP x ↦ ⟨v, act(W x1/√n)⟩/n, x1 = γ a/sqrt(ms(a) + ε)
+  (executed `Ops.rmsnormGain`, fixed scalar γ), T μP SGD steps: exact executed program and gradients through the norm
+  (`norm_mlp_t_steps_executed`, `norm_mlp_gradient_is_derivative`), limit with no pivots (`norm_mlp_t_steps_limit`);
+  for ε > 0, ms(x1) → γ²μ*/(μ*+ε) (the engine's `rms_norm_output`, exact in the limit) and
+  ms(dA) → υ*/(μ*+ε) − τ*²(μ*+2ε)/(μ*+ε)³ ≤ υ*/(μ*+ε) (`rms_norm_backward`'s bound, equality iff τ* = 0)
+  (`norm_mlp_executed_limits`); ε = 0 at init (`norm_mlp_init_eps0`); L2 norm = RMS norm/√n with eps nε̄, pointwise
+  equal networks (`norm_l2_gauge`; the training transfer follows step by step, not a Lean theorem); tanh + logistic
+  witness. At init the radial term vanishes, τ*_0 = 0, so ms(dA_0) → υ*_0/(μ*_0 + ε): `rms_norm_backward`'s bound is
+  attained exactly in the limit (also for ε = 0) (`norm_mlp_init_backward_attained`; numerically ~8% slack after a
+  step). Not covered: ε = 0 for t ≥ 1, trained gain, Adam, relu
+- [x] Residual stream (`claims/residual_limit.py`; branch c·W_l act(x_l)/√n, NO normalisation in the branch: pre-norm
+  not covered): limit recursion q_(l+1) = q_l + c²σw² E act(√q_l Z)² (`residual_init_limit`); with c = c0 L^−α bounded
+  in L for α ≥ ½, divergent for α < ½ (`residual_init_depth`); T SGD steps exact and convergent with no pivots
+  (`residual_t_steps_executed`, `residual_sgd_gradients`, `residual_t_steps_limit`); one SGD step moves the stream by an
+  explicit bound with |c|L ≤ S, c²|η_W|L ≤ Θ on the operator-norm event (failure ≤ L(81e^−8)^n, so depth-uniform for
+  width ≳ 0.28 ln L) (`residual_step_depth_uniform`); at α = 1 (c = c0/L, η_W = η0 L) the change is ≤ K independent of
+  L and n (`residual_step_alpha1_uniform`). Not proved: uniformity for α ∈ [½, 1) (needs incoherent propagated changes),
+  pre-norm, T > 1 uniform in L
+- [x] Causal softmax attention over S positions (`claims/attention_limit.py`; one head, head_dim = n, W_Q, W_K, W_V,
+  W_O n×n, embedding FROZEN, μP SGD = the engine's rules in another gauge, scores multiplier 1/n): exact executed program
+  (`attention_t_steps_executed`), executed backward = gradient through softmax (`attention_backward_is_gradient`),
+  every degree-1 average and moment converges with no rank / pivot hypothesis, incl. scores, attention weights, outputs
+  and dP after T steps (`attention_limit`, `attention_t_steps_limit`); at init the scores → 0 and attention is uniform
+  1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
+  (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
+  late. Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding, Adam, several heads
 
 ## Engine findings (round 3)
 Recorded in `docs/findings.md`; listed here so each is traceable to the claim that found it.

@@ -3,8 +3,10 @@ enclosures, analyticity and the cross-entropy gradient at uniform probabilities.
 
 The Lean proofs are checked by `tests/test_claims.py -k Coefficients`. Here: the Python mirror of the checker
 (`coefficient_certificates.interval`, used by the emitter and its `verify`) behaves as the Lean definitions say (sound
-on random expressions and points, rejects what Lean's `check` rejects), the atom enclosures hold numerically, and the
-cross-entropy claim matches torch's gradient."""
+on random expressions and points, rejects what Lean's `check` rejects), the atom enclosures (sqrt, Gaussian moments, the
+normal CDF, arctan) hold numerically, the cross-entropy claim matches torch's gradient, and the readout certificates
+(a readout's init constant through its input's shifted layer: the Gaussian-CDF / orthant-probability targets) are what
+the formulas say and what the executed model does (validation on CPU, never an input to a certificate)."""
 import math
 import random
 from fractions import Fraction
@@ -13,8 +15,10 @@ import pytest
 import torch
 import torch.nn.functional as F
 
-from tensor_engine.claims import AREAS, CLAIMS, FORMAL, coefficients
+from tensor_engine.claims import AREAS, CLAIMS, FORMAL, act_lower, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
+from tensor_engine.parameterize import parameterize
+from tools.coefficient_certificates import certify, optimizers
 from tools.coefficient_certificates import CERTIFIED
 
 Q = Fraction
@@ -22,8 +26,9 @@ Q = Fraction
 
 def test_area_and_claims_registered():
     assert AREAS["Coefficients"] is coefficients
-    for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "coef_algebraic_analytic",
-                 "cross_entropy_uniform_gradient"):
+    for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "atom_cdf_enclosure",
+                 "atom_arctan_enclosure", "coef_algebraic_analytic", "cross_entropy_uniform_gradient",
+                 "relu_shift_tail_lower", "gaussian_regression", "adam_step_lower", "adam_step_half"):
         assert name in CLAIMS
     assert coefficients.EXTRA_THEOREMS == tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
 
@@ -68,12 +73,16 @@ def test_inverse_of_an_interval_containing_zero_fails():
 def _random_expr(rng: random.Random, names, depth: int):
     if depth == 0 or rng.random() < 0.25:
         return rng.choice([cc.lit(Q(rng.randint(-5, 5), rng.randint(1, 4))), cc.theta(rng.choice(names)), cc.PI])
-    kind = rng.choice(["add", "mul", "neg", "inv", "sqrt"])
+    kind = rng.choice(["add", "mul", "neg", "inv", "sqrt", "cdf", "arctan"])
     a = _random_expr(rng, names, depth - 1)
     if kind in ("add", "mul"):
         return (kind, a, _random_expr(rng, names, depth - 1))
     if kind == "sqrt":
         return ("sqrt", ("mul", a, a), None)                 # a nonnegative argument
+    if kind == "cdf":
+        return ("cdf", cc.CDF_TERMS, ("mul", cc.lit(Q(1, 3)), a), None)
+    if kind == "arctan":
+        return ("arctan", a, None)
     return (kind, a)
 
 
@@ -130,3 +139,288 @@ def test_cross_entropy_gradient_at_uniform_probabilities(classes):
     assert g.pow(2).sum().item() == pytest.approx((classes - 1) / classes)
     assert g.abs().sum().item() == pytest.approx(2 * (classes - 1) / classes)
     assert bool((g != 0).all())
+
+
+# ----- the Phi and arctan atoms (mirrors of Lean's `atomOk (.cdf m)` / `atomOk .arctan`) ---------------------------
+
+def _phi(x: float) -> float:
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+@pytest.mark.parametrize("arg", [(Q(0), Q(0)), (Q(-4), Q(4)), (Q(1, 3), Q(5, 2)), (Q(-7, 2), Q(-1, 10)), (Q(2), Q(2))])
+def test_cdf_atom_enclosure(arg):
+    out = act_lower.cdf_bracket(*arg, m=cc.CDF_TERMS)
+    assert act_lower.cdf_ok(cc.CDF_TERMS, *arg, *out)
+    for x in (arg[0], (arg[0] + arg[1]) / 2, arg[1]):
+        assert float(out[0]) - 1e-12 <= _phi(float(x)) <= float(out[1]) + 1e-12
+    # tight for |q| <= 4 (the claim's ~1e-12 plus the 9-digit rounding), and a wrong enclosure is rejected
+    if arg[0] == arg[1]:
+        assert float(out[1] - out[0]) < 3e-9
+    assert not act_lower.cdf_ok(cc.CDF_TERMS, *arg, out[0], out[1] - Q(1, 10))
+    assert not act_lower.cdf_ok(cc.CDF_TERMS, *arg, out[0] + Q(1, 10), out[1])
+
+
+def test_cdf_atom_far_in_the_tail_is_valid_but_loose():
+    """At q = 14 the 60-term series is far from converged: the bracket is valid (Phi in [1/2, hi]) and loose, so the
+    certificates never apply the atom there (the readout's argument is L / sqrt(v), tiny)."""
+    out = act_lower.cdf_bracket(14, 14, m=cc.CDF_TERMS)
+    assert out[0] >= Q(1, 2) and out[1] > 1
+
+
+@pytest.mark.parametrize("arg", [(Q(0), Q(1, 100)), (Q(1, 2), Q(3)), (Q(5), Q(10 ** 6)), (Q(-3), Q(2)), (Q(-9), Q(-2)),
+                                 (Q(0), Q(0))])
+def test_arctan_atom_enclosure(arg):
+    out = cc._arctan_enclosure(arg)
+    assert cc.atom_ok_arctan(arg, out)
+    for x in (arg[0], (arg[0] + arg[1]) / 2, arg[1]):
+        assert float(out[0]) - 1e-15 <= math.atan(float(x)) <= float(out[1]) + 1e-15
+    # the carried enclosure is checked: one that misses arctan on the interval, or leaves the elementary bounds, fails
+    assert not cc.atom_ok_arctan(arg, (out[0], out[0] - 1)) and not cc.atom_ok_arctan(arg, (out[1] + 1, out[1] + 2))
+    if arg[0] >= 0:
+        assert out[0] <= arg[0] / (1 + arg[0] ** 2) + Q(1, 10 ** 5) and out[1] <= max(arg[1], Q(15708, 10 ** 4))
+        assert not cc.atom_ok_arctan(arg, (arg[0] / (1 + arg[0] ** 2) * 2 + 1, out[1]))     # above the lower bound
+
+
+def test_atoms_in_expressions_use_the_box_and_the_checked_enclosure():
+    box = {"std[v]": (Q(1, 4), Q(4)), "std[t]": (Q(1, 10), Q(10))}
+    expr = cc.annotate(cc.sub(cc.ONE_E, cc.cdf(cc.mul(cc.lit(Q(1, 20000)), cc.inv(cc.sqrt(cc.theta("std[v]")))))), box)
+    lo, hi = cc.interval(expr, box)
+    assert 0.49995 < float(lo) < float(hi) < 0.50001                 # P(s >= 5e-5 / sqrt(v)) ~ 1/2
+    arc = cc.annotate(cc.arctan(cc.sqrt(cc.mul(cc.theta("std[v]"), cc.inv(cc.theta("std[t]"))))), box)
+    a = cc.interval(arc, box)
+    assert 0 < a[0] < math.atan(math.sqrt(0.25 / 10)) + 1e-9 and a[1] >= math.atan(math.sqrt(4 / 0.1)) - 1e-9
+    broken = ("arctan", arc[1], (a[1] * 2, a[1] * 3))
+    assert cc.interval(broken, box) is None                                  # an enclosure that misses fails the check
+    broken = ("cdf", cc.CDF_TERMS, ("lit", Q(1)), (Q(0), Q(1, 2)))           # Phi(1) = 0.84 is not <= 1/2
+    assert cc.interval(broken, box) is None
+    # Lean rendering of both atoms
+    index = {n: i for i, n in enumerate(box)}
+    assert ".atom (.cdf 30)" in cc._lean_expr(expr, index) and ".atom .arctan" in cc._lean_expr(arc, index)
+    assert abs(cc.value(expr, {"std[v]": 1.0, "std[t]": 1.0}) - (1 - _phi(5e-5))) < 1e-12
+    assert abs(cc.value(arc, {"std[v]": 1.0, "std[t]": 4.0}) - math.atan(0.5)) < 1e-12
+
+
+def test_lean_atoms_and_proofs_are_registered():
+    proofs = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients.lean").read_text(encoding="utf-8")
+    atoms = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients" / "Atoms.lean").read_text(encoding="utf-8")
+    check = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients" / "Check.lean").read_text(encoding="utf-8")
+    for name in ("atom_cdf_enclosure", "atom_arctan_enclosure"):
+        assert f"theorem {name}_identity_holds" in proofs
+    assert "| cdf (m : Nat)" in check and "| arctan" in check and "ActLower.cdfOk m arg.lo arg.hi" in check
+    assert "ActLower.cdfOk_sound" in atoms and "theorem arctan_lower" in atoms
+
+
+# ----- the readout certificates: a readout's init constant through its input's shifted layer ----------------------
+
+READOUT = {"MlpSgd": "sigma[W_out]", "MlpAdam": "sigma[W_out]", "MlpMuon": "sigma[W_out]",
+           "MlpTanhAdam": "sigma[W_out]", "MlpSigmoidMuon": "sigma[W_out]", "DeepTransformerAdam": "sigma[unembed]"}
+_CERTS = {}
+
+
+def _cert(name):
+    if name not in _CERTS:
+        _CERTS[name] = certify(name)
+    return _CERTS[name]
+
+
+def _target(name, target):
+    return next(t for t in _cert(name)[2] if t.target == target)
+
+
+@pytest.mark.parametrize("name", list(READOUT))
+def test_readout_targets_are_certified(name):
+    t = _target(name, READOUT[name])
+    assert t.certified and t.step == 1 and t.entries
+    assert {"init_independence", "readout_mean_lower_bound", "one_sample_one_position"} <= set(t.assumptions)
+    assert "gaussian_regression" in t.cites
+    assert ("adam_step_lower" in t.cites) == (name == "DeepTransformerAdam")
+    assert ("adam_step_half" in t.cites) == (name in ("MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSigmoidMuon"))
+    cert = _cert(name)[3]
+    assert cc.verify(cert) == []
+    assert all(lo > 0 for lo, hi in t.intervals)
+    # the Lean file carries it
+    text = (cc.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8")
+    assert t.entries[0].label.split(":")[0] in text
+
+
+@pytest.mark.parametrize("name", CERTIFIED)
+def test_lean_certificate_files_carry_the_readout_targets(name):
+    """The generated Lean file of each derivation is the emitter's current output (readout targets included)."""
+    description, _, tgts, cert = _cert(name)
+    path = cc.CERT_DIR / f"{name}.lean"
+    assert path.read_text(encoding="utf-8") == cc.render_lean_file(name, description, tgts, cert)
+
+
+def test_readout_atoms_by_case():
+    sgd, adam = _target("MlpSgd", "sigma[W_out]"), _target("MlpAdam", "sigma[W_out]")
+    muon, unembed = _target("MlpMuon", "sigma[W_out]"), _target("DeepTransformerAdam", "sigma[unembed]")
+    assert "('arctan'" in repr(sgd.entries[0].expr) and "('cdf'" not in repr(sgd.entries[0].expr)
+    assert "atom_arctan_enclosure" in sgd.cites and "orthant_probability" in sgd.assumptions and sgd.exact
+    for t in (adam, muon):
+        assert "('cdf'" in repr(t.entries[0].expr) and "('arctan'" not in repr(t.entries[0].expr)
+        assert {"normal_cdf_brackets", "relu_shift_tail_lower"} <= set(t.cites)
+        assert "relu_shift_lower_bound" in t.assumptions and not t.exact
+        assert len(t.entries) == 2                                  # the Adam side condition
+    assert "('cdf'" not in repr(unembed.entries[0].expr) and "('arctan'" not in repr(unembed.entries[0].expr)
+    assert "rms_norm_output" in unembed.cites and not unembed.exact
+    # tanh / sigmoid: the Adam step through an increasing activation, first order with the Gaussian-moment atom of F'(s)^2
+    for name, moment in (("MlpTanhAdam", "tanh_d"), ("MlpSigmoidMuon", "sigmoid_d")):
+        t = _target(name, "sigma[W_out]")
+        text = repr(t.entries[0].expr)
+        assert f"('gauss', '{moment}'" in text and "('cdf'" not in text and "('arctan'" not in text
+        assert "monotone_shift_taylor" in t.assumptions and "elementary_sup_bounds" in t.assumptions and not t.exact
+    for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
+        text = (cc.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8")
+        assert (".atom .arctan" in text) == (name == "MlpSgd") and (".atom (.cdf 30)" in text) == (name != "MlpSgd")
+
+
+@pytest.mark.parametrize("name,act", [("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")])
+def test_readout_through_a_non_monotone_activation_is_not_certified(name, act):
+    t = _target(name, "sigma[W_out]")
+    assert not t.certified
+    assert f"through {act}" in t.reason and "two-variable Gaussian integral" in t.reason
+
+
+def test_certified_target_count():
+    certified = sum(1 for n in CERTIFIED for t in _cert(n)[2] if t.certified)
+    assert certified == 74           # 68 before the readout rows (round 3)
+
+
+# --- the formulas the readout certificates compose (Gaussian regression, the orthant probability, the Adam bound) ---
+
+def _gauss(shape, seed, scale=1.0):
+    return torch.randn(shape, generator=torch.Generator().manual_seed(seed), dtype=torch.float64) * scale
+
+
+@pytest.mark.parametrize("v,tau", [(1.0, 1.0), (0.25, 2.0), (3.0, 0.5)])
+def test_relu_shift_orthant_formula(v, tau):
+    """E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent a ~ N(0, v), w ~ N(0, tau^2):
+    the SGD readout's coherent factor (c = 1, E u^2 = tau^2)."""
+    a, w = _gauss(4_000_000, 1, v ** 0.5), _gauss(4_000_000, 2, tau)
+    got = (w * torch.minimum(w, a) * (a > 0)).mean().item()
+    want = tau ** 2 * (0.25 + math.atan(math.sqrt(v) / tau) / (2 * math.pi))
+    assert got == pytest.approx(want, rel=6e-3)
+
+
+def test_adam_readout_bound_formula():
+    """-E[u G] >= H(L) (k E|u| - eps) / k with H(L) >= L (1 - Phi(L / sqrt(v))), L <= k eta / 2, for G = -1[s > 0] min(m, s),
+    m = k eta psi(k u), psi(g) = g / (|g| + eps) (the Adam step on the bias), checked at several (k eta, eps, v)."""
+    n = 4_000_000
+    for k_eta, eps, v in ((0.01, 1e-8, 1.0), (0.3, 1e-3, 0.5), (4.0, 0.2, 2.0)):
+        s, u = _gauss(n, 3, v ** 0.5), _gauss(n, 4)
+        g = u * (s > 0)
+        m = k_eta * g / (g.abs() + eps)
+        shifted = torch.relu(s - m * (s > 0))
+        G = shifted - torch.relu(s)
+        measured = -(u * G).mean().item()
+        L = k_eta / 2
+        bound = L * (1 - _phi(L / v ** 0.5)) * (math.sqrt(2 / math.pi) - eps)
+        assert measured >= bound * 0.98 and measured > 0, (k_eta, eps, v, measured, bound)
+
+
+@pytest.mark.parametrize("fn,s2", [("tanh", 0.8), ("sigmoid", 0.1)])
+def test_adam_smooth_readout_bound_formula(fn, s2):
+    """For an increasing F (tanh, sigmoid): -E[u G] >= L (k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps) / k, L <= k eta / 2,
+    S2 >= sup |F''|, G = F(s + Delta) - F(s), Delta = -k eta psi(g), g = k F'(s) u (the Adam step on the bias; k = 1), at
+    several (k eta, eps, v); the bound is loose at large k eta (it uses the box's lower end L)."""
+    n = 4_000_000
+    act = {"tanh": torch.tanh, "sigmoid": torch.sigmoid}[fn]
+
+    def deriv(z):
+        z = z.clone().requires_grad_(True)
+        (g,) = torch.autograd.grad(act(z).sum(), z)
+        return g.detach()
+    assert float((deriv(torch.linspace(-6, 6, 4001, dtype=torch.float64)).abs().max())) <= 1.0
+    for k_eta, eps, v in ((0.01, 1e-8, 1.0), (0.3, 1e-3, 0.5), (4.0, 0.2, 2.0)):
+        s, u = _gauss(n, 7, v ** 0.5), _gauss(n, 8)
+        dF = deriv(s)
+        g = u * dF
+        delta = -k_eta * g / (g.abs() + eps)
+        G = act(s + delta) - act(s)
+        measured = -(u * G).mean().item()
+        L = k_eta / 2
+        sup1 = {"tanh": 1.0, "sigmoid": 0.25}[fn]
+        bound = L * (u.abs().mean().item() * ((dF ** 2).mean().item() / sup1 - L * s2 / 2) - eps)
+        assert measured >= bound * 0.98 and measured > 0, (fn, k_eta, eps, v, measured, bound)
+
+
+def test_adam_gain_bound_formula():
+    """-E[u G] >= eta (k E|x| E|u| - eps) for G = -k eta x psi(k x u) (a norm gain's Adam step): u G = -eta g psi(g)."""
+    n = 4_000_000
+    for eta, eps in ((0.1, 1e-8), (1.0, 0.3)):
+        x, u = _gauss(n, 5), _gauss(n, 6, 0.7)
+        g = x * u
+        G = -eta * x * g / (g.abs() + eps)
+        measured = -(u * G).mean().item()
+        assert measured >= eta * (x.abs().mean().item() * u.abs().mean().item() - eps) * 0.995
+
+
+# --- the certified coefficient against the executed model (SGD exact; Adam lower bounds) ------------------------------
+
+def _readout_change(name, ratios, seeds, base, vocab_in, positions, loss_at_last):
+    """(certificate's value at the typical point, mean over seeds of ms(W_out(0) (F(s + k ds) - F(s))) in the executed
+    model after one engine-optimizer step, exact flag): ds the change of the source of the readout's input (the bias of
+    a relu layer, the final norm's gain) under its own update, F the activations between."""
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_ops import ACTIVATIONS
+    from tensor_engine.torch_optim import EngineOptimizer
+    _, d, tgts, cert = _cert(name)
+    optimizer = optimizers()[name]
+    target = READOUT[name]
+    t = next(t for t in tgts if t.target == target)
+    point = cc.point_of(cert.names)
+    point.update({"keys": 16.0, "size[head_dim]": 1.0})
+    predicted = cc.value(t.entries[0].expr, point)
+    readout = cc._op_of(d.graph, target[:-1].split("[")[1])
+    src, chain = cc._readout_source(readout)
+    total = 0.0
+    for seed in range(seeds):
+        torch.manual_seed(seed)
+        tokens = torch.randint(0, vocab_in, (1, positions))
+        model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, {"stream": 2} if positions > 1 else {}))
+        opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer))
+        (logits,), rec = model(tokens, record=True)
+        y = torch.randint(0, logits.shape[-1], (1,))
+        loss = F.cross_entropy(logits[:, -1] if loss_at_last else logits[0], y)
+        before = {k: v.detach().clone() for k, v in model.params.items()}
+        out_t = rec[src.output.name][-1].detach().clone()
+        pre = out_t.reshape(-1, out_t.shape[-1])[-1]
+        loss.backward()
+        opt.step()
+        p, k = src.param.name, model.multiplier(src.param.name)
+        dparam = (model.params[f"{p}__0"] - before[f"{p}__0"]) * k
+        # a norm gain's change times x_hat = output / (gain k); a bias' change itself
+        change = dparam * pre / (before[f"{p}__0"] * k) if src.kind == "norm" else dparam
+        new = pre + change
+        for fn in chain:
+            pre, new = ACTIVATIONS[fn](pre), ACTIVATIONS[fn](new)
+        dh = new - pre
+        w = before[f"{readout.param.name}__0"] * model.multiplier(readout.param.name)
+        out = w @ dh if w.shape[1] == dh.numel() else w.T @ dh
+        total += out.pow(2).mean().item() / seeds
+    return predicted, total, t.exact
+
+
+def test_sgd_readout_coefficient_is_exact_on_the_executed_mlp():
+    """MlpSgd, base sizes 64 / 64 / 10 classes, base lr 1e-2, width ratio 8, 10 seeds: the orthant formula (arctan atom)
+    equals the measured mean square of W_out(0) (relu(a + k db) - relu(a)) within sampling error (one input column sets
+    the hidden scale, so single seeds fluctuate by ~15%; 24 seeds at ratios 2 / 8 / 32 agree to a few percent)."""
+    predicted, measured, exact = _readout_change("MlpSgd", {"width": 8.0}, 10, {"in": 64, "hidden": 64, "out": 10}, 64,
+                                                 1, False)
+    assert exact and measured / predicted == pytest.approx(1.0, abs=0.25)
+
+
+@pytest.mark.parametrize("name", ["MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSigmoidMuon"])
+def test_adam_readout_coefficient_lower_bounds_the_executed_mlp(name):
+    predicted, measured, exact = _readout_change(name, {"width": 8.0}, 3, {"in": 64, "hidden": 64, "out": 10}, 64, 1,
+                                                 False)
+    assert not exact and measured >= predicted * 0.95 and predicted > 0
+
+
+def test_unembed_readout_coefficient_through_the_final_norm_gain():
+    """DeepTransformerAdam: sigma[unembed] = ms(U(0) dg x_hat) (Adam's sign step on the final norm gain, 16 positions,
+    loss at the last): a lower bound that is nearly tight (eps is negligible: the step is sign-like)."""
+    base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
+    predicted, measured, exact = _readout_change("DeepTransformerAdam", {"width": 4.0, "depth": 1.0}, 4, base, 10, 16,
+                                                 True)
+    assert not exact and 0.85 <= measured / predicted <= 1.6      # a lower bound, within sampling error (4 seeds)

@@ -1,0 +1,53 @@
+/- Proofs of the generated claim statements of area BatchLimit (`TensorEngine/Generated/BatchLimit.lean`, generated
+   from `tensor_engine/claims/batch_limit.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/BatchLimit/`:
+   `Defs` (configuration, layout, row functions, program), `Idx` (index arithmetic), `PL` (the moments are jointly
+   pseudo-Lipschitz), `Stab` (mean-square stability of the inputs, stability of the moment averages), `Congr`
+   (causality of the row functions), `Net` (the executed network and batch step), `Prog` (the program's G-vars and
+   moments are the executed ops), `Inv` / `InvStep` (the program IS T executed batch SGD steps), `Limit` (the
+   limit theorems), `Trained` (averages of the trained quantities), `Grad` / `GradMean` (the executed backward map is
+   the gradient of the mean loss), `ReluDefs` / `ReluEval` / `Relu` (the relu program as piecewise expressions and the
+   conditional relu theorem), `TanhLogistic` (a concrete network with no remaining hypothesis). -/
+import TensorEngine.Generated.BatchLimit
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.BatchLimit.Limit
+import TensorEngine.Proofs.BatchLimit.GradMean
+import TensorEngine.Proofs.BatchLimit.Trained
+import TensorEngine.Proofs.BatchLimit.Relu
+import TensorEngine.Proofs.BatchLimit.TanhLogistic
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem batch_mlp_gradient_identity_holds : batch_mlp_gradient_identity := by
+  intro c ℓ hact hℓ n W U v
+  exact ⟨fun i => c.stepV_gradient hℓ W U v i, fun i j => c.stepW_gradient hact hℓ W U v i j,
+    fun i j => c.stepU_gradient hact hℓ W U v i j⟩
+
+theorem batch_mlp_t_steps_executed_identity_holds : batch_mlp_t_steps_executed_identity := by
+  intro c n Ws t ht
+  exact ⟨c.tInv_all Ws t ht, fun b hb => c.tState_out Ws ht hb⟩
+
+theorem batch_mlp_t_steps_free_identity_holds : batch_mlp_t_steps_free_identity := by
+  intro c ha hd ⟨B, hB⟩ hl
+  exact BatchLimit.Cfg.limit_free ha hd hB hl
+
+theorem batch_mlp_t_steps_executed_free_identity_holds : batch_mlp_t_steps_executed_free_identity := by
+  intro c ha hd ⟨B, hB⟩ hl t ht b hb ε hε
+  exact BatchLimit.Cfg.exec_out_limit_free ha hd hB hl ht hb ε hε
+
+theorem batch_mlp_trained_averages_identity_holds : batch_mlp_trained_averages_identity := by
+  intro c ha hd ⟨B, hB⟩ hl t ht b hb φ hφ
+  exact BatchLimit.Cfg.trained_avg_limit_free ha hd hB hl ht hb hφ
+
+theorem batch_relu_mlp_t_steps_identity_holds : batch_relu_mlp_t_steps_identity := by
+  intro c hact hdact hl
+  exact ⟨BatchLimit.Cfg.pwFun_tPhiE hact hdact, BatchLimit.Cfg.pwFun_tPsiE hact hdact,
+    fun hND hKO => BatchLimit.Cfg.relu_limit_of_pivots hact hdact hl hND hKO⟩
+
+theorem batch_mlp_tanh_logistic_identity_holds : batch_mlp_tanh_logistic_identity := by
+  refine ⟨BatchLimit.hasDerivAt_logY, BatchLimit.lip_dlogY, ?_⟩
+  intro d B E T hB X y η c t ht b hb ε hε
+  exact BatchLimit.tanhLogistic_exec_out d B E T hB X y η ht hb ε hε
+
+end TensorEngine

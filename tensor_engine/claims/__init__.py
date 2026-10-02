@@ -37,6 +37,9 @@ from . import (act_lower, adam_limit, attention, calculus, coefficients, composi
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
 from . import dropout
+# round 4
+from . import (adam_batch, adam_relu, attention_limit, batch_limit, erf_bridge, muon_batch, norm_limit,
+               rates_pair, residual_limit, stable_degree, training_noatom)
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -62,11 +65,24 @@ from .steps import *              # noqa: F401,F403
 from .sums import *               # noqa: F401,F403
 from .updates import *            # noqa: F401,F403
 from .dropout import *  # noqa: F401,F403
+from .adam_batch import *  # noqa: F401,F403
+from .adam_relu import *  # noqa: F401,F403
+from .attention_limit import *  # noqa: F401,F403
+from .batch_limit import *  # noqa: F401,F403
+from .erf_bridge import *  # noqa: F401,F403
+from .muon_batch import *  # noqa: F401,F403
+from .norm_limit import *  # noqa: F401,F403
+from .rates_pair import *  # noqa: F401,F403
+from .residual_limit import *  # noqa: F401,F403
+from .stable_degree import *  # noqa: F401,F403
+from .training_noatom import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
                              composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
-                             coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout)}
+                             coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
+                             batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit,
+                             attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 AREA_OF = {c.name: area for area, m in AREAS.items() for c in m.CLAIMS}
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):

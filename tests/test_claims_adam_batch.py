@@ -1,0 +1,344 @@
+"""Area AdamBatch (tensor_engine/claims/adam_batch.py): T executed muP Adam steps of an MLP with an n x n hidden matrix
+on a batch of B > 1 training inputs.
+
+Network x -> <v, tanh(W tanh(U x)/sqrt(n))>_n (readout multiplier 1/n; U: n x d), trained on the fixed batch x_0, x_1 in
+R^d with the batch-mean logistic loss (1/B) sum_b log(1 + exp(-y_b f(x_b))) by the shipped `EngineOptimizer` Adam
+(lr eta, eps eps0/n on U and v; lr eta/sqrt(n), eps eps0/(n sqrt(n)) on W), float64.
+  * `adam_batch_executed`: the executed program (`Programs.AdamBatch.Xexec`, transcribed: G-vars by the executed op,
+    events = exact outer averages over the n rows of the batch-mean gradient histories) equals the shipped optimizer's
+    run at finite width (outputs f_(t,b), first-layer pre-activations h1_(t,b), readout weights after each step);
+  * `adam_batch_gradient`: the batch-mean backward formulas are autograd's gradient of the batch-mean loss;
+  * the engine's muP Adam rules for mlp(depth=2) are this network in another gauge (same run on the batch);
+  * `adam_batch_limit` (tanh, logistic loss, the pivot hypothesis satisfied by these inputs): the executed outputs
+    f_(t,b) approach the limit of the IDEAL program (outer averages replaced by their expectations over the limit rows),
+    computed by Monte Carlo over the limit row map (`_limit_m`, the NETSOR+ limit with Gram-Schmidt / Z-dot
+    coefficients; outer expectations by sample averages over the same limit rows, i.e. the consistent pair), the error
+    shrinking with the width.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+
+from tensor_engine import ADAM, derive_for, parameterize, torch_ops
+from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM_BATCH_LIMIT,
+                                  ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_PIVOTS,
+                                  ADAM_BATCH_TANH_DIAG, ADAM_BATCH_TANH_LOGISTIC)
+from tensor_engine.torch_optim import EngineOptimizer
+
+from .models import mlp
+from .tp_helpers import _limit_m
+
+D = torch.float64
+ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 2
+B, DIM = 2, 2                                     # batch size, input dimension
+XS = ((1.0, 0.5), (-0.4, 1.2))                    # the training inputs x_b
+YS = (1.0, -1.0)                                  # labels: loss_b(f) = log(1 + exp(-y_b f))
+OM = DIM + 1                                      # omega: the first slot instruction
+
+
+def _fns(lib):
+    tanh = torch.tanh if lib is torch else np.tanh
+    return tanh, (lambda v: 1 - tanh(v) ** 2), (lambda b, f: -YS[b] / (1.0 + math.exp(YS[b] * f)))
+
+
+def _adam_hist(hist, lib, eps=EPS0, betas=BETAS):
+    """`Programs.AdamMlp.adS`: the shipped update after len(hist) steps from the gradient history."""
+    b1, b2 = betas
+    t = len(hist)
+    m = sum((1 - b1) * b1 ** (t - 1 - r) * g for r, g in enumerate(hist))
+    w = sum((1 - b2) * b2 ** (t - 1 - r) * g * g for r, g in enumerate(hist))
+    sqrt = torch.sqrt if lib is torch else np.sqrt
+    return (m / (1 - b1 ** t)) / (sqrt(w / (1 - b2 ** t)) + eps)
+
+
+def _prods(a_hist, b_hist, lib, i0, i1):
+    """The batch-mean gradient history of the entries (rows i0:i1, all columns): (1/B) sum_b a_(r,b) (x) b_(r,b)."""
+    outer = torch.outer if lib is torch else np.outer
+    return [sum(outer(a[bb][i0:i1], b[bb]) for bb in range(B)) / B for a, b in zip(a_hist, b_hist)]
+
+
+def _uf(prods, lib):
+    """Uf_t: sum_(s<t) adS((prods_r)_(r<=s))."""
+    return sum(_adam_hist(prods[:s + 1], lib) for s in range(len(prods)))
+
+
+def _outer_avg(a_hist, b_hist, x, lib, block=1024):
+    """y_i = (1/N) sum_j Uf(P_i,j) x_j, blockwise over i (forward use)."""
+    if not a_hist:
+        return 0.0 * x
+    N = x.shape[0]
+    parts = [_uf(_prods(a_hist, b_hist, lib, i0, i0 + block), lib) @ x / N for i0 in range(0, N, block)]
+    return torch.cat(parts) if lib is torch else np.concatenate(parts)
+
+
+def _outer_avg_T(a_hist, b_hist, x, lib, block=1024):
+    """y_j = (1/N) sum_l Uf(P_l,j) x_l, blockwise over l (transposed use)."""
+    if not a_hist:
+        return 0.0 * x
+    N = x.shape[0]
+    acc = 0.0
+    for l0 in range(0, N, block):
+        acc = acc + _uf(_prods(a_hist, b_hist, lib, l0, l0 + block), lib).T @ x[l0:l0 + block]
+    return acc / N
+
+
+def _f(p):
+    return OM + 3 * p
+
+
+def _o(p):
+    return OM + 3 * p + 1
+
+
+def _b(p):
+    return OM + 3 * p + 2
+
+
+def _steps(g, m, lib, cache=None):
+    """The row trajectory (`hh`, `h1`, `x1`, `h2`, `vv`, `dd`, `d1`) as far as the available G-vars g and moments m
+    allow, the outer events computed as averages over the given rows (the executed program on the n rows; the ideal
+    program's limit on the limit samples). ``cache``: one dict per run (an outer event, once computed, depends only
+    on earlier G-vars and moments, so a run may reuse it at later instructions)."""
+    def cached(key, fn):
+        if cache is None:
+            return fn()
+        if key not in cache:
+            cache[key] = fn()
+        return cache[key]
+
+    act, dact, dl = _fns(lib)
+    K = len(g)
+    st, gu, gv = [], [[] for _ in range(DIM)], []
+    hh, vsum, t = [g[j] for j in range(DIM)], 0.0, 0
+    while True:
+        h1 = [sum(XS[b][j] * hh[j] for j in range(DIM)) for b in range(B)]
+        s = {"hh": hh, "h1": h1, "x1": [act(x) for x in h1], "yF": [None] * B, "h2": [None] * B, "f": [None] * B,
+             "dd": [None] * B, "yB": [None] * B, "d1": [None] * B, "v": None}
+        st.append(s)
+        for b in range(B):
+            p = t * B + b
+            if _f(p) >= K:
+                return st
+            s["yF"][b] = cached(("F", t, b), lambda: _outer_avg([st[r]["dd"] for r in range(t)],
+                                                                [st[r]["x1"] for r in range(t)], s["x1"][b], lib))
+            s["h2"][b] = g[_f(p)] - ETA * s["yF"][b]
+            s["v"] = g[DIM] - ETA * vsum
+            if _o(p) >= len(m):
+                return st
+            s["f"][b] = m[_o(p)]
+            s["dd"][b] = dl(b, s["f"][b]) * s["v"] * dact(s["h2"][b])
+            if _b(p) >= K:
+                return st
+            s["yB"][b] = cached(("B", t, b), lambda: _outer_avg_T([st[r]["dd"] for r in range(t)],
+                                                                  [st[r]["x1"] for r in range(t)], s["dd"][b], lib))
+            s["d1"][b] = g[_b(p)] - ETA * s["yB"][b]
+        gv.append(sum(dl(b, s["f"][b]) * act(s["h2"][b]) for b in range(B)) / B)
+        vsum = vsum + _adam_hist(gv, lib)
+        for j in range(DIM):
+            gu[j].append(sum(s["d1"][b] * dact(s["h1"][b]) * XS[b][j] for b in range(B)) / B)
+        hh = [hh[j] - ETA * _adam_hist(gu[j], lib) for j in range(DIM)]
+        t += 1
+
+
+def _prog():
+    """`aMat`, `aTr`, sigma = 1, the inputs phiRow (x1_(t,b) at fI, delta h2_(t,b) at bI, 1 otherwise) and the moments
+    psiRow (v_t tanh(h2_(t,b)) at oI). One program per run: its closures share that run's cache of outer events."""
+    K = OM + 3 * B * (T + 1)
+    cache: dict = {}                                       # the outer events of this run
+    mat = tuple(0 if (k >= OM and (k - OM) % 3 != 1) else k + 1 for k in range(K))
+    tr = tuple(k >= OM and (k - OM) % 3 == 2 for k in range(K))
+
+    def inputs(g, m, k, n, lib):
+        if k >= OM and (k - OM) % 3 in (0, 2):
+            t, b = divmod((k - OM) // 3, B)
+            s = _steps(g, m, lib, cache)[t]
+            return s["x1"][b] if (k - OM) % 3 == 0 else s["dd"][b]
+        return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
+
+    def moments(g, m, k, lib):
+        if k >= OM and (k - OM) % 3 == 1:
+            t, b = divmod((k - OM) // 3, B)
+            s = _steps(g, m, lib, cache)[t]
+            return s["v"] * _fns(lib)[0](s["h2"][b])
+        return None
+    return mat, tr, (1.0,) * K, inputs, moments
+
+
+def _run_exec(n, gen):
+    """The executed program at width n: the G-vars of the uses of W by `torch_ops.linear` (factor 1/sqrt(n), transposed
+    uses) and those of the other instructions (own matrix, input 1: row sums / sqrt(n) of an iid N(0, 1) matrix, i.e.
+    iid N(0, 1)) sampled directly, moments = row averages; returns (G-vars, moments, W_0)."""
+    mat, tr, sig, inputs, moments = _prog()
+    K = len(mat)
+    W0, g, m = torch.randn(n, n, generator=gen, dtype=D), [], []
+    for k in range(K):
+        val = moments(g, m, k, torch)
+        m.append(0.0 if val is None else float(val.mean()))
+        if mat[k] == 0:
+            g.append(torch_ops.linear(inputs(g, m, k, n, torch), W0, 1, 1, factor=1 / math.sqrt(n), transpose=tr[k]))
+        else:
+            g.append(torch.randn(n, generator=gen, dtype=D))
+    return g, m, W0
+
+
+def _net(U, W, v):
+    n = v.shape[0]
+    h1s, fs = [], []
+    for x in XS:
+        h1 = torch_ops.linear(torch.tensor(x, dtype=D), U, 1, 1)
+        h2 = torch_ops.linear(torch.tanh(h1), W, 1, 1, factor=1 / math.sqrt(n))
+        h1s.append(h1)
+        fs.append(torch_ops.linear(torch.tanh(h2), v.reshape(1, n), 1, 1, factor=1 / n)[0])
+    return h1s, fs
+
+
+def _batch_loss(fs):
+    return sum(torch.log1p(torch.exp(-y * f)) for y, f in zip(YS, fs)) / B
+
+
+def _train(U, W, v, groups):
+    """T steps of the shipped optimizer on the batch-mean loss; returns f_(t,b), h1_(t,b) and v_t for t = 0..T."""
+    params = [p.clone().requires_grad_(True) for p in (U, W, v)]
+    opt = EngineOptimizer([dict(g, params=[p]) for g, p in zip(groups, params)], betas=BETAS)
+    fs, h1s, vs = [], [], []
+    for t in range(T + 1):
+        h1, f = _net(*params)
+        fs.append([float(x.detach()) for x in f])
+        h1s.append([x.detach().clone() for x in h1])
+        vs.append(params[2].detach().clone())
+        if t == T:
+            break
+        opt.zero_grad()
+        _batch_loss(f).backward()
+        opt.step()
+    return fs, h1s, vs
+
+
+def _groups(n):
+    return [{"lr": ETA, "eps": EPS0 / n}, {"lr": ETA / math.sqrt(n), "eps": EPS0 / (n * math.sqrt(n))},
+            {"lr": ETA, "eps": EPS0 / n}]
+
+
+def test_claims_have_no_exponent_reading():
+    for claim in (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
+                  ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG):
+        assert claim.terms == () and claim.lean_scaling is None
+
+
+def test_executed_program_is_the_shipped_adam_run():
+    """`adam_batch_executed`: the program's moments f_(t,b), rows h1_(t,b) and v_t are the shipped optimizer's run."""
+    n = 64
+    gen = torch.Generator().manual_seed(3)
+    g, m, W0 = _run_exec(n, gen)
+    U = torch.stack([g[j] for j in range(DIM)], dim=1)
+    fs, h1s, vs = _train(U, W0, g[DIM], _groups(n))
+    st = _steps(g, m, torch)
+    for t in range(T + 1):
+        for b in range(B):
+            assert abs(fs[t][b] - m[_o(t * B + b)]) < 1e-11, (t, b, fs[t][b], m[_o(t * B + b)])
+            assert torch.allclose(h1s[t][b], st[t]["h1"][b], rtol=1e-10, atol=1e-12)
+        assert torch.allclose(vs[t], st[t]["v"], rtol=1e-10, atol=1e-12)
+    assert max(abs(fs[T][b] - fs[0][b]) for b in range(B)) > 0.05     # the run moves the outputs by Theta(1)
+
+
+def test_batch_mean_gradient_is_autograd():
+    """`adam_batch_gradient`: the batch-mean backward formulas (gradV/gradW/gradU) are the gradient of the batch-mean
+    loss through the executed ops (autograd)."""
+    n = 16
+    gen = torch.Generator().manual_seed(11)
+    U = torch.randn(n, DIM, generator=gen, dtype=D)
+    W = torch.randn(n, n, generator=gen, dtype=D)
+    v = torch.randn(n, generator=gen, dtype=D)
+    params = [p.clone().requires_grad_(True) for p in (U, W, v)]
+    _, fs = _net(*params)
+    _batch_loss(fs).backward()
+    rn = math.sqrt(n)
+    gU, gW, gv = torch.zeros(n, DIM, dtype=D), torch.zeros(n, n, dtype=D), torch.zeros(n, dtype=D)
+    for b in range(B):
+        x = torch.tensor(XS[b], dtype=D)
+        h1 = U @ x
+        h2 = (W @ torch.tanh(h1)) / rn
+        f = (v * torch.tanh(h2)).sum() / n
+        dl = -YS[b] / (1.0 + math.exp(YS[b] * float(f)))
+        delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # bDelta2
+        dx1 = (W.T @ delta2) / rn                                        # bDx1
+        gv += dl * (1 / n) * torch.tanh(h2) / B
+        gW += (1 / n) * torch.outer(delta2, torch.tanh(h1)) / rn / B
+        gU += (1 / n) * torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), x) / B
+    assert torch.allclose(params[0].grad, gU, rtol=1e-10, atol=1e-14)
+    assert torch.allclose(params[1].grad, gW, rtol=1e-10, atol=1e-14)
+    assert torch.allclose(params[2].grad, gv, rtol=1e-10, atol=1e-14)
+
+
+def test_engine_adam_rules_are_this_network():
+    """The engine's muP Adam rules for mlp(depth=2) (W_in: lr Theta(1), eps ~ 1/n; W_h1: init n^-1/2, lr ~ 1/n,
+    eps ~ 1/n; W_out: init 1/n, lr ~ 1/n, eps Theta(1)) rendered in their gauge run the same steps on the batch."""
+    d = derive_for(mlp(depth=2, act="tanh", biases=False), ADAM)
+    rules = parameterize(d, ADAM)
+    val = lambda mono, n: mono.value({"width": float(n)})
+    n = 128
+    for name, init, lr, eps in (("W_in", 0, 0, -1), ("W_h1", -0.5, -1, -1), ("W_out", -1, -1, 0)):
+        r = rules[name]
+        assert math.isclose(val(r.init_std, n), n ** init) and math.isclose(val(r.lr, n), n ** lr)
+        assert math.isclose(val(r.eps, n), n ** eps)
+    gen = torch.Generator().manual_seed(5)
+    U = torch.randn(n, DIM, generator=gen, dtype=D)
+    W = torch.randn(n, n, generator=gen, dtype=D)
+    v = torch.randn(n, generator=gen, dtype=D)
+    ref_f, _, _ = _train(U, W, v, _groups(n))
+    # the engine's gauge: w_in = U, w_h = W/sqrt(n) (init n^-1/2), w_out = v/n (init 1/n), no multipliers
+    params = [U.clone().requires_grad_(True), (W / math.sqrt(n)).requires_grad_(True),
+              (v / n).reshape(1, n).requires_grad_(True)]
+    groups = [{"params": [params[0]], "lr": ETA * val(rules["W_in"].lr, n), "eps": EPS0 * val(rules["W_in"].eps, n)},
+              {"params": [params[1]], "lr": ETA * val(rules["W_h1"].lr, n), "eps": EPS0 * val(rules["W_h1"].eps, n)},
+              {"params": [params[2]], "lr": ETA * val(rules["W_out"].lr, n), "eps": EPS0 * val(rules["W_out"].eps, n)}]
+    opt = EngineOptimizer(groups, betas=BETAS)
+    for t in range(T + 1):
+        fs = []
+        for x in XS:
+            h1 = torch_ops.linear(torch.tensor(x, dtype=D), params[0], 1, 1)
+            h2 = torch_ops.linear(torch.tanh(h1), params[1], 1, 1)
+            fs.append(torch_ops.linear(torch.tanh(h2), params[2], 1, 1)[0])
+        for b in range(B):
+            assert abs(float(fs[b].detach()) - ref_f[t][b]) < 1e-10, (t, b, float(fs[b].detach()), ref_f[t][b])
+        if t == T:
+            break
+        opt.zero_grad()
+        _batch_loss(fs).backward()
+        opt.step()
+
+
+def test_adam_batch_limit():
+    """`adam_batch_limit`: f_(t,b) at widths 128..1024 approach the ideal program's Monte Carlo limit."""
+    lim = _limit_m(_prog(), samples=5000, seed=0)[3]
+    pairs = [(t, b) for t in (1, 2) for b in range(B)]
+    f_lim = [lim[_o(t * B + b)] for t, b in pairs]
+    assert max(abs(lim[_o(2 * B + b)] - lim[_o(b)]) for b in range(B)) > 0.05   # Theta(1) change along training
+    widths, errs = (128, 256, 512, 1024), []
+    for n in widths:
+        sq = []
+        for seed in range(6):
+            _, m, _ = _run_exec(n, torch.Generator().manual_seed(1000 * n + seed))
+            sq.append([(m[_o(t * B + b)] - f_lim[i]) ** 2 for i, (t, b) in enumerate(pairs)])
+        errs.append(np.sqrt(np.mean(sq, axis=0)))
+    errs = np.array(errs)
+    assert np.all(errs[-1] < errs[0]), errs
+    slope = np.polyfit(np.log(widths), np.log(np.sqrt(np.mean(errs ** 2, axis=1))), 1)[0]
+    assert -0.9 < slope < -0.2, (errs, slope)              # ~ n^(-1/2), plus the limit's Monte Carlo error
+    assert np.all(errs[-1] < 0.06), (errs, f_lim)
+
+
+def test_diag_pivots_are_nonzero(monkeypatch):
+    """`adam_batch_diag_pivots` / `adam_batch_tanh_diag`: for diagonal inputs x_b = lambda_b e_(sigma b) every use of W
+    (forward and transposed, all slots) has a nonzero limit pivot (the Cholesky diagonal of the limit Gram matrix of
+    its class, from the Monte Carlo limit row map)."""
+    import sys
+    monkeypatch.setattr(sys.modules[__name__], "XS", ((1.0, 0.0), (0.0, -0.7)))
+    mat, tr, _, _, _ = _prog()
+    _, L, _, _ = _limit_m(_prog(), samples=3000, seed=1)
+    for k in range(OM, len(mat)):
+        if (k - OM) % 3 != 1:                              # forward or transposed use of W
+            assert L[k, k] > 1e-3, (k, L[k, k])

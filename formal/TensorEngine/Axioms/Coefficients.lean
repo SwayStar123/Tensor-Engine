@@ -9,8 +9,14 @@ namespace TensorEngine
 #print axioms atom_sqrt_enclosure_identity_holds
 #print axioms atom_pi_enclosure_identity_holds
 #print axioms atom_gauss_enclosure_identity_holds
+#print axioms atom_cdf_enclosure_identity_holds
+#print axioms atom_arctan_enclosure_identity_holds
 #print axioms coef_algebraic_analytic_identity_holds
 #print axioms cross_entropy_uniform_gradient_identity_holds
+#print axioms relu_shift_tail_lower_identity_holds
+#print axioms gaussian_regression_identity_holds
+#print axioms adam_step_lower_identity_holds
+#print axioms adam_step_half_identity_holds
 #print axioms Coefficients.MlpSgd.nonzero
 #print axioms Coefficients.MlpAdam.nonzero
 #print axioms Coefficients.MlpMuon.nonzero

@@ -1,0 +1,48 @@
+/- Proofs of the generated claim statements of area MuonBatch (`TensorEngine/Generated/MuonBatch.lean`, generated
+   from `tensor_engine/claims/muon_batch.py`). One `<claim>_identity_holds` per claim. Lemmas under
+   `Proofs/MuonBatch/` (namespace `Programs.GenX.MuonBatch`):
+
+   `Layout` (instruction layout: initial instructions, blocks, classes of the uses of W), `Defs` (configuration, the
+   program: cores over the (w + 1) B columns of the first w + 1 steps, row functions), `Sums`, `Rows` / `RowsProg`
+   (causality, the program's G-vars and moments), `Cols` (the columns of one step), `Net` (the executed network, batch
+   gradients, `muState`), `Exec` / `ExecStep` / `ExecFinal` (the program IS the executed training: round 3's
+   `orthogonalise_core` with K = (w + 1) B columns), `Grad` (the backward maps are the gradients of the batch-mean
+   loss), `PL` (joint pseudo-Lipschitz regularity), `Limit` (clipped program, executed program), `PivotGen`
+   (pivot from two rows, triangular moves), `Shift` / `PivotsMu` / `PivotsFwd` / `Pivots` (nondegeneracy, the forward
+   pivots from a nonsingular Gram matrix of the inputs), `Gram` / `Tau` (τ*_w > 0), `Final` / `FinalLimit` (the limit
+   with the clip internal). They generalize `Proofs/Programs/Muon/` (batch 1) to B inputs per step. -/
+import TensorEngine.Generated.MuonBatch
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.MuonBatch.Grad
+import TensorEngine.Proofs.MuonBatch.ExecFinal
+import TensorEngine.Proofs.MuonBatch.FinalLimit
+import TensorEngine.Proofs.MuonBatch.Witness
+
+set_option linter.deprecated false
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem muon_batch_gradient_identity_holds : muon_batch_gradient_identity := by
+  intro C act dact ℓ dl hact hℓ n W U v
+  exact ⟨fun i => Programs.GenX.MuonBatch.bGradV_hasDerivAt hℓ C W U v i,
+    fun i j => Programs.GenX.MuonBatch.bGradW_hasDerivAt hact hℓ C W U v i j,
+    fun i j => Programs.GenX.MuonBatch.bGradU_hasDerivAt hact hℓ C W U v i j⟩
+
+theorem muon_batch_executed_identity_holds : muon_batch_executed_identity := by
+  intro C μ ks act dact dl η lam ε0 n Ws hB t ht b hb
+  exact Programs.GenX.MuonBatch.muState_out hB ht hb
+
+theorem muon_batch_limit_identity_holds : muon_batch_limit_identity := by
+  intro C μ ks act dact dl η lam ε0 hB hK ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ
+  exact Programs.GenX.MuonBatch.muon_exec_limit_full ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ
+
+theorem muon_batch_witness_identity_holds : muon_batch_witness_identity := by
+  intro T B hB
+  obtain ⟨hinj, hd, hd2, hdl, hbd⟩ := Programs.GenX.tanh_logistic_T_hyps
+  exact ⟨Programs.GenX.MuonBatch.witnessCfg T B, rfl, rfl, hB, Programs.GenX.MuonBatch.witness_gram_det,
+    Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, hinj, hd, hd2, hdl, hbd,
+    le_rfl, one_ne_zero, by norm_num⟩
+
+end TensorEngine

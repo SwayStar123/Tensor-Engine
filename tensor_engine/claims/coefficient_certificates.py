@@ -51,6 +51,17 @@ First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, m
   fan_in ms(x) / fan_out (exact given s), with the side condition (2493/2500) ||G||_F - (7/2500) eps > 0. Vectors
   (biases) run Adam.
 
+Readout init constants (a parameter whose init exponent binds through a local row: the shared change of its input,
+rotated into its output by the random init weight; `_readout_coefficient`): the step-1 change of the readout's input
+that the update of an elementwise source (a bias, a norm gain) produces, read through the init weight W. By Gaussian
+regression E[W_ij G_j] = (s^2 delta_i / E u^2) E[u G] (u = W^T delta), so ms(W G) >= n^2 s^4 ms(delta) (E[u G] / E u^2)^2
+(Jensen; equality when the incoherent part vanishes). E[u G] by the source's step and the activation F between:
+identity (SGD, Adam: sqrt and pi only: the norm gain of a transformer), relu (SGD: the orthant probability 1/4 +
+arctan(sqrt(v) / tau) / (2 pi), the arctan atom; Adam: the Gaussian tail 1 - Phi(L / sqrt(v)), the Phi atom) and the
+increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2). Derivations in the comment above
+`_readout_coefficient`; the formulas are validated numerically (tests/test_claims_coefficients.py), the Lean kernel
+certifies their arithmetic.
+
 Configuration: one sample and one loss position (assumption `one_sample_one_position`: the gradient of a weight is
 rank one), the executed defaults for multipliers (1), norm gains (ones) and init (base gains), and boxes for the
 constants the theory leaves free (`BOXES`: every base lr in [1e-4, 10], optimizer eps in [0, 1e-8] (the executed
@@ -65,7 +76,7 @@ reported "undetermined". Products are kept in a normal form (powers of constants
 contains 0 (eps), where x * x^-1 = 1 fails at x = 0.
 
 What is not certified, and why, is reported per target (`format_report`): witness paths through local / propagated / grown
-/ stream rows (e.g. a readout init binding through the change of a relu layer, a Gaussian-CDF integral), assumption
+/ stream rows (e.g. a readout init binding through the change of a silu / gelu layer: a two-variable Gaussian integral), assumption
 rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP training limit), ops
 without a closed-form constant (norms over a fixed dim, norm / softmax backward, Theta(1)
 logits), and Adam steps whose eps is not dominated or matched by the gradient.
@@ -95,6 +106,8 @@ CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Pr
 SQRT_DENOMINATOR = 10 ** 6          # resolution of the sqrt atoms' rational enclosures
 SIGNIFICANT = 6                     # claimed enclosures: the computed interval rounded outward to this many digits
 PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))
+CDF_TERMS = 30                      # series term pairs of the Phi atoms (`ActLower.cdfOk`: tight to ~1e-12 for |q| <= 4)
+ARCTAN_BOUND = Fraction(15708, 10 ** 4)    # |arctan| <= pi/2 < 1.5708 (Lean's `atomOk .arctan`)
 NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
 NS_BAND = (Fraction(17, 25), Fraction(121, 100))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
@@ -110,12 +123,17 @@ LINEAR_FORWARD = {"silu": ("act_silu_lower", act_lower.ACT_SILU_LOWER.value("low
                            act_lower.ACT_SILU_LOWER.value("upper_coef")),
                   "gelu": ("act_gelu_lower", act_lower.ACT_GELU_LOWER.value("lower_coef"),
                            act_lower.ACT_GELU_LOWER.value("upper_coef"))}
+# sup |phi''| of the monotone smooth activations (elementary: tanh'' = -2 tanh sech^2 peaks at 4 / (3 sqrt 3) = 0.770,
+# sigma'' = sigma' (1 - 2 sigma) at 1 / (6 sqrt 3) = 0.096; assumption-labelled `elementary_sup_bounds`)
+SUP_SECOND = {"tanh": Fraction(4, 5), "sigmoid": Fraction(1, 10)}
 FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("silu_d", 0)),
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
 Expr = tuple   # ("lit", q) | ("theta", name) | ("add", a, b) | ("mul", a, b) | ("neg", a) | ("inv", a) | ("pi",)
-#                | ("sqrt", a, out) | ("gauss", moment, a, out): out = (lo, hi), or None before `annotate`; a gauss
-#                atom is a Gaussian activation moment of the variance a (claims.act_lower: E phi(z)^2 / E phi'(z)^2)
+#                | ("sqrt", a, out) | ("gauss", moment, a, out) | ("cdf", m, a, out) | ("arctan", a, out):
+#                out = (lo, hi), or None before `annotate`; a gauss atom is a Gaussian activation moment of the
+#                variance a (claims.act_lower: E phi(z)^2 / E phi'(z)^2), cdf the standard normal CDF Phi(a) (m series
+#                term pairs, `act_lower.cdf_ok`), arctan the arctangent (`atom_ok_arctan`)
 
 # =============================================================================================================
 # Expressions (products in a normal form: a rational times powers of constants and opaque factors)
@@ -241,6 +259,15 @@ def atom_ok_sqrt(arg, out) -> bool:
     return (lo <= 0 or lo * lo <= arg[0]) and 0 <= hi and arg[1] <= hi * hi
 
 
+def atom_ok_arctan(arg, out) -> bool:
+    """Mirror of Lean's `atomOk .arctan`: x/(1 + x^2) <= arctan x <= x for x >= 0 (so arctan(arg.lo) bounds it below),
+    |arctan| < 15708/10000."""
+    lo, hi = out
+    lower = lo <= -ARCTAN_BOUND or (arg[0] >= 0 and (lo <= 0 or lo * (1 + arg[0] * arg[0]) <= arg[0]))
+    upper = hi >= ARCTAN_BOUND or (arg[0] >= 0 and arg[1] <= hi)
+    return lower and upper
+
+
 def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
     """Interval of ``e`` over the box (None where Lean's `evalI` returns none)."""
     kind = e[0]
@@ -253,6 +280,9 @@ def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
     if kind == "gauss":
         a, out = interval(e[2], box), e[3]
         return out if a is not None and out is not None and act_lower.bracket_ok(e[1], a[0], a[1], *out) else None
+    if kind == "cdf":
+        a, out = interval(e[2], box), e[3]
+        return out if a is not None and out is not None and act_lower.cdf_ok(e[1], a[0], a[1], *out) else None
     if kind in ("add", "mul"):
         a, b = interval(e[1], box), interval(e[2], box)
         if a is None or b is None:
@@ -268,6 +298,9 @@ def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
     if kind == "sqrt":
         out = e[2]
         return out if out is not None and atom_ok_sqrt(a, out) else None
+    if kind == "arctan":
+        out = e[2]
+        return out if out is not None and atom_ok_arctan(a, out) else None
     raise ValueError(f"unknown expression {kind!r}")
 
 
@@ -285,6 +318,19 @@ def _sqrt_hi(x: Fraction) -> Fraction:
     n = math.ceil(x * d * d)
     r = math.isqrt(n)
     return Fraction(r if r * r == n else r + 1, d)
+
+
+def _arctan_enclosure(arg: tuple) -> tuple:
+    """An enclosure of arctan over ``arg`` that `atom_ok_arctan` accepts: the elementary bounds of Lean's `atomOk
+    .arctan` (x / (1 + x^2) <= arctan x <= x, x >= 0), clipped to +-15708/10000, rounded outward."""
+    lo_arg, hi_arg = arg
+    if lo_arg >= 0:
+        lo, hi = lo_arg / (1 + lo_arg * lo_arg), min(hi_arg, ARCTAN_BOUND)
+    else:
+        lo, hi = -ARCTAN_BOUND, ARCTAN_BOUND
+    out = (_round_out(lo, up=False) if lo > 0 else lo, _round_out(hi, up=True) if hi > 0 else hi)
+    assert atom_ok_arctan(arg, out), (arg, out)
+    return out
 
 
 def annotate(e: Expr, box: dict[str, tuple]) -> Expr:
@@ -306,6 +352,14 @@ def annotate(e: Expr, box: dict[str, tuple]) -> Expr:
         if arg is None:
             return ("sqrt", a, None)
         return ("sqrt", a, (_sqrt_lo(arg[0]), _sqrt_hi(arg[1])))
+    if kind == "cdf":
+        a = annotate(e[2], box)
+        arg = interval(a, box)
+        return ("cdf", e[1], a, act_lower.cdf_bracket(arg[0], arg[1], e[1]) if arg is not None else None)
+    if kind == "arctan":
+        a = annotate(e[1], box)
+        arg = interval(a, box)
+        return ("arctan", a, _arctan_enclosure(arg) if arg is not None else None)
     return (kind,) + tuple(annotate(x, box) for x in e[1:])
 
 
@@ -320,6 +374,10 @@ def value(e: Expr, point: dict[str, float]) -> float:
         return math.pi
     if kind == "gauss":
         return _moment_value(e[1], value(e[2], point))
+    if kind == "cdf":
+        return 0.5 * (1 + math.erf(value(e[2], point) / math.sqrt(2)))
+    if kind == "arctan":
+        return math.atan(value(e[1], point))
     if kind == "add":
         return value(e[1], point) + value(e[2], point)
     if kind == "mul":
@@ -344,6 +402,15 @@ def _moment_value(kind: str, v: float) -> float:
 
 def gauss(kind: str, a: Expr) -> Expr:
     return ("gauss", kind, a, None)
+
+
+def cdf(a: Expr) -> Expr:
+    """The standard normal CDF Phi(a) (atom: rational brackets `normal_cdf_brackets`)."""
+    return ("cdf", CDF_TERMS, a, None)
+
+
+def arctan(a: Expr) -> Expr:
+    return ("arctan", a, None)
 
 
 def _round_out(q: Fraction, up: bool) -> Fraction:
@@ -821,6 +888,16 @@ def _transform(optimizer, op: Op, graph: Graph) -> str:
     raise NotImplementedError(f"no first-step coefficient for transform {transform!r} of {param.name}")
 
 
+def _norm_input_reading(x):
+    """The reading of x_hat, the normalised input of a norm op (what its gain multiplies): ms = ms(x) / (ms(x) +
+    eps_norm) (`rms_norm_output`), a centred Gaussian coordinate if x is."""
+    if isinstance(x, Unavailable):
+        return x
+    m = _norm_ratio(x)
+    return m if isinstance(m, Unavailable) else _reading(m, C(1), "gaussian" if x.law == "gaussian" else "other",
+                                                         x.cites + ("rms_norm_output",), x.assumptions)
+
+
 def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q):
     """Adam step 1 lower bound eta^2 fan^2 (k A_d A_x - nz eps)^2 / B_d and its bracket (None: eps dominates); nz
     bounds the fraction of nonzero gradient entries (adam_first_step_pairing: <G, U> >= ||G||_1 - nnz(G) eps)."""
@@ -845,11 +922,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     elif op.kind == "bias":
         x, fan_in, fan_out = None, C(1), cfg.size(op.output.dims)
     elif op.kind == "norm":
-        x = fwd[op.inputs[0].name]
-        if not isinstance(x, Unavailable):
-            m = _norm_ratio(x)
-            x = m if isinstance(m, Unavailable) else _reading(m, C(1), "gaussian" if x.law == "gaussian" else "other",
-                                                              x.cites + ("rms_norm_output",), x.assumptions)
+        x = _norm_input_reading(fwd[op.inputs[0].name])
         fan_in, fan_out = C(1), cfg.size(op.output.dims)
     else:
         t.reason = f"no update coefficient for op kind {op.kind!r}"
@@ -907,6 +980,229 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     t.exact, t.cites, t.assumptions = exact, _unique(cites), _unique(assumptions + ("one_sample_one_position",))
 
 
+
+# ----- a readout of a shifted layer (the init constant of a readout that binds through its input's own change) ---------
+
+# A readout y = W h (W: random init, one sample, one loss position) reads a change of its input h that a parameter
+# update of an elementwise source (a bias or a norm gain; the "shared" change) shifts: h_j = F(s_j), s_j -> s_j + k ds_j,
+# the update of the source's parameter from the gradient g_j = k F'(s_j) x_j u_j (u = W^T delta, the gradient of h;
+# x_j = 1 for a bias, x_hat_j for a gain). The row 'term of Dlocal[W]' (the shared change rotated by the init weight W
+# into the output) is then the sum T_i = sum_j W_ij G_j, G_j = F(s_j + k ds_j) - F(s_j). W_ij and u_j are jointly
+# Gaussian (u_j = sum_i' W_i'j delta_i'), independent of s_j and x_j (W is independent of the forward weights), so
+# E[W_ij G_j] = (s^2 delta_i / E u^2) E[u G] (Gaussian regression) and T_i has the coherent mean n E[W_ij G_j] over its
+# n summands. Its mean square is at least the mean's square (Jensen) and equals it when the incoherent part (n s^2 E G^2)
+# vanishes:
+#     ms(T) >= n^2 s^4 ms(delta) (E[u G] / E[u^2])^2        (mean over the output coordinates, delta the loss gradient)
+# E[u G] by the optimizer's first step and F (c = eta k^2, psi(g) = g / (|g| + eps), P an orthant probability):
+#   * SGD, F = identity:  G = -c x^2 u:                       E[u G] = -c ms(x) E u^2   (exact)
+#   * SGD, F = relu, bias: G = -1[s > 0] min(c u, s):         E[u G] = -c E u^2 P,  P = P(Z1 > 0, Z2 > 0) = 1/4 +
+#     arctan(sqrt(v) / (c sqrt(E u^2))) / (2 pi), v = E s^2 (correlation rho = sqrt(v / (v + c^2 E u^2)); polar
+#     coordinates in (s / sqrt(v), c u / (c sqrt(E u^2))))  (exact)
+#   * Adam, F = identity: the update is -eta psi(g), g = k x u, so u G = -eta g psi(g) and g psi(g) >= |g| - eps:
+#     -E[u G] >= eta (k E|x| E|u| - eps)  (a lower bound)
+#   * Adam, F = relu, bias: G = -1[s > 0] min(m, s), m = k eta psi(g) has the sign of u, so u G <= 0 and -E[u G] >=
+#     E[|u| K(u)], K(u) = E_s[1[s > 0] min(|m|, s)] (u > 0) or |m| / 2 (u < 0), both >= H(|m|), H(m) =
+#     E[1[s > 0] min(m, s)], nondecreasing in m; |m| >= k eta / 2 when |u| >= eps / k; so -E[u G] >= H(L) (k E|u| - eps) / k
+#     for any L <= k eta / 2 (the box's lower end), and H(L) >= L P(s >= L) = L (1 - Phi(L / sqrt(v))) (a lower bound)
+#   * Adam, F = tanh or sigmoid (increasing), bias: s -> s - sign(u) m, m = k eta |psi(g)|, g = k F'(s) u, so G has the
+#     sign of -u and -E[u G] = E[|u| |G|]. |G| is nondecreasing in m (F increasing) and, by Taylor (S2 >= sup |F''|),
+#     |G| >= min(m, L) (F'(s) - L S2 / 2)_+ for any L <= k eta / 2 (the box's lower end); m >= L where |g| >= eps.
+#     With s independent of u: -E[u G] >= L E[|u| 1[|g| >= eps] b(s)], b = F' - L S2 / 2, and 1[|g| < eps] |u| b_+ <=
+#     eps / k (b_+ <= F'), E b >= E F'^2 / sup F' - L S2 / 2 (F'^2 <= sup F' F'): so
+#     -E[u G] >= L (k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps) / k, E[F'(s)^2] a Gaussian-moment atom (tanh_d,
+#     sigmoid_d).
+#     (silu and gelu are not monotone, and SGD's G is nonlinear in the unbounded u: not covered.)
+# Lean proves the Gaussian regression (`gaussian_regression`, with an independent variable), the Adam step bounds
+# (`adam_step_lower`, `adam_step_half`) and the relu tail bound (`relu_shift_tail_lower`); the remaining steps (the
+# first-step formulas, the pointwise monotone / Taylor reductions, Jensen, the identification of the network's weights
+# with the lemmas' Gaussians) are assumptions of the certificate, validated numerically
+# (tests/test_claims_coefficients.py); the Lean kernel certifies the arithmetic (the atoms, the enclosures).
+
+# claims the readout formulas cite (Lean-proved, area Coefficients): the Gaussian regression E[X g(A, Y)] = Cov(X, Y) /
+# Var Y E[Y g(A, Y)] (A independent); with Adam: g psi(g) >= |g| - eps (identity chain: `adam_step_lower`) or |psi| >= 1/2
+# where |g| >= eps (relu, tanh, sigmoid: `adam_step_half`); with relu under Adam the tail H(L) >= L (1 - Phi(L / sqrt v))
+READOUT_CITES = ("gaussian_regression",)
+# assumptions: the readout's init weights and the forward pre-activations are independent centred Gaussians (the executed
+# init, `gp_limit` for the forward ones), the sum's mean square is at least its mean's square (Jensen), delta uniform
+READOUT_ASSUMPTIONS = ("init_independence", "readout_mean_lower_bound", "readout_term_noncancellation",
+                       "vanishing_logits", "one_sample_one_position")
+
+# one line per named assumption, printed into every generated Lean file that uses it (so the file is self-contained)
+ASSUMPTION_TEXT = {
+    "init_independence": "the readout's init weights are iid centred Gaussian, independent of the forward weights; the "
+                         "forward pre-activations / normalised inputs are independent of them (iid across units in the "
+                         "width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A",
+    "readout_mean_lower_bound": "ms(T) >= (E T)^2 (Jensen), E T_i = n E[W_ij G_j] by exchangeability over the n units in "
+                                "the width limit; equality when the incoherent part n s^2 E G^2 vanishes",
+    "readout_term_noncancellation": "the certified term is the source-only change (the bias / gain update alone) rotated "
+                                    "through W(0), not the total change of the readout's input; its non-cancellation "
+                                    "against the other changes (Dshared[h1], weight updates) is NOT certified",
+    "relu_shift_lower_bound": "Adam on a relu bias: -E[uG] >= E[|u| K(u)], K >= H(|m|), H(m) = E[1[s>0] min(m,s)] "
+                              "nondecreasing, |m| >= k eta / 2 where |g| >= eps (`adam_step_half`), L the box's lower end "
+                              "of k eta / 2; the tail bound is `relu_shift_tail_lower`",
+    "monotone_shift_taylor": "increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ "
+                             "(|G| monotone in the step m; Taylor, S2 >= sup |F''|), and E F' >= E F'^2 / sup F'",
+    "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
+                           "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
+    "elementary_sup_bounds": "elementary suprema of the activations' derivatives (|tanh'| <= 1, sigma' <= 1/4, "
+                             "|tanh''| <= 4/5, |sigma''| <= 1/10, silu' <= 11/10), not proved in Lean",
+    "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
+    "gradient_independence": "backward weights independent of the forward ones (exact at init)",
+    "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
+    "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
+    "value_independence": "values at different attended keys are uncorrelated at init",
+}
+
+
+def _readout_source(op: Op):
+    """(the op whose own parameter update shifts a readout's input, the activations between it and the readout,
+    nearest the source first), walking back through elementwise ops (activations, reshapes)."""
+    chain: list[str] = []
+    tensor = op.inputs[0]
+    while tensor.producer is not None and tensor.producer.kind in ("act", "reshape"):
+        if tensor.producer.kind == "act" and tensor.producer.attrs["fn"] != "identity":
+            chain.insert(0, tensor.producer.attrs["fn"])
+        tensor = tensor.producer.inputs[0]
+    return tensor.producer, chain
+
+
+def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, t: Target) -> None:
+    """Entries of target ``t`` = the readout's init constant that binds through its input's shared change (see the
+    derivation above); sets ``t.reason`` where a piece is not available."""
+    src, chain = _readout_source(op)
+    if src is None or src.kind not in ("bias", "norm") or src.param is None:
+        t.reason = f"readout {op.output.name}: the shifted input has no elementwise parameter source"
+        return
+    owners = {w.row.owner for w in rows if w.row.cls == "update"}
+    if src.output.name not in owners:
+        t.reason = f"readout {op.output.name}: the witness's update is not the update of {src.output.name}"
+        return
+    p = src.param.name
+    t.step = onset.update.get(p)
+    if t.step != 1:
+        t.reason = f"first live step {t.step}: the coefficient at step >= 2 needs the training limit (not available)"
+        return
+    if op.attrs.get("transpose") or op.param.name not in cfg.d.params or cfg.d.params[op.param.name].sigma is None:
+        t.reason = f"readout {op.output.name}: shared, transposed or zero-init weight"
+        return
+    u, delta = bwd.get(op.inputs[0].name), bwd.get(op.output.name)
+    for name, r in (("gradient of the readout's input", u), ("loss gradient", delta)):
+        if r is None or isinstance(r, Unavailable):
+            t.reason = f"{name}: " + ("not reached" if r is None else r.reason)
+            return
+    if u.law != "gaussian" or u.ms_hi is None or u.abs is None:
+        t.reason = f"gradient of {op.inputs[0].name}: needs a centred Gaussian with E|u| and an upper bound on E u^2"
+        return
+    pre = fwd[src.output.name]
+    x = None if src.kind == "bias" else _norm_input_reading(fwd[src.inputs[0].name])
+    if isinstance(pre, Unavailable) or isinstance(x, Unavailable):
+        t.reason = f"source {src.output.name}: " + (pre if isinstance(pre, Unavailable) else x).reason
+        return
+    if src.kind == "bias" and cfg.d.params[p].sigma is not None:
+        t.reason = f"{src.output.name}: random bias"
+        return
+    transform = _transform(optimizer, src, cfg.graph)
+    smooth = len(chain) == 1 and chain[0] in SUP_SECOND
+    if chain not in ([], ["relu"]) and not smooth:
+        t.reason = (f"readout {op.output.name} through {'+'.join(chain)}: E[u G] is a two-variable Gaussian integral of "
+                    f"the shifted {chain[0]} with no bracketed closed form here: only relu (a Gaussian CDF / orthant "
+                    "probability), the Adam step on tanh / sigmoid (increasing: |G| is monotone in the update size, so "
+                    "a first-order bound with the Gaussian moment atoms holds) and the identity are covered")
+        return
+    if chain and (src.kind != "bias" or pre.law != "gaussian" or pre.ms.x != Mono() or (smooth and not pre.exact)):
+        t.reason = (f"readout {op.output.name} through {chain[0]}: needs a bias source with an exact-scale centred "
+                    "Gaussian input")
+        return
+    if smooth and transform != "adam":
+        t.reason = (f"readout {op.output.name} through {chain[0]}: {transform}'s step is nonlinear in the unbounded "
+                    "gradient u, so E[u G] is a two-variable Gaussian integral (only the sign-like Adam step is covered)")
+        return
+    eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
+    s2, n = cfg.std(op).sq(), cfg.size(op.inputs[0].dims)
+    cites, assumptions = _merge(*[r for r in (u, delta, pre, x) if r is not None and isinstance(r, Reading)])
+    side = []
+    ms_u = u.ms_hi
+    if transform == "sgd":
+        c = eta * k.sq()
+        if chain == []:
+            mean = c * (C(1) if x is None else x.ms) * ms_u                # c ms(x) E u^2
+            exact = u.exact and (x is None or x.exact)
+        else:
+            ratio = pre.ms * (c.sq() * ms_u).inv()                           # v / (c^2 E u^2)
+            if ratio.x != Mono():
+                t.reason = f"the shift c u is not Theta(1) against the pre-activation (v / c^2 E u^2 scale {ratio.x})"
+                return
+            orthant = Q(add(lit(Fraction(1, 4)), mul(lit(Fraction(1, 2)), arctan(ratio.sqrt().e), inv(PI))))
+            mean = c * ms_u * orthant
+            exact = u.exact and pre.exact
+            cites = cites + ("atom_arctan_enclosure",)
+            assumptions = assumptions + ("orthant_probability",)
+        cites = cites + ("first_step_descent", "sgd_pairing")
+    elif transform == "adam":
+        a_x = C(1) if x is None else x.abs
+        if a_x is None:
+            t.reason = f"{src.output.name}: the Adam bound needs E|x_hat|"
+            return
+        low = None
+        if chain:
+            shift = k * eta
+            if shift.x != Mono():
+                t.reason = f"the update of {p} is not Theta(1) against the pre-activation (scale {shift.x})"
+                return
+            floor = interval(shift.e, box_of(thetas(shift.e)))
+            low = floor[0] / 2 if floor is not None else Fraction(0)
+            if low <= 0:
+                t.reason = f"the update's size k eta / 2 has no positive lower end over the box ({floor})"
+                return
+            low = _round_out(low, up=False)
+        if smooth:
+            # E F'(s) >= E F'(s)^2 / sup F' (the Gaussian-moment atom), and the Taylor term of the shift: see the
+            # derivation above: -E[u G] >= L (k E|u| (E F'^2 / sup F' - L S2 / 2) - eps) / k
+            sup1, s2nd = SUP_DERIVATIVE[chain[0]], SUP_SECOND[chain[0]]
+            moment = Q(gauss(act_lower.MOMENTS[chain[0]][1], pre.ms.e))              # E F'(s)^2
+            factor = Q(sub(mul(lit(1 / sup1), moment.e), lit(s2nd * low / 2)))
+            signal = k * u.abs * factor
+            what_side = "k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps > 0 (Adam step 1 sign-like where the entries matter)"
+        else:
+            signal = k * u.abs * a_x
+            what_side = "k E|u| E|x| - eps > 0 (Adam step 1 sign-like on the gradient entries)"
+        bracket = signal if eps is None else q_sub(signal, eps)
+        if bracket is None:
+            t.reason = f"{p}: Adam's eps ({eps.x}) dominates the gradient entries: the step is not sign-like"
+            return
+        if eps is not None and bracket.x == eps.x:
+            side.append(Entry(f"{t.target} side: {what_side}", bracket.e, side=True))
+        exact = False
+        if chain == []:
+            mean = eta * bracket                                           # eta (k E|x| E|u| - eps)
+        else:
+            if chain == ["relu"]:
+                tail = Q(sub(ONE_E, cdf(mul(lit(low), inv(sqrt(pre.ms.e))))))    # P(s >= L), s ~ N(0, v), v >= pre.ms
+                mean = Q(lit(low)) * tail * bracket * k.inv()
+                cites = cites + ("normal_cdf_brackets", "relu_shift_tail_lower")
+                assumptions = assumptions + ("relu_shift_lower_bound",)
+            else:
+                mean = Q(lit(low)) * bracket * k.inv()
+                cites = cites + ("act_gaussian_brackets",)
+                assumptions = assumptions + ("elementary_sup_bounds", "monotone_shift_taylor")
+        cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (
+            ("adam_step_lower",) if chain == [] else ("adam_step_half",))
+    else:
+        t.reason = f"{p}: no readout coefficient for {transform} on a {src.kind} source"
+        return
+    coef = (n * s2 * mean * ms_u.inv()).sq() * delta.ms
+    if coef.x != Mono():
+        t.reason = f"readout coefficient exponent {coef.x} != 0 (reading inconsistent with the stability row)"
+        return
+    # the incoherent part n s^2 E G^2 is negligible against the coherent mean^2 only where its exponent is negative
+    exact = exact and _dominated((n * s2).x, Mono())
+    what = f"change of {op.output.name} = W (F(s + k ds) - F(s)) through the update of {src.output.name}"
+    t.entries = [Entry(f"{t.target}: ms({what}) at step 1, {'exact' if exact else 'lower bound'}", coef.e)] + side
+    t.exact, t.cites = exact, _unique(cites + READOUT_CITES)
+    t.assumptions = _unique(assumptions + READOUT_ASSUMPTIONS)
+    t.rows = t.rows + [f"(readout of {src.output.name}'s update through {'+'.join(chain) or 'the identity'})"]
+
+
 def _init_coefficient(op: Op, fwd, t: Target) -> None:
     r = fwd[op.output.name]
     if isinstance(r, Unavailable):
@@ -924,6 +1220,16 @@ def _unique(xs) -> tuple[str, ...]:
 
 
 ALLOWED = {"sigma": {"init", "stability"}, "mu": {"init", "update", "stability"}}
+
+
+def _is_readout(graph: Graph, param: str, rows) -> bool:
+    """The witness of a parameter's init exponent is a readout of a shifted input: a local row of the parameter's own
+    linear op (the shared change of its input rotated into its output by the random init weight), the update of the
+    source, and init / stability rows only."""
+    op = _op_of(graph, param)
+    local = [w for w in rows if w.row.cls == "local"]
+    return (op.kind == "linear" and bool(local) and all(w.row.owner == op.output.name for w in local)
+            and all(w.row.cls in ("init", "stability", "update", "local") for w in rows))
 
 
 def targets(derivation, rules, optimizer, reports, onset) -> list[Target]:
@@ -947,6 +1253,9 @@ def targets(derivation, rules, optimizer, reports, onset) -> list[Target]:
                     seen.append(label)
             t = Target(name, None, seen)
             bad = [w for w in rows if w.row.cls not in ALLOWED.get(kind, set())]
+            readout = kind == "sigma" and _is_readout(graph, rep.name, rows)
+            if readout:
+                bad = []
             if kind == "alpha":
                 why = "; ".join(sorted({f"{w.row.cls} row '{w.row.why}'" + (f" ({w.row.assumption})"
                                                                           if w.row.assumption else "")
@@ -957,7 +1266,9 @@ def targets(derivation, rules, optimizer, reports, onset) -> list[Target]:
                     sorted({f"{w.row.cls} row '{w.row.why}'" for w in bad}))
             else:
                 op = _op_of(graph, rep.name)
-                if kind == "sigma":
+                if readout:
+                    _readout_coefficient(op, rows, cfg, fwd, bwd, optimizer, onset, t)
+                elif kind == "sigma":
                     t.step = 0
                     _init_coefficient(op, fwd, t)
                 else:
@@ -1067,6 +1378,12 @@ def _lean_expr(e: Expr, index: dict[str, int]) -> str:
         lo, hi = e[3]
         return (f"(.atom (.gauss .{act_lower.LEAN_MOMENT[e[1]]}) {_lean_expr(e[2], index)} "
                 f"⟨{_q(lo)}, {_q(hi)}⟩)")
+    if kind == "cdf":
+        lo, hi = e[3]
+        return f"(.atom (.cdf {e[1]}) {_lean_expr(e[2], index)} ⟨{_q(lo)}, {_q(hi)}⟩)"
+    if kind == "arctan":
+        lo, hi = e[2]
+        return f"(.atom .arctan {_lean_expr(e[1], index)} ⟨{_q(lo)}, {_q(hi)}⟩)"
     raise ValueError(kind)
 
 
@@ -1089,6 +1406,14 @@ def render_lean_file(name: str, description: str, tgts: list[Target], cert: Cert
              f"   certificate of {description}. Do not edit. -/",
              "import TensorEngine.Proofs.Coefficients.Check", "",
              f"namespace TensorEngine.Coefficients.{name}", "", "open TensorEngine.Coefficients", ""]
+    used = []
+    for t in tgts:
+        if t.certified:
+            used += [a for a in t.assumptions if a not in used]
+    lines.append("/- Assumptions the certified coefficients are composed under (not proved in Lean):")
+    for a in used:
+        lines.append(f"    {a}: {_comment(ASSUMPTION_TEXT.get(a, '(see tensor_engine/claims/coefficient_certificates.py)'))}")
+    lines.append("-/")
     lines.append("/-- Not certified (reason), recorded for the report:")
     for t in tgts:
         if not t.certified:

@@ -1,0 +1,415 @@
+"""Area BatchLimit (tensor_engine/claims/batch_limit.py): the deep MLP trained by T SGD steps on the MEAN gradient of a
+batch of B inputs (any Gram matrix), U : n x d, W : n x n, v : n, muP learning rate eta*n on every weight, tanh and
+per-example logistic losses (labels y_b), float64, CPU.
+
+  * `batch_mlp_gradient`: the Lean per-example gradients (`netGradU/W/V`, transcribed with `torch_ops.linear`, backprop
+    through W^T by the transposed op) are torch autograd's; the batch step is the SGD step of the mean loss (also run
+    by the shipped `EngineOptimizer` with the engine's own gauge);
+  * `batch_mlp_t_steps_executed`: the program (`BatchLimit.Cfg.tPhi` / `tPsi`, transcribed: G-vars by the executed op,
+    moments = row averages) reproduces torch's batch-SGD run: outputs on every batch input AND on the evaluation input
+    at every step, first layer, readout weights (repeated and linearly dependent inputs included);
+  * the engine's muP SGD rules for mlp(depth=2) are this network in another gauge (same run);
+  * `batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free`: the executed outputs approach the limit row map's
+    moments (Monte Carlo over the limit row map, `tp_helpers._limit_m`), the error shrinking with the width.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import torch
+
+from tensor_engine import SGD, derive_for, parameterize, torch_ops
+from tensor_engine.claims import (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_EXECUTED_FREE,
+                                  BATCH_MLP_T_STEPS_FREE, BATCH_MLP_TANH_LOGISTIC, BATCH_MLP_TRAINED_AVERAGES,
+                                  BATCH_RELU_MLP_T_STEPS)
+from tensor_engine.torch_optim import EngineOptimizer
+
+from .models import mlp
+from .tp_helpers import _limit_m, _moment
+
+D = torch.float64
+ETA = 0.5
+
+
+class Cfg:
+    """`BatchLimit.Cfg` and its derived layout (Defs.lean): d, B batch inputs X[:B], E evaluation inputs X[B:], T steps,
+    labels y_b for the per-example logistic losses."""
+
+    def __init__(self, X, labels, E, T, eta=ETA):
+        self.X = [list(map(float, x)) for x in X]
+        self.d, self.B, self.E, self.T, self.eta = len(self.X[0]), len(self.X) - E, E, T, eta
+        self.y = list(labels) + [0.0] * E            # dl b for b >= B: 0 (never read; evaluation inputs have no transposed use)
+        self.P, self.o = self.B + E, self.d + 1
+        self.N = T * self.P
+        self.bsz = 2 * self.N + 3
+        self.nb = self.N + self.P
+        self.K = self.o + self.bsz * self.nb
+
+    # block coordinates
+    def pos(self, k):
+        return (k - self.o) % self.bsz
+
+    def step(self, k):
+        return (k - self.o) // self.bsz
+
+    def cut(self, s):
+        return self.P * (s // self.P)
+
+    def wt(self, b):
+        return 1.0 / self.B if b < self.B else 0.0
+
+    def gram(self, a, b):
+        return sum(p * q for p, q in zip(self.X[a], self.X[b]))
+
+    def p_idx(self, r, s):
+        return self.o + r + self.bsz * s
+
+    def f_idx(self, s):
+        return self.o + self.N + self.bsz * s
+
+    def out_idx(self, s):
+        return self.o + self.N + 1 + self.bsz * s
+
+    def q_idx(self, r, s):
+        return self.o + self.N + 2 + r + self.bsz * s
+
+    def b_idx(self, s):
+        return self.o + 2 * self.N + 2 + self.bsz * s
+
+    def is_w(self, k):
+        return k >= self.o and (self.pos(k) == self.N or (self.pos(k) == 2 * self.N + 2 and self.step(k) < self.N
+                                                           and self.step(k) % self.P < self.B))
+
+    def tr(self, k):
+        return (k >= self.o and self.pos(k) == 2 * self.N + 2 and self.step(k) < self.N
+                and self.step(k) % self.P < self.B)
+
+    def mat(self, k):
+        return 0 if self.is_w(k) else k + 1
+
+    def dl(self, b, f, lib):
+        y = self.y[b % self.P]
+        return -y / (1.0 + math.exp(y * f))
+
+
+def _act_fns(lib, kind):
+    """act and act' for the program: tanh (1 − tanh²) or relu (1[x > 0], relu'(0) = 0 as torch's backward)."""
+    if kind == "tanh":
+        tanh = torch.tanh if lib is torch else np.tanh
+        return tanh, (lambda x: 1 - tanh(x) ** 2)
+    if lib is torch:
+        return (lambda x: x.clamp(min=0)), (lambda x: (x > 0).to(D))
+    return (lambda x: np.maximum(x, 0)), (lambda x: (x > 0).astype(float))
+
+
+def _prog(cfg, lib, kind="tanh"):
+    """The program of `BatchLimit` (inputs `tPhi`, moments `tPsi`) in the spec format of `tp_helpers._limit_m`. One
+    program (hence one cache of row functions) per run: h1_s, h2_s, v_s, δh2_s read earlier G-vars and moments only."""
+    c = cfg
+    tanh, dact = _act_fns(lib, kind)       # `tanh` below is the activation (tanh or relu)
+    cache: dict = {}
+
+    def memo(key, fn):
+        if key not in cache:
+            cache[key] = fn()
+        return cache[key]
+
+    def h1(g, m, s):
+        def go():
+            b = s % c.P
+            base = sum(c.X[b][j] * g[j] for j in range(c.d))
+            tot = 0.0
+            for r in range(c.cut(s)):
+                dx = g[c.b_idx(r)] - c.eta * sum(
+                    (c.wt(q % c.P) * m[c.q_idx(q, r)] * tanh(h1(g, m, q)) for q in range(c.cut(r))), 0.0)
+                tot = tot + c.wt(r % c.P) * c.gram(r % c.P, b) * (dx * dact(h1(g, m, r)))
+            return base - c.eta * tot
+        return memo(("h1", s), go)
+
+    def vv(g, m, s):
+        return memo(("v", s), lambda: g[c.d] - c.eta * sum(
+            (c.wt(q % c.P) * c.dl(q, m[c.out_idx(q)], lib) * tanh(h2(g, m, q)) for q in range(c.cut(s))), 0.0))
+
+    def d2(g, m, s):
+        return memo(("d2", s), lambda: c.dl(s, m[c.out_idx(s)], lib) * vv(g, m, s) * dact(h2(g, m, s)))
+
+    def h2(g, m, s):
+        return memo(("h2", s), lambda: g[c.f_idx(s)] - c.eta * sum(
+            (c.wt(r % c.P) * m[c.p_idx(r, s)] * d2(g, m, r) for r in range(c.cut(s))), 0.0))
+
+    def inputs(g, m, k, n, lib_):
+        if k >= c.o and c.pos(k) == c.N:
+            return tanh(h1(g, m, c.step(k)))
+        if k >= c.o and c.pos(k) == 2 * c.N + 2 and c.step(k) < c.N and c.step(k) % c.P < c.B:
+            return d2(g, m, c.step(k))
+        return torch.ones(n, dtype=D) if lib_ is torch else np.ones(n)
+
+    def moments(g, m, b, lib_):
+        if b < c.o:
+            return None
+        p, s = c.pos(b), c.step(b)
+        if p < c.N and p < c.cut(s):
+            return tanh(h1(g, m, p)) * tanh(h1(g, m, s))
+        if p == c.N + 1:
+            return vv(g, m, s) * tanh(h2(g, m, s))
+        if c.N + 2 <= p < 2 * c.N + 2 and p - (c.N + 2) < c.cut(s):
+            return d2(g, m, p - (c.N + 2)) * d2(g, m, s)
+        return None
+    mat = tuple(c.mat(k) for k in range(c.K))
+    tr = tuple(c.tr(k) for k in range(c.K))
+    return mat, tr, (1.0,) * c.K, inputs, moments, (h1, h2, vv, d2)
+
+
+def _run(cfg, n, gen, kind="tanh", fast=False):
+    """The executed program at width n: initial G-vars A 1/√n by the executed op (``fast``: drawn directly, N(0, 1)
+    entries), W-uses by `torch_ops.linear` (transposed ones by the transposed op), moments = row averages; the
+    placeholder G-vars are never read, left at 0."""
+    prog = _prog(cfg, torch, kind)
+    mat, tr, sig, inputs, _, fns = prog
+    w = torch.randn(n, n, generator=gen, dtype=D)
+    g, m = [], []
+    for k in range(cfg.K):
+        m.append(_moment(prog[:5], g, m, k, torch))
+        if k < cfg.o and fast:
+            g.append(torch.randn(n, generator=gen, dtype=D))
+        elif k < cfg.o:
+            a = torch.randn(n, n, generator=gen, dtype=D)
+            g.append(torch_ops.linear(torch.ones(n, dtype=D), a, 1, 1, factor=1 / math.sqrt(n)))
+        elif mat[k] == 0:
+            g.append(torch_ops.linear(inputs(g, m, k, n, torch), w, 1, 1, factor=1 / math.sqrt(n), transpose=tr[k]))
+        else:
+            g.append(torch.zeros(n, dtype=D))
+    return g, m, w, fns
+
+
+# ----- the executed network: Lean's per-example gradients, the batch step ----------------------------------------
+
+def _forward(cfg, U, W, v, x):
+    """`netH1`, `netH2`, `netOut` on a stack of inputs x (rows), by `torch_ops.linear`."""
+    n = v.shape[0]
+    h1 = torch_ops.linear(x, U, 1, 1)
+    h2 = torch_ops.linear(torch.tanh(h1), W, 1, 1, factor=1 / math.sqrt(n))
+    f = torch_ops.linear(torch.tanh(h2), v.reshape(1, n), 1, 1, factor=1 / n)[..., 0]
+    return h1, h2, f
+
+
+def _lean_step(cfg, U, W, v):
+    """`Cfg.stepU/W/V`: weight − η n × (1/B) Σ_b of the per-example gradients `netGradU/W/V` (explicit formulas)."""
+    n = v.shape[0]
+    dact = lambda x: 1 - torch.tanh(x) ** 2
+    gu, gw, gv = torch.zeros_like(U), torch.zeros_like(W), torch.zeros_like(v)
+    for b in range(cfg.B):
+        x = torch.tensor(cfg.X[b], dtype=D)
+        h1, h2, f = _forward(cfg, U, W, v, x)
+        dlf = cfg.dl(b, float(f), math)
+        delta2 = dlf * v * dact(h2)                                                   # netDelta2
+        dx1 = torch_ops.linear(delta2, W, 1, 1, factor=1 / math.sqrt(n), transpose=True)      # netDx1 (linearT)
+        gv = gv + dlf * (1 / n) * torch.tanh(h2)                                      # netGradV
+        gw = gw + (1 / n) * torch.outer(delta2, torch.tanh(h1)) * (1 / math.sqrt(n))         # netGradW
+        gu = gu + (1 / n) * torch.outer(dx1 * dact(h1), x)                            # netGradU
+    s = cfg.eta * n / cfg.B
+    return U - s * gu, W - s * gw, v - s * gv
+
+
+def _mean_loss(cfg, U, W, v):
+    x = torch.tensor(cfg.X[:cfg.B], dtype=D)
+    f = _forward(cfg, U, W, v, x)[2]
+    y = torch.tensor(cfg.y[:cfg.B], dtype=D)
+    return torch.nn.functional.softplus(-y * f).mean()
+
+
+def _outputs(cfg, U, W, v):
+    """The network's output on every input b < P (batch and evaluation)."""
+    return _forward(cfg, U, W, v, torch.tensor(cfg.X, dtype=D))[2]
+
+
+def _inputs_case(T=2):
+    # a repeated input (x0 = x2), a linearly dependent one (x1 = −2 x0) and one evaluation input; labels ±1
+    x0 = [1.0, 0.0, 0.5]
+    return Cfg([x0, [-2.0 * t for t in x0], list(x0), [-0.5, 0.4, 1.0]], labels=[1.0, -1.0, 1.0], E=1, T=T)
+
+
+def test_claims_statements():
+    for claim in (BATCH_MLP_GRADIENT, BATCH_MLP_T_STEPS_EXECUTED, BATCH_MLP_T_STEPS_FREE,
+                  BATCH_MLP_T_STEPS_EXECUTED_FREE, BATCH_MLP_TRAINED_AVERAGES, BATCH_RELU_MLP_T_STEPS,
+                  BATCH_MLP_TANH_LOGISTIC):
+        assert claim.terms == () and claim.lean_scaling is None
+    # no pivot / nondegeneracy hypothesis, the stated hypotheses and caveats
+    for claim in (BATCH_MLP_T_STEPS_FREE, BATCH_MLP_T_STEPS_EXECUTED_FREE):
+        ident, text = claim.lean_identity, claim.statement
+        assert "NonDegenerate" not in ident and "Function.Injective" not in ident and "≠ 0" not in ident
+        assert "Lip c.act" in ident and "Lip c.dact" in ident and "|c.dact x| ≤ B" in ident
+        assert "NOT assumed" in text and "fixed number of steps T" in text and "no rate" in text
+        assert "relu is excluded" in text
+    assert "Not formalized" in BATCH_MLP_T_STEPS_EXECUTED_FREE.statement
+    assert "evaluation" in BATCH_MLP_T_STEPS_EXECUTED.statement
+    # the relu theorem is conditional: ND and KO are hypotheses, and what remains is said
+    ident = BATCH_RELU_MLP_T_STEPS.lean_identity
+    assert "NonDegenerateG" in ident and "KinksOK" in ident and "→" in ident.split("KinksOK")[1]
+    assert "ASSUMED, not proved" in BATCH_RELU_MLP_T_STEPS.statement and "NOT proved here" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "checked numerically only" in BATCH_RELU_MLP_T_STEPS.statement and "relu'(0) = 0" in BATCH_RELU_MLP_T_STEPS.statement
+    assert "relu'(0) = 0" in BATCH_MLP_GRADIENT.statement and "does NOT apply" in BATCH_MLP_GRADIENT.statement
+    assert "Lip c.act" not in ident and "pwFun c.tPhiE = c.tPhi" in ident
+    assert BATCH_MLP_TRAINED_AVERAGES.terms == () and "Lipschitz φ" in BATCH_MLP_TRAINED_AVERAGES.statement
+    ident = BATCH_MLP_T_STEPS_EXECUTED_FREE.lean_identity
+    assert "b < c.P" in ident and "c.momLim (c.outIdx (t * c.P + b))" in ident
+
+
+def test_lean_batch_step_is_torch_batch_mean_sgd():
+    """`batch_mlp_gradient`: Lean's explicit per-example gradients (netGradU/W/V) averaged over the batch and scaled by
+    η n are torch autograd's step on the mean loss, for a repeated and a linearly dependent input; the shipped
+    `EngineOptimizer` (direction "sgd") takes the same step."""
+    cfg = _inputs_case()
+    n, gen = 40, torch.Generator().manual_seed(1)
+    U = torch.randn(n, cfg.d, generator=gen, dtype=D)
+    W = torch.randn(n, n, generator=gen, dtype=D)
+    v = torch.randn(n, generator=gen, dtype=D)
+    params = [p.clone().requires_grad_(True) for p in (U, W, v)]
+    grads = torch.autograd.grad(_mean_loss(cfg, *params), params)
+    ref = [p.detach() - cfg.eta * n * g for p, g in zip(params, grads)]
+    for got, want in zip(_lean_step(cfg, U, W, v), ref):
+        assert torch.allclose(got, want, rtol=1e-11, atol=1e-13)
+    shipped = [p.clone().requires_grad_(True) for p in (U, W, v)]
+    opt = EngineOptimizer([dict(params=[p], lr=cfg.eta * n, direction="sgd", betas=(0.0, 0.0)) for p in shipped])
+    opt.zero_grad()
+    _mean_loss(cfg, *shipped).backward()
+    opt.step()
+    for got, want in zip(shipped, ref):
+        assert torch.allclose(got.detach(), want, rtol=1e-11, atol=1e-13)
+
+
+def test_program_is_batch_sgd():
+    """`batch_mlp_t_steps_executed`: with the program's arrays as weights (U = [g_0 .. g_(d−1)], v = g_d, W_0), T executed
+    batch-SGD steps (Lean's step) give, on EVERY input b < B + E (batch and evaluation), the program moment
+    f_(tP+b), and the first layer h1_(tP+b) and readout weights v_(tP+b) are the program's rows (W_t is never
+    formed in the program)."""
+    cfg = _inputs_case(T=2)
+    n = 120
+    g, m, w, (h1, h2, vv, _) = _run(cfg, n, torch.Generator().manual_seed(9))
+    U = torch.stack(g[:cfg.d], dim=1)
+    W, v = w, g[cfg.d]
+    X = torch.tensor(cfg.X, dtype=D)
+    for t in range(cfg.T + 1):
+        h1u, h2u, f = _forward(cfg, U, W, v, X)
+        for b in range(cfg.P):
+            s = t * cfg.P + b
+            assert abs(float(f[b]) - m[cfg.out_idx(s)]) < 1e-9, (t, b, float(f[b]), m[cfg.out_idx(s)])
+            assert torch.allclose(h1u[b], h1(g, m, s), rtol=1e-9, atol=1e-11)
+            assert torch.allclose(h2u[b], h2(g, m, s), rtol=1e-9, atol=1e-11)
+            assert torch.allclose(v, vv(g, m, s), rtol=1e-9, atol=1e-11)
+        if t < cfg.T:
+            U, W, v = _lean_step(cfg, U, W, v)
+    outs = [m[cfg.out_idx(s)] for s in range(cfg.nb)]
+    assert abs(outs[cfg.N] - outs[0]) > 1e-3 and abs(outs[cfg.N + 3] - outs[3]) > 1e-3   # training moves the outputs
+
+
+def _val(mono, n):
+    return mono.value({"width": float(n)})
+
+
+def test_engine_sgd_rules_are_this_network():
+    """The engine's μP SGD rules for mlp(depth=2) (W_in: init Θ(1), lr ∝ n; W_h1: init n^-1/2, lr Θ(1); W_out: init 1/n,
+    lr 1/n) rendered in their gauge (w_in = U, w_h = W/√n, w_out = v/n, no multipliers) run the same batch steps."""
+    d = derive_for(mlp(depth=2, act="tanh", biases=False), SGD)
+    rules = parameterize(d, SGD)
+    n = 128
+    for name, init, lr in (("W_in", 0, 1), ("W_h1", -0.5, 0), ("W_out", -1, -1)):
+        r = rules[name]
+        assert math.isclose(_val(r.init_std, n), n ** init) and math.isclose(_val(r.lr, n), n ** lr)
+    cfg = _inputs_case(T=3)
+    gen = torch.Generator().manual_seed(5)
+    U = torch.randn(n, cfg.d, generator=gen, dtype=D)
+    W = torch.randn(n, n, generator=gen, dtype=D)
+    v = torch.randn(n, generator=gen, dtype=D)
+    ref = []
+    cur = (U, W, v)
+    for t in range(cfg.T + 1):
+        ref.append(_outputs(cfg, *cur).detach())
+        cur = _lean_step(cfg, *cur)
+    params = [U.clone().requires_grad_(True), (W / math.sqrt(n)).requires_grad_(True),
+              (v / n).reshape(1, n).requires_grad_(True)]
+    names = ("W_in", "W_h1", "W_out")
+    opt = EngineOptimizer([dict(params=[p], lr=cfg.eta * _val(rules[k].lr, n), direction="sgd", betas=(0.0, 0.0))
+                           for p, k in zip(params, names)])
+    X = torch.tensor(cfg.X, dtype=D)
+    y = torch.tensor(cfg.y[:cfg.B], dtype=D)
+
+    def out(x):
+        h1 = torch_ops.linear(x, params[0], 1, 1)
+        h2 = torch_ops.linear(torch.tanh(h1), params[1], 1, 1)
+        return torch_ops.linear(torch.tanh(h2), params[2], 1, 1)[..., 0]
+    for t in range(cfg.T + 1):
+        f = out(X)
+        assert torch.allclose(f.detach(), ref[t], rtol=1e-9, atol=1e-10), (t, f.detach(), ref[t])
+        if t == cfg.T:
+            break
+        opt.zero_grad()
+        torch.nn.functional.softplus(-y * f[:cfg.B]).mean().backward()
+        opt.step()
+
+
+# ----- the limit --------------------------------------------------------------------------------------------------
+
+def _limit_case():
+    # d = 2, two batch inputs (not parallel: the Gram matrix is nonsingular here; the Lean theorem does not need it)
+    # and one evaluation input; T = 1 step, labels (+1, −1), a large step so that the output moves by Θ(1)
+    return Cfg([[1.0, 0.0], [0.6, 0.8], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=1, eta=2.0)
+
+
+def _stats(cfg, g, m, fns, lib):
+    """The outputs f_(tP+b) (all inputs, before and after the step), degree-1 (second-moment) averages of G-vars, and
+    averages of the Lipschitz φ = relu / |.| of the trained first layer, second layer and readout weights after the
+    step (`batch_mlp_trained_averages`; h1F etc. evaluated on the rows g and the moments m)."""
+    h1, h2, vv, _ = fns
+    relu = (lambda x: x.clamp(min=0)) if lib is torch else (lambda x: np.maximum(x, 0))
+    ab = torch.abs if lib is torch else np.abs
+    ms = [float((g[cfg.f_idx(s)] ** 2).mean()) for s in (0, 3, 4)] + [float((g[cfg.b_idx(s)] ** 2).mean()) for s in (0, 1)]
+    trained = ([float(relu(h1(g, m, s)).mean()) for s in (3, 4, 5)] + [float(relu(h2(g, m, s)).mean()) for s in (3, 4, 5)]
+               + [float(ab(vv(g, m, 3)).mean())])
+    return ([m[cfg.out_idx(s)] for s in range(cfg.nb)] + ms + [float((g[cfg.f_idx(0)] * g[cfg.f_idx(3)]).mean())]
+            + trained)
+
+
+def _limit_errors(cfg, kind, widths=(256, 1024, 2048), seeds=4, samples=60_000):
+    prog = _prog(cfg, np, kind)
+    c, L, z, m = _limit_m(prog[:5], samples=samples, seed=0)
+    target = np.array(_stats(cfg, z, m, prog[5], np))
+    errs = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(300 + width)
+        sims = np.array([_stats(cfg, g, mm, fns, torch)
+                         for g, mm, _, fns in (_run(cfg, width, gen, kind, fast=True) for _ in range(seeds))])
+        errs.append(np.sqrt(np.mean((sims - target) ** 2, axis=0)) / np.maximum(np.abs(target), 0.1))
+    return L, target, np.array(errs)
+
+
+def test_batch_limit_numeric():
+    """`batch_mlp_t_steps_free` / `batch_mlp_t_steps_executed_free` / `batch_mlp_trained_averages`: the executed outputs
+    f_(tP+b) on the batch inputs and on the evaluation input, before and after the batch step, second-moment averages of
+    the program's G-vars, and averages of relu / |.| of the trained first layer, second layer and readout weights approach
+    the limit row map's values (Monte Carlo over `zG K θ*`), the error shrinking with the width (~ n^-1/2)."""
+    L, target, errs = _limit_errors(_limit_case(), "tanh")
+    assert np.max(np.abs(target[3:6] - target[:3])) > 0.15               # one batch step moves the outputs by Θ(1)
+    assert np.all(errs[-1] < 0.15), (errs, target)
+    assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
+
+
+def _w_uses(cfg):
+    return [cfg.f_idx(s) for s in range(cfg.nb)] + [cfg.b_idx(s) for s in range(cfg.N) if s % cfg.P < cfg.B]
+
+
+def test_relu_batch_limit_numeric():
+    """`batch_relu_mlp_t_steps` (conditional on ND and KO): for generic inputs the limit pivots of every use of W are
+    positive (ND, numerically) and the executed relu program approaches the limit, as for tanh. For a REPEATED input the
+    pivot of the second forward use is zero (ND fails: the repeated input has the same relu(h1) as the first), which the
+    tanh theorem `batch_mlp_t_steps_free` does not need."""
+    cfg = _limit_case()
+    L, target, errs = _limit_errors(cfg, "relu")
+    assert min(L[k, k] for k in _w_uses(cfg)) > 0.05, {k: L[k, k] for k in _w_uses(cfg)}
+    assert np.max(np.abs(target[3:6] - target[:3])) > 0.1
+    assert np.all(errs[-1] < 0.25), (errs, target)
+    assert errs[-1].mean() < 0.7 * errs[0].mean(), (errs, target)
+    rep = Cfg([[1.0, 0.0], [1.0, 0.0], [-0.3, 0.9]], labels=[1.0, -1.0], E=1, T=1, eta=2.0)
+    Lr = _limit_m(_prog(rep, np, "relu")[:5], samples=20_000, seed=0)[1]
+    assert Lr[rep.f_idx(1), rep.f_idx(1)] < 1e-5 and Lr[rep.f_idx(0), rep.f_idx(0)] > 0.1

@@ -9,6 +9,7 @@
    every configuration in the certificate's box. -/
 import TensorEngine.Generated.Coefficients
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Coefficients.Readout
 import TensorEngine.Proofs.Coefficients.MlpSgd
 import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpMuon
@@ -214,6 +215,8 @@ lemma analytic_of_regular (k : ℕ) (θ0 : Fin k → ℝ) :
       exact AnalyticAt.comp (g := Real.sqrt) (f := fun θ : Fin k → ℝ => x.eval (extend θ))
         (analyticAt_sqrt h.2) (ihx h.1)
     | gauss _ => intro h; exact h.elim
+    | cdf _ => intro h; exact h.elim
+    | arctan => intro h; exact h.elim
 
 end Coefficients
 
@@ -240,6 +243,12 @@ theorem atom_sqrt_enclosure_identity_holds : atom_sqrt_enclosure_identity :=
 
 theorem atom_gauss_enclosure_identity_holds : atom_gauss_enclosure_identity :=
   fun m arg out h x hx => Coefficients.atomOk_sound (.gauss m) arg out h x hx
+
+theorem atom_cdf_enclosure_identity_holds : atom_cdf_enclosure_identity :=
+  fun m arg out h x hx => Coefficients.atomOk_sound (.cdf m) arg out h x hx
+
+theorem atom_arctan_enclosure_identity_holds : atom_arctan_enclosure_identity :=
+  fun arg out h x hx => Coefficients.atomOk_sound .arctan arg out h x hx
 
 theorem atom_pi_enclosure_identity_holds : atom_pi_enclosure_identity := Coefficients.pi_mem
 
@@ -280,6 +289,19 @@ theorem cross_entropy_uniform_gradient_identity_holds : cross_entropy_uniform_gr
     · linarith
     · simp only [sub_zero]
       positivity
+
+/-! ### The readout lemmas (Proofs/Coefficients/Readout.lean) -/
+
+theorem relu_shift_tail_lower_identity_holds : relu_shift_tail_lower_identity :=
+  Coefficients.relu_shift_tail_lower
+
+theorem gaussian_regression_identity_holds : gaussian_regression_identity :=
+  fun _ _ _ _ _ _ _ _ _ _ _ _ _ hXY hX hY hvar g hg hgi hXg hYg =>
+    Coefficients.gaussian_regression_prod hXY hX hY hvar g hg hgi hXg hYg
+
+theorem adam_step_lower_identity_holds : adam_step_lower_identity := Coefficients.adam_step_lower
+
+theorem adam_step_half_identity_holds : adam_step_half_identity := Coefficients.adam_step_half
 
 /-! ### The certified derivations (`claims.coefficient_certificates.CERTIFIED`) -/
 

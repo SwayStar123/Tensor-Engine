@@ -28,3 +28,14 @@ import TensorEngine.Axioms.MuonLimit
 import TensorEngine.Axioms.NonSmooth
 import TensorEngine.Axioms.Rates
 import TensorEngine.Axioms.Dropout
+import TensorEngine.Axioms.BatchLimit
+import TensorEngine.Axioms.AdamBatch
+import TensorEngine.Axioms.MuonBatch
+import TensorEngine.Axioms.AdamRelu
+import TensorEngine.Axioms.NormLimit
+import TensorEngine.Axioms.ResidualLimit
+import TensorEngine.Axioms.AttentionLimit
+import TensorEngine.Axioms.StableDegree
+import TensorEngine.Axioms.TrainingNoAtom
+import TensorEngine.Axioms.RatesPair
+import TensorEngine.Axioms.ErfBridge

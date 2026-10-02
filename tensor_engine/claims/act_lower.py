@@ -272,8 +272,8 @@ ACT_GAUSSIAN_BRACKETS = Claim(
 NORMAL_CDF_BRACKETS = Claim(
     name="normal_cdf_brackets",
     used_by=("a coefficient-checker atom for values of the standard normal CDF (e.g. a relu layer's change with a "
-             "shifted pre-activation, E[W relu(Z + aW + b)] = a Phi(b / sqrt(q + a^2))); not yet read by any "
-             "certificate. `act_lower.cdf_ok` / `cdf_bracket` mirror the check"),
+             "shifted pre-activation, E[W relu(Z + aW + b)] = a Phi(b / sqrt(q + a^2))); read by the coefficient checker's `Atom.cdf` (round 4: relu readout "
+             "certificates, claims.coefficients `atom_cdf_enclosure`). `act_lower.cdf_ok` / `cdf_bracket` mirror the check"),
     statement=("Rational brackets of the standard normal CDF Phi = `cdf (gaussianReal 0 1)` over a box of arguments: if "
                "the rational test `ActLower.cdfOk m a b lo hi` passes (Proofs/ActLower/CdfCheck.lean, exact Rat "
                "arithmetic) then lo <= Phi(v) <= hi for EVERY real v in [a, b]. Behind the test: Phi(q) = 1/2 + "

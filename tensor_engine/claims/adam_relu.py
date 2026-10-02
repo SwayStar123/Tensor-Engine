@@ -1,0 +1,205 @@
+"""Adam training limits with relu (non-smooth) activations on n x n hidden matrices.
+
+Lean: statements generated into `formal/TensorEngine/Generated/AdamRelu.lean`; proofs in
+`formal/TensorEngine/Proofs/AdamRelu.lean` (lemmas under `formal/TensorEngine/Proofs/AdamRelu/`).
+Formalization round 4.
+
+The network is that of `adam_limit.py` (x -> <v, act(W act(U x)/sqrt(n))>_n, readout multiplier 1/n, trained on one
+input by the shipped Adam with the muP learning rates / epsilons of that gauge) with act = relu and act' = 1[. > 0]
+(torch's backward, relu'(0) = 0): the configuration `Programs.AdamRelu.rcfg dl eta b1 b2 eps` of
+`Programs.AdamMlp.Cfg`. The executed identity of `adam_mlp_t_steps_executed` holds for every configuration, so
+it is the identity of this network too (tests/test_claims_adam_relu.py checks it against the shipped optimizer).
+"""
+from __future__ import annotations
+
+from .core import Claim
+
+AREA = "AdamRelu"
+LEAN_IMPORTS = ("TensorEngine.Proofs.AdamRelu.Final",)
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+AR = "Programs.AdamRelu"
+GX = "Programs.GenX"
+
+
+def _c(dl="dl", eta="η", b1="β₁", b2="β₂", eps="ε"):
+    return f"({AR}.rcfg {dl} {eta} {b1} {b2} {eps})"
+
+
+_HYP = ("Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε")
+
+_NET = ("Network: x ↦ f = ⟨v, relu(W relu(U x)/√n)⟩_n (`GenX.netOut`, U : n × 2, W : n × n, v : n), trained on x0 = "
+        "(1, 0) by T steps of the shipped Adam with the μP learning rates and epsilons of `adam_mlp_t_steps_limit` "
+        "(`AdamMlp.run` of the configuration `AdamRelu.rcfg dl η β₁ β₂ ε`: act = `Ops.relu`, act' = 1[· > 0] = "
+        "`NonSmooth.heav` = `Ops.reluVjp 1`, i.e. relu'(0) = 0 as torch; ℓ' = dl). Its executed program is exact at "
+        "every width (`adam_mlp_t_steps_executed`, any act and act'). Ideal program: the NETSOR⊤+ program in which "
+        "every outer average (1/n) Σ_j Q(R_i, R_j) of the Adam update is replaced by its limit F_t / G_t of the row "
+        "(`AdamMlp.Fstar`, `Gstar`, consistent by `AdamMlp.consistent_star`); its nonlinearities contain relu' as "
+        "unit steps of the pre-activations h1_r (in the Adam history of the first layer) and h2_r (in δh2_r), so "
+        "they are piecewise (`NonSmooth.PExpr`), not pseudo-Lipschitz. LINK TO TORCH (not proved): the Lean run "
+        "uses hand-coded gradients (`GenX.netGradU/W/V` with act' = heav), and the `HasDerivAt` identification of "
+        "these with the derivative of the loss excludes the relu kink; relu'(0) = 0 is a definition matching torch's "
+        "convention. That the Lean run is the run of torch autograd + the shipped optimizer rests on the numerical "
+        "test tests/test_claims_adam_relu.py (n = 64, one seed) and on a check that torch.relu's autograd gives 0 at "
+        "0.")
+
+ADAM_RELU_OUTER_PAIR = Claim(
+    name="adam_relu_outer_pair",
+    used_by=("makes `adam_relu_t_steps_limit` a statement about a program that exists: the limit outer functions of "
+             "the relu Adam program"),
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (no condition on β₁, η, T). Then the pair of limit "
+               "outer functions (Fstar, Gstar) of `adam_outer_consistent`, constructed by recursion over the events "
+               "from the limit of the program defined by the earlier ones, is Lipschitz (`OuterPL`) and CONSISTENT "
+               "(Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t], Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] over the limit row). "
+               "Round 3's proof of the Lipschitz property used act and act' bounded; here the rows of the outer "
+               "averages, x1_r = relu(h1_r) and δh2_r = ℓ'(f) v_r relu'(h2_r), are unbounded and discontinuous, but "
+               "they are piecewise expressions of the limit row map (`PW` with the zero measure: well-formedness "
+               "only, no atom condition), which is measurable with polynomial growth (`NonSmooth.pb_stG`), hence "
+               "square integrable under the Gaussian, so that the limit of an outer average of the Adam form is "
+               "Lipschitz in the outer row (`Outer.outerLim_pl`). No atom hypothesis is used."),
+    terms=(),
+    lean_identity=f"""
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → 0 < β₂ → β₂ < 1 → 0 < ε →
+  Programs.AdamMlp.OuterPL (Programs.AdamMlp.Fstar {_c()} T) ∧ Programs.AdamMlp.OuterPL (Programs.AdamMlp.Gstar {_c()} T) ∧
+    Programs.AdamMlp.Consistent {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T)
+""",
+)
+
+_ND = (f"{GX}.NonDegenerateG (Programs.AdamMlp.aMat T) Programs.AdamMlp.aTr (fun _ => 1) "
+       f"(Programs.AdamMlp.idealPhi {_c()} (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T)) "
+       f"(Programs.AdamMlp.idealPsi {_c()} (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T)) "
+       f"(Programs.AdamMlp.K T)")
+
+_ULT = (f"(Programs.AdamMlp.uStar {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T) ξ)")
+_ZST = (f"(Programs.AdamMlp.zStar {_c()} T (Programs.AdamMlp.Fstar {_c()} T) (Programs.AdamMlp.Gstar {_c()} T) ξ)")
+
+ADAM_RELU_NONDEGENERATE = Claim(
+    name="adam_relu_nondegenerate",
+    used_by=("discharges the pivot (nondegeneracy) hypothesis of `adam_relu_t_steps_limit`; the h2 half of its "
+             "no-atom hypothesis"),
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for the "
+               "constructed pair (Fstar, Gstar) (`adam_relu_outer_pair`): (1) `NonDegenerateG` of the ideal "
+               "program: every limit pivot of every use of W that is used again (forward and transposed, at every "
+               "step t < T) is nonzero; (2) for every t ≤ T the limit pre-activation h2*_t = Z_(fI t) − η Fs_t(…) has "
+               "no atom at 0 (P(h2*_t = 0) = 0 under the limit law). Round 3's proof (act injective, act' never 0, "
+               "continuity of the residual) does not apply to relu; here each pivot is the L² norm of the "
+               "Gram-Schmidt residual (`NonSmooth.pivot_ne_pw`), nonzero because the residual is nonzero on a set "
+               "of positive Gaussian measure, by Fubini over the coordinate of the previous use "
+               "(`stdPi_pos_of_sections`): for the forward use at step t ≥ 1, along the coordinate of the transposed "
+               "use at step t − 1, on {h1_(t-1) > |η| B} (positive measure, `pos_h1_R`; B bounds Adam's update) "
+               "h1_t = h1_(t-1) − η adS(…, newest entry affine in the coordinate) stays positive and is a "
+               "continuous function of the coordinate that is not constant, since Adam's update separates a newest "
+               "gradient entry from its negative when 0 ≤ β₁ < 1 (`piv_adS_flip`); for the transposed use at step "
+               "t, the input ℓ'(f_t) v_t relu'(h2_t) jumps along the coordinate of the forward use (h2_t affine in "
+               "it with slope the forward pivot) on {v_t ≠ 0} ⊇ {ξ_1 > |η| B'}. (2) h2*_t is affine in that "
+               "coordinate with slope the forward pivot, the other terms reading earlier coordinates only "
+               "(`stdPi_zero_null_of_affine`)."),
+    terms=(),
+    lean_identity=f"""
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
+  {_ND} ∧
+  (∀ t ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h2 {_c()} {_ULT} {_ZST} t = 0}} = 0)
+""",
+)
+
+
+def _concl(c):
+    P = "Programs.AdamMlp"
+    U = f"({P}.uStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
+    Z = f"({P}.zStar {c} T ({P}.Fstar {c} T) ({P}.Gstar {c} T) ξ)"
+    return f"""(∀ t ≤ T, Programs.InProb.ToConst (M := {P}.K T + 1) (fun n Ws => {GX}.netOut {c}.act
+      ({P}.run {c} ({P}.init {c} T Ws) t).W ({P}.run {c} ({P}.init {c} T Ws) t).U ({P}.run {c} ({P}.init {c} T Ws) t).v
+        {P}.x0)
+    (∫ ξ, {P}.vv {c} {U} {Z} t * {c}.act ({P}.h2 {c} {U} {Z} t) ∂(Programs.stdPi ({P}.K T)))) ∧
+  (∀ {{D : ℕ}} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
+    Limits.PseudoLipschitz f L 1 →
+    Programs.InProb.ToConst (M := {P}.K T + 1)
+      (fun n Ws => (∑ i, f fun d => {P}.netQ {c} T Ws (sel d).1 (sel d).2 i) / n)
+      (∫ ξ, f (fun d => {P}.trainQ {c} (sel d).1 (sel d).2 {U} {Z}) ∂(Programs.stdPi ({P}.K T))))"""
+
+
+_CONCL_TEXT = ("Conclusions: (1) for every t ≤ T the executed output f_t = netOut after t Adam steps converges in "
+               "probability to E[v*_t relu(h2*_t)] over the limit rows (`AdamMlp.uStar`, `zStar` of the ideal "
+               "program of the consistent pair (Fstar, Gstar), ξ ~ N(0, I_(K T))); (2) every degree-1 "
+               "pseudo-Lipschitz average (1/n) Σ_i f(q(row i)) of the network's trained quantities q ∈ {netH1, "
+               "relu(netH1), netH2, v, netDelta2 : t ≤ T} (`AdamMlp.netQ`, the executed rows by "
+               "`adam_mlp_t_steps_executed`) converges in probability to E f(q(limit row)) (`trainQ` on the limit "
+               "rows), e.g. the first-layer feature change ms(h1_t − h1_0). Not formalized: that U = [A𝟙/√n, 0], "
+               "v = C𝟙/√n (row sums of iid N(0, 1) matrices) have iid N(0, 1) entries (the network is initialised "
+               "from the program's Gaussian arrays, `AdamMlp.init`). ε → 0 (pure sign) is excluded. ")
+
+_PROOF = ("Proof: the executed program and the ideal one run on the same matrices; by induction over the "
+          "instructions every input difference is small in mean square (`Stab.gvars_msClose'`, operator norm "
+          "≤ 8): row functions are Lipschitz compositions except for the two kinds of steps, whose closeness is "
+          "`AdamRelu.close_heav` (ms(heav X − heav X') ≤ avg tent_δ(X') + ms(X − X')/δ²: the tent average of the "
+          "ideal rows converges to E tent_δ(limit) which is small for small δ because the limit has no atom at 0); "
+          "products of an unbounded factor with a step use the fourth moment of the ideal factor; the output event "
+          "is an average of a product of two unbounded factors (`avg_close_ms`); each outer average is close to "
+          "the same average over the ideal rows (mean squares only) which is close to its limit F_t / G_t of the "
+          "row (`Outer.outer_lln`); every ideal-side law of large numbers is the piecewise master theorem with the "
+          "empirical moments in the test function (`netsorPW_master_mom`, `netsorPW_master_pw` of "
+          "`netsor_piecewise_master_theorem`), whose hypotheses hold for the ideal program: `NonDegenerateG` "
+          "(`adam_relu_nondegenerate`) and the no-atom condition `KinksOK` at every kink "
+          "(`AdamRelu.kinksOK_ideal`: each kink is a step of h1*_r or h2*_r, evaluated at the stage-a restriction "
+          "of the top-stage limit row).")
+
+ADAM_RELU_T_STEPS_LIMIT = Claim(
+    name="adam_relu_t_steps_limit",
+    used_by=("validation (tests/test_claims_adam_relu.py): the infinite-width limit of T executed μP Adam steps "
+             "(entrywise, with ε) of a relu MLP with an n x n hidden matrix exists and is the ideal NETSOR⊤+ "
+             "program's limit (Tensor Programs IVb with the non-smooth activation): under the engine's μP Adam "
+             "rules the training dynamics of a hidden matrix have a finite width-independent limit; that the limit "
+             "moves is checked numerically"),
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
+               "ε > 0; and, for the limit pre-activations of the first layer, NO ATOM AT 0: for every r ≤ T, "
+               "P(h1*_r = 0) = 0 under the limit law of the ideal program of the constructed pair (a hypothesis on "
+               "the limit, proved satisfiable only for β₁ = 0 in `adam_relu_t_steps_limit_beta0`; for β₁ > 0 the "
+               "update keeps moving h1 after a zero gradient entry, which needs the level sets of a sum of "
+               "Adam-update functions, not proved: for β₁ > 0 the hypothesis is supported only by a weak numerical "
+               "check (the fraction of limit rows near 0 is O(δ), tests/test_claims_adam_relu.py)). The no-atom condition of h2* and the nonzero pivots are proved "
+               "(`adam_relu_nondegenerate`), the pair exists (`adam_relu_outer_pair`). " + _CONCL_TEXT + _PROOF),
+    terms=(),
+    lean_identity=f"""
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
+  (∀ r ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h1 {_c()} {_ULT} {_ZST} r = 0}} = 0) →
+  {_concl(_c())}
+""",
+)
+
+ADAM_RELU_T_STEPS_LIMIT_BETA0 = Claim(
+    name="adam_relu_t_steps_limit_beta0",
+    used_by=("non-vacuity of `adam_relu_t_steps_limit`: Adam without momentum (β₁ = 0, RMSProp-like second "
+             "moment with bias correction) on the relu MLP, no hypothesis beyond the hyperparameter ranges"),
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0; η ≠ 0; β₁ = 0; 0 < β₂ < 1; ε > 0. Then the "
+               "conclusions of `adam_relu_t_steps_limit` hold with no atom hypothesis: with β₁ = 0, Adam's update of a "
+               "history whose newest entry is a is a/(√(D + δa²) + ε) (D ≥ 0, δ > 0 depend on the earlier entries), "
+               "strictly increasing in a (`ratio_inj`), and equal to 0 when a = 0; so h1*_(s+1) = h1*_s on "
+               "{h1*_s ≤ 0} and on {h1*_s > 0} it is h1*_s − η (an injective function of the Gaussian coordinate "
+               "ξ_(bI s) of the transposed use, at most one zero per section), hence by induction P(h1*_s = 0) = 0 "
+               "(`NullRelu.null_h1_beta0`). " + _CONCL_TEXT + _PROOF),
+    terms=(),
+    lean_identity=f"""
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → (∀ f, dl f ≠ 0) → η ≠ 0 → β₁ = 0 → 0 < β₂ →
+  β₂ < 1 → 0 < ε →
+  {_concl(_c())}
+""",
+)
+
+ADAM_RELU_LOGISTIC_BETA0 = Claim(
+    name="adam_relu_logistic_beta0",
+    used_by=("the β₁ = 0 relu limit with the logistic loss, stated with no hypothesis beyond the hyperparameter "
+             "ranges (η ≠ 0, 0 < β₂ < 1, ε > 0)"),
+    statement=(_NET + " Instance of `adam_relu_t_steps_limit_beta0` with ℓ(f) = log(1 + e^(−f)), ℓ' = `GenX.dlogistic` "
+               "(Lipschitz, never 0: ℓ'(f) = −(1 + e^f)⁻¹ < 0) and β₁ = 0. Hypotheses: η ≠ 0, 0 < β₂ < 1, ε > 0. "
+               "Conclusions as in `adam_relu_t_steps_limit_beta0`. " + _CONCL_TEXT),
+    terms=(),
+    lean_identity=f"""
+∀ (η β₂ ε : ℝ) (T : ℕ), η ≠ 0 → 0 < β₂ → β₂ < 1 → 0 < ε →
+  {_concl(_c("Programs.GenX.dlogistic", "η", "0", "β₂", "ε"))}
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NONDEGENERATE, ADAM_RELU_T_STEPS_LIMIT,
+                             ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0)
+
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

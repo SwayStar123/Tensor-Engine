@@ -8,7 +8,7 @@ open MeasureTheory ProbabilityTheory
 
 namespace TensorEngine
 
-/-- Soundness of exact rational interval arithmetic, as an executable check (`Coefficients.check`, exact `Rat`): a certificate lists a box (one rational interval per configuration constant θ_i) and coefficients, each an expression tree over θ (rational literals, θ_i, +, *, negation, inverse, π, and atoms whose node carries a claimed output enclosure: sqrt, and the Gaussian activation moments) with a claimed enclosure I. The checker evaluates each expression by interval arithmetic over the box (inverse only of an interval excluding 0; π in [3.141592, 3.141593]; an atom's carried enclosure only if `atomOk` accepts it for the argument's interval) and accepts iff every box interval is nonempty (lo <= hi) and each result lies in its I, which excludes 0. If it accepts, then the box contains a configuration (so the statement is not vacuous) and for EVERY real θ in the box every coefficient's real value (`Expr.eval`, Mathlib's sqrt, π and inverse) lies in I and is nonzero. This is the whole Lean content of a coefficient certificate: the formula is nonzero on the box. That the formula is (a lower bound of) a network's limiting coefficient is the cited per-op identities and lower bounds composed under the certificate's stated assumptions (claims.coefficient_certificates), not proved here.
+/-- Soundness of exact rational interval arithmetic, as an executable check (`Coefficients.check`, exact `Rat`): a certificate lists a box (one rational interval per configuration constant θ_i) and coefficients, each an expression tree over θ (rational literals, θ_i, +, *, negation, inverse, π, and atoms whose node carries a claimed output enclosure: sqrt, the Gaussian activation moments, the standard normal CDF Phi and arctan) with a claimed enclosure I. The checker evaluates each expression by interval arithmetic over the box (inverse only of an interval excluding 0; π in [3.141592, 3.141593]; an atom's carried enclosure only if `atomOk` accepts it for the argument's interval) and accepts iff every box interval is nonempty (lo <= hi) and each result lies in its I, which excludes 0. If it accepts, then the box contains a configuration (so the statement is not vacuous) and for EVERY real θ in the box every coefficient's real value (`Expr.eval`, Mathlib's sqrt, π and inverse) lies in I and is nonzero. This is the whole Lean content of a coefficient certificate: the formula is nonzero on the box. That the formula is (a lower bound of) a network's limiting coefficient is the cited per-op identities and lower bounds composed under the certificate's stated assumptions (claims.coefficient_certificates), not proved here. In particular a readout certificate's coefficient is the mean square of the SOURCE-ONLY change (the bias / gain update alone, rotated through the init readout weight), not of the total change of the readout's input: that this term does not cancel against the other changes (Dshared[h1], the weight updates) is the named assumption `readout_term_noncancellation`, not certified.
     Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule). -/
 def coefficient_certificate_identity : Prop :=
   ∀ c : Coefficients.Certificate, Coefficients.check c = true →
@@ -33,7 +33,19 @@ def atom_gauss_enclosure_identity : Prop :=
   ∀ (m : ActLower.Moment) (arg out : Coefficients.Interval), Coefficients.atomOk (.gauss m) arg out = true →
     ∀ x : ℝ, arg.Mem x → out.Mem (m.eval x)
 
-/-- Every coefficient expression is a real-analytic function of the constants wherever it is regular: for k constants (θ : Fin k → ℝ, extended by 0 to ℕ → ℝ), an expression whose constant indices are all < k and which is regular at θ0 (`Coefficients.Expr.Regular`: every inverse's argument is nonzero and every sqrt's argument positive at θ0) has AnalyticAt ℝ (θ ↦ eval θ) θ0. Polynomial, rational and sqrt-of-positive closure (Mathlib's AnalyticAt.add / mul / inv, and sqrt = exp(log / 2) near a positive point). Exact. The Gaussian-moment atoms (`Atom.gauss`) are never regular: their analyticity in the variance would need parametric-integral analyticity, not in Mathlib.
+/-- The cdf atom's check (`Coefficients.atomOk (.cdf m)` = `ActLower.cdfOk m`): if it accepts the enclosure [out.lo, out.hi] for the argument interval [arg.lo, arg.hi], the standard normal CDF Phi = `cdf (gaussianReal 0 1)` lies in the enclosure for every real x in the interval. A restatement of `ActLower.cdfOk_sound` (claim `normal_cdf_brackets`, area ActLower: Maclaurin partial sums of exp(-t^2/2) alternate around the integral; ~1e-12 for |x| <= 4 at m = 30, valid but loose beyond) for the coefficient checker.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): the standard normal CDF atom Phi (a readout's init constant through a relu layer shifted by an Adam step: the Gaussian tail P(s >= L) = 1 - Phi(L / sqrt(v)); coefficient_certificates: _readout_coefficient). -/
+def atom_cdf_enclosure_identity : Prop :=
+  ∀ (m : ℕ) (arg out : Coefficients.Interval), Coefficients.atomOk (.cdf m) arg out = true →
+    ∀ x : ℝ, arg.Mem x → out.Mem (cdf (gaussianReal 0 1) x)
+
+/-- The arctan atom's check (`Coefficients.atomOk .arctan`): the enclosure [out.lo, out.hi] of arctan over [arg.lo, arg.hi] is accepted iff (out.lo <= -15708/10000, or arg.lo >= 0 and (out.lo <= 0 or out.lo (1 + arg.lo^2) <= arg.lo)) and (out.hi >= 15708/10000, or arg.lo >= 0 and arg.hi <= out.hi). If accepted, Real.arctan x lies in the enclosure for every real x in the interval. Behind it: x/(1 + x^2) <= arctan x for x >= 0 (sin t cos t <= sin t <= t at t = arctan x, with sin(arctan x) = x / sqrt(1 + x^2), cos(arctan x) = 1 / sqrt(1 + x^2)) and arctan monotone (so arctan x >= arctan(arg.lo) >= arg.lo / (1 + arg.lo^2)), arctan x <= x for x >= 0 (Mathlib's `Real.arctan_le_self`), |arctan| < pi/2 < 1.5708 (`Real.pi_lt_d6`). Exact.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): the arctan atom (the orthant probability P(Z1 > 0, Z2 > 0) = 1/4 + arcsin(rho) / (2 pi) = 1/4 + arctan(sqrt(v) / tau) / (2 pi) of a relu layer shifted by an SGD step; coefficient_certificates: _readout_coefficient). -/
+def atom_arctan_enclosure_identity : Prop :=
+  ∀ arg out : Coefficients.Interval, Coefficients.atomOk .arctan arg out = true →
+    ∀ x : ℝ, arg.Mem x → out.Mem (Real.arctan x)
+
+/-- Every coefficient expression is a real-analytic function of the constants wherever it is regular: for k constants (θ : Fin k → ℝ, extended by 0 to ℕ → ℝ), an expression whose constant indices are all < k and which is regular at θ0 (`Coefficients.Expr.Regular`: every inverse's argument is nonzero and every sqrt's argument positive at θ0) has AnalyticAt ℝ (θ ↦ eval θ) θ0. Polynomial, rational and sqrt-of-positive closure (Mathlib's AnalyticAt.add / mul / inv, and sqrt = exp(log / 2) near a positive point). Exact. The Gaussian-moment, Phi and arctan atoms (`Atom.gauss`, `Atom.cdf`, `Atom.arctan`) are never regular: their analyticity would need parametric-integral analyticity (Phi, the moments) or is not covered (arctan).
     Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): explanatory (plan D7): a coefficient that is not structurally zero vanishes only on a measure-zero set of constants; the certificates do not depend on it. -/
 def coef_algebraic_analytic_identity : Prop :=
   ∀ (k : ℕ) (e : Coefficients.Expr) (θ0 : Fin k → ℝ), e.Regular k (Coefficients.extend θ0) →
@@ -46,5 +58,35 @@ def cross_entropy_uniform_gradient_identity : Prop :=
     (∑ i : Fin V, ((1 : ℝ) / V - if i = y then 1 else 0) ^ 2 = ((V : ℝ) - 1) / V) ∧
     (∑ i : Fin V, |(1 : ℝ) / V - if i = y then 1 else 0| = 2 * ((V : ℝ) - 1) / V) ∧
     (2 ≤ V → ∀ i, ((1 : ℝ) / V - if i = y then 1 else 0) ≠ 0)
+
+/-- For a ~ N(0, v) (v > 0, `gaussianReal 0 v.toNNReal`) and L >= 0: E[min(L, max(a, 0))] >= L (1 - Phi(L / sqrt v)), Phi = `cdf (gaussianReal 0 1)`. min(L, max(a, 0)) = 1[a > 0] min(L, a) is the change of a relu unit whose pre-activation a is lowered by L on the active side: H(L) of the readout derivation. Proof: min(L, max(a, 0)) >= L 1[a > L]; a = sqrt(v) z with z ~ N(0, 1) (`gaussianReal_map_const_mul`), so P(a > L) = P(z > L / sqrt v) = 1 - Phi(L / sqrt v). Exact; the Phi atom (`atom_cdf_enclosure`) then brackets the right-hand side.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): a readout's init constant through a relu layer shifted by an Adam step (coefficient_certificates: _readout_coefficient, the Phi atom's argument L / sqrt(v)). -/
+def relu_shift_tail_lower_identity : Prop :=
+  ∀ v L : ℝ, 0 < v → 0 ≤ L →
+    L * (1 - cdf (gaussianReal 0 1) (L / Real.sqrt v)) ≤ ∫ a, min L (max a 0) ∂(gaussianReal 0 v.toNNReal)
+
+/-- Gaussian regression with an independent variable. On a product probability space (P1 x P2): (X, Y) jointly Gaussian on the first factor (`HasGaussianLaw`, any covariance) with E X = E Y = 0 and Var Y > 0, and A a function of the second factor (independent of (X, Y) by construction); for any g(a, y) measurable in the pair with g(A, Y), X g(A, Y) and Y g(A, Y) integrable on the product: E[X g(A, Y)] = (Cov(X, Y) / Var Y) E[Y g(A, Y)]. Proof: Z = X - (Cov(X, Y) / Var Y) Y is jointly Gaussian with Y and uncorrelated with it, so independent of it (Mathlib's `HasGaussianLaw.indepFun_of_covariance_eq_zero`), E Z = 0 gives E[Z g(y)] = 0 for each fixed y-function g(a, .); Fubini over the second factor. Exact. For the readout: X = W_ij, Y = u_j = sum_i W_ij delta_i, A the independent forward quantities (the pre-activation, the normalised input); identifying the network's init weights with the jointly Gaussian (X, Y) on a product space with the forward quantities is the certificate's assumption `init_independence`. Satisfiable (not vacuous): X = Y standard normal on the first factor, g = id, any A: Cov = Var = 1 and both sides equal E[Y^2] = 1.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): the coherent mean of a readout's sum, E[W_ij G_j] = (Cov(W_ij, u_j) / Var u_j) E[u_j G_j] (coefficient_certificates: _readout_coefficient). -/
+def gaussian_regression_identity : Prop :=
+  ∀ (Ω₁ Ω₂ α : Type) [MeasurableSpace Ω₁] [MeasurableSpace Ω₂] [MeasurableSpace α]
+    (P₁ : Measure Ω₁) (P₂ : Measure Ω₂) [IsProbabilityMeasure P₁] [IsProbabilityMeasure P₂]
+    (X Y : Ω₁ → ℝ) (A : Ω₂ → α),
+    HasGaussianLaw (fun ω => (X ω, Y ω)) P₁ → P₁[X] = 0 → P₁[Y] = 0 → 0 < Var[Y; P₁] →
+    ∀ g : α → ℝ → ℝ, Measurable (fun p : α × ℝ => g p.1 p.2) →
+      Integrable (fun ω : Ω₁ × Ω₂ => g (A ω.2) (Y ω.1)) (P₁.prod P₂) →
+      Integrable (fun ω : Ω₁ × Ω₂ => X ω.1 * g (A ω.2) (Y ω.1)) (P₁.prod P₂) →
+      Integrable (fun ω : Ω₁ × Ω₂ => Y ω.1 * g (A ω.2) (Y ω.1)) (P₁.prod P₂) →
+      ∫ ω, X ω.1 * g (A ω.2) (Y ω.1) ∂(P₁.prod P₂) =
+        cov[X, Y; P₁] / Var[Y; P₁] * ∫ ω, Y ω.1 * g (A ω.2) (Y ω.1) ∂(P₁.prod P₂)
+
+/-- For every real g and eps >= 0: g psi(g) >= |g| - eps, with psi(g) = g / (|g| + eps) (Lean's division, 0 / 0 = 0). Lean proves only this pointwise inequality (exact: g^2 >= (|g| - eps)(|g| + eps)). It is used as: -E[u G] = eta E[g psi(g)] >= eta (E|g| - eps) for the gain's update G = -eta x psi(k x u) (g = k x u); that use (expectations, the update formula) is the certificate's derivation, not proved here.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): Adam's first step on a gradient entry g, psi(g) = g / (|g| + eps) (m_hat / (sqrt(v_hat) + eps) at step 1), in a readout through an identity chain (a norm gain: coefficient_certificates: _readout_coefficient). -/
+def adam_step_lower_identity : Prop :=
+  ∀ g ε : ℝ, 0 ≤ ε → |g| - ε ≤ g * (g / (|g| + ε))
+
+/-- For every real g != 0 and eps with 0 <= eps <= |g|: |psi(g)| >= 1/2, psi(g) = g / (|g| + eps) (first Adam step). Exact: |g| / (|g| + eps) >= 1/2 iff eps <= |g|.
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): Adam's first step is at least half the learning rate where the gradient entry is at least eps (readouts through relu, tanh, sigmoid: coefficient_certificates: _readout_coefficient). -/
+def adam_step_half_identity : Prop :=
+  ∀ g ε : ℝ, 0 ≤ ε → 0 < |g| → ε ≤ |g| → 1 / 2 ≤ |g / (|g| + ε)|
 
 end TensorEngine

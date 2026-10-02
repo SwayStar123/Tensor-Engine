@@ -18,6 +18,7 @@ from tensor_engine.parameterize import parameterize
 from tools.coefficient_certificates import CERTIFIED, certify, lean_file, optimizers
 
 Q = Fraction
+READOUT = {"sigma[W_out]", "sigma[unembed]"}
 CERTS = {name: certify(name) for name in CERTIFIED}
 
 
@@ -29,7 +30,7 @@ def test_certificate_files_are_current(name):
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Atoms.lean"} | {f"{name}.lean" for name in CERTIFIED}
+    expected = {"Check.lean", "Atoms.lean", "Readout.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in cc.CERT_DIR.glob("*.lean")} == expected
 
 
@@ -42,7 +43,8 @@ def test_certificates_verify_exactly(name):
     for t in certified:
         for (lo, hi), e in zip(t.intervals, t.entries):
             assert lo > 0, (t.target, e.label)          # mean squares and side conditions: positive
-        assert t.step == (0 if t.target.startswith("sigma") else 1)
+        readout = t.target in READOUT          # a readout's init constant binds through the step-1 change of its input
+        assert t.step == (0 if t.target.startswith("sigma") and not readout else 1)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -138,15 +140,18 @@ def test_an_interval_containing_zero_is_undetermined_not_forced():
 
 MLP_ALL = {"sigma[W_in]", "mu[W_in]", "mu[b_in]", "sigma[W_h1]", "mu[W_h1]", "mu[b_h1]", "mu[W_out]", "mu[b_out]"}
 EXPECTED = {
-    "MlpSgd": MLP_ALL,
-    "MlpAdam": MLP_ALL,
-    "MlpMuon": MLP_ALL,
-    "MlpTanhAdam": MLP_ALL,
+    # a readout through a relu layer (Gaussian-CDF / orthant atoms) or an increasing smooth one (tanh, sigmoid under Adam):
+    # the step-1 change of the readout's input rotated by its init weight (test_claims_coefficients.py)
+    "MlpSgd": MLP_ALL | {"sigma[W_out]"},
+    "MlpAdam": MLP_ALL | {"sigma[W_out]"},
+    "MlpMuon": MLP_ALL | {"sigma[W_out]"},
+    "MlpTanhAdam": MLP_ALL | {"sigma[W_out]"},
     "MlpSiluSgd": MLP_ALL,
-    "MlpSigmoidMuon": MLP_ALL,
+    "MlpSigmoidMuon": MLP_ALL | {"sigma[W_out]"},
     "MlpGeluAdam": MLP_ALL,
     "DeepTransformerAdam": {"sigma[embed]", "sigma[ln_attn]", "sigma[W_q]", "sigma[W_k]", "sigma[W_v]", "sigma[W_o]",
-                            "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]"},
+                            "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]",
+                            "sigma[unembed]"},
 }
 
 
@@ -158,9 +163,10 @@ def test_certified_targets(name):
 
 def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
-    # the muP readout init binds through the change of a relu layer (local row): not a closed form
-    for name in ("MlpSgd", "MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon", "MlpGeluAdam"):
-        assert "local row 'term of Dlocal[W_out]'" in reasons[(name, "sigma[W_out]")]
+    # the muP readout init binds through the change of a non-monotone layer: a two-variable Gaussian integral
+    # (relu's is a CDF / orthant probability, tanh / sigmoid under Adam are monotone: both certified)
+    for name, act in (("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")):
+        assert f"readout W_out through {act}" in reasons[(name, "sigma[W_out]")]
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
     assert "depth_alignment" in dt["alpha[res_attn]"] and "depth_alignment" in dt["alpha[res_mlp]"]
     assert "requirement row" in dt["alpha[scores]"]
@@ -229,6 +235,8 @@ def _run(name, base, ratios, base_depth, tokens, loss_at_last):
             continue
         kind, p = t.target[:-1].split("[")
         op = cc._op_of(d.graph, p)
+        if kind == "sigma" and t.step == 1:      # a readout's step-1 change (test_claims_coefficients.py)
+            continue
         if kind == "sigma":
             out[t.target] = sum(r.pow(2).mean().item() for r in rec[op.output.name]) / len(rec[op.output.name])
             continue
@@ -258,7 +266,8 @@ def _predicted(name, keys=16):
     _, _, tgts, cert = CERTS[name]
     point = cc.point_of(cert.names)
     point.update({"keys": float(keys), "size[head_dim]": 1.0})
-    return {t.target: (cc.value(t.entries[0].expr, point), t.exact) for t in tgts if t.certified}
+    return {t.target: (cc.value(t.entries[0].expr, point), t.exact) for t in tgts
+            if t.certified and not (t.target.startswith("sigma") and t.step == 1)}
 
 
 @pytest.mark.parametrize("name", ["MlpSgd", "MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon",

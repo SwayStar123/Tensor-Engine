@@ -6,8 +6,15 @@ namespace TensorEngine.Coefficients.MlpSiluSgd
 
 open TensorEngine.Coefficients
 
+/- Assumptions the certified coefficients are composed under (not proved in Lean):
+    vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
+    gradient_independence: backward weights independent of the forward ones (exact at init)
+    elementary_sup_bounds: elementary suprema of the activations' derivatives (|tanh'| <= 1, sigma' <= 1/4, |tanh''| <= 4/5, |sigma''| <= 1/10, silu' <= 11/10), not proved in Lean
+    one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
+    gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
+-/
 /-- Not certified (reason), recorded for the report:
-    sigma[W_out]: witness path binds through local row 'term of Dlocal[W_out]'; update row 'term of Dshared[b_h1]'; update row 'term of Dshared[h1]'
+    sigma[W_out]: readout W_out through silu: E[u G] is a two-variable Gaussian integral of the shifted silu with no bracketed closed form here: only relu (a Gaussian CDF / orthant probability), the Adam step on tanh / sigmoid (increasing: |G| is monotone in the update size, so a first-order bound with the Gaussian moment atoms holds) and the identity are covered
 -/
 def certificate : Certificate where
   names := ["std[W_in]", "classes[out]", "std[W_h1]", "eta", "size[hidden]", "std[W_out]"]

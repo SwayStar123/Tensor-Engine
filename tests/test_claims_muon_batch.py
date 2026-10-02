@@ -1,0 +1,341 @@
+"""Area MuonBatch: T executed Muon steps with a batch of B inputs per step on the n x n hidden matrix of an MLP at the
+infinite-width limit, tensor_engine/claims/muon_batch.py.
+
+No engine rule computes from these claims (no exponent reading). The tests check the proved statements numerically,
+float64 on CPU:
+  * `muon_batch_gradient`: torch autograd of the batch-mean loss equals the Lean backward maps
+    (δh2_b = ℓ'(f_b) v act'(h2_b), δx1_b = Wᵀ δh2_b/√n, batch means `bGradW`, `bGradU`, `bGradV`);
+  * `muon_batch_executed`: the NETSOR⊤+ program (a transcription of `Programs.GenX.MuonBatch.muPhi` / `muPsi`, run with
+    the executed op `torch_ops.linear`) gives the outputs on every training input of T training steps of the shipped
+    `EngineOptimizer` (direction "muon" on W with lr λ√n, eps ε0/√n, Nesterov momentum μ; "sgd" on U and v with lr η n)
+    on the batch-mean loss at every step, up to rounding;
+  * `muon_batch_limit`: the outputs, the Frobenius moments τ_w of the Nesterov inputs approach the Monte Carlo limit row
+    map, errors shrinking with the width; the pivots (proved nonzero in Lean under the input condition) and τ*_w (proved
+    positive) are positive; identical inputs (singular Gram matrix) give a zero pivot (why the input condition is
+    stated); the limit update's singular values lie in the Newton-Schulz band when the input's exceed the threshold.
+The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
+effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
+(a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
+(no sphere, schedule-free, lr-free or anytime).
+"""
+import math
+
+import numpy as np
+import torch
+
+from tensor_engine import Mono, derive_for, parameterize, torch_ops
+from tensor_engine.claims import MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS
+from tensor_engine.torch_optim import EngineOptimizer
+
+from .models import mlp
+from .test_claims_muon_limit import _MIXED, _core_iter, _fns, _psd_sqrt
+from .tp_helpers import _cls_g, _limit_m, _moment
+
+D = torch.float64
+T_B, B_B = 2, 2
+MU, ETA, LAM, EPS0 = 0.5, 0.5, 0.5, 0.05
+XS = np.array([[1.0, 0.3, -0.2], [-0.4, 0.9, 0.5]])          # B = 2 inputs in R^3 (Gram matrix nonsingular)
+
+
+def _batch_layout(T, B, d):
+    """The instruction layout of `Programs.GenX.MuonBatch.Lay` (Layout.lean): e = d + 1 initial instructions,
+    S = T B training columns, S + B blocks of 2S + 3."""
+    e, S = d + 1, T * B
+    nb, bsz = S + B, 2 * S + 3
+    return dict(e=e, S=S, nb=nb, bsz=bsz, K=e + bsz * nb, f=lambda t: e + S + bsz * t,
+                b=lambda t: e + 2 * S + 2 + bsz * t, out=lambda t: e + S + 1 + bsz * t,
+                p=lambda r, t: e + r + bsz * t, q=lambda r, t: e + S + 2 + r + bsz * t,
+                pos=lambda k: (k - e) % bsz, step=lambda k: (k - e) // bsz)
+
+
+def _prog_batch(T=T_B, B=B_B, X=XS):
+    """The batch Muon program (`muPhi`, `muPsi` with `h1B`, `h2B`, `vB`, `d2B`, `coreB`; nz = nzExec ε0): layout of
+    `Lay.tMat`, `Lay.tTr`. Row functions are memoised per program (they read earlier G-vars and moments only)."""
+    d = X.shape[1]
+    lay = _batch_layout(T, B, d)
+    e, S, K, pos, step = lay["e"], lay["S"], lay["K"], lay["pos"], lay["step"]
+    f_, b_, out, p_, q_ = lay["f"], lay["b"], lay["out"], lay["p"], lay["q"]
+    is_w = [k >= e and (pos(k) == S or (pos(k) == 2 * S + 2 and step(k) < S)) for k in range(K)]
+    mat = tuple(0 if is_w[k] else k + 1 for k in range(K))
+    tr = tuple(k >= e and pos(k) == 2 * S + 2 and step(k) < S for k in range(K))
+    ker = X @ X.T
+    cache = {}
+
+    def memo(key, make):
+        if key not in cache:
+            cache[key] = make()
+        return cache[key]
+
+    def grams(m, w):
+        """(P̂, Q̂, C) of step w (`gdB`, `gxB`, `nestB`) over the N_w = (w + 1) B columns."""
+        N = (w + 1) * B
+        P = np.array([[m[q_(min(r, s), max(r, s))] for s in range(N)] for r in range(N)])
+        Q = np.array([[m[p_(min(r, s), max(r, s))] for s in range(N)] for r in range(N)])
+        C = np.diag([(1 / B) * ((1 + MU) if s // B == w else MU ** (w - s // B + 1)) for s in range(N)])
+        return P, Q, C
+
+    def core(m, w):
+        P, Q, C = grams(m, w)
+        return memo(("core", w), lambda: _core_iter(P, Q, C, EPS0))
+
+    def h1(g, m, p, lib):
+        act, dact, _ = _fns(lib)
+
+        def make():
+            t, b = divmod(p, B)
+            val = sum(X[b, k] * g[k] for k in range(d))
+            for w in range(t):
+                for a in range(B):
+                    col = w * B + a
+                    corr = 0 * g[0]
+                    for w2 in range(w):
+                        R = core(m, w2)
+                        for r in range((w2 + 1) * B):
+                            corr = corr + sum(R[s, r] * m[q_(s, col)] for s in range((w2 + 1) * B)) \
+                                * act(h1(g, m, r, lib))
+                    val = val - ETA / B * ker[a, b] * (g[b_(col)] - LAM * corr) * dact(h1(g, m, col, lib))
+            return val
+        return memo(("h1", p), make)
+
+    def h2(g, m, p, lib):
+        def make():
+            corr = 0 * g[0]
+            for w in range(p // B):
+                R = core(m, w)
+                for s in range((w + 1) * B):
+                    corr = corr + sum(R[s, r] * m[p_(r, p)] for r in range((w + 1) * B)) * d2(g, m, s, lib)
+            return g[f_(p)] - LAM * corr
+        return memo(("h2", p), make)
+
+    def vt(g, m, p, lib):
+        act, _, dl = _fns(lib)
+        return memo(("v", p), lambda: g[d] - ETA / B * sum(
+            (dl(m[out(s)]) * act(h2(g, m, s, lib)) for s in range((p // B) * B)), 0 * g[0]))
+
+    def d2(g, m, p, lib):
+        _, dact, dl = _fns(lib)
+        return memo(("d2", p), lambda: dl(m[out(p)]) * vt(g, m, p, lib) * dact(h2(g, m, p, lib)))
+
+    def inputs(g, m, k, n, lib):
+        act, _, _ = _fns(lib)
+        if k >= e and pos(k) == S:
+            return act(h1(g, m, step(k), lib))
+        if k >= e and pos(k) == 2 * S + 2 and step(k) < S:
+            return d2(g, m, step(k), lib)
+        return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
+
+    def moments(g, m, b, lib):
+        act, _, _ = _fns(lib)
+        if b < e:
+            return None
+        ps, st = pos(b), step(b)
+        if ps < S and ps <= st:
+            return act(h1(g, m, ps, lib)) * act(h1(g, m, st, lib))
+        if ps == S + 1:
+            return vt(g, m, st, lib) * act(h2(g, m, st, lib))
+        if S + 2 <= ps < 2 * S + 2 and ps - (S + 2) <= st:
+            return d2(g, m, ps - (S + 2), lib) * d2(g, m, st, lib)
+        return None
+    return (mat, tr, (1.0,) * K, inputs, moments), dict(lay=lay, grams=grams, core=core, B=B, d=d)
+
+
+def _run_batch(prog, n, gen, keep=False):
+    """The executed program at width n: W (the one reused n x n matrix) through `torch_ops.linear`; the first d + 1
+    G-vars ~ N(0, I_n) (the law of A_k 1/√n); placeholder G-vars (never read) left at 0."""
+    mat, tr, sig, inputs, _ = prog
+    K = len(mat)
+    e = _batch_layout(T_B, B_B, XS.shape[1])["e"]
+    w = torch.randn(n, n, generator=gen, dtype=D)
+    g, m = [], []
+    for k in range(K):
+        m.append(_moment(prog, g, m, k, torch))
+        if k < e:
+            g.append(torch.randn(n, generator=gen, dtype=D))
+        elif mat[k] == 0:
+            g.append(torch_ops.linear(sig[k] * inputs(g, m, k, n, torch), w, 1, 1, factor=1 / math.sqrt(n),
+                                      transpose=tr[k]))
+        else:
+            g.append(torch.zeros(n, dtype=D))
+    m.append(_moment(prog, g, m, K, torch))
+    return (g, m, w) if keep else (g, m)
+
+
+def _train_shipped(g, w, T=T_B, X=XS):
+    """T steps of the shipped EngineOptimizer on the batch-mean loss: Muon on W (lr λ√n, eps ε0/√n, Nesterov μ), SGD on
+    U = [g_0 .. g_(d−1)] and v = g_d (lr η n). Returns f_b after t steps, t = 0..T. (One torch thread inside the call,
+    restored after: many threads on small matrices are orders of magnitude slower on a loaded machine.)"""
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        return _train_shipped_run(g, w, T, X)
+    finally:
+        torch.set_num_threads(threads)
+
+
+def _train_shipped_run(g, w, T, X):
+    n, d = g[0].shape[0], X.shape[1]
+    U = torch.stack([g[k] for k in range(d)], dim=1).clone().requires_grad_(True)
+    v, W = g[d].clone().requires_grad_(True), w.clone().requires_grad_(True)
+    Xt = torch.tensor(X, dtype=D)
+    opt = EngineOptimizer([
+        dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0 / math.sqrt(n), momentum=MU),
+        dict(params=[U, v], lr=ETA * n, direction="sgd", betas=(0.0, 0.0))])
+    outs = []
+    for t in range(T + 1):
+        fs = []
+        for b in range(X.shape[0]):
+            h2 = torch_ops.linear(torch.tanh(U @ Xt[b]), W, 1, 1, factor=1 / math.sqrt(n))
+            fs.append((v * torch.tanh(h2)).sum() / n)
+        outs.append([float(f.detach()) for f in fs])
+        if t < T:
+            opt.zero_grad()
+            sum(torch.nn.functional.softplus(-f) for f in fs).div(len(fs)).backward()
+            opt.step()
+    return outs
+
+
+def _taus(prog, fns, m, T=T_B):
+    lay = fns["lay"]
+    return [float(np.trace(C.T @ P @ C @ Q)) for P, Q, C in (fns["grams"](m, w) for w in range(T))] if lay else []
+
+
+def _stats(prog, fns, g, m, T=T_B, B=B_B):
+    lay = fns["lay"]
+    return ([m[lay["out"](t * B + b)] for t in range(T + 1) for b in range(B)] + [m[lay["p"](0, 1)], m[lay["q"](0, 1)]]
+            + _taus(prog, fns, m, T))
+
+
+def test_claims_statements():
+    for claim in (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS):
+        assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
+    assert "Programs.GenX.MuonBatch.bGradW C act dact dl W U v i j" in MUON_BATCH_GRADIENT.lean_identity
+    assert "Programs.GenX.MuonBatch.muState" in MUON_BATCH_EXECUTED.lean_identity
+    ident = MUON_BATCH_LIMIT.lean_identity
+    # the nonsingular Gram matrix is an input condition; nondegeneracy, τ*_w > 0 and the clip are conclusions/internal
+    assert "(Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0" in ident
+    assert "NonDegenerateG" not in ident and "nzClip" not in ident
+    hyps, concl = ident.split("μ ≠ -1 →")
+    assert "tauB" not in hyps and "(∀ w < C.T, 0 < Programs.GenX.MuonBatch.tauB" in concl
+    assert "Programs.GenX.Muon.nzExec ε0" in ident and "Programs.GenX.MuonBatch.nOut act" in ident
+    assert "NONSINGULAR" in MUON_BATCH_LIMIT.statement and "0.0028" in MUON_BATCH_LIMIT.statement
+    # non-vacuity: every T and B >= 1 has a configuration with a nonsingular Gram matrix (the standard basis) and
+    # tanh / logistic meet the activation hypotheses
+    assert "∀ T B : ℕ, 0 < B → ∃ C" in MUON_BATCH_WITNESS.lean_identity
+    X = np.eye(5)
+    assert abs(np.linalg.det(X @ X.T) - 1) < 1e-12
+
+
+def test_backward_maps_are_batch_mean_gradients():
+    """muon_batch_gradient: autograd of (1/B) Σ_b ℓ(f(x_b)) equals the batch means of the per-sample backward maps."""
+    n, d, B = 9, 3, 4
+    gen = torch.Generator().manual_seed(5)
+    X = torch.randn(B, d, generator=gen, dtype=D)
+    U, W, v = (torch.randn(*s, generator=gen, dtype=D).requires_grad_(True) for s in ((n, d), (n, n), (n,)))
+    sn = math.sqrt(n)
+    fs = []
+    for b in range(B):
+        h2 = torch_ops.linear(torch.tanh(U @ X[b]), W, 1, 1, factor=1 / sn)
+        fs.append((v * torch.tanh(h2)).sum() / n)
+    sum(torch.nn.functional.softplus(-f) for f in fs).div(B).backward()
+    gW, gU, gV = torch.zeros(n, n, dtype=D), torch.zeros(n, d, dtype=D), torch.zeros(n, dtype=D)
+    with torch.no_grad():
+        for b in range(B):
+            h1 = U @ X[b]
+            h2 = W @ torch.tanh(h1) / sn
+            f = (v * torch.tanh(h2)).sum() / n
+            dl = -1 / (1 + torch.exp(f))
+            delta2 = dl * v * (1 - torch.tanh(h2) ** 2)                      # nDelta2
+            dx1 = W.T @ delta2 / sn                                           # nDx1
+            gW += torch.outer(delta2, torch.tanh(h1)) / (n * sn) / B          # nGradW
+            gU += torch.outer(dx1 * (1 - torch.tanh(h1) ** 2), X[b]) / n / B  # nGradU
+            gV += dl * torch.tanh(h2) / n / B                                 # nGradV
+    assert torch.allclose(W.grad, gW, atol=1e-14) and torch.allclose(U.grad, gU, atol=1e-14)
+    assert torch.allclose(v.grad, gV, atol=1e-14)
+
+
+def test_network_is_the_engines_muon_parameterization():
+    """The trained network is the engine's derivation for the regime actually run (one mixed optimizer: rank-capped Muon
+    on the hidden matrix — the update has rank ≤ T B, a constant, the `rank="one"` regime —, SGD on the input and readout
+    layers), multiplier-free gauge: init std 1, n^-1/2, n^-1 for W_in, W_h1, W_out; lr n, 1, n^-1; Muon eps 1. In the
+    stored gauge of the test (W = √n W_h1, v = n W_out, U = W_in): U, W, v have iid N(0, 1) entries, lr η n on U,
+    λ√n and eps ε0/√n on W, η n on v."""
+    opt = _MIXED
+    rules = parameterize(derive_for(mlp(act="tanh", biases=False), opt), opt)
+    n = lambda p: Mono.of(width=p)  # noqa: E731
+    expected = {"W_in": (Mono(), Mono(), n(1)), "W_h1": (Mono(), n(-0.5), Mono()), "W_out": (Mono(), n(-1), n(-1))}
+    for name, (mult, init, lr) in expected.items():
+        r = rules[name]
+        assert (r.multiplier, r.init_std, r.lr) == (mult, init, lr), (name, r)
+    assert rules["W_h1"].eps == Mono()
+
+
+def test_program_is_shipped_muon_training():
+    """muon_batch_executed: with the program's arrays as weights (U = [g_0, g_1, g_2], v = g_3, W), the shipped
+    EngineOptimizer (Muon on W, SGD on U, v; logistic loss, batch mean over B = 2 inputs) gives the program's outputs
+    f_(tB+b) = m[out(tB+b)] on every training input at every step t ≤ T."""
+    T, n = T_B, 48
+    prog, fns = _prog_batch()
+    lay = fns["lay"]
+    g, m, w = _run_batch(prog, n, torch.Generator().manual_seed(11), keep=True)
+    outs = _train_shipped(g, w)
+    for t in range(T + 1):
+        for b in range(B_B):
+            assert abs(outs[t][b] - m[lay["out"](t * B_B + b)]) < 1e-9, (t, b)
+    assert abs(outs[T][0] - outs[0][0]) > 1e-2                                 # training moves the network
+
+
+def test_muon_batch_limit_numeric():
+    """muon_batch_limit (T = 2, B = 2): the outputs f_(t,b), ⟨x_0, x_1⟩, ⟨δ_0, δ_1⟩ and the Frobenius moments τ_0, τ_1
+    approach the limit row map (errors shrink with the width); the pivots NonDegenerateG needs (every use of W but the
+    last) and τ*_w are positive (proved in Lean for a nonsingular Gram matrix); the limit update's singular values lie
+    in the Newton-Schulz band; with identical inputs (singular Gram matrix) the pivot of the second forward use is
+    zero."""
+    T, B = T_B, B_B
+    prog, fns = _prog_batch()
+    lay, mat, tr = fns["lay"], prog[0], prog[1]
+    c, L, z, m = _limit_m(prog, samples=40_000)
+    S, nb = lay["S"], lay["nb"]
+    # every use of W but the last: forward p < nb − 1, transposed p < S
+    for p in range(nb - 1):
+        assert L[lay["f"](p), lay["f"](p)] > 0.02, (p, L[lay["f"](p), lay["f"](p)])
+    for p in range(S):
+        assert L[lay["b"](p), lay["b"](p)] > 0.02, (p, L[lay["b"](p), lay["b"](p)])
+    targets = np.array(_stats(prog, fns, z, m))
+    taus = targets[-T:]
+    assert taus.min() > 0.01                                               # τ*_w > 0
+    # the limit update A R_w Bᵀ/n: singular values = NS image of the Nesterov input's normalised ones (claim caveat)
+    for w in range(T):
+        P, Q, C = fns["grams"](m, w)
+        R = fns["core"](m, w)
+        tau = float(np.trace(C.T @ P @ C @ Q))
+        s_in = np.linalg.svd(_psd_sqrt(P) @ C @ _psd_sqrt(Q), compute_uv=False) / (math.sqrt(tau) + EPS0)
+        s_out = np.linalg.svd(_psd_sqrt(P) @ R @ _psd_sqrt(Q), compute_uv=False)
+        above = s_in > 7 / 2500
+        assert np.all((0.68 <= s_out[above]) & (s_out[above] <= 1.21)), (w, s_in, s_out)
+    assert abs(targets[(T) * B] - targets[0]) > 0.02                       # the output moves along training
+    widths, seeds = (128, 512, 1024), 4
+    errors = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(900 + width)
+        sims = []
+        for _ in range(seeds):
+            p2, f2 = _prog_batch()
+            sims.append(_stats(p2, f2, *_run_batch(p2, width, gen)))
+        sims = np.array(sims)
+        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 0.1))
+    errors = np.array(errors)
+    assert np.all(errors[-1] < 0.15), errors
+    assert errors[-1].mean() < errors[0].mean() / 1.5, errors
+
+
+def test_singular_gram_gives_zero_pivot():
+    """Why the claim needs linearly independent inputs: with x_1 = x_0 the two forward uses of W in step 0 have the same
+    input (h1_(0,1) = h1_(0,0)), so the limit pivot of the second one is zero (the program is degenerate)."""
+    X = np.array([[1.0, 0.3, -0.2], [1.0, 0.3, -0.2]])
+    prog, fns = _prog_batch(X=X)
+    lay = fns["lay"]
+    c, L, z, m = _limit_m(prog, samples=20_000)
+    assert L[lay["f"](0), lay["f"](0)] > 0.05                                # the first use is fine
+    assert L[lay["f"](1), lay["f"](1)] < 1e-6                                # the second is the same input
+    assert [k for k in range(len(prog[0])) if _cls_g(prog[0], prog[1], k) == _cls_g(prog[0], prog[1], lay["f"](0))][:2] \
+        == [lay["f"](0), lay["f"](1)]

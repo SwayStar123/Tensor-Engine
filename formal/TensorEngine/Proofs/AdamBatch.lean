@@ -1,0 +1,75 @@
+/- Proofs of the generated claim statements of area AdamBatch (`TensorEngine/Generated/AdamBatch.lean`, generated
+   from `tensor_engine/claims/adam_batch.py`). One `<claim>_identity_holds` per claim.
+
+   The lemmas (`Proofs/AdamBatch/`): `Net` (the batch network and its batch-mean gradients), `Defs` (configuration,
+   layout, row functions, executed and ideal events, the executed Adam run), `Layout` (slots, instructions),
+   `Congr` (causality), `Exec` (the run IS the executed program), `Grad` (the gradients are those of the batch-mean
+   loss), `IdealPL` (pseudo-Lipschitz calculus; the ideal program is NETSOR⊤+), `OuterDefs` (the outer forms, regular),
+   `Consistent` (the limit outer functions), `IdealProg` (the ideal program at width n, LLN for its rows),
+   `CloseBase` / `CloseInd` (executed vs ideal: induction over the steps), `Limit` (the limit theorems), `Rank`
+   (RankStableG from the transposed pivots). They generalize `Proofs/Programs/Adam/` (batch 1) to B inputs per step. -/
+import TensorEngine.Generated.AdamBatch
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.AdamBatch.DiagThm
+import TensorEngine.Proofs.AdamBatch.Grad
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem adam_batch_gradient_identity_holds : adam_batch_gradient_identity := by
+  intro d n B act dact xs ℓ dl hact hℓ W U v
+  exact ⟨fun i => Programs.AdamBatch.gradV_hasDerivAt B xs hℓ W U v i,
+    fun i j => Programs.AdamBatch.gradW_hasDerivAt hact B xs hℓ W U v i j,
+    fun i j => Programs.AdamBatch.gradU_hasDerivAt hact B xs hℓ W U v i j⟩
+
+theorem adam_batch_executed_identity_holds : adam_batch_executed_identity := by
+  intro d c T n Ws
+  refine ⟨fun k hk i => Programs.AdamBatch.aA_col c T Ws hk i, fun i t b hb =>
+    ⟨Programs.AdamBatch.aZ_fwd c T Ws i hb, Programs.AdamBatch.aZ_out c T Ws i hb,
+      Programs.AdamBatch.aZ_bwd c T Ws i hb⟩, fun t ht => ?_⟩
+  exact Programs.AdamBatch.run_identity (c := c) (T := T) (Ws := Ws) ht
+
+theorem adam_batch_outer_consistent_identity_holds : adam_batch_outer_consistent_identity := by
+  intro d c T hc
+  exact ⟨(Programs.AdamBatch.outerPL_star T hc).1, (Programs.AdamBatch.outerPL_star T hc).2,
+    Programs.AdamBatch.consistent_star c T⟩
+
+theorem adam_batch_limit_identity_holds : adam_batch_limit_identity := by
+  intro d c T hc hP
+  have hRS := Programs.AdamBatch.rankStable_of_pivots hc T (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 hP
+  exact ⟨fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hc hRS ht hb ε hε,
+    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hc hRS sel hsel hselB hf ε hε⟩
+
+theorem adam_batch_pivots_identity_holds : adam_batch_pivots_identity := by
+  intro d c T hc hd2 hdl hfwd
+  exact Programs.AdamBatch.pivot_bI_of_fwd hc (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 hd2 hdl hfwd
+
+theorem adam_batch_tanh_logistic_identity_holds : adam_batch_tanh_logistic_identity := by
+  intro d B hB ys xs η β₁ β₂ e0 T hys hb2 hb2' he c
+  have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
+  refine ⟨hreg, fun hfwd => ?_⟩
+  have hRS := Programs.AdamBatch.rankStable_tanhCfg T hys hb2 hb2' he hfwd
+  refine ⟨Programs.AdamBatch.pivots_tanhCfg T hys hb2 hb2' he hfwd,
+    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg hRS ht hb ε hε,
+    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg hRS sel hsel hselB hf ε hε⟩
+
+theorem adam_batch_diag_pivots_identity_holds : adam_batch_diag_pivots_identity := by
+  intro d c T hc hdiag hη hinj hd hd2 hdl hb0 hb1 t ht b hb
+  obtain ⟨σ, lam, hD⟩ := Programs.AdamBatch.DiagInputs.data (c := c) hdiag
+  exact Programs.AdamBatch.diag_pivots hD hc (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 hη hinj hd hd2 hdl hb0 hb1 t ht b hb
+
+theorem adam_batch_tanh_diag_identity_holds : adam_batch_tanh_diag_identity := by
+  intro d B hB ys xs η β₁ β₂ e0 T hys hη hb0 hb1 hb2 hb2' he c hdiag
+  have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
+  have hp := Programs.AdamBatch.diag_pivots_tanhCfg T hys hb2 hb2' he hη hb0 hb1 hdiag
+  have hRS := Programs.AdamBatch.rankStable_of_pivots hreg T (Programs.AdamBatch.outerPL_star T hreg).1
+    (Programs.AdamBatch.outerPL_star T hreg).2 (fun t ht b hb => (hp t ht b hb).2)
+  exact ⟨hreg, fun t ht b hb => hp t ht b hb,
+    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg hRS ht hb ε hε,
+    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg hRS sel hsel hselB hf ε hε⟩
+
+end TensorEngine

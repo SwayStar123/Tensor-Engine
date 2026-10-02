@@ -6,6 +6,16 @@ namespace TensorEngine.Coefficients.DeepTransformerAdam
 
 open TensorEngine.Coefficients
 
+/- Assumptions the certified coefficients are composed under (not proved in Lean):
+    gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
+    value_independence: values at different attended keys are uncorrelated at init
+    vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
+    gradient_independence: backward weights independent of the forward ones (exact at init)
+    one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
+    init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A
+    readout_mean_lower_bound: ms(T) >= (E T)^2 (Jensen), E T_i = n E[W_ij G_j] by exchangeability over the n units in the width limit; equality when the incoherent part n s^2 E G^2 vanishes
+    readout_term_noncancellation: the certified term is the source-only change (the bias / gain update alone) rotated through W(0), not the total change of the readout's input; its non-cancellation against the other changes (Dshared[h1], weight updates) is NOT certified
+-/
 /-- Not certified (reason), recorded for the report:
     mu[embed]: gradient of embed: gradient of stream: a sum over 2 uses (no reading)
     mu[ln_attn]: gradient of ln_attn: gradient of ln_attn: a sum over 3 uses (no reading)
@@ -20,7 +30,6 @@ open TensorEngine.Coefficients
     mu[ln_mlp]: gradient of ln_mlp: backward through ln_f: norm backward has only an init lower bound (rms_norm_backward_lower_init), no law of the input gradient
     mu[W_up]: gradient of W_up: backward through ln_f: norm backward has only an init lower bound (rms_norm_backward_lower_init), no law of the input gradient
     mu[W_down]: gradient of W_down: backward through ln_f: norm backward has only an init lower bound (rms_norm_backward_lower_init), no law of the input gradient
-    sigma[unembed]: witness path binds through local row 'term of Dlocal[unembed]'; update row 'term of Dshared[ln_f]'
     alpha[scores]: multiplier: binds through requirement row 'input of softmax probs must be O(1)'
     alpha[res_attn]: multiplier: binds through requirement row 'branches of res_attn summed over depth stay within the stream's scale at init'; stream row 'change of stream stream' (depth_alignment)
     alpha[res_mlp]: multiplier: binds through requirement row 'branches of res_mlp summed over depth stay within the stream's scale at init'; stream row 'change of stream stream' (depth_alignment)
@@ -112,7 +121,15 @@ def certificate : Certificate where
       ⟨(74897/50000000000000000000), 69995000000000⟩⟩,
     ⟨"mu[unembed] side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
       (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.mul (.mul (.mul (.mul (.lit (-1/2)) (.inv (.add (.lit 1) (.neg (.inv (.theta 11)))))) (.inv (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 16) (.theta 16))) (.mul (.theta 0) (.theta 0))) ⟨(19947/200000), (3191539/500000)⟩))) (.theta 11)) (.theta 14)))) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 16) (.theta 16))) (.mul (.theta 0) (.theta 0))) ⟨(19947/200000), (3191539/500000)⟩)) (.inv (.theta 11))),
-      ⟨(151183/100000000000), (638299/100000)⟩⟩
+      ⟨(151183/100000000000), (638299/100000)⟩⟩,
+    -- sigma[unembed]: Theta(1) from step 1; witness rows 184: term of Dshared[ln_f], 193: term of Dlocal[unembed], 194: unembed changes by O(1) per step, (readout of ln_f's update through the identity)
+    --   claims: cross_entropy_uniform_gradient, linear_backward_random, linear_init_forward, residual_forward, rms_norm_output, rms_norm_output_lower, first_step_descent, adam_first_step_pairing, adam_step_lower, gaussian_regression; assumptions: vanishing_logits, gradient_independence, gp_limit, init_independence, readout_mean_lower_bound, readout_term_noncancellation, one_sample_one_position
+    ⟨"sigma[unembed]: ms(change of unembed = W (F(s + k ds) - F(s)) through the update of ln_f) at step 1, lower bound",
+      (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩))) (.inv (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv .pi)) (.inv (.theta 12))) (.mul (.theta 13) (.theta 13))) ⟨(1101/1000000), (797879/500000)⟩))) (.theta 14))) (.add (.lit 1) (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩))) (.inv (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv .pi)) (.inv (.theta 12))) (.mul (.theta 13) (.theta 13))) ⟨(1101/1000000), (797879/500000)⟩))) (.theta 14)))) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.mul (.inv (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv (.add (.lit 1) (.neg (.inv (.theta 11))))))) (.mul (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩) (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩))) (.mul (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv .pi)) (.inv (.theta 12))) (.mul (.theta 13) (.theta 13))) ⟨(1101/1000000), (797879/500000)⟩) (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv .pi)) (.inv (.theta 12))) (.mul (.theta 13) (.theta 13))) ⟨(1101/1000000), (797879/500000)⟩))) (.inv (.theta 11))) (.mul (.theta 15) (.theta 15))) (.mul (.theta 12) (.theta 12))),
+      ⟨(367957/100000000000000000000000000), 22280200000000⟩⟩,
+    ⟨"sigma[unembed] side: k E|u| E|x| - eps > 0 (Adam step 1 sign-like on the gradient entries)",
+      (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩))) (.inv (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv .pi)) (.inv (.theta 12))) (.mul (.theta 13) (.theta 13))) ⟨(1101/1000000), (797879/500000)⟩))) (.theta 14))) (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩)) (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 11))))) (.inv .pi)) (.inv (.theta 12))) (.mul (.theta 13) (.theta 13))) ⟨(1101/1000000), (797879/500000)⟩)),
+      ⟨(219607/1000000000), (509293/100000)⟩⟩
   ]
 
 /-- Kernel evaluation of the exact interval checker on the certificate. -/
