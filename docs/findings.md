@@ -86,24 +86,18 @@ behaviour dumps byte for byte.
 - **Hand-built groups that name no transform still run Adam** (`torch_precond.LEGACY_DIRECTION`): protected tests
   (`test_claims_schedules`, `test_programs_training`) build such groups. The engine's own groups always carry their
   transform.
-- **Roles from structure, not fan growth.** `calculus._is_hidden` (both fans grow) and `Sphere`'s input test (fixed
-  fan-in) are replaced by `roles.structural_roles`: a matrix use is INPUT if its input depends on the data alone (no
-  parameter upstream, frozen ones included), READOUT if no matrix parameter lies between its output and a loss
-  input, else HIDDEN; a matrix with several uses takes the first of INPUT, READOUT, HIDDEN (a tied embedding / head
-  stays INPUT, as before). `Sphere` is now an `Assignment` (role -> optimizer, `Manifold` or None; HyperP / nGPT /
-  synthesis are preset data in `geometry.py`, equal to their `Sphere(...)` on the reference graphs). Where the two
-  definitions differ:
-  - **HDiT's `time_in`** (reads the width-growing Fourier features: both fans grow, but its input is data) was
-    hidden, now INPUT. Under HyperP (`exclude_input`) it leaves the sphere and runs Adam: derived mu n^-1/2 -> n^-1
-    (sign-like structure instead of flat), lr 1 (an angle) -> n^-1, eps n^-1, wd n. Derivation dump: only
-    `hdit / hyperp` changes (that parameter's line and table rows; the tables' column widths move with it). The real
-    HDiT's Fourier width is fixed, where both definitions agree; the test graph grows it.
-  - **LoRA's A (width -> rank) and B (rank -> width)** had a fixed fan, so the proxy made them edges (A: AdamH on the
-    sphere; B: an "input" kept off the sphere by `exclude_input`, though B is zero-initialised and off it anyway). Both
-    sit between hidden activations: HIDDEN, so under HyperP A runs MuonH. Not in any dump (the traced LoRA graph is
-    printed without an optimizer); the cross-architecture LoRA HyperP arms change (not rerun).
-  - **A router-like d -> experts matrix** is HIDDEN (was an edge). No current model has one.
-  No other parameter of the dumped or traced graphs (MLP, GPT, Llama, CNN, ViT, ResNet, HDiT, LoRA) changes role.
+- **Assignment by geometry, not by role.** `calculus._is_hidden` and `Sphere`'s input test are replaced by
+  `param_geometry`: each parameter's operator geometry (the input's norm, "ℓ1" for a one-hot / position-index lookup
+  else "RMS", and which scaling axes its fans grow along; a tied matrix has its stored fans). No role labels: a
+  `calculus.Assignment` is an ordered list of (predicate on geometry, optimizer, manifold or None), first match
+  wins, and the HyperP / nGPT / synthesis presets in `geometry.py` are such lists; `Sphere(direction, edge, per, step,
+  exclude_input)` builds the same predicates (vectors -> direction's vector rule; a fixed fan-in -> edge, off the
+  sphere if `exclude_input`; both fans growing -> direction; any other matrix -> edge). This reproduces the
+  pre-refactor treatment exactly (derivation dump identical to before the branch): LoRA's A (d -> r) is treated like a
+  head (AdamH on the sphere under HyperP), B (r -> d, zero init) like a stem, a router (d -> experts) like a head,
+  HDiT's `time_in` (dense input of growing width) like a hidden matrix, and ViT's patch projection, ResNet's stem and
+  one-hot embeddings (fixed fan-in) stay off HyperP's sphere. (An intermediate commit on this branch derived
+  input / hidden / readout roles from data flow; replaced, by design: treatment follows the operator's geometry.)
 - **Transforms state their assumptions** (`Transform.assumes`, `assumptions.Stated`): `Orthogonal` declares the
   flat singular spectrum over its rank (`calculus.FLAT_SPECTRUM`, "Two unstated assumptions" below), a graft its
   components'; `derive_for` adds those of the transforms the trained parameters run to `Derivation.stated`

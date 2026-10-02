@@ -49,7 +49,7 @@ from . import rules
 from .assumptions import Beta, GradientScale, Stated, Structure
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
-from .roles import Role, structural_roles
+from .param_geometry import ParamGeometry, param_geometry
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = ("stream", "residual")
@@ -68,7 +68,7 @@ class ParamResult:
     mu: Mono | None      # effective weight entry change per step (None: frozen, `Param.trainable`)
     grad_out: Mono       # loss-gradient scale of the op's output
     activation: Mono     # activation multiplying the parameter in its gradient
-    role: Role           # structural role (`roles.structural_roles`), which an optimizer assignment reads
+    geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
 
     @property
@@ -274,23 +274,23 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter (and its
-    structural role, `roles.structural_roles`). ``Derivation.stated`` gains the assumptions of the transforms the
+    geometry, `param_geometry`). ``Derivation.stated`` gains the assumptions of the transforms the
     trained parameters run (`calculus.Transform.assumes`)."""
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
-    roles = structural_roles(graph)
+    geometry = param_geometry(graph)
     used = tuple(s for name, p in graph.params.items() if p.trainable
-                 for s in optimizer.transform_for(p, roles[name]).assumes)
+                 for s in optimizer.transform_for(p, geometry[name]).assumes)
     d.stated = tuple(dict.fromkeys(d.stated + used))
     return d
 
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
-    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its structural role)."""
+    """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry)."""
     from dataclasses import replace
-    roles = structural_roles(graph)
-    structures = tuple((name, optimizer.structure_for(p, roles[name])) for name, p in graph.params.items())
+    geometry = param_geometry(graph)
+    structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
-                  if (rank := optimizer.rank_for(p, roles[name])) is not None)
+                  if (rank := optimizer.rank_for(p, geometry[name])) is not None)
     return replace(assumptions, update_alignment=optimizer.update_structure, structures=structures, update_ranks=ranks)
 
 
@@ -676,7 +676,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         acts = fwd
     grad = _backward(graph, acts, scales, ctx)
     params = {}
-    roles = structural_roles(graph)
+    geometry = param_geometry(graph)
     uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
     for op in graph.ops:
         if op.param is None:
@@ -693,7 +693,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         s = scales[name]
         # A shared parameter's gradient sums its uses; its scale is that of the largest.
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, roles[name], structure)
+        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, geometry[name], structure)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

@@ -6,10 +6,9 @@ The three are independent choices, and any combination is derived by the engine:
   "normalized" (nGPT: the stream stays at unit RMS and each block moves it by a learned step,
   h <- Norm(h + a (block(h) - h)); see `Graph.residual(normalized=...)`).
 * ``optimizer``: an engine optimizer descriptor. Hypersphere optimizers are `calculus.Assignment`s (data
-  below): each structural role (input / hidden / readout matrix, vector; `roles.Role`, derived from the
-  graph) gets an optimizer and optionally a `Manifold`, the sphere it stays on at its init radius: per
-  matrix (HyperP) or per row (nGPT), with a normalised step (lr is an angle, HyperP) or the transform's raw
-  step (nGPT).
+  below): predicates on each parameter's geometry (`param_geometry`: which fans grow, the input's norm) give it
+  an optimizer and optionally a `Manifold`, the sphere it stays on at its init radius: per matrix (HyperP) or
+  per row (nGPT), with a normalised step (lr is an angle, HyperP) or the transform's raw step (nGPT).
 * ``gauge``: where scale lives. "mup" puts it in init stds; "unit" (unit scaling, u-muP) keeps every
   stored weight at unit scale and moves scale into forward multipliers, so an Adam lr acts as a
   relative step at init. On a sphere the dynamics do not depend on the gauge.
@@ -22,21 +21,21 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .calculus import ADAM, MUON, Assignment, Manifold, Optimizer
+from .param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector
 from .parameterize import Gauge, MultiplierFree, UnitInit
-from .roles import Role
 
 SPHERE = Manifold()                                   # per-matrix sphere, normalised steps (lr is an angle)
 ROW_SPHERE_RAW = Manifold(per="row", step="raw")      # every row on its sphere, raw steps then retraction
 
-# HyperP (ArchScale): MuonH for hidden matrices, AdamH for the head, the input embedding off the sphere
-HYPERP = Assignment({Role.HIDDEN: (MUON, SPHERE), Role.READOUT: (ADAM, SPHERE), Role.INPUT: (ADAM, None),
-                     Role.VECTOR: (ADAM, None)}, "hyperp")
+# HyperP (ArchScale): vectors Adam; a fixed fan-in (the one-hot token embedding) off the sphere with Adam;
+# both fans growing MuonH; the rest (a fixed fan-out: the head) AdamH
+HYPERP = Assignment([(is_vector, ADAM, None), (fixed_fan_in, ADAM, None), (both_fans_grow, MUON, SPHERE),
+                     (is_matrix, ADAM, SPHERE)], "hyperp")
 # nGPT: every matrix row on the unit sphere, raw Adam steps then retraction
-NGPT = Assignment({Role.HIDDEN: (ADAM, ROW_SPHERE_RAW), Role.READOUT: (ADAM, ROW_SPHERE_RAW),
-                   Role.INPUT: (ADAM, ROW_SPHERE_RAW), Role.VECTOR: (ADAM, None)}, "ngpt")
-# HyperP's normalised sphere steps for every matrix (MuonH hidden, AdamH input and readout)
-SYNTHESIS = Assignment({Role.HIDDEN: (MUON, SPHERE), Role.READOUT: (ADAM, SPHERE), Role.INPUT: (ADAM, SPHERE),
-                        Role.VECTOR: (ADAM, None)}, "synthesis")
+NGPT = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "ngpt")
+# HyperP's normalised sphere steps for every matrix (MuonH where both fans grow, AdamH elsewhere)
+SYNTHESIS = Assignment([(is_vector, ADAM, None), (both_fans_grow, MUON, SPHERE), (is_matrix, ADAM, SPHERE)],
+                       "synthesis")
 
 
 @dataclass(frozen=True)

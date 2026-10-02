@@ -30,7 +30,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Violations:
    - one primitive in ~9 files and ~150 `kind` dispatch sites;
    - optimizer semantics in 4 places, already drifted;
-   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers;
+   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers (resolved 2026-10-02: treatment
+     follows the operator's geometry by design, so a LoRA A or a router is treated by its fans, like a head);
    - Sphere vectors hardcoded to Adam;
    - causal attention, one-hot inputs and the residual-stream structure hardwired in execution;
    - frontend pass-throughs with wrong semantics (cos / sin / log, BatchNorm, pooling);
@@ -53,12 +54,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        execution)~~ (done 2026-10-02: param groups carry the transform; Muon's execution knowledge in
        `newton_schulz.py`; the TP limit's update rules are a registry keyed by transform class);
      - ~~`roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
-       Assignment, with HyperP's assignment as preset data~~ (done 2026-10-02: `roles.structural_roles`,
-       `calculus.Manifold` / `Assignment`, presets in `geometry.py`; findings 2026-10-02). Open: re-run the
-       LoRA HyperP arms (A now runs MuonH, as a hidden matrix); `claims/coefficient_certificates._transform`
-       still maps optimizer names to "sgd"/"adam"/"muon" (formalization team's module: read
-       `Chain.transform_for` instead); old experiments read `g["direction"]` from engine groups (now
-       `g["transform"]`) and `experiments/update_gain.py` picks hidden matrices by the fan proxy;
+       Assignment, with HyperP's assignment as preset data~~ (done 2026-10-02, by design differently: no role
+       labels; `param_geometry` describes each operator (input norm, fans' growth), `calculus.Assignment` is
+       predicates on it, presets in `geometry.py`; findings 2026-10-02). Open: `claims/coefficient_certificates.
+       _transform` still maps optimizer names to "sgd"/"adam"/"muon" (formalization team's module: read
+       `Chain.transform_for` instead);
      - nGPT residual as norm∘lerp;
      - typed Assumptions (done 2026-10-02: `tensor_engine/assumptions.py`, one `StrEnum` per vocabulary:
        `Structure`, `Coherence`, `Propagation`, `GradientScale`, plus `Beta` for a fractional coherence;

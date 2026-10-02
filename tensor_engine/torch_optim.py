@@ -46,16 +46,16 @@ def _angle(a: torch.Tensor, b: torch.Tensor) -> float:
     return 2 * math.asin(min((a / a.norm() - b / b.norm()).norm().item() / 2, 1.0))
 
 
-def update_config(optimizer: Optimizer, param, role, side: str = "in") -> dict:
-    """How the engine descriptor updates one parameter (``param``: the engine Param; ``role``: its structural role,
-    `roles.structural_roles`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
+def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> dict:
+    """How the engine descriptor updates one parameter (``param``: the engine Param; ``geometry``: its
+    `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
     per-row sphere, "in" or "out": `torch_bridge.stream_sides`): the transform it runs (read from the descriptor,
     so the executed update is the one the rules were derived for) and its manifold, if any. ``direction``: the
     transform's name, for display and older scripts only (`EngineOptimizer` runs ``transform``)."""
-    transform = optimizer.transform_for(param, role)
+    transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
         raise ValueError(f"no torch execution for {optimizer.name} (transform {transform})")
-    manifold = optimizer.manifold_for(param, role)
+    manifold = optimizer.manifold_for(param, geometry)
     config = {"transform": transform, "direction": transform.name, "side": side}
     if manifold is None:
         return {**config, "sphere": False, "per": "matrix", "step": "raw"}

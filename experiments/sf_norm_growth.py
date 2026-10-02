@@ -22,7 +22,7 @@ import torch
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from tensor_engine import derive_for, parameterize
 from tensor_engine.geometry import PRESETS
-from tensor_engine.roles import Role, structural_roles
+from tensor_engine.param_geometry import both_fans_grow, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tests.models import deep_transformer
@@ -44,8 +44,8 @@ def main():
     groups = param_groups(model, 1.0, 1e-12, optimizer=geometry.optimizer)
     ratio = [g["lr"] for g in groups]
     opt = EngineOptimizer(groups, schedule_free=True)
-    roles = structural_roles(graph)
-    hidden = [g["params"][0] for g in groups if roles[g["name"].rsplit("__", 1)[0]] == Role.HIDDEN]
+    geometry = param_geometry(graph)
+    hidden = [g["params"][0] for g in groups if both_fans_grow(geometry[g["name"].rsplit("__", 1)[0]])]
     norms0 = [p.norm().item() for p in hidden]
     rng = np.random.default_rng(0)
     eta = 2 ** args.log2_lr
