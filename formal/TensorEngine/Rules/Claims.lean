@@ -215,6 +215,22 @@ def CROSS_ENTROPY_UNIFORM_GRADIENT : Claim :=
 def DEEP_MLP_INIT : Claim :=
   { name := "deep_mlp_init", terms := [], constants := [] }
 
+/-- `dropout_forward` -/
+def DROPOUT_FORWARD : Claim :=
+  { name := "dropout_forward", terms := [[("x", (1 : Rat))], [("x", (1 : Rat)), ("ratio", (1 : Rat))]], constants := [] }
+
+/-- `dropout_fresh_pair` -/
+def DROPOUT_FRESH_PAIR : Claim :=
+  { name := "dropout_fresh_pair", terms := [], constants := [] }
+
+/-- `dropout_noise` -/
+def DROPOUT_NOISE : Claim :=
+  { name := "dropout_noise", terms := [[("x", (1 : Rat)), ("ratio", (1 : Rat))]], constants := [] }
+
+/-- `dropout_noise_sum` -/
+def DROPOUT_NOISE_SUM : Claim :=
+  { name := "dropout_noise_sum", terms := [[("size", (1 / 2 : Rat)), ("w", (1 : Rat)), ("x", (1 : Rat)), ("ratio", (1 : Rat))]], constants := [] }
+
 /-- `envelope_certificate` -/
 def ENVELOPE_CERTIFICATE : Claim :=
   { name := "envelope_certificate", terms := [], constants := [] }
