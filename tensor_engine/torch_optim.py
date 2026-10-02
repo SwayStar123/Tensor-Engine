@@ -1,10 +1,11 @@
 """Execute an engine optimizer descriptor (Adam, Muon, Sphere(...)) on PyTorch parameters.
 
 Every param group carries, besides ``lr`` (and ``eps``), how its parameter is updated:
-``direction`` (the name of its transform's executor, `torch_precond.EXECUTORS`: "adam", "muon", ...) and
-``transform_args`` (the transform's own parameters), ``sphere`` (kept at its init radius), ``per`` ("matrix" or
-"row") and ``step`` ("normalized", the default as in `Sphere`: the step is rescaled to lr * radius;
-"raw": the direction's own step), and ``out_ndim``: how many leading dims are output dims (the rest
+``transform`` (the `calculus.Transform` it runs, which executes itself; a group may instead name it by
+``direction``, its `Transform.name`, with ``transform_args``: `torch_precond.group_transform`), ``sphere``
+(kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
+`calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step), and
+``out_ndim``: how many leading dims are output dims (the rest
 are the fan-in), so a (heads, head_dim, d_model) weight is treated as a (heads * head_dim, d_model)
 matrix; ``side``: for per="row", which vectors are unit: "in" (fan-in vectors, rows) or "out" (fan-out
 vectors, columns). nGPT normalises the vectors along the model (residual stream) dimension, which is
@@ -21,9 +22,9 @@ from collections import deque
 import torch
 
 from .claims import CONFINEMENT_NULL_SPREAD
-from .calculus import ADAM, Optimizer, Sphere
-from .torch_precond import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
-from .torch_precond import executor_for, executor_named
+from .calculus import Optimizer
+from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
+from .torch_precond import group_transform
 from .walk import filter_walk, lag_correlation, momentum_filter
 from .walk import noise_walk as derived_walk
 
@@ -45,36 +46,22 @@ def _angle(a: torch.Tensor, b: torch.Tensor) -> float:
     return 2 * math.asin(min((a / a.norm() - b / b.norm()).norm().item() / 2, 1.0))
 
 
-def _direction(opt: Optimizer, matrix: bool) -> tuple[str, dict]:
-    """How this optimizer executes on a parameter: its transform's executor (`torch_precond.EXECUTORS`,
-    by name) and the transform's own parameters (read from the descriptor, so the executed update is
-    the one the rules were derived for). Vectors follow the chain's vector rule (SGD under SGD, sign
-    under Lion, else Adam)."""
-    transform = getattr(opt, "transform", None)
-    if not matrix:
-        transform = getattr(opt, "vectors", transform)
-    executor = executor_for(transform, matrix)
-    if executor is None:
-        raise ValueError(f"no torch execution for {opt.name} (transform {transform})")
-    fell_back = executor is not executor_for(transform)        # a vector run by Adam: no transform args
-    return executor.name, ({} if fell_back else executor.args(transform))
-
-
-def update_config(optimizer: Optimizer, param, matrix: bool, side: str = "in") -> dict:
+def update_config(optimizer: Optimizer, param, side: str = "in") -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``side``: which of
     its vectors run along the residual stream, the unit vectors of a per-row sphere, "in" or "out":
-    `torch_bridge.stream_sides`)."""
-    if isinstance(optimizer, Sphere):
-        inner = optimizer.direction_for(param) if matrix else ADAM
-        kind, args = _direction(inner, matrix)
-        return {"direction": kind, "transform_args": args, "sphere": matrix and optimizer.on_sphere(param),
-                "per": optimizer.per, "step": optimizer.step, "side": side}
-    kind, args = _direction(optimizer, matrix)
-    return {"direction": kind, "transform_args": args, "sphere": False, "per": "matrix", "step": "raw", "side": side}
+    `torch_bridge.stream_sides`): the transform it runs (read from the descriptor, so the executed update is
+    the one the rules were derived for) and its manifold, if any."""
+    transform = optimizer.transform_for(param)
+    if not transform.executable:
+        raise ValueError(f"no torch execution for {optimizer.name} (transform {transform})")
+    manifold = optimizer.manifold_for(param)
+    if manifold is None:
+        return {"transform": transform, "sphere": False, "per": "matrix", "step": "raw", "side": side}
+    return {"transform": transform, "sphere": True, "per": manifold.per, "step": manifold.step, "side": side}
 
 
 class EngineOptimizer(torch.optim.Optimizer):
-    """Any executed transform's direction (`torch_precond.EXECUTORS`), optionally on a sphere of the
+    """Any executable transform's direction (`calculus.Transform.execute`), optionally on a sphere of the
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
 
@@ -129,7 +116,7 @@ class EngineOptimizer(torch.optim.Optimizer):
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
                  sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
                  anytime: bool = False, average_power=8.0, window: int = 100, check_every: int = 25):
-        defaults = dict(betas=betas, momentum=momentum, eps=eps, direction="adam", sphere=False,
+        defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in")
         super().__init__(groups, defaults)
         self.schedule_free, self.sf_beta, self.sf_r = schedule_free, sf_beta, sf_r
@@ -165,13 +152,13 @@ class EngineOptimizer(torch.optim.Optimizer):
                     self.sphere_ratio.append(ratio)
                     rows = p.shape[:g["out_ndim"]].numel()
                     config = {k: v for k, v in g.items()
-                              if k in ("direction", "sphere", "per", "step", "side", "transform_args")}
+                              if k in ("transform", "sphere", "per", "step", "side")}
                     key = (rows, p.numel() // rows, repr(sorted(config.items())), g["betas"], g["momentum"])
                     if key not in walks:
                         walks[key] = derived_walk(*key[:2], config, (window,), betas=g["betas"],
                                                   momentum=g["momentum"], schedule_free=schedule_free)[window]
                     self.walk_window.append(walks[key])
-                    kappa, r = lag_correlation(*momentum_filter(g["direction"], g["betas"], g["momentum"],
+                    kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"], g["momentum"],
                                                                 schedule_free))
                     self.walk_filters.append((walks[key] / filter_walk(window, kappa, r), kappa, r))
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
@@ -192,6 +179,15 @@ class EngineOptimizer(torch.optim.Optimizer):
             self.params = [p for g in self.param_groups for p in g["params"]]
             self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
             self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
+
+    def add_param_group(self, group: dict) -> None:
+        """A group runs its ``transform`` (or the one it names: `torch_precond.group_transform`)."""
+        super().add_param_group(group)
+        group = self.param_groups[-1]
+        group["transform"] = group_transform(group)
+        if not group["transform"].executable:
+            raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
+                             f"{group['transform']}")
 
     @property
     def angle(self) -> float:
@@ -346,11 +342,10 @@ class EngineOptimizer(torch.optim.Optimizer):
         without it the state is left untouched (a probe of the step the optimizer would take)."""
         rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
         t = state["t"] if commit else state["t"] + 1
-        # the executor keeps its moments in the parameter's state; a probe runs on a copy
+        # the transform keeps its moments in the parameter's state; a probe runs on a copy
         s = state if commit else {k: v.clone() if torch.is_tensor(v) else v for k, v in state.items()}
-        u = executor_named(group["direction"]).step(g.reshape(rows, -1), s, t, group["betas"], group["eps"],
-                                                    group["momentum"], self.schedule_free,
-                                                    **group.get("transform_args", {}))
+        u = group["transform"].execute(g.reshape(rows, -1), s, t, group["betas"], group["eps"], group["momentum"],
+                                       self.schedule_free)
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
         return u

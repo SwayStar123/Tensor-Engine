@@ -23,7 +23,8 @@ From that the module derives what the engine otherwise configures:
   batch x positions): SGD and Muon give finite-rank updates built from the uses' own inputs, Adam an
   entrywise function of them; all act coherently ("aligned") on the use's current input, because
   that input is correlated with its own past inputs. Compared with the optimizer's configured
-  structure: Muon's "flat" assumes rank ~ n (batch x positions >~ n), which the TP limit is not in.
+  structure: a "flat" update of uncapped rank (e.g. Muon's) assumes rank ~ n (batch x positions >~ n),
+  which the TP limit is not in.
 * `first_steps`: exact-zero dataflow over steps: from which step each tensor changes and each
   parameter updates (e.g. a zero-init readout leaves the hidden layers' first update exactly zero).
 
@@ -300,22 +301,6 @@ class UpdateStructure:
         return f"{self.param:12s} {self.kind:6s} TP: {self.derived:8s} configured: {self.configured:8s}{mark}  {self.note}"
 
 
-def _direction(optimizer, param: Param) -> str:
-    from .calculus import Chain, Elementwise, Identity, Orthogonal, Sphere
-    if isinstance(optimizer, Sphere):
-        return _direction(optimizer.direction_for(param), param)
-    transform = getattr(optimizer, "transform", None)
-    if not param.is_matrix and isinstance(optimizer, Chain):
-        transform = optimizer.vectors
-    if isinstance(transform, Identity):
-        return "sgd"
-    if isinstance(transform, Elementwise):
-        return "adam"
-    if isinstance(transform, Orthogonal):
-        return "muon"
-    return type(transform).__name__.lower()
-
-
 def update_structures(graph: Graph, optimizer, first: dict | None = None) -> list[UpdateStructure]:
     """Each matrix's update structure in the TP limit vs the optimizer's configured one.
 
@@ -341,12 +326,11 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
             if cross:
                 note += f"; independent of {', '.join(cross)}'s inputs"
             notes.append(note)
-        direction = _direction(optimizer, p)
-        derived = "aligned"
+        configured = optimizer.structure_for(p)
         msg = "; ".join(notes)
-        if direction == "muon" and kind_of(p) == "nn":
+        if configured == "flat" and optimizer.rank_for(p) is None and kind_of(p) == "nn":    # rank ~ every fan
             msg = "rank B*P, not min(n_in, n_out); " + msg
-        out.append(UpdateStructure(name, kind_of(p), derived, optimizer.structure_for(p), [o.output.name for o in uses], msg))
+        out.append(UpdateStructure(name, kind_of(p), "aligned", configured, [o.output.name for o in uses], msg))
     return out
 
 

@@ -7,17 +7,24 @@ matrix-preconditioned optimizers"), each primitive says
   * ``eps``: the scale of the quantity its damping is added to (damping must track it);
   * ``structure``: how Q(G) acts on inputs (`rules.update_gains`), which the derivation uses.
 Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenvalue lambda = ||G||_F^2.
+Momentum and EMAs change no exponents.
 
-Momentum and EMAs change no exponents. Vectors (biases, gains) use SGD under SGD and Adam otherwise.
-`Chain` turns a primitive into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains, and
+A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass:
+its exponents (above), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
+(display only), and its execution: ``executable``, ``execute`` (the update direction on torch tensors; the
+torch code is in `torch_precond`, imported only when executing), ``momentum_filter`` and ``correlation_map``
+(the two pieces of its derived pure-noise walk, `walk.py`).
+
+`Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains, and
 `Sphere` wraps any of them in a fixed-radius manifold (HyperP, nGPT).
 """
 from __future__ import annotations
 
 import itertools
+import math
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
@@ -38,6 +45,14 @@ class Optimizer:
     name = "optimizer"
     normalises_gradient = True     # update size independent of the gradient's scale (see sde.py)
     update_structure = "aligned"   # spectral structure of matrix updates (Assumptions.update_alignment)
+
+    def transform_for(self, param) -> Transform:
+        """The transform this parameter's updates run."""
+        raise NotImplementedError
+
+    def manifold_for(self, param) -> Manifold | None:
+        """The manifold this parameter is kept on (None: unconstrained)."""
+        return None
 
     def structure_for(self, param) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
@@ -63,8 +78,27 @@ class Optimizer:
         return -lr
 
 
+# ----- transforms ------------------------------------------------------------------------------------------
+
+def _ema_filter(betas, momentum) -> tuple[float, float, float]:
+    """An EMA first moment: h_0 = h_k / beta1^k = 1 - beta1."""
+    b1 = betas[0]
+    return 1 - b1, 1 - b1, b1
+
+
+def _linear_map(rows: int, cols: int) -> Callable:
+    """Linear directions (and, assuming slowly varying statistics, Adam / Shampoo / SOAP preconditioning)."""
+    return lambda rho: rho
+
+
 class Transform:
+    """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
     structure = "aligned"
+    executable = False      # whether `execute` runs this instance on torch tensors
+
+    @property
+    def name(self) -> str:
+        raise NotImplementedError
 
     def entry(self, g: Mono, fi: Mono, fo: Mono) -> Mono:
         raise NotImplementedError
@@ -72,23 +106,81 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
+    def vectors(self) -> Transform:
+        """The transform vector parameters (biases, gains) run under this optimizer."""
+        raise NotImplementedError
 
+    def transposed(self) -> Transform:
+        """This transform for the matrix stored transposed (rows = fan-in); the same unless it is sided."""
+        return self
+
+    def execute(self, g, state: dict, t: int, betas, eps: float, momentum: float, schedule_free: bool, **hyper):
+        """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
+        ``state`` (`torch_precond`). ``schedule_free``: no first moment (schedule-free's z step); ``hyper``: the
+        executing optimizer's own settings (``stat_beta``, ``every``)."""
+        raise NotImplementedError(f"no torch execution for transform {self}")
+
+    def momentum_filter(self, betas, momentum: float) -> tuple[float, float, float]:
+        """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
+        without schedule-free (`walk.py`)."""
+        raise NotImplementedError(f"no torch execution for transform {self}")
+
+    def correlation_map(self, rows: int, cols: int) -> Callable:
+        """f: the executed direction's correlation as a function of its input's (`walk.py`)."""
+        raise NotImplementedError(f"no torch execution for transform {self}")
+
+    def _executed(self) -> None:
+        if not self.executable:
+            raise NotImplementedError(f"no torch execution for transform {self}")
+
+
+@dataclass(frozen=True)
 class Identity(Transform):
-    """SGD: Q(G) = G."""
+    """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
+    executable = True
+
+    @property
+    def name(self):
+        return "sgd"
 
     def entry(self, g, fi, fo):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
         return out
+
+    def vectors(self):
+        return self
+
+    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+        from .torch_precond import _sgd
+        return _sgd(g, state, t, betas, eps, momentum, schedule_free)
+
+    def momentum_filter(self, betas, momentum):
+        return 1.0, 1.0, betas[0]
+
+    def correlation_map(self, rows, cols):
+        return _linear_map(rows, cols)
 
 
 @dataclass(frozen=True)
 class Elementwise(Transform):
     """Adam / sign descent / Lion / Adafactor: every entry normalised by its own scale, so entries are
     O(1). ``power``: the power of g its damping is added to (Adam: sqrt(v) + eps, power 1;
-    Adafactor: v + eps1, power 2); ``damped=False`` for sign descent and Lion."""
+    Adafactor: v + eps1, power 2); ``damped=False`` for sign descent and Lion (executed as Lion).
+    Vectors run the same transform (Adafactor's unfactored second moment for vectors keeps its damping
+    on v). Adafactor (power 2) is not executed."""
     power: int = 1
     damped: bool = True
     structure = "sign"
+
+    @property
+    def name(self):
+        if self.power != 1:
+            return "adafactor"
+        return "adam" if self.damped else "lion"
+
+    @property
+    def executable(self):
+        return self.power == 1
 
     def entry(self, g, fi, fo):
         (out,) = (ADAM_STEP_BOUND if self.damped else SIGN_STEP).exponent(grad=g)
@@ -100,6 +192,28 @@ class Elementwise(Transform):
         (root,) = ADAM_DAMPING.exponent(grad=g)       # the exponent of sqrt(v); Adafactor's v is its power
         return root if self.power == 1 else root * self.power
 
+    def vectors(self):
+        return self
+
+    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+        self._executed()
+        from .torch_precond import _adam, _lion
+        step = _adam if self.damped else _lion
+        return step(g, state, t, betas, eps, momentum, schedule_free)
+
+    def momentum_filter(self, betas, momentum):
+        self._executed()
+        if self.damped:
+            return _ema_filter(betas, momentum)
+        return 1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1]     # Lion's sign argument
+
+    def correlation_map(self, rows, cols):
+        self._executed()
+        if self.damped:
+            return _linear_map(rows, cols)
+        import numpy as np
+        return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
+
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
@@ -110,8 +224,10 @@ class Orthogonal(Transform):
     1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
     batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
     min(R, fan_in, fan_out). The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with
-    r). Its damping normalises G by ||G||_F + eps."""
+    r). Its damping normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
+    Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
+    executable = True
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
@@ -119,6 +235,10 @@ class Orthogonal(Transform):
                 raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
         elif self.rank not in ("full", "one"):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one' or a Mono")
+
+    @property
+    def name(self):
+        return "muon"
 
     @property
     def cap(self) -> Mono | None:
@@ -142,6 +262,20 @@ class Orthogonal(Transform):
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(g, fi, fo))
         return out
+
+    def vectors(self):
+        return Elementwise()
+
+    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+        from .torch_precond import _muon
+        return _muon(g, state, t, betas, eps, momentum, schedule_free)
+
+    def momentum_filter(self, betas, momentum):
+        return 1 + momentum, momentum, momentum            # Nesterov on the gradient sequence
+
+    def correlation_map(self, rows, cols):
+        from .newton_schulz import correlation_map
+        return correlation_map(rows, cols)
 
 
 def _difference(a, b):
@@ -182,17 +316,30 @@ def _blocks(block, fi, fo):
     return (fi, fo) if block is None else block
 
 
+def _swapped(block):
+    return None if block is None else (block[1], block[0])
+
+
 @dataclass(frozen=True)
 class Kronecker(Transform):
     """Shampoo: Q(G) = L^-e_left G R^-e_right with L = G G^T, R = G^T G. For a rank-one G both share the
     eigenvalue lambda = ||G||_F^2, so Q(G) = lambda^-(e_left + e_right) G; the damping is added to L and R
     (eigenvalue units). e_left = e_right = 1/4 is the original Shampoo (~ orthogonalisation).
     ``block=(b_in, b_out)``: blocked Shampoo; each block has its own eigenvalue g^2 b_in b_out, and the
-    blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned."""
+    blocks' contributions to an output add coherently (Qiu et al. B.5), so the action stays aligned.
+    Vectors run Adam. Executed unblocked: EMA statistics, inverse roots every ``every`` steps."""
     e_left: float = 0.25
     e_right: float = 0.25
     block: tuple[Mono, Mono] | None = None
     rank: str = "one"        # "one": a step on O(1) examples (Qiu et al.); "full": many positions
+
+    @property
+    def name(self):
+        return "shampoo"
+
+    @property
+    def executable(self):
+        return self.block is None
 
     @property
     def structure(self):
@@ -221,6 +368,26 @@ class Kronecker(Transform):
         (out,) = KRONECKER_DAMPING.exponent(lam=self._lam(g, fi, fo))
         return out
 
+    def vectors(self):
+        return Elementwise()
+
+    def transposed(self):
+        return Kronecker(self.e_right, self.e_left, _swapped(self.block), self.rank)
+
+    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+        self._executed()
+        from .torch_precond import _shampoo
+        return _shampoo(g, state, t, betas, eps, momentum, schedule_free, e_left=self.e_left,
+                                 e_right=self.e_right, **hyper)
+
+    def momentum_filter(self, betas, momentum):
+        self._executed()
+        return _ema_filter(betas, momentum)
+
+    def correlation_map(self, rows, cols):
+        self._executed()
+        return _linear_map(rows, cols)
+
 
 @dataclass(frozen=True)
 class Rotated(Transform):
@@ -234,12 +401,21 @@ class Rotated(Transform):
     to Adam's O(1): spread = 0 is the rank-one model (Qiu et al.), spread = 1 is Adam's rules (dense).
     One value for both sides, or (left, right): the output side (backward signals) spreads far more
     than the input side (measured ~0.75 vs ~0.2, `experiments/soap_spectrum.py`); the hidden lr is
-    n^-(left + right)/2. The theory does not fix it; it is a structural input like P_eff."""
+    n^-(left + right)/2. The theory does not fix it; it is a structural input like P_eff.
+    Vectors run Adam. Executed two-sided and unblocked."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
     rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
+
+    @property
+    def name(self):
+        return "soap"
+
+    @property
+    def executable(self):
+        return self.left and self.right and self.block is None
 
     @property
     def _spreads(self) -> tuple[Fraction, Fraction]:
@@ -279,14 +455,40 @@ class Rotated(Transform):
         (out,) = ROTATED_DAMPING.exponent(grad=g, **self._sides(fi, fo))     # claims.ROTATED_DAMPING
         return out
 
+    def vectors(self):
+        return Elementwise()
+
+    def transposed(self):
+        s_left, s_right = self._spreads
+        spread = self.spread if not isinstance(self.spread, tuple) else (s_right, s_left)
+        return Rotated(self.right, self.left, _swapped(self.block), self.rank, spread)
+
+    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+        self._executed()
+        from .torch_precond import _soap
+        return _soap(g, state, t, betas, eps, momentum, schedule_free, **hyper)
+
+    def momentum_filter(self, betas, momentum):
+        self._executed()
+        return _ema_filter(betas, momentum)
+
+    def correlation_map(self, rows, cols):
+        self._executed()
+        return _linear_map(rows, cols)
+
 
 @dataclass(frozen=True)
 class Grafted(Transform):
     """Q1#Q2: the direction of Q2 with the Frobenius norm of Q1 (e.g. Adam#Shampoo). For updates of low
     stable rank Frobenius and spectral norms agree, so the step has Q1's scale (Qiu et al. B.4): entries
-    and lr as Q1. The grafting damping normalises ||Q2(G)||_F, a rank-one matrix with Q2's entries."""
+    and lr as Q1. The grafting damping normalises ||Q2(G)||_F, a rank-one matrix with Q2's entries.
+    Vectors follow Q1 (the norm's transform). Not executed."""
     norm: Transform
     direction: Transform
+
+    @property
+    def name(self):
+        return f"{self.norm.name}#{self.direction.name}"
 
     @property
     def structure(self):
@@ -300,37 +502,37 @@ class Grafted(Transform):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
         return out
 
+    def vectors(self):
+        return self.norm.vectors()
+
+
+# ----- descriptors -----------------------------------------------------------------------------------------
 
 class Chain(Optimizer):
     """An engine optimizer descriptor from a transform: lr = (stored update size) - entry(stored grad),
-    eps from the transform, update structure per parameter. Vectors (biases, gains) use SGD under SGD,
-    sign descent under sign descent / Lion, and Adam otherwise."""
+    eps from the transform, update structure per parameter. Vectors (biases, gains) run the transform's
+    vector rule (`Transform.vectors`)."""
 
     def __init__(self, transform: Transform, name: str | None = None):
         self.transform = transform
-        if isinstance(transform, Identity):
-            self.vectors = Identity()
-        elif isinstance(transform, Elementwise):
-            self.vectors = Elementwise(damped=transform.damped)
-        else:
-            self.vectors = Elementwise()
-        self.name = name or type(transform).__name__.lower()
+        self.vectors = transform.vectors()
+        self.name = name or transform.name
         self.update_structure = transform.structure
         probe = Mono.of(gradient=1)
         self.normalises_gradient = transform.entry(probe, ONE, ONE).get("gradient") == 0
 
-    def _for(self, param) -> Transform:
+    def transform_for(self, param) -> Transform:
         return self.transform if param.is_matrix else self.vectors
 
     def structure_for(self, param) -> str:
-        return self._for(param).structure
+        return self.transform_for(param).structure
 
     def rank_for(self, param) -> Mono | None:
-        transform = self._for(param)
+        transform = self.transform_for(param)
         return getattr(transform, "cap", None) if transform.structure == "flat" else None
 
     def noise_powers(self, param) -> tuple:
-        transform, probe = self._for(param), Mono.of(gradient=1)
+        transform, probe = self.transform_for(param), Mono.of(gradient=1)
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
@@ -339,10 +541,10 @@ class Chain(Optimizer):
         return alpha + r.grad, r.param.fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        return _difference(r.mu - alpha, self._for(r.param).entry(*self._stored(r, alpha)))
+        return _difference(r.mu - alpha, self.transform_for(r.param).entry(*self._stored(r, alpha)))
 
     def eps(self, r, alpha):
-        return self._for(r.param).eps(*self._stored(r, alpha))
+        return self.transform_for(r.param).eps(*self._stored(r, alpha))
 
 
 SGD = Chain(Identity(), "sgd")
@@ -355,30 +557,61 @@ SHAMPOO2 = Chain(Kronecker(0.5, 0.5), "shampoo2")
 SOAP = Chain(Rotated(True, True), "soap")
 
 
+# ----- manifolds -------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Manifold:
+    """A matrix kept at a fixed radius (its init norm) and retracted after every step: the hypersphere.
+
+    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, nGPT). Same exponents; it only
+    changes how the retraction is done (`torch_optim.EngineOptimizer`).
+    ``step``: "normalized" (the step is rescaled to lr * ||W||, so lr is a relative step, an angle:
+    lr = mu - sigma, HyperP) or "raw" (the transform's own step, then retraction: lr keeps its semantics, nGPT).
+    A sphere needs a radius: a zero-initialised matrix (e.g. LoRA's B) is not kept on it. Weight decay is redundant
+    on a sphere (it only reparameterises the lr). The damping inside the direction (Adam's sqrt(v) + eps, Muon's
+    ||G|| + eps) still tracks the stored gradient, so eps is the transform's."""
+    per: str = "matrix"
+    step: str = "normalized"
+
+    def __post_init__(self):
+        if self.per not in ("matrix", "row") or self.step not in ("normalized", "raw"):
+            raise ValueError(f"unknown sphere per={self.per!r} / step={self.step!r}")
+
+    @staticmethod
+    def holds(param) -> bool:
+        """Whether the parameter can be kept on the sphere: a matrix with a nonzero init."""
+        return param.is_matrix and not param.zero_init
+
+    def lr(self, r, inner_lr: Callable[[], Mono]) -> Mono:
+        """The lr on the sphere (``inner_lr``: the transform's own, for raw steps)."""
+        if r.sigma is None:
+            raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
+        return r.mu - r.sigma if self.step == "normalized" else inner_lr()
+
+    def noise_powers(self, e, p) -> tuple:
+        """A normalised step is rescaled to lr * radius: its size no longer depends on the gradient."""
+        return (0 if self.step == "normalized" else e), p
+
+
 def _is_hidden(param) -> bool:
     """A matrix whose fan-in and fan-out both grow (not an embedding or output head)."""
     return param.is_matrix and bool(param.fan_in.axes) and bool(param.fan_out.axes)
 
 
 class Sphere(Optimizer):
-    """Matrices kept at a fixed radius (their init norm) and retracted after every step: the
-    hypersphere optimizers. One class covers HyperP (MuonH / AdamH) and nGPT:
+    """Matrices kept on a `Manifold` (a fixed-radius sphere): the hypersphere optimizers. One class covers
+    HyperP (MuonH / AdamH) and nGPT:
 
-    ``direction``: optimizer direction of hidden matrices (e.g. Muon for MuonH); ``edge``: that of
+    ``direction``: optimizer of hidden matrices (e.g. Muon for MuonH); ``edge``: that of
         embeddings and the head (default: the same; HyperP uses Adam for its head).
-    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, nGPT). Same exponents;
-        it only changes how the retraction is done.
-    ``step``: "normalized" (the step is rescaled to lr * ||W||, so lr is a relative step, an angle:
-        lr = mu - sigma, HyperP) or "raw" (the direction's own step, then retraction: lr keeps the
-        direction's semantics, nGPT).
+    ``per``, ``step``: the sphere (`Manifold`).
     ``exclude_input``: keep input embeddings off the sphere (HyperP keeps the token embedding free).
-    Vectors and matrices off the sphere use their direction unconstrained. Weight decay is redundant
-    on a sphere: there it only reparameterises the lr.
+    Vectors run ``direction``'s vector rule, unconstrained; matrices off the sphere run their optimizer
+    unconstrained.
     """
     def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: str = "matrix",
                  step: str = "normalized", exclude_input: bool = False):
-        if per not in ("matrix", "row") or step not in ("normalized", "raw"):
-            raise ValueError(f"unknown sphere per={per!r} / step={step!r}")
+        self.manifold = Manifold(per, step)
         self.direction, self.edge = direction, edge or direction
         self.per, self.step, self.exclude_input = per, step, exclude_input
         self.name = f"sphere({direction.name}" + (f", edge {self.edge.name}" if edge else "") + \
@@ -389,10 +622,16 @@ class Sphere(Optimizer):
     def on_sphere(self, param) -> bool:
         """Matrices kept on the sphere: not a zero-initialised one (it has no radius to keep, e.g. LoRA's B), and not
         a fixed-fan-in (input) matrix when ``exclude_input``."""
-        return param.is_matrix and not param.zero_init and not (self.exclude_input and not param.fan_in.axes)
+        return Manifold.holds(param) and not (self.exclude_input and not param.fan_in.axes)
 
     def direction_for(self, param) -> Optimizer:
-        return self.direction if _is_hidden(param) else self.edge
+        return self.direction if _is_hidden(param) or not param.is_matrix else self.edge
+
+    def transform_for(self, param) -> Transform:
+        return self.direction_for(param).transform_for(param)
+
+    def manifold_for(self, param) -> Manifold | None:
+        return self.manifold if self.on_sphere(param) else None
 
     def structure_for(self, param) -> str:
         return self.direction_for(param).structure_for(param)
@@ -402,25 +641,18 @@ class Sphere(Optimizer):
 
     def lr(self, r, alpha):
         inner = self.direction_for(r.param)
-        if not self.on_sphere(r.param):
-            return inner.lr(r, alpha) if r.param.is_matrix else ADAM.lr(r, alpha)
-        if r.sigma is None:
-            raise ValueError(f"{r.param.name}: a zero-initialised matrix has no sphere to stay on")
-        return r.mu - r.sigma if self.step == "normalized" else inner.lr(r, alpha)
+        manifold = self.manifold_for(r.param)
+        if manifold is None:
+            return inner.lr(r, alpha)
+        return manifold.lr(r, lambda: inner.lr(r, alpha))
 
     def eps(self, r, alpha):
-        if not r.param.is_matrix:
-            return ADAM.eps(r, alpha)
-        # normalising the step does not remove the damping inside the direction (Adam's sqrt(v) + eps,
-        # Muon's ||G|| + eps): it still tracks the stored gradient
         return self.direction_for(r.param).eps(r, alpha)
 
     def noise_powers(self, param):
-        inner = self.direction_for(param) if param.is_matrix else ADAM
-        e, p = inner.noise_powers(param)
-        if param.is_matrix and self.on_sphere(param) and self.step == "normalized":
-            e = 0                                 # the step is rescaled to lr * radius
-        return e, p
+        e, p = self.direction_for(param).noise_powers(param)
+        manifold = self.manifold_for(param)
+        return (e, p) if manifold is None else manifold.noise_powers(e, p)
 
     def weight_decay(self, r, lr):
-        return None if self.on_sphere(r.param) else -lr
+        return None if self.manifold_for(r.param) is not None else -lr

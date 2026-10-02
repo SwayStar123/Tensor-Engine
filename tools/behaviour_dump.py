@@ -250,7 +250,7 @@ def _summary(t, head: bool = True) -> str:
     return text + f" head=[{_vals(t, 6)}]" if head else text
 
 
-GROUP_KEYS = ("name", "lr", "eps", "direction", "transform_args", "sphere", "per", "step", "side", "out_ndim")
+GROUP_KEYS = ("name", "lr", "eps", "transform", "sphere", "per", "step", "side", "out_ndim")
 
 
 def _group_line(g) -> str:
@@ -426,13 +426,21 @@ def _grads(params, step: int):
         p.grad = 0.5 * signal + torch.randn(p.shape, generator=gen)
 
 
-def _engine_groups(cfg, vector_direction):
+def _engine_groups(cfg):
+    """The matrices updated as ``cfg`` says, the vector by its transform's vector rule."""
     w, w3, b = _params()
     groups = [{"params": [w], "lr": 0.05, "eps": 1e-8, "out_ndim": 1, **cfg},
               {"params": [w3], "lr": 0.03, "eps": 1e-8, "out_ndim": 2, **cfg},
-              {"params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1, "direction": vector_direction,
+              {"params": [b], "lr": 0.02, "eps": 1e-8, "out_ndim": 1, "transform": cfg["transform"].vectors(),
                "sphere": False, "per": "matrix", "step": "raw"}]
     return (w, w3, b), groups
+
+
+def _transforms():
+    """The executed transforms by label (the label is their `Transform.name`, as `torch_precond.KINDS`)."""
+    from tensor_engine.calculus import Elementwise, Identity, Kronecker, Orthogonal, Rotated
+    return {"sgd": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False), "muon": Orthogonal(),
+            "shampoo": Kronecker(), "soap": Rotated()}
 
 
 def optimizer_section() -> list[str]:
@@ -440,9 +448,10 @@ def optimizer_section() -> list[str]:
 
     from tensor_engine.torch_optim import CurvatureFeedback, EngineOptimizer
     from tensor_engine.torch_precond import ChainOptimizer
+    from tensor_engine.calculus import Kronecker
     out = []
-    directions = {"sgd": {}, "adam": {}, "lion": {}, "muon": {}, "shampoo": {}, "soap": {},
-                  "shampoo_asym": {"e_left": 0.5, "e_right": 0.25}}
+    transforms = _transforms()
+    directions = {**transforms, "shampoo_asym": Kronecker(0.5, 0.25)}
     spheres = {
         "free": {"sphere": False, "per": "matrix", "step": "raw"},
         "matrix_norm": {"sphere": True, "per": "matrix", "step": "normalized"},
@@ -453,9 +462,9 @@ def optimizer_section() -> list[str]:
         "row_out_raw": {"sphere": True, "per": "row", "side": "out", "step": "raw"},
     }
 
-    def run(label, cfg, vector_direction, steps=5, **kwargs):
+    def run(label, cfg, steps=5, **kwargs):
         torch.manual_seed(0)
-        params, groups = _engine_groups(cfg, vector_direction)
+        params, groups = _engine_groups(cfg)
         try:
             opt = EngineOptimizer(groups, **kwargs)
             for s in range(steps):
@@ -471,45 +480,44 @@ def optimizer_section() -> list[str]:
                 out.extend(f"  x{k} {_vals(p)}" for k, p in enumerate(params))
         return opt
 
-    for dname, args in directions.items():
-        direction = "shampoo" if dname == "shampoo_asym" else dname
-        vector = direction if direction in ("sgd", "lion") else "adam"
+    for dname, transform in directions.items():
         for sname, scfg in spheres.items():
             for sf in (False, True):
-                cfg = {"direction": direction, "transform_args": args, **scfg}
-                run(f"engine {dname} {sname} sf={sf}", cfg, vector, schedule_free=sf)
+                run(f"engine {dname} {sname} sf={sf}", {"transform": transform, **scfg}, schedule_free=sf)
     # schedule-free averaging on the sphere, the polynomial weighting, the virtual radius
     for direction in ("adam", "muon"):
+        transform = transforms[direction]
         for average in ("geodesic", "euclidean", "free"):
             for sname in ("matrix_norm", "row_out_norm"):
                 run(f"engine {direction} {sname} sf average={average}",
-                    {"direction": direction, **spheres[sname]}, "adam", schedule_free=True, sphere_average=average)
-        run(f"engine {direction} matrix_norm sf r=1", {"direction": direction, **spheres["matrix_norm"]}, "adam",
+                    {"transform": transform, **spheres[sname]}, schedule_free=True, sphere_average=average)
+        run(f"engine {direction} matrix_norm sf r=1", {"transform": transform, **spheres["matrix_norm"]},
             schedule_free=True, sf_r=1.0)
-        run(f"engine {direction} matrix_norm virtual_radius", {"direction": direction, **spheres["matrix_norm"]}, "adam",
+        run(f"engine {direction} matrix_norm virtual_radius", {"transform": transform, **spheres["matrix_norm"]},
             virtual_radius=True)
-    run("engine adam free betas/momentum/eps", {"direction": "adam", **spheres["free"]}, "adam",
+    run("engine adam free betas/momentum/eps", {"transform": transforms["adam"], **spheres["free"]},
         betas=(0.8, 0.9), eps=1e-6)
-    run("engine muon free momentum", {"direction": "muon", **spheres["free"]}, "adam", momentum=0.5)
+    run("engine muon free momentum", {"transform": transforms["muon"], **spheres["free"]}, momentum=0.5)
 
     # lr-free: DoG angles, anytime confinement, the curvature probe
+    muon, adam, lion, soap = (transforms[k] for k in ("muon", "adam", "lion", "soap"))
     for label, cfgs, kwargs in (
-            ("muon+adam", ({"direction": "muon", **spheres["matrix_norm"]}, {"direction": "adam", **spheres["row_out_norm"]}),
+            ("muon+adam", ({"transform": muon, **spheres["matrix_norm"]}, {"transform": adam, **spheres["row_out_norm"]}),
              {}),
-            ("muon+adam sf", ({"direction": "muon", **spheres["matrix_norm"]}, {"direction": "adam", **spheres["row_out_norm"]}),
+            ("muon+adam sf", ({"transform": muon, **spheres["matrix_norm"]}, {"transform": adam, **spheres["row_out_norm"]}),
              {"schedule_free": True}),
-            ("adam", ({"direction": "adam", **spheres["matrix_norm"]},) * 2, {}),
-            ("lion+soap", ({"direction": "lion", **spheres["matrix_norm"]}, {"direction": "soap", **spheres["row_in_norm"]}),
+            ("adam", ({"transform": adam, **spheres["matrix_norm"]},) * 2, {}),
+            ("lion+soap", ({"transform": lion, **spheres["matrix_norm"]}, {"transform": soap, **spheres["row_in_norm"]}),
              {"measure_every": 2}),
-            ("anytime muon+adam", ({"direction": "muon", **spheres["matrix_norm"]},
-                                   {"direction": "adam", **spheres["matrix_norm"]}),
+            ("anytime muon+adam", ({"transform": muon, **spheres["matrix_norm"]},
+                                   {"transform": adam, **spheres["matrix_norm"]}),
              {"anytime": True, "window": 10, "check_every": 5, "average_power": (8.0, 2.0)}),
     ):
         torch.manual_seed(0)
         w, w3, b = _params()
         groups = [{"params": [w], "lr": 1.0, "eps": 1e-8, "out_ndim": 1, **cfgs[0]},
                   {"params": [w3], "lr": 0.5, "eps": 1e-8, "out_ndim": 2, **cfgs[1]},
-                  {"params": [b], "lr": 2.0, "eps": 1e-8, "out_ndim": 1, "direction": "adam", "sphere": False,
+                  {"params": [b], "lr": 2.0, "eps": 1e-8, "out_ndim": 1, "transform": adam, "sphere": False,
                    "per": "matrix", "step": "raw"}]
         try:
             opt = EngineOptimizer(groups, lr_free=True, **kwargs)
@@ -565,31 +573,32 @@ def optimizer_section() -> list[str]:
 def walk_section() -> list[str]:
     import numpy as np
 
-    from tensor_engine import walk
+    from tensor_engine import newton_schulz, walk
     from tensor_engine.torch_optim import momentum_walk
     from tests.walk_simulation import noise_walk as simulate
     out = []
     rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
-    for direction in ("sgd", "adam", "lion", "muon", "shampoo", "soap"):
+    transforms = _transforms()
+    for direction, transform in transforms.items():
         for sf in (False, True):
-            f = walk.momentum_filter(direction, (0.9, 0.99), 0.95, sf)
+            f = walk.momentum_filter(transform, (0.9, 0.99), 0.95, sf)
             out.append(f"filter {direction} sf={sf}: {' '.join(_fl(x) for x in f)} "
                        f"lag={' '.join(_fl(x) for x in walk.lag_correlation(*f))}")
         for shape in ((16, 16), (8, 32)):
-            out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in walk.correlation_map(direction, *shape)(rhos))}")
+            out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
             for per, side in (("matrix", "in"), ("row", "in"), ("row", "out")):
                 for sf in (False, True):
-                    group = {"direction": direction, "sphere": True, "per": per, "side": side, "step": "normalized"}
+                    group = {"transform": transform, "sphere": True, "per": per, "side": side, "step": "normalized"}
                     w = walk.noise_walk(*shape, group, (1, 2, 10, 100), betas=(0.9, 0.99), momentum=0.95,
                                         schedule_free=sf)
                     out.append(f"walk {direction} {shape} {per}/{side} sf={sf}: "
                                + " ".join(f"{k}:{_fl(v)}" for k, v in w.items()))
     for shape in ((16, 16), (8, 32), (64, 16)):
-        out.append(f"linear fraction {shape}: {_fl(walk.orthogonal_linear_fraction(*shape))}")
+        out.append(f"linear fraction {shape}: {_fl(newton_schulz.orthogonal_linear_fraction(*shape))}")
     out.append("momentum_walk " + " ".join(_fl(momentum_walk(t, b)) for t in (1, 3, 100) for b in (0.0, 0.9, 0.95)))
     for direction in ("adam", "muon", "lion"):
         for sf in (False, True):
-            group = {"direction": direction, "sphere": True, "per": "matrix", "step": "normalized"}
+            group = {"transform": transforms[direction], "sphere": True, "per": "matrix", "step": "normalized"}
             sim = simulate((8, 8), group, (1, 5, 10), steps=60, schedule_free=sf)
             out.append(f"simulated {direction} sf={sf}: " + " ".join(f"{k}:{_fl(v)}" for k, v in sim.items()))
     return out

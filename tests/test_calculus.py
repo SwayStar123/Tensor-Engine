@@ -189,7 +189,7 @@ def test_engine_optimizer_runs_every_chain_like_the_chain_optimizer(chain):
     gb = param_groups(b, 1e-3, 1e-8)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]
-        g["kind"], g["out_ndim"] = chain.name, len(graph.params[name].out_dims)
+        g["kind"], g["out_ndim"] = chain.transform.name, len(graph.params[name].out_dims)
         g.setdefault("eps", 1e-8)
     _train(a, EngineOptimizer(ga))
     _train(b, ChainOptimizer(gb))
@@ -209,7 +209,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
     groups = param_groups(model, 1e-2, 1e-8, optimizer=opt)
     radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
     _train(model, EngineOptimizer(groups))
-    assert {g["direction"] for g in groups if g["sphere"]} >= {"soap"}
+    assert {g["transform"] for g in groups if g["sphere"]} >= {SOAP.transform}
     for g in groups:
         if g["sphere"]:
             assert g["params"][0].norm().item() == pytest.approx(radius[g["name"]], rel=1e-4), g["name"]
@@ -218,13 +218,55 @@ def test_soap_on_the_sphere_keeps_the_radius():
 def test_execution_reads_the_transform_from_the_descriptor():
     """Shampoo^2 executes with its own exponents (1/2, 1/2), not Shampoo's defaults; Lion's vectors take
     sign steps (the chain's vector rule), not Adam's."""
+    from tensor_engine.calculus import Elementwise, Identity, Kronecker
     from tensor_engine.torch_optim import update_config
     from tests.models import mlp
 
     graph = mlp()
     w, b = graph.params["W_h1"], graph.params["b_h1"]
-    cfg = update_config(SHAMPOO2, w, True)
-    assert cfg["direction"] == "shampoo" and cfg["transform_args"] == {"e_left": 0.5, "e_right": 0.5}
-    assert update_config(SHAMPOO, w, True)["transform_args"] == {"e_left": 0.25, "e_right": 0.25}
-    assert update_config(LION, b, False)["direction"] == "lion"
-    assert update_config(ADAM, b, False)["direction"] == "adam" and update_config(SGD, b, False)["direction"] == "sgd"
+    assert update_config(SHAMPOO2, w)["transform"] == Kronecker(0.5, 0.5)
+    assert update_config(SHAMPOO, w)["transform"] == Kronecker(0.25, 0.25)
+    assert update_config(LION, b)["transform"] == Elementwise(damped=False)
+    assert update_config(ADAM, b)["transform"] == Elementwise() and update_config(SGD, b)["transform"] == Identity()
+    assert update_config(MUON, b)["transform"] == Elementwise()
+    with pytest.raises(ValueError, match="no torch execution"):
+        update_config(ADAFACTOR, w)
+
+
+def test_every_transform_states_its_vector_rule():
+    """Each transform says what its vectors run (no default): SGD -> SGD, the elementwise family -> itself
+    (Adafactor keeps its damping on v, power 2), Muon / Shampoo / SOAP -> Adam, a graft -> its norm's."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    adam = Elementwise()
+    assert SGD.vectors == Identity() and ADAM.vectors == adam and LION.vectors == Elementwise(damped=False)
+    assert ADAFACTOR.vectors == Elementwise(power=2)
+    assert MUON.vectors == SHAMPOO.vectors == SOAP.vectors == adam
+    assert Grafted(Identity(), Kronecker()).vectors() == Identity()
+    rules = parameterize(derive_for(mlp(), ADAFACTOR), ADAFACTOR)
+    assert rules["b_h1"].eps == parameterize(derive_for(mlp(), ADAM), ADAM)["b_h1"].eps * 2
+
+
+def test_sphere_vectors_follow_the_inner_optimizers_vector_rule():
+    """Sphere(SGD) / Sphere(LION) vectors run SGD / sign steps, unconstrained (they had Adam's rules)."""
+    from tensor_engine import Sphere
+    for inner in (SGD, LION, ADAM, MUON):
+        sphere = Sphere(inner)
+        free = parameterize(derive_for(mlp(), inner), inner)
+        on = parameterize(derive_for(mlp(), sphere), sphere)
+        graph = mlp()
+        for name, p in graph.params.items():
+            if not p.is_matrix:
+                assert sphere.transform_for(p) == inner.vectors and sphere.manifold_for(p) is None
+                assert (on[name].lr, on[name].eps, on[name].weight_decay) == \
+                    (free[name].lr, free[name].eps, free[name].weight_decay), (inner.name, name)
+
+
+def test_executability_is_the_transforms_own_answer():
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Rotated
+    one = Mono()
+    assert not Elementwise(power=2).executable and not Kronecker(block=(one, one)).executable
+    assert not Rotated(True, False).executable and not Grafted(Elementwise(), Kronecker()).executable
+    for t in (Elementwise(power=2), Kronecker(block=(one, one))):
+        with pytest.raises(NotImplementedError, match="no torch execution"):
+            t.momentum_filter((0.9, 0.99), 0.95)
+    assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)

@@ -58,6 +58,33 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-02 — Generality refactor: transforms own their semantics; roles from structure
+
+Steps 7 and 8 of the refactor (todo P0.1). Behaviour changes, each deliberate; everything else reproduces the
+behaviour dumps byte for byte.
+
+- **Each transform states its vector rule; Adafactor's vectors keep power 2.** `Chain` chose the vector rule by
+  `isinstance` and rebuilt `Elementwise(damped=...)`, dropping `power`, so Adafactor's biases and gains got Adam's
+  eps (~ g) instead of Adafactor's (damping added to v ~ g^2: eps ~ g^2, twice the exponent). Now
+  `Transform.vectors()`: SGD -> SGD, the elementwise family -> itself, Muon / Shampoo / SOAP -> Adam, a graft -> its
+  norm's. Adafactor is not executed, so no run changes; its derived vector eps does (no dump covers it).
+- **Sphere vectors follow the inner optimizer's vector rule, not Adam's.** `Sphere` hard-coded `ADAM` for vectors
+  (lr, eps, noise powers, execution). Now they run `direction`'s vector rule, unconstrained: unchanged for every
+  preset (HyperP / nGPT / synthesis use Muon or Adam, whose vector rule is Adam). `Sphere(LION)` vectors now take
+  sign steps (no eps), `Sphere(SGD)` vectors SGD's lr (mu - grad) instead of Adam's. Execution dump: the
+  `sphere_lion_rows` cases' vector groups run Lion (their training losses and parameters change); no other case.
+- **Param groups carry the transform.** `torch_bridge.param_groups` / `torch_optim.update_config` put the
+  transform itself in each group (`transform`, a frozen dataclass; a stored-transposed matrix gets
+  `Transform.transposed()`, e.g. Shampoo's swapped exponents) instead of an executor name plus `transform_args`;
+  `EngineOptimizer` / `ChainOptimizer` / `walk` call the transform's own `execute` / `momentum_filter` /
+  `correlation_map`. A parameter off any manifold now reports `per="matrix", step="raw"` (it reported its Sphere's
+  settings, which `EngineOptimizer` ignores when `sphere=False`). Execution dump: every group line changes in
+  presentation only (checked mechanically: same lr / eps / sphere / side / out_ndim, the transform is the old
+  executor with its arguments, per / step differ only for groups with `sphere=False`).
+- **Hand-built groups that name no transform still run Adam** (`torch_precond.LEGACY_DIRECTION`): protected tests
+  (`test_claims_schedules`, `test_programs_training`) build such groups. The engine's own groups always carry their
+  transform.
+
 ## 2026-10-02 — Frozen parameters
 
 **Change.** `Param.trainable` (`Graph.freeze`; the frontend reads `requires_grad=False`). A frozen parameter has no

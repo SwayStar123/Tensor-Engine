@@ -77,13 +77,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
 def _stored_update_config(optimizer, param: Param, side: str, transposed: bool) -> dict:
     """`torch_optim.update_config` for a parameter as stored, whose ``out_ndim`` leading dims are the
     rows the optimizer sees. Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps
-    and so do the transform's sided parameters (`torch_precond.Executor.transposed`, e.g. Shampoo's left /
-    right exponents)."""
+    and so does a sided transform (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    from .torch_precond import executor_named
-    config = update_config(optimizer, param, param.is_matrix, side)
+    config = update_config(optimizer, param, side)
     if not transposed:
         return {**config, "out_ndim": len(param.out_dims)}
-    args = executor_named(config["direction"]).transposed(config["transform_args"])
     side = {"in": "out", "out": "in"}[config["side"]]
-    return {**config, "transform_args": args, "side": side, "out_ndim": len(param.in_dims)}
+    return {**config, "transform": config["transform"].transposed(), "side": side, "out_ndim": len(param.in_dims)}

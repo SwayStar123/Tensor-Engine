@@ -49,8 +49,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - test code moved out of the package.
    - **Steps 6-11 (wait for the formalization team to free rules.py / calculus / claims):**
      - a theory registry: one `Primitive` class per op;
-     - Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
-       execution);
+     - ~~Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
+       execution)~~ (done 2026-10-02: param groups carry the transform; Muon's execution knowledge in
+       `newton_schulz.py`; the TP limit's update rules are a registry keyed by transform class);
      - `roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
        Assignment, with HyperP's assignment as preset data;
      - nGPT residual as norm∘lerp;
