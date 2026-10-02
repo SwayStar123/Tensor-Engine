@@ -179,3 +179,13 @@ def test_a_size_changing_slice_is_not_executed():
         of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx)
     sizes["b"] = 6
     assert of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx).shape == (2, 3, 6)
+
+
+def test_a_convolution_is_not_executed():
+    """A conv is a linear map over (features x a fixed kernel window) at each spatial position; the executor has no
+    spatial layout, so it refuses instead of contracting the kernel window with the positions axis."""
+    from tensor_engine.primitives import of
+    g = Graph()
+    out = g.conv(g.input("x", g.dim("c"), encoding="dense"), g.dim("d", width=1), g.dim("k"), "conv")
+    with pytest.raises(NotImplementedError, match="convolution"):
+        of(out.producer).run(out.producer, [torch.randn(2, 3, 4)], torch.randn(5, 4, 3), None)
