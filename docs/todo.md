@@ -152,6 +152,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay)
     are superseded by the anytime recipe. Revisit only if the anytime recipe fails somewhere.
 11a. **Confinement detector follow-ups** (findings 2026-10-02, exact null):
+    - **First (P1): the detector must localise the onset.** With the default window 100 the first possible check
+      (step 175) comes after the real task's onset (~120-140), so the switch again fires at its first opportunity and
+      localises nothing (protocol: detectors must be shown able to fire at different times). Derive the first check /
+      window instead of fixing it (e.g. from the settling time 3 / (1 - beta) and the walk's own variance, so the
+      earliest check is as early as the null allows); then show on the shipped path that the switch fires at
+      different steps across conditions (fixed batch, lr-scale perturbation, task), 3 seeds; rerun the anytime eval at
+      width 128 to see whether the earlier switch changes the long-horizon gap.
     - The settle delay (3 / (1 - r) steps) is no longer needed by the null (the truncated filter is
       exact from step 0); dropping it would allow checks from step ``window``. Decide, then re-measure
       firing times.
