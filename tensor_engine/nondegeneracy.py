@@ -611,7 +611,9 @@ def format_report(reports: list[ParamReport]) -> str:
     for p in reports:
         sigma = "0 (zero init)" if p.sigma is None else p.sigma
         head = f"{p.name}: alpha = {p.mu}" if p.kind == "factor" else f"{p.name}: sigma = {sigma}, mu = {p.mu}"
-        if p.kind == "param":
+        if p.kind == "param" and p.mu is None:
+            head += " (frozen)"
+        elif p.kind == "param":
             head += f", update from step {p.onset if p.onset is not None else 'never'}"
         lines.append(head + (" (multiplier)" if p.kind == "factor" else ""))
         for key, rows in p.witness.items():

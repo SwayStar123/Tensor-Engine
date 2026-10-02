@@ -19,6 +19,9 @@ variable per stream that appears on both sides of its constraints (the stream fe
 its own blocks); the LP handles that directly, and evaluation iterates to the fixed
 point.
 
+A frozen parameter (`Param.trainable` False) has no update variable: its scales are (sigma, no update, no grown
+part) in every channel, so the existing rules give its effect on a change through its init part only.
+
 Maximality is lexicographic in graph order: each op's exponents are maximised
 with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
 has reparameterisation symmetries (e.g. a norm gain feeding three projections can
@@ -57,8 +60,8 @@ class DerivationError(RuntimeError):
 @dataclass
 class ParamResult:
     param: Param
-    sigma: Mono          # effective weight entries at init
-    mu: Mono             # effective weight entry change per step
+    sigma: Mono | None   # effective weight entries at init (None: zero init)
+    mu: Mono | None      # effective weight entry change per step (None: frozen, `Param.trainable`)
     grad_out: Mono       # loss-gradient scale of the op's output
     activation: Mono     # activation multiplying the parameter in its gradient
     structure: str = "aligned"   # matrix-update structure the derivation assumed
@@ -164,8 +167,8 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str]):
     ctx = _LPContext(a, known)
     live = {}
-    for name in graph.params:
-        mu = Affine.var(Var("mu", name))
+    for name, p in graph.params.items():
+        mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
         live[name] = ParamScales(None if name in zero else Affine.var(Var("sigma", name)), mu, mu)
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in live.items()}
     fwd: dict[Tensor, object] = {}
@@ -210,13 +213,15 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str])
 
 
 def _objective_order(graph: Graph, zero: set[str]) -> list[Var]:
-    order = []
+    order, seen = [], set()
     for op in graph.ops:
-        if op.param is not None:
-            if Var("mu", op.param.name) not in order:      # a shared parameter is ordered at its first use
-                if op.param.name not in zero:
-                    order.append(Var("sigma", op.param.name))
-                order.append(Var("mu", op.param.name))
+        p = op.param
+        if p is not None and p.name not in seen:           # a shared parameter is ordered at its first use
+            seen.add(p.name)
+            if p.name not in zero:
+                order.append(Var("sigma", p.name))
+            if p.trainable:
+                order.append(Var("mu", p.name))
         if "factor" in op.attrs and op.attrs["factor"] is None:
             order.append(Var("alpha", op.output.name))
     return order
@@ -294,6 +299,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     if unknown:
         raise DerivationError(f"init given for unknown parameters: {sorted(unknown)}")
     zero = {name for name, p in graph.params.items() if p.zero_init or init.get(name) == "zero"}
+    _check_frozen(graph, zero)
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, zero)                        # raises DegenerateInit, a DerivationError
     fixed = {name: m for name, m in init.items() if isinstance(m, Mono)}
@@ -307,6 +313,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
+
+
+def _check_frozen(graph: Graph, zero) -> None:
+    """A frozen zero-initialised parameter is identically zero: nothing can be derived for it."""
+    dead = sorted(name for name in zero if not graph.params[name].trainable)
+    if dead:
+        raise DerivationError(f"frozen parameters {dead} are zero-initialised, hence identically zero; "
+                              "remove them from the graph (a zero bias) or give them a nonzero init")
+
+
+def _scales(p: Param, sigma, mu) -> ParamScales:
+    """A parameter's scales: frozen ones have no update and no grown part."""
+    return ParamScales(sigma, mu, mu) if p.trainable else ParamScales(sigma, None, None)
 
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
@@ -366,9 +385,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         g = graph if rates is None else graph.along(rates)
         a = assumptions if rates is None else _along_assumptions(assumptions, rates)
         solved = {}
-        for name in g.params:
-            mu = Mono.from_dict(solution[Var("mu", name)])
-            solved[name] = ParamScales(None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu, mu)
+        for name, p in g.params.items():
+            mu = Mono.from_dict(solution[Var("mu", name)]) if p.trainable else None
+            solved[name] = _scales(p, None if name in zero else Mono.from_dict(solution[Var("sigma", name)]), mu)
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return evaluate(g, solved, a, factors)
 
@@ -563,7 +582,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     """
     assumptions = resolve_assumptions(graph, assumptions)
     factors = dict(factors or {})
-    scales = {name: ParamScales(None if graph.params[name].zero_init else s.sigma, s.mu, s.mu)
+    _check_frozen(graph, {name for name, s in scales.items() if graph.params[name].zero_init or s.sigma is None})
+    scales = {name: _scales(graph.params[name], None if graph.params[name].zero_init else s.sigma, s.mu)
               for name, s in scales.items()}
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:

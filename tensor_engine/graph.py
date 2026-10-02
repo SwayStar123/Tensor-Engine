@@ -45,6 +45,7 @@ class Param:
     out_dims: tuple[Dim, ...]
     in_dims: tuple[Dim, ...] = ()   # empty for vector parameters (bias, gain)
     zero_init: bool = False         # initialised at zero: the weight is built only from its updates
+    trainable: bool = True          # False: frozen, never updated (e.g. a LoRA base weight); `Graph.freeze`
 
     @property
     def is_matrix(self) -> bool:
@@ -355,6 +356,15 @@ class Graph:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the
         unit-scaling desideratum (e.g. for low-precision formats)."""
         self.unit_tensors.append(t)
+
+    def freeze(self, *names: str) -> None:
+        """Mark parameters as frozen: kept at their init, never updated (e.g. a LoRA base weight). The derivation
+        gives them no update, so they act on changes only through their init part, and no lr."""
+        unknown = [n for n in names if n not in self.params]
+        if unknown:
+            raise ValueError(f"unknown parameters {unknown}")
+        for n in names:
+            self.params[n].trainable = False
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""

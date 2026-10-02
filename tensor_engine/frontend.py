@@ -33,7 +33,9 @@ uses), and every block's parameters map to the representative block's rules.
 Modelling notes: a fixed constant or table added is an offset (O(1) whatever its magnitude); BatchNorm is a
 norm whose statistics are per channel over batch x positions (same scale rules as a feature norm); pools and
 position means require a pooled count that does not change between builds; a parameter used directly as an
-activation (a position table, a CLS token) is an embedding of the ids indexing it.
+activation (a position table, a CLS token) is an embedding of the ids indexing it. A parameter with
+requires_grad=False is frozen (`Param.trainable`, e.g. a LoRA base); a frozen bias that is exactly zero adds nothing
+and is left out of the graph.
 """
 from __future__ import annotations
 
@@ -151,8 +153,11 @@ class Traced:
         ratios = self.ratios(width, depths)
         for name, p in model.named_parameters():
             kind, value = self.base_init[self.engine_name(name)]
+            if kind == "const" and value == 0:     # (also a frozen zero bias, which has no engine parameter)
+                p.zero_()
+                continue
             rule = rules[self.engine_name(name)]
-            if rule.init_std is None or (kind == "const" and value == 0):
+            if rule.init_std is None:
                 p.zero_()
                 continue
             scale = rule.init_std.value(ratios)
@@ -396,6 +401,12 @@ class _Builder:
             self.groups[n1.name] = group
             self.values[n1.name] = self.visit(n1)
         self.current_stack = None
+        self.g.freeze(*(name for name in self.g.params if self.frozen(name)))
+
+    def frozen(self, name: str) -> bool:
+        """A torch parameter that is not trained (requires_grad=False)."""
+        p = self.params[0].get(name)
+        return p is not None and not p.requires_grad
 
     def visit(self, n1):
         op = n1.op
@@ -533,6 +544,8 @@ class _Builder:
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, node: str) -> Tensor:
         self.record_param(name, bias)
+        if self.is_zero(name) and self.frozen(name):
+            return y                                    # identically zero: adds nothing
         return self.g.bias(y, name, zero_init=self.is_zero(name))
 
     # ----- functions and methods ----------------------------------------------------------------
@@ -696,6 +709,8 @@ class _Builder:
         if not dims or self.feat_dims(x.axes)[len(self.feat_dims(x.axes)) - len(dims):] != dims:
             raise FrontendError(f"{n.name}: parameter {p.param} added as a bias must vary along trailing features")
         self.record_param(p.param, self.params[0][p.param])
+        if self.is_zero(p.param) and self.frozen(p.param):
+            return x                                    # identically zero: adds nothing
         return Value(self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param)), x.axes)
 
     def add_constant(self, n, x: Value, constants: tuple) -> Value:

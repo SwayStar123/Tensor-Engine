@@ -86,11 +86,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned AdamW;
    - 3 seeds, held-out selection.
 
-- Frozen (non-trained) parameters: `Param` has no trainable flag, so derivations assume every parameter trains. With a
-  frozen random readout (or a frozen LoRA base) the change is only W·Δh (CLT ~ n^-1/2), not the trained rule. Add
-  `Param.trainable` (default True) whose rules skip updates (solve.py: mu / grown None; parameterize: no lr; executor:
-  not in an optimizer group). Found by the cross-architecture suite (LoRA). (Sphere optimizers now skip zero-init
-  matrices: `calculus.Sphere.on_sphere`, round 2.)
+- ~~Frozen (non-trained) parameters~~ (done 2026-10-02: `Param.trainable` / `Graph.freeze`, frontend reads
+  requires_grad; findings 2026-10-02 "Frozen parameters"). Open: re-run the LoRA experiments (lr-free and width
+  transfer); a *pretrained* frozen base is still derived as a fresh init (its sigma maximised, no grown part):
+  pin its sigma (`derive(init=...)`) or give it the pretrained grown part (`ParamScales(sigma, None, grown)`), and
+  decide whether the adapters' A inits should take precedence over the logits' change (findings).
 
 - `constants.gaussian_mean` / `act_rms` (120-node Gauss–Hermite) are inaccurate for input_rms ≳ 4: kinks at scale 1/r
   fall between nodes (r = 10: act_rms('tanh')² = 0.954 above the proved bound 0.930, true 0.921; E tanh'² 0.0095 below

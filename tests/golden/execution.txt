@@ -1572,31 +1572,28 @@
   dim f8: 1
   dim n2: n
   dim n256: n
-  param wte.weight: out=(n64) in=(f256) zero=False
-  param wpe.weight: out=(n64) in=(f32) zero=False
-  param h.0.ln_1.weight: out=(n64) in=() zero=False
-  param h.0.ln_1.bias: out=(n64) in=() zero=True
-  param h.0.c_attn.base.weight: out=(n192) in=(n64) zero=False
-  param h.0.c_attn.base.bias: out=(n192) in=() zero=False
+  param wte.weight: out=(n64) in=(f256) zero=False frozen
+  param wpe.weight: out=(n64) in=(f32) zero=False frozen
+  param h.0.ln_1.weight: out=(n64) in=() zero=False frozen
+  param h.0.c_attn.base.weight: out=(n192) in=(n64) zero=False frozen
+  param h.0.c_attn.base.bias: out=(n192) in=() zero=False frozen
   param h.0.c_attn.A.weight: out=(f8) in=(n64) zero=False
   param h.0.c_attn.B.weight: out=(n192) in=(f8) zero=True
-  param h.0.c_proj.base.weight: out=(n64) in=(n64) zero=False
-  param h.0.c_proj.base.bias: out=(n64) in=() zero=False
+  param h.0.c_proj.base.weight: out=(n64) in=(n64) zero=False frozen
+  param h.0.c_proj.base.bias: out=(n64) in=() zero=False frozen
   param h.0.c_proj.A.weight: out=(f8) in=(n64) zero=False
   param h.0.c_proj.B.weight: out=(n64) in=(f8) zero=True
-  param h.0.ln_2.weight: out=(n64) in=() zero=False
-  param h.0.ln_2.bias: out=(n64) in=() zero=True
-  param h.0.c_fc.base.weight: out=(n256) in=(n64) zero=False
-  param h.0.c_fc.base.bias: out=(n256) in=() zero=False
+  param h.0.ln_2.weight: out=(n64) in=() zero=False frozen
+  param h.0.c_fc.base.weight: out=(n256) in=(n64) zero=False frozen
+  param h.0.c_fc.base.bias: out=(n256) in=() zero=False frozen
   param h.0.c_fc.A.weight: out=(f8) in=(n64) zero=False
   param h.0.c_fc.B.weight: out=(n256) in=(f8) zero=True
-  param h.0.c_out.base.weight: out=(n64) in=(n256) zero=False
-  param h.0.c_out.base.bias: out=(n64) in=() zero=False
+  param h.0.c_out.base.weight: out=(n64) in=(n256) zero=False frozen
+  param h.0.c_out.base.bias: out=(n64) in=() zero=False frozen
   param h.0.c_out.A.weight: out=(f8) in=(n256) zero=False
   param h.0.c_out.B.weight: out=(n64) in=(f8) zero=True
-  param ln_f.weight: out=(n64) in=() zero=False
-  param ln_f.bias: out=(n64) in=() zero=True
-  param lm_head.weight: out=(f256) in=(n64) zero=False
+  param ln_f.weight: out=(n64) in=() zero=False frozen
+  param lm_head.weight: out=(f256) in=(n64) zero=False frozen
   input wte_ids: (f256) one_hot
   input wpe_ids: (f32) position_index
   op linear (wte_ids) -> wte.weight[n64] param=wte.weight factor=1 free_axes=None positions=1 transpose=False
@@ -1604,10 +1601,9 @@
   op add (wte.weight, wpe.weight) -> add[n64] param=None 
   op stream (add) -> h.stream[n64] param=None depth=L
   op norm (h.stream) -> h.0.ln_1.weight[n64] param=h.0.ln_1.weight norm_kind=rms over=(n64)
-  op bias (h.0.ln_1.weight) -> h.0.ln_1.bias[n64] param=h.0.ln_1.bias 
-  op linear (h.0.ln_1.bias) -> h.0.c_attn.base.weight[n192] param=h.0.c_attn.base.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.ln_1.weight) -> h.0.c_attn.base.weight[n192] param=h.0.c_attn.base.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (h.0.c_attn.base.weight) -> h.0.c_attn.base.bias[n192] param=h.0.c_attn.base.bias 
-  op linear (h.0.ln_1.bias) -> h.0.c_attn.A.weight[f8] param=h.0.c_attn.A.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.ln_1.weight) -> h.0.c_attn.A.weight[f8] param=h.0.c_attn.A.weight factor=1 free_axes=None positions=1 transpose=False
   op linear (h.0.c_attn.A.weight) -> h.0.c_attn.B.weight[n192] param=h.0.c_attn.B.weight factor=1 free_axes=None positions=1 transpose=False
   op add (h.0.c_attn.base.bias, h.0.c_attn.B.weight) -> add_1[n192] param=None 
   op reshape (add_1) -> getitem_4[n64] param=None slice=True
@@ -1627,10 +1623,9 @@
   op add (h.0.c_proj.base.bias, h.0.c_proj.B.weight) -> add_2[n64] param=None 
   op residual (h.stream, add_2) -> add_3[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
   op norm (add_3) -> h.0.ln_2.weight[n64] param=h.0.ln_2.weight norm_kind=rms over=(n64)
-  op bias (h.0.ln_2.weight) -> h.0.ln_2.bias[n64] param=h.0.ln_2.bias 
-  op linear (h.0.ln_2.bias) -> h.0.c_fc.base.weight[n256] param=h.0.c_fc.base.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.ln_2.weight) -> h.0.c_fc.base.weight[n256] param=h.0.c_fc.base.weight factor=1 free_axes=None positions=1 transpose=False
   op bias (h.0.c_fc.base.weight) -> h.0.c_fc.base.bias[n256] param=h.0.c_fc.base.bias 
-  op linear (h.0.ln_2.bias) -> h.0.c_fc.A.weight[f8] param=h.0.c_fc.A.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (h.0.ln_2.weight) -> h.0.c_fc.A.weight[f8] param=h.0.c_fc.A.weight factor=1 free_axes=None positions=1 transpose=False
   op linear (h.0.c_fc.A.weight) -> h.0.c_fc.B.weight[n256] param=h.0.c_fc.B.weight factor=1 free_axes=None positions=1 transpose=False
   op add (h.0.c_fc.base.bias, h.0.c_fc.B.weight) -> add_4[n256] param=None 
   op act (add_4) -> gelu[n256] param=None fn=gelu
@@ -1641,8 +1636,7 @@
   op add (h.0.c_out.base.bias, h.0.c_out.B.weight) -> add_5[n64] param=None 
   op residual (add_3, add_5) -> add_6[n64] param=None depth=L dilution=1 factor=1 free_axes=None normalized=False stream=h.stream
   op norm (add_6) -> ln_f.weight[n64] param=ln_f.weight norm_kind=rms over=(n64)
-  op bias (ln_f.weight) -> ln_f.bias[n64] param=ln_f.bias 
-  op linear (ln_f.bias) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
+  op linear (ln_f.weight) -> lm_head.weight[f256] param=lm_head.weight factor=1 free_axes=None positions=1 transpose=False
   loss ['lm_head.weight'] unit []
   sides [('h.0.c_attn.A.weight', 'in'), ('h.0.c_attn.B.weight', 'in'), ('h.0.c_attn.base.weight', 'in'), ('h.0.c_fc.A.weight', 'in'), ('h.0.c_fc.B.weight', 'in'), ('h.0.c_fc.base.weight', 'in'), ('h.0.c_out.A.weight', 'in'), ('h.0.c_out.B.weight', 'out'), ('h.0.c_out.base.weight', 'out'), ('h.0.c_proj.A.weight', 'in'), ('h.0.c_proj.B.weight', 'out'), ('h.0.c_proj.base.weight', 'out'), ('lm_head.weight', 'in'), ('wpe.weight', 'out'), ('wte.weight', 'out')]
   bases {'width': 64} stacks {'h': 'depth'} transposed ['wpe.weight', 'wte.weight']

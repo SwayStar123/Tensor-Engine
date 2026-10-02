@@ -328,7 +328,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     first = first or first_steps(graph)
     out = []
     for name, p in graph.params.items():
-        if not p.is_matrix:
+        if not p.is_matrix or not p.trainable:      # a frozen matrix has no update
             continue
         uses = [op for op in graph.ops if op.param is p]
         notes = []
@@ -385,7 +385,8 @@ def _trainable_upstream(graph: Graph) -> dict[str, bool]:
     """Whether each tensor depends on a trained parameter (so its change carries backpropagated signals)."""
     dep = {t.name: False for t in graph.tensors.values() if t.producer is None}
     for op in graph.ops:
-        dep[op.output.name] = op.param is not None or any(dep[t.name] for t in op.inputs)
+        trained = op.param is not None and op.param.trainable
+        dep[op.output.name] = trained or any(dep[t.name] for t in op.inputs)
     return dep
 
 

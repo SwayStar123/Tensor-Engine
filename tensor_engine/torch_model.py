@@ -160,11 +160,11 @@ class GraphModel(torch.nn.Module):
         return f"{name}__{layer}"
 
     def _init(self, op: Op) -> torch.nn.Parameter:
+        """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
         shape = [self.shape.size(self.graph, d.name) for d in op.param.shape]
         scale = self._init_scale(op)
-        if scale is None:
-            return torch.nn.Parameter(torch.zeros(shape))
-        return torch.nn.Parameter(ops.execution(op).init(op, shape, scale, self.ctx))
+        value = torch.zeros(shape) if scale is None else ops.execution(op).init(op, shape, scale, self.ctx)
+        return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
     def multiplier(self, name: str) -> float:
         return self.rules[name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(name, 1.0)

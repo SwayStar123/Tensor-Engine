@@ -32,10 +32,10 @@ NEWTON_SCHULZ_STEPS = 5
 
 @dataclass
 class Hyper:
-    """How one parameter is updated: direction ("sgd", "adam", "muon"), its scaled hyperparameters, and
-    the multiplier between stored and effective weights."""
+    """How one parameter is updated: direction ("sgd", "adam", "muon", or "frozen": never, no lr), its scaled
+    hyperparameters, and the multiplier between stored and effective weights."""
     direction: str
-    lr: Scalar
+    lr: Scalar | None
     eps: Scalar | None
     mult: Scalar
     betas: tuple = (0.9, 0.99)

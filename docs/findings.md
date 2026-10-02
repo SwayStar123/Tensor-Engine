@@ -53,9 +53,49 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Alignment derived from the graph (TP bookkeeping, in progress).
 - Rule-level verification and the Master Theorem (in progress).
 - Cross-architecture (2026-10-02, 3 seeds): anytime beats Prodigy / AdamG everywhere; within 0.01-0.04 of the best
-  tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA (frozen base derived as trained is the suspect).
+  tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA (frozen base derived as trained is the suspect; frozen
+  parameters are now derived as such, rerun pending).
 - Rerun of the key pre-fix results with 3 seeds.
 
+
+## 2026-10-02 — Frozen parameters
+
+**Change.** `Param.trainable` (`Graph.freeze`; the frontend reads `requires_grad=False`). A frozen parameter has no
+update variable: its scales are (sigma, no update, no grown part) in every channel, so the existing rules (unchanged)
+give its effect on a change through its init part only (W·Δh, spectral / CLT, in the "local" channel). It gets no
+lr / eps / wd / 1-beta (`Rule` fields None; multiplier and init kept), `GraphModel` creates it with
+`requires_grad=False`, `param_groups` gives it no group, the TP limit never steps it, onset does not call it a
+saddle, and provenance does not count it as trained. Frozen and zero-initialised is an error (identically zero); the
+frontend leaves out a frozen bias that is exactly zero (e.g. a frozen LayerNorm's bias). Theory check: the TP limit
+agrees with every order of the derivation (MLP depth 3, frozen hidden or readout matrix, SGD / Adam, 3 steps;
+`tests/test_frozen.py`). Behaviour dumps: derivation unchanged; execution changes only in the traced LoRA graph.
+
+**LoRA adapter rules** (traced `lora_gpt`, width n, depth L; before = base derived as trained). Adam, muP gauge:
+
+| adapter | sigma before -> after | lr before -> after | eps before -> after |
+|---|---|---|---|
+| c_attn.A, c_fc.A | n^-1 -> n^-1/2 | n^-1 | L^-1 |
+| c_proj.A, c_out.A | n^-1 | n^-1 | L^-1 |
+| c_attn.B, c_fc.B | 0 | 1 | L^-1 n^-1 |
+| c_proj.B, c_out.B | 0 | L^-1 -> L^-1 n^-1/2 | n^-1 -> n^-1/2 |
+
+HyperP (`Sphere(MUON, edge=ADAM, exclude_input=True)`): the same sigmas and B rules; the sphere lr (an angle,
+mu - sigma) of c_attn.A / c_fc.A goes 1 -> n^-1/2, c_proj.A / c_out.A stay at 1. The base matrices, embeddings,
+norm gains and head leave the optimizer entirely (they had lr 1 on the sphere before).
+
+Why: with the embeddings and base frozen nothing upstream of the first adapter moves, so A (width -> rank) keeps its
+CLT init n^-1/2 (A x = O(1), LoRA's usual init); the Adam rates A ~ n^-1, B ~ 1 are LoRA+'s. Upstream-first
+maximality then caps the residual stream's change at n^-1/2 (the next block's A acts on it with spectral gain n),
+which sets the residual-output B's at L^-1 n^-1/2 and lets the frozen head take its CLT init n^-1/2, so the logits
+still change by O(1), through W·Δh.
+
+**Not established / open.** Nothing was rerun: the LoRA lr-free gap (~0.21) and the width-1024 transfer break are
+still to be re-tested with these rules (the cross-architecture experiments pick them up through the frontend). The
+derivation treats the frozen base as a fresh init (its sigma maximised); the experiments load a muP-pretrained base
+(head ~ n^-1 plus a grown part). Pinning the base's sigmas to the plain GPT's (`derive(init=...)`) leaves the logits
+changing only by n^-1/2 (lazy): the A inits still take precedence over the head. So for a pretrained base the rules
+depend on modelling its grown part (`ParamScales(sigma, None, grown)`) and on whether upstream-first is the right
+order when the readout is fixed (todo).
 
 ## 2026-10-02 — Cross-architecture validation (first results) and the measured duration exponent gamma
 

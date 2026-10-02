@@ -278,7 +278,7 @@ def graph_lines(graph) -> list[str]:
     out = [f"  axes seq={graph.seq} positions={graph.positions} depth_dilution={graph.depth_dilution}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
     out += [f"  param {p.name}: out=({','.join(d.name for d in p.out_dims)}) in=({','.join(d.name for d in p.in_dims)})"
-            f" zero={p.zero_init}" for p in graph.params.values()]
+            f" zero={p.zero_init}" + ("" if p.trainable else " frozen") for p in graph.params.values()]
     out += [f"  input {t.name}: ({','.join(d.name for d in t.dims)}) {t.encoding}"
             for t in graph.tensors.values() if t.producer is None]
     for op in graph.ops:

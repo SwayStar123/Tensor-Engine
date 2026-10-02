@@ -203,11 +203,12 @@ class Onset:
     # norms whose input is identically zero at init: their output and Jacobian (gain / sqrt(eps)) are set by eps,
     # so they pass gradients here, but the unit-output lower bound (rms_norm_output_lower: eps <= ms) fails
     eps_dominated: list[str] = field(default_factory=list)
+    frozen: list[str] = field(default_factory=list)   # never updated by design (`Param.trainable`)
 
     @property
     def never(self) -> list[str]:
-        """Parameters that affect the loss but never move: the init is an exact saddle for them."""
-        return sorted(p for p, k in self.update.items() if k is None and p not in self.unused)
+        """Trained parameters that affect the loss but never move: the init is an exact saddle for them."""
+        return sorted(p for p, k in self.update.items() if k is None and p not in self.unused and p not in self.frozen)
 
     def check(self) -> "Onset":
         if self.never:
@@ -241,7 +242,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
         for p in live:
-            if p not in update:
+            if p not in update and graph.params[p].trainable:
                 update[p], new = j + 1, True
                 if nonzero[p] is None:
                     nonzero[p] = j + 1
@@ -268,5 +269,6 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops if op.kind == "norm" and init_zero[op.inputs[0].name]]
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
-                   sorted(set(graph.params) - used), eps_dominated)
+                   sorted(set(graph.params) - used), eps_dominated,
+                   sorted(p for p, prm in graph.params.items() if not prm.trainable))
     return result.check() if strict else result

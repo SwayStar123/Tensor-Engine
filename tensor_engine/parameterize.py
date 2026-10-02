@@ -50,10 +50,10 @@ class Rule:
     shape: str
     multiplier: Mono
     init_std: Mono | None               # None: zero init
-    lr: Mono
+    lr: Mono | None                     # None: a frozen parameter (`Param.trainable`), never optimised
     eps: Mono | None
     weight_decay: Mono | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
-    one_minus_beta: Mono = ONE          # for momentum and second-moment EMAs
+    one_minus_beta: Mono | None = ONE   # for momentum and second-moment EMAs (None: frozen)
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -63,6 +63,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     Weight decay keeps the per-step decay lr * wd invariant across width and depth (so wd
     scales inversely to the lr). With ``training``, batch-size and duration factors from the
     SDE-matching principle (sde.py) multiply lr, eps, weight decay and 1 - beta.
+    A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
     rules = {}
     for name, r in d.params.items():
@@ -72,22 +73,27 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             e, p = optimizer.noise_powers(r.param)
             extra = schedule(scale=training, update_power=e, eps_power=p)
         shape = " x ".join(dim.name for dim in r.param.shape)
+        init = None if r.sigma is None else r.sigma - alpha
+        if not r.param.trainable:
+            rules[name] = Rule(name, shape, alpha, init, None, None, None, None)
+            continue
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
         wd, beta = optimizer.weight_decay(r, lr), ONE
         if extra:
             lr, beta = lr + extra.lr, extra.one_minus_beta
             wd = None if wd is None else wd + extra.weight_decay
             eps = None if eps is None else eps + extra.eps
-        init = None if r.sigma is None else r.sigma - alpha
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta)
     return rules
 
 
 def format_table(rules: dict[str, Rule]) -> str:
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta")
-    rows = [header] + [(r.param, r.shape, str(r.multiplier), "0" if r.init_std is None else str(r.init_std), str(r.lr),
-                        "-" if r.eps is None else str(r.eps), "-" if r.weight_decay is None else str(r.weight_decay),
-                        str(r.one_minus_beta))
+    def cell(m) -> str:
+        return "-" if m is None else str(m)
+
+    rows = [header] + [(r.param, r.shape, str(r.multiplier), "0" if r.init_std is None else str(r.init_std), cell(r.lr),
+                        cell(r.eps), cell(r.weight_decay), cell(r.one_minus_beta))
                        for r in rules.values()]
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)) for row in rows]

@@ -247,10 +247,13 @@ class LimitModel:
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
             r = rules[name]
-            lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
-            eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
-            self.hyper[name] = Hyper(direction_of(optimizer, p), lr, eps, to_scalar(r.multiplier, self.ratios),
-                                     betas, momentum)
+            if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
+                self.hyper[name] = Hyper("frozen", None, None, to_scalar(r.multiplier, self.ratios), betas, momentum)
+            else:
+                lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
+                eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
+                self.hyper[name] = Hyper(direction_of(optimizer, p), lr, eps, to_scalar(r.multiplier, self.ratios),
+                                         betas, momentum)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
         # the executor's context at the base shape (growing dims at their virtual size); factors and multipliers
         # are 1 there because the limit applies them as series scalars (their exponents in r)
@@ -575,7 +578,13 @@ class LimitModel:
         """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change}."""
         sizes = {}
         for key, p in self.params.items():
-            if isinstance(p, GrownMatrix):
+            if self.hyper[key.rsplit("__", 1)[0]].direction == "frozen":
+                if isinstance(p, GrownMatrix):
+                    p.pairs = []
+                else:
+                    p.grad = None
+                sizes[key] = None
+            elif isinstance(p, GrownMatrix):
                 p.step(t)
                 sizes[key] = p.step_rms(t)
             else:
