@@ -25,6 +25,7 @@ import torch
 from experiments.calculus_transfer import OPTIMIZERS
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from tensor_engine import derive_for, parameterize
+from tensor_engine.roles import Role, structural_roles
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_precond import ChainOptimizer
 from tests.models import deep_transformer
@@ -45,10 +46,8 @@ def build(kind: str, width: float, lr: float, seed: int, base_eps: float = 1e-8)
         name = g["name"].rsplit("__", 1)[0]
         g["kind"], g["out_ndim"] = opt_kind, len(graph.params[name].out_dims)
         g.setdefault("eps", base_eps)
-    hidden = {g["name"] for g in groups
-              if graph.params[g["name"].rsplit("__", 1)[0]].is_matrix
-              and graph.params[g["name"].rsplit("__", 1)[0]].fan_in.axes
-              and graph.params[g["name"].rsplit("__", 1)[0]].fan_out.axes}
+    roles = structural_roles(graph)
+    hidden = {g["name"] for g in groups if roles[g["name"].rsplit("__", 1)[0]] == Role.HIDDEN}
     return model, ChainOptimizer(groups), hidden
 
 

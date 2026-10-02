@@ -85,4 +85,5 @@ def _stored_update_config(optimizer, param: Param, role: Role, side: str, transp
     if not transposed:
         return {**config, "out_ndim": len(param.out_dims)}
     side = {"in": "out", "out": "in"}[config["side"]]
-    return {**config, "transform": config["transform"].transposed(), "side": side, "out_ndim": len(param.in_dims)}
+    transform = config["transform"].transposed()
+    return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": len(param.in_dims)}

@@ -50,14 +50,16 @@ def update_config(optimizer: Optimizer, param, role, side: str = "in") -> dict:
     """How the engine descriptor updates one parameter (``param``: the engine Param; ``role``: its structural role,
     `roles.structural_roles`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
     per-row sphere, "in" or "out": `torch_bridge.stream_sides`): the transform it runs (read from the descriptor,
-    so the executed update is the one the rules were derived for) and its manifold, if any."""
+    so the executed update is the one the rules were derived for) and its manifold, if any. ``direction``: the
+    transform's name, for display and older scripts only (`EngineOptimizer` runs ``transform``)."""
     transform = optimizer.transform_for(param, role)
     if not transform.executable:
         raise ValueError(f"no torch execution for {optimizer.name} (transform {transform})")
     manifold = optimizer.manifold_for(param, role)
+    config = {"transform": transform, "direction": transform.name, "side": side}
     if manifold is None:
-        return {"transform": transform, "sphere": False, "per": "matrix", "step": "raw", "side": side}
-    return {"transform": transform, "sphere": True, "per": manifold.per, "step": manifold.step, "side": side}
+        return {**config, "sphere": False, "per": "matrix", "step": "raw"}
+    return {**config, "sphere": True, "per": manifold.per, "step": manifold.step}
 
 
 class EngineOptimizer(torch.optim.Optimizer):
