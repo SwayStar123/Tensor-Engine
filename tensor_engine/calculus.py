@@ -275,6 +275,12 @@ FLAT_GRADIENT_SPECTRUM = Stated(
     "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
     "decaying gradient spectrum breaks it like Muon's flat spectrum.")
 
+DAMPING_ABOVE_ROUNDOFF = Stated(
+    "damping_above_roundoff",
+    "A two-sided rotated step (SOAP) on a rank-one gradient is rank one only if its damping eps / ||G||_F sits well "
+    "above the arithmetic's unit roundoff: the rotated gradient's other coordinates are numerically zero, and Adam "
+    "in the rotated basis turns any roundoff above eps into O(1) entries (findings 2026-10-02: float32 needs "
+    "eps / ||G||_F >~ 1e-5).")
 
 @dataclass(frozen=True)
 class Orthogonal(Transform):
@@ -507,6 +513,8 @@ class Rotated(Transform):
     def assumes(self):
         if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
             return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
+        if self.left and self.right and self._spreads == (0, 0):  # rank one: one nonzero rotated coordinate
+            return (DAMPING_ABOVE_ROUNDOFF,)
         return ()
 
     @property

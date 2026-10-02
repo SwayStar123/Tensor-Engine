@@ -144,7 +144,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Then: how to measure gamma online from the run itself (structural probe), so it stays lr-free.
 8. **Rerun key pre-fix results with 3 seeds** (everything before commit dc7c72e had embeddings at
    1/sqrt(V)): geometry presets, calculus-derived transfer (incl. SOAP's measured spread), per-group
-   constants, depth coherence.
+   constants, depth coherence. Rerun `calculus_transfer` SOAP at base eps >= 1e-5: it ran at 1e-8
+   (eps / ||G||_F ~ 4e-9, below float32 resolution), so the measured spread (0.75, 0.2) and drift may be affected.
 9. **Averaging power r from theory.** It is constant in the noisy-quadratic analysis (set by bias lag vs
    the (r+1)^2/(2r+1) noise cost). Derive its value, or justify measuring it.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
@@ -203,10 +204,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread from theory (the gradient covariance spectrum) or from the probe (item 12).
 22. SOAP's rank-one rule needs eps / ||G||_F above float32's noise (findings 2026-10-02; the conformance failure was
-    the harness's base eps 1e-12, now `validate.BASE_EPS = 1e-4`; SOAP passes). Decide: state it as a `Stated`
-    assumption of two-sided `Rotated` at rank one, and/or guard it in `_soap` (a floor at the arithmetic's
-    resolution). Rerun SOAP transfer at base eps >= 1e-5 (it ran at 1e-8, eps / ||G||_F ~ 4e-9) to see whether
-    float32 noise contributes to the measured spread / drift.
+    the harness's base eps 1e-12, now `validate.BASE_EPS = 1e-4`; SOAP passes). Stated as
+    `calculus.DAMPING_ABOVE_ROUNDOFF` on two-sided rank-one `Rotated`. Open: a dtype-aware damping floor in the
+    executor relative to ||G||_F (a numerical constant, not a fitted one; a clean floor needs ~sqrt(n) u ||G||_F,
+    which starts to damp genuine dense coordinates near n ~ 4096 in float32): decide with evidence.
 
 ## Done (recent)
 
