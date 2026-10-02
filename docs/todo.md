@@ -92,10 +92,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - 3 seeds, held-out selection.
 
 - ~~Frozen (non-trained) parameters~~ (done 2026-10-02: `Param.trainable` / `Graph.freeze`, frontend reads
-  requires_grad; findings 2026-10-02 "Frozen parameters"). Open: re-run the LoRA experiments (lr-free and width
-  transfer); a *pretrained* frozen base is still derived as a fresh init (its sigma maximised, no grown part):
-  pin its sigma (`derive(init=...)`) or give it the pretrained grown part (`ParamScales(sigma, None, grown)`), and
-  decide whether the adapters' A inits should take precedence over the logits' change (findings).
+  requires_grad; findings 2026-10-02 "Frozen parameters"). ~~Pretrained frozen parameters~~ (done 2026-10-02:
+  `Graph.freeze(pretrained=True | optimizer)`, `trace(pretrained=...)`; findings 2026-10-02 "Pretrained frozen
+  parameters"). Open:
+  - **Solver order for representative blocks (needs sign-off).** Upstream-first maximality inside a representative
+    residual block gives a block's stream-reading inits the value only the first block can afford (its input does
+    not move); with a frozen embedding (LoRA) that caps the stream's change at n^-1/2 and the derivation is lazy
+    (logits n^-1/2; measured, 3 seeds). Proposed: maximise in the unrolled order (the stream's change before the
+    init scales of the ops that read it), or rank "no lazy tensor" above init maximality. Pinning the A inits at
+    n^-1 already gives the non-lazy rules (= the fully trained adapter rules). Findings for the evidence.
+  - Re-run the LoRA experiments (lr-free and width transfer) with `trace(pretrained=True)` (and, if adopted, the
+    order change); `xarch_common.engine` still traces the LoRA base as a fresh frozen init.
+  - Free multipliers (`graph.scale(x)` without a factor) are re-derived for a fine-tuning graph although, for a
+    pretrained network, they are part of its function: pin them to the pretraining derivation's (none occur in the
+    traced models yet).
+  - `rules.forward` of a linear op with a random part ignores its grown part, so a pretrained head's init logits are
+    reported n^-1/2 (they are O(1)); changes and gradients include the grown part.
+  - The TP limit cannot represent LoRA's adapters: A's CLT init makes A x an O(1) Gaussian fluctuation (LLN limit 0),
+    so in the limit the adapters never move. Representing fixed-dim CLT outputs as random variables would close it.
 
 - `constants.gaussian_mean` / `act_rms` (120-node Gauss–Hermite) are inaccurate for input_rms ≳ 4: kinks at scale 1/r
   fall between nodes (r = 10: act_rms('tanh')² = 0.954 above the proved bound 0.930, true 0.921; E tanh'² 0.0095 below

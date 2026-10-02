@@ -46,6 +46,7 @@ class Param:
     in_dims: tuple[Dim, ...] = ()   # empty for vector parameters (bias, gain)
     zero_init: bool = False         # initialised at zero: the weight is built only from its updates
     trainable: bool = True          # False: frozen, never updated (e.g. a LoRA base weight); `Graph.freeze`
+    pretrained: object = None       # frozen after training (`Graph.freeze`): True, or the optimizer it was trained with
 
     @property
     def is_matrix(self) -> bool:
@@ -359,14 +360,20 @@ class Graph:
         unit-scaling desideratum (e.g. for low-precision formats)."""
         self.unit_tensors.append(t)
 
-    def freeze(self, *names: str) -> None:
-        """Mark parameters as frozen: kept at their init, never updated (e.g. a LoRA base weight). The derivation
-        gives them no update, so they act on changes only through their init part, and no lr."""
+    def freeze(self, *names: str, pretrained: object = None) -> None:
+        """Mark parameters as frozen: never updated (e.g. a LoRA base weight), and given no lr.
+
+        ``pretrained`` None: kept at a fresh init; they act on changes only through their init part.
+        ``pretrained`` True (or the optimizer descriptor they were trained with, if not the one being derived for):
+        frozen after training, so each carries the grown part (accumulated updates) training gave it; the
+        derivation reads its init and update scales from the same graph with these parameters trained
+        (`solve.derive`)."""
         unknown = [n for n in names if n not in self.params]
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
         for n in names:
             self.params[n].trainable = False
+            self.params[n].pretrained = pretrained or None
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""
