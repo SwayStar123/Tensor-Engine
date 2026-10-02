@@ -8,13 +8,14 @@ Validation only (the Tensor Programs limit, `tensor_engine.tp`). Graphs (also us
 
 Candidate parameterizations:
 
-  readout:  engine        upstream-first (the solver's order): W_out keeps sigma n^-1, upstream moves by O(1);
-            readout-first W_out's init pinned at its CLT n^-1/2; the solver gives the rest;
-  adapters: engine        upstream-first: A's sigma n^-1/2 (the first block's input does not move), which caps the
-                          stream's change at n^-1/2 (the next block's A acts on it with spectral gain n^1/2);
-            A n^-1        every A's init pinned at n^-1 (derive(init=...)); the solver gives the rest;
-            B O(1)        the engine's sigmas, B's update raised to the fully trained case's (stream change O(1));
-            fresh rules   the adapters' (sigma, mu) derived for a fresh-frozen base, on the pretrained base.
+  readout:  engine          upstream-first (the solver's order): W_out keeps sigma n^-1, upstream moves by O(1);
+            readout-first   W_out's init pinned at its CLT n^-1/2; the solver gives the rest;
+  adapters: engine          the solver's order, the stream's change before the block that reads it (`solve.
+                            _objective_order`): every A sigma n^-1, B lr 1 (L^-1 into the stream);
+            upstream-first  the order inside the representative block before 2026-10-02, reproduced by pinning every A
+                            at its CLT n^-1/2 (the first block's input does not move): the stream's change is capped
+                            at n^-1/2 (the next block's A acts on it with spectral gain n^1/2), a lazy stack;
+            LoRA+ rates     the upstream-first sigmas with B's update raised to the engine's (stream change O(1)).
 
 A pretrained graph is run as it is used: the base is first trained (its pretraining derivation's rules, adapters
 held) on one batch for ``pre_steps`` steps, then frozen, and the adapters are trained on a second batch.
@@ -48,7 +49,6 @@ n = Mono.of
 OPTS = {"adam": ADAM, "sgd": SGD}
 LR = {"adam": 0.02, "sgd": 0.5}
 OUT = Path(__file__).resolve().parents[1] / "results" / "tp_frozen_order"
-ADAPTERS = ("W_up_A", "W_up_B", "W_down_A", "W_down_B")
 
 
 def readout() -> Graph:
@@ -97,13 +97,10 @@ def candidates(graph: str, opt) -> dict:
         return {"engine": derive_for(readout(), opt),
                 "readout-first": derive_for(readout(), opt, init={"W_out": n(width="-1/2")})}
     engine = derive_for(adapters(), opt)
-    trained = derive_for(adapters(pretrained=None), opt)
-    fresh = derive_for(adapters(pretrained=False), opt)
+    upstream = derive_for(adapters(), opt, init={"W_up_A": n(width="-1/2"), "W_down_A": n(width="-1/2")})
     return {"engine": engine,
-            "A n^-1": derive_for(adapters(), opt, init={"W_up_A": n(width=-1), "W_down_A": n(width=-1)}),
-            "B O(1)": hand(engine, mus={name: trained.params[name].mu for name in ("W_up_B", "W_down_B")}),
-            "fresh rules": hand(engine, sigmas={name: fresh.params[name].sigma for name in ADAPTERS},
-                                mus={name: fresh.params[name].mu for name in ADAPTERS})}
+            "upstream-first": upstream,
+            "LoRA+ rates": hand(upstream, mus={name: engine.params[name].mu for name in ("W_up_B", "W_down_B")})}
 
 
 def pretraining_rules(d, opt):
