@@ -201,19 +201,42 @@ def test_pretrained_with_another_optimizer():
     assert derive_for(lora(frozen=()), MUON).params["W"].mu != derive_for(lora(frozen=()), ADAM).params["W"].mu
 
 
-def test_pretrained_head_pinned_makes_the_stack_lazy():
-    """Regression pin of a finding (docs/findings.md 2026-10-02, pretrained frozen base): upstream-first gives the
-    adapters' A its CLT init n^-1/2 (its first block's input does not move), which caps the stream's change at
-    n^-1/2 (the next block's A acts on it with spectral gain n^1/2). A fresh frozen head then takes its CLT init and
-    the logits still change by O(1); a pretrained head keeps its n^-1 and the logits change by n^-1/2 only."""
-    fresh, pre = derive_for(adapter_stack(pretrained=None), ADAM), derive_for(adapter_stack(pretrained=True), ADAM)
-    assert fresh.issues == pre.issues == []
-    assert fresh.params["unembed"].sigma == n(width="-1/2") and pre.params["unembed"].sigma == n(width=-1)
-    assert (pre.params["W_up_A"].sigma, pre.params["W_up_B"].mu) == (n(width="-1/2"), n(width="-1/2"))
-    assert fresh.delta["unembed"] == Mono() and pre.delta["unembed"] == n(width="-1/2")
-    # the same graph with A's init pinned at n^-1 changes the logits by O(1) and nothing is lazy
+def test_stream_change_is_maximised_before_the_block_that_reads_it():
+    """docs/findings.md 2026-10-02: in the unrolled order the earlier blocks' updates come before the init scales of
+    the ops reading the stream. With a frozen embedding, upstream-first inside the representative block gave A its
+    CLT init n^-1/2 (only the first block's input does not move), capping the stream's change at n^-1/2 (a lazy
+    stack; logits n^-1/2 with a pretrained head). Maximising the stream's change first gives every A n^-1, B lr 1:
+    the logits change by O(1) and nothing is lazy, fresh or pretrained base alike, the same as pinning A's init."""
     pinned = derive_for(adapter_stack(pretrained=True), ADAM, init={"W_up_A": n(width=-1), "W_down_A": n(width=-1)})
-    assert pinned.issues == [] and pinned.delta["unembed"] == Mono() and pinned.lazy() == {}
+    for pretrained in (None, True):
+        d = derive_for(adapter_stack(pretrained=pretrained), ADAM)
+        assert d.issues == [] and d.lazy() == {}
+        assert d.params["unembed"].sigma == n(width=-1)
+        assert (d.params["W_up_A"].sigma, d.params["W_up_B"].mu) == (n(width=-1), Mono())
+        assert d.delta["unembed"] == Mono() and d.delta["stream"] == Mono()
+        assert {k: (r.sigma, r.mu) for k, r in d.params.items()} == {k: (r.sigma, r.mu) for k, r in pinned.params.items()}
+
+
+def test_the_pretraining_derivation_takes_only_the_pretrained_inits():
+    """An init chosen for a trained parameter (here the adapters' A) is not part of the base's pretraining."""
+    plain = derive_for(adapter_stack(pretrained=True), ADAM)
+    pinned = derive_for(adapter_stack(pretrained=True), ADAM, init={"W_up_A": n(width="-1/2"), "W_down_A": n(width="-1/2")})
+    assert pinned.pretraining == plain.pretraining
+    assert pinned.delta["unembed"] == pinned.delta["stream"] == n(width="-1/2")     # the old upstream-first stack
+
+
+def test_a_stream_nothing_moves_keeps_upstream_first():
+    """The maximised stream change must be attained by the stream's own updates: with everything up to and inside the
+    blocks frozen the stream never changes, and the block's inits keep their upstream-first (CLT) values."""
+    g = adapter_stack(pretrained=None)
+    for name in ("W_up_A", "W_down_A"):
+        g.params[name].trainable = False
+    for name in ("W_up_B", "W_down_B"):
+        g.params[name].trainable, g.params[name].zero_init = False, False
+    g.params["unembed"].trainable = True
+    d = derive_for(g, ADAM)
+    assert d.issues == [] and d.delta["stream"] is None
+    assert d.params["W_up"].sigma == n(width="-1/2") and d.params["unembed"].mu == n(width=-1)
 
 
 def test_frontend_declares_pretrained_frozen_parameters():

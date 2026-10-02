@@ -5,8 +5,9 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import walk
+from tensor_engine import newton_schulz, walk
 from tensor_engine.torch_optim import momentum_walk, orthogonalise
+from tensor_engine.torch_precond import transform_named
 
 from .walk_simulation import noise_walk as simulate
 
@@ -23,7 +24,7 @@ def one_thread():
 
 
 def group(direction, per="matrix", side="in"):
-    return dict(direction=direction, transform_args={}, sphere=True, per=per, step="normalized", side=side)
+    return dict(transform=transform_named(direction), sphere=True, per=per, step="normalized", side=side)
 
 
 @pytest.mark.parametrize("filt", [(0.1, 0.1, 0.9), (1.0, 1.0, 0.9), (1.95, 0.95, 0.95), (0.1, 0.0909, 0.99)])
@@ -55,13 +56,13 @@ def test_orthogonal_linear_fraction_matches_simulation(shape):
         dot += (o * a).sum().item()
         norm += (o * o).sum().item()
     measured = (dot / samples) ** 2 / (a.numel() * norm / samples)
-    assert walk.orthogonal_linear_fraction(*shape) == pytest.approx(measured, abs=0.015)
+    assert newton_schulz.orthogonal_linear_fraction(*shape) == pytest.approx(measured, abs=0.015)
 
 
 def test_orthogonal_table_regenerates():
-    rhos = [r for r, _ in walk.ORTHOGONAL_HIGHER if 0 < r < 1]
-    regenerated = walk.orthogonal_map(walk.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1)
-    for (rho, _, h), (_, stored) in zip(regenerated, walk.ORTHOGONAL_HIGHER[1:-1]):
+    rhos = [r for r, _ in newton_schulz.ORTHOGONAL_HIGHER if 0 < r < 1]
+    regenerated = newton_schulz.orthogonal_map(newton_schulz.ORTHOGONAL_TABLE_SHAPE, rhos, samples=150, seed=1)
+    for (rho, _, h), (_, stored) in zip(regenerated, newton_schulz.ORTHOGONAL_HIGHER[1:-1]):
         assert h == pytest.approx(stored, abs=0.01), rho
 
 

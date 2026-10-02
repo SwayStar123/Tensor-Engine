@@ -7,7 +7,7 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import pytest
 
-from tensor_engine.calculus import ADAM, MUON, SGD
+from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
 from tensor_engine.validate import conformance
 
 from .models import attention_block, deep_transformer, mlp
@@ -19,7 +19,17 @@ def off(checks, tol, expected=()):
     return [str(c) for c in checks if abs(c.error) > tol and (c.quantity, c.name) not in expected]
 
 
-@pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
+def _executed():
+    """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
+    SOAP is a known failure here (findings 2026-10-02: at a rank-one gradient, batch 1 x 1 position, every per-step
+    change grows like width^1.5-2 in the executed code, where the engine says width^0)."""
+    for t in executed_transforms():
+        known = t.name == "soap"
+        marks = [pytest.mark.xfail(strict=True, reason="SOAP at a rank-one gradient (findings)")] if known else []
+        yield pytest.param(Chain(t), id=t.name, marks=marks)
+
+
+@pytest.mark.parametrize("opt", list(_executed()))
 def test_mlp_width(opt):
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4)

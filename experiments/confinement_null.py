@@ -30,7 +30,8 @@ BASE = {"vocab": 256, "d_model": 64, "heads": 2, "head_dim": 32, "d_ff": 172}   
 BASE_DEPTH = {"stream": 2}
 
 
-def build(width: float, depth: float, seed: int, preset: str = "hyperp", **kwargs) -> tuple[GraphModel, EngineOptimizer]:
+def build(width: float, depth: float, seed: int, preset: str = "hyperp", **kwargs
+          ) -> tuple[GraphModel, EngineOptimizer]:
     geometry = PRESETS[preset]
     graph = deep_transformer(stream=geometry.stream, modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))

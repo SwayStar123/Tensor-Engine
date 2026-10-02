@@ -23,7 +23,8 @@ From that the module derives what the engine otherwise configures:
   batch x positions): SGD and Muon give finite-rank updates built from the uses' own inputs, Adam an
   entrywise function of them; all act coherently ("aligned") on the use's current input, because
   that input is correlated with its own past inputs. Compared with the optimizer's configured
-  structure: Muon's "flat" assumes rank ~ n (batch x positions >~ n), which the TP limit is not in.
+  structure: a "flat" update of uncapped rank (e.g. Muon's) assumes rank ~ n (batch x positions >~ n),
+  which the TP limit is not in.
 * `first_steps`: exact-zero dataflow over steps: from which step each tensor changes and each
   parameter updates (e.g. a zero-init readout leaves the hidden layers' first update exactly zero).
 
@@ -282,7 +283,7 @@ class UpdateStructure:
     param: str
     kind: str                # nn / nf / fn / ff / vector
     derived: str             # structure in the TP limit (fixed batch x positions)
-    configured: str          # optimizer.structure_for(param)
+    configured: str          # optimizer.structure_for(param, geometry)
     uses: list[str]          # its uses (output tensors) and how each is coherent
     note: str = ""
 
@@ -301,22 +302,6 @@ class UpdateStructure:
         return f"{self.param:12s} {self.kind:6s} TP: {self.derived:8s} configured: {self.configured:8s}{mark}  {self.note}"
 
 
-def _direction(optimizer, param: Param) -> str:
-    from .calculus import Chain, Elementwise, Identity, Orthogonal, Sphere
-    if isinstance(optimizer, Sphere):
-        return _direction(optimizer.direction_for(param), param)
-    transform = getattr(optimizer, "transform", None)
-    if not param.is_matrix and isinstance(optimizer, Chain):
-        transform = optimizer.vectors
-    if isinstance(transform, Identity):
-        return "sgd"
-    if isinstance(transform, Elementwise):
-        return "adam"
-    if isinstance(transform, Orthogonal):
-        return "muon"
-    return type(transform).__name__.lower()
-
-
 def update_structures(graph: Graph, optimizer, first: dict | None = None) -> list[UpdateStructure]:
     """Each matrix's update structure in the TP limit vs the optimizer's configured one.
 
@@ -325,8 +310,10 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     coherently on it from the first step at which that use's gradient is nonzero, whatever the
     optimizer's entrywise or orthogonalising map: aligned. Uses whose inputs are independent of each
     other (odd product at init) only get coherence from their own factors."""
+    from .param_geometry import param_geometry
     prov = init_provenance(graph)
     first = first or first_steps(graph)
+    geometry = param_geometry(graph)
     out = []
     for name, p in graph.params.items():
         if not p.is_matrix or not p.trainable:      # a frozen matrix has no update
@@ -342,12 +329,11 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
             if cross:
                 note += f"; independent of {', '.join(cross)}'s inputs"
             notes.append(note)
-        direction = _direction(optimizer, p)
-        derived = "aligned"
+        configured = optimizer.structure_for(p, geometry[name])
         msg = "; ".join(notes)
-        if direction == "muon" and kind_of(p) == "nn":
+        if configured == Structure.FLAT and optimizer.rank_for(p, geometry[name]) is None and kind_of(p) == "nn":
             msg = "rank B*P, not min(n_in, n_out); " + msg
-        out.append(UpdateStructure(name, kind_of(p), derived, optimizer.structure_for(p), [o.output.name for o in uses], msg))
+        out.append(UpdateStructure(name, kind_of(p), Structure.ALIGNED, configured, [o.output.name for o in uses], msg))
     return out
 
 

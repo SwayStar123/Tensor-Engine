@@ -30,7 +30,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Violations:
    - one primitive in ~9 files and ~150 `kind` dispatch sites;
    - optimizer semantics in 4 places, already drifted;
-   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers;
+   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers (resolved 2026-10-02: treatment
+     follows the operator's geometry by design, so a LoRA A or a router is treated by its fans, like a head);
    - Sphere vectors hardcoded to Adam;
    - causal attention, one-hot inputs and the residual-stream structure hardwired in execution;
    - frontend pass-throughs with wrong semantics (cos / sin / log, BatchNorm, pooling);
@@ -49,17 +50,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - test code moved out of the package.
    - **Steps 6-11 (wait for the formalization team to free rules.py / calculus / claims):**
      - a theory registry: one `Primitive` class per op;
-     - Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
-       execution);
-     - `roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
-       Assignment, with HyperP's assignment as preset data;
+     - ~~Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
+       execution)~~ (done 2026-10-02: param groups carry the transform; Muon's execution knowledge in
+       `newton_schulz.py`; the TP limit's update rules are a registry keyed by transform class);
+     - ~~`roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
+       Assignment, with HyperP's assignment as preset data~~ (done 2026-10-02, by design differently: no role
+       labels; `param_geometry` describes each operator (input norm, fans' growth), `calculus.Assignment` is
+       predicates on it, presets in `geometry.py`; findings 2026-10-02). Open: `claims/coefficient_certificates.
+       _transform` still maps optimizer names to "sgd"/"adam"/"muon" (formalization team's module: read
+       `Chain.transform_for` instead);
      - nGPT residual as norm∘lerp;
      - typed Assumptions (done 2026-10-02: `tensor_engine/assumptions.py`, one `StrEnum` per vocabulary:
        `Structure`, `Coherence`, `Propagation`, `GradientScale`, plus `Beta` for a fractional coherence;
        `rules.Channel`, `sde.Regime`. Strings are still accepted and validated; unknown values raise);
      - stated assumptions (`assumptions.Stated`, `Derivation.stated`): the softmax primitive (spread attention,
        K_eff ~ K) and the Orthogonal transform (flat singular spectrum over the update's rank) declare theirs
-       (findings 2026-10-02);
+       (findings 2026-10-02). Transform side done 2026-10-02: `Transform.assumes`, `calculus.FLAT_SPECTRUM` on
+       Orthogonal, `derive_for` fills `Derivation.stated`, Rotated checks spread in [0, 1]; softmax open;
      - per-op keys / positions replacing the global `Graph.seq` / `positions`;
      - claims `used_by` generated from the registry; the `solver_certificates` compatibility shims removed.
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
@@ -95,14 +102,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   requires_grad; findings 2026-10-02 "Frozen parameters"). ~~Pretrained frozen parameters~~ (done 2026-10-02:
   `Graph.freeze(pretrained=True | optimizer)`, `trace(pretrained=...)`; findings 2026-10-02 "Pretrained frozen
   parameters"). Open:
-  - **Solver order for representative blocks (needs sign-off).** Upstream-first maximality inside a representative
-    residual block gives a block's stream-reading inits the value only the first block can afford (its input does
-    not move); with a frozen embedding (LoRA) that caps the stream's change at n^-1/2 and the derivation is lazy
-    (logits n^-1/2; measured, 3 seeds). Proposed: maximise in the unrolled order (the stream's change before the
-    init scales of the ops that read it), or rank "no lazy tensor" above init maximality. Pinning the A inits at
-    n^-1 already gives the non-lazy rules (= the fully trained adapter rules). Findings for the evidence.
-  - Re-run the LoRA experiments (lr-free and width transfer) with `trace(pretrained=True)` (and, if adopted, the
-    order change); `xarch_common.engine` still traces the LoRA base as a fresh frozen init.
+  - ~~Solver order for representative blocks~~ (done 2026-10-02: a stream's change is maximised before the block
+    that reads it, `solve._objective_order`; findings 2026-10-02 "Unrolled maximality order").
+  - Re-run the LoRA experiments (lr-free and width transfer) on GPU: `xarch_common.engine` now traces the LoRA base
+    with `pretrained=` the pretraining preset's optimizer (Adam) and derives the unrolled-order rules.
+  - The last block's c_out adapter (A and B) changes ~n^-1 slower than predicted in every LoRA arm, including the
+    fully trained muP null (coordinate checks, findings 2026-10-02): unexplained.
+  - `solve.MAX_STREAM_ITERATIONS` = 20 can stop a slowly converging stream early (a contrived graph needs ~40 sweeps,
+    `tests/test_stream_sweeps.py`); raise it together with `Rules.MAX_STREAM_ITERATIONS` in formal/Rules/Sweep.lean.
   - Free multipliers (`graph.scale(x)` without a factor) are re-derived for a fine-tuning graph although, for a
     pretrained network, they are part of its function: pin them to the pretraining derivation's (none occur in the
     traced models yet).
@@ -153,6 +160,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - position correlation beta;
     - gradient noise scale;
     - SOAP's spread;
+    - Muon's effective rank, set by the decay of the gradient's singular spectrum (`Orthogonal` assumes a
+      flat spectrum over min(R, fans), `calculus.FLAT_SPECTRUM`; findings 2026-10-02), like SOAP's spread;
     - gamma (item 7).
     These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
 13. **Parameter gradients summing over positions** (audit item 11): model it, and reconcile it with
@@ -191,6 +200,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 19. **Codegen**: emit a patched `nn.Module` + param groups directly.
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread from theory (the gradient covariance spectrum) or from the probe (item 12).
+22. SOAP fails the MLP width conformance check at a rank-one gradient (per-step changes ~ width^1.5-2, engine 0;
+    findings 2026-10-02, `tests/test_conformance.py` xfail): find out whether it is the tiny eps on numerically zero
+    rotated coordinates or a rule error.
 
 ## Done (recent)
 

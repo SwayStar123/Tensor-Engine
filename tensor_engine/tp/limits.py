@@ -1,0 +1,185 @@
+"""Each transform's update in the infinite-width limit (`calculus.Transform.limit_rule` returns its rule).
+
+A `LimitRule` says how a parameter trained by one transform changes in `program.LimitModel`: a grown matrix (both
+sides grow: `program.GrownMatrix`, updated through its gradient factors) or an explicitly stored one (at most one
+growing side: a series of arrays). Momentum enters as the transform's own filter on the gradient sequence
+(`Transform.momentum_filter`: h_0 = a, h_k = c r^k), applied to the stored gradient history. Validation tooling:
+only the transforms with a rule here (SGD, Adam, Muon) can be run in the limit.
+"""
+from __future__ import annotations
+
+import math
+from fractions import Fraction
+
+import torch
+
+from .series import Scalar, Series, par_merge
+from .updates import AdamPairs, FiniteRank, adam_direction, leading_common, muon_core
+
+
+def filter_weight(filt: tuple[float, float, float], k: int) -> float:
+    """h_k of a momentum filter (a, c, r): the weight of the gradient k steps back."""
+    a, c, r = filt
+    return a if k == 0 else c * r ** k
+
+
+def _filtered(history: list[Series], filt) -> Series:
+    """sum_k h_k g_{t-k} over a parameter's gradient history (oldest first)."""
+    out = Series()
+    t = len(history)
+    for s, g in enumerate(history, start=1):
+        out = out + g.scale(filter_weight(filt, t - s))
+    return out.prune()
+
+
+def _stored_eps(h) -> Scalar | None:
+    """The damping in effective units (the transform sees the stored gradient mult * G)."""
+    return None if h.eps is None else Scalar(h.eps.coef / h.mult.coef, h.eps.exp - h.mult.exp)
+
+
+class LimitRule:
+    """A transform's update in the limit. Grown matrices: ``grown_state`` (an extra update term to attach at
+    creation, or None), ``grown_step`` (the finite-rank terms update t adds), ``grown_rms`` (the change's RMS at
+    update t). Explicit parameters: ``new_state`` and ``explicit_step`` (the change of update t)."""
+
+    def grown_state(self, m):
+        return None
+
+    def grown_step(self, m, t: int) -> list:
+        raise NotImplementedError
+
+    def grown_rms(self, m, t: int):
+        """(exponent, RMS coefficient) of the sum of the finite-rank terms update t added."""
+        terms = [(u, u.entry_rms()) for u in m.step_updates[t - 1]]
+        terms = [(u, rms) for u, rms in terms if rms is not None]
+        if not terms:
+            return None
+        top = max(rms[0] for _, rms in terms)
+        us = [u for u, rms in terms if rms[0] == top]
+        d = torch.cat([u.d.terms[u.d.lead].coef for u in us], 1)
+        x = torch.cat([u.x.terms[u.x.lead].coef for u in us], 1)
+        k = torch.block_diag(*[u.k for u in us])
+        a, b = d.T @ d / d.shape[0], x.T @ x / x.shape[0]
+        return top, torch.trace(k.T @ a @ k @ b).clamp_min(0).item() ** 0.5
+
+    def new_state(self) -> dict:
+        return {"grads": []}
+
+    def explicit_step(self, model, key: str, node, g: Series, t: int, h, state: dict) -> Series:
+        raise NotImplementedError
+
+
+class Linear(LimitRule):
+    """SGD with its momentum filter: a finite-rank sum of the past gradients' outer products."""
+
+    def grown_step(self, m, t):
+        h, added = m.hyper, []
+        filt = h.transform.momentum_filter(h.betas)
+        for s, pairs in enumerate(m.history, start=1):
+            c = -h.lr.coef * h.mult.coef ** 2 * filter_weight(filt, t - s)
+            for d, x in pairs:
+                if d.is_zero or x.is_zero:
+                    continue
+                k = torch.eye(d.terms[d.lead].coef.shape[1], dtype=d.terms[d.lead].coef.dtype) * c
+                added.append(FiniteRank(d, x, k, h.lr.exp + 2 * h.mult.exp, m.base_in, m.base_out))
+        return added
+
+    def explicit_step(self, model, key, node, g, t, h, state):
+        state["grads"].append(g)
+        u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
+        return u.scale(-h.lr.coef * h.mult.coef ** 2, h.lr.exp + 2 * h.mult.exp)
+
+
+class Orthogonal(LimitRule):
+    """Muon: its filtered gradient, then the Newton-Schulz quintic, which stays in the span of the factors."""
+
+    def grown_step(self, m, t):
+        h = m.hyper
+        filt = h.transform.momentum_filter(h.betas)
+        live = [(s, f) for s, f in enumerate((leading_common(p) for p in m.history), start=1) if f is not None]
+        if not live:
+            return []
+        top = max(f[2] + f[3] for _, f in live)
+        live = [(s, f) for s, f in live if f[2] + f[3] == top]
+        ds = torch.cat([f[0] for _, f in live], 1)
+        xs = torch.cat([f[1] for _, f in live], 1)
+        coefs = torch.cat([torch.full((f[0].shape[1],), filter_weight(filt, t - s), dtype=ds.dtype) for s, f in live])
+        e_d, e_x = live[0][1][2], live[0][1][3]
+        pd, px = live[0][1][4], live[0][1][5]
+        k, k_exp = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, 1, 1, _stored_eps(h))
+        return [FiniteRank(Series.of(ds, e_d, pd), Series.of(xs, e_x, px), -h.lr.coef * h.mult.coef * k,
+                           h.lr.exp + h.mult.exp + k_exp, m.base_in, m.base_out)]
+
+    def explicit_step(self, model, key, node, g, t, h, state):
+        """On a weight with at most one growing side: the quintic through the Gram matrix of the fixed side (a
+        moment over the growing side)."""
+        state["grads"].append(g)
+        u = _filtered(state["grads"], h.transform.momentum_filter(h.betas))
+        if u.is_zero:
+            return Series()
+        e = u.lead
+        term = u.terms[e]
+        p = model.graph.params[key.rsplit("__", 1)[0]]
+        rows = math.prod(model.layout.vsize(d) for d in p.out_dims)
+        mat = term.coef.reshape(rows, -1)
+        eps = _stored_eps(h)
+        if any(model.layout.grows(d) for d in p.out_dims):
+            _, base_out, _ = model.layout.space(p.out_dims)
+            eye = torch.eye(mat.shape[1], dtype=mat.dtype)
+            k, k_exp = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype), 1.0, base_out,
+                                 0, 1, eps)
+            orth = mat @ k
+        elif any(model.layout.grows(d) for d in p.in_dims):
+            _, base_in, _ = model.layout.space(p.in_dims)
+            eye = torch.eye(mat.shape[0], dtype=mat.dtype)
+            k, k_exp = muon_core(eye, mat.T, Fraction(0), e, torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0,
+                                 1, 0, eps)
+            orth = k @ mat
+        else:
+            from ..newton_schulz import orthogonalise
+            orth, k_exp = orthogonalise(mat, eps=0.0 if eps is None else eps.coef), -e
+        return Series.of(orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef),
+                         h.lr.exp + h.mult.exp + e + k_exp, term.parity)
+
+
+class AdamEntrywise(LimitRule):
+    """Adam: Delta W_ij a function of the gradient history at (i, j) (`updates.AdamPairs`), its EMAs, bias
+    correction and damping as executed (`updates.adam_direction`)."""
+
+    def grown_state(self, m):
+        return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen)
+
+    def grown_step(self, m, t):
+        m.own.add_step(leading_common(m.history[-1]))
+        return []
+
+    def grown_rms(self, m, t):
+        ad, h = m.own, m.hyper
+        rows, cols = ad.rows[:256], ad.cols[:256]
+        gs, exps = [], []
+        for item in ad.hist[:t]:
+            gs.append(None if item is None else item[0][rows] @ item[1][cols].T)
+            exps.append(None if item is None else item[2])
+        psi = adam_direction(gs, exps, h.betas, ad._stored_eps())[t - 1]
+        if psi is None:
+            return None
+        return ad.exp, abs(h.lr.coef * h.mult.coef) * psi.pow(2).mean().sqrt().item()
+
+    def new_state(self):
+        return {"hist": [], "exps": [], "par": None}
+
+    def explicit_step(self, model, key, node, g, t, h, state):
+        lead = g.lead
+        state["hist"].append(None if lead is None else g.terms[lead].coef)
+        state["exps"].append(lead)
+        if lead is not None:
+            par = g.terms[lead].parity
+            state["par"] = par if state["par"] is None else par_merge(state["par"], par)
+        psi = adam_direction(state["hist"], state["exps"], h.betas, _stored_eps(h))[-1]
+        return Series() if psi is None else Series.of(psi * (-h.lr.coef * h.mult.coef), h.lr.exp + h.mult.exp,
+                                                      state["par"] or {})
+
+
+LINEAR = Linear()
+ORTHOGONAL = Orthogonal()
+ADAM_ENTRYWISE = AdamEntrywise()

@@ -5,6 +5,7 @@ import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
+from tensor_engine.param_geometry import param_geometry
 
 from .models import deep_transformer, mlp
 
@@ -189,7 +190,7 @@ def test_engine_optimizer_runs_every_chain_like_the_chain_optimizer(chain):
     gb = param_groups(b, 1e-3, 1e-8)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]
-        g["kind"], g["out_ndim"] = chain.name, len(graph.params[name].out_dims)
+        g["kind"], g["out_ndim"] = chain.transform.name, len(graph.params[name].out_dims)
         g.setdefault("eps", 1e-8)
     _train(a, EngineOptimizer(ga))
     _train(b, ChainOptimizer(gb))
@@ -209,7 +210,7 @@ def test_soap_on_the_sphere_keeps_the_radius():
     groups = param_groups(model, 1e-2, 1e-8, optimizer=opt)
     radius = {g["name"]: g["params"][0].norm().item() for g in groups if g["sphere"]}
     _train(model, EngineOptimizer(groups))
-    assert {g["direction"] for g in groups if g["sphere"]} >= {"soap"}
+    assert {g["transform"] for g in groups if g["sphere"]} >= {SOAP.transform}
     for g in groups:
         if g["sphere"]:
             assert g["params"][0].norm().item() == pytest.approx(radius[g["name"]], rel=1e-4), g["name"]
@@ -218,13 +219,163 @@ def test_soap_on_the_sphere_keeps_the_radius():
 def test_execution_reads_the_transform_from_the_descriptor():
     """Shampoo^2 executes with its own exponents (1/2, 1/2), not Shampoo's defaults; Lion's vectors take
     sign steps (the chain's vector rule), not Adam's."""
+    from tensor_engine.calculus import Elementwise, Identity, Kronecker
     from tensor_engine.torch_optim import update_config
     from tests.models import mlp
 
     graph = mlp()
     w, b = graph.params["W_h1"], graph.params["b_h1"]
-    cfg = update_config(SHAMPOO2, w, True)
-    assert cfg["direction"] == "shampoo" and cfg["transform_args"] == {"e_left": 0.5, "e_right": 0.5}
-    assert update_config(SHAMPOO, w, True)["transform_args"] == {"e_left": 0.25, "e_right": 0.25}
-    assert update_config(LION, b, False)["direction"] == "lion"
-    assert update_config(ADAM, b, False)["direction"] == "adam" and update_config(SGD, b, False)["direction"] == "sgd"
+    geometry = param_geometry(graph)
+    assert update_config(SHAMPOO2, w, geometry["W_h1"])["transform"] == Kronecker(0.5, 0.5)
+    assert update_config(SHAMPOO, w, geometry["W_h1"])["transform"] == Kronecker(0.25, 0.25)
+    assert update_config(LION, b, geometry["b_h1"])["transform"] == Elementwise(damped=False)
+    assert update_config(ADAM, b, geometry["b_h1"])["transform"] == Elementwise()
+    assert update_config(SGD, b, geometry["b_h1"])["transform"] == Identity()
+    assert update_config(MUON, b, geometry["b_h1"])["transform"] == Elementwise()
+    with pytest.raises(ValueError, match="no torch execution"):
+        update_config(ADAFACTOR, w, geometry["W_h1"])
+
+
+def test_every_transform_states_its_vector_rule():
+    """Each transform says what its vectors run (no default): SGD -> SGD, the elementwise family -> itself
+    (Adafactor keeps its damping on v, power 2), Muon / Shampoo / SOAP -> Adam, a graft -> its norm's."""
+    from tensor_engine.calculus import Elementwise, Grafted, Identity, Kronecker
+    adam = Elementwise()
+    assert SGD.vectors == Identity() and ADAM.vectors == adam and LION.vectors == Elementwise(damped=False)
+    assert ADAFACTOR.vectors == Elementwise(power=2)
+    assert MUON.vectors == SHAMPOO.vectors == SOAP.vectors == adam
+    assert Grafted(Identity(), Kronecker()).vectors() == Identity()
+    rules = parameterize(derive_for(mlp(), ADAFACTOR), ADAFACTOR)
+    assert rules["b_h1"].eps == parameterize(derive_for(mlp(), ADAM), ADAM)["b_h1"].eps * 2
+
+
+def test_sphere_vectors_follow_the_inner_optimizers_vector_rule():
+    """Sphere(SGD) / Sphere(LION) vectors run SGD / sign steps, unconstrained (they had Adam's rules)."""
+    from tensor_engine import Sphere
+    for inner in (SGD, LION, ADAM, MUON):
+        sphere = Sphere(inner)
+        free = parameterize(derive_for(mlp(), inner), inner)
+        on = parameterize(derive_for(mlp(), sphere), sphere)
+        graph = mlp()
+        geometry = param_geometry(graph)
+        for name, p in graph.params.items():
+            if not p.is_matrix:
+                assert sphere.transform_for(p, geometry[name]) == inner.vectors
+                assert sphere.manifold_for(p, geometry[name]) is None
+                assert (on[name].lr, on[name].eps, on[name].weight_decay) == \
+                    (free[name].lr, free[name].eps, free[name].weight_decay), (inner.name, name)
+
+
+def test_executability_is_the_transforms_own_answer():
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Rotated
+    one = Mono()
+    assert not Elementwise(power=2).executable and not Kronecker(block=(one, one)).executable
+    assert not Rotated(True, False).executable and not Grafted(Elementwise(), Kronecker()).executable
+    for t in (Elementwise(power=2), Kronecker(block=(one, one))):
+        with pytest.raises(NotImplementedError, match="no torch execution"):
+            t.momentum_filter((0.9, 0.99))
+    assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
+
+
+def test_transforms_state_their_assumptions_and_derive_for_reports_them():
+    """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
+    transforms its trained parameters run (Adam's vectors under Muon add none), once each."""
+    from tensor_engine import Sphere
+    from tensor_engine.calculus import FLAT_SPECTRUM, Elementwise, Grafted, Kronecker
+    assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == ()
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (FLAT_SPECTRUM,)
+    assert derive_for(mlp(), MUON).stated == (FLAT_SPECTRUM,)
+    assert derive_for(mlp(), Sphere(MUON, edge=ADAM)).stated == (FLAT_SPECTRUM,)
+    assert derive_for(mlp(), ADAM).stated == () and derive_for(mlp(), Chain(Kronecker())).stated == ()
+
+
+@pytest.mark.parametrize("spread", [Fraction(-1, 4), Fraction(5, 4), (Fraction(1, 2), Fraction(3, 2))])
+def test_rotated_spread_is_in_the_unit_interval(spread):
+    with pytest.raises(ValueError, match="spread"):
+        Rotated(True, True, spread=spread)
+    Rotated(True, True, spread=(Fraction(3, 4), Fraction(1, 5)))
+
+
+def _saved(state) -> bytes:
+    import io
+
+    import torch
+    buf = io.BytesIO()
+    torch.save(state, buf)
+    return buf.getvalue()
+
+
+def test_optimizer_state_dicts_load_with_weights_only():
+    """Param groups carry transform objects; `state_dict` keeps them out (plain data) and loading puts this
+    optimizer's back: a save / torch.load(weights_only=True) / load round trip continues the same run."""
+    import io
+
+    import torch
+
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.torch_model import param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_precond import ChainOptimizer
+
+    _, a = _tiny_model(HYPERP)
+    opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP))
+    _train(a, opt_a, 2)
+    saved = torch.load(io.BytesIO(_saved({"model": {k: p.detach().clone() for k, p in a.params.items()},
+                                          "opt": opt_a.state_dict()})), weights_only=True)
+    _, b = _tiny_model(HYPERP)
+    with torch.no_grad():
+        for k, p in b.params.items():
+            p.copy_(saved["model"][k])
+    opt_b = EngineOptimizer(param_groups(b, 1e-2, 1e-8, optimizer=HYPERP))
+    opt_b.load_state_dict(saved["opt"])
+    assert all("transform" in g for g in opt_b.param_groups)
+    _train(a, opt_a, 2)
+    _train(b, opt_b, 2)
+    for (name, p), q in zip(a.params.items(), b.params.values()):
+        assert torch.equal(p, q), name
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    chain = ChainOptimizer([{"params": [w], "lr": 0.1, "kind": "muon"}])
+    legacy = EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "muon"}])
+    for opt in (chain, legacy):
+        torch.load(io.BytesIO(_saved(opt.state_dict())), weights_only=True)
+
+
+def test_engine_optimizer_group_checks():
+    """A group's named direction must agree with its transform; a ChainOptimizer 'kind' is refused; a group naming
+    nothing still runs Adam, with a DeprecationWarning; ``momentum`` sets Muon's own."""
+    import torch
+
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.torch_optim import EngineOptimizer
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    with pytest.raises(ValueError, match="contradicts"):
+        EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(), "direction": "adam"}])
+    with pytest.raises(ValueError, match="kind"):
+        EngineOptimizer([{"params": [w], "lr": 0.1, "kind": "muon"}])
+    with pytest.warns(DeprecationWarning, match="names no transform"):
+        opt = EngineOptimizer([{"params": [w], "lr": 0.1}])
+    assert opt.param_groups[0]["transform"] == Elementwise()
+    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
+    assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
+    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}], momentum=None)
+    assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
+
+
+def test_executed_transforms_come_from_the_transform_classes():
+    """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
+    and transposes both parts."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, executed_transforms
+    from tensor_engine.torch_precond import KINDS
+    assert KINDS == tuple(t.name for t in executed_transforms()) == ("sgd", "adam", "lion", "muon", "shampoo", "soap")
+    assert all(t.executable for t in executed_transforms())
+    assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
+    capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
+    assert capped.rank_for(mlp().params["W_h1"], None) == n(1)
+    assert Grafted(Elementwise(), Kronecker(0.5, 0.25)).transposed() == Grafted(Elementwise(), Kronecker(0.25, 0.5))
+
+
+def test_assumptions_follow_the_rank_regime():
+    from tensor_engine.calculus import FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Kronecker
+    assert Orthogonal(rank="one").assumes == () and Orthogonal().assumes == (FLAT_SPECTRUM,)
+    assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
+    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM) and Rotated().assumes == ()

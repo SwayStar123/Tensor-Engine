@@ -54,7 +54,8 @@ def run(mode: str, width: float, depth: float, batch: int, seed: int, steps: int
 
     def logged(moved):
         eta_rms = math.sqrt(sum(e * e for e in opt.etas[-opt.window:]) / opt.window)
-        old = sum(math.acos(math.exp(-(eta_rms * r * w) ** 2 / 2)) ** 2 for r, w in zip(opt.sphere_ratio, opt.walk_window))
+        old = sum(math.acos(math.exp(-(eta_rms * r * w) ** 2 / 2)) ** 2
+                  for r, w in zip(opt.sphere_ratio, opt.walk_window))
         old_log.append((opt.t, sum(moved) / old))
         return original(moved)
 

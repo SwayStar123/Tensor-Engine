@@ -2,14 +2,13 @@
 
 Roles are derived from the graph's structure (declared streams and residual ops, which inputs an op's output
 carries the coordinates of: `torch_ops.carried`), never from names. `GraphModel` repeats each stream's block;
-`torch_bridge` uses the stream sides for per-row spheres.
+`torch_bridge` uses the stream sides for per-row spheres. Importing it does not import torch (`stream_sides` does).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
-from .torch_ops import carried
 
 
 @dataclass
@@ -81,6 +80,7 @@ def stream_sides(graph: Graph) -> dict[str, str]:
     output is carried into a stream tensor. A transposed (tied) use swaps the weight's sides. A weight whose
     uses put the stream on neither side or on both falls back to dims: "out" if its fan-out dims are dims of
     declared streams and its fan-in dims are not, else "in"."""
+    from .torch_ops import carried
     streams = stream_tensors(graph)
     consumers: dict[int, list[Op]] = {}
     for op in graph.ops:

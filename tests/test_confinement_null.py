@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import walk
+from tensor_engine import sampled_map, walk
+from tensor_engine.calculus import transform_named
 from tensor_engine.torch_optim import EngineOptimizer
 
 
@@ -38,7 +39,8 @@ def test_small_angles_recover_the_flat_walk():
     filt = (0.1, 0.1, 0.9)
     angles = np.full(400, 1e-5)
     mean, _, _ = walk.window_null(filt, lambda x: x, angles, 100, 10 ** 6, 10 ** 6)
-    flat = walk.noise_walk(1000, 1000, dict(direction="adam", sphere=True, step="normalized"), (100,))[100]
+    group = dict(transform=transform_named("adam"), sphere=True, step="normalized")
+    flat = walk.noise_walk(1000, 1000, group, (100,))[100]
     assert math.sqrt(mean) / 1e-5 == pytest.approx(flat, rel=1e-4)
 
 
@@ -100,24 +102,25 @@ def test_coherent_normalised_steps_fluctuate_less_than_iid():
 def test_orthogonal_null_map_is_measured_at_the_matrix_shape():
     """The tabulated higher-chaos part (one shape) is ~1.5% off at 32 x 96; the null measures the map at
     the shape (the executed orthogonalisation on Gaussian pairs) and is reproducible across seeds."""
-    from tensor_engine.torch_precond import orthogonalise
-    base = walk.correlation_map("muon", 32, 96)
-    one = walk.sampled_correlation_map(orthogonalise, 32, 96, base, error=1e-3, seed=1)
-    two = walk.sampled_correlation_map(orthogonalise, 32, 96, base, error=1e-3, seed=2)
-    grid = np.array(walk.NULL_MAP_GRID)
+    muon = transform_named("muon")
+    base = muon.correlation_map(32, 96)
+    one = sampled_map.sampled_correlation_map(muon.null_map_sampler(), 32, 96, base, error=1e-3, seed=1)
+    two = sampled_map.sampled_correlation_map(muon.null_map_sampler(), 32, 96, base, error=1e-3, seed=2)
+    grid = np.array(sampled_map.NULL_MAP_GRID)
     tolerance = 4 * math.hypot(one.standard_error, two.standard_error)
     np.testing.assert_allclose(one(grid), two(grid), atol=tolerance)
     assert one.standard_error < 1.2e-3
     assert abs(one(0.9) - base(0.9)) > 0.01
-    assert walk.null_correlation_map("adam", 32, 96)(0.5) == 0.5           # derived maps are used as they are
+    adam = sampled_map.null_correlation_map(transform_named("adam"), 32, 96)
+    assert adam(0.5) == 0.5                                       # stated maps are used as they are
 
 
 def _noise_run(seed, steps=1200):
     gen = torch.Generator().manual_seed(seed)
     params = [torch.nn.Parameter(torch.randn(32, 32, generator=gen) / 6) for _ in range(4)]
     head = torch.nn.Parameter(torch.randn(48, 32, generator=gen) / 6)
-    groups = [{"params": [p], "lr": 1.0, "direction": "muon", "sphere": True} for p in params]
-    groups.append({"params": [head], "lr": 0.5, "direction": "adam", "sphere": True})
+    groups = [{"params": [p], "lr": 1.0, "transform": transform_named("muon"), "sphere": True} for p in params]
+    groups.append({"params": [head], "lr": 0.5, "transform": transform_named("adam"), "sphere": True})
     opt = EngineOptimizer(groups, lr_free=True, anytime=True, window=50, check_every=10)
     fired = 0
     for _ in range(steps):
