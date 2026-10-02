@@ -12,9 +12,12 @@ Momentum and EMAs change no exponents.
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass:
 its exponents (above), ``assumes`` (the `Stated` assumptions its rules rest on, reported with every derivation
 that uses it, `solve.derive_for`), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
-(display only), and its execution: ``executable``, ``execute`` (the update direction on torch tensors; the
-torch code is in `torch_precond`, imported only when executing), ``momentum_filter`` and ``correlation_map``
-(the two pieces of its derived pure-noise walk, `walk.py`).
+(display only), and its execution: ``executable``, ``variants()`` (its executed instances: the by-name lookup,
+`transform_named`, the behaviour dump and the conformance tests read them), ``execute`` (the update direction on
+torch tensors; the torch code is in `torch_precond`, imported only when executing), its execution settings as
+fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh interval), ``momentum_filter`` and
+``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`) and ``limit_rule`` (its update in
+the Tensor Programs limit, `tp.limits`, where one exists).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -23,8 +26,10 @@ their geometry (`param_geometry`: fans' growth, input norm): the hypersphere opt
 """
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
+import warnings
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
@@ -50,8 +55,8 @@ class Optimizer:
     ``r.geometry``).
     """
     name = "optimizer"
-    normalises_gradient = True     # update size independent of the gradient's scale (see sde.py)
-    update_structure = Structure.ALIGNED   # spectral structure of matrix updates (Assumptions.update_alignment)
+    # matrix-update structure where a parameter has none of its own (`solve.derive_for` gives each its own)
+    update_structure = Structure.ALIGNED
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
         """The transform this parameter's updates run."""
@@ -72,7 +77,7 @@ class Optimizer:
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
         to a quantity ~ g^p (None: no damping)."""
-        return (0 if self.normalises_gradient else 1), 1
+        raise NotImplementedError
 
     def lr(self, r: ParamResult, alpha: Mono) -> Mono:
         raise NotImplementedError
@@ -87,15 +92,19 @@ class Optimizer:
 
 # ----- transforms ------------------------------------------------------------------------------------------
 
-def _ema_filter(betas, momentum) -> tuple[float, float, float]:
+def _ema_filter(betas) -> tuple[float, float, float]:
     """An EMA first moment: h_0 = h_k / beta1^k = 1 - beta1."""
     b1 = betas[0]
     return 1 - b1, 1 - b1, b1
 
 
 def _linear_map(rows: int, cols: int) -> Callable:
-    """Linear directions (and, assuming slowly varying statistics, Adam / Shampoo / SOAP preconditioning)."""
+    """Linear directions, and Adam / Shampoo / SOAP preconditioning assuming slowly varying second-moment
+    statistics (an approximation: within 1.2% of simulation at beta2 = 0.99)."""
     return lambda rho: rho
+
+
+_TRANSFORMS: list[type] = []      # every Transform subclass, in definition order (`executed_transforms`)
 
 
 class Transform:
@@ -103,6 +112,16 @@ class Transform:
     structure = Structure.ALIGNED
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
+    cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        _TRANSFORMS.append(cls)
+
+    @classmethod
+    def variants(cls) -> tuple:
+        """Its executed instances (default settings), each with its own name."""
+        return ()
 
     @property
     def name(self) -> str:
@@ -122,13 +141,17 @@ class Transform:
         """This transform for the matrix stored transposed (rows = fan-in); the same unless it is sided."""
         return self
 
-    def execute(self, g, state: dict, t: int, betas, eps: float, momentum: float, schedule_free: bool, **hyper):
+    def execute(self, g, state: dict, t: int, betas, eps: float, schedule_free: bool):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
-        ``state`` (`torch_precond`). ``schedule_free``: no first moment (schedule-free's z step); ``hyper``: the
-        executing optimizer's own settings (``stat_beta``, ``every``)."""
+        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``schedule_free``: no first moment
+        (schedule-free's z step)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
-    def momentum_filter(self, betas, momentum: float) -> tuple[float, float, float]:
+    def limit_rule(self):
+        """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
+        raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
+
+    def momentum_filter(self, betas) -> tuple[float, float, float]:
         """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
         without schedule-free (`walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
@@ -155,15 +178,23 @@ class Identity(Transform):
         (out,) = SGD_MOMENTUM.exponent(grad=g)
         return out
 
+    @classmethod
+    def variants(cls):
+        return (cls(),)
+
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+    def execute(self, g, state, t, betas, eps, schedule_free):
         from .torch_precond import _sgd
-        return _sgd(g, state, t, betas, eps, momentum, schedule_free)
+        return _sgd(g, state, t, betas, schedule_free)
 
-    def momentum_filter(self, betas, momentum):
-        return 1.0, 1.0, betas[0]
+    def limit_rule(self):
+        from .tp.limits import LINEAR
+        return LINEAR
+
+    def momentum_filter(self, betas):
+        return 1.0, 1.0, betas[0]                          # heavy ball: m <- beta1 m + g
 
     def correlation_map(self, rows, cols):
         return _linear_map(rows, cols)
@@ -190,6 +221,10 @@ class Elementwise(Transform):
     def executable(self):
         return self.power == 1
 
+    @classmethod
+    def variants(cls):
+        return cls(), cls(damped=False)
+
     def entry(self, g, fi, fo):
         (out,) = (ADAM_STEP_BOUND if self.damped else SIGN_STEP).exponent(grad=g)
         return out
@@ -203,16 +238,21 @@ class Elementwise(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+    def execute(self, g, state, t, betas, eps, schedule_free):
         self._executed()
         from .torch_precond import _adam, _lion
-        step = _adam if self.damped else _lion
-        return step(g, state, t, betas, eps, momentum, schedule_free)
+        return _adam(g, state, t, betas, eps, schedule_free) if self.damped else _lion(g, state, t, betas, schedule_free)
 
-    def momentum_filter(self, betas, momentum):
+    def limit_rule(self):
+        if not (self.damped and self.power == 1):
+            raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
+        from .tp.limits import ADAM_ENTRYWISE
+        return ADAM_ENTRYWISE
+
+    def momentum_filter(self, betas):
         self._executed()
         if self.damped:
-            return _ema_filter(betas, momentum)
+            return _ema_filter(betas)
         return 1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1]     # Lion's sign argument
 
     def correlation_map(self, rows, cols):
@@ -229,6 +269,11 @@ FLAT_SPECTRUM = Stated(
     "singular values. The executed Newton-Schulz map gives them in [0.68, 1.21] only for normalised singular values "
     ">= 0.0028; a decaying gradient spectrum leaves many far below 1, so the effective rank is set by the spectrum's "
     "decay, not by min(R, fans) (findings 2026-10-02).")
+FLAT_GRADIENT_SPECTRUM = Stated(
+    "flat_gradient_spectrum",
+    "A full-rank gradient block's Frobenius norm is spread evenly over its r = min(b_in, b_out) singular values "
+    "(claims.FLAT_SINGULAR_VALUE), which a full-rank preconditioner (Shampoo, SOAP with rank='full') maps; a "
+    "decaying gradient spectrum breaks it like Muon's flat spectrum.")
 
 
 @dataclass(frozen=True)
@@ -243,8 +288,8 @@ class Orthogonal(Transform):
     r). Its damping normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
     Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
+    momentum: float = 0.95      # executed Nesterov momentum
     executable = True
-    assumes = (FLAT_SPECTRUM,)
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
@@ -256,6 +301,14 @@ class Orthogonal(Transform):
     @property
     def name(self):
         return "muon"
+
+    @property
+    def assumes(self):
+        return () if self.rank == "one" else (FLAT_SPECTRUM,)      # one singular value is trivially flat
+
+    @classmethod
+    def variants(cls):
+        return (cls(),)
 
     @property
     def cap(self) -> Mono | None:
@@ -283,12 +336,17 @@ class Orthogonal(Transform):
     def vectors(self):
         return Elementwise()
 
-    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+    def execute(self, g, state, t, betas, eps, schedule_free):
         from .torch_precond import _muon
-        return _muon(g, state, t, betas, eps, momentum, schedule_free)
+        return _muon(g, state, t, eps, self.momentum, schedule_free)
 
-    def momentum_filter(self, betas, momentum):
-        return 1 + momentum, momentum, momentum            # Nesterov on the gradient sequence
+    def limit_rule(self):
+        from .tp.limits import ORTHOGONAL
+        return ORTHOGONAL
+
+    def momentum_filter(self, betas):
+        mu = self.momentum
+        return 1 + mu, mu, mu            # Nesterov on the gradient sequence
 
     def correlation_map(self, rows, cols):
         from .newton_schulz import correlation_map
@@ -349,14 +407,24 @@ class Kronecker(Transform):
     e_right: float = 0.25
     block: tuple[Mono, Mono] | None = None
     rank: str = "one"        # "one": a step on O(1) examples (Qiu et al.); "full": many positions
+    stat_beta: float = 0.99  # executed: EMA of the statistics L, R
+    every: int = 10          # executed: steps between inverse roots
 
     @property
     def name(self):
         return "shampoo"
 
     @property
+    def assumes(self):
+        return (FLAT_GRADIENT_SPECTRUM,) if self.rank == "full" else ()
+
+    @property
     def executable(self):
         return self.block is None
+
+    @classmethod
+    def variants(cls):
+        return (cls(),)
 
     @property
     def structure(self):
@@ -389,17 +457,16 @@ class Kronecker(Transform):
         return Elementwise()
 
     def transposed(self):
-        return Kronecker(self.e_right, self.e_left, _swapped(self.block), self.rank)
+        return dataclasses.replace(self, e_left=self.e_right, e_right=self.e_left, block=_swapped(self.block))
 
-    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+    def execute(self, g, state, t, betas, eps, schedule_free):
         self._executed()
         from .torch_precond import _shampoo
-        return _shampoo(g, state, t, betas, eps, momentum, schedule_free, e_left=self.e_left,
-                                 e_right=self.e_right, **hyper)
+        return _shampoo(g, state, t, betas, eps, schedule_free, self.e_left, self.e_right, self.stat_beta, self.every)
 
-    def momentum_filter(self, betas, momentum):
+    def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas, momentum)
+        return _ema_filter(betas)
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -425,6 +492,8 @@ class Rotated(Transform):
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
     rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
+    stat_beta: float = 0.99  # executed: EMA of the statistics L, R
+    every: int = 10          # executed: steps between eigenbasis refreshes
 
     def __post_init__(self):
         if not all(0 <= s <= 1 for s in self._spreads):
@@ -435,8 +504,18 @@ class Rotated(Transform):
         return "soap"
 
     @property
+    def assumes(self):
+        if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
+            return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
+        return ()
+
+    @property
     def executable(self):
         return self.left and self.right and self.block is None
+
+    @classmethod
+    def variants(cls):
+        return (cls(),)
 
     @property
     def _spreads(self) -> tuple[Fraction, Fraction]:
@@ -482,16 +561,16 @@ class Rotated(Transform):
     def transposed(self):
         s_left, s_right = self._spreads
         spread = self.spread if not isinstance(self.spread, tuple) else (s_right, s_left)
-        return Rotated(self.right, self.left, _swapped(self.block), self.rank, spread)
+        return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread)
 
-    def execute(self, g, state, t, betas, eps, momentum, schedule_free, **hyper):
+    def execute(self, g, state, t, betas, eps, schedule_free):
         self._executed()
         from .torch_precond import _soap
-        return _soap(g, state, t, betas, eps, momentum, schedule_free, **hyper)
+        return _soap(g, state, t, betas, eps, schedule_free, self.stat_beta, self.every)
 
-    def momentum_filter(self, betas, momentum):
+    def momentum_filter(self, betas):
         self._executed()
-        return _ema_filter(betas, momentum)
+        return _ema_filter(betas)
 
     def correlation_map(self, rows, cols):
         self._executed()
@@ -519,6 +598,13 @@ class Grafted(Transform):
     def structure(self):
         return self.direction.structure
 
+    @property
+    def cap(self):
+        return self.direction.cap
+
+    def transposed(self):
+        return Grafted(self.norm.transposed(), self.direction.transposed())
+
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
@@ -529,6 +615,51 @@ class Grafted(Transform):
 
     def vectors(self):
         return self.norm.vectors()
+
+
+# ----- executed transforms by name (compatibility: tests, experiments, hand-built param groups) -------------
+
+def executed_transforms() -> tuple[Transform, ...]:
+    """Every transform class's executed variants (`Transform.variants`), in definition order."""
+    return tuple(t for cls in _TRANSFORMS for t in cls.variants())
+
+
+def with_settings(transform: Transform, **settings) -> Transform:
+    """``transform`` with those of ``settings`` that are its fields (and not None) replaced, e.g. Muon's momentum or
+    Shampoo's exponents passed to an optimizer by keyword."""
+    own = {f.name for f in dataclasses.fields(transform)}
+    changed = {k: v for k, v in settings.items() if k in own and v is not None}
+    return dataclasses.replace(transform, **changed) if changed else transform
+
+
+def transform_named(name: str, **settings) -> Transform:
+    """The executed transform called ``name`` (`Transform.name`), with ``settings`` (`with_settings`)."""
+    transform = next((t for t in executed_transforms() if t.name == name), None)
+    if transform is None:
+        known = ", ".join(t.name for t in executed_transforms())
+        raise ValueError(f"unknown transform name {name!r} (known: {known})")
+    return with_settings(transform, **settings)
+
+
+LEGACY_DIRECTION = "adam"      # what a group naming no transform runs (`EngineOptimizer`'s historical default)
+
+
+def group_transform(group: dict) -> Transform:
+    """A param group's transform: ``transform``, or by name (``direction``, with ``transform_args``). A group with
+    both must agree; one with neither runs `LEGACY_DIRECTION` (deprecated: hand-built groups in older tests and
+    experiments; the engine's groups, `torch_bridge.param_groups`, always carry their transform)."""
+    name = group.get("direction")
+    if "transform" in group:
+        transform = group["transform"]
+        if name is not None and name != transform.name:
+            raise ValueError(f"param group {group.get('name', '')!r}: direction {name!r} contradicts its transform "
+                             f"{transform}")
+        return transform
+    if name is None:
+        warnings.warn(f"param group {group.get('name', '')!r} names no transform; running {LEGACY_DIRECTION!r}",
+                      DeprecationWarning, stacklevel=3)
+        name = LEGACY_DIRECTION
+    return transform_named(name, **group.get("transform_args", {}))
 
 
 # ----- descriptors -----------------------------------------------------------------------------------------
@@ -558,7 +689,7 @@ class Chain(Optimizer):
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
         transform = self._for(param)
-        return getattr(transform, "cap", None) if transform.structure == Structure.FLAT else None
+        return transform.cap if transform.structure == Structure.FLAT else None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
         transform, probe = self._for(param), Mono.of(gradient=1)

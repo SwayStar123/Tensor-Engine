@@ -2,7 +2,7 @@
 
 Every param group carries, besides ``lr`` (and ``eps``), how its parameter is updated:
 ``transform`` (the `calculus.Transform` it runs, which executes itself; a group may instead name it by
-``direction``, its `Transform.name`, with ``transform_args``: `torch_precond.group_transform`), ``sphere``
+``direction``, its `Transform.name`, with ``transform_args``: `calculus.group_transform`), ``sphere``
 (kept at its init radius), ``per`` ("matrix" or "row") and ``step`` ("normalized", the default as in
 `calculus.Manifold`: the step is rescaled to lr * radius; "raw": the transform's own step), and
 ``out_ndim``: how many leading dims are output dims (the rest
@@ -24,7 +24,8 @@ import torch
 from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import Optimizer
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
-from .torch_precond import group_transform
+from .calculus import group_transform, with_settings
+from .torch_precond import TransformGroups
 from .walk import filter_walk, lag_correlation, momentum_filter
 from .walk import noise_walk as derived_walk
 
@@ -62,7 +63,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     return {**config, "sphere": True, "per": manifold.per, "step": manifold.step}
 
 
-class EngineOptimizer(torch.optim.Optimizer):
+class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     """Any executable transform's direction (`calculus.Transform.execute`), optionally on a sphere of the
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
@@ -112,6 +113,9 @@ class EngineOptimizer(torch.optim.Optimizer):
     * Polynomial averages of the parameters (weights ~ t^r; the window, ~t / (r + 1), grows with t),
       renormalised to each sphere; evaluate inside `use_average(r)`. ``average_power``: one r or a
       tuple of them (kept in parallel, e.g. to choose r on held-out data); the first is the default.
+
+    ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
+    momentum; `calculus.with_settings`); default 0.95 as before; None keeps each transform's setting.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
@@ -155,13 +159,12 @@ class EngineOptimizer(torch.optim.Optimizer):
                     rows = p.shape[:g["out_ndim"]].numel()
                     config = {k: v for k, v in g.items()
                               if k in ("transform", "sphere", "per", "step", "side")}
-                    key = (rows, p.numel() // rows, repr(sorted(config.items())), g["betas"], g["momentum"])
+                    key = (rows, p.numel() // rows, repr(sorted(config.items())), g["betas"])
                     if key not in walks:
                         walks[key] = derived_walk(*key[:2], config, (window,), betas=g["betas"],
-                                                  momentum=g["momentum"], schedule_free=schedule_free)[window]
+                                                  schedule_free=schedule_free)[window]
                     self.walk_window.append(walks[key])
-                    kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"], g["momentum"],
-                                                                schedule_free))
+                    kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"], schedule_free))
                     self.walk_filters.append((walks[key] / filter_walk(window, kappa, r), kappa, r))
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
             # (a lower bound when the matrices' step sizes differ)
@@ -183,10 +186,14 @@ class EngineOptimizer(torch.optim.Optimizer):
             self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
 
     def add_param_group(self, group: dict) -> None:
-        """A group runs its ``transform`` (or the one it names: `torch_precond.group_transform`)."""
+        """A group runs its ``transform`` (or the one it names: `calculus.group_transform`), with the group's or
+        this optimizer's ``momentum`` if given."""
+        if "kind" in group:
+            raise ValueError(f"param group {group.get('name', '')!r} has a ChainOptimizer 'kind'; EngineOptimizer "
+                             "groups carry a 'transform' (or name it by 'direction')")
         super().add_param_group(group)
         group = self.param_groups[-1]
-        group["transform"] = group_transform(group)
+        group["transform"] = with_settings(group_transform(group), momentum=group["momentum"])
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
@@ -346,8 +353,7 @@ class EngineOptimizer(torch.optim.Optimizer):
         t = state["t"] if commit else state["t"] + 1
         # the transform keeps its moments in the parameter's state; a probe runs on a copy
         s = state if commit else {k: v.clone() if torch.is_tensor(v) else v for k, v in state.items()}
-        u = group["transform"].execute(g.reshape(rows, -1), s, t, group["betas"], group["eps"], group["momentum"],
-                                       self.schedule_free)
+        u = group["transform"].execute(g.reshape(rows, -1), s, t, group["betas"], group["eps"], self.schedule_free)
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
         return u

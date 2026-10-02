@@ -37,8 +37,7 @@ class Hyper:
     lr: Scalar | None
     eps: Scalar | None
     mult: Scalar
-    betas: tuple = (0.9, 0.99)
-    momentum: float = 0.95
+    betas: tuple = (0.9, 0.99)       # momentum and other execution settings are the transform's own
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):

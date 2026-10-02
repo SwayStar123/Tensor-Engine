@@ -273,7 +273,7 @@ def test_executability_is_the_transforms_own_answer():
     assert not Rotated(True, False).executable and not Grafted(Elementwise(), Kronecker()).executable
     for t in (Elementwise(power=2), Kronecker(block=(one, one))):
         with pytest.raises(NotImplementedError, match="no torch execution"):
-            t.momentum_filter((0.9, 0.99), 0.95)
+            t.momentum_filter((0.9, 0.99))
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
 
 
@@ -294,3 +294,88 @@ def test_rotated_spread_is_in_the_unit_interval(spread):
     with pytest.raises(ValueError, match="spread"):
         Rotated(True, True, spread=spread)
     Rotated(True, True, spread=(Fraction(3, 4), Fraction(1, 5)))
+
+
+def _saved(state) -> bytes:
+    import io
+
+    import torch
+    buf = io.BytesIO()
+    torch.save(state, buf)
+    return buf.getvalue()
+
+
+def test_optimizer_state_dicts_load_with_weights_only():
+    """Param groups carry transform objects; `state_dict` keeps them out (plain data) and loading puts this
+    optimizer's back: a save / torch.load(weights_only=True) / load round trip continues the same run."""
+    import io
+
+    import torch
+
+    from tensor_engine.geometry import HYPERP
+    from tensor_engine.torch_model import param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    from tensor_engine.torch_precond import ChainOptimizer
+
+    _, a = _tiny_model(HYPERP)
+    opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP))
+    _train(a, opt_a, 2)
+    saved = torch.load(io.BytesIO(_saved({"model": {k: p.detach().clone() for k, p in a.params.items()},
+                                          "opt": opt_a.state_dict()})), weights_only=True)
+    _, b = _tiny_model(HYPERP)
+    with torch.no_grad():
+        for k, p in b.params.items():
+            p.copy_(saved["model"][k])
+    opt_b = EngineOptimizer(param_groups(b, 1e-2, 1e-8, optimizer=HYPERP))
+    opt_b.load_state_dict(saved["opt"])
+    assert all("transform" in g for g in opt_b.param_groups)
+    _train(a, opt_a, 2)
+    _train(b, opt_b, 2)
+    for (name, p), q in zip(a.params.items(), b.params.values()):
+        assert torch.equal(p, q), name
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    chain = ChainOptimizer([{"params": [w], "lr": 0.1, "kind": "muon"}])
+    legacy = EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "muon"}])
+    for opt in (chain, legacy):
+        torch.load(io.BytesIO(_saved(opt.state_dict())), weights_only=True)
+
+
+def test_engine_optimizer_group_checks():
+    """A group's named direction must agree with its transform; a ChainOptimizer 'kind' is refused; a group naming
+    nothing still runs Adam, with a DeprecationWarning; ``momentum`` sets Muon's own."""
+    import torch
+
+    from tensor_engine.calculus import Elementwise
+    from tensor_engine.torch_optim import EngineOptimizer
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    with pytest.raises(ValueError, match="contradicts"):
+        EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(), "direction": "adam"}])
+    with pytest.raises(ValueError, match="kind"):
+        EngineOptimizer([{"params": [w], "lr": 0.1, "kind": "muon"}])
+    with pytest.warns(DeprecationWarning, match="names no transform"):
+        opt = EngineOptimizer([{"params": [w], "lr": 0.1}])
+    assert opt.param_groups[0]["transform"] == Elementwise()
+    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
+    assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
+    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(momentum=0.8)}], momentum=None)
+    assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.8)
+
+
+def test_executed_transforms_come_from_the_transform_classes():
+    """One registry (`Transform.variants`) feeds the by-name entry points; a graft keeps its direction's rank cap
+    and transposes both parts."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, executed_transforms
+    from tensor_engine.torch_precond import KINDS
+    assert KINDS == tuple(t.name for t in executed_transforms()) == ("sgd", "adam", "lion", "muon", "shampoo", "soap")
+    assert all(t.executable for t in executed_transforms())
+    assert Grafted(Elementwise(), Orthogonal(rank="one")).cap == Mono()
+    capped = Chain(Grafted(Elementwise(), Orthogonal(rank=n(1))))
+    assert capped.rank_for(mlp().params["W_h1"], None) == n(1)
+    assert Grafted(Elementwise(), Kronecker(0.5, 0.25)).transposed() == Grafted(Elementwise(), Kronecker(0.25, 0.5))
+
+
+def test_assumptions_follow_the_rank_regime():
+    from tensor_engine.calculus import FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM, Kronecker
+    assert Orthogonal(rank="one").assumes == () and Orthogonal().assumes == (FLAT_SPECTRUM,)
+    assert Kronecker(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM,) and Kronecker().assumes == ()
+    assert Rotated(rank="full").assumes == (FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM) and Rotated().assumes == ()

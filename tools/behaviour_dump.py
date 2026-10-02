@@ -437,10 +437,9 @@ def _engine_groups(cfg):
 
 
 def _transforms():
-    """The executed transforms by label (the label is their `Transform.name`, as `torch_precond.KINDS`)."""
-    from tensor_engine.calculus import Elementwise, Identity, Kronecker, Orthogonal, Rotated
-    return {"sgd": Identity(), "adam": Elementwise(), "lion": Elementwise(damped=False), "muon": Orthogonal(),
-            "shampoo": Kronecker(), "soap": Rotated()}
+    """The executed transforms (`calculus.executed_transforms`) by their `Transform.name`."""
+    from tensor_engine.calculus import executed_transforms
+    return {t.name: t for t in executed_transforms()}
 
 
 def optimizer_section() -> list[str]:
@@ -581,7 +580,7 @@ def walk_section() -> list[str]:
     transforms = _transforms()
     for direction, transform in transforms.items():
         for sf in (False, True):
-            f = walk.momentum_filter(transform, (0.9, 0.99), 0.95, sf)
+            f = walk.momentum_filter(transform, (0.9, 0.99), sf)
             out.append(f"filter {direction} sf={sf}: {' '.join(_fl(x) for x in f)} "
                        f"lag={' '.join(_fl(x) for x in walk.lag_correlation(*f))}")
         for shape in ((16, 16), (8, 32)):
@@ -589,8 +588,7 @@ def walk_section() -> list[str]:
             for per, side in (("matrix", "in"), ("row", "in"), ("row", "out")):
                 for sf in (False, True):
                     group = {"transform": transform, "sphere": True, "per": per, "side": side, "step": "normalized"}
-                    w = walk.noise_walk(*shape, group, (1, 2, 10, 100), betas=(0.9, 0.99), momentum=0.95,
-                                        schedule_free=sf)
+                    w = walk.noise_walk(*shape, group, (1, 2, 10, 100), betas=(0.9, 0.99), schedule_free=sf)
                     out.append(f"walk {direction} {shape} {per}/{side} sf={sf}: "
                                + " ".join(f"{k}:{_fl(v)}" for k, v in w.items()))
     for shape in ((16, 16), (8, 32), (64, 16)):

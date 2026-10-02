@@ -283,7 +283,7 @@ class UpdateStructure:
     param: str
     kind: str                # nn / nf / fn / ff / vector
     derived: str             # structure in the TP limit (fixed batch x positions)
-    configured: str          # optimizer.structure_for(param)
+    configured: str          # optimizer.structure_for(param, geometry)
     uses: list[str]          # its uses (output tensors) and how each is coherent
     note: str = ""
 

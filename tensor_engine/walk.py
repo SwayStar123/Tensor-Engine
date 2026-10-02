@@ -6,19 +6,14 @@ angle moved over W steps, in step units, is
 
     walk(W)^2 = (1 - 1/D) sum_{i,j < W} f(rho_|i-j|)
 
-* ``rho_d``: the lag-d autocorrelation of the momentum filter's output (`calculus.Transform.momentum_filter`).
-  Every filter here is a leading tap and a geometric tail, h_0 = a, h_k = c r^k (k >= 1), so
-  rho_d = kappa r^d with kappa = (a c + c^2 s) / (a^2 + c^2 s), s = r^2 / (1 - r^2) (`lag_correlation`).
-  EMA (Adam, Shampoo, SOAP first moment): a = c = 1 - beta1, so kappa = 1 (`torch_optim.momentum_walk`'s
-  model); heavy-ball SGD: a = c = 1; Nesterov (Muon) on the gradient sequence: h_0 = 1 + mu, h_k = mu^(k+1);
-  Lion's sign argument: h_0 = 1 - beta1, h_k = beta1 (1 - beta2) beta2^(k-1). Schedule-free's z steps have
-  no first moment: rho_d = 0, walk = sqrt(W).
+* ``rho_d``: the lag-d autocorrelation of the momentum filter's output. Each transform states its executed filter
+  (`calculus.Transform.momentum_filter`) as a leading tap and a geometric tail, h_0 = a, h_k = c r^k (k >= 1), so
+  rho_d = kappa r^d with kappa = (a c + c^2 s) / (a^2 + c^2 s), s = r^2 / (1 - r^2) (`lag_correlation`); an EMA
+  (a = c = 1 - beta1) has kappa = 1 (`torch_optim.momentum_walk`'s model). Schedule-free's z steps have no first
+  moment: rho_d = 0, walk = sqrt(W).
 * ``f``: the transform's correlation map (`calculus.Transform.correlation_map`), E<u(A), u(B)> / E|u|^2 for
-  jointly Gaussian A, B of entry correlation rho (Mehler: a power series in rho with nonnegative
-  coefficients, f(0) = 0, f(1) = 1). Identity for linear directions (SGD); sign: (2/pi) arcsin(rho), exact;
-  Adam's per-coordinate normalisation, Shampoo / SOAP preconditioning: identity, assuming the second-moment
-  statistics vary slowly (measured within 1.2% of simulation at beta2 = 0.99); orthogonalisation: derived
-  linear part plus a tabulated higher-chaos part (`newton_schulz`).
+  jointly Gaussian A, B of entry correlation rho (Mehler: a power series in rho with nonnegative coefficients,
+  f(0) = 0, f(1) = 1); each transform states its own, with its approximation.
 * ``1 - 1/D``: the step's radial part (1/D of an isotropic step on a sphere of dimension D: the matrix,
   or one row / column) is removed by the retraction.
 
@@ -33,15 +28,16 @@ import math
 
 import numpy as np
 
+from .calculus import group_transform
 
-def momentum_filter(transform, betas=(0.9, 0.99), momentum: float = 0.95,
-                    schedule_free: bool = False) -> tuple[float, float, float]:
+
+def momentum_filter(transform, betas=(0.9, 0.99), schedule_free: bool = False) -> tuple[float, float, float]:
     """(a, c, r): the step's momentum filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
     as `torch_optim.EngineOptimizer` / `torch_precond.ChainOptimizer` execute ``transform``. Schedule-free's
     z steps have no first moment."""
     if schedule_free:
         return 1.0, 0.0, 0.0
-    return transform.momentum_filter(betas, momentum)
+    return transform.momentum_filter(betas)
 
 
 def filter_walk(t: int, kappa: float, r: float) -> float:
@@ -69,16 +65,15 @@ def sphere_dim(rows: int, cols: int, per: str, side: str) -> int:
     return cols if side == "in" else rows
 
 
-def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99), momentum: float = 0.95,
+def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99),
                schedule_free: bool = False) -> dict[int, float]:
     """Derived angle moved over each window of steps, in units of the step angle, by a sphere matrix
     updated like ``group`` (its transform, per, side; normalised steps) on pure-noise gradients. Same
     meaning as the simulator `tests/walk_simulation.noise_walk`."""
     if not (group.get("sphere") and group.get("step") == "normalized"):
         raise ValueError("the derived walk is in step-angle units: normalised steps on a sphere only")
-    from .torch_precond import group_transform       # (a group may name its transform)
     transform = group_transform(group)
-    kappa, r = lag_correlation(*momentum_filter(transform, betas, momentum, schedule_free))
+    kappa, r = lag_correlation(*momentum_filter(transform, betas, schedule_free))
     f = transform.correlation_map(rows, cols)
     tangent = 1 - 1 / sphere_dim(rows, cols, group.get("per", "matrix"), group.get("side", "in"))
     out = {}

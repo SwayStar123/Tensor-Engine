@@ -102,6 +102,27 @@ behaviour dumps byte for byte.
   flat singular spectrum over its rank (`calculus.FLAT_SPECTRUM`, "Two unstated assumptions" below), a graft its
   components'; `derive_for` adds those of the transforms the trained parameters run to `Derivation.stated`
   (deduplicated). `Rotated` rejects a spread outside [0, 1] on either side. No exponent changes.
+- **Review fixes (no rule changes; execution unchanged).**
+  - Execution settings are the transform's fields: Muon's `momentum`, Shampoo's / SOAP's `stat_beta` and `every`
+    (defaults as before). `EngineOptimizer(momentum=...)` (default 0.95 as before; None keeps the transform's own)
+    or a group's `momentum`, `ChainOptimizer`'s keywords and `chain_direction` set them where a transform has them
+    (`calculus.with_settings`). Execution dump: the group lines' transform reprs gain these fields (presentation
+    only).
+  - Executed transforms come from one registry (`Transform.variants`, `calculus.executed_transforms`): the by-name
+    entry points (torch-free, in `calculus`), the behaviour dump and the conformance test read it.
+  - `EngineOptimizer.state_dict()` is plain data again (the transforms are kept out and re-attached on load; it had
+    become unloadable with `torch.load(weights_only=True)`); same for `ChainOptimizer`.
+  - The TP limit's updates are per-transform rules (`Transform.limit_rule`, `tp/limits.py`), with momentum taken
+    from the transform's own filter; no type table.
+  - A group naming a direction that contradicts its transform, or carrying a ChainOptimizer `kind`, is refused; one
+    naming nothing still runs Adam, now with a DeprecationWarning.
+  - `Grafted` keeps its direction's rank cap and transposes both parts; Orthogonal(rank="one") states no flat-spectrum
+    assumption, full-rank Shampoo / SOAP state the flat gradient spectrum they rely on (`FLAT_GRADIENT_SPECTRUM`).
+- **SOAP fails conformance at a rank-one gradient** (found by running the MLP width conformance check on every
+  executed transform): at batch 1 x 1 position every per-step change grows like width^1.5-2.1 in the executed
+  SOAP, where the engine predicts width^0; SGD, Adam, Lion, Muon and Shampoo pass. Not investigated (suspect:
+  Adam on rotated coordinates whose gradient is numerically zero, divided by the tiny eps 1e-12 used there).
+  `tests/test_conformance.py` marks it as an expected failure.
 - **Frozen rules re-frozen** (`tests/golden/execution_rules.json`): only Adafactor's vector eps (power 2, above) and
   `Sphere(LION)`'s vector eps (now none) change; in the execution dump the `sphere_lion_rows` vector groups lose
   their (unused) eps.
