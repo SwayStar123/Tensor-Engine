@@ -58,6 +58,26 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-03 — Correction: the rule-level theorems with growing sizes were vacuous (size convention)
+
+Found by a round-4 reviewer and machine-checked (`size_unsat`): the rule-level Lean layer (round 3's
+`Proofs/RuleCheck/Link3` and the files built on it: Link4/6/8/9, LinkBundles, LinkContract, LinkNode)
+states each size as n : R -> N with the exact law `(n N : R) = c * N ^ v` for every real N >= 1. For
+v != 0 that is unsatisfiable (the right side is continuous and strictly monotone, the left integer-valued).
+So every theorem with such a hypothesis on a growing size holds trivially:
+- round 3's `rule_model_mlp2_real` on growing-width rays (the hidden fan-in grows), and the per-op
+  hypotheses the Links derive for growing sizes;
+- round 4's `attn_plain_adam_bounds_derived` (sequence-growing rays) and `deep_adam_bounds_derived(_orth)`
+  (depth-growing rays), in work not yet committed.
+What is NOT affected: the claims layer (exact finite-size identities with real-valued sizes), the
+Tensor Programs limit theorems, the coefficient certificates, and the executable rule model plus its
+differential test against rules.py (which compare exponents, not size laws). The round-2/3 concrete
+corollaries that take abstract per-op hypotheses are being audited.
+Fix in progress: sizes as Θ-bounds c1 N^v <= n N <= c2 N^v (satisfiable, e.g. n N = ceil(N^v)), with Lean
+non-vacuity witnesses on a growing ray for the headline rule-level theorems. Until then, the round-3
+statement "the rules are proved sound for an MLP with real weights" should be read as unproved on
+growing rays. Lesson: every rule-level theorem needs a non-vacuity witness on a ray where its sizes grow.
+
 ## 2026-10-02 — The confinement detector's null, derived exactly: calibrated to ~0.05% and the nominal rate
 
 Fixes the miscalibration found below (entry "The confinement detector's null is miscalibrated by ~0.4%").
