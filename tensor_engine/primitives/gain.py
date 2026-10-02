@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
 from ..exponents import ONE
+from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
@@ -11,6 +12,17 @@ class Gain(Primitive):
     kind = "gain"
 
     claims = ("GAIN_FORWARD", "GAIN_DELTA", "GAIN_BACKWARD", "GAIN_PARAM_GRADIENT")
+
+    builders = ("gain",)
+
+    @staticmethod
+    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
+        """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
+        are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
+        p = graph.params.get(param_name) if param_name else None
+        if p is None:
+            p = graph._param(param_name or name, dims)
+        return graph._op(Gain.kind, (x,), x.dims, name, param=p)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

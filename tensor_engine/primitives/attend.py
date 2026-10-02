@@ -4,7 +4,8 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
-from ..exponents import mono_max
+from ..exponents import Mono, mono_max
+from ..graph import Graph, Tensor
 from .base import Primitive
 from .softmax import SPREAD_ATTENTION
 
@@ -15,6 +16,16 @@ class Attend(Primitive):
     unit_constant = True
 
     claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
+
+    builders = ("attend",)
+
+    @staticmethod
+    def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None) -> Tensor:
+        """Attention-weighted sum of values over key positions (``keys`` of them; default: the graph's ``seq``);
+        probs broadcast over v's trailing dims."""
+        if v.dims[:len(probs.dims)] != probs.dims:
+            raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
+        return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

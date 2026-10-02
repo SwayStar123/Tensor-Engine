@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
 from ..exponents import ONE, mono_max
+from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
@@ -12,6 +13,15 @@ class Lerp(Primitive):
     sums_operands = True
 
     claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
+
+    builders = ("lerp",)
+
+    @staticmethod
+    def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
+        """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
+        graph._same(a, b)
+        p = graph.params.get(param_name) or graph._param(param_name, dims)
+        return graph._op(Lerp.kind, (a, b), a.dims, name, param=p)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from ..claims import ROPE_ROTATION
+from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
@@ -9,6 +10,16 @@ class Rope(Primitive):
     kind = "rope"
 
     claims = ("ROPE_ROTATION",)
+
+    builders = ("rope",)
+
+    @staticmethod
+    def rope(graph: Graph, x: Tensor, name: str, over: Dim) -> Tensor:
+        """Rotary position embedding: rotate pairs of ``over`` (a suffix dim, e.g. head_dim) by
+        position-dependent angles. Orthogonal at every position, so scales, changes and gradients
+        pass through unchanged."""
+        graph._suffix(x, (over,))
+        return graph._op(Rope.kind, (x,), x.dims, name, over=over)
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     def forward(self, op, xs, p, ctx):

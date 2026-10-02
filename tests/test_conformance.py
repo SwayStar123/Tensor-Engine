@@ -7,6 +7,7 @@ rule, a missing sum, or drift between the rules and the executor shows up here.
 """
 import pytest
 
+from tensor_engine import Mono
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.validate import conformance
 
@@ -58,7 +59,8 @@ def test_attention_sequence_gradients():
     keys' terms independent: CLT) and its training-scale value (coherent): at init dS correlates with k
     only through the shared input (relative size n^-1/2), so at d_model 64 the two parts cross near
     T ~ 64 and the slope sits in between."""
-    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
+    kwargs = dict(ratios=(1, 4, 16), seq=16, batch=2, seeds=3, positions=Mono.of(seq=1),
+                  base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
     init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
     for name in ("W_q", "W_k", "W_v"):

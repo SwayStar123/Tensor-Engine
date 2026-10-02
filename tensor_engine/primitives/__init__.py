@@ -1,6 +1,7 @@
 """The primitive registry: one `Primitive` per op kind (`base.py` holds the contract, one module per primitive).
 
-Adding a primitive means writing its module and listing it here; nothing else in the engine names op kinds.
+Adding a primitive means writing its module and listing it here; nothing else in the engine names op kinds. Its
+builders (the `Graph` methods that add its ops) are installed on `Graph` by `install`, which graph.py calls once.
 """
 from __future__ import annotations
 
@@ -42,3 +43,13 @@ def of(op) -> Primitive:
 def stream_kinds() -> tuple[str, ...]:
     """The kinds that are part of a residual stream (start or update), in registry order."""
     return tuple(kind for kind, p in PRIMITIVES.items() if p.stream_role is not None)
+
+
+def install(graph_class: type) -> None:
+    """Install every primitive's builders (`Primitive.builders`: names of static methods taking the graph first) as
+    methods of ``graph_class``, so ``graph.linear(...)`` calls `Linear.linear(graph, ...)`."""
+    for primitive in PRIMITIVES.values():
+        for name in primitive.builders:
+            if name in vars(graph_class):
+                raise RuntimeError(f"Graph.{name} is defined twice (by {primitive.kind} and before it)")
+            setattr(graph_class, name, getattr(type(primitive), name))

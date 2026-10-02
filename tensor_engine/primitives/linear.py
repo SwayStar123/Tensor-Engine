@@ -7,8 +7,8 @@ from .. import provenance, rules
 from ..assumptions import GradientScale, Propagation, Structure
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_ZERO_INIT_GROWN)
-from ..exponents import ONE, mono_max
-from ..graph import Graph
+from ..exponents import ONE, Mono, mono_max
+from ..graph import Dim, Graph, Tensor, as_dims
 from .base import Primitive, weight_std
 
 
@@ -22,9 +22,49 @@ class Linear(Primitive):
     kind = "linear"
     output_factor = True
 
-    # ----- structure -----------------------------------------------------------------------------------------------
     claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_BACKWARD_RANDOM",
               "LINEAR_BACKWARD_ALIGNED")
+
+    builders = ("linear", "conv")
+
+    # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
+    @staticmethod
+    def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
+               scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
+               positions: Mono | None = None) -> Tensor:
+        """Contract all of x's dims with a weight matrix of shape ``out + x.dims``.
+
+        ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
+        one; it may be used as declared or transposed (e.g. tied input/output embeddings).
+        ``scale`` is a multiplier fused into this use; ``None`` lets the engine derive it (only
+        meaningful for a shared parameter: otherwise it duplicates the weight's own scale).
+        ``positions``: P_eff, the independent positions this use's weight gradient sums over per step (default:
+        the graph's ``positions``).
+        """
+        out = as_dims(out)
+        positions = graph.positions if positions is None else positions
+        if shared is None:
+            p = graph._param(name, out, x.dims, zero_init=zero_init)
+            return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False,
+                             factor=scale, free_axes=free_axes, positions=positions)
+        p = graph.params[shared]
+        if (p.out_dims, p.in_dims) == (out, x.dims):
+            transpose = False
+        elif (p.in_dims, p.out_dims) == (out, x.dims):
+            transpose = True
+        else:
+            raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {x.dims} -> {out}")
+        return graph._op(Linear.kind, (x,), out, name, param=p, transpose=transpose,
+                         factor=scale, free_axes=free_axes, positions=positions)
+
+    @staticmethod
+    def conv(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], kernel: Dim, name: str, zero_init: bool = False,
+             positions: Mono | None = None) -> Tensor:
+        """Convolution: a linear map from (x's feature dims x a fixed-size kernel window) to ``out``,
+        applied at every spatial position (positions are implicit, like token positions)."""
+        p = graph._param(name, as_dims(out), x.dims + (kernel,), zero_init=zero_init)
+        return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False, factor=ONE, kernel=kernel,
+                         positions=graph.positions if positions is None else positions)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -73,6 +113,7 @@ class Linear(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):
         return xs[0] + factor                       # a fused multiplier scales this use's gradient contribution
 
+    # ----- structure -----------------------------------------------------------------------------------------------
     def carried(self, op):
         return ()                           # a new coordinate space
 

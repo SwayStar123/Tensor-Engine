@@ -6,6 +6,7 @@ from .. import provenance, rules
 from ..assumptions import GradientScale
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
+from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
@@ -13,6 +14,22 @@ class Concat(Primitive):
     kind = "concat"
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
+
+    builders = ("concat",)
+
+    @staticmethod
+    def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: str = "features") -> Tensor:
+        """Concatenate tensors along features (e.g. the two halves in rotary embeddings), or with
+        ``along="positions"`` along the implicit positions (e.g. a CLS token before the patches): every part
+        then has the output's dims, and a fixed fraction of the positions comes from each. Either way the
+        output's scale is the max of the parts' and each part's gradient is its slice of the output's."""
+        if along not in ("features", "positions"):
+            raise ValueError(f"unknown concat axis {along!r}")
+        if along == "positions":
+            if any(x.dims != dims for x in xs):
+                raise ValueError(f"concat along positions of {name}: every part must have dims {dims}")
+            return graph._op(Concat.kind, tuple(xs), dims, name, along=along)
+        return graph._op(Concat.kind, tuple(xs), dims, name)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

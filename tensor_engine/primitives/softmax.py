@@ -4,6 +4,8 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..assumptions import Stated
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
+from ..exponents import Mono
+from ..graph import Graph, Tensor
 from .base import Primitive
 
 
@@ -15,11 +17,23 @@ SPREAD_ATTENTION = Stated(
     "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
 
 
+MASKS = ("causal", "none")      # `Graph.softmax`
+
 class Softmax(Primitive):
     kind = "softmax"
     assumes = (SPREAD_ATTENTION,)
 
     claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
+
+    builders = ("softmax",)
+
+    @staticmethod
+    def softmax(graph: Graph, x: Tensor, name: str, mask: str = "causal", keys: Mono | None = None) -> Tensor:
+        """Softmax over the implicit key positions (``keys`` of them; default: the graph's ``seq``). ``mask``:
+        "causal" (each query sees itself and earlier positions) or "none" (every query sees every key)."""
+        if mask not in MASKS:
+            raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
+        return graph._op(Softmax.kind, (x,), x.dims, name, keys=graph.seq if keys is None else keys, mask=mask)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..claims import MUL_BACKWARD, MUL_FORWARD
 from ..exponents import ONE, mono_max
+from ..graph import Graph, Tensor
 from .base import Primitive
 
 
@@ -11,6 +12,14 @@ class Mul(Primitive):
     kind = "mul"
 
     claims = ("MUL_FORWARD", "MUL_BACKWARD")      # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    builders = ("mul",)
+
+    @staticmethod
+    def mul(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
+        """Elementwise product of two activations (e.g. a GLU gate)."""
+        graph._same(a, b)
+        return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

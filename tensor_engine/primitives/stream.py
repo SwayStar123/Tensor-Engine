@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from .. import rules
+from ..exponents import Mono
+from ..graph import Graph, Tensor
 from .base import Primitive
 
 
@@ -10,6 +12,18 @@ class Stream(Primitive):
     stream_role = "start"
 
     claims = ()
+
+    builders = ("stream",)
+
+    @staticmethod
+    def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:
+        """Start a residual stream that runs through ``depth`` repeated blocks (e.g. ``Mono.of(depth=1)``).
+
+        The graph describes ONE representative block: the residual adds that follow are
+        each repeated ``depth`` times. The stream tensor stands for the stream at a typical
+        layer; its change per step is the change accumulated over all layers.
+        """
+        return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
 
     # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
     def forward(self, op, xs, p, ctx):

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
+from ..exponents import Mono
+from ..graph import Graph, Tensor
 from .base import Primitive
 
 
@@ -12,6 +14,16 @@ class Scale(Primitive):
     keeps_entries = True
 
     claims = ("GAIN_FORWARD", "GAIN_BACKWARD")
+
+    builders = ("scale",)
+
+    @staticmethod
+    def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
+              free_axes: tuple[str, ...] | None = None) -> Tensor:
+        """Multiply by a constant. ``factor=None`` declares a free multiplier for the engine to
+        derive, varying only along ``free_axes`` (default: all axes)."""
+        name = name or (f"{factor}*{x.name}" if factor is not None else f"scale({x.name})")
+        return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes)
 
     # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

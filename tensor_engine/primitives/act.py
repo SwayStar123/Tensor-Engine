@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..activations import ACTIVATIONS, at_zero
 from ..claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD  # noqa: F401
+from ..graph import Graph, Tensor
 from .base import Primitive
 
 
@@ -14,6 +15,15 @@ class Act(Primitive):
     # ACT_*_FORWARD: the activations' own forward claims (`Activation.forward_claim`)
     claims = ("ACT_LIPSCHITZ", "ACT_BACKWARD") + tuple(sorted({a.forward_claim for a in ACTIVATIONS.values()
                                                                if a.forward_claim is not None}))
+
+    builders = ("act",)
+
+    @staticmethod
+    def act(graph: Graph, x: Tensor, fn: str, name: str | None = None) -> Tensor:
+        """An elementwise nonlinearity from the activation registry (`activations.ACTIVATIONS`)."""
+        if fn not in ACTIVATIONS:
+            raise ValueError(f"unsupported activation {fn!r}")
+        return graph._op(Act.kind, (x,), x.dims, name or f"{fn}({x.name})", fn=fn)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

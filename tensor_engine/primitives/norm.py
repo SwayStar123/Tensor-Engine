@@ -8,9 +8,11 @@ from .. import rules
 from ..assumptions import Stated
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono
-from ..graph import total_size
+from ..graph import Dim, Graph, Tensor, total_size
 from .base import Primitive
 
+
+STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
 class Norm(Primitive):
     kind = "norm"
@@ -19,6 +21,31 @@ class Norm(Primitive):
                       "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"),)
 
     claims = ("RMS_NORM_OUTPUT", "L2_NORM_OUTPUT", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD", "GAIN_PARAM_GRADIENT")
+
+    builders = ("norm",)
+
+    @staticmethod
+    def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
+             gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features") -> Tensor:
+        """RMSNorm/LayerNorm over ``over`` (default: all dims), optionally times a learned gain.
+
+        ``gain_dims`` (a suffix of x.dims) shares the gain, e.g. QK-norm gains shared across heads.
+        ``stats``: what each normalising statistic is computed over. "features" (default): each position's
+        entries over ``over``. "batch_positions": each feature of ``over`` over the batch and the positions
+        (BatchNorm, in training mode). The scale rules are the same for both (output entries O(1) times the
+        gain, invariant to the input's scale, gradient g * gain / x, a change passed on relative to the
+        input's scale): only the number of entries a statistic averages differs, and it is fixed for
+        "batch_positions" (batch and positions do not scale), so its normaliser is an O(1)-relative noisy
+        estimate rather than a law-of-large-numbers one. Recorded for the executor (default: not recorded).
+        """
+        over = graph._suffix(x, over)
+        if kind not in ("rms", "l2"):
+            raise ValueError(f"unknown norm kind {kind!r}")
+        if stats not in STATS:
+            raise ValueError(f"unknown norm statistics {stats!r}; one of {STATS}")
+        p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
+        attrs = {} if stats == "features" else {"stats": stats}
+        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

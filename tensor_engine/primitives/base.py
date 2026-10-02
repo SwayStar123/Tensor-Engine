@@ -1,7 +1,9 @@
 """The primitive contract: everything the engine knows about one op kind, in one class.
 
 A primitive is one small class (`Primitive` subclass, one module per op kind) registered in
-`tensor_engine.primitives.PRIMITIVES`. Every part of the engine that needs to know what an op does asks its
+`tensor_engine.primitives.PRIMITIVES`. Its builders (``builders``: static methods taking the graph first, e.g.
+`Linear.linear`) are the `Graph` methods that add its ops; graph.py installs them and keeps only the IR's
+infrastructure. Every part of the engine that needs to know what an op does asks its
 primitive (`primitives.of(op)`), never the op's kind:
 
 * theory (`rules.forward` / `delta` / `backward` / `param_activation` dispatch here): scale exponents of the
@@ -41,6 +43,28 @@ class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`rules.CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
+    builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
+
+    # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
+    def forward(self, op: Op, xs: list, p, ctx) -> list:
+        """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
+        `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
+        raise NotImplementedError(self.kind)
+
+    def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
+        """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
+        scales and changes (``dxs[i]`` None: no change in this channel)."""
+        raise NotImplementedError(self.kind)
+
+    def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
+        """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
+        without one) and the `Assumptions` ``a``."""
+        raise NotImplementedError(self.kind)
+
+    def param_activation(self, op: Op, xs: list, a, factor=None):
+        """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
+        ops with a parameter define it."""
+        raise NotImplementedError(f"{self.kind} has no parameter")
 
     # ----- structure ---------------------------------------------------------------------------------------------
     # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).

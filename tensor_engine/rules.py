@@ -282,10 +282,14 @@ _MOVED = {"_l2_shift": ("norm", "l2_shift"), "concat_total": ("concat", "total")
 
 def __getattr__(name: str):
     """Read from the primitive registry on first use (the primitives import this module, so not at import):
-    ``KINDS``, the registered op kinds; ``CLAIMS_USED``, the names of every claim the rules read (the primitives'
-    declared claims and the helpers'); and the helpers that moved into a primitive (``_MOVED``)."""
+    ``KINDS``, the registered op kinds; ``PARAM_KINDS``, those with a `param_activation` rule (the kinds whose ops
+    can carry a parameter); ``CLAIMS_USED``, the names of every claim the rules read (the primitives' declared
+    claims and the helpers'); and the helpers that moved into a primitive (``_MOVED``)."""
     if name == "KINDS":
         return primitives.KINDS
+    if name == "PARAM_KINDS":
+        return frozenset(kind for kind, prim in primitives.PRIMITIVES.items()
+                         if type(prim).param_activation is not primitives.Primitive.param_activation)
     if name == "CLAIMS_USED":
         return frozenset(HELPER_CLAIMS).union(*(prim.claims for prim in primitives.PRIMITIVES.values()))
     if name in _MOVED:

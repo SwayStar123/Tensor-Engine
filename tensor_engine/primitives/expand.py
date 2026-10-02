@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .. import rules
 from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
+from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
@@ -11,6 +12,14 @@ class Expand(Primitive):
     kind = "expand"
 
     claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
+
+    builders = ("expand",)
+
+    @staticmethod
+    def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """Repeat x's features into more copies (e.g. key/value heads shared by several query heads
+        in grouped-query attention). The gradient then sums over the copies."""
+        return graph._op(Expand.kind, (x,), dims, name)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

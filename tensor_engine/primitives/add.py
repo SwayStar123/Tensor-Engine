@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import provenance, rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
+from ..graph import Graph, Tensor
 from .base import Primitive, mix
 
 
@@ -12,6 +13,13 @@ class Add(Primitive):
     sums_operands = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
+
+    builders = ("add",)
+
+    @staticmethod
+    def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
+        graph._same(a, b)
+        return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

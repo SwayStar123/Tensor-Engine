@@ -11,7 +11,8 @@ from .. import provenance, rules
 from ..assumptions import Coherence
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
-from ..exponents import ONE, mono_max
+from ..exponents import ONE, Mono, mono_max
+from ..graph import Graph, Tensor
 from .base import Primitive, mix
 
 
@@ -25,6 +26,32 @@ class Residual(Primitive):
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
               "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
+
+    builders = ("residual",)
+
+    @staticmethod
+    def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
+                 free_axes: tuple[str, ...] | None = None, normalized: str | None = None,
+                 dilution: Mono | None = None) -> Tensor:
+        """``stream + scale * branch``, repeated in every block. ``scale=None`` lets the engine derive it.
+
+        ``normalized=<param name>``: the nGPT update ``Norm(stream + a * (branch - stream))`` with a
+        learned per-channel step ``a`` ("eigen learning rate"; shared if the name is reused), for a
+        stream kept at unit RMS. The engine derives a's scale like a residual multiplier; ``scale``
+        is then an extra fixed factor.
+        ``dilution``: K, where K^-1/2 is the relative size of the direction the blocks' updates share
+        (default: the graph's ``depth_dilution``).
+        """
+        graph._same(stream, branch)
+        start = graph.stream_of(stream)
+        param = None
+        if normalized is not None:
+            param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
+            scale = ONE if scale is None else scale
+        return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale,
+                         free_axes=free_axes, stream=start.name, depth=start.producer.attrs["depth"],
+                         dilution=graph.depth_dilution if dilution is None else dilution,
+                         normalized=normalized is not None)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

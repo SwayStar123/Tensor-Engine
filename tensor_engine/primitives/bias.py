@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
+from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
@@ -11,6 +12,15 @@ class Bias(Primitive):
     kind = "bias"
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
+
+    builders = ("bias",)
+
+    @staticmethod
+    def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True) -> Tensor:
+        """Add a learned vector; ``dims`` (a suffix of x.dims) shares it across the other dims. Zero-init by
+        default, as in practice (and as `GraphModel` executes it)."""
+        p = graph._param(name, graph._suffix(x, dims), zero_init=zero_init)
+        return graph._op(Bias.kind, (x,), x.dims, name, param=p)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size

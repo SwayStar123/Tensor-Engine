@@ -7,8 +7,8 @@ import math
 from .. import provenance, rules
 from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
-from ..exponents import ONE, mono_max
-from ..graph import total_size
+from ..exponents import ONE, Mono, mono_max
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from .base import Primitive
 
 
@@ -21,6 +21,25 @@ class Contract(Primitive):
 
     claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
               "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    builders = ("contract",)
+
+    @staticmethod
+    def contract(graph: Graph, a: Tensor, b: Tensor, over: Dim | tuple[Dim, ...], name: str,
+                 scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None,
+                 keys: Mono | None = None) -> Tensor:
+        """Scaled inner product of two activations over ``over`` (a suffix of both), e.g. q . k per head, for every
+        (query, key) pair of positions; ``keys``: how the number of key positions grows (default: the graph's
+        ``seq``).
+
+        The scale is fused (as in attention kernels): the unscaled product is never a
+        tensor of its own. ``scale=None`` makes it a free multiplier for the engine to
+        derive, varying only along ``free_axes`` (default: all axes).
+        """
+        graph._same(a, b)
+        over = graph._suffix(a, as_dims(over))
+        return graph._op(Contract.kind, (a, b), a.dims[:len(a.dims) - len(over)], name, over=over,
+                         factor=scale, free_axes=free_axes, keys=graph.seq if keys is None else keys)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

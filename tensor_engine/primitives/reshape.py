@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from .. import rules
 from ..claims import RESHAPE_FORWARD
+from ..graph import Dim, Graph, Tensor, total_size
 from .base import Primitive
 
 
@@ -11,6 +12,21 @@ class Reshape(Primitive):
     keeps_entries = True
 
     claims = ("RESHAPE_FORWARD",)
+
+    builders = ("reshape", "slice")
+
+    @staticmethod
+    def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
+        if total_size(dims) != x.size:
+            raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
+        return graph._op(Reshape.kind, (x,), dims, name)
+
+    @staticmethod
+    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+        """A part of x's features (e.g. q out of a fused qkv projection), or x's features regrouped with folded
+        positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's."""
+        return graph._op(Reshape.kind, (x,), dims, name, slice=True)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
