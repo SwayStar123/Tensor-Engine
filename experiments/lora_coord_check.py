@@ -6,10 +6,9 @@ Arms (Adam, muP gauge, AdamW with the rules' per-group lr / eps; base lr 2^-8, n
 
   pretrained     `trace(pretrained=True)`: the base's init and grown part from the plain GPT's derivation; loads the
                  muP-pretrained bases of `xarch_pretrain` (results/xarch_bases, widths 128 .. 1024);
-  pretrained A   the same with every adapter A's init pinned at n^-1 (`derive(init=...)`): the alternative to
-                 upstream-first maximality (docs/findings.md 2026-10-02);
-  fresh rules    the rules derived for a fresh-frozen base (what `xarch_common` uses), on the pretrained base;
-  fresh base     the fresh-frozen rules on a fresh base initialised by them (the case they were derived for);
+  upstream-first the same with every adapter A's init pinned at its CLT n^-1/2 (`derive(init=...)`): reproduces the
+                 solver's order inside a representative block before 2026-10-02 (a lazy stack, docs/findings.md);
+  fresh base     the rules for a fresh-frozen base, on a fresh base initialised by them;
   full           the null: everything trained under the plain muP rules (`trace` of the unfrozen model), pretrained
                  base; every slope should be ~0.
 
@@ -38,7 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results" / "lora_coord_check"
 RANK, SEQ, HEAD, DEPTH = 8, 128, 32, 4
 LR, EPS = 2.0 ** -8, 1e-8
-ARMS = ("pretrained", "pretrained A", "fresh rules", "fresh base", "full")
+ARMS = ("pretrained", "upstream-first", "fresh base", "full")
 
 
 class CodeBytes:
@@ -70,11 +69,12 @@ def build(width: int, depth: int, trained: bool = False):
 
 def engine(arm: str):
     """(traced, derivation, rules) of an arm."""
-    pretrained = arm in ("pretrained", "pretrained A")
+    pretrained = arm in ("pretrained", "upstream-first")
     t = trace(lambda w: build(w, 1, arm == "full"), lambda m: (torch.randint(0, 256, (2, SEQ)),), (64, 128),
               {"idx": "BT"}, stacks={"h": "depth"}, pretrained=True if pretrained else None)
-    init = {name: Mono.of(width=-1) for name in t.graph.params if name.endswith(".A.weight")} \
-        if arm == "pretrained A" else None
+    init = None
+    if arm == "upstream-first":
+        init = {name: Mono.of(width="-1/2") for name in t.graph.params if name.endswith(".A.weight")}
     d = derive_for(t.graph, ADAM, init=init)
     return t, d, parameterize(d, ADAM)
 

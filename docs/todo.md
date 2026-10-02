@@ -95,14 +95,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   requires_grad; findings 2026-10-02 "Frozen parameters"). ~~Pretrained frozen parameters~~ (done 2026-10-02:
   `Graph.freeze(pretrained=True | optimizer)`, `trace(pretrained=...)`; findings 2026-10-02 "Pretrained frozen
   parameters"). Open:
-  - **Solver order for representative blocks (needs sign-off).** Upstream-first maximality inside a representative
-    residual block gives a block's stream-reading inits the value only the first block can afford (its input does
-    not move); with a frozen embedding (LoRA) that caps the stream's change at n^-1/2 and the derivation is lazy
-    (logits n^-1/2; measured, 3 seeds). Proposed: maximise in the unrolled order (the stream's change before the
-    init scales of the ops that read it), or rank "no lazy tensor" above init maximality. Pinning the A inits at
-    n^-1 already gives the non-lazy rules (= the fully trained adapter rules). Findings for the evidence.
-  - Re-run the LoRA experiments (lr-free and width transfer) with `trace(pretrained=True)` (and, if adopted, the
-    order change); `xarch_common.engine` still traces the LoRA base as a fresh frozen init.
+  - ~~Solver order for representative blocks~~ (done 2026-10-02: a stream's change is maximised before the block
+    that reads it, `solve._objective_order`; findings 2026-10-02 "Unrolled maximality order").
+  - Re-run the LoRA experiments (lr-free and width transfer) on GPU: `xarch_common.engine` now traces the LoRA base
+    with `pretrained=` the pretraining preset's optimizer (Adam) and derives the unrolled-order rules.
+  - The last block's c_out adapter (A and B) changes ~n^-1 slower than predicted in every LoRA arm, including the
+    fully trained muP null (coordinate checks, findings 2026-10-02): unexplained.
+  - `solve.MAX_STREAM_ITERATIONS` = 20 can stop a slowly converging stream early (a contrived graph needs ~40 sweeps,
+    `tests/test_stream_sweeps.py`); raise it together with `Rules.MAX_STREAM_ITERATIONS` in formal/Rules/Sweep.lean.
   - Free multipliers (`graph.scale(x)` without a factor) are re-derived for a fine-tuning graph although, for a
     pretrained network, they are part of its function: pin them to the pretraining derivation's (none occur in the
     traced models yet).

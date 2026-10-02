@@ -68,6 +68,7 @@ from prodigyopt import Prodigy  # noqa: E402  (the reference implementation)
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 BASES = ROOT / "results" / "xarch_bases"      # pretrained GPT bases for the LoRA task
+PRETRAINING = "mup"                           # the preset the bases are pretrained with (`xarch_pretrain`)
 TUNED = ("sp", "mup", "hyperp")
 LR_FREE = ("anytime", "dog", "dog-cos", "prodigy", "prodigy-cos", "eprodigy-cos", "adamg-cos", "adamg")
 POWERS = (2.0, 4.0, 8.0, 16.0)               # anytime averaging powers (r chosen on val)
@@ -229,11 +230,14 @@ TASKS = {
 
 @functools.cache
 def engine(task_name: str, preset: str):
-    """Trace the task's model (one block per stack, two widths) and derive the preset's rules."""
+    """Trace the task's model (one block per stack, two widths) and derive the preset's rules. A pretrained task's
+    frozen base is declared pretrained with the optimizer of the preset that pretrained it (`PRETRAINING`), so its
+    init and grown part are the plain model's under that optimizer (`Graph.freeze(pretrained=...)`)."""
     task = TASKS[task_name]
     geometry = PRESETS[preset]
     torch.manual_seed(0)
-    traced = trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks)
+    traced = trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
+                   pretrained=PRESETS[PRETRAINING].optimizer if task.pretrained else None)
     d = derive_for(traced.graph, geometry.optimizer)
     if d.issues:
         raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.issues}")
