@@ -29,7 +29,9 @@ with all earlier ones fixed. Maximising a *sum* of exponents is wrong: the graph
 has reparameterisation symmetries (e.g. a norm gain feeding three projections can
 shrink while all three weights grow), and a sum rewards making an upstream tensor
 vanish so that downstream parameters get larger. Upstream-first means no tensor is
-sacrificed for later ones, and the result is unique by construction.
+sacrificed for later ones, and the result is unique by construction. "Upstream" is that of the
+unrolled network: a residual stream's change is maximised before the representative block that
+reads it (`_objective_order`).
 
 The solution is then re-evaluated exactly with `Mono` arithmetic, which checks all
 constraints and assumptions and computes backward (gradient) scales.
@@ -220,9 +222,20 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     return ctx.rows
 
 
-def _objective_order(graph: Graph, zero: set[str]) -> list[Var]:
+def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[Var]:
+    """Lexicographic maximisation order: graph order, which is the network's upstream-first order except inside a
+    residual stream. A stream's ops are one representative block standing for all L of them, and every block but the
+    first reads the change the earlier blocks' updates made to the stream. In the unrolled network those updates come
+    before the init scales of the ops that read the stream, so the stream's per-step change (``Var("S", stream)``) is
+    maximised where the stream starts, before the block's own variables. Otherwise the block's stream-reading inits
+    would take the value only the first block can afford (its input may not move, e.g. after frozen layers), capping
+    the stream's change for the others: a lazy stack (docs/findings.md 2026-10-02). The maximised change must be one
+    the stream's own update terms attain; `_solve` lowers it to the attained change if not. ``streams``: the streams
+    whose change is ordered (`derive` leaves them out where graph order already attains it: the same optimum)."""
     order, seen = [], set()
     for op in graph.ops:
+        if op.kind == "stream" and op.output.name in streams:
+            order.append(Var("S", op.output.name))
         p = op.param
         if p is not None and p.name not in seen:           # a shared parameter is ordered at its first use
             seen.add(p.name)
@@ -319,10 +332,15 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     fixed.update({name: m for name, m in init.items() if isinstance(m, Mono)})
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
+    streams = frozenset(op.output.name for op in graph.ops if op.kind == "stream")
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
-        derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown)
+        derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams)
         if derivation.forward == known:
-            derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, couplings=True)
+            if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
+                                                           fixed, grown, frozenset())):
+                streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
+            derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                                couplings=True)
             derivation.pretraining = pretraining
             return derivation
         known = dict(derivation.forward)
@@ -330,6 +348,11 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 
 MAX_FIXED_POINT_ITERATIONS = 10
+
+
+def _same_scales(a: Derivation, b: Derivation) -> bool:
+    return a.factors == b.factors and all((r.sigma, r.mu) == (b.params[k].sigma, b.params[k].mu)
+                                          for k, r in a.params.items())
 
 
 def _check_frozen(graph: Graph, zero) -> None:
@@ -363,7 +386,8 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
         how = pre.params[names[0]].pretrained
         for name in names:
             pre.params[name].trainable, pre.params[name].pretrained = True, None
-        d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, init)
+        own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
+        d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
             r = d.params[name]
             if not isinstance(r.mu, Mono) or not (r.sigma is None or isinstance(r.sigma, Mono)):
@@ -391,23 +415,24 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
     return replace(assumptions, update_ranks=tuple((name, along_scale(m, rates)) for name, m in assumptions.update_ranks))
 
 
-def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown,
+def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False) -> Derivation:
     rows = _build(graph, assumptions, known, zero, grown)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
-    order = _objective_order(graph, zero)
+    order = _objective_order(graph, zero, streams)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
     alpha_axes = {Var("alpha", op.output.name): op.attrs.get("free_axes") for op in graph.free_scales}
+    attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
     def pins(axis: str | dict[str, Fraction]) -> dict[Var, Fraction]:
         if not isinstance(axis, str):
             # several axes growing together: init scales keep their per-axis solutions, and so
             # do multipliers restricted to some of the axes (otherwise the solve could move one
-            # axis's scaling into an init or a multiplier restricted to another axis)
+            # axis's scaling into an init or a multiplier restricted to another axis), and stream changes
             return {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
-                    if v.kind == "sigma"
+                    if v.kind in ("sigma", "S")
                     or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
         # init_independent_of fixes init scales, not multipliers: a parameter acting as a multiplier (e.g. a
         # normalised residual's learned step, `Primitive.param_is_multiplier`) stays free
@@ -419,11 +444,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             free_axes = op.attrs.get("free_axes")
             if free_axes is not None and axis not in free_axes:
                 pinned[Var("alpha", op.output.name)] = Fraction(0)
+        pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
         return pinned
 
-    for axis in axes:
-        for v, x in _solve_axis(rows, variables, order, axis, pins(axis)).items():
-            values[v][axis] = x
     def evaluate_at(solution: dict[Var, dict[str, Fraction]], rates: dict[str, Fraction] | None = None) -> Derivation:
         """Evaluate a solution; along a sampled direction (``rates``) the graph and the exponent-valued assumptions
         are both mapped to its single axis."""
@@ -437,7 +460,28 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return evaluate(g, solved, a, factors)
 
-    derivation = evaluate_at(values)
+    # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
+    # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
+    for _ in range(MAX_FIXED_POINT_ITERATIONS):
+        for axis in axes:
+            for v, x in _solve_axis(rows, variables, order, axis, pins(axis)).items():
+                values[v][axis] = x
+        derivation = evaluate_at(values)
+        lowered = False
+        for v in [v for v in order if v.kind == "S"]:
+            change = derivation.delta.get(v.owner)
+            if change is None:
+                order.remove(v)
+                lowered = True
+                continue
+            for axis in axes:
+                if change.get(axis) < values[v][axis]:
+                    attained.setdefault(v, {})[axis] = change.get(axis)
+                    lowered = True
+        if not lowered:
+            break
+    else:
+        raise DerivationError("stream changes did not settle at their attained values")
     if not couplings:
         return derivation
     for name, r in derivation.params.items():
@@ -644,7 +688,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             break
         streams = updated
     else:
-        ctx.issues.append(f"residual stream change grows without bound over depth: {updated}")
+        # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
+        ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                          f"sweeps: {updated}")
 
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
@@ -653,7 +699,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
     for name, value in streams.items():
-        ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
+        if value is not None:                    # None: nothing changes the stream (e.g. all of it frozen)
+            ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
 
     # gradients are products of output gradients and activations; at "training" scale an activation is

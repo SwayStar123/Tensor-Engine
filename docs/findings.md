@@ -55,9 +55,71 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Cross-architecture (2026-10-02, 3 seeds): anytime beats Prodigy / AdamG everywhere; within 0.01-0.04 of the best
   tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA (frozen base derived as trained is the suspect; frozen
   parameters are now derived as such, rerun pending).
-- Solver order inside representative residual blocks: upstream-first makes a LoRA stack on a pretrained base lazy
-  (logits n^-1/2, measured); an unrolled order would not (2026-10-02, "Pretrained frozen parameters"; needs sign-off).
 - Rerun of the key pre-fix results with 3 seeds.
+
+
+## 2026-10-02 — Unrolled maximality order: a stream's change before the block that reads it
+
+**Change** (supersedes the open question of the entry below). Maximality stays lexicographic and upstream-first, but
+in the order of the unrolled network: a residual stream's ops are one representative block standing for all L, and
+blocks 2..L read the change earlier blocks' updates made, so the stream's per-step change (`Var("S", stream)`) is
+maximised where the stream starts, before the block's own variables (`solve._objective_order`). It must be attained
+by the stream's own update terms: `_solve` lowers it to the evaluated change (or drops it when nothing changes the
+stream, e.g. all frozen). Where graph order already attains every stream's maximal change the optimum is the same,
+and `derive` keeps graph order (the lexicographic solves, hence the certified LP sequences, are then unchanged).
+Stated in graph terms only (streams, the representative block); rules.py unchanged. Also: a pretrained parameter's
+pretraining derivation now takes only the pretrained parameters' `init` entries (an init chosen for a trained
+parameter, e.g. an adapter, is not part of the base's pretraining), and `evaluate` skips the stability check of a
+stream nothing changes (it compared None).
+
+**Behaviour.** Derivation dump (`tools/behaviour_dump.py derivation`, every all-trained graph x optimizer x
+assumption set x gauge): byte-identical. Execution dump: identical. Solver certificates (`tests/test_claims_solver.py`):
+current, byte-identical. Coefficient certificates and the non-Lean rulecheck differential: pass. Only graphs with
+frozen parameters change. Traced LoRA GPT (`experiments/lora_pretrained_rules.py`): fresh-frozen, pretrained-frozen
+(`pretrained=True` or `ADAM`) and fully trained bases now give the same adapter rules, Adam: every A sigma n^-1,
+lr n^-1, eps L^-1; c_attn.B / c_fc.B lr 1, eps L^-1 n^-1; c_proj.B / c_out.B lr L^-1, eps n^-1; logits change O(1);
+the lazy set equals the fully trained graph's. HyperP: A lr (angle) 1, B as Adam's. The frozen head keeps n^-1.
+`experiments/xarch_common.engine` now traces the LoRA base `pretrained=` the optimizer of the preset that pretrained
+it (`PRETRAINING = "mup"`, Adam; `xarch_pretrain` uses the same constant).
+
+**Validation** (3 seeds each; slopes of log RMS change vs log width).
+1. *Adapter stack at finite width* (`experiments/frozen_adapter_widths.py`, widths 64-1024, 12 steps after a 20-step
+   pretraining of the base; GraphModel + EngineOptimizer). The engine's rules now give logits -0.53±.08 (step 1, the
+   degenerate first step: B = 0 gives A no gradient) -> -0.21±.09 (step 4) -> -0.01±.03 (step 12), stream -0.03±.05,
+   later blocks' A outputs -0.06 .. +0.00, the same numbers as the A-pinned arm of the entry below (the same rules).
+   The previous order, reproduced by pinning A at n^-1/2 (`tp_frozen_order`'s "upstream-first"), still gives
+   logits -0.45±.05 at step 12 (engine -1/2), and the LoRA+ rates on it (B lr 1) blow the later A outputs up
+   (+0.46 .. +0.64; spectral bound n^1/2 attained) — both reproduce the earlier numbers exactly. On a fresh-frozen
+   base the stream now moves by O(1): stream +0.01±.03, logits -0.08±.01 at step 12 (was -0.5 for the stream).
+2. *Traced LoRA GPT, per-step* (`experiments/lora_coord_check.py`, the muP-pretrained xarch bases, widths 128-1024,
+   AdamW 2^-8): logits -0.66 / -0.42 / -0.24 / -0.06±.04 at steps 1 / 2 / 5 / 10 (engine 0), ln_f -0.13±.01 at step
+   10; the previous order (A pinned n^-1/2): -0.53±.02 (engine -1/2), ln_f -0.70; fresh-frozen base: ln_f -0.05±.01
+   (was -0.50), logits -0.28±.02; null (everything trained, muP): logits +0.10±.07.
+3. *Traced LoRA GPT, shipped path* (`experiments/xarch_coord_check.py --task lora`, `make_arm`, depth 4, widths
+   128-1024, batch 16, total change after N steps with the arms' warmup / cosine schedule):
+
+   | arm | logits N = 10 / 40 / 100 | ln_f N = 40 / 100 | adapter outputs at N = 100 |
+   |---|---|---|---|
+   | mup | -0.15 / -0.11 / -0.08 | -0.01 / +0.01 | -0.38 .. +0.30, except the last block's c_out A / B: -0.98 / -1.07 |
+   | hyperp | -0.16 / -0.08 / -0.10 | -0.01 / +0.01 | -0.37 .. +0.28, except the last block's c_out A / B: -0.95 / -1.07 |
+   | null: plain GPT, all trained (`--task gpt`) | mup +0.00 / -0.02; hyperp +0.05 / -0.06 (N = 10 / 40) | | |
+
+   The logits' and the stream's change are width-independent to within ~0.1 of the null after 40 steps (the first
+   steps are the degenerate onset), and no adapter output grows faster than +0.3 (the null's worst module: +0.24).
+   The last block's c_out adapter changes ~n^-1 slower than predicted; it does so in every arm of the earlier runs
+   too, including the fully trained muP null (-0.75 / -0.87 at 10 steps), so it is not the order: unexplained (todo).
+4. *Frozen-readout MLP, TP limit* (`experiments/tp_frozen_order.py`, Adam and SGD, 3 seeds): unchanged (no stream),
+   58/58 orders agree in all 12 runs for upstream-first and readout-first.
+
+Evidence that settled it (entry below): the engine's previous derivation was self-consistent but lazy (logits
+-0.53 on the adapter stack, -0.53 on the traced LoRA GPT, all its exponents measured), the A-pinned / unrolled rules
+reached -0.01 / -0.06, LoRA+ rates on the CLT-init A blew up as the spectral bound says, and the TP calculator cannot
+represent the fixed-rank CLT intermediate A x (its LLN limit is 0, so in the limit the adapters never move).
+
+**Not established.** The GPU reruns (LoRA lr-free and transfer) with these rules. The last block's c_out anomaly.
+`MAX_STREAM_ITERATIONS` = 20 (shared with the Lean sweep model) can stop a slowly converging stream early: the
+evaluation now says "did not reach a fixed point within 20 sweeps" instead of "grows without bound"; a contrived
+graph needing ~40 sweeps (`tests/test_stream_sweeps.py`) gives a stream change short by n^5/2 at 20.
 
 
 ## 2026-10-02 — Pretrained frozen parameters; upstream-first order inside a representative block
@@ -148,7 +210,8 @@ Inside a representative residual block it is not: the block stands for blocks 2.
 the change earlier blocks' updates made, but upstream-first fixes them at the value only the first block can afford.
 With a frozen embedding (any LoRA) that makes the derivation self-consistent but lazy (logits n^-1/2); the order of
 the unrolled network (block l's B before block l+1's A) gives the non-lazy rules, which equal the fully trained
-adapter rules. **Proposed solver change (not implemented; a derivation behaviour change for the lead):** maximise in
+adapter rules. **Proposed solver change (implemented the same day, entry above; the tables in this entry are the
+previous derivation, and its experiment arms are now `tp_frozen_order`'s "upstream-first"):** maximise in
 the unrolled order for representative blocks: a stream's per-step change is maximised (as a lower bound, attained by
 its own-update terms) before the init scales of the ops that read it; equivalently, rank "no lazy tensor" above init
 maximality. It changes nothing where the derivation is not lazy (every trained graph). For the traced LoRA it gives
@@ -201,6 +264,30 @@ derivation treats the frozen base as a fresh init (its sigma maximised); the exp
 changing only by n^-1/2 (lazy): the A inits still take precedence over the head. So for a pretrained base the rules
 depend on modelling its grown part (`ParamScales(sigma, None, grown)`) and on whether upstream-first is the right
 order when the readout is fixed (todo).
+
+## 2026-10-02 — The confinement detector's null is miscalibrated by ~0.4%: false triggers ~6.5x too often
+
+Found by a round-3 formalization claim (`confinement_null_spread`, now with proved tail bounds) and a
+reviewer's simulation of the shipped path: pure-noise gradients through
+`EngineOptimizer(lr_free=True, anytime=True)`, HyperP width 1, D = 115,200, 3 seeds x 3000 steps (342
+checks). No code changed yet.
+- moved / noise-walk has mean 0.9957 +- 0.0004: the reference walk is biased by -0.44% (per matrix
+  -0.6 to -0.9% for attention, -0.2% MLP, -0.1% head).
+- The null's sd is 0.0034, below the code's sqrt(2/D) = 0.0042 (orthogonalised steps fluctuate less than
+  iid Gaussian ones).
+- Net: the 3-sigma threshold is only 2.4 measured sd below the null mean; false-trigger rate 0.9% per
+  check (6.5x the intended 0.135%); first null firing expected after ~100 checks (~2500 steps). Without
+  the bias the margin would be ~3.7 sd.
+- Cause: the reference's calibration, not noise. The proved second-order error of the exp(-Theta^2/2)
+  reference at this Theta is ~2%, larger than the 1.25% margin 3 sqrt(2/D).
+- Secondary: the statistic sums unnormalised whole-matrix angles^2, so its effective dimension is
+  D_eff = (sum theta_m^2)^2 / sum(theta_m^4 / D_m), 0.82-0.86 D here.
+- Bearing on results: real runs confine at steps 175-275, far earlier than the null's ~2500 (about 7
+  checks by step 275, so a false firing by then has ~6% probability). So the recorded firings are most
+  likely real, but the detector's null must be fixed before longer or noisier runs rely on it.
+- Fix (in progress): derive the reference walk exactly per matrix for the executed step (beyond the
+  second-order geodesic correction), normalise each matrix by its own walk, and take the spread from the
+  per-matrix D_m; validate on the shipped path with pure noise.
 
 ## 2026-10-02 — Two unstated assumptions found by formalization: spread attention and a flat update spectrum
 
