@@ -3,9 +3,11 @@ constants and the frontend.
 
 Each `Activation` says, for one activation name (what `Graph.act` records as ``fn``):
 
-* ``scale``: its scale class, all the derivation reads (`rules.py`). "homogeneous" activations pass any
-  input scale through (relu(c x) = c relu(x)); "bounded_input" ones only behave as intended (neither
-  saturated nor linearised) at O(1) inputs, so the derivation requires their input to be O(1).
+* ``scale``: its scale class (`primitives.act`). "homogeneous" activations pass any input scale through
+  (relu(c x) = c relu(x)); "bounded_input" ones only behave as intended (neither saturated nor linearised)
+  at O(1) inputs, so the derivation requires their input to be O(1).
+* ``forward_claim``: the name of the claim (`tensor_engine.claims`) giving its output's scale exponent from
+  its input's (None: output ~ input, as for the identity or sin at an O(1) input).
 * ``torch``: the executed function (`torch_ops.act`), a callable or the dotted path of a torch function
   (resolved on use, so that this module, and the IR importing it, do not need torch).
 * ``numpy``: the same function on numpy arrays, for the unit-scaling quadrature (`constants.act_rms`).
@@ -45,23 +47,27 @@ class Activation:
     functions: tuple[str, ...] = ()
     methods: tuple[str, ...] = ()
     odd: bool = False
+    forward_claim: str | None = None
 
 
 ACTIVATIONS: dict[str, Activation] = {
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
-                       methods=("relu",)),
+                       methods=("relu",), forward_claim="ACT_RELU_FORWARD"),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
-                       functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True),
+                       functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True,
+                       forward_claim="ACT_BOUNDED_FORWARD"),
     "gelu": Activation("bounded_input", "torch.nn.functional.gelu",
                        lambda x: 0.5 * x * (1.0 + _erf(x / math.sqrt(2.0))),
-                       modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",)),
+                       modules=("torch.nn.GELU",), functions=("torch.nn.functional.gelu",),
+                       forward_claim="ACT_BOUNDED_FORWARD"),
     "silu": Activation("bounded_input", "torch.nn.functional.silu", lambda x: x / (1.0 + np.exp(-x)),
-                       modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",)),
+                       modules=("torch.nn.SiLU",), functions=("torch.nn.functional.silu",),
+                       forward_claim="ACT_BOUNDED_FORWARD"),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
-                          methods=("sigmoid",)),
+                          methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD"),   # sigmoid(0) = 1/2
     # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.

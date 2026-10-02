@@ -1,6 +1,8 @@
 """scale: x times a constant ``factor`` (fixed, or None: a free multiplier the engine derives)."""
 from __future__ import annotations
 
+from .. import rules
+from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from .base import Primitive
 
 
@@ -8,6 +10,18 @@ class Scale(Primitive):
     kind = "scale"
     output_factor = True
     keeps_entries = True
+
+    claims = ("GAIN_FORWARD", "GAIN_BACKWARD")
+
+    # ----- theory: a fixed (or free) multiplier --------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return GAIN_FORWARD.exponent(sigma=ctx.factor(op), x=xs[0])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._present(GAIN_FORWARD, sigma=ctx.factor(op), x=dxs[0])     # linear: the change is scaled alike
+
+    def backward(self, op, xs, g, p, factor, a):
+        return GAIN_BACKWARD.exponent(g=g, sigma=factor)
 
     def carried(self, op):
         return op.inputs

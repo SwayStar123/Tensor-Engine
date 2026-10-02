@@ -6,7 +6,9 @@ primitive (`primitives.of(op)`), never the op's kind:
 
 * theory (`rules.forward` / `delta` / `backward` / `param_activation` dispatch here): scale exponents of the
   output at init, of its change per step, of the gradients, and of a parameter's gradient activation, each
-  computed from the claims the primitive declares in ``claims`` (claim names in `tensor_engine.claims`);
+  computed from the claims the primitive declares in ``claims`` (claim names in `tensor_engine.claims`), under
+  the fixed assumptions it states in ``assumes`` (reported with every derivation of a graph using it,
+  `solve.Derivation.stated`);
 * structure: its place in a residual stream (``stream_role``), which inputs' coordinates its output carries
   (`carried`), whether its parameter is a multiplier, how an init-coherent own component passes through it
   (`own_through`, `solve`);
@@ -27,6 +29,8 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
+from ..assumptions import Stated
+
 if TYPE_CHECKING:
     from ..graph import Op
 
@@ -36,6 +40,7 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`rules.CLAIMS_USED`)
+    assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
 
     # ----- structure ---------------------------------------------------------------------------------------------
     # "start": begins a residual stream; its output stands for the stream at a typical layer (`Graph.stream`).

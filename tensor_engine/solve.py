@@ -87,8 +87,8 @@ class Derivation:
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
-    # the stated assumptions of the primitives and transforms the derivation used (filled by the primitive
-    # registry and by derive_for in later commits)
+    # the stated assumptions of the primitives (`Primitive.assumes`) and transforms the derivation used (the
+    # transforms' are filled by derive_for in a later commit)
     stated: tuple[Stated, ...] = ()
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
 
@@ -690,7 +690,12 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, factors=factors)
+                      issues=ctx.issues, factors=factors, stated=_stated(graph))
+
+
+def _stated(graph: Graph) -> tuple:
+    """The stated assumptions of the graph's primitives (`Primitive.assumes`), each once, in graph order."""
+    return tuple(dict.fromkeys(s for op in graph.ops for s in primitives.of(op).assumes))
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

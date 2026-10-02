@@ -1,13 +1,26 @@
 """mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
 from __future__ import annotations
 
-from .. import provenance
-from ..exponents import mono_max
+from .. import provenance, rules
+from ..claims import MUL_BACKWARD, MUL_FORWARD
+from ..exponents import ONE, mono_max
 from .base import Primitive
 
 
 class Mul(Primitive):
     kind = "mul"
+
+    claims = ("MUL_FORWARD", "MUL_BACKWARD")      # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return MUL_FORWARD.exponent(a=xs[0], b=xs[1])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], ONE)
+
+    def backward(self, op, xs, g, p, factor, a):
+        return [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
 
     def carried(self, op):
         return op.inputs

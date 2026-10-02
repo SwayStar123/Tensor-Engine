@@ -1,13 +1,51 @@
 """attend: the attention-weighted sum of values over the key positions (probs broadcast over v's trailing dims)."""
 from __future__ import annotations
 
-from .. import provenance
+from .. import provenance, rules
+from ..assumptions import Coherence, GradientScale
+from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
+from ..exponents import mono_max
 from .base import Primitive
+from .softmax import SPREAD_ATTENTION
 
 
 class Attend(Primitive):
     kind = "attend"
+    assumes = (SPREAD_ATTENTION,)           # the average over keys at init
     unit_constant = True
+
+    claims = ("ATTEND_MEAN_PLUS_NOISE", "ATTEND_BACKWARD_PROBS", "ATTEND_BACKWARD_VALUES")   # change: claims.MUL_DELTA
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        # At init the weights (scale xs[0]) are spread over the T keys; how much the average shrinks
+        # depends on how independent the values (scale xs[1]) are: T^beta effectively independent ones,
+        # i.e. a common part of relative size T^-beta/2 (claims.ATTEND_MEAN_PLUS_NOISE).
+        keys = op.attrs["keys"]
+        common = -rules._effective_count(keys, ctx.assumptions.value_independence) / 2
+        return rules._prune(ATTEND_MEAN_PLUS_NOISE.exponent(size=keys, weight=xs[0], mean=xs[1] + common,
+                                                            noise=xs[1]))
+
+    def delta(self, op, xs, dxs, p, ctx):
+        # Learned changes of the weights (or of the values) are aligned with what is attended to, so they add
+        # coherently over keys.
+        gain = rules.aligned_gain(op.attrs["keys"], ctx.assumptions.activation_alignment)
+        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+
+    def backward(self, op, xs, g, p, factor, a):
+        probs, v = op.inputs
+        training = a.gradient_scale == GradientScale.TRAINING
+        # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
+        # independent terms
+        summed = v.size - probs.size
+        v_common = -rules._effective_count(summed, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
+        # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
+        # training, else a common part of relative size T^-beta/2 (value_independence)
+        keys = op.attrs["keys"]
+        g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
+        d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
+        return [mono_max(d_probs), mono_max(d_values)]
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

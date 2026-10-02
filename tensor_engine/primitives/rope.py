@@ -1,11 +1,24 @@
 """rope: rotary position embedding, rotating pairs of the last dim by position-dependent angles."""
 from __future__ import annotations
 
+from ..claims import ROPE_ROTATION
 from .base import Primitive
 
 
 class Rope(Primitive):
     kind = "rope"
+
+    claims = ("ROPE_ROTATION",)
+
+    # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return ROPE_ROTATION.exponent(x=xs[0])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return [] if dxs[0] is None else ROPE_ROTATION.exponent(x=dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return [g]
 
     def carried(self, op):
         return op.inputs

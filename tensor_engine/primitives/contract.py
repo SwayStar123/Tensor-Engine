@@ -4,14 +4,50 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance
-from ..assumptions import Coherence
+from .. import provenance, rules
+from ..assumptions import Coherence, GradientScale, Stated
+from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
+from ..exponents import ONE, mono_max
+from ..graph import total_size
 from .base import Primitive
 
 
 class Contract(Primitive):
     kind = "contract"
+    assumes = (Stated("gradient independence",
+                      "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
+                      "the operands' common part (value_independence beta) is exact for repeated content only"),)
     output_factor = True
+
+    claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
+              "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        a, b = op.inputs
+        # Independent activations at init (CLT: claims.CONTRACT_INIT_FORWARD); a tensor with itself, or operands
+        # coherent at init (e.g. shared query / key projections): the diagonal score is a coherent sum
+        # (claims.CONTRACT_SELF_DIAGONAL), the largest entry of a row.
+        coherent = a is b or op.output.name in (ctx.assumptions.init_coherent or ())
+        claim = CONTRACT_SELF_DIAGONAL if coherent else CONTRACT_INIT_FORWARD
+        return claim.exponent(a=xs[0], b=xs[1], size=total_size(op.attrs["over"]), factor=ctx.factor(op))
+
+    def delta(self, op, xs, dxs, p, ctx):
+        gain = rules.aligned_gain(total_size(op.attrs["over"]), ctx.assumptions.activation_alignment) + ctx.factor(op)
+        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+
+    def backward(self, op, xs, g, p, factor, a):
+        # dS is treated as independent of the operands' noise (gradient independence); the init beta reading is exact
+        # for repeated content only (claims.CONTRACT_BACKWARD_KEYS)
+        # scores S_ij = a_i . b_j over the implicit key positions: da_i = sum_j dS_ij b_j sums over the
+        # keys, db_j = sum_i dS_ij a_i over the queries (coherent once training correlates dS with b)
+        # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
+        # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
+        keys = op.attrs.get("keys", ONE)
+        training = a.gradient_scale == GradientScale.TRAINING
+        common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
+        return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
+                for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

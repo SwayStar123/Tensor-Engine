@@ -1,14 +1,38 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-from .. import provenance
+from .. import provenance, rules
 from ..activations import ACTIVATIONS, at_zero
+from ..claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD  # noqa: F401
 from .base import Primitive
 
 
 class Act(Primitive):
     kind = "act"
     unit_constant = True
+
+    # ACT_*_FORWARD: the activations' own forward claims (`Activation.forward_claim`)
+    claims = ("ACT_LIPSCHITZ", "ACT_BACKWARD") + tuple(sorted({a.forward_claim for a in ACTIVATIONS.values()
+                                                               if a.forward_claim is not None}))
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        activation = ACTIVATIONS[op.attrs["fn"]]
+        if activation.scale == "bounded_input":
+            rules._bounded(ctx, op, xs[0], "input")
+        if activation.forward_claim is None:        # output ~ input (identity; sin at an O(1) input)
+            return [xs[0]]
+        # read through this module's globals (the claim imported by name), so a patched claim is seen
+        return globals()[activation.forward_claim].exponent(x=xs[0])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        dx = dxs[0]
+        if dx is not None and ACTIVATIONS[op.attrs["fn"]].scale == "bounded_input":
+            rules._bounded(ctx, op, dx, "input change")
+        return rules._present(ACT_LIPSCHITZ, dx=dx)
+
+    def backward(self, op, xs, g, p, factor, a):
+        return ACT_BACKWARD.exponent(g=g)
 
     def carried(self, op):
         return op.inputs

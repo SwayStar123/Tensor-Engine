@@ -1,12 +1,26 @@
 """reshape: regroup feature dims (same entries, new dims); also a slice of the features (``slice=True``)."""
 from __future__ import annotations
 
+from .. import rules
+from ..claims import RESHAPE_FORWARD
 from .base import Primitive
 
 
 class Reshape(Primitive):
     kind = "reshape"
     keeps_entries = True
+
+    claims = ("RESHAPE_FORWARD",)
+
+    # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return RESHAPE_FORWARD.exponent(x=xs[0])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._present(RESHAPE_FORWARD, x=dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return RESHAPE_FORWARD.exponent(x=g)
 
     def carried(self, op):
         return op.inputs

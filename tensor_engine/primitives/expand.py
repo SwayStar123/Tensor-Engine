@@ -2,11 +2,27 @@
 executed (yet)."""
 from __future__ import annotations
 
+from .. import rules
+from ..claims import BROADCAST_BACKWARD_SUM, EXPAND_FORWARD
 from .base import Primitive
 
 
 class Expand(Primitive):
     kind = "expand"
+
+    claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return EXPAND_FORWARD.exponent(x=xs[0])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._present(EXPAND_FORWARD, x=dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM)
+        copies = op.output.size - op.inputs[0].size
+        return [rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=g, noise=g), a)]
 
     def carried(self, op):
         return op.inputs

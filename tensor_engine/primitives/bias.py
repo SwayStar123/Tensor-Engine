@@ -1,11 +1,29 @@
 """bias: x + b with a learned vector b, shared across the dims of x it does not vary along."""
 from __future__ import annotations
 
+from .. import rules
+from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
+from ..exponents import ONE
 from .base import Primitive
 
 
 class Bias(Primitive):
     kind = "bias"
+
+    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):          # claims.ADD_FORWARD; zero init: downstream sees its grown size
+        return ADD_FORWARD.exponent(a=xs[0], b=p.grown if p.sigma is None else p.sigma)
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._present(ADD_BOUND, a=dxs[0], b=p.mu if p else None)
+
+    def backward(self, op, xs, g, p, factor, a):
+        return ADD_BACKWARD.exponent(g=g)
+
+    def param_activation(self, op, xs, a, factor=ONE):      # claims.BROADCAST_BACKWARD_SUM over its copies
+        return rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=rules._broadcast(op), mean=ONE, noise=ONE), a)
 
     def carried(self, op):
         return op.inputs

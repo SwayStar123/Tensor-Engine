@@ -2,13 +2,27 @@
 executed (yet)."""
 from __future__ import annotations
 
-from .. import provenance
+from .. import provenance, rules
+from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
+from ..exponents import ONE
 from .base import Primitive
 
 
 class Offset(Primitive):
     kind = "offset"
     keeps_entries = True
+
+    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
+
+    # ----- theory: x + c, c a fixed O(1) constant ------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return ADD_FORWARD.exponent(a=xs[0], b=ONE)
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._present(ADD_BOUND, a=dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return ADD_BACKWARD.exponent(g=g)
 
     def carried(self, op):
         return op.inputs

@@ -7,8 +7,11 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
-from .. import provenance
-from ..exponents import mono_max
+from .. import provenance, rules
+from ..assumptions import Coherence
+from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
+                      RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
+from ..exponents import ONE, mono_max
 from .base import Primitive, mix
 
 
@@ -19,6 +22,49 @@ def _normalized(op) -> bool:
 class Residual(Primitive):
     kind = "residual"
     stream_role = "update"
+
+    claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
+              "NORMALIZED_RESIDUAL_BACKWARD", "ADD_BACKWARD", "GAIN_PARAM_GRADIENT")
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        if _normalized(op):
+            return NORMALIZED_RESIDUAL_FORWARD.exponent()     # renormalised to unit RMS after every block
+        # At init the L branches are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD).
+        # The stream at a typical layer must not be dominated by them.
+        stream, branch = xs
+        kept, _ = RESIDUAL_FORWARD.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
+                                            branch=branch)
+        # claims.RESIDUAL_DEPTH_BOUND: the stream stays bounded over depth iff factor + depth/2 + branch - stream <= 0
+        (gap,) = RESIDUAL_DEPTH_BOUND.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
+                                              branch=branch)
+        ctx.require_le(gap, ONE,
+                       f"branches of {op.output.name} summed over depth stay within the stream's scale at init")
+        return [kept]
+
+    def delta(self, op, xs, dxs, p, ctx):
+        # Summed over the L blocks: updates of different blocks share a direction (backward signals are correlated
+        # across layers), diluted (the op's ``dilution``); stream changes pushed through each block's independent
+        # random Jacobian add like a random sum (CLT).
+        # A normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change;
+        # its learned step a adds its own update times (branch - stream).
+        a = ctx.assumptions
+        mu = p.mu if p else None
+        stream_change, branch_change = dxs
+        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment,
+               rules.Channel.PROP: Coherence.INDEPENDENT}[ctx.channel]
+        over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
+        k = _branch_factor(op, p, ctx.factor(op))
+        own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]
+        return rules._keep(stream_change, *(rules._sum(k, gain, branch_change) for gain in over_depth), *own)
+
+    def backward(self, op, xs, g, p, factor, a):
+        claim = NORMALIZED_RESIDUAL_BACKWARD if _normalized(op) else RESIDUAL_BACKWARD
+        return [*ADD_BACKWARD.exponent(g=g), *claim.exponent(g=g, factor=_branch_factor(op, p, factor))]
+
+    def param_activation(self, op, xs, a, factor=ONE):          # the learned step of a normalised residual
+        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
+                                                        noise=ONE), a)
 
     def carried(self, op):
         return op.inputs
@@ -87,3 +133,9 @@ class Residual(Primitive):
         h = tape.add(x, moved)
         zero, n_over = torch.zeros((), dtype=model.dtype), len(op.output.dims)
         return model.smooth(lambda a: torch_ops.normalized_residual(a, a, zero, n_over=n_over), op, h, axes, name)
+
+
+def _branch_factor(op, p, factor):
+    """Multiplier of a residual branch: the fixed / free factor, times the learned step of a normalised (nGPT)
+    residual."""
+    return factor + p.sigma if _normalized(op) else factor

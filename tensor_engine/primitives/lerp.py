@@ -1,14 +1,35 @@
 """lerp: a + w (b - a) with a learned (O(1)) interpolation weight w, e.g. hourglass skips. Not executed (yet)."""
 from __future__ import annotations
 
-from .. import provenance
-from ..exponents import mono_max
+from .. import provenance, rules
+from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
+from ..exponents import ONE, mono_max
 from .base import Primitive
 
 
 class Lerp(Primitive):
     kind = "lerp"
     sums_operands = True
+
+    claims = ("LERP_FORWARD", "LERP_DELTA", "LERP_BACKWARD", "GAIN_PARAM_GRADIENT")
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return LERP_FORWARD.exponent(a=xs[0], b=xs[1], sigma=p.sigma)
+
+    def delta(self, op, xs, dxs, p, ctx):
+        (a, b), (da, db) = xs, dxs
+        return rules._present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=p.mu if p else None, a=a, b=b,
+                              grown=p.grown)
+
+    def backward(self, op, xs, g, p, factor, a):
+        # to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
+        (to_end,) = LERP_BACKWARD.exponent(g=g, sigma=p.sigma)
+        return [g.max(to_end), to_end]
+
+    def param_activation(self, op, xs, a, factor=ONE):
+        return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0].max(xs[1]), mean=ONE,
+                                                        noise=ONE), a)
 
     def carried(self, op):
         return op.inputs

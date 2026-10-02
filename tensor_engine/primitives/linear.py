@@ -3,8 +3,12 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance
-from ..assumptions import Propagation
+from .. import provenance, rules
+from ..assumptions import GradientScale, Propagation, Structure
+from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
+                      LINEAR_ZERO_INIT_GROWN)
+from ..exponents import ONE, mono_max
+from ..graph import Graph
 from .base import Primitive, weight_std
 
 
@@ -19,6 +23,56 @@ class Linear(Primitive):
     output_factor = True
 
     # ----- structure -----------------------------------------------------------------------------------------------
+    claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_BACKWARD_RANDOM",
+              "LINEAR_BACKWARD_ALIGNED")
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        x = xs[0]
+        fi, fo = Graph.fans(op)
+        k, a = ctx.factor(op), ctx.assumptions
+        if p.sigma is None:
+            # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
+            return [term for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))
+                    for term in LINEAR_ZERO_INIT_GROWN.exponent(grown=p.grown, gain=gain, x=x, factor=k)]
+        if op.output.name in (a.init_coherent or ()):
+            # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
+            return LINEAR_INIT_COHERENT.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
+        return LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
+
+    def delta(self, op, xs, dxs, p, ctx):
+        a = ctx.assumptions
+        x, dx = xs[0], dxs[0]
+        mu = p.mu if p else None
+        fi, fo = Graph.fans(op)
+        k = ctx.factor(op)                                                    # fused multiplier of this use
+        updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
+        random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, a), dx, k)   # random part of W @ dx
+        if ctx.channel == rules.Channel.SHARED and random is not None:
+            ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
+            random = None
+        return rules._keep(*(rules._sum(mu, u, x) for u in updates),           # dW @ x
+                           random,
+                           *(rules._sum(p.grown, u, dx) for u in updates))     # grown part of W @ dx: aligned
+
+    def backward(self, op, xs, g, p, factor, a):
+        fi, fo = Graph.fans(op)
+        structure = _structure(op, a)
+        terms = []
+        if p.sigma is not None:                     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
+            terms += LINEAR_BACKWARD_RANDOM.exponent(sigma=p.sigma, fan_out=fo, g=g, factor=factor)
+        if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
+            # grown part: acts on g like an update acts on x, with the fans swapped
+            if structure == Structure.ALIGNED:      # claims.LINEAR_BACKWARD_ALIGNED
+                terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
+            else:
+                terms += [g + factor + p.grown + gain
+                          for gain in rules.update_gains(fo, fi, structure, _positions(op), _rank(op, a))]
+        return [mono_max(terms)]
+
+    def param_activation(self, op, xs, a, factor=ONE):
+        return xs[0] + factor                       # a fused multiplier scales this use's gradient contribution
+
     def carried(self, op):
         return ()                           # a new coordinate space
 
@@ -125,3 +179,19 @@ def _product(op, model, x, layer: int, name: str):
         if out is not None:
             model.fluctuations[node.name] = out
     return node
+
+
+def _structure(op, a):
+    """Update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for hidden
+    matrices, Adam for the head)."""
+    return dict(a.structures).get(op.param.name, a.update_alignment)
+
+
+def _positions(op):
+    """P_eff, the independent positions the weight gradient sums over per step (dilutes sign-like updates)."""
+    return op.attrs.get("positions", ONE)
+
+
+def _rank(op, a):
+    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan)."""
+    return dict(a.update_ranks).get(op.param.name)

@@ -1,7 +1,8 @@
 """add: a + b of two activations with the same dims."""
 from __future__ import annotations
 
-from .. import provenance
+from .. import provenance, rules
+from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from .base import Primitive, mix
 
@@ -9,6 +10,18 @@ from .base import Primitive, mix
 class Add(Primitive):
     kind = "add"
     sums_operands = True
+
+    claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return ADD_FORWARD.exponent(a=xs[0], b=xs[1])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._present(ADD_BOUND, a=dxs[0], b=dxs[1])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return [*ADD_BACKWARD.exponent(g=g), *ADD_BACKWARD.exponent(g=g)]
 
     def carried(self, op):
         return op.inputs

@@ -1,12 +1,25 @@
 """stream: starts a residual stream through ``depth`` repeated blocks; its output is the stream at a typical layer."""
 from __future__ import annotations
 
+from .. import rules
 from .base import Primitive
 
 
 class Stream(Primitive):
     kind = "stream"
     stream_role = "start"
+
+    claims = ()
+
+    # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
+    def forward(self, op, xs, p, ctx):
+        return [xs[0]]
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._keep(dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return [g]
 
     def carried(self, op):
         return op.inputs
