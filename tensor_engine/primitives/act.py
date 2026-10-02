@@ -1,9 +1,10 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
+from .. import claims as all_claims
 from .. import provenance, rules
-from ..activations import ACTIVATIONS, at_zero
-from ..claims import ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD  # noqa: F401
+from ..activations import ACTIVATIONS
+from ..claims import ACT_BACKWARD, ACT_LIPSCHITZ
 from ..graph import Graph, Tensor
 from .base import Primitive
 
@@ -12,7 +13,7 @@ class Act(Primitive):
     kind = "act"
     unit_constant = True
 
-    # ACT_*_FORWARD: the activations' own forward claims (`Activation.forward_claim`)
+    # and the activations' own forward claims (`Activation.forward_claim`), read from the claims package by name
     claims = ("ACT_LIPSCHITZ", "ACT_BACKWARD") + tuple(sorted({a.forward_claim for a in ACTIVATIONS.values()
                                                                if a.forward_claim is not None}))
 
@@ -32,8 +33,8 @@ class Act(Primitive):
             rules._bounded(ctx, op, xs[0], "input")
         if activation.forward_claim is None:        # output ~ input (identity; sin at an O(1) input)
             return [xs[0]]
-        # read through this module's globals (the claim imported by name), so a patched claim is seen
-        return globals()[activation.forward_claim].exponent(x=xs[0])
+        # read at call time from the claims package, so a patched claim is seen
+        return getattr(all_claims, activation.forward_claim).exponent(x=xs[0])
 
     def delta(self, op, xs, dxs, p, ctx):
         dx = dxs[0]
@@ -50,12 +51,12 @@ class Act(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]                       # taken at its slope at 0, an approximation
 
-    # ----- structural zeros: phi(x), with phi(0) and phi'(0) of the executed function -------------------------------
+    # ----- structural zeros: phi(x), with phi(0) and phi'(0) of the executed function (declared, `activations`) -----
     def forward_zero(self, op, z, pz):
-        return z[0] and at_zero(op.attrs["fn"])[0]
+        return z[0] and ACTIVATIONS[op.attrs["fn"]].zero_at_zero
 
     def backward_zero(self, op, z, pz):
-        return [z[0] and at_zero(op.attrs["fn"])[1]], None
+        return [z[0] and ACTIVATIONS[op.attrs["fn"]].flat_at_zero], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)

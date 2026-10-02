@@ -5,6 +5,7 @@ builders (the `Graph` methods that add its ops) are installed on `Graph` by `ins
 """
 from __future__ import annotations
 
+from .. import rules
 from .act import Act
 from .add import Add
 from .attend import Attend
@@ -30,6 +31,11 @@ PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual())}
 KINDS = frozenset(PRIMITIVES)
+# the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
+PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()
+                        if type(p).param_activation is not Primitive.param_activation)
+# the names of every claim the rules read: the primitives' and the shared helpers' (`rules.HELPER_CLAIMS`)
+CLAIMS_USED = frozenset(rules.HELPER_CLAIMS).union(*(p.claims for p in PRIMITIVES.values()))
 
 
 def of(op) -> Primitive:

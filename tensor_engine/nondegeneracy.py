@@ -40,7 +40,8 @@ from .claims import core as claims_core
 from .claims import solver_certificates as sc
 from .exponents import ONE, Affine, Var
 from .graph import Graph, Op
-from .onset import DegenerateInit, Onset, activation_at_zero, onset  # noqa: F401  (re-exported)
+from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
+from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
 # =============================================================================================================
 # Witness paths: preferred LP duals

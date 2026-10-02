@@ -21,7 +21,8 @@ They are generic over `Affine` (while building the linear program) and `Mono`
 The rule bodies live in the primitives; this module keeps what they share (`ParamScales`, the channels, the
 sum and update gains, the term helpers). Rules read claims and these helpers through module globals at call
 time, so tests can patch a claim in every module that holds it (`tests/patching.py`): every claim the rules
-read is importable from here by name (`CLAIMS_USED`).
+read is readable from here by name (`CLAIMS_USED`; a primitive's from the registry, so adding one needs no edit
+here).
 """
 from __future__ import annotations
 
@@ -30,19 +31,10 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .assumptions import Assumptions, Choice, Coherence, GradientScale, Propagation, Structure, coherence
-# Every claim the rules read (`CLAIMS_USED`: the helpers' below and the primitives'), importable here by name so a
-# test can patch one in every module holding it (`tests/patching.py`); most are read in the primitives.
-from .claims import (ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD,
-                     ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, ALIGNED_UPDATE_ACTION, ATTEND_BACKWARD_PROBS,
-                     ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD,
-                     CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL,
-                     EQUICORRELATED_SUM, EXPAND_FORWARD, FLAT_UPDATE_ACTION, GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD,
-                     GAIN_PARAM_GRADIENT, INDEPENDENT_UPDATE_ACTION, L2_NORM_BACKWARD, L2_NORM_OUTPUT, LERP_BACKWARD,
-                     LERP_DELTA, LERP_FORWARD, LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
-                     LINEAR_ZERO_INIT_GROWN, MUL_BACKWARD, MUL_DELTA, MUL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD,
-                     NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD, RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND,
-                     RESIDUAL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT, ROPE_ROTATION, SIGN_UPDATE_COHERENCE,
-                     SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, SUM_OF_MEAN_PLUS_NOISE, TRANSPOSE_REUSE_ACTION)
+from . import claims
+from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
+                     LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
+                     TRANSPOSE_REUSE_ACTION)
 from .exponents import ONE, Affine, Mono, frac, mono_max
 from .graph import Op
 
@@ -271,7 +263,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
     return primitives.of(op).param_activation(op, xs, a, factor)
 
 
-# The claims the shared helpers above read; each primitive declares its own (`Primitive.claims`).
+# The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
                  "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "TRANSPOSE_REUSE_ACTION",
                  "MUL_DELTA")
@@ -281,17 +273,14 @@ _MOVED = {"_l2_shift": ("norm", "l2_shift"), "concat_total": ("concat", "total")
 
 
 def __getattr__(name: str):
-    """Read from the primitive registry on first use (the primitives import this module, so not at import):
-    ``KINDS``, the registered op kinds; ``PARAM_KINDS``, those with a `param_activation` rule (the kinds whose ops
-    can carry a parameter); ``CLAIMS_USED``, the names of every claim the rules read (the primitives' declared
-    claims and the helpers'); and the helpers that moved into a primitive (``_MOVED``)."""
-    if name == "KINDS":
-        return primitives.KINDS
-    if name == "PARAM_KINDS":
-        return frozenset(kind for kind, prim in primitives.PRIMITIVES.items()
-                         if type(prim).param_activation is not primitives.Primitive.param_activation)
-    if name == "CLAIMS_USED":
-        return frozenset(HELPER_CLAIMS).union(*(prim.claims for prim in primitives.PRIMITIVES.values()))
+    """Names read from the primitive registry on first use (it imports this module, so they cannot be bound at
+    import): ``KINDS`` / ``PARAM_KINDS`` / ``CLAIMS_USED`` (`primitives`); every claim in ``CLAIMS_USED`` by name,
+    from the claims package (so a test can patch one in every module holding it, `tests/patching.py`); and the
+    helpers that moved into a primitive (``_MOVED``)."""
+    if name in ("KINDS", "PARAM_KINDS", "CLAIMS_USED"):
+        return getattr(primitives, name)
+    if name in primitives.CLAIMS_USED:
+        return getattr(claims, name)
     if name in _MOVED:
         module, attr = _MOVED[name]
         return getattr(importlib.import_module(f"{__package__}.primitives.{module}"), attr)

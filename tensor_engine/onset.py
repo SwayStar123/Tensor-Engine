@@ -8,7 +8,8 @@ moves: an exact saddle (zero_gradient_fixed_point), reported as `DegenerateInit`
 a rate. "Generically" means: a sum of structurally nonzero terms is taken to be nonzero (no exact cancellation at the
 actual constants; analyticity makes cancellation non-generic).
 
-Activations: phi(0) and phi'(0) are evaluated on the executed activation functions (`activations.at_zero`). Ops the
+Activations: phi(0) == 0 and phi'(0) == 0 are declared per activation (`activations.Activation`), checked against
+the executed functions. Ops the
 frontend maps to something else are analysed as what they are mapped to: it traces cos / sin / log as identity
 (scale-preserving), so a saddle through them is missed (e.g. cos'(0) = 0: a zero-init linear feeding cos gets no
 gradient, while identity'(0) = 1 says it does).
@@ -20,7 +21,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Iterable
 
-from .activations import at_zero as activation_at_zero  # noqa: F401  (re-exported)
 from .graph import Graph, Op
 from .primitives import of
 from .solve import DerivationError

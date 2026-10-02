@@ -14,8 +14,13 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
 * ``modules`` / ``functions`` / ``methods``: what traces to it in torch code (`frontend`): module classes,
   functions (dotted paths) and tensor-method names.
 * ``odd``: phi(-x) = -phi(x), so it keeps an input's parity under a sign flip of a random source (`provenance`).
+* ``zero_at_zero`` / ``flat_at_zero``: phi(0) == 0 / phi'(0) == 0 for the executed function (torch's relu'(0) is
+  0), which the structural-zero analysis reads (`onset`).
+* ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
+  E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
 
-`at_zero` gives phi(0) == 0 and phi'(0) == 0 from the executed function (`onset`).
+`at_zero` evaluates phi(0) == 0 and phi'(0) == 0 on the executed function, for the test that the declared facts
+match it.
 """
 from __future__ import annotations
 
@@ -48,13 +53,17 @@ class Activation:
     methods: tuple[str, ...] = ()
     odd: bool = False
     forward_claim: str | None = None
+    zero_at_zero: bool = True
+    flat_at_zero: bool = False
+    second_moment_claim: str | None = None
 
 
 ACTIVATIONS: dict[str, Activation] = {
     "identity": Activation("homogeneous", _identity, _identity, modules=("torch.nn.Identity",), odd=True),
     "relu": Activation("homogeneous", "torch.nn.functional.relu", lambda x: np.maximum(x, 0.0),
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
-                       methods=("relu",), forward_claim="ACT_RELU_FORWARD"),
+                       methods=("relu",), forward_claim="ACT_RELU_FORWARD", flat_at_zero=True,
+                       second_moment_claim="ACT_RELU_FORWARD"),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True,
                        forward_claim="ACT_BOUNDED_FORWARD"),
@@ -67,7 +76,7 @@ ACTIVATIONS: dict[str, Activation] = {
                        forward_claim="ACT_BOUNDED_FORWARD"),
     "sigmoid": Activation("bounded_input", "torch.sigmoid", lambda x: 1.0 / (1.0 + np.exp(-x)),
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
-                          methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD"),   # sigmoid(0) = 1/2
+                          methods=("sigmoid",), forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False),
     # |sin z| <= min(|z|, 1), |sin z| >= (2/pi)|z| for |z| <= pi/2, |sin'| <= 1: the bounds the bounded-input
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.

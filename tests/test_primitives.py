@@ -45,22 +45,29 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     import sys
 
     from tensor_engine.claims.core import Claim
+    from tensor_engine import claims
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
-    assert set(primitive.claims) == held
+    by_name = {a.forward_claim for a in activations.ACTIVATIONS.values()} if kind == "act" else set()
+    assert held <= set(primitive.claims) <= held | by_name     # act reads the activations' claims by name
+    assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 
 
-def test_rules_read_exactly_the_claims_they_import():
+def test_rules_expose_every_claim_they_read():
+    """rules.py imports only its helpers' claims; every claim the rules read (`CLAIMS_USED`) is readable from it by
+    name, the claims package's object (what tests patch)."""
     import re
     from pathlib import Path
 
-    from tensor_engine import rules
+    from tensor_engine import claims, rules
     source = (Path(rules.__file__)).read_text(encoding="utf-8")
     imported = set(re.search(r"from \.claims import \(([^)]*)\)", source).group(1).replace("\n", " ")
                    .replace(" ", "").split(",")) - {""}
-    assert set(rules.CLAIMS_USED) == imported
-    assert rules.KINDS == primitives.KINDS
+    assert imported == set(rules.HELPER_CLAIMS)
+    assert set(rules.HELPER_CLAIMS) <= set(rules.CLAIMS_USED)
+    assert all(getattr(rules, name) is getattr(claims, name) for name in rules.CLAIMS_USED)
+    assert rules.KINDS == primitives.KINDS and rules.PARAM_KINDS == primitives.PARAM_KINDS
 
 
 def test_a_derivation_reports_its_primitives_stated_assumptions():
@@ -102,3 +109,23 @@ def test_conformance_measures_a_graph_without_token_inputs():
     _, _, data = measure(g, ADAM, "width", (1, 2), {"feats": 8, "hidden": 16, "classes": 5}, {}, seq=2, batch=2,
                          seeds=1)
     assert {("forward", "W_out"), ("delta", "W_in"), ("param", "W_in")} <= set(data[2])
+
+
+@pytest.mark.parametrize("fn", sorted(activations.ACTIVATIONS))
+def test_declared_zero_facts_match_the_executed_function(fn):
+    a = activations.ACTIVATIONS[fn]
+    assert activations.at_zero(fn) == (a.zero_at_zero, a.flat_at_zero)
+
+
+def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
+    """The structural-zero analysis reads the declared activation facts, so deriving a graph whose activation's input
+    is identically zero at init (a zero-initialised linear before it) does not import torch."""
+    import subprocess
+    import sys
+    code = ("import sys; from tensor_engine import Graph, derive_for, ADAM; g = Graph(); "
+            "h = g.act(g.linear(g.input('x', g.dim('i')), g.dim('h', width=1), 'W1', zero_init=True), 'gelu'); "
+            "g.loss(g.linear(h, g.dim('o'), 'W2')); derive_for(g, ADAM); print('torch' in sys.modules)")
+    from pathlib import Path
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=Path(__file__).resolve().parents[1])
+    assert out.stdout.strip() == "False"
