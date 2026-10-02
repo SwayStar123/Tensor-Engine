@@ -52,10 +52,53 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Parameter gradients summing over positions (unmodelled; overlaps the batch eps rule).
 - Alignment derived from the graph (TP bookkeeping, in progress).
 - Rule-level verification and the Master Theorem (in progress).
-- Cross-architecture lr transfer and lr-free vs Prodigy / AdamG / tuned AdamW on ViT and LoRA (the
-  project's stated end goal; not yet run).
+- Cross-architecture (2026-10-02, 3 seeds): anytime beats Prodigy / AdamG everywhere; within 0.01-0.04 of the best
+  tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA (frozen base derived as trained is the suspect).
 - Rerun of the key pre-fix results with 3 seeds.
 
+
+## 2026-10-02 — Cross-architecture validation (first results) and the measured duration exponent gamma
+
+**Cross-architecture, lr-free** (`experiments/xarch_lrfree.py`; 3 seeds; test loss; constants selected on
+validation; tuned arms swept per condition). Gap = anytime minus the best tuned arm.
+
+| task | best tuned (arm) | anytime | gap | Prodigy (best of plain / cos) | AdamG (best) |
+|---|---|---|---|---|---|
+| ViT w128 d6, 3000 steps | 0.757 (hyperp) | 0.765 | +0.008 | 1.104 | 1.182 |
+| ViT w512 d4 | 0.704 (hyperp) | 0.731 | +0.027 | 1.056 | 1.039 |
+| ViT w64 d4 | 0.868 (hyperp) | 0.909 | +0.041 | 1.153 | 1.379 |
+| ViT w128 d12 | (tuned pending) | 0.715 | | 1.057 | 1.133 |
+| ResNet w64 d8 (CIFAR-10) | 0.387 (hyperp; acc 0.869) | 0.429 (acc 0.858) | +0.042 | 0.595 | 0.575 |
+| LoRA w256 d4, 1000 steps | 1.498 (sp) | 1.706 | +0.208 | 2.936 | 2.077 |
+| LoRA w1024 d4 | 1.391 (sp, lr at grid edge) | 1.613 | +0.222 | 3.226 | 1.926 |
+
+- **Established (3 seeds):** anytime beats Prodigy and AdamG on every task, by 0.15-1.6 nats, including
+  the settings where Prodigy is known to fail (ViT from scratch, LoRA).
+- On ViT and ResNet it is within 0.01-0.04 of the best tuned baseline. The best tuned baseline is always
+  the sphere geometry (HyperP), which beats tuned SP / muP AdamW by ~0.2-0.3 there. So most of the
+  win over Prodigy comes from geometry, and the lr-free part costs 0.01-0.04 at 3000 steps.
+- **LoRA is the exception.** The sphere geometry itself hurts (tuned hyperp 1.593 vs sp 1.498 at w256),
+  and anytime trails tuned sp by ~0.21. Likely cause: the frozen base is derived as trained (todo P0,
+  frozen parameters), so the adapters' rules and the sphere assignment are wrong for LoRA.
+- The confinement detector fires at 200-275 steps on every task (it varies by seed and task, but
+  within a narrow window). Averaging power r = 16 is selected almost everywhere (8 on two ResNet seeds).
+
+**Cross-architecture, lr transfer along width** (val-selected; 3 seeds):
+- ViT: muP drift +0.01 octaves per doubling, zero transfer regret 64->512; HyperP drift -0.28, zero
+  regret; SP -0.99 (regret +0.63 at 512).
+- LoRA: muP and HyperP transfer 128->512 with zero regret, then break at 1024 (muP: lr 2^-4 diverges,
+  regret +1.18; HyperP +0.03). SP drifts -0.69. Same suspect: frozen base parameters.
+- Caveat: LoRA w1024 SP's best lr 2^-7 is at the grid edge (2^-6.5 not run), so that baseline may be
+  slightly under-tuned. (ResNet SP is bracketed: 2^-10.5 is worse on val than 2^-10.)
+
+**Duration exponent gamma** (`experiments/peak_horizon.py`, width 128, cosine-to-0 tuned per T on a
+quarter-octave grid, quadratic peak fit on validation, T = 1000, 4000, 16000):
+- seed 0: gamma = 0.421; seed 1: gamma = 0.307 (mean 0.36, matching the earlier estimate; 2 seeds).
+- So the tuned peak decays slower than the engine's T^-1/2, as the theory said. But the alpha sweep
+  showed alpha = 1/3 decaying slower than this loses to alpha = 1/2 at 8000 steps. **The prediction
+  alpha = gamma is falsified at the measured gamma**, not only at the guessed one. The noisy-quadratic
+  model misses something about the anytime schedule (candidates: the averaging, which a per-length
+  cosine does not use; the switch transient; gamma itself varying with T).
 
 ## 2026-10-01 — Tensor Programs limit: the engine's exponents hold; weight reuse breaks init independence
 
