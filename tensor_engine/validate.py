@@ -55,13 +55,21 @@ def _ratios(graph, axis: str, ratio: float, all_axes: bool = False) -> dict:
     return _Ones({axis: float(ratio)})
 
 
+# The base eps of the measured step (times each rule's eps exponent). Small enough to leave every rule's damped
+# quantity alone, but well above float32's unit roundoff (1.2e-7) relative to it: a damping below the arithmetic's
+# noise is not resolved. SOAP at a rank-one gradient needs it (findings 2026-10-02): the float32 gradient is rank
+# one only to ~1e-7 relative and the rotation adds ~1e-7 ||G||_F per coordinate; Adam in the rotated basis makes
+# every such noise coordinate above eps O(1) or larger, so at eps / ||G||_F ~ 1e-13 the step is dense and huge.
+BASE_EPS = 1e-4
+
+
 def _rms(xs) -> float:
     return math.sqrt(float(np.mean([x.detach().double().pow(2).mean().item() for x in xs])))
 
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
-            base_lr: float = 1e-3, seeds: int = 3, assumptions=None, init_independent_of=("depth",),
-            derivation: Derivation | None = None):
+            base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
+            init_independent_of=("depth",), derivation: Derivation | None = None):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
     (derivation, rules, {ratio: {(quantity, name): value}})."""
     from .parameterize import parameterize
@@ -98,7 +106,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                 if p.grad is not None:
                     acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
-            opt = EngineOptimizer(param_groups(model, base_lr, 1e-12, optimizer=optimizer))
+            opt = EngineOptimizer(param_groups(model, base_lr, base_eps, optimizer=optimizer))
             opt.step()
             with torch.no_grad():
                 _, rec2 = model(tokens, record=True)

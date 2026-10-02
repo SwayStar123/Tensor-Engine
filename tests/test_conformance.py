@@ -19,18 +19,11 @@ def off(checks, tol, expected=()):
     return [str(c) for c in checks if abs(c.error) > tol and (c.quantity, c.name) not in expected]
 
 
-def _executed():
-    """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
-    SOAP is a known failure here (findings 2026-10-02: at a rank-one gradient, batch 1 x 1 position, every per-step
-    change grows like width^1.5-2 in the executed code, where the engine says width^0)."""
-    for t in executed_transforms():
-        known = t.name == "soap"
-        marks = [pytest.mark.xfail(strict=True, reason="SOAP at a rank-one gradient (findings)")] if known else []
-        yield pytest.param(Chain(t), id=t.name, marks=marks)
-
-
-@pytest.mark.parametrize("opt", list(_executed()))
+@pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
 def test_mlp_width(opt):
+    """Every executed transform (`calculus.executed_transforms`) as a chain: a new optimizer is checked automatically.
+    The gradient is rank one (batch 1 x 1 position); SOAP's rank-one rule holds only with a damping above float32's
+    noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02)."""
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4)
     assert len(checks) >= 25
