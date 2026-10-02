@@ -12,7 +12,7 @@ import torch
 
 from .graph import Graph, Param
 from .parameterize import Rule
-from .roles import stream_sides, stream_tensors  # noqa: F401  (stream_tensors: re-exported)
+from .roles import Role, stream_sides, stream_tensors, structural_roles  # noqa: F401  (stream_tensors: re-exported)
 
 
 def multipliers(rules: Mapping[str, Rule], ratios: Mapping[str, float]) -> dict[str, float]:
@@ -44,13 +44,15 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``engine_name`` maps a key to its engine parameter (default: the key itself; e.g. every block of a
     repeated stack maps to the representative block). ``graph``: the engine graph, needed with
     ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
-    per-row sphere: `stream_sides`). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
+    per-row sphere: `stream_sides`; and each parameter's structural role, `structural_roles`, which the descriptor
+    assigns its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
     nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab).
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
     engine_name = engine_name or (lambda key: key)
     sides = stream_sides(graph) if optimizer is not None else {}
+    roles = structural_roles(graph) if optimizer is not None else {}
     groups = []
     for key, p in params.items():
         if not p.requires_grad:
@@ -63,7 +65,7 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if base_eps is not None and rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
         if optimizer is not None:
-            group.update(_stored_update_config(optimizer, graph.params[name], sides.get(name, "in"),
+            group.update(_stored_update_config(optimizer, graph.params[name], roles[name], sides.get(name, "in"),
                                                name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
             # coordinates, so the rows the optimizer sees start after them
@@ -74,12 +76,12 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     return groups
 
 
-def _stored_update_config(optimizer, param: Param, side: str, transposed: bool) -> dict:
+def _stored_update_config(optimizer, param: Param, role: Role, side: str, transposed: bool) -> dict:
     """`torch_optim.update_config` for a parameter as stored, whose ``out_ndim`` leading dims are the
     rows the optimizer sees. Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps
     and so does a sided transform (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = update_config(optimizer, param, side)
+    config = update_config(optimizer, param, role, side)
     if not transposed:
         return {**config, "out_ndim": len(param.out_dims)}
     side = {"in": "out", "out": "in"}[config["side"]]

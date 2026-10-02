@@ -52,8 +52,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - ~~Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
        execution)~~ (done 2026-10-02: param groups carry the transform; Muon's execution knowledge in
        `newton_schulz.py`; the TP limit's update rules are a registry keyed by transform class);
-     - `roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
-       Assignment, with HyperP's assignment as preset data;
+     - ~~`roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
+       Assignment, with HyperP's assignment as preset data~~ (done 2026-10-02: `roles.structural_roles`,
+       `calculus.Manifold` / `Assignment`, presets in `geometry.py`; findings 2026-10-02). Open: re-run the
+       LoRA HyperP arms (A now runs MuonH, as a hidden matrix); `claims/coefficient_certificates._transform`
+       still maps optimizer names to "sgd"/"adam"/"muon" (formalization team's module: read
+       `Chain.transform_for` instead); old experiments read `g["direction"]` from engine groups (now
+       `g["transform"]`) and `experiments/update_gain.py` picks hidden matrices by the fan proxy;
      - nGPT residual as norm∘lerp;
      - typed Assumptions;
      - per-op keys / positions replacing the global `Graph.seq` / `positions`;

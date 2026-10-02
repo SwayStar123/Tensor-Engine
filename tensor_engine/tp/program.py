@@ -36,6 +36,7 @@ import torch
 import torch.nn.functional as F
 
 from .. import roles
+from ..roles import structural_roles
 from .. import torch_ops as ops
 from ..calculus import Elementwise, Identity, Orthogonal, Transform
 from ..exponents import Envelope, Mono
@@ -67,12 +68,12 @@ def to_scalar(m, ratios: dict) -> Scalar:
     raise TypeError(m)
 
 
-def transform_of(optimizer, param) -> Transform:
-    """The transform `EngineOptimizer` runs on this parameter under the engine descriptor (unconstrained: the
-    limit has no manifolds), checked to have an update rule in the limit (`limit_rule`)."""
-    if optimizer.manifold_for(param) is not None:
+def transform_of(optimizer, param, role) -> Transform:
+    """The transform `EngineOptimizer` runs on this parameter (structural ``role``) under the engine descriptor
+    (unconstrained: the limit has no manifolds), checked to have an update rule in the limit (`limit_rule`)."""
+    if optimizer.manifold_for(param, role) is not None:
         raise NotImplementedError(f"limit of {optimizer.name}: {param.name} is on a manifold")
-    transform = optimizer.transform_for(param)
+    transform = optimizer.transform_for(param, role)
     limit_rule(transform)
     return transform
 
@@ -217,6 +218,7 @@ class LimitModel:
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}
         self.hyper = {}
+        param_roles = structural_roles(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
             r = rules[name]
@@ -225,8 +227,8 @@ class LimitModel:
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
                 eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
-                self.hyper[name] = Hyper(transform_of(optimizer, p), lr, eps, to_scalar(r.multiplier, self.ratios),
-                                         betas, momentum)
+                self.hyper[name] = Hyper(transform_of(optimizer, p, param_roles[name]), lr, eps,
+                                         to_scalar(r.multiplier, self.ratios), betas, momentum)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
         # the executor's context at the base shape (growing dims at their virtual size); factors and multipliers
         # are 1 there because the limit applies them as series scalars (their exponents in r)

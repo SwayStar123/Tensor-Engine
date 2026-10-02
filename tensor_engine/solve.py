@@ -46,6 +46,7 @@ from scipy.optimize import linprog
 from . import rules
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
+from .roles import Role, structural_roles
 from .rules import Assumptions, ParamScales
 
 STREAM_OPS = ("stream", "residual")
@@ -64,6 +65,7 @@ class ParamResult:
     mu: Mono | None      # effective weight entry change per step (None: frozen, `Param.trainable`)
     grad_out: Mono       # loss-gradient scale of the op's output
     activation: Mono     # activation multiplying the parameter in its gradient
+    role: Role           # structural role (`roles.structural_roles`), which an optimizer assignment reads
     structure: str = "aligned"   # matrix-update structure the derivation assumed
 
     @property
@@ -263,10 +265,13 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
-    """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter."""
+    """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter (and its
+    structural role, `roles.structural_roles`)."""
     from dataclasses import replace
-    structures = tuple((name, optimizer.structure_for(p)) for name, p in graph.params.items())
-    ranks = tuple((name, optimizer.rank_for(p)) for name, p in graph.params.items() if optimizer.rank_for(p) is not None)
+    roles = structural_roles(graph)
+    structures = tuple((name, optimizer.structure_for(p, roles[name])) for name, p in graph.params.items())
+    ranks = tuple((name, rank) for name, p in graph.params.items()
+                  if (rank := optimizer.rank_for(p, roles[name])) is not None)
     return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure, structures=structures,
                                  update_ranks=ranks),
                   init_independent_of, init)
@@ -619,6 +624,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         acts = fwd
     grad = _backward(graph, acts, scales, ctx)
     params = {}
+    roles = structural_roles(graph)
     uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
     for op in graph.ops:
         if op.param is None:
@@ -635,7 +641,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         s = scales[name]
         # A shared parameter's gradient sums its uses; its scale is that of the largest.
         structure = dict(assumptions.structures).get(name, assumptions.update_alignment)
-        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, structure)
+        params[name] = ParamResult(param, s.sigma, s.mu, mono_max(uses[name]), ONE, roles[name], structure)
     def combined(t, channels):
         return mono_max(change[t][c] for c in channels if change[t][c] is not None)
 

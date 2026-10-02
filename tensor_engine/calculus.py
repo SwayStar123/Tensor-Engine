@@ -15,8 +15,10 @@ its exponents (above), ``vectors`` (the transform its vector parameters, biases 
 torch code is in `torch_precond`, imported only when executing), ``momentum_filter`` and ``correlation_map``
 (the two pieces of its derived pure-noise walk, `walk.py`).
 
-`Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains, and
-`Sphere` wraps any of them in a fixed-radius manifold (HyperP, nGPT).
+`Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
+`Assignment` (data) gives each structural role (`roles.Role`: input / hidden / readout / vector, derived from the
+graph) its chain and, optionally, a `Manifold` (a fixed-radius sphere): the hypersphere optimizers (HyperP, nGPT;
+presets in `geometry.py`). `Sphere(direction, edge, ...)` builds the common assignment.
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from .exponents import ONE, Envelope, Mono
+from .roles import Role
 
 if TYPE_CHECKING:
     from .solve import ParamResult
@@ -41,28 +44,30 @@ class Optimizer:
     ``stored_update`` is the entry scale of the change of the *stored* parameter,
     which must equal mu - alpha. ``stored_grad`` is the entry scale of the gradient
     w.r.t. the stored parameter: alpha + (gradient w.r.t. effective parameter).
+    Per-parameter methods take the parameter's structural role (`roles.structural_roles`; a `ParamResult`
+    carries it as ``r.role``).
     """
     name = "optimizer"
     normalises_gradient = True     # update size independent of the gradient's scale (see sde.py)
     update_structure = "aligned"   # spectral structure of matrix updates (Assumptions.update_alignment)
 
-    def transform_for(self, param) -> Transform:
+    def transform_for(self, param, role: Role) -> Transform:
         """The transform this parameter's updates run."""
         raise NotImplementedError
 
-    def manifold_for(self, param) -> Manifold | None:
+    def manifold_for(self, param, role: Role) -> Manifold | None:
         """The manifold this parameter is kept on (None: unconstrained)."""
         return None
 
-    def structure_for(self, param) -> str:
+    def structure_for(self, param, role: Role) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
         return self.update_structure
 
-    def rank_for(self, param) -> Mono | None:
+    def rank_for(self, param, role: Role) -> Mono | None:
         """Cap R on the rank of this parameter's "flat" updates (None: R >= every fan)."""
         return None
 
-    def noise_powers(self, param) -> tuple:
+    def noise_powers(self, param, role: Role) -> tuple:
         """(e, p) for the batch/duration rules (`sde.schedule`): the update ~ g^e, and the damping is added
         to a quantity ~ g^p (None: no damping)."""
         return (0 if self.normalises_gradient else 1), 1
@@ -521,18 +526,22 @@ class Chain(Optimizer):
         probe = Mono.of(gradient=1)
         self.normalises_gradient = transform.entry(probe, ONE, ONE).get("gradient") == 0
 
-    def transform_for(self, param) -> Transform:
+    def _for(self, param) -> Transform:
+        """The transform for matrices, its vector rule for vectors (the role does not matter to a chain)."""
         return self.transform if param.is_matrix else self.vectors
 
-    def structure_for(self, param) -> str:
-        return self.transform_for(param).structure
+    def transform_for(self, param, role: Role) -> Transform:
+        return self._for(param)
 
-    def rank_for(self, param) -> Mono | None:
-        transform = self.transform_for(param)
+    def structure_for(self, param, role: Role) -> str:
+        return self._for(param).structure
+
+    def rank_for(self, param, role: Role) -> Mono | None:
+        transform = self._for(param)
         return getattr(transform, "cap", None) if transform.structure == "flat" else None
 
-    def noise_powers(self, param) -> tuple:
-        transform, probe = self.transform_for(param), Mono.of(gradient=1)
+    def noise_powers(self, param, role: Role) -> tuple:
+        transform, probe = self._for(param), Mono.of(gradient=1)
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
@@ -541,10 +550,10 @@ class Chain(Optimizer):
         return alpha + r.grad, r.param.fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        return _difference(r.mu - alpha, self.transform_for(r.param).entry(*self._stored(r, alpha)))
+        return _difference(r.mu - alpha, self._for(r.param).entry(*self._stored(r, alpha)))
 
     def eps(self, r, alpha):
-        return self.transform_for(r.param).eps(*self._stored(r, alpha))
+        return self._for(r.param).eps(*self._stored(r, alpha))
 
 
 SGD = Chain(Identity(), "sgd")
@@ -593,66 +602,69 @@ class Manifold:
         return (0 if self.step == "normalized" else e), p
 
 
-def _is_hidden(param) -> bool:
-    """A matrix whose fan-in and fan-out both grow (not an embedding or output head)."""
-    return param.is_matrix and bool(param.fan_in.axes) and bool(param.fan_out.axes)
+class Assignment(Optimizer):
+    """Each structural role's update, as data: role -> (optimizer, manifold or None). The optimizer is an
+    unconstrained descriptor (a `Chain`; its vector rule applies to vectors); a manifold keeps the parameter on a
+    sphere where it can (`Manifold.holds`: a matrix with a nonzero init), and is ignored elsewhere. On the
+    manifold the lr and noise powers are the manifold's, there is no weight decay, and eps is the optimizer's."""
 
+    def __init__(self, updates: dict[Role, tuple[Optimizer, Manifold | None]], name: str):
+        missing = set(Role) - set(updates)
+        if missing:
+            raise ValueError(f"assignment {name!r} gives no update for roles {sorted(r.value for r in missing)}")
+        self.updates, self.name = dict(updates), name
+        # the structure assumed where a parameter has none of its own (`derive_for` gives every parameter its own)
+        self.update_structure = self.updates[Role.HIDDEN][0].update_structure
 
-class Sphere(Optimizer):
-    """Matrices kept on a `Manifold` (a fixed-radius sphere): the hypersphere optimizers. One class covers
-    HyperP (MuonH / AdamH) and nGPT:
+    def _update(self, param, role: Role) -> tuple[Optimizer, Manifold | None]:
+        optimizer, manifold = self.updates[role]
+        return optimizer, (manifold if manifold is not None and Manifold.holds(param) else None)
 
-    ``direction``: optimizer of hidden matrices (e.g. Muon for MuonH); ``edge``: that of
-        embeddings and the head (default: the same; HyperP uses Adam for its head).
-    ``per``, ``step``: the sphere (`Manifold`).
-    ``exclude_input``: keep input embeddings off the sphere (HyperP keeps the token embedding free).
-    Vectors run ``direction``'s vector rule, unconstrained; matrices off the sphere run their optimizer
-    unconstrained.
-    """
-    def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: str = "matrix",
-                 step: str = "normalized", exclude_input: bool = False):
-        self.manifold = Manifold(per, step)
-        self.direction, self.edge = direction, edge or direction
-        self.per, self.step, self.exclude_input = per, step, exclude_input
-        self.name = f"sphere({direction.name}" + (f", edge {self.edge.name}" if edge else "") + \
-            (", rows" if per == "row" else "") + (", raw" if step == "raw" else "") + \
-            (", input free" if exclude_input else "") + ")"
-        self.update_structure = direction.update_structure
+    def transform_for(self, param, role):
+        return self._update(param, role)[0].transform_for(param, role)
 
-    def on_sphere(self, param) -> bool:
-        """Matrices kept on the sphere: not a zero-initialised one (it has no radius to keep, e.g. LoRA's B), and not
-        a fixed-fan-in (input) matrix when ``exclude_input``."""
-        return Manifold.holds(param) and not (self.exclude_input and not param.fan_in.axes)
+    def manifold_for(self, param, role):
+        return self._update(param, role)[1]
 
-    def direction_for(self, param) -> Optimizer:
-        return self.direction if _is_hidden(param) or not param.is_matrix else self.edge
+    def structure_for(self, param, role):
+        return self._update(param, role)[0].structure_for(param, role)
 
-    def transform_for(self, param) -> Transform:
-        return self.direction_for(param).transform_for(param)
-
-    def manifold_for(self, param) -> Manifold | None:
-        return self.manifold if self.on_sphere(param) else None
-
-    def structure_for(self, param) -> str:
-        return self.direction_for(param).structure_for(param)
-
-    def rank_for(self, param) -> Mono | None:
-        return self.direction_for(param).rank_for(param)
+    def rank_for(self, param, role):
+        return self._update(param, role)[0].rank_for(param, role)
 
     def lr(self, r, alpha):
-        inner = self.direction_for(r.param)
-        manifold = self.manifold_for(r.param)
+        optimizer, manifold = self._update(r.param, r.role)
         if manifold is None:
-            return inner.lr(r, alpha)
-        return manifold.lr(r, lambda: inner.lr(r, alpha))
+            return optimizer.lr(r, alpha)
+        return manifold.lr(r, lambda: optimizer.lr(r, alpha))
 
     def eps(self, r, alpha):
-        return self.direction_for(r.param).eps(r, alpha)
+        return self._update(r.param, r.role)[0].eps(r, alpha)
 
-    def noise_powers(self, param):
-        e, p = self.direction_for(param).noise_powers(param)
-        manifold = self.manifold_for(param)
+    def noise_powers(self, param, role):
+        optimizer, manifold = self._update(param, role)
+        e, p = optimizer.noise_powers(param, role)
         return (e, p) if manifold is None else manifold.noise_powers(e, p)
 
     def weight_decay(self, r, lr):
-        return None if self.manifold_for(r.param) is not None else -lr
+        optimizer, manifold = self._update(r.param, r.role)
+        return optimizer.weight_decay(r, lr) if manifold is None else None
+
+
+class Sphere(Assignment):
+    """The hypersphere assignment most presets use: matrices on one `Manifold` (HyperP, nGPT).
+
+    ``direction``: optimizer of hidden matrices (e.g. Muon for MuonH), and of vectors (its vector rule,
+    unconstrained); ``edge``: that of input and readout matrices (default: the same; HyperP uses Adam).
+    ``per``, ``step``: the manifold. ``exclude_input``: keep input matrices off the sphere (HyperP keeps the token
+    embedding free).
+    """
+    def __init__(self, direction: Optimizer, edge: Optimizer | None = None, per: str = "matrix",
+                 step: str = "normalized", exclude_input: bool = False):
+        sphere = Manifold(per, step)
+        name = f"sphere({direction.name}" + (f", edge {edge.name}" if edge else "") + \
+            (", rows" if per == "row" else "") + (", raw" if step == "raw" else "") + \
+            (", input free" if exclude_input else "") + ")"
+        edge = edge or direction
+        super().__init__({Role.HIDDEN: (direction, sphere), Role.READOUT: (edge, sphere),
+                          Role.INPUT: (edge, None if exclude_input else sphere), Role.VECTOR: (direction, None)}, name)

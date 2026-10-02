@@ -1,15 +1,62 @@
-"""Structural roles read from a graph: residual streams, their repeated blocks, and the stream side of weights.
+"""Structural roles read from a graph: each parameter's role (input / hidden / readout / vector), residual
+streams, their repeated blocks, and the stream side of weights.
 
-Roles are derived from the graph's structure (declared streams and residual ops, which inputs an op's output
-carries the coordinates of: `torch_ops.carried`), never from names. `GraphModel` repeats each stream's block;
-`torch_bridge` uses the stream sides for per-row spheres.
+Roles are derived from the graph's structure (data flow from the inputs and to the loss, declared streams and
+residual ops, which inputs an op's output carries the coordinates of: `torch_ops.carried`), never from names or
+from which fans grow. Optimizer assignments (`calculus.Assignment`) are keyed by `Role`; `GraphModel` repeats each
+stream's block; `torch_bridge` uses the stream sides for per-row spheres. Importing this module does not import
+torch (`stream_sides` does, lazily).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 
 from .graph import Graph, Op, Tensor
-from .torch_ops import carried
+
+
+class Role(Enum):
+    """A parameter's structural role. A matrix use is an INPUT use if its input is a function of the data alone (no
+    parameter upstream, frozen ones included), a READOUT use if no matrix parameter lies between its output and a
+    loss input, HIDDEN otherwise. A matrix with several uses takes the first of INPUT, READOUT, HIDDEN among its
+    uses' roles: a use at an edge of the network makes it an edge matrix (a tied embedding / head is INPUT, as its
+    embedding use reads the data). Vectors (biases, gains, residual steps) are VECTOR."""
+    INPUT = "input"
+    HIDDEN = "hidden"
+    READOUT = "readout"
+    VECTOR = "vector"
+
+
+def structural_roles(graph: Graph) -> dict[str, Role]:
+    """Each parameter's `Role`, from the graph's data flow."""
+    data_only = {t.name: True for t in graph.tensors.values() if t.producer is None}
+    consumers: dict[str, list[Op]] = {}
+    for op in graph.ops:
+        data_only[op.output.name] = op.param is None and all(data_only[t.name] for t in op.inputs)
+        for t in op.inputs:
+            consumers.setdefault(t.name, []).append(op)
+    # free[t]: t reaches a loss input through ops without a matrix parameter
+    losses = {t.name for t in graph.loss_inputs}
+    free: dict[str, bool] = {}
+    for op in reversed(graph.ops):
+        out = op.output.name
+        free[out] = out in losses or any(_free_through(c, free) for c in consumers.get(out, ()))
+    roles = {}
+    for name, p in graph.params.items():
+        if not p.is_matrix:
+            roles[name] = Role.VECTOR
+            continue
+        uses = set()
+        for op in graph.ops:
+            if op.param is p:
+                uses.add(Role.INPUT if all(data_only[t.name] for t in op.inputs) else
+                         Role.READOUT if free[op.output.name] else Role.HIDDEN)
+        roles[name] = next((r for r in (Role.INPUT, Role.READOUT) if r in uses), Role.HIDDEN)
+    return roles
+
+
+def _free_through(op: Op, free: dict[str, bool]) -> bool:
+    return not (op.param is not None and op.param.is_matrix) and free[op.output.name]
 
 
 @dataclass
@@ -81,6 +128,7 @@ def stream_sides(graph: Graph) -> dict[str, str]:
     output is carried into a stream tensor. A transposed (tied) use swaps the weight's sides. A weight whose
     uses put the stream on neither side or on both falls back to dims: "out" if its fan-out dims are dims of
     declared streams and its fan-in dims are not, else "in"."""
+    from .torch_ops import carried
     streams = stream_tensors(graph)
     consumers: dict[int, list[Op]] = {}
     for op in graph.ops:

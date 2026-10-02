@@ -2929,9 +2929,9 @@
   param unembed__0 sum=16.714801055728458 abs=837.752054987126
 --- deep_modern/sphere_lion_rows/mup
   group name='embed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_attn__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_attn__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_attn__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_q__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_q__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_q__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
@@ -2941,18 +2941,18 @@
   group name='W_v__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
-  group name='q_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='q_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='q_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_o__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_mlp__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_mlp__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_mlp__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_gate__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_gate__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_gate__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
@@ -2962,7 +2962,7 @@
   group name='W_down__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_f__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   logits sum=14.54110286384821 abs=290.34199291840196 head=[1.7237281799316406 0.20201872289180756 -0.5141835808753967 0.004352152347564697 -0.1794883757829666 0.514625608921051]
   train losses 3.379909038543701 3.085207223892212 2.8095502853393555
@@ -4595,49 +4595,49 @@
 --- deep_pos_bias/sphere_lion_rows/mup
   group name='embed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='pos_embed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_attn__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_attn__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_attn__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_q__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_q__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_q__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
-  group name='b_q__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='b_q__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='b_q__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_q__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_q__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_q__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='W_k__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_k__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_k__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
-  group name='b_k__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='b_k__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='b_k__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_k__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_k__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_k__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='W_v__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
-  group name='b_v__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='b_v__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='b_v__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_v__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_v__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='b_v__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='W_o__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='b_o__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='b_o__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='b_o__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_mlp__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_mlp__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_mlp__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_o__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_o__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_o__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_up__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_up__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_up__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
-  group name='b_up__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='b_up__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='b_up__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_up__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_up__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_up__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_down__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='b_down__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='b_down__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='b_down__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_down__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_down__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_down__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_f__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   logits sum=15.63695157179609 abs=269.1724641500041 head=[-0.41865283250808716 0.8759195804595947 -0.3453717827796936 -0.23260511457920074 0.3563864529132843 -0.04009983316063881]
   train losses 3.710092544555664 3.4522576332092285 3.21286678314209
@@ -6017,18 +6017,18 @@
   group name='W_v__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
-  group name='q_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='q_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='q_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_o__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='step_attn__0' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='step_attn__1' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='step_attn__2' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='step_attn__0' lr='0.006666666666666666' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='step_attn__1' lr='0.006666666666666666' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='step_attn__2' lr='0.006666666666666666' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_gate__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_gate__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_gate__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
@@ -6038,11 +6038,11 @@
   group name='W_down__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='step_mlp__0' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='step_mlp__1' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='step_mlp__2' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='step_mlp__0' lr='0.006666666666666666' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='step_mlp__1' lr='0.006666666666666666' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='step_mlp__2' lr='0.006666666666666666' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
-  group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='logit_scale__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=21.370957986917347 abs=284.3217256986536 head=[1.7112661600112915 0.3088889718055725 -0.6497353911399841 -0.14483720064163208 -0.09262894839048386 0.49652180075645447]
   train losses 3.5236384868621826 3.2607321739196777 3.0052614212036133
   param embed__0 sum=33.07184233475709 abs=828.8266891604871
@@ -7243,9 +7243,9 @@
   param ln_f__0 sum=32.092240273952484 abs=32.092240273952484
 --- deep_tied/sphere_lion_rows/mup
   group name='embed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_attn__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_attn__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_attn__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_attn__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_q__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_q__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_q__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
@@ -7255,25 +7255,25 @@
   group name='W_v__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
-  group name='q_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='q_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='q_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='k_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='q_norm__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='k_norm__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_o__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_o__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_mlp__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_mlp__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='ln_mlp__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__1' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_mlp__2' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_up__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_up__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_up__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   group name='W_down__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__1' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
   group name='W_down__2' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_f__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=5.6724257953464985 abs=1343.4990495126694 head=[-3.6039531230926514 -2.966675043106079 -4.24333381652832 -0.7451993227005005 1.584241271018982 12.112462997436523]
   train losses 0.10782849788665771 0.028187880292534828 0.010378909297287464
   param embed__0 sum=34.55811751179863 abs=828.6902651664568
@@ -7649,11 +7649,11 @@
   param b_out__0 sum=-0.0013422537595033646 abs=0.23543564788997173
 --- mlp/sphere_lion_rows/mup
   group name='W_in__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
-  group name='b_in__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_in__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_h1__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
-  group name='b_h1__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_h1__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_out__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
-  group name='b_out__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='b_out__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=-10.58365273848176 abs=42.82011982426047 head=[-0.37239712476730347 -0.6417294144630432 -0.5549343228340149 -0.13653254508972168 0.7409562468528748 0.20144686102867126]
   train losses 2.2029330730438232 2.1359455585479736 2.0710980892181396
   param W_in__0 sum=31.185531492403243 abs=409.8837964805425
@@ -8037,12 +8037,12 @@
   param unembed__0 sum=-60.108868501964025 abs=856.3971434292616
 --- attn_unit/sphere_lion_rows/mup
   group name='embed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='W_q__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_k__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_v__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=2
   group name='W_o__0' lr='0.007071067811865476' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='out' out_ndim=1
-  group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='ln_f__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' transform=Elementwise(power=1, damped=False) sphere=True per='row' step='normalized' side='in' out_ndim=1
   logits sum=52.710937930532964 abs=294.1682660819206 head=[0.19324031472206116 -1.8845696449279785 1.0906959772109985 -0.466246098279953 -0.2700846195220947 0.5759701728820801]
   train losses 3.6289377212524414 3.4755401611328125 3.327012777328491

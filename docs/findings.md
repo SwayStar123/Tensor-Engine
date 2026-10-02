@@ -84,6 +84,27 @@ behaviour dumps byte for byte.
 - **Hand-built groups that name no transform still run Adam** (`torch_precond.LEGACY_DIRECTION`): protected tests
   (`test_claims_schedules`, `test_programs_training`) build such groups. The engine's own groups always carry their
   transform.
+- **Roles from structure, not fan growth.** `calculus._is_hidden` (both fans grow) and `Sphere`'s input test (fixed
+  fan-in) are replaced by `roles.structural_roles`: a matrix use is INPUT if its input depends on the data alone (no
+  parameter upstream, frozen ones included), READOUT if no matrix parameter lies between its output and a loss
+  input, else HIDDEN; a matrix with several uses takes the first of INPUT, READOUT, HIDDEN (a tied embedding / head
+  stays INPUT, as before). `Sphere` is now an `Assignment` (role -> optimizer, `Manifold` or None; HyperP / nGPT /
+  synthesis are preset data in `geometry.py`, equal to their `Sphere(...)` on the reference graphs). Where the two
+  definitions differ:
+  - **HDiT's `time_in`** (reads the width-growing Fourier features: both fans grow, but its input is data) was
+    hidden, now INPUT. Under HyperP (`exclude_input`) it leaves the sphere and runs Adam: derived mu n^-1/2 -> n^-1
+    (sign-like structure instead of flat), lr 1 (an angle) -> n^-1, eps n^-1, wd n. Derivation dump: only
+    `hdit / hyperp` changes (that parameter's line and table rows; the tables' column widths move with it). The real
+    HDiT's Fourier width is fixed, where both definitions agree; the test graph grows it.
+  - **LoRA's A (width -> rank) and B (rank -> width)** had a fixed fan, so the proxy made them edges (A: AdamH on the
+    sphere; B: an "input" kept off the sphere by `exclude_input`, though B is zero-initialised and off it anyway). Both
+    sit between hidden activations: HIDDEN, so under HyperP A runs MuonH. Not in any dump (the traced LoRA graph is
+    printed without an optimizer); the cross-architecture LoRA HyperP arms change (not rerun).
+  - **A router-like d -> experts matrix** is HIDDEN (was an edge). No current model has one.
+  No other parameter of the dumped or traced graphs (MLP, GPT, Llama, CNN, ViT, ResNet, HDiT, LoRA) changes role.
+- **Frozen rules re-frozen** (`tests/golden/execution_rules.json`): only Adafactor's vector eps (power 2, above) and
+  `Sphere(LION)`'s vector eps (now none) change; in the execution dump the `sphere_lion_rows` vector groups lose
+  their (unused) eps.
 
 ## 2026-10-02 — Frozen parameters
 

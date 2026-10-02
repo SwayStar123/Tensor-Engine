@@ -5,6 +5,7 @@ import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
+from tensor_engine.roles import Role
 
 from .models import deep_transformer, mlp
 
@@ -224,13 +225,14 @@ def test_execution_reads_the_transform_from_the_descriptor():
 
     graph = mlp()
     w, b = graph.params["W_h1"], graph.params["b_h1"]
-    assert update_config(SHAMPOO2, w)["transform"] == Kronecker(0.5, 0.5)
-    assert update_config(SHAMPOO, w)["transform"] == Kronecker(0.25, 0.25)
-    assert update_config(LION, b)["transform"] == Elementwise(damped=False)
-    assert update_config(ADAM, b)["transform"] == Elementwise() and update_config(SGD, b)["transform"] == Identity()
-    assert update_config(MUON, b)["transform"] == Elementwise()
+    assert update_config(SHAMPOO2, w, Role.HIDDEN)["transform"] == Kronecker(0.5, 0.5)
+    assert update_config(SHAMPOO, w, Role.HIDDEN)["transform"] == Kronecker(0.25, 0.25)
+    assert update_config(LION, b, Role.VECTOR)["transform"] == Elementwise(damped=False)
+    assert update_config(ADAM, b, Role.VECTOR)["transform"] == Elementwise()
+    assert update_config(SGD, b, Role.VECTOR)["transform"] == Identity()
+    assert update_config(MUON, b, Role.VECTOR)["transform"] == Elementwise()
     with pytest.raises(ValueError, match="no torch execution"):
-        update_config(ADAFACTOR, w)
+        update_config(ADAFACTOR, w, Role.HIDDEN)
 
 
 def test_every_transform_states_its_vector_rule():
@@ -256,7 +258,7 @@ def test_sphere_vectors_follow_the_inner_optimizers_vector_rule():
         graph = mlp()
         for name, p in graph.params.items():
             if not p.is_matrix:
-                assert sphere.transform_for(p) == inner.vectors and sphere.manifold_for(p) is None
+                assert sphere.transform_for(p, Role.VECTOR) == inner.vectors and sphere.manifold_for(p, Role.VECTOR) is None
                 assert (on[name].lr, on[name].eps, on[name].weight_decay) == \
                     (free[name].lr, free[name].eps, free[name].weight_decay), (inner.name, name)
 

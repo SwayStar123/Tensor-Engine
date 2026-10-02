@@ -309,8 +309,10 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     coherently on it from the first step at which that use's gradient is nonzero, whatever the
     optimizer's entrywise or orthogonalising map: aligned. Uses whose inputs are independent of each
     other (odd product at init) only get coherence from their own factors."""
+    from .roles import structural_roles
     prov = init_provenance(graph)
     first = first or first_steps(graph)
+    roles = structural_roles(graph)
     out = []
     for name, p in graph.params.items():
         if not p.is_matrix or not p.trainable:      # a frozen matrix has no update
@@ -326,9 +328,9 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
             if cross:
                 note += f"; independent of {', '.join(cross)}'s inputs"
             notes.append(note)
-        configured = optimizer.structure_for(p)
+        configured = optimizer.structure_for(p, roles[name])
         msg = "; ".join(notes)
-        if configured == "flat" and optimizer.rank_for(p) is None and kind_of(p) == "nn":    # rank ~ every fan
+        if configured == "flat" and optimizer.rank_for(p, roles[name]) is None and kind_of(p) == "nn":  # rank ~ fans
             msg = "rank B*P, not min(n_in, n_out); " + msg
         out.append(UpdateStructure(name, kind_of(p), "aligned", configured, [o.output.name for o in uses], msg))
     return out
