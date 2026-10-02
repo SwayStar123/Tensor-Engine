@@ -1,18 +1,16 @@
 """Onset ("Theta(1) from step k"): which tensors, gradients and updates are identically zero at each step.
 
 A structural-zero analysis over the graph with one small rule per primitive (`Primitive.forward_zero`,
-`backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at optimizer step k (theta_{k-1} -> theta_k) is
-nonzero iff its gradient at theta_{k-1} is, for every update transform with T(g) = 0 iff g = 0 (the pairing claims);
+`backward_zero`, `changes`), given the zero-initialised parameters. A parameter's update at optimizer step k
+(theta_{k-1} -> theta_k) is nonzero iff its gradient at theta_{k-1} is, for every update transform with T(g) = 0 iff g = 0 (the pairing claims);
 weight decay keeps 0 at 0. A parameter whose gradient is identically zero at the fixed point of this analysis never
 moves: an exact saddle (zero_gradient_fixed_point), reported as `DegenerateInit` (`solve.derive` rejects it), not as
 a rate. "Generically" means: a sum of structurally nonzero terms is taken to be nonzero (no exact cancellation at the
 actual constants; analyticity makes cancellation non-generic).
 
 Activations: phi(0) == 0 and phi'(0) == 0 are declared per activation (`activations.Activation`), checked against
-the executed functions. Ops the
-frontend maps to something else are analysed as what they are mapped to: it traces cos / sin / log as identity
-(scale-preserving), so a saddle through them is missed (e.g. cos'(0) = 0: a zero-init linear feeding cos gets no
-gradient, while identity'(0) = 1 says it does).
+the executed functions. A function the frontend traces as a composition is analysed as that composition (cos as an
+offset by pi/2 then sin, `activations.SHIFTED`).
 
 Used by `solve.derive` (kept free of the LP / witness machinery, see `nondegeneracy`).
 """

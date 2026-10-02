@@ -31,6 +31,7 @@ from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
 from .primitives import of
+from .primitives.base import Moments, weight_std
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -123,7 +124,7 @@ class GraphModel(torch.nn.Module):
     # ----- init-time scale theory ---------------------------------------------------------------
     def weight_std(self, op: Op) -> float:
         """Entry std of the effective weight (multiplier x stored) at init, from the rules."""
-        return ops.weight_std(op, self.ctx)
+        return weight_std(op, self.ctx)
 
     def predicted_rms(self, seq_len: int, unit_inputs: bool = False, input_rho: float | None = None,
                       with_rho: bool = False, make_unit: bool = False):
@@ -138,7 +139,7 @@ class GraphModel(torch.nn.Module):
         predicted output is exactly unit (unit scaling's op constants).
         Returns {name: [rms per layer]}, or {name: [(rms, rho) per layer]} with ``with_rho``."""
         ctx = replace(self.ctx, seq_len=seq_len, notes={})
-        state: dict[Tensor, ops.Moments] = {}
+        state: dict[Tensor, Moments] = {}
         out: dict[str, list] = {}
 
         def run(op, layer):

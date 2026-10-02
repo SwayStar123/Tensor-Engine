@@ -41,6 +41,7 @@ from ..calculus import Chain, Elementwise, Identity, Orthogonal
 from ..exponents import Envelope, Mono
 from ..graph import Graph, Op, Tensor
 from ..primitives import of
+from ..primitives.base import weight_std
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
 from .series import Scalar, Series, par_generic, par_merge, source
@@ -305,7 +306,7 @@ class LimitModel:
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)
-                scale = Scalar(ops.weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
+                scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
             return GrownMatrix(key, self.layout, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
         if init is None:
             return Node(Series(), axes, shape, key)

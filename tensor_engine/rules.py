@@ -269,7 +269,7 @@ HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_AC
                  "MUL_DELTA")
 
 # names of the rules' own helpers that moved into a primitive's module, still readable from here
-_MOVED = {"_l2_shift": ("norm", "l2_shift"), "concat_total": ("concat", "total")}
+_MOVED = {"_l2_shift": ("norm", "l2_shift")}
 
 
 def __getattr__(name: str):

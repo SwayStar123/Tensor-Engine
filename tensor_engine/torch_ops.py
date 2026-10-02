@@ -1,6 +1,7 @@
 """The primitives' computations as pure torch functions, and what the executor shares across primitives.
 
-One function per op kind, with no model state, and differential tests can evaluate exactly the same code
+The torch computations the primitives run (`Primitive.run`), with no model state, so differential tests can
+evaluate exactly the same code
 against an independent reference (e.g. the executable Lean definitions in `formal/`), so the formalized and
 the executed computation are the same functions. How `GraphModel` runs each op kind, initialises its parameter,
 predicts its init RMS and its base constants is the execution half of its primitive (`tensor_engine.primitives`),
@@ -19,7 +20,7 @@ import torch.nn.functional as F
 
 from .activations import torch_functions
 from .graph import Dim, Op
-from .primitives.base import Moments, weight_std  # noqa: F401  (re-exported: the executor's shared helpers)
+from .primitives.base import Moments
 
 ACTIVATIONS = torch_functions()      # name -> executed function (`activations.ACTIVATIONS`)
 

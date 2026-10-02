@@ -93,15 +93,12 @@ def grows(dims) -> bool:
     return any(d.size.get("width") > 0 for d in dims)
 
 
-_grows = grows
-
-
 def kind_of(p: Param) -> str:
     """"nn": both sides grow (a Gaussian matrix); "nf" / "fn": one side grows (initial vectors); "ff";
     "vector": a gain / bias."""
     if not p.is_matrix:
         return "vector"
-    return ("n" if _grows(p.out_dims) else "f") + ("n" if _grows(p.in_dims) else "f")
+    return ("n" if grows(p.out_dims) else "f") + ("n" if grows(p.in_dims) else "f")
 
 
 def random_init(op: Op) -> bool:
@@ -187,8 +184,6 @@ def without_own(p: dict) -> dict:
     """The parity with its own-values keys dropped (what a Gaussian product W x keeps of x)."""
     return {k: v for k, v in p.items() if not k.endswith(OWN)}
 
-
-_without_own = without_own
 
 
 def zdot_parity(fed: dict, x: dict, fed_leaf: dict) -> dict:
