@@ -10,6 +10,8 @@
 import TensorEngine.Generated.Attention
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.AttnCalc.Softmax
+import TensorEngine.Proofs.AttnCalc2.SelfContract
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -445,7 +447,9 @@ theorem contract_self_diagonal_identity_holds : contract_self_diagonal_identity 
   intro Ω _ _ T d factor s x q hint hvar
   have hint' : ∀ c, Integrable (fun ω => x q c ω * x q c ω) := fun c => by simpa [sq] using hint c
   have hvar' : ∀ c, ∫ ω, x q c ω * x q c ω = s ^ 2 := fun c => by simpa [sq] using hvar c
-  refine ⟨contract_coherent_mean factor (s ^ 2) x x q q hint' hvar', ?_⟩
+  refine ⟨contract_coherent_mean factor (s ^ 2) x x q q hint' hvar', ?_,
+    fun κ hint4 h4 hcross => AttnCalc2.self_contract_second_moment T d factor s κ x q hint4 h4 hcross,
+    fun hf ω k => AttnCalc2.self_contract_cauchy_schwarz factor hf (fun q' c => x q' c ω) q k⟩
   intro Tq Tk a b q' k ρ hab hcorr
   have hmean := contract_coherent_mean factor ρ a b q' k hab hcorr
   refine ⟨hmean, fun hL2 => ?_⟩
@@ -518,7 +522,14 @@ theorem softmax_derivative_scaling_holds : softmax_derivative_scaling := by
 
 theorem softmax_derivative_identity_holds : softmax_derivative_identity := by
   refine ⟨fun T q s dP => ?_, fun T q c dP => ?_, fun T q s dP pmax hmax => ?_,
-    fun T q s dP pmin h0 hmin => ?_, fun T q s dP M hM => ?_⟩
+    fun T q s dP pmin h0 hmin => ?_, fun T q s dP M hM => ?_,
+    -- any scores (round 3, `Proofs/AttnCalc/Softmax.lean`)
+    fun T q s dP => AttnCalc.softmax_back_sq_exact q s dP,
+    fun T q s dP => AttnCalc.softmax_back_quarter q s dP,
+    fun T q s dP k0 => AttnCalc.softmax_back_saturated q s dP k0,
+    fun T q s dP k0 htop => AttnCalc.softmax_back_top q s dP k0 htop,
+    fun T q s k0 hk0 => AttnCalc.softmax_back_single q s k0 hk0,
+    fun T q s dP c hs hm => AttnCalc.softmax_back_attain q s dP c hs hm⟩
   · -- every row sums to zero: Σ_k P_k (dP_k - D) = D - D Σ_k P_k = 0
     simp only [causalSoftmaxBackRow_apply, mul_sub, Finset.sum_sub_distrib, ← Finset.sum_mul,
       causalSoftmaxRow_sum, one_mul]

@@ -1,0 +1,242 @@
+/- Backward per-op hypotheses (`BwdHyp`) discharged from the proven claim identities. A gradient is a random vector
+   (the gradient at the op's output, dy, and at its input the executed backward map applied to dy: `Ops.*Vjp`, or dy
+   itself for ops whose input derivative is the identity, which claims.ADD_BACKWARD / RESIDUAL_BACKWARD prove by
+   HasDerivAt); its quantity is its expected mean square (`EQ`, Link3.lean). -/
+import TensorEngine.Proofs.RuleCheck.Link7
+
+set_option linter.unusedSimpArgs false
+set_option linter.deprecated false
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine.Rules
+
+open Exp Claims
+
+variable {A : Finset String} {r : String → ℝ}
+
+variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
+
+/-- A quantity bounded below by a positive multiple of a power is positive. -/
+theorem lower_pos' {q : ℝ → ℝ} {e : Exp} (h : Lower A r q e) : ∀ N : ℝ, 1 ≤ N → 0 < q N := by
+  obtain ⟨c, hc, hq⟩ := h
+  intro N hN
+  exact lt_of_lt_of_le (mul_pos hc (Real.rpow_pos_of_pos (by linarith) _)) (hq N hN)
+
+/-- The linear op's input gradient at init (or with no grown part), from claims.LINEAR_BACKWARD_RANDOM applied to
+    every input coordinate j: each column of W (orthogonal entries of second moment sd², in L²) is independent of
+    the output gradient g (entries in L²); E ms(k Wᵀ g) = k² sd² m E ms g over the m = fan_out outputs. -/
+theorem bwdHyp_linearInit_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "linear") {a : Assumptions} {st : String} {xs : List Exp} {σ k : Exp} {μ gr : Option Exp}
+    (hst : structureOf op a = pure st) (hno : a.gradientScale ≠ "training" ∨ gr = none)
+    (m nn : ℝ → ℕ) (hnn : ∀ N, 0 < nn N) (kf sd : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ)
+    (Gy : ∀ N, Ω N → Fin (m N) → ℝ) (hW2 : ∀ N i j, MemLp (W N i j) 2) (hG2 : ∀ N i, MemLp (fun ω => Gy N ω i) 2)
+    (horth : ∀ N j i i', i ≠ i' → ∫ ω, W N i j ω * W N i' j ω = 0) (hsd : ∀ N i j, ∫ ω, (W N i j ω) ^ 2 = sd N ^ 2)
+    (hind : ∀ N j, IndepFun (fun ω i => W N i j ω) (fun ω i => Gy N ω i))
+    (cm : ℝ) (hcm : 0 < cm) (hn : ∀ N : ℝ, 1 ≤ N → (m N : ℝ) = cm * N ^ val A r (fans op).2)
+    (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k) :
+    BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) (some k) a (EQ Ω m Gy)
+      [EQ Ω nn fun N ω => Ops.linearT (kf N) (fun i j => W N i j ω) (Gy N ω)] := by
+  refine BwdHyp.linearInit hk hst hno hs hk2 (n := fun N => N ^ val A r (fans op).2) (fun N _ => rfl)
+    ⟨EQ_nonneg m Gy, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ cm (fun N hN => ?_)
+  have hmpos : (0 : ℝ) < m N := count_pos_c hcm hn N hN
+  have hnpos : (0 : ℝ) < nn N := by exact_mod_cast hnn N
+  have hX2 : ∀ j, MemLp (fun ω => Ops.linearT (kf N) (fun i j => W N i j ω) (Gy N ω) j) 2 := by
+    intro j
+    have hprod : ∀ i, MemLp (fun ω => Gy N ω i * W N i j ω) 2 := fun i =>
+      memLp_two_mul_of_indep (hG2 N i) (hW2 N i j) ((hind N j).comp
+        (φ := fun y : Fin (m N) → ℝ => y i) (ψ := fun y : Fin (m N) → ℝ => y i) (by fun_prop) (by fun_prop)).symm
+    have hs := (memLp_finset_sum Finset.univ fun i _ => hprod i).mul_const (kf N)
+    have he : (fun ω => Ops.linearT (kf N) (fun i j => W N i j ω) (Gy N ω) j)
+        = fun ω => (∑ i, Gy N ω i * W N i j ω) * kf N := by
+      funext ω; simp [Ops.linearT_apply]
+    rw [he]; exact hs
+  rw [EQ_eq_sum nn _ N hX2, EQ_eq_sum m Gy N (hG2 N)]
+  have hcol : ∀ j, ∫ ω, (Ops.linearT (kf N) (fun i j => W N i j ω) (Gy N ω) j) ^ 2
+      = kf N ^ 2 * (sd N ^ 2 * ∑ i, ∫ ω, (Gy N ω i) ^ 2) := fun j =>
+    linear_backward_random_identity_holds (m N) (nn N) (kf N) (sd N) (W N) (fun i ω => Gy N ω i) j
+      (fun i => hW2 N i j) (hG2 N) (horth N j) (fun i => hsd N i j) (hind N j)
+  simp only [hcol, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, one_mul]
+  apply le_of_eq
+  rw [hn N hN] at hmpos ⊢
+  field_simp
+
+/-- An RMS norm with a gain (entries w_i² ≤ hi, hi with the gain's scale), from claims.RMS_NORM_BACKWARD:
+    ms(dx) ≤ ms(dy ⊙ w) / (ms x + eps) ≤ hi ms(dy) / ms x. Its input's mean square is bounded below for every draw by
+    xlow (`hxlow`, the norm input's exact scale from below: `Lower xlow x`), eps ≥ 0. -/
+theorem bwdHyp_normRms_of_claim {op : OpInfo} (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {a : Assumptions}
+    {x σ : Exp} {xr : List Exp} {μ gr f : Option Exp} (n : ℝ → ℕ) (hn : ∀ N, 0 < n N) (eps hi xlow : ℝ → ℝ)
+    (heps : ∀ N, 0 ≤ eps N) (X Gy w : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy)
+    (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (hhi : Upper A r hi σ) (hhi0 : Nonneg hi) (hx : Lower A r xlow x)
+    (hxlow : ∀ N ω, xlow N ≤ Ops.meanSquare (n N) (X N ω)) :
+    BwdHyp A r op (x :: xr) (some ⟨some σ, μ, gr⟩) f a (EQ Ω n Gy)
+      [EQ Ω n fun N ω => Ops.rmsnormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω)] := by
+  refine BwdHyp.normRms hk hl hhi hx ⟨EQ_nonneg n Gy, hhi0, fun N hN => (lower_pos' hx N hN).le⟩ 1 (fun N hN => ?_)
+  have hxp := lower_pos' hx N hN
+  rw [one_mul, ← le_div_iff₀ hxp]
+  have hpt : ∀ ω, Ops.meanSquare (n N) (Ops.rmsnormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω))
+      ≤ hi N / xlow N * Ops.meanSquare (n N) (Gy N ω) := by
+    intro ω
+    have hpos : 0 < Ops.meanSquare (n N) (X N ω) + eps N := by linarith [hxlow N ω, heps N]
+    have h := (rms_norm_backward_identity_holds (n N) (eps N) (fun i => Gy N ω i * w N ω i) (X N ω) (hn N) (heps N)
+      hpos).2.1
+    have hu := (gain_forward_identity_holds (n N) 0 (hi N) (w N ω) (Gy N ω)).2.2.2 (hw N ω)
+    have hu' : Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) ≤ hi N * Ops.meanSquare (n N) (Gy N ω) := hu
+    have hu0 := Ops.meanSquare_nonneg (n N) (fun i => Gy N ω i * w N ω i)
+    unfold Ops.rmsnormGainVjp
+    calc Ops.meanSquare (n N) (Ops.rmsnormVjp (eps N) (fun i => Gy N ω i * w N ω i) (X N ω))
+        ≤ Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) / (Ops.meanSquare (n N) (X N ω) + eps N) := h
+      _ ≤ Ops.meanSquare (n N) (fun i => Gy N ω i * w N ω i) / xlow N :=
+          div_le_div_of_nonneg_left hu0 hxp (by linarith [hxlow N ω, heps N])
+      _ ≤ hi N * Ops.meanSquare (n N) (Gy N ω) / xlow N := div_le_div_of_nonneg_right hu' hxp.le
+      _ = hi N / xlow N * Ops.meanSquare (n N) (Gy N ω) := by ring
+  calc EQ Ω n (fun N ω => Ops.rmsnormGainVjp (eps N) (w N ω) (Gy N ω) (X N ω)) N
+      ≤ hi N / xlow N * EQ Ω n Gy N := EQ_le_one _ Gy hGy _ N hpt
+    _ = EQ Ω n Gy N * hi N / xlow N := by ring
+
+/-- The causal softmax row's input gradient, from claims.SOFTMAX_DERIVATIVE (spread part), as for its change. -/
+theorem bwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : Exp} (hkeys : op.keys = some kx)
+    {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp} (T : ℝ → ℕ) (q : ∀ N, Fin (T N))
+    (s Gy : ∀ N, Ω N → Fin (T N) → ℝ) (hGy : MsInt Ω T Gy) (M cc : ℝ)
+    (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
+    (hc : ∀ N, (T N : ℝ) ≤ cc * (((q N : ℕ) : ℝ) + 1)) (cT : ℝ) (hcT : 0 < cT)
+    (hT : ∀ N : ℝ, 1 ≤ N → (T N : ℝ) = cT * N ^ val A r kx) :
+    BwdHyp A r op xs p f a (EQ Ω T Gy) [EQ Ω T fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (Gy N ω)] :=
+  BwdHyp.softmax hk hkeys (n := fun N => N ^ val A r kx) (fun N _ => rfl) (EQ_nonneg T Gy)
+    (Real.exp (4 * M) * cc ^ 2 / cT ^ 2) (fun N hN => EQ_softmaxBack_le_c T q s Gy hGy M cc hM hc cT hcT hT N hN)
+
+/-- A learned gain (entries w_i² ≤ hi), from claims.GAIN_BACKWARD: ms(dy ⊙ w) ≤ hi ms dy. -/
+theorem bwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {a : Assumptions} {xs : List Exp} {σ : Exp}
+    {μ gr f : Option Exp} (n : ℝ → ℕ) (Gy w : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy) (hi : ℝ → ℝ)
+    (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (hhi : Upper A r hi σ) (hhi0 : Nonneg hi) :
+    BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) f a (EQ Ω n Gy)
+      [EQ Ω n fun N ω i => Ops.gainVjpX (Gy N ω i) (w N ω i)] :=
+  BwdHyp.gain hk hhi ⟨EQ_nonneg n Gy, hhi0⟩ 1 (fun N _ => by
+    rw [one_mul, mul_comm]
+    exact EQ_le_one _ Gy hGy (hi N) N (fun ω =>
+      (gain_backward_identity_holds (n N) 0 (hi N) (Gy N ω) (w N ω) 0 0).2.2.2.2 (hw N ω)))
+
+/-- A learned lerp (entries w_i² ≤ hi), from claims.LERP_BACKWARD: to the end ms(dy w) ≤ hi ms dy, to the start
+    ms(dy (1 - w)) ≤ 2 (ms dy + hi ms dy). -/
+theorem bwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {a : Assumptions} {xs : List Exp} {σ : Exp}
+    {μ gr f : Option Exp} (n : ℝ → ℕ) (Gy w : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy) (hi : ℝ → ℝ)
+    (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (hhi : Upper A r hi σ) (hhi0 : Nonneg hi) :
+    BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) f a (EQ Ω n Gy)
+      [EQ Ω n (fun N ω i => Ops.lerpVjpA (Gy N ω i) (w N ω i)),
+       EQ Ω n (fun N ω i => Ops.lerpVjpB (Gy N ω i) (w N ω i))] := by
+  have hB : ∀ N ω, Ops.meanSquare (n N) (fun i => Ops.lerpVjpB (Gy N ω i) (w N ω i))
+      ≤ hi N * Ops.meanSquare (n N) (Gy N ω) := by
+    intro N ω
+    have h := (gain_backward_identity_holds (n N) 0 (hi N) (Gy N ω) (w N ω) 0 0).2.2.2.2 (hw N ω)
+    simpa [Ops.gainVjpX, Ops.lerpVjpB] using h
+  refine BwdHyp.lerp hk hhi ⟨EQ_nonneg n Gy, hhi0⟩ 2 (fun N hN => ?_) (fun N hN => ?_)
+  · have := EQ_le_one (fun N ω i => Ops.lerpVjpA (Gy N ω i) (w N ω i)) Gy hGy (2 * (1 + hi N)) N (fun ω => by
+      have hA := (lerp_backward_identity_holds (n N) (Gy N ω) 0 0 (w N ω) 0 0).2.2.2.2
+      have := hB N ω
+      nlinarith)
+    nlinarith [this]
+  · have := EQ_le_one (fun N ω i => Ops.lerpVjpB (Gy N ω i) (w N ω i)) Gy hGy (hi N) N (hB N)
+    nlinarith [this, EQ_nonneg n Gy N hN, hhi0 N hN]
+
+/-- An activation f ∈ {relu, tanh, sigmoid, SiLU, GELU}: its executed backward map at the input, from
+    claims.ACT_BACKWARD: ms(VJP) ≤ L² ms dy (L² ≤ 9/4). -/
+noncomputable def actVjp (f : String) : ℝ → ℝ → ℝ :=
+  if f = "relu" then Ops.reluVjp else if f = "tanh" then Ops.tanhVjp else if f = "sigmoid" then Ops.sigmoidVjp
+  else if f = "silu" then Ops.siluVjp else if f = "gelu" then Ops.geluVjp else fun dy _ => dy
+
+theorem act_vjp_le (f : String) (hf : f = "relu" ∨ f = "tanh" ∨ f = "sigmoid" ∨ f = "silu" ∨ f = "gelu")
+    (n : ℕ) (dy x : Fin n → ℝ) :
+    Ops.meanSquare n (fun i => actVjp f (dy i) (x i)) ≤ 9 / 4 * Ops.meanSquare n dy := by
+  have h0 := Ops.meanSquare_nonneg n dy
+  obtain ⟨h1, h2, h3, h4, h5⟩ := act_backward_identity_holds n dy x
+  rcases hf with rfl | rfl | rfl | rfl | rfl
+  · have e : actVjp "relu" = Ops.reluVjp := by unfold actVjp; simp
+    rw [e]; linarith
+  · have e : actVjp "tanh" = Ops.tanhVjp := by unfold actVjp; simp
+    rw [e]; linarith
+  · have e : actVjp "sigmoid" = Ops.sigmoidVjp := by unfold actVjp; simp
+    rw [e]; nlinarith
+  · have e : actVjp "silu" = Ops.siluVjp := by unfold actVjp; simp
+    rw [e]; nlinarith
+  · have e : actVjp "gelu" = Ops.geluVjp := by unfold actVjp; simp
+    rw [e]; nlinarith
+
+theorem bwdHyp_act_of_claim {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "relu" ∨ op.fn = "tanh" ∨ op.fn = "sigmoid" ∨ op.fn = "silu" ∨ op.fn = "gelu")
+    {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ)
+    (X Gy : ∀ N, Ω N → Fin (n N) → ℝ) (hGy : MsInt Ω n Gy) :
+    BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n fun N ω i => actVjp op.fn (Gy N ω i) (X N ω i)] :=
+  BwdHyp.passthrough (Or.inr (Or.inl hk)) (EQ_nonneg n Gy) (9 / 4) (fun N _ =>
+    EQ_le_one _ Gy hGy (9 / 4) N (fun ω => act_vjp_le op.fn hf (n N) (Gy N ω) (X N ω)))
+
+/-- Ops whose input derivative is the identity (bias, offset, stream; claims.ADD_BACKWARD for x + b): the input
+    gradient is the output gradient. -/
+theorem bwdHyp_identity_of_claim {op : OpInfo}
+    (hk : op.kind = "bias" ∨ op.kind = "offset" ∨ op.kind = "stream") {a : Assumptions} {xs : List Exp}
+    {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ) (Gy : ∀ N, Ω N → Fin (n N) → ℝ) :
+    BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n Gy] := by
+  refine BwdHyp.passthrough ?_ (EQ_nonneg n Gy) 1 (fun N _ => by rw [one_mul])
+  rcases hk with hk | hk | hk
+  · exact Or.inl hk
+  · exact Or.inr (Or.inr (Or.inl hk))
+  · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr hk))))
+
+/-- A sum: both inputs' gradients are the output gradient (claims.ADD_BACKWARD). -/
+theorem bwdHyp_add_of_claim {op : OpInfo} (hk : op.kind = "add") {a : Assumptions} {xs : List Exp}
+    {p : Option ParamScales} {f : Option Exp} (n : ℝ → ℕ) (Gy : ∀ N, Ω N → Fin (n N) → ℝ) :
+    BwdHyp A r op xs p f a (EQ Ω n Gy) [EQ Ω n Gy, EQ Ω n Gy] :=
+  BwdHyp.add hk (EQ_nonneg n Gy) 1 (fun N _ => by rw [one_mul]) (fun N _ => by rw [one_mul])
+
+/-- The pre-norm residual x + a·branch: the stream's gradient is dy and the branch's dy·a, with
+    ms(dy a) = a² ms dy (claims.RESIDUAL_BACKWARD). -/
+theorem bwdHyp_residual_of_claim {op : OpInfo} (hk : op.kind = "residual") (hn : op.normalized = false)
+    {a : Assumptions} {xs : List Exp} {k : Exp} {p : Option ParamScales} (n : ℝ → ℕ) (Gy : ∀ N, Ω N → Fin (n N) → ℝ)
+    (kf : ℝ → ℝ) (hkk : Upper A r (fun N => kf N ^ 2) k) :
+    BwdHyp A r op xs p (some k) a (EQ Ω n Gy) [EQ Ω n Gy, EQ Ω n fun N ω i => Ops.scaleBy (Gy N ω i) (kf N)] :=
+  BwdHyp.residual hk hn hkk ⟨EQ_nonneg n Gy, fun N _ => sq_nonneg _⟩ (fun N _ => rfl) (fun N _ =>
+    EQ_eq_mul _ Gy (fun N => kf N ^ 2) N (fun ω =>
+      (residual_backward_identity_holds (n N) (kf N) (Gy N ω) 0 0 0 0).2.2))
+
+/-- A reshape (a bijection σ): the input gradient is the output gradient reindexed by σ⁻¹ (the adjoint of a
+    permutation), with the same mean square (claims.RESHAPE_FORWARD). -/
+theorem bwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {a : Assumptions} {xs : List Exp}
+    {p : Option ParamScales} {f : Option Exp} (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) ≃ Fin (n N))
+    (Gy : ∀ N, Ω N → Fin (m N) → ℝ) :
+    BwdHyp A r op xs p f a (EQ Ω m Gy) [EQ Ω n fun N ω => Ops.reindex (σ N).symm (Gy N ω)] :=
+  BwdHyp.passthrough (Or.inr (Or.inr (Or.inr (Or.inl hk)))) (EQ_nonneg m Gy) 1 (fun N _ => le_of_eq
+    (EQ_eq_mul _ Gy (fun _ => 1) N (fun ω => by
+      rw [one_mul]
+      exact (reshape_forward_identity_holds (n N) (m N) (σ N).symm (Gy N ω)).2 (σ N).symm.bijective)))
+
+/-- A product of two tensors with independent entries (every entry of the other factor with second moment so, every
+    entry of dy with sg, and dy's entries independent of the other factor's), from claims.MUL_BACKWARD:
+    E ms(dy ⊙ b) = sg so. -/
+theorem bwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+    (hk : op.kind = "mul") {a : Assumptions} {x y : Exp} {xr : List Exp} {p : Option ParamScales} {f : Option Exp}
+    (n : ℝ → ℕ) (hn : ∀ N, 0 < n N) (Gy X Y : ∀ N, Ω N → Fin (n N) → ℝ) (sg sx sy : ℝ → ℝ)
+    (hx : Upper A r sx x) (hy : Upper A r sy y) (h0 : Nonneg sx ∧ Nonneg sy)
+    (hG2 : ∀ N i, MemLp (fun ω => Gy N ω i) 2) (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2)
+    (hY2 : ∀ N i, MemLp (fun ω => Y N ω i) 2)
+    (hiX : ∀ N i, IndepFun (fun ω => Gy N ω i) (fun ω => X N ω i))
+    (hiY : ∀ N i, IndepFun (fun ω => Gy N ω i) (fun ω => Y N ω i))
+    (hsg : ∀ N i, ∫ ω, (Gy N ω i) ^ 2 = sg N) (hsx : ∀ N i, ∫ ω, (X N ω i) ^ 2 = sx N)
+    (hsy : ∀ N i, ∫ ω, (Y N ω i) ^ 2 = sy N) :
+    BwdHyp A r op (x :: y :: xr) p f a sg
+      [EQ Ω n fun N ω i => Ops.mulElem (Gy N ω i) (Y N ω i), EQ Ω n fun N ω i => Ops.mulElem (Gy N ω i) (X N ω i)] := by
+  have key : ∀ (Z : ∀ N, Ω N → Fin (n N) → ℝ) (sz : ℝ → ℝ), (∀ N i, MemLp (fun ω => Z N ω i) 2) →
+      (∀ N i, IndepFun (fun ω => Gy N ω i) (fun ω => Z N ω i)) → (∀ N i, ∫ ω, (Z N ω i) ^ 2 = sz N) →
+      ∀ N, EQ Ω n (fun N ω i => Ops.mulElem (Gy N ω i) (Z N ω i)) N = sg N * sz N := by
+    intro Z sz hZ2 hiZ hsz N
+    have hint : ∀ i, MemLp (fun ω => Ops.mulElem (Gy N ω i) (Z N ω i)) 2 := fun i =>
+      memLp_two_mul_of_indep (hG2 N i) (hZ2 N i) (hiZ N i)
+    rw [EQ_eq_sum n _ N hint]
+    have hi : ∀ i, ∫ ω, (Ops.mulElem (Gy N ω i) (Z N ω i)) ^ 2 = sg N * sz N := by
+      intro i
+      rw [mul_backward_identity_holds _ _ (hG2 N i) (hZ2 N i) (hiZ N i), hsg, hsz]
+    simp only [hi, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    have : (n N : ℝ) ≠ 0 := by exact_mod_cast (hn N).ne'
+    field_simp
+  refine BwdHyp.mul hk hx hy ⟨fun N _ => (hsg N ⟨0, hn N⟩) ▸ integral_nonneg fun _ => sq_nonneg _, h0.1, h0.2⟩
+    (fun N _ => key Y sy hY2 hiY hsy N) (fun N _ => key X sx hX2 hiX hsx N)
+
+end TensorEngine.Rules

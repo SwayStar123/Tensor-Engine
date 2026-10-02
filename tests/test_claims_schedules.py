@@ -26,6 +26,7 @@ from tensor_engine.claims import (ANYTIME_INJECTED_NOISE, ANYTIME_RULE, AREAS, C
                                   SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
 from tensor_engine.sde import TrainingScale, anytime, schedule
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
+from tests.patching import patch_claim
 
 F = Fraction
 B = Mono.of(batch=1)
@@ -310,15 +311,15 @@ def test_sphere_walk_mean_cosine_is_the_product_of_step_cosines_and_below_the_ex
 # needs rule integration
 def test_steps_come_from_the_claim(monkeypatch):
     assert schedule().steps == D - B
-    monkeypatch.setattr(sde, "SDE_STEPS", _with_terms(SDE_STEPS, ((("tokens", F(2)), ("batch", F(-1))),)),
-                        raising=False)
+    patch_claim(monkeypatch, sde, "SDE_STEPS", _with_terms(SDE_STEPS, ((("tokens", F(2)), ("batch", F(-1))),)),
+                             raising=False)
     assert schedule().steps == D * 2 - B
 
 
 # needs rule integration
 def test_gradient_noise_exponent_comes_from_the_claim(monkeypatch):
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
-    monkeypatch.setattr(sde, "SDE_GRADIENT_NOISE", _scaled(SDE_GRADIENT_NOISE, "batch", 2), raising=False)   # sigma ~ B^-1
+    patch_claim(monkeypatch, sde, "SDE_GRADIENT_NOISE", _scaled(SDE_GRADIENT_NOISE, "batch", 2), raising=False)   # sigma ~ B^-1
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")          # Adam: -(D - B)/2 - sigma + s, sigma = s
     assert schedule(False).lr == Mono.of(batch="3/2", tokens="-1/2")         # SGD: s = 1, so -sigma = B
     assert schedule(True).eps == Mono.of(batch=-1)                           # eps ~ sigma ~ B^-1
@@ -327,23 +328,23 @@ def test_gradient_noise_exponent_comes_from_the_claim(monkeypatch):
 # needs rule integration
 def test_normaliser_comes_from_the_claim(monkeypatch):
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
-    monkeypatch.setattr(sde, "SDE_NORMALISER", _with_terms(SDE_NORMALISER, ((("gradient", F(2)),
-                                                                             ("update_gain", F(-1))),)),
-                        raising=False)
+    patch_claim(monkeypatch, sde, "SDE_NORMALISER", _with_terms(SDE_NORMALISER, ((("gradient", F(2)),
+                                                                                  ("update_gain", F(-1))),)),
+                             raising=False)
     assert schedule(True).lr != Mono.of(batch="1/2", tokens="-1/2")
 
 
 # needs rule integration
 def test_learning_rate_comes_from_the_claim(monkeypatch):
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
-    monkeypatch.setattr(sde, "SDE_LEARNING_RATE", _scaled(SDE_LEARNING_RATE, "steps", 2), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_LEARNING_RATE", _scaled(SDE_LEARNING_RATE, "steps", 2), raising=False)
     assert schedule(True).lr == Mono.of(batch=1, tokens=-1)                  # -(D - B) - sigma + s, sigma = s
 
 
 # needs rule integration
 def test_injected_variance_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    monkeypatch.setattr(sde, "SDE_INJECTED_VARIANCE", _scaled(SDE_INJECTED_VARIANCE, "lr", 2), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_INJECTED_VARIANCE", _scaled(SDE_INJECTED_VARIANCE, "lr", 2), raising=False)
     got = schedule(True)
     assert got.one_minus_beta != base.one_minus_beta
     assert got.weight_decay_decoupled != base.weight_decay_decoupled
@@ -352,14 +353,14 @@ def test_injected_variance_comes_from_the_claim(monkeypatch):
 # needs rule integration
 def test_eps_comes_from_the_claim(monkeypatch):
     assert schedule(True).eps == Mono.of(batch="-1/2")
-    monkeypatch.setattr(sde, "SDE_EPS", _scaled(SDE_EPS, "damped", 3), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_EPS", _scaled(SDE_EPS, "damped", 3), raising=False)
     assert schedule(True).eps == Mono.of(batch="-3/2")
 
 
 # needs rule integration
 def test_weight_decay_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    monkeypatch.setattr(sde, "SDE_WEIGHT_DECAY", _scaled(SDE_WEIGHT_DECAY, "lr", 2), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY", _scaled(SDE_WEIGHT_DECAY, "lr", 2), raising=False)
     assert schedule(True).weight_decay != base.weight_decay
     assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled
 
@@ -367,8 +368,8 @@ def test_weight_decay_comes_from_the_claim(monkeypatch):
 # needs rule integration
 def test_decoupled_weight_decay_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    monkeypatch.setattr(sde, "SDE_WEIGHT_DECAY_DECOUPLED", _scaled(SDE_WEIGHT_DECAY_DECOUPLED, "tau", 2),
-                        raising=False)
+    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY_DECOUPLED", _scaled(SDE_WEIGHT_DECAY_DECOUPLED, "tau", 2),
+                             raising=False)
     assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled * 2
     assert schedule(True).weight_decay == base.weight_decay
 
@@ -376,7 +377,7 @@ def test_decoupled_weight_decay_comes_from_the_claim(monkeypatch):
 # needs rule integration
 def test_ema_complement_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    monkeypatch.setattr(sde, "SDE_EMA_COMPLEMENT", _scaled(SDE_EMA_COMPLEMENT, "tau", 3), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_EMA_COMPLEMENT", _scaled(SDE_EMA_COMPLEMENT, "tau", 3), raising=False)
     assert schedule(True).one_minus_beta == base.one_minus_beta * 3
     assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled
 
@@ -385,5 +386,132 @@ def test_ema_complement_comes_from_the_claim(monkeypatch):
 def test_anytime_exponent_comes_from_the_claim(monkeypatch):
     exps = schedule(True)
     assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.5)
-    monkeypatch.setattr(sde, "ANYTIME_RULE", _scaled(ANYTIME_RULE, "tokens", 2), raising=False)
+    patch_claim(monkeypatch, sde, "ANYTIME_RULE", _scaled(ANYTIME_RULE, "tokens", 2), raising=False)
     assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.25)
+
+
+# ------------------------------------------------------------------ round 3: momentum sphere walk, detector tails
+
+def _momentum_sphere_walk(D, T, e, beta, paths, seed):
+    """Walks x_{k+1} = cos(e) x_k + sin(e) n_k with n_k the unit tangent part of a stationary EMA of Gaussian noise."""
+    gen = torch.Generator().manual_seed(seed)
+    x0 = torch.randn(paths, D, generator=gen, dtype=torch.float64)
+    x0 = x0 / x0.norm(dim=1, keepdim=True)
+    m = torch.randn(paths, D, generator=gen, dtype=torch.float64) * math.sqrt((1 - beta) / (1 + beta))
+    x, xs, ns = x0.clone(), [x0.clone()], []
+    for _ in range(T):
+        m = beta * m + (1 - beta) * torch.randn(paths, D, generator=gen, dtype=torch.float64)
+        tang = m - (m * x).sum(1, keepdim=True) * x
+        n = tang / tang.norm(dim=1, keepdim=True)
+        ns.append(n)
+        x = math.cos(e) * x + math.sin(e) * n
+        xs.append(x)
+    return xs, ns
+
+
+def test_momentum_sphere_walk_second_order():
+    """`sphere_walk_cosine` (round 3): for momentum-correlated tangent directions, per path
+    |cos theta_T - (1 - ||a||^2 / 2)| <= E2 (2 ||a|| + E2) / 2 with a = sum_k e n_k (deterministic), cos theta_T =
+    1 - ||x_T - x_0||^2 / 2 exactly; in expectation E cos theta_T is within E2 (2 sqrt(sum_ij e^2 E<n_i, n_j>) + E2) / 2
+    of 1 - e^2 sum_ij E<n_i, n_j> / 2, and close to torch_optim's exp(-e^2 S / 2) with S = momentum_walk(T, beta)^2."""
+    D, T, e, beta, paths = 100, 40, 0.02, 0.8, 600
+    xs, ns = _momentum_sphere_walk(D, T, e, beta, paths, 41)
+    x0, xT = xs[0], xs[-1]
+    cos_T = (xT * x0).sum(1)
+    assert torch.allclose(cos_T, 1 - (xT - x0).pow(2).sum(1) / 2, atol=1e-12)
+    a = e * torch.stack(ns).sum(0)
+    E2 = T * e ** 2
+    an = a.norm(dim=1)
+    assert torch.all((cos_T - (1 - an ** 2 / 2)).abs() <= E2 * (2 * an + E2) / 2 + 1e-12)
+    N = torch.stack(ns)                                       # (T, paths, D)
+    G = torch.einsum("ipd,jpd->ij", N, N) / paths             # empirical E<n_i, n_j>
+    main = 1 - e ** 2 * G.sum().item() / 2
+    bound = E2 * (2 * math.sqrt(e ** 2 * G.sum().item()) + E2) / 2
+    assert abs(cos_T.mean().item() - main) <= bound
+    S = momentum_walk(T, beta) ** 2
+    lag1 = torch.diagonal(G, 1).mean().item()
+    assert abs(lag1 - beta) < 0.02                            # normalised EMA directions: correlation ~ beta^|i-j|
+    theta2 = e ** 2 * S
+    model_bound = T * e ** 2 * (2 * e * math.sqrt(S) + T * e ** 2) / 2 + theta2 ** 2 / 8
+    assert abs(cos_T.mean().item() - math.exp(-theta2 / 2)) <= model_bound + 0.02 * theta2   # + correlation-model slack
+
+
+def test_confinement_detector_tails():
+    """`confinement_null_spread` (round 3): under the Gaussian null the detector's threshold sum v (1 - 3 sqrt(2/D)) is
+    crossed with probability <= exp(-3 D_eff / D) (<= e^-3 for equal variances; Chernoff lower tail
+    exp(-t^2 / (6 sum v^2))), and P(|X|^2 >= sum v + delta) <= 2 sum v^2 / delta^2 (Chebyshev); torch_optim's
+    null_spread reads numerator 2."""
+    assert CONFINEMENT_NULL_SPREAD.value("numerator") == 2
+    gen = torch.Generator().manual_seed(42)
+    n = 100000
+    for D, unequal in ((8, False), (50, False), (50, True)):
+        v = torch.ones(D, dtype=torch.float64)
+        if unequal:
+            v[: D // 5] = 25.0                                # a few coordinates dominate: D_eff < D
+        X2 = (torch.randn(n, D, generator=gen, dtype=torch.float64) * v.sqrt()).pow(2).sum(1)
+        mu, v2 = v.sum().item(), v.pow(2).sum().item()
+        D_eff = mu ** 2 / v2
+        thr = mu * (1 - 3 * math.sqrt(2 / D))
+        p = (X2 <= thr).double().mean().item()
+        assert p <= math.exp(-3 * D_eff / D) + 3 * math.sqrt(p / n) + 1e-4
+        for t in (0.5, 1.0, 2.0):
+            t_abs = t * math.sqrt(2 * v2)
+            q = (X2 <= mu - t_abs).double().mean().item()
+            assert q <= math.exp(-t_abs ** 2 / (6 * v2)) + 1e-3
+        for delta_sd in (1.5, 3.0):
+            delta = delta_sd * math.sqrt(2 * v2)
+            r = (X2 >= mu + delta).double().mean().item()
+            assert r <= 2 * v2 / delta ** 2 + 1e-3
+        if not unequal:
+            assert math.isclose(D_eff, D)
+        else:
+            assert D_eff < D / 2                             # torch_optim's sqrt(2/D) then understates the spread
+
+
+def test_shipped_detector_null_statistic_and_effective_dimension():
+    """`confinement_null_spread` on the SHIPPED path (EngineOptimizer lr_free + anytime, HyperP, small model, pure-noise
+    gradients): (i) D_eff = (sum_m Theta_m^2)^2 / sum_m (Theta_m^4 / D_m) computed from the optimizer's own anchors /
+    walk_window / sphere_ratio is <= D = sum_m D_m, with sqrt(2 / D) = null_spread; (ii) the executed statistic
+    moved / noise has mean ~1 (calibration within a few %) and a spread not above the Gaussian model's sqrt(2 / D_eff)
+    by more than a loose factor (measured on HyperP width 1: mean 0.9957, sd 0.0034 < sqrt(2/D) = 0.0042).
+    Loose assertions: a short run on a small model."""
+    from tensor_engine import derive_for, parameterize
+    from tensor_engine.geometry import PRESETS
+    from tensor_engine.torch_model import GraphModel, Shape, param_groups
+    from tensor_engine.torch_optim import _angle
+    from tests.models import deep_transformer
+    g = PRESETS["hyperp"]
+    graph = deep_transformer(modern=True)
+    d = derive_for(graph, g.optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, g.optimizer, g.gauge)
+    torch.manual_seed(0)
+    base = {"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
+    model = GraphModel(graph, d, rules, Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    opt = EngineOptimizer(param_groups(model, 1.0, 1e-12, optimizer=g.optimizer), lr_free=True, anytime=True,
+                          window=40, check_every=10)
+    sphere = [p for p, _ in opt.anchors]
+    D = sum(p.numel() for p in sphere)
+    assert math.isclose(opt.null_spread, math.sqrt(2 / D), rel_tol=1e-12)
+    th2 = [math.acos(math.exp(-(2 ** -7 * r * w) ** 2 / 2)) ** 2 for r, w in zip(opt.sphere_ratio, opt.walk_window)]
+    D_eff = sum(th2) ** 2 / sum(t * t / p.numel() for t, p in zip(th2, sphere))
+    assert D_eff <= D * (1 + 1e-12)
+    gen = torch.Generator().manual_seed(3)
+    ratios = []
+    for _ in range(opt.window + opt.settle + 15 * opt.check_every):
+        for p in opt.params:
+            p.grad = torch.randn(p.shape, generator=gen, dtype=p.dtype)
+        opt.step()
+        opt.t0, opt.eta0 = None, None                        # keep measuring after a (spurious) trigger
+        if opt.t % opt.check_every == 0 and opt.t >= opt.window + opt.settle:
+            past = next((snap for s, snap in opt.snapshots if s == opt.t - opt.window), None)
+            if past is None:
+                continue
+            moved = sum(_angle(p, q) ** 2 for p, q in zip(sphere, past))
+            eta_rms = math.sqrt(sum(e * e for e in opt.etas[-opt.window:]) / opt.window)
+            noise = sum(math.acos(math.exp(-(eta_rms * r * w) ** 2 / 2)) ** 2
+                        for r, w in zip(opt.sphere_ratio, opt.walk_window))
+            ratios.append(moved / noise)
+    r = torch.tensor(ratios, dtype=torch.float64)
+    assert len(ratios) >= 10
+    assert abs(r.mean().item() - 1) < 0.1                    # calibrated to a few % (bias -0.44% measured at D = 1e5)
+    assert r.std().item() < 3 * math.sqrt(2 / D_eff)          # the Gaussian model's spread is not exceeded by much

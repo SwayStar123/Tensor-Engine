@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Coefficients.DeepTransformerAdam
 import TensorEngine.Proofs.Coefficients.MlpTanhAdam
 import TensorEngine.Proofs.Coefficients.MlpSiluSgd
 import TensorEngine.Proofs.Coefficients.MlpSigmoidMuon
+import TensorEngine.Proofs.Coefficients.MlpGeluAdam
 
 open MeasureTheory ProbabilityTheory
 
@@ -310,5 +311,9 @@ theorem Coefficients.MlpSiluSgd.nonzero : ∀ θ : ℕ → ℝ, Coefficients.InB
 theorem Coefficients.MlpSigmoidMuon.nonzero : ∀ θ : ℕ → ℝ, Coefficients.InBox Coefficients.MlpSigmoidMuon.certificate.box θ →
     ∀ k ∈ Coefficients.MlpSigmoidMuon.certificate.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0 :=
   (coefficient_certificate_identity_holds _ Coefficients.MlpSigmoidMuon.checks).2
+
+theorem Coefficients.MlpGeluAdam.nonzero : ∀ θ : ℕ → ℝ, Coefficients.InBox Coefficients.MlpGeluAdam.certificate.box θ →
+    ∀ k ∈ Coefficients.MlpGeluAdam.certificate.coefs, k.bound.Mem (k.expr.eval θ) ∧ k.expr.eval θ ≠ 0 :=
+  (coefficient_certificate_identity_holds _ Coefficients.MlpGeluAdam.checks).2
 
 end TensorEngine

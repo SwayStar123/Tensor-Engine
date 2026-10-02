@@ -187,7 +187,120 @@ SIGN_RANK_ONE_ACTION = Claim(
 """,
 )
 
-CLAIMS = (SGD_STEP_TWO_LAYER, TRANSPOSE_REUSE_ACTION, SGD_STEP_CORRELATION, SIGN_RANK_ONE_ACTION)
+# ----- round 3: which input changes attain the spectral gain, and the bound for every input change ----------
+
+TRANSPOSE_REUSE_MIXED = Claim(
+    name="transpose_reuse_mixed",
+    used_by=("validation of rules.propagation_gain (not routed; no new terms: it reads TRANSPOSE_REUSE_ACTION): which "
+             "input changes attain the 'spectral' gain and which get only the 'independent' one"),
+    statement=("A random p x m matrix W (fan_in m, fan_out p; ALL entries independent, in L^4, mean zero, second "
+               "moment s^2, fourth moment mu4) acting (`Ops.linear` k) on an input change that is the sum of a part "
+               "built by backprop through W itself and a part independent of W: dx = `Ops.linearT` k W v + e, with v "
+               "FIXED (independent of W: the gradient-independence approximation) and e independent of W (as a "
+               "vector), square-integrable, mean zero (any law, any correlation among its coordinates). Exactly: "
+               "(1) sum_j E[dx_j^2] = k^2 s^2 m |v|^2 + sum_j E[e_j^2] (no cross term); (2) sum_i E[z_i^2] = "
+               "k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + k^2 s^2 p sum_j E[e_j^2], z = `Ops.linear` k W dx (no cross "
+               "term: E[W_ij W_aj W_ib] E[e_b] = 0). So with rho = k^2 s^2 m |v|^2 / sum_j E[dx_j^2] the share of the "
+               "input change's second moment that is backprop-correlated, the squared RMS gain is exactly "
+               "ms(z)/ms(dx) = k^2 s^2 (rho (m^2/p + m + (mu4/s^4 - 2) m/p) + (1 - rho) m): the 'spectral' gain "
+               "(`transpose_reuse_action`, exponent max(fan_in - fan_out/2, fan_in/2)) differs from the "
+               "'independent' gain (fan_in/2, `linear_init_forward`) only when fan_in > fan_out; then it is attained "
+               "iff rho is bounded below, and the independent one iff rho -> 0 fast enough (rho m/p = O(1)); when "
+               "fan_in <= fan_out the two readings coincide (m^2/p <= m) and every rho gives the same exponent. "
+               "This is the finite-width form of the Tensor Programs decomposition of a "
+               "vector built with one transposed use of W into its W^T-correlated part and an independent part. "
+               "Limits: one transposed use, v fixed; a v that depends on W (a real loss) is not covered."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (m p : ℕ) (k s μ4 : ℝ) (W : Fin p → Fin m → Ω → ℝ) (v : Fin p → ℝ) (e : Fin m → Ω → ℝ),
+  (∀ i j, MemLp (W i j) 4) →
+  iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) →
+  (∀ i j, ∫ ω, W i j ω = 0) →
+  (∀ i j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+  (∀ i j, ∫ ω, (W i j ω) ^ 4 = μ4) →
+  (∀ j, MemLp (e j) 2) →
+  IndepFun (fun ω (q : Fin p × Fin m) => W q.1 q.2 ω) (fun ω j => e j ω) →
+  (∀ j, ∫ ω, e j ω = 0) →
+  ∑ j, ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) v j + e j ω) ^ 2
+      = k ^ 2 * (s ^ 2 * ((m : ℝ) * ∑ i, v i ^ 2)) + ∑ j, ∫ ω, (e j ω) ^ 2 ∧
+  ∑ i, ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => Ops.linearT k (fun i' j' => W i' j' ω) v j + e j ω) i) ^ 2
+      = k ^ 4 * ((m : ℝ) * ((((m : ℝ) + p - 2) * s ^ 4 + μ4) * ∑ i, v i ^ 2))
+        + k ^ 2 * (s ^ 2 * ((p : ℝ) * ∑ j, ∫ ω, (e j ω) ^ 2))
+""",
+)
+
+TRANSPOSE_REUSE_UPPER = Claim(
+    name="transpose_reuse_upper",
+    used_by=("validation of rules.propagation_gain ('spectral', applied to every input change; not routed, no new "
+             "terms): the upper-bound direction for an input change with ANY dependence on W"),
+    statement=("The gain of a random p x m matrix W (fan_in m, fan_out p; all entries independent, in L^4, mean "
+               "zero, second moment s^2, fourth moment mu4) on an input change dx that may depend on W in ANY way "
+               "(no independence hypothesis; dx_j in L^4). (0) For every matrix A and vector u (deterministic): "
+               "|A u|^4 <= |A^T A|_F^2 |u|^4 (two Cauchy-Schwarz steps; the Gram matrix's Frobenius norm bounds the "
+               "squared operator norm). (1) E |W^T W|_F^2 = m p ((m + p - 2) s^4 + mu4) exactly. (2) Hence "
+               "sum_i E[z_i^2] <= k^2 sqrt(m p ((m + p - 2) s^4 + mu4)) sqrt(E[|dx|^4]) for z = `Ops.linear` k W dx "
+               "(Cauchy-Schwarz in L^2). Exponent reading, under two ASSUMPTIONS that are not part of the Lean "
+               "statement: mu4/s^4 = O(1) and E|dx|^4 = Theta((E|dx|^2)^2) (the input change's squared norm "
+               "concentrates); with dx of RMS N^dx: the squared RMS gain is at most k^2 s^2 m sqrt(m (m + p + "
+               "mu4/s^4 - 2) / p), i.e. the gain exponent is at most sigma + factor + fan_in/2 + (fan_in + "
+               "max(fan_in, fan_out) - fan_out)/4 = the rule's spectral gain max(fan_in - fan_out/2, fan_in/2) + "
+               "min(fan_in, fan_out)/4. So in expectation the spectral gain is an upper bound for every input change "
+               "when min(fan_in, fan_out) = 0: at fan_out = 0 (a readout to a fixed number of outputs) this is where "
+               "spectral and independent differ most (by fan_in/2); at fan_in = 0 both readings are 0. When both fans "
+               "grow this bound exceeds it by min(fan_in, fan_out)/4; the tight form is `transpose_reuse_spectral` "
+               "(Gaussian W, with high probability). Not an equality: `transpose_reuse_mixed` gives which changes "
+               "attain it."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (m p : ℕ) (k s μ4 : ℝ) (W : Fin p → Fin m → Ω → ℝ) (dx : Fin m → Ω → ℝ),
+  (∀ i j, MemLp (W i j) 4) →
+  iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) →
+  (∀ i j, ∫ ω, W i j ω = 0) →
+  (∀ i j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) →
+  (∀ i j, ∫ ω, (W i j ω) ^ 4 = μ4) →
+  (∀ j, MemLp (dx j) 4) →
+  (∀ (A : Fin p → Fin m → ℝ) (u : Fin m → ℝ),
+    (∑ i, (∑ j, A i j * u j) ^ 2) ^ 2 ≤ (∑ j, ∑ j', (∑ i, A i j * A i j') ^ 2) * (∑ j, u j ^ 2) ^ 2) ∧
+  ∫ ω, ∑ j, ∑ j', (∑ i, W i j ω * W i j' ω) ^ 2 = (m : ℝ) * p * (((m : ℝ) + p - 2) * s ^ 4 + μ4) ∧
+  ∑ i, ∫ ω, (Ops.linear k (fun i' j => W i' j ω) (fun j => dx j ω) i) ^ 2
+    ≤ k ^ 2 * (Real.sqrt ((m : ℝ) * p * (((m : ℝ) + p - 2) * s ^ 4 + μ4))
+      * Real.sqrt (∫ ω, (∑ j, (dx j ω) ^ 2) ^ 2))
+""",
+)
+
+TRANSPOSE_REUSE_SPECTRAL = Claim(
+    name="transpose_reuse_spectral",
+    used_by=("validation of rules.propagation_gain ('spectral', applied to every input change; not routed, no new "
+             "terms): the tight upper bound, with high probability, for a Gaussian matrix of any shape"),
+    statement=("The operator norm of a RECTANGULAR p x m matrix W of independent N(0, 1) entries (the entry scale s "
+               "sits in the factor k; fan_in m, fan_out p): (1) except on an event of probability at most "
+               "(9 e^-8)^(m+p), |W u|^2 <= 64 (m + p) |u|^2 for EVERY u (1/4-nets of both unit balls with at most "
+               "9^m and 9^p points, the Gaussian tail of u^T W v, a union bound; generalises the square case of area "
+               "Stability, `opNormBound_holds`); (2) hence for an input change dx with ANY dependence on W (no "
+               "hypothesis on dx at all), the executed z = `Ops.linear` k W dx has |z|^2 <= 64 k^2 (m + p) |dx|^2 "
+               "except with probability at most (9 e^-8)^(m+p); (3) 9 e^-8 < 1, so the failure probability decays "
+               "exponentially in m + p. Reading: ms(z)/ms(dx) = (m/p) |z|^2/|dx|^2 <= 64 k^2 (m^2/p + m), so the "
+               "gain exponent is at most factor + sigma + max(fan_in - fan_out/2, fan_in/2): EXACTLY the rule's "
+               "spectral gain (constant 8 in RMS), for every shape, as a high-probability statement (no expectation "
+               "is claimed: on the exponentially small bad event dx is unconstrained). With `transpose_reuse_action` "
+               "(attained in expectation by dx = W^T dy) the spectral reading is tight. Gaussian entries are "
+               "assumed (the tail bound uses the Gaussian law)."),
+    terms=(),
+    lean_identity=PROBABILITY + """
+  (m p : ℕ) (k : ℝ) (W : Fin p → Fin m → Ω → ℝ) (dx : Fin m → Ω → ℝ),
+  iIndepFun (fun q : Fin p × Fin m => W q.1 q.2) →
+  (∀ i j, HasLaw (W i j) (gaussianReal 0 1)) →
+  volume {ω | ¬ ∀ u : Fin m → ℝ, ∑ i, (∑ j, W i j ω * u j) ^ 2 ≤ 64 * ((m : ℝ) + p) * ∑ j, u j ^ 2}
+      ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p)) ∧
+  volume {ω | 64 * k ^ 2 * ((m : ℝ) + p) * ∑ j, (dx j ω) ^ 2
+      < ∑ i, (Ops.linear k (fun i' j => W i' j ω) (fun j => dx j ω) i) ^ 2}
+      ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p)) ∧
+  9 * Real.exp (-8) < 1
+""",
+)
+
+CLAIMS = (SGD_STEP_TWO_LAYER, TRANSPOSE_REUSE_ACTION, SGD_STEP_CORRELATION, SIGN_RANK_ONE_ACTION,
+          TRANSPOSE_REUSE_MIXED, TRANSPOSE_REUSE_UPPER, TRANSPOSE_REUSE_SPECTRAL)
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ("transpose_reuse_mean",)

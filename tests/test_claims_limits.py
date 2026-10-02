@@ -23,6 +23,7 @@ from tensor_engine.claims import (LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMI
                                   NETSOR_MASTER_THEOREM)
 from tensor_engine.graph import Graph
 from tests.models import mlp
+from tests.patching import patch_claim
 
 F = Fraction
 
@@ -111,9 +112,9 @@ def test_claim_coefficients_drive_the_linear_forward_rule(monkeypatch):
     n = Mono.of(width=1)
     p = rules.ParamScales(-(n / 2), None)
     assert rules.forward(op, [Mono()], p, _Ctx()) == [Mono()]
-    monkeypatch.setattr(rules, "LINEAR_INIT_FORWARD",
-                        _with_terms(LINEAR_INIT_FORWARD, ((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)),
-                                                           ("factor", F(1))),)))
+    patch_claim(monkeypatch, rules, "LINEAR_INIT_FORWARD",
+                             _with_terms(LINEAR_INIT_FORWARD, ((("sigma", F(1)), ("fan_in", F(1)), ("x", F(1)),
+                                                                ("factor", F(1))),)))
     assert rules.forward(op, [Mono()], p, _Ctx()) == [n / 2]
 
 

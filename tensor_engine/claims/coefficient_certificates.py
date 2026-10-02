@@ -19,9 +19,11 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   std[p] x base gain (1/sqrt(base fan-in) for dense inputs, 1 for one-hot ones; `torch_ops.weight_std`); coordinates
   Gaussian (exact for a fixed input, in the width limit otherwise: assumption `gp_limit`), E|y| = sqrt(2 ms / pi);
 * zero-init bias: the identity at init; relu of a Gaussian: ms / 2, E|y| = sqrt(ms / pi) (`act_relu_forward`);
-  tanh / silu / sigmoid of an exact Theta(1) Gaussian of variance v: ms = E phi(sqrt(v) Z)^2, a Gaussian-moment atom
-  with rational brackets (`act_gaussian_brackets`; Lean `ActLower.bracketOk`), E|y| >= ms for tanh / sigmoid
-  (|phi| <= 1; assumption-labelled `elementary_sup_bounds`, not a Lean claim);
+  tanh / silu / sigmoid / gelu of an exact Theta(1) Gaussian of variance v: ms = E phi(sqrt(v) Z)^2, a Gaussian-moment
+  atom with rational brackets (`act_gaussian_brackets`; Lean `ActLower.bracketOk`), E|y| >= ms for tanh / sigmoid
+  (|phi| <= 1; assumption-labelled `elementary_sup_bounds`, not a Lean claim); silu / gelu of any centred Gaussian
+  (also a lower-bound reading, any scale): v/4 <= ms <= v/2 (`act_silu_lower`, `act_gelu_lower`), and
+  E|y| = E|z|/2 = sqrt(v / (2 pi)) (`act_abs_mean`), both monotone in v;
 * rms norm over a growing dim: ms = g^2 c / (c + eps_norm) (`rms_norm_output`), a lower bound when c is
   (`rms_norm_output_lower`: x / (x + eps) increases);
 * stream / residual at init: at least the stream's first term (orthogonal branches, `residual_forward`): a lower bound;
@@ -31,8 +33,9 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   over V classes: ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`);
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
   `gradient_independence`); relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
-  tanh / sigmoid / silu backward: ms(g) E phi'(z)^2 (`act_backward_lower` (1), a Gaussian-moment atom),
-  E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 11/10; `elementary_sup_bounds`).
+  tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
+  Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
+  E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 11/10: `elementary_sup_bounds`; gelu 5/4: proved, `act_gelu_exact`).
 
 First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k):
 
@@ -64,17 +67,20 @@ contains 0 (eps), where x * x^-1 = 1 fails at x = 0.
 What is not certified, and why, is reported per target (`format_report`): witness paths through local / propagated / grown
 / stream rows (e.g. a readout init binding through the change of a relu layer, a Gaussian-CDF integral), assumption
 rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP training limit), ops
-without a closed-form constant (gelu forward and backward, the mean |silu| an Adam bound needs, norms over a fixed dim, norm / softmax backward, Theta(1)
+without a closed-form constant (norms over a fixed dim, norm / softmax backward, Theta(1)
 logits), and Adam steps whose eps is not dominated or matched by the gradient.
+
+This module is general: it certifies whatever derivation it is given (`certify_derivation`) and renders it
+(`render_lean_file`). Which derivations are certified (the reference models of tests/) and the CLI that writes
+formal/TensorEngine/Proofs/Coefficients/<Name>.lean live in tools/coefficient_certificates.py:
 
     python -m tensor_engine.claims.coefficient_certificates [--write] [--report]
 
-prints (or writes) formal/TensorEngine/Proofs/Coefficients/<Name>.lean for every derivation in `CERTIFIED`; --report
-prints the per-target report.
+prints (or writes) the file of every certified derivation; --report prints the per-target report (the `__main__`
+entry below just calls the tool).
 """
 from __future__ import annotations
 
-import argparse
 import math
 import re
 from dataclasses import dataclass, field
@@ -92,8 +98,20 @@ PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))
 NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
 NS_BAND = (Fraction(17, 25), Fraction(121, 100))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
-# sup |phi'| of the activations with Gaussian derivative brackets (elementary; silu' peaks at ~1.0998)
-SUP_DERIVATIVE = {"tanh": Fraction(1), "sigmoid": Fraction(1, 4), "silu": Fraction(11, 10)}
+# sup |phi'| of the activations with Gaussian derivative brackets (elementary; silu' peaks at ~1.0998; gelu's 5/4 is
+# proved, act_gelu_exact: -1/4 <= gelu' <= 5/4)
+SUP_DERIVATIVE = {"tanh": Fraction(1), "sigmoid": Fraction(1, 4), "silu": Fraction(11, 10), "gelu": Fraction(5, 4)}
+SUP_PROVED = {"gelu": "act_gelu_exact"}     # proved sups (the claim): no `elementary_sup_bounds` assumption
+# activations whose Gaussian moments are bracketed at EVERY variance v (z ~ N(0, v), symmetric): E phi(z)^2 in
+# [lo v, hi v] (act_silu_lower, act_gelu_lower), so a lower / upper bound on the pre-activation's variance gives one
+# on the output's; E|phi(z)| = E|z| / 2 exactly (act_abs_mean); E phi'(z)^2 in [lo', hi'] (act_backward_lower /
+# act_gelu_backward_lower, the v-free brackets siluD / geluD of act_gaussian_brackets)
+LINEAR_FORWARD = {"silu": ("act_silu_lower", act_lower.ACT_SILU_LOWER.value("lower_coef"),
+                           act_lower.ACT_SILU_LOWER.value("upper_coef")),
+                  "gelu": ("act_gelu_lower", act_lower.ACT_GELU_LOWER.value("lower_coef"),
+                           act_lower.ACT_GELU_LOWER.value("upper_coef"))}
+FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("silu_d", 0)),
+                   "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
 Expr = tuple   # ("lit", q) | ("theta", name) | ("add", a, b) | ("mul", a, b) | ("neg", a) | ("inv", a) | ("pi",)
 #                | ("sqrt", a, out) | ("gauss", moment, a, out): out = (lo, hi), or None before `annotate`; a gauss
@@ -432,7 +450,10 @@ def point_of(names) -> dict[str, float]:
 class Reading:
     """Limit coefficient of a tensor's (or gradient's) mean square, ms ~ c N^e: ``ms`` a lower bound (exact iff
     ``ms_hi is ms``), ``ms_hi`` an upper bound (None: unknown), ``abs`` a lower bound on the mean absolute value
-    (None: unknown), the law of a coordinate, and the claims / assumptions the reading rests on."""
+    (None: unknown), the law of a coordinate, and the claims / assumptions the reading rests on. Law "gaussian" means a
+    CENTRED Gaussian coordinate (every producer of it: a random linear map's output, a norm or attention average of
+    centred Gaussians, a residual sum whose summands all are; the silu / gelu readings need the centring).
+    ``abs_cites``: further claims only the mean-|.| reading ``abs`` rests on (cited where it is used: Adam)."""
     ms: Q
     ms_hi: Q | None
     abs: Q | None
@@ -440,6 +461,7 @@ class Reading:
     cites: tuple[str, ...] = ()
     assumptions: tuple[str, ...] = ()
     nz: "Q | None" = None          # upper bound on the limit fraction of nonzero coordinates (None: 1)
+    abs_cites: tuple[str, ...] = ()
 
     @property
     def nonzero(self) -> "Q":
@@ -524,7 +546,7 @@ class Config:
 
 # ----- forward (init) -----------------------------------------------------------------------------------------
 
-def _forward(op: Op, xs: list, cfg: Config):
+def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
     k, p = op.kind, op.param.name if op.param is not None else None
     # a residual's lower bound reads only its stream (the branch is orthogonal at init) and attend's only its values
     # (sum_k p_k^2 >= 1 / K for any weights), so the other input may be unavailable; every other reading needs all
@@ -548,7 +570,7 @@ def _forward(op: Op, xs: list, cfg: Config):
         if cfg.d.params[p].sigma is not None:
             return Unavailable(f"{op.output.name}: random bias (no reading)")
         x = xs[0]
-        return Reading(x.ms, x.ms_hi, x.abs, x.law, x.cites + ("add_forward",), x.assumptions, x.nz)
+        return Reading(x.ms, x.ms_hi, x.abs, x.law, x.cites + ("add_forward",), x.assumptions, x.nz, x.abs_cites)
     if k == "act":
         fn, x = op.attrs["fn"], xs[0]
         if fn == "identity":
@@ -558,16 +580,27 @@ def _forward(op: Op, xs: list, cfg: Config):
             return _reading(half * x.ms, None if x.ms_hi is None else half * x.ms_hi, "half_gaussian",
                             x.cites + ("act_relu_forward",), x.assumptions, exact=x.exact, nz=half)
         kind = act_lower.MOMENTS.get(fn, (None, None))[0]
+        # silu / gelu: E|phi(z)| = E|z| / 2 = sqrt(v / (2 pi)) (act_abs_mean), monotone in v, so a lower bound on the
+        # variance gives one
+        half_abs = (Q(sqrt(mul(lit(Fraction(1, 2)), x.ms.e, inv(PI))), x.ms.x / 2)
+                    if fn in LINEAR_FORWARD and x.law == "gaussian" else None)
         if kind is not None and x.law == "gaussian" and x.exact and x.ms.x == Mono():
             # E phi(z)^2 at the pre-activation's variance: a Gaussian-moment atom (exact value, rational brackets)
             ms = Q(gauss(kind, x.ms.e))
-            # |tanh|, |sigmoid| <= 1, so E|phi| >= E phi^2 (elementary); silu is unbounded: no mean |.| reading
-            abs_ = ms if fn in ("tanh", "sigmoid") else None
+            # |tanh|, |sigmoid| <= 1, so E|phi| >= E phi^2 (elementary)
+            abs_ = ms if fn in ("tanh", "sigmoid") else half_abs
             return Reading(ms, ms, abs_, "other", x.cites + ("act_gaussian_brackets",),
-                           x.assumptions + (("elementary_sup_bounds",) if abs_ is not None else ()))
+                           x.assumptions + (("elementary_sup_bounds",) if fn in ("tanh", "sigmoid") else ()),
+                           abs_cites=("act_abs_mean",) if half_abs is not None else ())
+        if fn in LINEAR_FORWARD and x.law == "gaussian":
+            # any variance, a lower (upper) bound on it: lo v <= E phi(z)^2 <= hi v
+            claim, lo, hi = LINEAR_FORWARD[fn]
+            return Reading(x.ms.scale(lo), None if x.ms_hi is None else x.ms_hi.scale(hi), half_abs, "other",
+                           x.cites + (claim,), x.assumptions, abs_cites=("act_abs_mean",))
         return Unavailable(f"{op.output.name}: {fn} forward of a {x.law}{'' if x.exact else ' lower-bound'} input "
                            f"(scale {x.ms.x}): no closed-form moment (act_gaussian_brackets covers tanh / silu / "
-                           "sigmoid of an exact Theta(1) Gaussian)")
+                           "sigmoid / gelu of an exact Theta(1) Gaussian; act_silu_lower / act_gelu_lower silu and "
+                           "gelu of any centred Gaussian)")
     if k == "norm":
         x = xs[0]
         if op.attrs.get("norm_kind", "rms") != "rms":
@@ -583,14 +616,17 @@ def _forward(op: Op, xs: list, cfg: Config):
         law = "gaussian" if x.law == "gaussian" else "other"
         return _reading(g2 * m, g2, law, cites + ("rms_norm_output", "rms_norm_output_lower"), assumptions)
     if k == "stream":
+        # the stream at a typical layer: its start plus the branches of the earlier blocks (the residual ops on it),
+        # a centred Gaussian only if all of them are (`forward_readings` marks the streams with another branch)
         x = xs[0]
-        return _reading(x.ms, None, x.law, x.cites + ("residual_forward",),
-                        x.assumptions + ("gp_limit",))
+        law = "gaussian" if x.law == "gaussian" and op.output.name not in non_gaussian_streams else "other"
+        return _reading(x.ms, None, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
     if k == "residual":
         if op.attrs.get("normalized"):
             return Unavailable(f"{op.output.name}: normalised residual (no reading)")
-        x = xs[0]
-        return _reading(x.ms, None, x.law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+        x, b = xs
+        law = "gaussian" if x.law == "gaussian" and isinstance(b, Reading) and b.law == "gaussian" else "other"
+        return _reading(x.ms, None, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
     if k == "reshape":
         return xs[0]
     if k == "softmax":
@@ -616,6 +652,21 @@ def _norm_ratio(x: Reading) -> Q | Unavailable:
 
 
 def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
+    """Readings of every tensor at init. A stream's typical-layer reading is a centred Gaussian only if every branch
+    added to it is one; the branches come after the stream in the graph, so the readings are recomputed with the
+    streams that have another branch marked (monotone: at most one pass per stream)."""
+    non_gaussian: set[str] = set()
+    while True:
+        out = _forward_pass(cfg, frozenset(non_gaussian))
+        bad = {Graph.stream_of(op.inputs[0]).name for op in cfg.graph.ops
+               if op.kind == "residual" and not op.attrs.get("normalized")
+               and not (isinstance(out[op.inputs[1].name], Reading) and out[op.inputs[1].name].law == "gaussian")}
+        if bad <= non_gaussian:
+            return out
+        non_gaussian |= bad
+
+
+def _forward_pass(cfg: Config, non_gaussian_streams) -> dict[str, Reading | Unavailable]:
     out: dict[str, Reading | Unavailable] = {}
     for t in cfg.graph.tensors.values():
         if t.producer is not None:
@@ -626,7 +677,7 @@ def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
         else:
             out[t.name] = Unavailable(f"{t.name}: dense input (its constants are data, not in the configuration)")
     for op in cfg.graph.ops:
-        out[op.output.name] = _forward(op, [out[t.name] for t in op.inputs], cfg)
+        out[op.output.name] = _forward(op, [out[t.name] for t in op.inputs], cfg, non_gaussian_streams)
     return out
 
 
@@ -667,14 +718,27 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
                         g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero)
     if k == "act" and op.attrs["fn"] in SUP_DERIVATIVE:
         fn, x = op.attrs["fn"], fwd[op.inputs[0].name]
-        if isinstance(x, Unavailable) or x.law != "gaussian" or not x.exact or x.ms.x != Mono():
+        sup_assumption = () if fn in SUP_PROVED else ("elementary_sup_bounds",)
+        sup_cite = (SUP_PROVED[fn],) if fn in SUP_PROVED else ()          # the claim proving sup|phi'|
+        if isinstance(x, Unavailable) or x.law != "gaussian":
+            return Unavailable(f"{fn} backward at {op.output.name}: needs a centred Gaussian pre-activation")
+        lower_claim = "act_gelu_backward_lower" if fn == "gelu" else "act_backward_lower"
+        if x.exact and x.ms.x == Mono():
+            moment = Q(gauss(act_lower.MOMENTS[fn][1], x.ms.e))      # E phi'(z)^2
+            ms = g.ms * moment                                       # (1) of the lower claim: exact under independence
+            abs_ = None if g.abs is None else g.abs * moment * C(1 / SUP_DERIVATIVE[fn])   # E|phi'| >= E phi'^2 / sup
+            return Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
+                           g.cites + (lower_claim, "act_gaussian_brackets"),
+                           g.assumptions + ("gradient_independence",) + sup_assumption, g.nz,
+                           g.abs_cites + sup_cite if abs_ is not None else ())
+        if fn not in FLAT_DERIVATIVE:
             return Unavailable(f"{fn} backward at {op.output.name}: needs an exact Theta(1) Gaussian pre-activation")
-        moment = Q(gauss(act_lower.MOMENTS[fn][1], x.ms.e))      # E phi'(z)^2
-        ms = g.ms * moment                                       # act_backward_lower (1): exact under independence
-        abs_ = None if g.abs is None else g.abs * moment * C(1 / SUP_DERIVATIVE[fn])   # E|phi'| >= E phi'^2 / sup|phi'|
-        return Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
-                       g.cites + ("act_backward_lower", "act_gaussian_brackets"),
-                       g.assumptions + ("gradient_independence", "elementary_sup_bounds"), g.nz)
+        claim, lo, hi = FLAT_DERIVATIVE[fn]                  # lo <= E phi'(z)^2 <= hi at every variance
+        abs_ = None if g.abs is None else g.abs * C(lo / SUP_DERIVATIVE[fn])
+        return Reading(g.ms.scale(lo), None if g.ms_hi is None else g.ms_hi.scale(hi), abs_, "other",
+                       g.cites + (claim, "act_gaussian_brackets"),
+                       g.assumptions + ("gradient_independence",) + sup_assumption, g.nz,
+                       g.abs_cites + sup_cite if abs_ is not None else ())
     if k == "norm":
         return Unavailable(f"backward through {op.output.name}: norm backward has only an init lower bound "
                            "(rms_norm_backward_lower_init), no law of the input gradient")
@@ -738,15 +802,23 @@ def _op_of(graph: Graph, param: str) -> Op:
     return next(op for op in graph.ops if op.param is not None and op.param.name == param)
 
 
-def _transform(optimizer, param) -> str:
-    name = getattr(optimizer, "name", "")
-    if name == "sgd":
-        return "sgd"
-    if name == "adam":
-        return "adam"
-    if name == "muon":
-        return "muon" if param.is_matrix else "adam"     # torch_precond: Muon runs Adam on vectors
-    raise NotImplementedError(f"no first-step coefficient for optimizer {name!r}")
+def _transform(optimizer, op: Op, graph: Graph) -> str:
+    """The first-step coefficient family of the transform the parameter's updates run (the optimizer's own
+    `transform_for`, so e.g. Muon's vectors run its vector rule, Adam): SGD (Identity), Adam (damped Elementwise,
+    power 1) or Muon (Orthogonal). Other transforms and constrained (manifold) parameters have none."""
+    from ..calculus import Elementwise, Identity, Orthogonal     # lazy: the calculus imports the claims
+    from ..param_geometry import param_geometry
+    param = op.param
+    geometry = param_geometry(graph)[param.name]
+    transform = optimizer.transform_for(param, geometry)
+    if optimizer.manifold_for(param, geometry) is None:
+        if isinstance(transform, Identity):
+            return "sgd"
+        if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
+            return "adam"
+        if isinstance(transform, Orthogonal):
+            return "muon"
+    raise NotImplementedError(f"no first-step coefficient for transform {transform!r} of {param.name}")
 
 
 def _pairing(eta: Q, fan: Q, k: Q, a_delta: Q, a_x: Q, nz: Q, eps: Q | None, b_delta: Q):
@@ -765,7 +837,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
     if delta is None or isinstance(delta, Unavailable):
         t.reason = f"gradient of {op.output.name}: " + (delta.reason if delta is not None else "not reached")
         return
-    kind = _transform(optimizer, op.param)
+    kind = _transform(optimizer, op, cfg.graph)
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
     if op.kind == "linear":
         x = fwd[op.inputs[0].name]
@@ -808,7 +880,7 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
             side.append(Entry(f"{t.target} side: k E|delta| E|x| - nz eps > 0 (Adam step 1 pairing bound valid)",
                               bracket.e, side=True))
         exact = False
-        cites += ("first_step_descent", "adam_first_step_pairing")
+        cites += delta.abs_cites + (() if x is None else x.abs_cites) + ("first_step_descent", "adam_first_step_pairing")
     elif kind == "muon" and op.kind == "linear":
         s = Q(theta("ns_gain"))
         coef = k.sq() * eta.sq() * s.sq() * fan_in * x.ms * fan_out.inv()
@@ -956,50 +1028,16 @@ def verify(cert: Certificate) -> list[str]:
     return problems
 
 
-# ----- the certified derivations -----------------------------------------------------------------------------
+# ----- certifying a derivation ------------------------------------------------------------------------------
 
-CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon")
-# MLPs with a bounded activation (Gaussian-moment atoms), not among the solver certificates' derivations
-ACTIVATION_MLPS = {"MlpTanhAdam": "tanh", "MlpSiluSgd": "silu", "MlpSigmoidMuon": "sigmoid"}
-
-
-def _optimizers():
-    """The optimizer descriptor of each certified derivation. Muon is the rank-one one (`Orthogonal(rank="one")`):
-    the certificates' configuration is one sample and one position, a rank-one gradient (finding R1: full-rank Muon's
-    entry scale is not attained there, its action is; the lr is the same)."""
-    from .. import ADAM, SGD
-    from ..calculus import Chain, Orthogonal
-    muon = Chain(Orthogonal(rank="one"), "muon")
-    return {"MlpSgd": SGD, "MlpAdam": ADAM, "MlpMuon": muon, "DeepTransformerAdam": ADAM, "MlpTanhAdam": ADAM,
-            "MlpSiluSgd": SGD, "MlpSigmoidMuon": muon}
-
-
-def certify(name: str, run=None, optimizer=None):
-    """(description, derivation, targets, certificate) for one derivation. ``run`` / ``optimizer`` default to the
-    solver certificates' derivation of that name (`solver_certificates._derivations`), re-derived with this module's
-    optimizer descriptor where it differs (Muon: rank one)."""
+def certify_derivation(run, optimizer):
+    """(derivation, targets, certificate) for the derivation ``run()`` (a call of derive) under ``optimizer``."""
     from .. import nondegeneracy as nd
     from ..parameterize import parameterize
-    from ..solve import derive_for
-    from . import solver_certificates as sc
-    description = name
-    optimizer = optimizer or _optimizers()[name]
-    if run is None and name in ACTIVATION_MLPS:
-        from tests.models import mlp           # the reference models, as solver_certificates (run from the repo root)
-        graph = mlp(act=ACTIVATION_MLPS[name])
-        description = f"derive_for(mlp(act={ACTIVATION_MLPS[name]!r}), {optimizer.name}" + (
-            ", rank one)" if optimizer.name == "muon" else ")")
-        run = lambda: derive_for(graph, optimizer)    # noqa: E731
-    if run is None:
-        description, run = sc._derivations()[name]
-        if name == "MlpMuon":
-            graph = run().graph
-            description = "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))"
-            run = lambda: derive_for(graph, optimizer)    # noqa: E731
     derivation, onset, _, reports = nd.nondegeneracy(run)
     rules = parameterize(derivation, optimizer)
     tgts = targets(derivation, rules, optimizer, reports, onset)
-    return description, derivation, tgts, build(tgts)
+    return derivation, tgts, build(tgts)
 
 
 # ----- Lean rendering --------------------------------------------------------------------------------------------
@@ -1040,8 +1078,9 @@ def _comment(s: str) -> str:
     return re.sub(r"-/|/-", "_", s)
 
 
-def lean_file(name: str) -> str:
-    description, _, tgts, cert = certify(name)
+def render_lean_file(name: str, description: str, tgts: list[Target], cert: Certificate) -> str:
+    """formal/TensorEngine/Proofs/Coefficients/<name>.lean for a certified derivation (``description``: how it is
+    called), after verifying its certificate."""
     problems = verify(cert)
     if problems:
         raise ValueError(f"{name}: invalid coefficient certificate: {problems}")
@@ -1096,10 +1135,6 @@ def lean_file(name: str) -> str:
     return "\n".join(lines)
 
 
-def files() -> dict[Path, str]:
-    return {CERT_DIR / f"{name}.lean": lean_file(name) for name in CERTIFIED}
-
-
 # ----- report ---------------------------------------------------------------------------------------------------
 
 def format_report(name: str, tgts: list[Target], cert: Certificate) -> str:
@@ -1119,23 +1154,41 @@ def format_report(name: str, tgts: list[Target], cert: Certificate) -> str:
     return "\n".join(lines)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true", help="write the certificate files that changed")
-    ap.add_argument("--report", action="store_true", help="print the per-target report")
-    args = ap.parse_args()
-    if args.report:
-        for name in CERTIFIED:
-            _, _, tgts, cert = certify(name)
-            print(format_report(name, tgts, cert))
-        return
-    for path, text in files().items():
-        if not args.write:
-            print(f"-- {path}\n{text}")
-        elif not path.exists() or path.read_text(encoding="utf-8") != text:
-            path.write_text(text, encoding="utf-8", newline="\n")
-            print(f"wrote {path}")
+# ----- compatibility shims ------------------------------------------------------------------------------
+# The certified derivations need the reference models of tests/, so they live in tools/coefficient_certificates.py.
+# These lazy delegates keep the old names importable here. New code imports tools.
+
+def __getattr__(name: str):
+    if name in ("CERTIFIED", "ACTIVATION_MLPS"):
+        import tools.coefficient_certificates as tool
+        return getattr(tool, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-if __name__ == "__main__":
+def _optimizers():
+    """Compatibility shim: `tools.coefficient_certificates.optimizers`."""
+    from tools.coefficient_certificates import optimizers
+    return optimizers()
+
+
+def certify(name: str, run=None, optimizer=None):
+    """Compatibility shim: `tools.coefficient_certificates.certify`."""
+    from tools.coefficient_certificates import certify
+    return certify(name, run, optimizer)
+
+
+def lean_file(name: str) -> str:
+    """Compatibility shim: `tools.coefficient_certificates.lean_file`."""
+    from tools.coefficient_certificates import lean_file
+    return lean_file(name)
+
+
+def files() -> dict[Path, str]:
+    """Compatibility shim: `tools.coefficient_certificates.files`."""
+    from tools.coefficient_certificates import files
+    return files()
+
+
+if __name__ == "__main__":   # CLI convenience (the command named in the generated files): runs the tool
+    from tools.coefficient_certificates import main
     main()

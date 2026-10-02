@@ -1,0 +1,94 @@
+"""The certified derivations and the CLI of the coefficient certificates (`tensor_engine.claims.coefficient_certificates`).
+
+The certificate machinery (readings, targets, the interval checker, the Lean rendering, the report) is general and
+lives in the package; which derivations get certified is a choice of reference models (tests/models.py and the
+solver certificates' derivations, tools/solver_certificates.py), so it lives here, outside the engine.
+
+    python tools/coefficient_certificates.py [--write] [--report]
+    python -m tensor_engine.claims.coefficient_certificates [--write] [--report]   # the same (the command the files name)
+
+prints (or writes) formal/TensorEngine/Proofs/Coefficients/<Name>.lean for every derivation in `CERTIFIED`; --report
+prints the per-target report.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from tensor_engine.claims.coefficient_certificates import (  # noqa: E402
+    CERT_DIR, certify_derivation, format_report, render_lean_file)
+
+CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon",
+             "MlpGeluAdam")
+# MLPs with a bounded activation (Gaussian-moment atoms), not among the solver certificates' derivations
+ACTIVATION_MLPS = {"MlpTanhAdam": "tanh", "MlpSiluSgd": "silu", "MlpSigmoidMuon": "sigmoid", "MlpGeluAdam": "gelu"}
+
+
+def optimizers():
+    """The optimizer descriptor of each certified derivation. Muon is the rank-one one (`Orthogonal(rank="one")`):
+    the certificates' configuration is one sample and one position, a rank-one gradient (finding R1: full-rank Muon's
+    entry scale is not attained there, its action is; the lr is the same)."""
+    from tensor_engine import ADAM, SGD
+    from tensor_engine.calculus import Chain, Orthogonal
+    muon = Chain(Orthogonal(rank="one"), "muon")
+    return {"MlpSgd": SGD, "MlpAdam": ADAM, "MlpMuon": muon, "DeepTransformerAdam": ADAM, "MlpTanhAdam": ADAM,
+            "MlpSiluSgd": SGD, "MlpSigmoidMuon": muon, "MlpGeluAdam": ADAM}
+
+
+def certify(name: str, run=None, optimizer=None):
+    """(description, derivation, targets, certificate) for one derivation. ``run`` / ``optimizer`` default to the
+    solver certificates' derivation of that name (`tools.solver_certificates.derivations`), re-derived with this
+    module's optimizer descriptor where it differs (Muon: rank one)."""
+    from tensor_engine.solve import derive_for
+    from tools.solver_certificates import derivations
+    description = name
+    optimizer = optimizer or optimizers()[name]
+    if run is None and name in ACTIVATION_MLPS:
+        from tests.models import mlp
+        graph = mlp(act=ACTIVATION_MLPS[name])
+        description = f"derive_for(mlp(act={ACTIVATION_MLPS[name]!r}), {optimizer.name}" + (
+            ", rank one)" if optimizer.name == "muon" else ")")
+        run = lambda: derive_for(graph, optimizer)    # noqa: E731
+    if run is None:
+        description, run = derivations()[name]
+        if name == "MlpMuon":
+            graph = run().graph
+            description = "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))"
+            run = lambda: derive_for(graph, optimizer)    # noqa: E731
+    return (description, *certify_derivation(run, optimizer))
+
+
+def lean_file(name: str) -> str:
+    description, _, tgts, cert = certify(name)
+    return render_lean_file(name, description, tgts, cert)
+
+
+def files() -> dict[Path, str]:
+    return {CERT_DIR / f"{name}.lean": lean_file(name) for name in CERTIFIED}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--write", action="store_true", help="write the certificate files that changed")
+    ap.add_argument("--report", action="store_true", help="print the per-target report")
+    args = ap.parse_args()
+    if args.report:
+        for name in CERTIFIED:
+            _, _, tgts, cert = certify(name)
+            print(format_report(name, tgts, cert))
+        return
+    for path, text in files().items():
+        if not args.write:
+            print(f"-- {path}\n{text}")
+        elif not path.exists() or path.read_text(encoding="utf-8") != text:
+            path.write_text(text, encoding="utf-8", newline="\n")
+            print(f"wrote {path}")
+
+
+if __name__ == "__main__":
+    main()

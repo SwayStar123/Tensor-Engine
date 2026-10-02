@@ -11,7 +11,13 @@ namespace TensorEngine
 #print axioms act_silu_lower_scaling_holds
 #print axioms act_backward_lower_identity_holds
 #print axioms act_backward_lower_scaling_holds
+#print axioms act_gelu_lower_identity_holds
+#print axioms act_gelu_lower_scaling_holds
+#print axioms act_gelu_backward_lower_identity_holds
+#print axioms act_gelu_backward_lower_scaling_holds
+#print axioms act_abs_mean_identity_holds
 #print axioms act_gaussian_brackets_identity_holds
+#print axioms normal_cdf_brackets_identity_holds
 #print axioms act_kernel_pos_identity_holds
 #print axioms ActLower.tanh_sq_lower_moments
 #print axioms ActLower.silu_sq_lower_moments
@@ -29,5 +35,12 @@ namespace TensorEngine
 #print axioms ActLower.bracketOk_sound
 #print axioms ActLower.vjp_sq_indep
 #print axioms ActLower.kernel_pos
+#print axioms Gelu.gauss_gelu_sq
+#print axioms Gelu.gauss_geluVjp_sq
+#print axioms Gelu.gelu_sq_lower_moments
+#print axioms Gelu.geluVjp_sq_indep
+#print axioms Gelu.kernel_pos_gelu
+#print axioms ActLower.alt_bound
+#print axioms ActLower.integral_bounds
 
 end TensorEngine

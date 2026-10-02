@@ -2,7 +2,8 @@
 on Float by `primcheck_elementwise`, helpers: tests/lean_runner.py) against the torch computations the engine
 executes (float64):
 
-  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu) and their backward maps against `torch.autograd` of it;
+  * activations: `torch_ops.act` (relu, tanh, sigmoid, silu, exact gelu with a Lean-computed erf) and their backward
+    maps against `torch.autograd` of it;
   * `torch_ops.bias`, `torch_ops.gain` (parameter tiled along x's suffix), `torch_ops.residual` (and L of them in a
     row), `torch_ops.normalized_residual`; the `add`, `mul`, `scale`, `offset` ops (GraphModel executes them as
     the torch expressions `a + b`, `a * b`, `x * factor`; there is no torch_ops function for them), and the mul
@@ -26,7 +27,7 @@ from tests.lean_runner import randn as _randn
 pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
 
 EPS = 1e-12      # torch_ops.normalized_residual's default
-FNS = ["relu", "tanh", "sigmoid", "silu"]
+FNS = ["relu", "tanh", "sigmoid", "silu", "gelu"]
 
 
 @pytest.fixture(scope="module")
@@ -85,6 +86,39 @@ def test_activation_backward(lean):
     (zero,) = lean([["act_vjp", "relu", "3", *floats(torch.ones(3, dtype=torch.float64)),
                      *floats(torch.tensor([0.0, 1.0, -1.0], dtype=torch.float64))]])
     assert zero.tolist() == [0.0, 1.0, 0.0]
+
+
+def test_gelu_dense(lean):
+    """Exact GELU: Lean computes erf itself (`Ops.floatErf`: Maclaurin series for |t| < 1, Laplace's continued
+    fraction for erfc on 1 <= |t| < 6, +-1 beyond; Lean's Float has no erf), torch calls libm / Sleef. A dense grid
+    across the three regimes and their switch points (x = sqrt(2) t at t = 1, 6), forward and backward, at a
+    tolerance 100x tighter than the other ops' (the Float erf is validated numerically only)."""
+    grid = torch.linspace(-12.0, 12.0, 4801, dtype=torch.float64)
+    s2 = 2.0 ** 0.5
+    edges = torch.tensor([s2 * t + d for t in (-6.0, -1.0, 1.0, 6.0) for d in (-1e-12, 0.0, 1e-12)]
+                         + [-1e-300, 0.0, 1e-300, -40.0, 40.0, -700.0, 700.0], dtype=torch.float64)
+    x = torch.cat([grid, edges])
+    dy = torch.ones_like(x)
+    (fwd,) = lean([["act", "gelu", str(x.numel()), *floats(x)]])
+    (bwd,) = lean([["act_vjp", "gelu", str(x.numel()), *floats(dy), *floats(x)]])
+    (grad,) = _grad(lambda t: torch_ops.act(t, "gelu"), [x], dy, [0])
+    _check([fwd, bwd], [torch_ops.act(x, "gelu"), grad], "gelu dense", tol=1e-14)
+    # gelu is x Phi(x), not silu, nor the tanh approximation (which differs by up to ~5e-4)
+    assert (fwd - torch.nn.functional.gelu(x, approximate="tanh")).abs().max() > 1e-4
+
+
+def test_gelu_against_high_precision(lean):
+    """The Lean Float GELU (its own erf) against x Phi(x) and Phi(x) + x phi(x) in 40-digit arithmetic (mpmath; skipped
+    if absent): within 1e-15 relative (measured ~3.7e-16 forward, ~2.7e-16 backward; torch's own is ~6e-16)."""
+    mpmath = pytest.importorskip("mpmath")
+    mpmath.mp.dps = 40
+    x = torch.linspace(-12.0, 12.0, 6001, dtype=torch.float64)
+    (fwd,) = lean([["act", "gelu", str(x.numel()), *floats(x)]])
+    (bwd,) = lean([["act_vjp", "gelu", str(x.numel()), *floats(torch.ones_like(x)), *floats(x)]])
+    xs = [mpmath.mpf(v) for v in x.tolist()]
+    ref_f = torch.tensor([float(v * mpmath.ncdf(v)) for v in xs], dtype=torch.float64)
+    ref_b = torch.tensor([float(mpmath.ncdf(v) + v * mpmath.npdf(v)) for v in xs], dtype=torch.float64)
+    _check([fwd, bwd], [ref_f, ref_b], "gelu vs mpmath", tol=1e-15)
 
 
 def test_bias_gain_scale_mul_offset(lean):

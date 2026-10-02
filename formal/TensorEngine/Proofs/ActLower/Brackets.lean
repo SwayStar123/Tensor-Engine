@@ -4,6 +4,7 @@
    needs (`Coefficients.atomOk` / `atomOk_sound`, Proofs/Coefficients/{Check,Atoms}.lean). -/
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ActLower.Check
+import TensorEngine.Proofs.Gelu.Gaussian
 
 open MeasureTheory ProbabilityTheory
 
@@ -21,6 +22,8 @@ noncomputable def Moment.eval : Moment → ℝ → ℝ
   | .tanhD, v => ∫ z, (tanhVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal)
   | .sigmoidD, v => ∫ z, (sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal)
   | .siluD, v => ∫ z, (siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal)
+  | .geluSq, v => ∫ z, (gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal)
+  | .geluD, v => ∫ z, (geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal)
 
 /-- d ≤ 1/√x from d² x ≤ 1 (d ≥ 0, x > 0). -/
 lemma le_one_div_sqrt {d x : ℝ} (hd : 0 ≤ d) (hx : 0 < x) (h : d ^ 2 * x ≤ 1) : d ≤ 1 / Real.sqrt x := by
@@ -215,6 +218,23 @@ theorem bracketOk_sound (k : Moment) (a b lo hi : ℚ) (h : bracketOk k a b lo h
     have hh' : (9 : ℝ) ≤ 4 * hi := by exact_mod_cast hh
     simp only [Moment.eval]
     obtain ⟨hlow, hup⟩ := gauss_siluVjp_sq v.toNNReal
+    constructor <;> linarith
+  · -- geluSq
+    obtain ⟨⟨⟨h0, -⟩, hl⟩, hh⟩ := h
+    have h0' : (0 : ℝ) ≤ a := by exact_mod_cast h0
+    have hv : 0 ≤ v := h0'.trans ha
+    have hl' : 4 * (lo : ℝ) ≤ a := by exact_mod_cast hl
+    have hh' : (b : ℝ) ≤ 2 * hi := by exact_mod_cast hh
+    simp only [Moment.eval]
+    obtain ⟨hlow, hup⟩ := Gelu.gauss_gelu_sq v.toNNReal
+    rw [Real.coe_toNNReal _ hv] at hlow hup
+    constructor <;> linarith
+  · -- geluD
+    obtain ⟨⟨⟨h0, -⟩, hl⟩, hh⟩ := h
+    have hl' : 4 * (lo : ℝ) ≤ 1 := by exact_mod_cast hl
+    have hh' : (13 : ℝ) ≤ 16 * hi := by exact_mod_cast hh
+    simp only [Moment.eval]
+    obtain ⟨hlow, hup⟩ := Gelu.gauss_geluVjp_sq v.toNNReal
     constructor <;> linarith
 
 end TensorEngine.ActLower

@@ -225,8 +225,8 @@ def test_every_witness_row_is_in_the_positivity_table(results):
                         assert len([x for x in roles if nd.role_matches(row, x)]) == 1, (name, row.why, roles)
                     if row.cls == "init" and status != "attained":
                         upper_at_init.add((row.op_kind, row.fn, row.why))
-    # every init row is attained except GELU's (no executable exact GELU op: act_bounded_forward covers tanh / silu)
-    assert upper_at_init == {("act", "gelu", "term of F[act]")}
+    # every init row is attained (GELU's too since exact GELU is formalized: act_gelu_lower)
+    assert upper_at_init == set()
 
 
 def test_role_matching():

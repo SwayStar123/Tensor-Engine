@@ -335,7 +335,46 @@ CONFINEMENT_NULL_SPREAD = Claim(
                "3-sigma threshold). With unequal variances the ratio is 2 sum v^2 / (sum v)^2 >= 2 / D "
                "(Cauchy-Schwarz): sqrt(2 / D) is then a LOWER bound on the null spread (the engine's "
                "sphere matrices have different step sizes `ratio * eta`). The Gaussian model is an "
-               "approximation: sphere / angle constraints and temporal correlation of the walk are ignored."),
+               "approximation: sphere / angle constraints and temporal correlation of the walk are ignored "
+               "(temporal correlation only changes the variances v_i: a momentum-filtered Gaussian walk still has "
+               "a Gaussian displacement). "
+               "Round 3, tails under the same model (the detector's false-trigger and miss probabilities): (a) "
+               "lower tail (Laurent-Massart: Chernoff with the exact Gaussian Laplace transform E exp(-lam X^2) = "
+               "1/sqrt(1 + 2 lam v) and log(1 + u) >= u - u^2/2; Lean `Sched3.gauss_sq_lower_tail`): for t >= 0, "
+               "P(|X|^2 <= sum v - t) <= exp(-t^2 / (4 sum v^2)) (a moment-only version with 6 in place of 4, "
+               "`Sched3.lower_tail_nonneg`, holds for any independent nonnegative terms with E Y^2 <= 3 (E Y)^2); "
+               "(b) the detector's threshold sum v (1 - 3 sqrt(2/D)) (torch_optim: moved < noise (1 - 3 null_spread)) "
+               "is crossed under the null with probability <= exp(-(9/2) (sum v)^2 / (D sum v^2)) = "
+               "exp(-4.5 D_eff / D), D_eff = (sum v)^2 / sum v^2 <= D the participation ratio; (c) equal variances: "
+               "<= e^-4.5 ~ 0.011 per check (the CLT value for large D is Phi(-3) ~ 0.00135; Chebyshev-Cantelli would "
+               "give only 0.1); (d) upper tail (Chebyshev): P(|X|^2 >= sum v + delta) <= 2 sum v^2 / delta^2, so a "
+               "confined walk whose mean is delta below the threshold is missed with probability <= 2 sum v'^2 / "
+               "delta^2. Reading for the protocol 'detectors must be shown able to fire at different times': under "
+               "the pure-noise null the false-trigger probability is bounded per check by a constant (e^{-4.5 D_eff/D}) "
+               "independent of t, so by K checks it is <= K e^{-4.5 D_eff/D} (union bound; the checks' windows "
+               "overlap, which the union bound allows); firing at the first check in every run is therefore NOT "
+               "explained by null fluctuations, but by the mean of `moved` being below the reference: genuine "
+               "confinement or a reference `noise` biased high. These bounds assume the reference equals the null "
+               "mean exactly; its systematic error must be small against the margin 3 sqrt(2/D) (about 1% at D = "
+               "1.8e5; the code's own estimate of the geodesic correction's residual is <~1-3%, and "
+               "`sphere_walk_cosine`'s proved second-order error is larger), so at realistic D the statistical "
+               "guarantee is dominated by calibration bias: the formal result alone cannot show the detector "
+               "fires at different times; that needs runs where the crossing time moves with the problem. "
+               "The executed statistic: torch_optim sums UNNORMALISED whole-matrix angles^2 over the sphere "
+               "matrices m (moved = sum_m theta_m^2 against noise = sum_m Theta_m^2, Theta_m the curvature-corrected "
+               "null angle of matrix m with D_m entries), so in this model each matrix's coordinates have variance "
+               "Theta_m^2 / D_m and D_eff = (sum_m Theta_m^2)^2 / sum_m (Theta_m^4 / D_m) <= D = sum_m D_m, with "
+               "equality iff Theta_m^2 is proportional to D_m. Unequal matrix sizes make D_eff < D even when every "
+               "ratio is 1 (HyperP: D_eff / D ~ 0.82-0.86), so torch_optim's sqrt(2/D) understates the model's "
+               "spread sqrt(2/D_eff). MEASURED on the shipped path (review simulation: pure-noise gradients, "
+               "EngineOptimizer lr_free + anytime, HyperP width 1, D = 115200, 342 checks, 3 seeds): moved/noise "
+               "mean 0.9957 +- 0.0004 (a -0.44% calibration bias of the reference), null sd 0.0034, BELOW both "
+               "sqrt(2/D) = 0.0042 and sqrt(2/D_eff) = 0.0046 (orthogonalised steps fluctuate less than i.i.d. "
+               "Gaussians: the Gaussian i.i.d. model OVERSTATES the executed walk's spread), and a false-trigger rate "
+               "0.9% per check instead of the intended 0.135%. So the operative cause of excess triggers is the "
+               "calibration bias (0.44% against a margin 3 x 0.0042 = 1.25%), not the spread; this Gaussian model "
+               "is conservative for the spread, not for the bias. tests/test_claims_schedules.py checks D_eff from "
+               "the shipped optimizer's anchors and the moved/noise ratios on a small model."),
     terms=(),
     constants=(("numerator", F(2)),),
     lean_identity=PROBABILITY + """
@@ -348,7 +387,19 @@ CONFINEMENT_NULL_SPREAD = Claim(
     (D : ℝ) ≠ 0 →
     {k_numerator} / D ≤ (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2) ∧
   (∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
-    (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2 = {k_numerator} / D)
+    (∫ ω, (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) / (∑ i, (v i : ℝ)) ^ 2 = {k_numerator} / D) ∧
+  (0 < ∑ i, (v i : ℝ) ^ 2 → ∀ t : ℝ, 0 ≤ t →
+    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ ∑ i, (v i : ℝ) - t}
+      ≤ Real.exp (-(t ^ 2) / (4 * ∑ i, (v i : ℝ) ^ 2))) ∧
+  (0 < ∑ i, (v i : ℝ) ^ 2 → D ≠ 0 →
+    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_numerator} / D))}
+      ≤ Real.exp (-(9 * (∑ i, (v i : ℝ)) ^ 2 / (2 * D * ∑ i, (v i : ℝ) ^ 2)))) ∧
+  (∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
+    (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ({k_numerator} / D))}
+      ≤ Real.exp (-(9 / 2))) ∧
+  (∀ δ : ℝ, 0 < δ →
+    (volume : Measure Ω).real {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
+      ≤ {k_numerator} * ∑ i, (v i : ℝ) ^ 2 / δ ^ 2)
 """,
 )
 
@@ -368,9 +419,30 @@ SPHERE_WALK_COSINE = Claim(
                "typical angle equals the angle of the mean cosine only by concentration (high dimension); "
                "(ii) torch_optim applies the formula with Theta = (step angle) x (measured window walk), "
                "which for momentum-correlated steps is the RMS displacement, not sqrt(sum e_k^2); the "
-               "product form assumes independent increments."),
+               "product form assumes independent increments. "
+               "Round 3, ANY (e.g. momentum-correlated) tangent directions: for the walk x_{k+1} = cos(e_k) x_k + "
+               "sin(e_k) n_k in R^D (unit x_0, unit n_k tangent at x_k, measurable; no assumption on how the n_k "
+               "depend on each other or on the past) with |e_k| <= 1, exactly cos theta_T = 1 - ||x_T - x_0||^2 / 2, "
+               "and with the flat displacement a = sum_k e_k n_k: |E cos theta_T - (1 - (1/2) sum_ij e_i e_j "
+               "E<n_i, n_j>)| <= E2 (2 sqrt(sum_ij e_i e_j E<n_i, n_j>) + E2) / 2, E2 = sum_k e_k^2 (from the "
+               "per-path bound |cos theta_T - (1 - ||a||^2/2)| <= E2 (2 ||a|| + E2) / 2). For constant angle e and "
+               "direction correlations E<n_i, n_j> = beta^|i-j| (beta >= 0; the normalised EMA-momentum model of "
+               "`momentum_walk_variance`, S = sum_ij beta^|i-j| its closed form): |E cos theta_T - exp(-e^2 S / 2)| "
+               "<= T e^2 (2 |e| sqrt(S) + T e^2) / 2 + (e^2 S)^2 / 8. So torch_optim's exp(-Theta^2 / 2) with "
+               "Theta = e x momentum_walk is right to second order; relative to 1 - cos ~ Theta^2 / 2 the error is "
+               "about 2 T e / sqrt(S) + (T e)^2 / S + Theta^2 / 4, i.e. ~ 2 Theta / tau + Theta^2 / 4 for T >> tau "
+               "= (1 + beta)/(1 - beta): the regime is Theta << 1 (and Theta << tau). At the executed operating point "
+               "(step angle e ~ 2^-8 under angle-DoG, Muon with Nesterov momentum 0.95 whose derived window walk is "
+               "43.8 at T = 100, so S = 43.8^2 ~ 1920 and Theta ~ 0.15-0.17) the proved relative error is ~2% "
+               "(2 T e / sqrt(S) ~ 1.8% plus Theta^2/4 ~ 0.7%), still above the confinement test's margin "
+               "3 sqrt(2/D) ~ 1.25% at D = 115200 (see `confinement_null_spread`): the bound justifies the form of "
+               "the reference, not its use at a 1% threshold (Muon's normalised directions are only approximately "
+               "beta^|i-j|-correlated; the walk 43.8 is torch_optim's derived value). The exp-map step is a model "
+               "of the executed normalising retraction (the step angle is arctan of the tangent step); the "
+               "correlation beta^|i-j| of the normalised directions is an assumption (it holds for the EMA of "
+               "white noise up to the normalisation)."),
     terms=(),
-    lean_identity=PROBABILITY + """
+    lean_identity="(" + PROBABILITY + """
   (T : ℕ) (ε : ℕ → ℝ) (c m : ℕ → Ω → ℝ),
   (∀ k, Integrable (m k)) →
   (∀ k, ∫ ω, m k ω = 0) →
@@ -378,7 +450,29 @@ SPHERE_WALK_COSINE = Claim(
   (∀ k ω, c (k + 1) ω = Real.cos (ε k) * c k ω + Real.sin (ε k) * m k ω) →
   ∫ ω, c T ω = ∏ k ∈ Finset.range T, Real.cos (ε k) ∧
   ((∀ k, k < T → |ε k| ≤ Real.pi / 2) →
-    ∫ ω, c T ω ≤ Real.exp (-(∑ k ∈ Finset.range T, ε k ^ 2) / 2))
+    ∫ ω, c T ω ≤ Real.exp (-(∑ k ∈ Finset.range T, ε k ^ 2) / 2))) ∧
+(∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (D T : ℕ) (e : ℕ → ℝ) (x n : ℕ → Ω → EuclideanSpace ℝ (Fin D)),
+  (∀ k, Measurable (x k)) → (∀ k, Measurable (n k)) →
+  (∀ ω, ‖x 0 ω‖ = 1) → (∀ k ω, ‖n k ω‖ = 1) → (∀ k ω, inner ℝ (x k ω) (n k ω) = 0) →
+  (∀ k ω, x (k + 1) ω = Real.cos (e k) • x k ω + Real.sin (e k) • n k ω) → (∀ k, k < T → |e k| ≤ 1) →
+  (∀ ω, inner ℝ (x T ω) (x 0 ω) = 1 - ‖x T ω - x 0 ω‖ ^ 2 / 2) ∧
+  |(∫ ω, inner ℝ (x T ω) (x 0 ω))
+      - (1 - (∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, e i * e j * ∫ ω, inner ℝ (n i ω) (n j ω)) / 2)|
+    ≤ (∑ k ∈ Finset.range T, e k ^ 2)
+        * (2 * Real.sqrt (∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, e i * e j * ∫ ω, inner ℝ (n i ω) (n j ω))
+            + ∑ k ∈ Finset.range T, e k ^ 2) / 2) ∧
+∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (D T : ℕ) (e β : ℝ) (x n : ℕ → Ω → EuclideanSpace ℝ (Fin D)),
+  (∀ k, Measurable (x k)) → (∀ k, Measurable (n k)) →
+  (∀ ω, ‖x 0 ω‖ = 1) → (∀ k ω, ‖n k ω‖ = 1) → (∀ k ω, inner ℝ (x k ω) (n k ω) = 0) →
+  (∀ k ω, x (k + 1) ω = Real.cos e • x k ω + Real.sin e • n k ω) → |e| ≤ 1 → 0 ≤ β →
+  (∀ i j, i < T → j < T → ∫ ω, inner ℝ (n i ω) (n j ω) = β ^ Int.natAbs ((i : ℤ) - j)) →
+  |(∫ ω, inner ℝ (x T ω) (x 0 ω))
+      - Real.exp (-(e ^ 2 * ∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, β ^ Int.natAbs ((i : ℤ) - j)) / 2)|
+    ≤ T * e ^ 2 * (2 * |e| * Real.sqrt (∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, β ^ Int.natAbs ((i : ℤ) - j))
+          + T * e ^ 2) / 2
+      + (e ^ 2 * ∑ i ∈ Finset.range T, ∑ j ∈ Finset.range T, β ^ Int.natAbs ((i : ℤ) - j)) ^ 2 / 8
 """,
 )
 

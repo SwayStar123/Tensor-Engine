@@ -15,6 +15,7 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
 from tests.models import transformer
+from tests.patching import patch_claim
 
 F = Fraction
 
@@ -86,7 +87,7 @@ def test_backward_random_claim_drives_the_rule(monkeypatch):
     a = rules.Assumptions(gradient_scale="init")
     changed = _with_terms(LINEAR_BACKWARD_RANDOM, ((("sigma", F(1)), ("fan_out", F(1, 3)), ("g", F(1)),
                                                     ("factor", F(1))),))
-    monkeypatch.setattr(rules, "LINEAR_BACKWARD_RANDOM", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_BACKWARD_RANDOM", changed, raising=False)
     assert rules.backward(op, [X], G, p, K, a) == [SIGMA + fo / 3 + G + K]
 
 
@@ -97,7 +98,7 @@ def test_backward_aligned_claim_drives_the_rule(monkeypatch):
     p = rules.ParamScales(None, None, GROWN)
     changed = _with_terms(LINEAR_BACKWARD_ALIGNED, ((("grown", F(1)), ("fan_out", F(1, 2)), ("g", F(1)),
                                                      ("factor", F(1))),))
-    monkeypatch.setattr(rules, "LINEAR_BACKWARD_ALIGNED", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_BACKWARD_ALIGNED", changed, raising=False)
     assert rules.backward(op, [X], G, p, K, rules.Assumptions()) == [GROWN + fo / 2 + G + K]
 
 
@@ -167,7 +168,7 @@ def test_zero_init_grown_claim_drives_the_rule(monkeypatch):
     p = rules.ParamScales(None, None, GROWN)
     changed = _with_terms(LINEAR_ZERO_INIT_GROWN, ((("grown", F(1)), ("gain", F(1, 2)), ("x", F(1)),
                                                     ("factor", F(1))),))
-    monkeypatch.setattr(rules, "LINEAR_ZERO_INIT_GROWN", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_ZERO_INIT_GROWN", changed, raising=False)
     assert rules.forward(op, [X], p, _Ctx("aligned")) == [GROWN + fi / 2 + X + K]
 
 
@@ -220,7 +221,7 @@ def test_coherent_init_claim_drives_the_rule(monkeypatch):
     assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi + X + K]
     changed = _with_terms(LINEAR_INIT_COHERENT, ((("sigma", F(1)), ("fan_in", F(3, 4)), ("x", F(1)),
                                                   ("factor", F(1))),))
-    monkeypatch.setattr(rules, "LINEAR_INIT_COHERENT", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_INIT_COHERENT", changed, raising=False)
     assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi * F(3, 4) + X + K]
 
 
@@ -265,3 +266,53 @@ def test_coherent_reading_is_checked_against_the_own_component():
     assert any("LINEAR_INIT_COHERENT" in i and "n^(-1/2)" in i for i in res.issues)
     from tests.models import deep_transformer
     assert not [i for i in derive_for(deep_transformer(tied=True), ADAM).issues if "LINEAR_INIT_COHERENT" in i]
+
+
+def test_grown_rank_one_steps_on_the_executed_linear():
+    """`linear_zero_init_grown` (round 3): T batch-1 sign steps dW_s = sign(a_s x_s^T) = sign(a_s) sign(x_s)^T through
+    torch_ops.linear: W x = sum_s c_s u_s with c_s = k <v_s, x>; ||W x||^2 = sum_st c_s c_t <u_s, u_t> <=
+    (sum_s |c_s| ||u_s||)^2; aligned history (same u) attains the bound (T times one step), an orthogonal (Hadamard)
+    history gives sum_s c_s^2 ||u_s||^2 (sqrt(T) times); the same input direction makes W one sign update A sign(x)^T
+    with <sign x, x> = ||x||_1."""
+    import math
+    import torch
+    from tensor_engine.torch_ops import linear
+    gen = torch.Generator().manual_seed(31)
+    m, n, T, k = 8, 6, 8, 0.7
+    x = torch.randn(n, generator=gen, dtype=torch.float64)
+
+    def act(W):
+        return linear(x, W, 1, 1, k)
+
+    a = torch.randn(T, m, generator=gen, dtype=torch.float64)
+    xs = torch.randn(T, n, generator=gen, dtype=torch.float64)
+    steps = [torch.sign(torch.outer(a[s], xs[s])) for s in range(T)]
+    u, v = torch.sign(a), torch.sign(xs)
+    for s in range(T):
+        assert torch.equal(steps[s], torch.outer(u[s], v[s]))          # a sign step of a rank-one gradient is rank one
+    W = sum(steps)
+    c = k * (v @ x)
+    y = act(W)
+    assert torch.allclose(y, (c[:, None] * u).sum(0), atol=1e-12)
+    gram = u @ u.T
+    assert math.isclose(y.pow(2).sum().item(), (c[:, None] * c[None, :] * gram).sum().item(), rel_tol=1e-12)
+    bound = (c.abs() * u.norm(dim=1)).sum().item() ** 2
+    assert y.pow(2).sum().item() <= bound * (1 + 1e-12)
+    # aligned history: the same u every step, the same input: T times one step, the bound attained
+    W_al = sum(torch.outer(u[0], torch.sign(x)) for _ in range(T))
+    y_al = act(W_al)
+    one = act(torch.outer(u[0], torch.sign(x)))
+    assert torch.allclose(y_al, T * one, atol=1e-12)
+    assert math.isclose(y_al.pow(2).sum().item(), (T * k * x.abs().sum().item()) ** 2 * u[0].pow(2).sum().item(),
+                        rel_tol=1e-12)                       # <sign x, x> = ||x||_1
+    # incoherent history: Hadamard rows (orthogonal +-1 vectors): sqrt(T) times one step
+    H = torch.tensor([[1.0]], dtype=torch.float64)
+    while H.shape[0] < m:
+        H = torch.cat([torch.cat([H, H], 1), torch.cat([H, -H], 1)], 0)
+    W_inc = sum(torch.outer(H[s], torch.sign(x)) for s in range(T))
+    y_inc = act(W_inc)
+    assert math.isclose(y_inc.pow(2).sum().item(), T * (k * x.abs().sum().item()) ** 2 * m, rel_tol=1e-12)
+    assert math.isclose(y_inc.pow(2).sum().item(), y_al.pow(2).sum().item() / T, rel_tol=1e-12)
+    # same input direction: W = (sum_s u_s) v^T
+    W_dir = sum(torch.outer(u[s], torch.sign(x)) for s in range(T))
+    assert torch.allclose(act(W_dir), k * u.sum(0) * x.abs().sum(), atol=1e-12)

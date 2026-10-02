@@ -133,4 +133,161 @@ def residual_stream_filtration_scaling : Prop :=
         + (N ^ ((1 : ℝ) * φ + ((1 : ℝ) / 2) * D + (1 : ℝ) * κ + (1 : ℝ) * σ + ((1 : ℝ) / 2) * f
             + (1 : ℝ) * g)) ^ 2
 
+/-- An MLP of any depth at init as executed, any widths n_0, n_1, ... (layer l maps width n_l to n_{l+1}): h_0 = `Ops.linear` k_0 W_0 x with x fixed, h_{l+1} = `Ops.linear` k_{l+1} W_{l+1} (act(h_l)) (pre-activations; torch_ops.linear / act). Hypotheses: the weight matrices W_0, W_1, ... are measurable and mutually independent (iIndepFun); each row's entries independent, in L^2, mean zero, second moment s_l^2; act measurable with act(z)^2 <= C z^2 for all z (relu, tanh, silu, gelu with C = 1: an assumption on act, not on the network). PROVED from these: (0) every h_l is square-integrable; (i) W_{l+1} is independent of h_l (h_l is measurable w.r.t. the sigma-algebra of W_0..W_l: the conditioning on the earlier layers, by a filtration argument); (ii) the exact one-layer step E[h_{l+1,i}^2] = k_{l+1}^2 s_{l+1}^2 sum_j E[act(h_{l,j})^2] (`linear_init_forward` with the random input act(h_l), independent of the row); (iii) the bound E[h_{l,i}^2] <= k_0^2 s_0^2 |x|^2 prod_{t<l} (k_{t+1}^2 s_{t+1}^2 n_{t+1} C); (iv) if moreover act is in the 'flip class' act(z)^2 + act(-z)^2 = c z^2 for all z (relu: c = 1; leaky relu with slope r: c = 1 + r^2; identity / abs: c = 2) and every weight entry has a symmetric law, then E[act(h_{l,j})^2] = (c/2) E[h_{l,j}^2] at every layer (the row's sign flip preserves the joint law of (row, h_{l-1}) because the row is independent of h_{l-1}; no Gaussianity) and the closed form E[h_{l,i}^2] = k_0^2 s_0^2 |x|^2 prod_{t<l} (k_{t+1}^2 s_{t+1}^2 n_{t+1} c/2) holds exactly. Non-vacuous: `deep_mlp_init_gaussian` proves every hypothesis at once for independent Gaussian weight matrices on an infinite product space (any act in the flip class). Exponent reading (no new terms): `linear_init_forward` iterated with act's [x] (`act_relu_forward` for relu), i.e. the engine's own per-op composition; tanh / silu only get the upper bound (iii).
+    Used by: rules.forward composed over any number of layers (linear -> act -> linear -> ... at init; no rule of its own: the engine's derived forward exponents of mlp(1..3) equal this reading layer by layer, tests/test_claims_composition.py; this is the conditioning step mlp_init_forward left unproved for the interior layer pairs). -/
+def deep_mlp_init_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (n : ℕ → ℕ) (k s : ℕ → ℝ) (C : ℝ) (act : ℝ → ℝ) (x : Fin (n 0) → ℝ)
+    (W : (l : ℕ) → Ω → Fin (n (l + 1)) → Fin (n l) → ℝ) (h : (l : ℕ) → Ω → Fin (n (l + 1)) → ℝ),
+    Measurable act →
+    (∀ z, act z ^ 2 ≤ C * z ^ 2) →
+    (∀ l, Measurable (W l)) →
+    iIndepFun W →
+    (∀ l i j, MemLp (fun ω => W l ω i j) 2) →
+    (∀ l i, iIndepFun (fun j ω => W l ω i j)) →
+    (∀ l i j, ∫ ω, W l ω i j = 0) →
+    (∀ l i j, ∫ ω, (W l ω i j) ^ 2 = s l ^ 2) →
+    (∀ ω, h 0 ω = Ops.linear (k 0) (W 0 ω) x) →
+    (∀ l ω, h (l + 1) ω = Ops.linear (k (l + 1)) (W (l + 1) ω) (fun j => act (h l ω j))) →
+    (∀ l i, MemLp (fun ω => h l ω i) 2) ∧
+    (∀ l, IndepFun (W (l + 1)) (h l)) ∧
+    (∀ l i, ∫ ω, (h (l + 1) ω i) ^ 2 = k (l + 1) ^ 2 * (s (l + 1) ^ 2 * ∑ j, ∫ ω, act (h l ω j) ^ 2)) ∧
+    (∀ l i, ∫ ω, (h l ω i) ^ 2 ≤ k 0 ^ 2 * (s 0 ^ 2 * ∑ j, x j ^ 2)
+        * ∏ t ∈ Finset.range l, (k (t + 1) ^ 2 * (s (t + 1) ^ 2 * ((n (t + 1) : ℝ) * C)))) ∧
+    (∀ c : ℝ, (∀ z, act z ^ 2 + act (-z) ^ 2 = c * z ^ 2) →
+      (∀ l i j, Measure.map (fun ω => -W l ω i j) volume = Measure.map (fun ω => W l ω i j) volume) →
+      (∀ l j, ∫ ω, act (h l ω j) ^ 2 = c / 2 * ∫ ω, (h l ω j) ^ 2) ∧
+      (∀ l i, ∫ ω, (h l ω i) ^ 2 = k 0 ^ 2 * (s 0 ^ 2 * ∑ j, x j ^ 2)
+        * ∏ t ∈ Finset.range l, (k (t + 1) ^ 2 * (s (t + 1) ^ 2 * ((n (t + 1) : ℝ) * (c / 2))))))
+
+/-- A pre-norm residual stream whose branch is a two-layer MLP, at init, as executed: x_0 = x0 fixed, x_{l+1,i} = `Ops.residualAdd` x_{l,i} f_{l,i} a with f_l = `Ops.linear` k2 V_l (act(`Ops.linear` k1 U_l (`Ops.rmsnormGain` eps gamma x_l))) (width n, hidden width m, uniform gain gamma, eps >= 0). Hypotheses: the blocks' weight pairs (U_l, V_l) are measurable and mutually independent over l, and U_l is independent of V_l (so all matrices are mutually independent); each row's entries independent, in L^2, mean zero, second moment s1^2 (U) / s2^2 (V); act measurable with act(z)^2 <= C z^2 (relu, tanh, silu, gelu: C = 1). PROVED from these: (0) every coordinate of every x_l is in L^2; (i) (U_l, V_l) is independent of x_l (filtration argument) and V_l is independent of (x_l, U_l) (three independent pieces); (ii) the branch is uncorrelated with the stream, E[<x_l, f_l>] = 0; (iii) the hidden pre-activation h = `Ops.linear` k1 U_l (norm x_l) has E[h_j^2] = k1^2 s1^2 n E[ms(norm x_l)]; (iv) the exact one-step recursion E[ms(x_{l+1})] = E[ms(x_l)] + a^2 k2^2 s2^2 sum_j E[act(h_j)^2]; (v) E[ms(x_L)] <= ms(x0) + L a^2 k2^2 s2^2 m C k1^2 s1^2 n gamma^2 for every L, so with CompleteP's a = c L^-alpha, alpha >= 1/2: E[ms(x_L)] <= ms(x0) + c^2 k2^2 s2^2 m C k1^2 s1^2 n gamma^2 uniformly in depth; (vi) if act is in the flip class act(z)^2 + act(-z)^2 = c z^2 (relu: c = 1), U's entries have symmetric laws, eps = 0 and every x_l is a.s. nonzero (a HYPOTHESIS here, not proved), then (v) is an equality with C replaced by c/2: E[ms(x_L)] = ms(x0) + L a^2 k2^2 s2^2 m (c/2) k1^2 s1^2 n gamma^2; (vii) divergence for alpha < 1/2: under the hypotheses of (vi) with a = c0 L^-alpha and c0 k1 k2 s1 s2 gamma c m n != 0, for every M there is L0 (chosen before the probability space, the weights and the stream) such that E[ms(x_L)] > M for every L >= L0. Non-vacuous: `residual_mlp_stream_gaussian` proves the hypotheses of (0)-(v) at once for independent Gaussian weights on an infinite product space (any measurable act with act^2 <= C z^2); `residual_mlp_stream_gaussian_exact` discharges the a.s.-nonzero hypothesis of (vi) for that Gaussian init whenever x0 != 0 and v2 != 0 (given (x_l, U_l), the next stream's first coordinate is Gaussian with variance a^2 k2^2 v2 |act(h)|^2, so it avoids the one value that would zero it unless act(h) = 0, in which case x_{l+1} = x_l) and gives the exact form (vi) there; `residual_mlp_stream_gaussian_diverges` instantiates (vii) on it (v1, v2 != 0, x0 != 0, eps = 0, flip-class act). Exponent reading (no new terms): the bound is `residual_stream_filtration`'s with the branch read by `linear_init_forward` -> act -> `linear_init_forward` on the norm's output, i.e. max(stream, factor + depth/2 + [k2 + s2 + fan_mid/2 + k1 + s1 + fan_in/2 + gain]).
+    Used by: rules.forward (residual: the realistic version of residual_forward / residual_depth_bound with an MLP branch that reads the stream through a pre-norm; no rule of its own). -/
+def residual_mlp_stream_identity : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (n m : ℕ) (a k1 k2 s1 s2 eps γ C : ℝ) (act : ℝ → ℝ) (x0 : Fin n → ℝ)
+      (U : ℕ → Ω → Fin m → Fin n → ℝ) (V : ℕ → Ω → Fin n → Fin m → ℝ) (x : ℕ → Ω → Fin n → ℝ),
+      0 ≤ eps →
+      Measurable act →
+      (∀ z, act z ^ 2 ≤ C * z ^ 2) →
+      (∀ l, Measurable (U l)) →
+      (∀ l, Measurable (V l)) →
+      iIndepFun (fun l ω => (U l ω, V l ω)) →
+      (∀ l, IndepFun (U l) (V l)) →
+      (∀ l j p, MemLp (fun ω => U l ω j p) 2) →
+      (∀ l j, iIndepFun (fun p ω => U l ω j p)) →
+      (∀ l j p, ∫ ω, U l ω j p = 0) →
+      (∀ l j p, ∫ ω, (U l ω j p) ^ 2 = s1 ^ 2) →
+      (∀ l i j, MemLp (fun ω => V l ω i j) 2) →
+      (∀ l i, iIndepFun (fun j ω => V l ω i j)) →
+      (∀ l i j, ∫ ω, V l ω i j = 0) →
+      (∀ l i j, ∫ ω, (V l ω i j) ^ 2 = s2 ^ 2) →
+      (∀ ω, x 0 ω = x0) →
+      (∀ l ω i, x (l + 1) ω i = Ops.residualAdd (x l ω i)
+        (Ops.linear k2 (V l ω) (fun j => act (Ops.linear k1 (U l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) j)) i)
+        a) →
+      (∀ l i, MemLp (fun ω => x l ω i) 2) ∧
+      (∀ l, IndepFun (fun ω => (U l ω, V l ω)) (x l)) ∧
+      (∀ l, IndepFun (fun ω => (x l ω, U l ω)) (V l)) ∧
+      (∀ l, ∫ ω, ∑ i, x l ω i
+        * Ops.linear k2 (V l ω) (fun j => act (Ops.linear k1 (U l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) j)) i
+        = 0) ∧
+      (∀ l j, ∫ ω, (Ops.linear k1 (U l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) j) ^ 2
+        = k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * ∫ ω, Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => γ) (x l ω))))) ∧
+      (∀ l, ∫ ω, Ops.meanSquare n (x (l + 1) ω)
+        = (∫ ω, Ops.meanSquare n (x l ω))
+          + a ^ 2 * (k2 ^ 2 * (s2 ^ 2
+            * ∑ j, ∫ ω, act (Ops.linear k1 (U l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω)) j) ^ 2))) ∧
+      (∀ L : ℕ, ∫ ω, Ops.meanSquare n (x L ω)
+        ≤ Ops.meanSquare n x0
+          + (L : ℝ) * (a ^ 2 * (k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (C * (k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * γ ^ 2))))))))) ∧
+      (∀ (L : ℕ) (c α : ℝ), 1 ≤ L → 1 / 2 ≤ α → a = c * (L : ℝ) ^ (-α) →
+        ∫ ω, Ops.meanSquare n (x L ω)
+          ≤ Ops.meanSquare n x0 + c ^ 2 * (k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (C * (k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * γ ^ 2)))))))) ∧
+      (∀ c : ℝ, (∀ z, act z ^ 2 + act (-z) ^ 2 = c * z ^ 2) →
+        (∀ l j p, Measure.map (fun ω => -U l ω j p) volume = Measure.map (fun ω => U l ω j p) volume) →
+        eps = 0 → (∀ l, ∀ᵐ ω, x l ω ≠ 0) → ∀ L : ℕ, ∫ ω, Ops.meanSquare n (x L ω)
+          = Ops.meanSquare n x0
+            + (L : ℝ) * (a ^ 2 * (k2 ^ 2 * (s2 ^ 2 * ((m : ℝ) * (c / 2 * (k1 ^ 2 * (s1 ^ 2 * ((n : ℝ) * γ ^ 2)))))))))) ∧
+    ∀ (n m : ℕ) (k1 k2 s1 s2 γ c c0 α M : ℝ) (x0 : Fin n → ℝ),
+      α < 1 / 2 → c0 * k1 * k2 * s1 * s2 * γ * c * (m : ℝ) * (n : ℝ) ≠ 0 → ∃ L0 : ℕ,
+      ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (L : ℕ) (act : ℝ → ℝ)
+        (U : ℕ → Ω → Fin m → Fin n → ℝ) (V : ℕ → Ω → Fin n → Fin m → ℝ) (x : ℕ → Ω → Fin n → ℝ),
+        L0 ≤ L →
+        Measurable act →
+        (∀ z, act z ^ 2 + act (-z) ^ 2 = c * z ^ 2) →
+        (∀ l, Measurable (U l)) →
+        (∀ l, Measurable (V l)) →
+        iIndepFun (fun l ω => (U l ω, V l ω)) →
+        (∀ l, IndepFun (U l) (V l)) →
+        (∀ l j p, MemLp (fun ω => U l ω j p) 2) →
+        (∀ l j, iIndepFun (fun p ω => U l ω j p)) →
+        (∀ l j p, ∫ ω, U l ω j p = 0) →
+        (∀ l j p, ∫ ω, (U l ω j p) ^ 2 = s1 ^ 2) →
+        (∀ l j p, Measure.map (fun ω => -U l ω j p) volume = Measure.map (fun ω => U l ω j p) volume) →
+        (∀ l i j, MemLp (fun ω => V l ω i j) 2) →
+        (∀ l i, iIndepFun (fun j ω => V l ω i j)) →
+        (∀ l i j, ∫ ω, V l ω i j = 0) →
+        (∀ l i j, ∫ ω, (V l ω i j) ^ 2 = s2 ^ 2) →
+        (∀ ω, x 0 ω = x0) →
+        (∀ l ω i, x (l + 1) ω i = Ops.residualAdd (x l ω i)
+          (Ops.linear k2 (V l ω) (fun j => act (Ops.linear k1 (U l ω) (Ops.rmsnormGain 0 (fun _ => γ) (x l ω)) j)) i)
+          (c0 * (L : ℝ) ^ (-α))) →
+        (∀ l, ∀ᵐ ω, x l ω ≠ 0) →
+        M < ∫ ω, Ops.meanSquare n (x L ω)
+
+/-- A pre-norm residual stream of T tokens whose branch is one causal attention head, at init, as executed: x_0 = x0 fixed, z_s = `Ops.rmsnormGain` eps gamma x_{l,s} (per token), scores S = `Ops.contract` f (`Ops.linear` kq WQ_l z) (`Ops.linear` kk WK_l z), P = `Ops.causalSoftmax` S, x_{l+1,t,i} = `Ops.residualAdd` x_{l,t,i} (`Ops.linear` ko WO_l (`Ops.attendMap` P (`Ops.linear` kv WV_l z) t))_i a (width n, query/key dim dq, value dim d, eps >= 0). Hypotheses: the blocks (WQ_l, WK_l, WV_l, WO_l) are measurable and mutually independent over l; within a block (WQ, WK) is independent of WV and (WQ, WK, WV) is independent of WO (WQ and WK may be dependent; NO hypothesis on their laws: the scores can be anything); each row of WV / WO has independent, L^2, mean-zero entries of second moment sV^2 / sO^2. PROVED from these: (0) every coordinate of every x_l is in L^2; (i) the block is independent of x_l (filtration), WV is independent of (x_l, WQ, WK) and WO of (x_l, WQ, WK, WV); (ii) the branch is uncorrelated with the stream token by token; (iii) the value projection commutes with the attention average, so with zeta_t = `Ops.attendMap` P z t (the attention-weighted normalised tokens) the exact per-token recursion is E[ms(x_{l+1,t})] = E[ms(x_{l,t})] + a^2 ko^2 sO^2 d kv^2 sV^2 E[|zeta_t|^2]; (iv) |zeta_t|^2 <= n gamma^2 for ANY scores (softmax weights are nonnegative and sum to one, and |z_s|^2 <= n gamma^2: Jensen), hence E[ms(x_{L,t})] <= ms(x0_t) + L a^2 ko^2 sO^2 d kv^2 sV^2 n gamma^2, and with a = c L^-alpha, alpha >= 1/2, the bound ms(x0_t) + c^2 ko^2 sO^2 d kv^2 sV^2 n gamma^2 is uniform in depth. (iv) is an upper bound: E|zeta_t|^2 can be as small as ~ n gamma^2 / (t+1) (uniform attention over uncorrelated tokens, `attend_mean_plus_noise`), so no divergence statement for alpha < 1/2 is claimed here. Non-vacuous: `residual_attention_stream_gaussian` proves every hypothesis at once for independent Gaussian matrices on an infinite product space. Exponent reading (no new terms): the bound is `residual_stream_filtration`'s with the branch read as linear -> attend -> linear on the norm's output (the attend step read at most [x], its sharp-attention end).
+    Used by: rules.forward (residual: the realistic version of residual_forward / residual_depth_bound with a causal attention branch that reads the stream through a pre-norm; no rule of its own). -/
+def residual_attention_stream_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+      (T n dq d : ℕ) (a kq kk kv ko f sV sO eps γ : ℝ) (x0 : Fin T → Fin n → ℝ)
+      (WQ WK : ℕ → Ω → Fin dq → Fin n → ℝ) (WV : ℕ → Ω → Fin d → Fin n → ℝ) (WO : ℕ → Ω → Fin n → Fin d → ℝ)
+      (x : ℕ → Ω → Fin T → Fin n → ℝ),
+      0 ≤ eps →
+      (∀ l, Measurable (WQ l)) →
+      (∀ l, Measurable (WK l)) →
+      (∀ l, Measurable (WV l)) →
+      (∀ l, Measurable (WO l)) →
+      iIndepFun (fun l ω => (WQ l ω, WK l ω, WV l ω, WO l ω)) →
+      (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω)) (WV l)) →
+      (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω, WV l ω)) (WO l)) →
+      (∀ l c j, MemLp (fun ω => WV l ω c j) 2) →
+      (∀ l c, iIndepFun (fun j ω => WV l ω c j)) →
+      (∀ l c j, ∫ ω, WV l ω c j = 0) →
+      (∀ l c j, ∫ ω, (WV l ω c j) ^ 2 = sV ^ 2) →
+      (∀ l i c, MemLp (fun ω => WO l ω i c) 2) →
+      (∀ l i, iIndepFun (fun c ω => WO l ω i c)) →
+      (∀ l i c, ∫ ω, WO l ω i c = 0) →
+      (∀ l i c, ∫ ω, (WO l ω i c) ^ 2 = sO ^ 2) →
+      (∀ ω, x 0 ω = x0) →
+      (∀ l ω t i, x (l + 1) ω t i = Ops.residualAdd (x l ω t i)
+        (Ops.linear ko (WO l ω) (Ops.attendMap (Ops.causalSoftmax (Ops.contract f
+          (fun s => Ops.linear kq (WQ l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))
+          (fun s => Ops.linear kk (WK l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))))
+          (fun s => Ops.linear kv (WV l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s))) t) i) a) →
+      (∀ l t i, MemLp (fun ω => x l ω t i) 2) ∧
+      (∀ l, IndepFun (fun ω => (WQ l ω, WK l ω, WV l ω, WO l ω)) (x l)) ∧
+      (∀ l, IndepFun (fun ω => (x l ω, WQ l ω, WK l ω)) (WV l)) ∧
+      (∀ l, IndepFun (fun ω => (x l ω, WQ l ω, WK l ω, WV l ω)) (WO l)) ∧
+      (∀ l t, ∫ ω, ∑ i, x l ω t i * (Ops.linear ko (WO l ω) (Ops.attendMap (Ops.causalSoftmax (Ops.contract f
+          (fun s => Ops.linear kq (WQ l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))
+          (fun s => Ops.linear kk (WK l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))))
+          (fun s => Ops.linear kv (WV l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s))) t) i) = 0) ∧
+      (∀ l t, ∫ ω, Ops.meanSquare n (x (l + 1) ω t)
+        = (∫ ω, Ops.meanSquare n (x l ω t))
+          + a ^ 2 * (ko ^ 2 * (sO ^ 2 * ((d : ℝ) * (kv ^ 2 * (sV ^ 2
+            * ∫ ω, ∑ j, (Ops.attendMap (Ops.causalSoftmax (Ops.contract f
+              (fun s => Ops.linear kq (WQ l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))
+              (fun s => Ops.linear kk (WK l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))))
+              (fun s => Ops.rmsnormGain eps (fun _ => γ) (x l ω s)) t j) ^ 2)))))) ∧
+      (∀ l ω t, ∑ j, (Ops.attendMap (Ops.causalSoftmax (Ops.contract f
+              (fun s => Ops.linear kq (WQ l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))
+              (fun s => Ops.linear kk (WK l ω) (Ops.rmsnormGain eps (fun _ => γ) (x l ω s)))))
+              (fun s => Ops.rmsnormGain eps (fun _ => γ) (x l ω s)) t j) ^ 2 ≤ (n : ℝ) * γ ^ 2) ∧
+      (∀ (L : ℕ) t, ∫ ω, Ops.meanSquare n (x L ω t)
+        ≤ Ops.meanSquare n (x0 t) + (L : ℝ) * (a ^ 2 * (ko ^ 2 * (sO ^ 2 * ((d : ℝ) * (kv ^ 2 * (sV ^ 2
+            * ((n : ℝ) * γ ^ 2)))))))) ∧
+      (∀ (L : ℕ) (c α : ℝ) t, 1 ≤ L → 1 / 2 ≤ α → a = c * (L : ℝ) ^ (-α) →
+        ∫ ω, Ops.meanSquare n (x L ω t)
+          ≤ Ops.meanSquare n (x0 t) + c ^ 2 * (ko ^ 2 * (sO ^ 2 * ((d : ℝ) * (kv ^ 2 * (sV ^ 2 * ((n : ℝ) * γ ^ 2)))))))
+
 end TensorEngine

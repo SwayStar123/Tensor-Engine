@@ -5,7 +5,8 @@ The act rules return the input's exponent ([x] forward, [g] backward) as an UPPE
 attained, with explicit constants), the two-sided rational brackets the coefficient certificates can use as atoms,
 and the positivity of the Gaussian-process kernel recursion. Every statement is about the executed activations
 (`Ops.tanhAct`, `Ops.silu`, `Ops.sigmoid`, `Ops.relu` and the backward maps `Ops.*Vjp`, `formal/TensorEngine/Ops/
-Elementwise.lean`) and Gaussians are Mathlib's `gaussianReal`.
+Elementwise.lean`; exact GELU `Ops.gelu` = x Phi(x) and `Ops.geluVjp`, `formal/TensorEngine/Ops/Gelu.lean`) and Gaussians
+are Mathlib's `gaussianReal`.
 
 `gaussian_bracket(kind, a, b)` computes, in exact `Fraction` arithmetic, a rational enclosure of the moment
 `kind` over every variance v in [a, b] that `bracket_ok` accepts; `bracket_ok` mirrors Lean's
@@ -15,7 +16,7 @@ brackets (tests/test_claims_act_lower.py).
 
 Lean: statements generated into `formal/TensorEngine/Generated/ActLower.lean`; proofs in
 `formal/TensorEngine/Proofs/ActLower.lean` (helpers in `Proofs/ActLower/{Pointwise,Gaussian,Check,Brackets,
-Compose}.lean`)."""
+Compose}.lean`; GELU: `Proofs/Gelu/{Cdf,Pointwise,Gaussian}.lean`)."""
 from __future__ import annotations
 
 import math
@@ -27,8 +28,8 @@ from .elementwise import ACT_BACKWARD, ACT_BOUNDED_FORWARD
 AREA = "ActLower"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the executed activations
 # over ℝ, the GP kernel recursion (`Limits.kernel`) and the rational bracket checks (`ActLower.bracketOk`)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Elementwise", "TensorEngine.Proofs.Limits.Defs",
-                "TensorEngine.Proofs.ActLower.Check")
+LEAN_IMPORTS = ("TensorEngine.OpsReal.Elementwise", "TensorEngine.OpsReal.Gelu", "TensorEngine.Proofs.Limits.Defs",
+                "TensorEngine.Proofs.ActLower.Check", "TensorEngine.Proofs.ActLower.CdfCheck")
 
 # ----- forward: E[phi(X)^2] is bounded below ----------------------------------------------------------------------
 
@@ -140,6 +141,80 @@ ACT_BACKWARD_LOWER = Claim(
 """,
 )
 
+# ----- exact GELU: forward and backward lower bounds ---------------------------------------------------------------
+
+ACT_GELU_LOWER = Claim(
+    name="act_gelu_lower",
+    used_by=("ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, at every input scale for a "
+             "symmetric input); coefficient certificates (`act_gaussian_brackets`, moment geluSq)"),
+    statement=("Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). "
+               "(1) Gaussian z ~ N(0, v), every v >= 0: v/4 <= E[gelu(z)^2] <= v/2, exactly from the symmetry of the "
+               "law: gelu(z)^2 + gelu(-z)^2 = z^2 (Phi^2 + (1 - Phi)^2) (Phi(-z) = 1 - Phi(z)) and "
+               "1/2 <= Phi^2 + (1 - Phi)^2 <= 1. (2) Any law (X in L^4) and any R > 0: "
+               "(E[X^2] - E[X^4]/R^2) Phi(-R)^2 <= E[gelu(X)^2] (|gelu x| >= |x| Phi(-R) for |x| <= R; the minorant "
+               "x^2 - x^4/R^2 is negative for |x| > R). Exponent reading: for a Gaussian (symmetric) input of ANY "
+               "exponent x the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained "
+               "with constant 1/4 (as for silu, `act_silu_lower`: a large symmetric input behaves like relu). The "
+               "quadrature value at v = 1 is about 0.425."),
+    terms=ACT_BOUNDED_FORWARD.terms,
+    constants=(("lower_coef", F(1, 4)), ("upper_coef", F(1, 2))),
+    lean_identity="""(∀ (v : NNReal),
+    {k_lower_coef} * (v : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v) ∧
+      ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v) ≤ {k_upper_coef} * (v : ℝ)) ∧
+  """ + PROBABILITY + """ (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+    ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) * cdf (gaussianReal 0 1) (-R) ^ 2 ≤ ∫ ω, (Ops.gelu (X ω)) ^ 2
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N →
+  {k_lower_coef} * (N ^ ({c0_x} * ξ)) ^ 2 ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+    ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ {k_upper_coef} * (N ^ ξ) ^ 2
+""",
+)
+
+ACT_GELU_BACKWARD_LOWER = Claim(
+    name="act_gelu_backward_lower",
+    used_by=("ATTAINS (act backward, gelu: the [g] term of `act_backward` is attained); coefficient certificates "
+             "(`act_gaussian_brackets`, moment geluD)"),
+    statement=("The executed GELU backward (`Ops.geluVjp` = dy gelu'(x), gelu' = Phi + x phi, `act_gelu_exact`). "
+               "(1) For an incoming gradient G independent of the pre-activation X (both measurable; at init: "
+               "gradient independence), E[geluVjp(G, X)^2] = E[G^2] E[gelu'(X)^2] exactly. (2) Gaussian z ~ N(0, v), "
+               "every v >= 0: 1/4 <= E[gelu'(z)^2] <= 13/16, from gelu'(-z) = 1 - gelu'(z) (so gelu'(z)^2 + "
+               "gelu'(-z)^2 = a^2 + (1 - a)^2 >= 1/2) and -1/4 <= gelu' <= 5/4 (so a^2 + (1 - a)^2 <= 13/8). "
+               "Exponent reading: with E[G^2] = N^(2 gamma), E[vjp^2] >= (1/4) N^(2 gamma) at every input scale "
+               "(no saturation, like relu and silu): the rule's [g] is attained. The quadrature value at v = 1 is "
+               "about 0.456 (and tends to 1/4 as v -> 0: gelu'(0) = 1/2)."),
+    terms=ACT_BACKWARD.terms,
+    constants=(("gelu_coef", F(1, 4)),),
+    lean_identity="(" + PROBABILITY + """ (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+    ∫ ω, (Ops.geluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluVjp 1 (X ω)) ^ 2) ∧
+  ∀ v : NNReal, {k_gelu_coef} ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ∧
+    ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ≤ 13 / 16
+""",
+    lean_scaling="""
+∀ (N γ ξ : ℝ), 0 < N →
+  {k_gelu_coef} * (N ^ ({c0_g} * γ)) ^ 2
+    ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
+""",
+)
+
+ACT_ABS_MEAN = Claim(
+    name="act_abs_mean",
+    used_by=("coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient "
+             "bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v))"),
+    statement=("SiLU and exact GELU as executed (`Ops.silu` = x sigma(x), `Ops.gelu` = x Phi(x)) under a centred "
+               "Gaussian z ~ N(0, v), every v >= 0: E|silu(z)| = E|gelu(z)| = E|z| / 2, exactly. Both are x s(x) with "
+               "0 <= s <= 1 and s(-x) = 1 - s(x), so |act(z)| + |act(-z)| = |z| (s(z) + s(-z)) = |z|, and the law is "
+               "symmetric. With E|z| = sqrt(2 v / pi) (the Gaussian absolute moment, proved as "
+               "`Updates.integral_abs_gaussianReal`, formal/TensorEngine/Proofs/Updates.lean, v > 0) the mean |.| is "
+               "sqrt(v / (2 pi)), monotone in v. No exponent reading."),
+    terms=(),
+    lean_identity="""
+∀ (v : NNReal),
+  ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2 ∧
+    ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2
+""",
+)
+
 # ----- rational brackets (coefficient-checker atoms) ---------------------------------------------------------------
 
 ACT_GAUSSIAN_BRACKETS = Claim(
@@ -150,14 +225,15 @@ ACT_GAUSSIAN_BRACKETS = Claim(
     statement=("Two-sided rational brackets for the Gaussian moments of the executed activations, valid over a box "
                "of variances: if the rational test `ActLower.bracketOk k a b lo hi` passes (Proofs/ActLower/Check.lean, "
                "exact Rat arithmetic, no irrational number computed) then lo <= m_k(v) <= hi for EVERY real v in "
-               "[a, b], where m_k(v) is E[phi(z)^2] (tanhSq, siluSq, sigmoidSq) or E[phi'(z)^2] (reluD, tanhD, "
-               "sigmoidD, siluD) for z ~ N(0, v). The closed-form bounds behind the tests (each monotone in v, "
+               "[a, b], where m_k(v) is E[phi(z)^2] (tanhSq, siluSq, sigmoidSq, geluSq) or E[phi'(z)^2] (reluD, "
+               "tanhD, sigmoidD, siluD, geluD) for z ~ N(0, v), gelu the exact GELU x Phi(x). The closed-form bounds behind the tests (each monotone in v, "
                "checked at the weaker box end; square roots checked by squaring): tanh^2 in [v/(1+3v), "
                "1 - 1/sqrt(1+2v)]; silu^2 in [v/4, v/2]; sigmoid^2 in [1/4 + v/(4(4+3v)), 1/2 - 1/(4 sqrt(1+v/2))]; "
                "relu'^2 = 1/2 (v > 0); tanh'^2 in [1/sqrt(1+4v), (1+2v)/(1+3v)]; sigmoid'^2 in [1/(16 sqrt(1+v)), "
-               "(2+v)/(8(4+3v))]; silu'^2 in [1/8, 9/4]. At v = 1 (quadrature in brackets): tanh^2 0.394 in "
+               "(2+v)/(8(4+3v))]; silu'^2 in [1/8, 9/4]; gelu^2 in [v/4, v/2]; gelu'^2 in [1/4, 13/16]. At v = 1 (quadrature in brackets): tanh^2 0.394 in "
                "[0.25, 0.423]; silu^2 0.356 in [0.25, 0.5]; sigmoid^2 0.293 in [0.286, 0.296]; tanh'^2 0.464 in "
-               "[0.447, 0.75]; sigmoid'^2 0.0448 in [0.0442, 0.0536]; silu'^2 0.380 in [0.125, 2.25]. The "
+               "[0.447, 0.75]; sigmoid'^2 0.0448 in [0.0442, 0.0536]; silu'^2 0.380 in [0.125, 2.25]; gelu^2 0.425 "
+               "in [0.25, 0.5]; gelu'^2 0.456 in [0.25, 0.8125]. The "
                "brackets are crude where the theory is (silu', the tanh lower bound: only the second and fourth "
                "moments enter), never fitted. No exponent reading."),
     terms=(),
@@ -183,7 +259,35 @@ ACT_GAUSSIAN_BRACKETS = Claim(
       ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
   (ActLower.bracketOk .siluD a b lo hi = true →
     (lo : ℝ) ≤ ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
-      ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi)
+      ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .geluSq a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+  (ActLower.bracketOk .geluD a b lo hi = true →
+    (lo : ℝ) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+      ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi)
+""",
+)
+
+NORMAL_CDF_BRACKETS = Claim(
+    name="normal_cdf_brackets",
+    used_by=("a coefficient-checker atom for values of the standard normal CDF (e.g. a relu layer's change with a "
+             "shifted pre-activation, E[W relu(Z + aW + b)] = a Phi(b / sqrt(q + a^2))); not yet read by any "
+             "certificate. `act_lower.cdf_ok` / `cdf_bracket` mirror the check"),
+    statement=("Rational brackets of the standard normal CDF Phi = `cdf (gaussianReal 0 1)` over a box of arguments: if "
+               "the rational test `ActLower.cdfOk m a b lo hi` passes (Proofs/ActLower/CdfCheck.lean, exact Rat "
+               "arithmetic) then lo <= Phi(v) <= hi for EVERY real v in [a, b]. Behind the test: Phi(q) = 1/2 + "
+               "I(q)/sqrt(2 pi), I(q) = integral of exp(-t^2/2) over [0, q] (Phi' = phi, `act_gelu_exact`); the "
+               "Maclaurin partial sums of exp(-u) alternate around it for u >= 0 (proved by induction: "
+               "(-1)^n (exp(-t^2/2) - P_n(t)) has derivative t (-1)^(n-1) (exp(-t^2/2) - P_(n-1)(t)) and vanishes at 0), "
+               "so I(q) lies between the integrated partial sums with 2m and 2m + 1 terms (q >= 0); sqrt(2 pi) in "
+               "[2.506628274631, 2.506628274632] from pi's 20-digit bounds; Phi(-q) = 1 - Phi(q); Phi increasing. "
+               "With m = 30 the brackets are tight to ~1e-12 for |q| <= 4 (e.g. Phi(1) in [0.84134474, "
+               "0.84134475]); valid but loose beyond. No exponent reading."),
+    terms=(),
+    lean_identity="""
+∀ (m : ℕ) (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b → ActLower.cdfOk m a b lo hi = true →
+  (lo : ℝ) ≤ cdf (gaussianReal 0 1) v ∧ cdf (gaussianReal 0 1) v ≤ hi
 """,
 )
 
@@ -200,18 +304,20 @@ ACT_KERNEL_POS = Claim(
                "which N(0, q) charges for q > 0 (Mathlib: Lebesgue measure is absolutely continuous w.r.t. "
                "`gaussianReal`), and integrable by the growth bound. In particular for the executed activations "
                "relu, tanh, sigmoid and silu. Positivity only: the constants are the brackets above. "
-               "No exponent reading."),
+               "Also for the exact GELU (`Ops.gelu`). No exponent reading."),
     terms=(),
     lean_identity="""
 (∀ (σ q0 : ℝ) (φ : ℝ → ℝ) (C : ℝ) (p : ℕ), σ ≠ 0 → 0 < q0 → Continuous φ →
     (∀ y, |φ y| ≤ C * (1 + |y| ^ p)) → (∃ z, φ z ≠ 0) → ∀ l, 0 < Limits.kernel σ φ q0 l) ∧
   ∀ (σ q0 : ℝ), σ ≠ 0 → 0 < q0 → ∀ l,
     0 < Limits.kernel σ Ops.relu q0 l ∧ 0 < Limits.kernel σ Ops.tanhAct q0 l ∧
-      0 < Limits.kernel σ Ops.sigmoid q0 l ∧ 0 < Limits.kernel σ Ops.silu q0 l
+      0 < Limits.kernel σ Ops.sigmoid q0 l ∧ 0 < Limits.kernel σ Ops.silu q0 l ∧
+      0 < Limits.kernel σ Ops.gelu q0 l
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GAUSSIAN_BRACKETS,
+CLAIMS: tuple[Claim, ...] = (ACT_TANH_LOWER, ACT_SILU_LOWER, ACT_BACKWARD_LOWER, ACT_GELU_LOWER,
+                             ACT_GELU_BACKWARD_LOWER, ACT_ABS_MEAN, ACT_GAUSSIAN_BRACKETS, NORMAL_CDF_BRACKETS,
                              ACT_KERNEL_POS)
 
 # further Lean theorems whose axioms the tests check: the closed-form brackets, the moment-only lower bounds, the
@@ -221,7 +327,9 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "ActLower.sigmoidVjp_sq_lower_moments", "ActLower.gauss_tanh_sq_lower", "ActLower.gauss_tanh_sq_upper",
     "ActLower.gauss_silu_sq", "ActLower.gauss_sigmoid_sq", "ActLower.gauss_reluVjp_sq", "ActLower.gauss_tanhVjp_sq",
     "ActLower.gauss_sigmoidVjp_sq", "ActLower.gauss_siluVjp_sq", "ActLower.integral_exp_neg_mul_sq",
-    "ActLower.bracketOk_sound", "ActLower.vjp_sq_indep", "ActLower.kernel_pos")
+    "ActLower.bracketOk_sound", "ActLower.vjp_sq_indep", "ActLower.kernel_pos",
+    "Gelu.gauss_gelu_sq", "Gelu.gauss_geluVjp_sq", "Gelu.gelu_sq_lower_moments", "Gelu.geluVjp_sq_indep",
+    "Gelu.kernel_pos_gelu", "ActLower.alt_bound", "ActLower.integral_bounds")
 
 # ======================================================================================================================
 # Rational brackets (exact Fraction arithmetic). `bracket_ok` is Lean's `ActLower.bracketOk`, test by test;
@@ -229,10 +337,10 @@ EXTRA_THEOREMS: tuple[str, ...] = (
 
 # moment kind -> Lean constructor of `ActLower.Moment`
 LEAN_MOMENT = {"tanh_sq": "tanhSq", "silu_sq": "siluSq", "sigmoid_sq": "sigmoidSq", "relu_d": "reluD",
-               "tanh_d": "tanhD", "sigmoid_d": "sigmoidD", "silu_d": "siluD"}
+               "tanh_d": "tanhD", "sigmoid_d": "sigmoidD", "silu_d": "siluD", "gelu_sq": "geluSq", "gelu_d": "geluD"}
 # activation -> (forward moment, derivative moment)
 MOMENTS = {"tanh": ("tanh_sq", "tanh_d"), "silu": ("silu_sq", "silu_d"), "sigmoid": ("sigmoid_sq", "sigmoid_d"),
-           "relu": (None, "relu_d")}
+           "relu": (None, "relu_d"), "gelu": ("gelu_sq", "gelu_d")}
 
 
 def bracket_ok(kind: str, a, b, lo, hi) -> bool:
@@ -254,6 +362,10 @@ def bracket_ok(kind: str, a, b, lo, hi) -> bool:
         return box and (lo <= 0 or 256 * (lo * lo) * (1 + b) <= 1) and 2 + a <= hi * (8 * (4 + 3 * a))
     if kind == "silu_d":
         return box and 8 * lo <= 1 and 9 <= 4 * hi
+    if kind == "gelu_sq":
+        return box and 4 * lo <= a and b <= 2 * hi
+    if kind == "gelu_d":
+        return box and 4 * lo <= 1 and 13 <= 16 * hi
     raise ValueError(f"unknown moment {kind!r}")
 
 
@@ -299,9 +411,61 @@ def gaussian_bracket(kind: str, a, b=None, digits: int = 6) -> tuple[Fraction, F
         hi = _up((2 + a) / (8 * (4 + 3 * a)), digits)
     elif kind == "silu_d":
         lo, hi = Fraction(1, 8), Fraction(9, 4)
+    elif kind == "gelu_sq":
+        lo, hi = _down(a / 4, digits), _up(b / 2, digits)
+    elif kind == "gelu_d":
+        lo, hi = Fraction(1, 4), Fraction(13, 16)
     else:
         raise ValueError(f"unknown moment {kind!r}")
     assert bracket_ok(kind, a, b, lo, hi), (kind, a, b, lo, hi)
+    return lo, hi
+
+
+# ======================================================================================================================
+# Rational brackets of the standard normal CDF (exact Fraction arithmetic): `cdf_ok` is Lean's `ActLower.cdfOk`.
+
+SQRT_TWO_PI = (Fraction(2506628274631, 10 ** 12), Fraction(2506628274632, 10 ** 12))
+
+
+def _cdf_coef(k: int) -> Fraction:
+    c = Fraction(1)
+    for j in range(k):
+        c = -c / (2 * (j + 1))
+    return c
+
+
+def cdf_series(q, n: int) -> Fraction:
+    """Lean's `cdfSeries q n`: sum_{k<n} c_k q^(2k+1) / (2k+1), c_k = (-1)^k / (2^k k!)."""
+    q = Fraction(q)
+    return sum((_cdf_coef(k) * q ** (2 * k + 1) / (2 * k + 1) for k in range(n)), Fraction(0))
+
+
+def cdf_lower(m: int, q) -> Fraction:
+    q = Fraction(q)
+    if q >= 0:
+        return Fraction(1, 2) + max(cdf_series(q, 2 * m), Fraction(0)) / SQRT_TWO_PI[1]
+    return Fraction(1, 2) - cdf_series(-q, 2 * m + 1) / SQRT_TWO_PI[0]
+
+
+def cdf_upper(m: int, q) -> Fraction:
+    q = Fraction(q)
+    if q >= 0:
+        return Fraction(1, 2) + cdf_series(q, 2 * m + 1) / SQRT_TWO_PI[0]
+    return Fraction(1, 2) - max(cdf_series(-q, 2 * m), Fraction(0)) / SQRT_TWO_PI[1]
+
+
+def cdf_ok(m: int, a, b, lo, hi) -> bool:
+    """Mirror of Lean's `ActLower.cdfOk`: lo <= Phi(v) <= hi for every v in [a, b]."""
+    a, b, lo, hi = (Fraction(t) for t in (a, b, lo, hi))
+    return a <= b and lo <= cdf_lower(m, a) and cdf_upper(m, b) <= hi
+
+
+def cdf_bracket(a, b=None, m: int = 30, digits: int = 9) -> tuple[Fraction, Fraction]:
+    """A rational enclosure of Phi over [a, b] that `cdf_ok` (and Lean's `ActLower.cdfOk`) accepts, rounded outward."""
+    a = Fraction(a)
+    b = a if b is None else Fraction(b)
+    lo, hi = _down(cdf_lower(m, a), digits), _up(cdf_upper(m, b), digits)
+    assert cdf_ok(m, a, b, lo, hi), (a, b, lo, hi)
     return lo, hi
 
 

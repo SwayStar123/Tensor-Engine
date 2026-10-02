@@ -11,6 +11,7 @@ from tensor_engine import Mono, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                                   LINEAR_INIT_FORWARD, SIGN_UPDATE_COHERENCE)
 from tensor_engine.exponents import ONE
+from tests.patching import patch_claim
 
 # fans and position counts over one or several axes (incl. crossovers where neither term dominates)
 FANS = [Mono.of(width=1), Mono.of(width=2), Mono.of(width=1, heads=1), Mono.of(width="1/2", depth=1), ONE]
@@ -101,7 +102,7 @@ def test_flat_rule_uses_its_claim(monkeypatch):
     assert rules.update_gains(n, m, "flat") == [n - m / 2]
     changed = _with_terms(FLAT_UPDATE_ACTION, ((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 4)),
                                                 ("x", F(1))),))
-    monkeypatch.setattr(rules, "FLAT_UPDATE_ACTION", changed, raising=False)
+    patch_claim(monkeypatch, rules, "FLAT_UPDATE_ACTION", changed, raising=False)
     assert rules.update_gains(n, m, "flat") == [n - m / 4]
 
 
@@ -110,7 +111,7 @@ def test_independent_rule_uses_its_claim(monkeypatch):
     n = Mono.of(width=1)
     assert rules.update_gains(n, n, "independent") == [n / 2]
     changed = _with_terms(INDEPENDENT_UPDATE_ACTION, ((("update", F(1)), ("fan_in", F(1, 3)), ("x", F(1))),))
-    monkeypatch.setattr(rules, "INDEPENDENT_UPDATE_ACTION", changed, raising=False)
+    patch_claim(monkeypatch, rules, "INDEPENDENT_UPDATE_ACTION", changed, raising=False)
     assert rules.update_gains(n, n, "independent") == [n / 3]
 
 
@@ -120,5 +121,34 @@ def test_sign_rule_uses_its_claim(monkeypatch):
     assert rules.update_gains(n, n, "sign", p) == [n - p / 2, n / 2]
     changed = _with_terms(SIGN_UPDATE_COHERENCE, ((("fan_in", F(1)), ("positions", F(-1, 4))),
                                                   (("fan_in", F(1, 2)),)))
-    monkeypatch.setattr(rules, "SIGN_UPDATE_COHERENCE", changed, raising=False)
+    patch_claim(monkeypatch, rules, "SIGN_UPDATE_COHERENCE", changed, raising=False)
     assert rules.update_gains(n, n, "sign", p) == [n - p / 4, n / 2]
+
+
+def test_executed_adam_fixed_direction_is_a_scaled_sign_update():
+    """`sign_update_coherence` beyond step 1 (round 3): for g_t = alpha_t G the executed Adam step at eps = 0 is
+    rho_t sign(G) with rho_t = m^^alpha / sqrt(v^^alpha), the same for every entry; through the executed linear map it acts
+    as rho_t times the sign update."""
+    import math
+    import torch
+    from tensor_engine.torch_ops import linear
+    from tensor_engine.torch_precond import chain_direction
+    gen = torch.Generator().manual_seed(33)
+    G = torch.randn(5, 7, generator=gen, dtype=torch.float64)
+    G[0, 0] = 0.0
+    x = torch.randn(7, generator=gen, dtype=torch.float64)
+    b1, b2 = 0.9, 0.999
+    state, ma, va = {}, 0.0, 0.0
+    for t in range(1, 40):
+        alpha = 0.2 + 3.0 * torch.rand(1, generator=gen, dtype=torch.float64).item()
+        if t % 7 == 0:
+            alpha = -alpha                                    # sign changes of the schedule are allowed
+        u = chain_direction("adam", alpha * G, state, t, (b1, b2), 0.0)
+        ma = b1 * ma + (1 - b1) * alpha
+        va = b2 * va + (1 - b2) * alpha ** 2
+        rho = (ma / (1 - b1 ** t)) / math.sqrt(va / (1 - b2 ** t))
+        expected = rho * torch.sign(G)
+        expected[0, 0] = 0.0                                  # torch: 0 / 0 = nan at a zero entry; Lean: 0
+        u = torch.nan_to_num(u, nan=0.0)
+        assert torch.allclose(u, expected, rtol=1e-9, atol=1e-12)
+        assert torch.allclose(linear(x, u, 1, 1, 0.3), rho * linear(x, torch.sign(G), 1, 1, 0.3), rtol=1e-9, atol=1e-12)

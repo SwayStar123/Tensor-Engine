@@ -49,16 +49,38 @@ def linear_init_coherent_scaling : Prop :=
     N ^ κ * (N ^ (ξ - σ) * (N ^ f * (N ^ σ) ^ 2))
       = N ^ ((1 : ℝ) * σ + (1 : ℝ) * f + (1 : ℝ) * ξ + (1 : ℝ) * κ)
 
-/-- A zero-initialised weight after T steps is the sum of its updates, W = sum_s dW_s, so through the executed linear map (`Ops.linear`, fused factor k) W x = sum_s dW_s x exactly (linearity): every term is an update action (`aligned_update_action`, `independent_update_action`, `flat_update_action`, `sign_update_coherence`). For aligned (rank-one, input-built) updates dW_s = a_s x_s^T: (W x)_i = k sum_s a_s,i (x_s . x) exactly. When the past inputs are aligned with the current one, x_s = c_s x, the grown weight is itself one aligned update A x^T with A = sum_s c_s a_s, and (W x)_i = k A_i ||x||^2 exactly (`aligned_update_action` with update = the grown entries A_i x_j). Exponent reading: with grown = the accumulated entry scale (N^(alpha + xi) for A of scale N^alpha and x of RMS N^xi), n = N^f inputs and the aligned gain f, the output is grown + gain + x + factor. The rule applies the same reading with the gain of the layer's update structure (`rules.update_gains`): that the accumulated sum has the structure of one update (e.g. its row space spanned by past inputs correlated with the current input; for flat / sign / independent structures, the corresponding update claim) is an assumption, not part of this identity; so is the size of `grown` (between sqrt(T) and T times one step's, set by the training-duration rules).
+/-- A zero-initialised weight after T steps is the sum of its updates, W = sum_s dW_s, so through the executed linear map (`Ops.linear`, fused factor k) W x = sum_s dW_s x exactly (linearity): every term is an update action (`aligned_update_action`, `independent_update_action`, `flat_update_action`, `sign_update_coherence`). For aligned (rank-one, input-built) updates dW_s = a_s x_s^T: (W x)_i = k sum_s a_s,i (x_s . x) exactly. When the past inputs are aligned with the current one, x_s = c_s x, the grown weight is itself one aligned update A x^T with A = sum_s c_s a_s, and (W x)_i = k A_i ||x||^2 exactly (`aligned_update_action` with update = the grown entries A_i x_j). Exponent reading: with grown = the accumulated entry scale (N^(alpha + xi) for A of scale N^alpha and x of RMS N^xi), n = N^f inputs and the aligned gain f, the output is grown + gain + x + factor. The rule applies the same reading with the gain of the layer's update structure (`rules.update_gains`): that the accumulated sum has the structure of one update (e.g. its row space spanned by past inputs correlated with the current input; for flat / sign / independent structures, the corresponding update claim) is an assumption, not part of this identity; so is the size of `grown` (between sqrt(T) and T times one step's, set by the training-duration rules). Round 3, what is true for batch-1 steps of any structure whose step is rank one, dW_s = u_s v_s^T (momentum-free (or first-step) sign descent / Adam on a rank-one gradient a_s x_s^T: sign(a_i x_j) = sign(a_i) sign(x_j), so u = sign a, v = sign x; momentum-free (or first-step) Muon on a rank-one gradient: u = a/|a|, v = x/|x| times the Newton-Schulz constant, the r = 1 case of `newton_schulz_spectral`. With the executed momentum / EMA (Adam's m, Muon's Nesterov buffer) a later step is the sign or polar factor of a SUM of past rank-one gradients, which is not rank one, so the rank-one statements below do not apply to it; only the linearity part does): with the per-step actions c_s = k <v_s, x> (for v_s = sign x: <sign x, x> = ||x||_1, proved): (W x)_i = sum_s c_s u_s,i and ||W x||^2 = sum_s sum_t c_s c_t <u_s, u_t> exactly; ||W x||^2 <= (sum_s |c_s| ||u_s||)^2 (at most T times one step); an aligned history u_s = u0 gives ||W x||^2 = (sum_s c_s)^2 ||u0||^2, attaining that bound when the c_s have one sign; an incoherent history (<u_s, u_t> = 0 for s != t) gives sum_s c_s^2 ||u_s||^2 (sqrt(T) times one step); a random history u_s,i = mu + xi_s,i with xi pairwise uncorrelated over the steps (mean 0, second moment sigma^2) and fixed c gives E[(W x)_i^2] = (sum_s c_s)^2 mu^2 + (sum_s c_s^2) sigma^2 (between sqrt(T) and T). If the input direction is the same at every step (v_s = v, e.g. sign x_s = sign x, or x_s parallel to x for Muon), W = A v^T with A = sum_s u_s: the grown weight is exactly ONE update of the same structure with entries A, so the rule's reading (grown + the structure's gain) is exact with grown = A's scale. When the inputs vary the per-step gains c_s are <v_s, x> for the current x, i.e. the alignment assumption of the rule (fan_in for aligned past inputs, fan_in/2 for independent ones), not something this identity fixes; batch > 1 steps are not rank one and are covered only by the first (linearity) part.
     Used by: rules.forward (linear, zero init: the grown weight acts on the input like an update, p.grown + update gain + x + factor). -/
 def linear_zero_init_grown_identity : Prop :=
-  ∀ (m n T : ℕ) (k : ℝ) (x : Fin n → ℝ) (i : Fin m),
+  (∀ (m n T : ℕ) (k : ℝ) (x : Fin n → ℝ) (i : Fin m),
     (∀ dW : Fin T → Fin m → Fin n → ℝ,
       Ops.linear k (fun i' j => ∑ s, dW s i' j) x i = ∑ s, Ops.linear k (dW s) x i) ∧
     (∀ (a : Fin T → Fin m → ℝ) (xs : Fin T → Fin n → ℝ),
       Ops.linear k (fun i' j => ∑ s, a s i' * xs s j) x i = k * ∑ s, a s i * ∑ j, xs s j * x j) ∧
     (∀ (a : Fin T → Fin m → ℝ) (c : Fin T → ℝ),
-      Ops.linear k (fun i' j => ∑ s, a s i' * (c s * x j)) x i = k * ((∑ s, c s * a s i) * ∑ j, x j ^ 2))
+      Ops.linear k (fun i' j => ∑ s, a s i' * (c s * x j)) x i = k * ((∑ s, c s * a s i) * ∑ j, x j ^ 2)) ∧
+    (∀ (u : Fin T → Fin m → ℝ) (v : Fin T → Fin n → ℝ),
+      (∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
+          = ∑ s, ∑ t, (k * ∑ j, v s j * x j) * (k * ∑ j, v t j * x j) * ∑ i', u s i' * u t i') ∧
+      (∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
+          ≤ (∑ s, |k * ∑ j, v s j * x j| * Real.sqrt (∑ i', u s i' ^ 2)) ^ 2) ∧
+      ((∀ s t, s ≠ t → ∑ i', u s i' * u t i' = 0) →
+        ∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
+          = ∑ s, (k * ∑ j, v s j * x j) ^ 2 * ∑ i', u s i' ^ 2) ∧
+      (∀ u0 : Fin m → ℝ, (∀ s, u s = u0) →
+        ∑ i', (Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i') ^ 2
+          = (∑ s, k * ∑ j, v s j * x j) ^ 2 * ∑ i', u0 i' ^ 2)) ∧
+    (∀ (u : Fin T → Fin m → ℝ) (v : Fin n → ℝ),
+      Ops.linear k (fun i' j => ∑ s, u s i' * v j) x i = k * ((∑ s, u s i) * ∑ j, v j * x j)) ∧
+    (∀ (a : Fin m → ℝ) (b : Fin n → ℝ) (i' : Fin m) (j : Fin n),
+      ((SignType.sign (a i' * b j) : SignType) : ℝ)
+        = ((SignType.sign (a i') : SignType) : ℝ) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
+    ∑ j, ((SignType.sign (x j) : SignType) : ℝ) * x j = ∑ j, |x j|) ∧
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (T : ℕ) (c : Fin T → ℝ) (μ σ : ℝ) (ξ : Fin T → Ω → ℝ),
+    (∀ s, MemLp (ξ s) 2) → (∀ s t, s ≠ t → ∫ ω, ξ s ω * ξ t ω = 0) → (∀ s, ∫ ω, ξ s ω = 0) →
+    (∀ s, ∫ ω, (ξ s ω) ^ 2 = σ ^ 2) →
+    ∫ ω, (∑ s, c s * (μ + ξ s ω)) ^ 2 = (∑ s, c s) ^ 2 * μ ^ 2 + (∑ s, c s ^ 2) * σ ^ 2
 
 /-- Exponent reading of `linear_zero_init_grown_identity` (coefficients generated from the engine). -/
 def linear_zero_init_grown_scaling : Prop :=

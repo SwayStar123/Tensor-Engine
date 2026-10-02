@@ -22,7 +22,8 @@ import torch
 
 from tensor_engine import Mono, constants, rules, torch_ops
 from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_FORWARD, ACT_GAUSSIAN_BRACKETS,
-                                  ACT_KERNEL_POS, ACT_SILU_LOWER, ACT_TANH_LOWER)
+                                  ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_KERNEL_POS, ACT_SILU_LOWER,
+                                  ACT_TANH_LOWER)
 from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, gaussian_bracket
 from tests.models import mlp
 
@@ -38,12 +39,21 @@ def _sig(x):
     return 1.0 / (1.0 + np.exp(-x))
 
 
+def _phi_cdf(x):
+    return 0.5 * (1.0 + np.vectorize(math.erf)(np.asarray(x) / math.sqrt(2.0)))
+
+
+def _phi_pdf(x):
+    return np.exp(-np.asarray(x) ** 2 / 2) / math.sqrt(2 * math.pi)
+
+
 # E phi'(z)^2: the executed backward maps at dy = 1 (checked against torch autograd below)
 DERIVATIVES = {
     "relu": lambda x: (x > 0).astype(float),
     "tanh": lambda x: 1.0 - np.tanh(x) ** 2,
     "sigmoid": lambda x: _sig(x) * (1.0 - _sig(x)),
     "silu": lambda x: _sig(x) * (1.0 + x * (1.0 - _sig(x))),
+    "gelu": lambda x: _phi_cdf(x) + x * _phi_pdf(x),          # exact GELU: Phi + x phi
 }
 
 
@@ -106,10 +116,12 @@ def test_claims_share_the_rule_terms():
     assert ACT_TANH_LOWER.terms is ACT_BOUNDED_FORWARD.terms
     assert ACT_SILU_LOWER.terms is ACT_BOUNDED_FORWARD.terms
     assert ACT_BACKWARD_LOWER.terms is ACT_BACKWARD.terms
+    assert ACT_GELU_LOWER.terms is ACT_BOUNDED_FORWARD.terms
+    assert ACT_GELU_BACKWARD_LOWER.terms is ACT_BACKWARD.terms
     assert ACT_GAUSSIAN_BRACKETS.terms == () and ACT_KERNEL_POS.terms == ()
 
 
-@pytest.mark.parametrize("fn,claim", [("tanh", ACT_TANH_LOWER), ("silu", ACT_SILU_LOWER)])
+@pytest.mark.parametrize("fn,claim", [("tanh", ACT_TANH_LOWER), ("silu", ACT_SILU_LOWER), ("gelu", ACT_GELU_LOWER)])
 def test_forward_rule_returns_the_attained_exponent(fn, claim):
     """rules.forward for a bounded activation returns exactly the exponent whose attainment the claim proves."""
     assert rules.forward(_act(fn), [X_SMALL], None, _Ctx()) == claim.exponent(x=X_SMALL)
@@ -120,6 +132,11 @@ def test_backward_rule_returns_the_attained_exponent(fn):
     assert rules.backward(_act(fn), [X_SMALL], G, None, None, rules.Assumptions()) == ACT_BACKWARD_LOWER.exponent(g=G)
 
 
+def test_gelu_backward_rule_returns_the_attained_exponent():
+    assert (rules.backward(_act("gelu"), [X_SMALL], G, None, None, rules.Assumptions())
+            == ACT_GELU_BACKWARD_LOWER.exponent(g=G))
+
+
 def test_claim_constants():
     assert ACT_TANH_LOWER.value("min_coef") == F(1, 4)
     assert (ACT_SILU_LOWER.value("lower_coef"), ACT_SILU_LOWER.value("upper_coef")) == (F(1, 4), F(1, 2))
@@ -128,12 +145,14 @@ def test_claim_constants():
     assert ACT_BACKWARD_LOWER.value("tanh_coef") <= 1 / math.sqrt(5)
     assert ACT_BACKWARD_LOWER.value("sigmoid_coef") <= 1 / (16 * math.sqrt(2))
     assert ACT_BACKWARD_LOWER.value("silu_coef") == F(1, 8)
+    assert (ACT_GELU_LOWER.value("lower_coef"), ACT_GELU_LOWER.value("upper_coef")) == (F(1, 4), F(1, 2))
+    assert ACT_GELU_BACKWARD_LOWER.value("gelu_coef") == F(1, 4)
 
 
 # ----- (b) quadrature constants lie inside the brackets -------------------------------------------------------------
 
 @pytest.mark.parametrize("v", VARIANCES)
-@pytest.mark.parametrize("fn", ["tanh", "silu", "sigmoid", "relu"])
+@pytest.mark.parametrize("fn", ["tanh", "silu", "sigmoid", "relu", "gelu"])
 def test_quadrature_constants_lie_in_the_brackets(fn, v):
     vq = F(v)
     forward, derivative = MOMENTS[fn]
@@ -150,7 +169,7 @@ def test_unit_variance_brackets():
     """The unit-variance brackets quoted in the claim statement."""
     expected = {"tanh_sq": (0.25, 0.4227), "silu_sq": (0.25, 0.5), "sigmoid_sq": (0.2857, 0.2959),
                 "relu_d": (0.5, 0.5), "tanh_d": (0.4472, 0.75), "sigmoid_d": (0.0441, 0.0536),
-                "silu_d": (0.125, 2.25)}
+                "silu_d": (0.125, 2.25), "gelu_sq": (0.25, 0.5), "gelu_d": (0.25, 0.8125)}
     for kind, (lo, hi) in expected.items():
         blo, bhi = gaussian_bracket(kind, 1)
         assert float(blo) == pytest.approx(lo, abs=1e-4) and float(bhi) == pytest.approx(hi, abs=1e-4), kind
@@ -218,7 +237,7 @@ def test_lean_bracket_check_agrees_with_python():
 
 # ----- (d) numeric sanity -------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu"])
+@pytest.mark.parametrize("fn", ["relu", "tanh", "sigmoid", "silu", "gelu"])
 def test_derivative_formulas_are_the_executed_backward(fn):
     """The phi' used for the quadrature above is torch autograd of torch_ops.act (the executed backward)."""
     x = torch.linspace(-6.0, 6.0, 241, dtype=torch.float64).requires_grad_(True)
@@ -239,6 +258,8 @@ def test_moment_only_bounds_on_non_gaussian_laws():
             for R in (0.5, 1.0, 3.0):
                 silu = xs * _sig(xs)
                 assert (m - M / R ** 2) / (1 + math.exp(R)) ** 2 <= np.mean(silu ** 2) + 1e-15
+                gelu = xs * _phi_cdf(xs)                         # act_gelu_lower (2)
+                assert (m - M / R ** 2) * _phi_cdf(-R) ** 2 <= np.mean(gelu ** 2) + 1e-15
     # the tanh bound is tight for a two-point law at small scale (the extremal law of the moment problem)
     c = 0.05
     m, M = c ** 2, c ** 4
@@ -283,3 +304,55 @@ def test_finding_silu_forward_scale_needs_no_bounded_input():
         m = _grid_forward("silu", v)
         assert v / 4 <= m <= v / 2
     assert _grid_forward("tanh", 1e4) < 1.0                                  # tanh: Theta(1), not v
+
+
+def test_gelu_lower_bounds_are_sharp_where_claimed():
+    """act_gelu_backward_lower: E gelu'(z)^2 -> 1/4 as v -> 0 (gelu'(0) = 1/2), so the constant 1/4 cannot be raised;
+    the derivative range [-1/4, 5/4] of act_gelu_exact contains the true range [-0.1289, 1.1289] (extrema at
+    x = -+sqrt(2)), and gelu'(-x) = 1 - gelu'(x)."""
+    assert _grid_derivative("gelu", 1e-6) == pytest.approx(0.25, abs=1e-5)
+    x = np.linspace(-8.0, 8.0, 160001)
+    d = DERIVATIVES["gelu"](x)
+    assert -0.25 <= d.min() and d.max() <= 1.25
+    assert d.max() == pytest.approx(1.1289, abs=1e-4) and d.min() == pytest.approx(-0.1289, abs=1e-4)
+    assert np.allclose(DERIVATIVES["gelu"](-x), 1.0 - d, atol=1e-14)
+
+
+# ----- normal_cdf_brackets: rational brackets of Phi -------------------------------------------------------------
+
+def _phi(x):
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+@pytest.mark.parametrize("q", ["-4", "-2", "-0.5", "0", "0.3", "1", "2.5", "4"])
+def test_cdf_brackets_contain_phi(q):
+    from tensor_engine.claims.act_lower import cdf_bracket, cdf_ok
+    lo, hi = cdf_bracket(q)
+    assert float(lo) <= _phi(float(F(q))) <= float(hi) and hi - lo <= F(1, 10 ** 8)
+    assert not cdf_ok(30, q, q, lo + F(1, 10 ** 7), hi) and not cdf_ok(30, q, q, lo, hi - F(1, 10 ** 7))
+    # over a box: the ends' bounds (Phi increasing)
+    lo, hi = cdf_bracket(F(q) - 1, F(q) + 1)
+    assert float(lo) <= _phi(float(F(q)) - 1) and _phi(float(F(q)) + 1) <= float(hi)
+
+
+@pytest.mark.skipif(shutil.which("lake") is None, reason="Lean toolchain (lake) not installed")
+def test_lean_cdf_check_agrees_with_python():
+    """Lean's `ActLower.cdfOk` (by `decide +kernel`) equals Python's `cdf_ok` on accepted and tightened enclosures."""
+    from tensor_engine.claims.act_lower import cdf_bracket, cdf_ok
+    cases = []
+    for a, b in ((F(1), F(1)), (F(-2), F(-1, 2)), (F(0), F(3, 10))):
+        lo, hi = cdf_bracket(a, b, m=12)
+        for dlo, dhi in ((0, 0), (F(1, 10 ** 6), 0), (0, -F(1, 10 ** 6))):
+            cases.append((a, b, lo + dlo, hi + dhi))
+    lines = ["import TensorEngine.Proofs.ActLower.CdfCheck", "open TensorEngine.ActLower"]
+    for a, b, lo, hi in cases:
+        want = "true" if cdf_ok(12, a, b, lo, hi) else "false"
+        lines.append(f"example : cdfOk 12 {_lean_rat(a)} {_lean_rat(b)} {_lean_rat(lo)} {_lean_rat(hi)} = {want} := "
+                     "by decide +kernel")
+    assert any(cdf_ok(12, *c) for c in cases) and not all(cdf_ok(12, *c) for c in cases)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "CdfAgree.lean"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        run = subprocess.run([shutil.which("lake"), "env", "lean", str(path)], cwd=FORMAL, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, encoding="utf-8")
+    assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-4000:]

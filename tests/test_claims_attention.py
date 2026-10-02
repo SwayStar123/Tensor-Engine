@@ -17,6 +17,7 @@ from tensor_engine.claims import (ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES,
                                   SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph, total_size
+from tests.patching import patch_claim
 
 N = Mono.of(width=1)
 X_A, X_B = Mono.of(width=F(1, 2)), Mono.of(width=F(-1, 2))    # distinct input scales, so a and b are told apart
@@ -157,11 +158,11 @@ def test_backward_regimes():
 def test_contract_forward_drives_rule(monkeypatch):
     op = _op(_block(), "contract")
     size = total_size(op.attrs["over"])
-    monkeypatch.setattr(rules, "CONTRACT_INIT_FORWARD", _with_terms(
+    patch_claim(monkeypatch, rules, "CONTRACT_INIT_FORWARD", _with_terms(
         CONTRACT_INIT_FORWARD, ((("a", F(1)), ("b", F(1)), ("size", F(1, 3)), ("factor", F(1))),)))
     assert rules.forward(op, [X_A, X_B], None, _Ctx()) == [X_A + X_B + size / 3 + FACTOR]
     self_op = _op(_block(self_contract=True), "contract")
-    monkeypatch.setattr(rules, "CONTRACT_SELF_DIAGONAL", _with_terms(
+    patch_claim(monkeypatch, rules, "CONTRACT_SELF_DIAGONAL", _with_terms(
         CONTRACT_SELF_DIAGONAL, ((("a", F(1)), ("b", F(1)), ("size", F(2)), ("factor", F(1))),)))
     assert rules.forward(self_op, [X_A, X_A], None, _Ctx()) == [X_A * 2 + N * 2 + FACTOR]
 
@@ -171,9 +172,9 @@ def test_softmax_drives_rule(monkeypatch):
     op = _op(_block(), "softmax")
     keys = op.attrs["keys"]
     dx = Mono.of(width=F(-1, 2))
-    monkeypatch.setattr(rules, "SOFTMAX_UNIFORM_INIT", _with_terms(SOFTMAX_UNIFORM_INIT, ((("keys", F(-2)),),)))
-    monkeypatch.setattr(rules, "SOFTMAX_DERIVATIVE", _with_terms(SOFTMAX_DERIVATIVE,
-                                                                 ((("v", F(1)), ("keys", F(-3))),)))
+    patch_claim(monkeypatch, rules, "SOFTMAX_UNIFORM_INIT", _with_terms(SOFTMAX_UNIFORM_INIT, ((("keys", F(-2)),),)))
+    patch_claim(monkeypatch, rules, "SOFTMAX_DERIVATIVE", _with_terms(SOFTMAX_DERIVATIVE,
+                                                                      ((("v", F(1)), ("keys", F(-3))),)))
     assert rules.forward(op, [Mono()], None, _Ctx()) == [keys * -2]
     assert rules.delta(op, [Mono()], [dx], None, _Ctx()) == [dx - keys * 3]
     assert rules.backward(op, [Mono()], G, None, None, rules.Assumptions()) == [G - keys * 3]
@@ -187,10 +188,10 @@ def test_contract_backward_drives_rule(monkeypatch):
     def doubled(claim):          # the coherent term's count coefficient 1 -> 2
         return _with_terms(claim, ((("grad", F(1)), ("factor", F(1)), ("count", F(2)), ("mean", F(1))),
                                    claim.terms[1]))
-    monkeypatch.setattr(rules, "CONTRACT_BACKWARD_KEYS", doubled(CONTRACT_BACKWARD_KEYS))
+    patch_claim(monkeypatch, rules, "CONTRACT_BACKWARD_KEYS", doubled(CONTRACT_BACKWARD_KEYS))
     da, db = rules.backward(op, [X_A, X_B], G, None, FACTOR, rules.Assumptions())
     assert (da, db) == (G + FACTOR + X_B + keys * 2, G + FACTOR + X_A + keys)
-    monkeypatch.setattr(rules, "CONTRACT_BACKWARD_QUERIES", doubled(CONTRACT_BACKWARD_QUERIES))
+    patch_claim(monkeypatch, rules, "CONTRACT_BACKWARD_QUERIES", doubled(CONTRACT_BACKWARD_QUERIES))
     _, db = rules.backward(op, [X_A, X_B], G, None, FACTOR, rules.Assumptions())
     assert db == G + FACTOR + X_A + keys * 2
 
@@ -200,10 +201,10 @@ def test_attend_backward_drives_rule(monkeypatch):
     op = _op(_block(), "attend")
     probs, v = op.inputs
     keys, summed = op.attrs["keys"], v.size - probs.size
-    monkeypatch.setattr(rules, "ATTEND_BACKWARD_PROBS", _with_terms(
+    patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_PROBS", _with_terms(
         ATTEND_BACKWARD_PROBS, ((("grad", F(1)), ("count", F(1)), ("mean", F(1))),
                                 (("grad", F(1)), ("count", F(3, 4)), ("noise", F(1))))))
-    monkeypatch.setattr(rules, "ATTEND_BACKWARD_VALUES", _with_terms(
+    patch_claim(monkeypatch, rules, "ATTEND_BACKWARD_VALUES", _with_terms(
         ATTEND_BACKWARD_VALUES, ((("weight", F(1)), ("count", F(2)), ("mean", F(1))),
                                  (("weight", F(1)), ("count", F(1, 2)), ("noise", F(1))))))
     init = rules.Assumptions(gradient_scale="init")
@@ -330,7 +331,7 @@ def test_coherent_contract_uses_the_diagonal_claim(monkeypatch):
     (claimed,) = CONTRACT_SELF_DIAGONAL.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
     assert rules.forward(op, [X_A, X_B], None, ctx) == [claimed] == [X_A + X_B + N + FACTOR]
     assert rules.forward(op, [X_A, X_B], None, _Ctx(rules.Assumptions(init_coherent=()))) ==         CONTRACT_INIT_FORWARD.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
-    monkeypatch.setattr(rules, "CONTRACT_SELF_DIAGONAL", _with_terms(
+    patch_claim(monkeypatch, rules, "CONTRACT_SELF_DIAGONAL", _with_terms(
         CONTRACT_SELF_DIAGONAL, ((("a", F(1)), ("b", F(1)), ("size", F(2)), ("factor", F(1))),)))
     assert rules.forward(op, [X_A, X_B], None, ctx) == [X_A + X_B + N * 2 + FACTOR]
 
@@ -345,3 +346,89 @@ def test_shared_projection_derivation():
     assert d.assumptions.init_coherent == ("scores",)
     assert d.factors["scores"] == Mono.of(width=-1)
     assert d.forward["scores"] == Mono()
+
+
+def test_softmax_derivative_any_scores_on_executed_softmax():
+    """softmax_derivative, any scores (round 3), on torch autograd of the executed torch_ops.causal_softmax, from spread
+    to sharp rows: exact sum dS^2 = sum P^2 (v - <P, v>)^2; <= 1/4 sum v^2; <= 8 (1 - P_k0)^2 sum v^2 for every key;
+    <= 32 (P_top (1 - P_top))^2 sum v^2 for the top key; a unit gradient on a key k0 gives >= (P_k0 (1 - P_k0))^2;
+    two tied top keys with v = (1, -1) on them attain P_top^2 sum v^2. Sharp rows break the rule's reading
+    sum dS^2 <~ sum v^2 / K^2 (the lower bound exceeds it by (K P (1 - P))^2)."""
+    import torch
+    from tensor_engine.torch_ops import causal_softmax
+
+    def backward(s, v):
+        sr = s.clone().view(1, *s.shape).requires_grad_(True)
+        p = causal_softmax(sr)
+        (ds,) = torch.autograd.grad(p, sr, v.view(1, *v.shape))
+        return p[0].detach(), ds[0]
+
+    T = 48
+    worst = 0.0
+    for seed, sigma in enumerate([0.0, 0.5, 3.0, 10.0, 40.0]):
+        g = torch.Generator().manual_seed(100 + seed)
+        s = torch.randn(T, T, generator=g, dtype=torch.float64) * sigma
+        v = torch.randn(T, T, generator=g, dtype=torch.float64)
+        p, ds = backward(s, v)
+        for q in range(T):
+            K = q + 1
+            w, vq = p[q, :K], v[q, :K]
+            total = ds[q].pow(2).sum().item()
+            exact = (w.pow(2) * (vq - (w * vq).sum()).pow(2)).sum().item()
+            assert abs(total - exact) <= 1e-12 * max(1.0, exact)
+            sv = vq.pow(2).sum().item()
+            assert total <= sv / 4 * (1 + 1e-12)
+            for k0 in range(K):
+                assert total <= 8 * (1 - w[k0].item()) ** 2 * sv * (1 + 1e-12) + 1e-24 * sv
+            top = w.max().item()
+            assert total <= 32 * (top * (1 - top)) ** 2 * sv * (1 + 1e-12) + 1e-24 * sv
+        # unit gradient on each row's top key
+        e = torch.zeros(T, T, dtype=torch.float64)
+        e[torch.arange(T), p.argmax(1)] = 1.0
+        _, ds_e = backward(s, e)
+        for q in range(1, T):
+            K = q + 1
+            top = p[q, :K].max().item()
+            lower = (top * (1 - top)) ** 2
+            got = ds_e[q].pow(2).sum().item()
+            assert got >= lower * (1 - 1e-12)
+            worst = max(worst, got * K ** 2)                 # vs the reading's sum v^2 / K^2 = 1 / K^2
+    assert worst > 50.0                                       # sharp rows: far above the v - keys reading
+    # attainment: two tied top keys (weight c each), v = (1, -1) on them, 0 elsewhere
+    K = 9
+    s = torch.zeros(K, K, dtype=torch.float64)
+    s[K - 1, :] = torch.tensor([3.0, 3.0] + [0.0] * (K - 2), dtype=torch.float64)
+    v = torch.zeros(K, K, dtype=torch.float64)
+    v[K - 1, 0], v[K - 1, 1] = 1.0, -1.0
+    p, ds = backward(s, v)
+    c = p[K - 1, 0].item()
+    assert abs(ds[K - 1].pow(2).sum().item() - c ** 2 * 2.0) <= 1e-14
+    # best constant 1/4: K = 2, constant scores, v = (1, -1)
+    zeros = torch.zeros(2, 2, dtype=torch.float64)
+    p, ds = backward(zeros, torch.tensor([[0.0, 0.0], [1.0, -1.0]], dtype=torch.float64))
+    assert abs(ds[1].pow(2).sum().item() - 0.25 * 2.0) <= 1e-15
+
+
+def test_self_contraction_second_moment_and_cauchy_schwarz():
+    """contract_self_diagonal (round 3) on the executed torch_ops.contract: |S_qk| <= sqrt(S_qq S_kk) for any rows
+    (factor >= 0); for i.i.d. coordinates with kurtosis kappa, E[S_qq^2] = factor^2 (d^2 s^4 + d (kappa - 1) s^4)
+    (Monte Carlo, Gaussian kappa = 3 and Rademacher kappa = 1)."""
+    import math
+    import torch
+    from tensor_engine.torch_ops import contract
+    gen = torch.Generator().manual_seed(34)
+    B, T, d, factor = 3, 9, 6, 0.4
+    x = torch.randn(B, T, d, generator=gen, dtype=torch.float64) * torch.rand(B, T, 1, generator=gen, dtype=torch.float64)
+    S = contract(x, x, 1, factor)
+    diag = torch.diagonal(S, dim1=1, dim2=2)
+    assert torch.all(diag >= 0)
+    assert torch.all(S.abs() <= (diag[:, :, None] * diag[:, None, :]).sqrt() * (1 + 1e-12) + 1e-15)
+    N, d, s = 400000, 8, 1.3
+    for kind, kappa in (("gauss", 3.0), ("rademacher", 1.0)):
+        if kind == "gauss":
+            z = torch.randn(N, 1, d, generator=gen, dtype=torch.float64) * s
+        else:
+            z = (torch.randint(0, 2, (N, 1, d), generator=gen).double() * 2 - 1) * s
+        Sqq = contract(z, z, 1, factor)[:, 0, 0]
+        exact = factor ** 2 * (d ** 2 * s ** 4 + d * (kappa - 1) * s ** 4)
+        assert math.isclose(Sqq.pow(2).mean().item(), exact, rel_tol=2e-2), kind

@@ -6,7 +6,9 @@
     (`sign_rank_one_action`);
 (b) the claims' exponent readings equal what the current rules compute (`rules.propagation_gain`, `update_gains`);
 (c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.TRANSPOSE_REUSE_ACTION``
-    and ``rules.LINEAR_INIT_FORWARD``).
+    and ``rules.LINEAR_INIT_FORWARD``);
+(d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
+    exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
 """
 from fractions import Fraction
 
@@ -22,6 +24,7 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM,
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
 from tests.models import transformer
+from tests.patching import patch_claim
 
 F = Fraction
 DT = torch.float64
@@ -247,7 +250,7 @@ def test_propagation_gain_uses_its_claim(monkeypatch):
     changed = _with_terms(TRANSPOSE_REUSE_ACTION, (
         (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1))),
         (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))))
-    monkeypatch.setattr(rules, "TRANSPOSE_REUSE_ACTION", changed, raising=False)
+    patch_claim(monkeypatch, rules, "TRANSPOSE_REUSE_ACTION", changed, raising=False)
     assert rules.propagation_gain(n, m, rules.Assumptions()) == n - m / 4
 
 
@@ -255,5 +258,122 @@ def test_independent_propagation_uses_init_claim(monkeypatch):
     n = Mono.of(width=2)
     changed = _with_terms(LINEAR_INIT_FORWARD, ((("sigma", F(1)), ("fan_in", F(1, 3)), ("x", F(1)),
                                                  ("factor", F(1))),))
-    monkeypatch.setattr(rules, "LINEAR_INIT_FORWARD", changed)
+    patch_claim(monkeypatch, rules, "LINEAR_INIT_FORWARD", changed)
     assert rules.propagation_gain(n, n, rules.Assumptions(delta_propagation="independent")) == n / 3
+
+
+# ----- round 3: which input changes attain the spectral gain; the bound for every input change --------------
+
+from tensor_engine.claims import TRANSPOSE_REUSE_MIXED, TRANSPOSE_REUSE_UPPER  # noqa: E402
+
+
+def test_transpose_reuse_mixed_monte_carlo():
+    """`transpose_reuse_mixed`: dx = W^T v k + e with e independent of W (correlated coordinates, mean zero):
+    sum_j E dx_j^2 = k^2 s^2 m |v|^2 + E|e|^2 and sum_i E z_i^2 = k^4 m (m + p + 1) s^4 |v|^2 + k^2 s^2 p E|e|^2
+    (Gaussian W: mu4 = 3 s^4), no cross terms."""
+    assert TRANSPOSE_REUSE_MIXED.terms == ()
+    g = torch.Generator().manual_seed(20)
+    p, m, k, s, draws = 3, 6, 0.8, 0.5, 400_000
+    v = torch.tensor([1.0, -2.0, 0.5], dtype=DT)
+    mix = torch.randn(m, m, generator=g, dtype=DT) * 0.4                     # correlated coordinates of e
+    W = torch.randn(draws, p, m, generator=g, dtype=DT) * s
+    e = torch.randn(draws, m, generator=g, dtype=DT) @ mix.T
+    dx = torch.einsum("bpm,p->bm", W, v) * k + e                             # linearT k W v + e
+    z = torch.einsum("bpm,bm->bp", W, dx) * k                                # linear k W dx
+    e2 = (mix * mix).sum().item()                                            # E |e|^2
+    v2 = (v * v).sum().item()
+    in_claim = k ** 2 * s ** 2 * m * v2 + e2
+    out_claim = k ** 4 * m * ((m + p - 2) * s ** 4 + 3 * s ** 4) * v2 + k ** 2 * s ** 2 * p * e2
+    din, dout = (dx * dx).sum(1), (z * z).sum(1)
+    assert abs(din.mean() - in_claim) < 5 * din.std() / math.sqrt(draws)
+    assert abs(dout.mean() - out_claim) < 5 * dout.std() / math.sqrt(draws)
+
+
+@pytest.mark.parametrize("rho", [1.0, 0.5, 0.0])
+def test_transpose_reuse_mixed_gain_interpolates(rho):
+    """The squared RMS gain is rho (m^2/p + m + (mu4/s^4 - 2) m/p) + (1 - rho) m (k = s = 1): the spectral value at
+    rho = 1, the independent (CLT) value m at rho = 0."""
+    m, p, mu4 = 40, 4, 3.0
+    v2 = 1.0
+    back = m * v2                                                        # k^2 s^2 m |v|^2
+    e2 = back * (1 - rho) / rho if rho > 0 else 1.0
+    if rho == 0:
+        back, v2 = 0.0, 0.0
+    din = back + e2
+    dout = m * ((m + p - 2) + mu4) * v2 + p * e2
+    gain2 = (dout / p) / (din / m)
+    assert gain2 == pytest.approx(rho * (m * m / p + m + (mu4 - 2) * m / p) + (1 - rho) * m)
+
+
+def test_gram_frobenius_bound_deterministic():
+    """`transpose_reuse_upper` (0): |A u|^4 <= |A^T A|_F^2 |u|^4 for every matrix and vector, including the top
+    right singular vector (where |A u|^2 = |A|_op^2 |u|^2)."""
+    assert TRANSPOSE_REUSE_UPPER.terms == ()
+    g = torch.Generator().manual_seed(21)
+    for p, m in [(3, 8), (8, 3), (5, 5), (1, 7)]:
+        for _ in range(20):
+            A = torch.randn(p, m, generator=g, dtype=DT)
+            frob2 = ((A.T @ A) ** 2).sum()
+            u_top = torch.linalg.svd(A).Vh[0]
+            for u in [torch.randn(m, generator=g, dtype=DT), u_top]:
+                lhs = ((torch_ops.linear(u, A, 1, 1) ** 2).sum()) ** 2
+                assert lhs <= frob2 * (u * u).sum() ** 2 * (1 + 1e-12)
+
+
+def test_transpose_reuse_upper_any_dependence():
+    """(1) E |W^T W|_F^2 = m p ((m + p - 2) s^4 + mu4) (Gaussian: mu4 = 3 s^4); (2) the bound holds for an input change
+    that depends on W in the worst way (its top right singular vector, unit norm) and for dx = W^T dy."""
+    g = torch.Generator().manual_seed(22)
+    p, m, k, s, draws = 2, 12, 0.9, 0.7, 100_000
+    W = torch.randn(draws, p, m, generator=g, dtype=DT) * s
+    frob2 = (torch.einsum("bij,bik->bjk", W, W) ** 2).sum((1, 2))
+    claim = m * p * ((m + p - 2) * s ** 4 + 3 * s ** 4)
+    assert abs(frob2.mean() - claim) < 5 * frob2.std() / math.sqrt(draws)
+    top = torch.linalg.svd(W).Vh[:, 0]                                      # (draws, m), unit norm, depends on W
+    dy = torch.tensor([1.0, -0.5], dtype=DT)
+    for dx in [top, torch.einsum("bpm,p->bm", W, dy) * k]:
+        z = torch.einsum("bpm,bm->bp", W, dx) * k
+        lhs = (z * z).sum(1).mean().item()
+        rhs = k ** 2 * math.sqrt(claim) * math.sqrt((((dx * dx).sum(1)) ** 2).mean().item())
+        assert lhs <= rhs
+
+
+from tensor_engine.claims import TRANSPOSE_REUSE_SPECTRAL  # noqa: E402
+
+# (fan_in, fan_out) width exponents: fan_out = 0 (readout), fan_in >= fan_out, fan_in < fan_out
+UPPER_CASES = [(1, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 1)]
+
+
+@pytest.mark.parametrize("fi, fo", UPPER_CASES)
+def test_upper_bound_exponents_vs_propagation_gain(fi, fo):
+    """`transpose_reuse_upper`'s reading (in expectation) is the rule's spectral gain + min(fan_in, fan_out)/4, so it
+    equals it iff min = 0; `transpose_reuse_spectral`'s reading (high probability), max(2 fan_in - fan_out, fan_in)/2,
+    equals it for every shape."""
+    Fi, Fo = Mono.of(width=fi), Mono.of(width=fo)
+    spectral = rules.propagation_gain(Fi, Fo, rules.Assumptions())
+    upper = Fi / 2 + (Fi + Fi.max(Fo) - Fo) / 4
+    smaller = Fi + Fo - Fi.max(Fo)                                             # min(fan_in, fan_out)
+    assert upper == spectral + smaller / 4
+    assert (upper == spectral) == (min(fi, fo) == 0)
+    tight = (Fi * F(2) - Fo).max(Fi) / 2                                       # gain^2 <= 64 k^2 (m^2/p + m)
+    assert tight == spectral
+    # where spectral and independent differ: only for fan_in > fan_out, by (fan_in - fan_out)/2
+    independent = rules.propagation_gain(Fi, Fo, rules.Assumptions(delta_propagation="independent"))
+    assert spectral - independent == Mono.of(width=F(max(fi - fo, 0), 2))
+
+
+@pytest.mark.parametrize("p, m", [(2, 40), (40, 2), (16, 16), (1, 64)])
+def test_transpose_reuse_spectral_monte_carlo(p, m):
+    """`transpose_reuse_spectral` (1)-(2): for N(0, 1) entries |W u|^2 <= 64 (m + p) |u|^2 for every u (checked at the
+    top singular vector, the worst input change), and the sharp constant is (sqrt m + sqrt p)^2 <= 2 (m + p)."""
+    assert TRANSPOSE_REUSE_SPECTRAL.terms == ()
+    g = torch.Generator().manual_seed(23)
+    W = torch.randn(200, p, m, generator=g, dtype=DT)
+    top = torch.linalg.matrix_norm(W, ord=2) ** 2                             # max_u |W u|^2 / |u|^2
+    assert (top <= 64 * (m + p)).all()
+    assert (top <= 1.5 * (math.sqrt(m) + math.sqrt(p)) ** 2).all()
+    u = torch.linalg.svd(W).Vh[:, 0]                                            # depends on W
+    z = torch.einsum("bpm,bm->bp", W, u) * 0.7
+    gain2 = ((z * z).mean(1) / (u * u).mean(1))                                # ms(z) / ms(dx)
+    assert (gain2 <= 64 * 0.7 ** 2 * (m * m / p + m)).all()
+    assert 9 * math.exp(-8) < 1

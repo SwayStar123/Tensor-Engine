@@ -18,6 +18,7 @@ from tensor_engine.claims import (ADAM_DAMPING, ADAM_STEP_BOUND, AREAS, FLAT_SIN
                                   GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
                                   ORTHOGONAL_DAMPING, RANK_ONE_FROBENIUS, ROTATED_DAMPING, ROTATED_RANK_ONE, SGD_MOMENTUM,
                                   SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+from tests.patching import patch_claim
 
 F = Fraction
 ONE = Mono()
@@ -263,7 +264,7 @@ def test_grafting_keeps_the_norm_of_the_first_transform():
 # ---------------------------------------------------------------- (b) the transforms compute from the claims
 
 def _patch(monkeypatch, name, claim, **coefs):
-    monkeypatch.setattr(calculus, name, _with_terms(claim, _coefs(claim, **coefs)))
+    patch_claim(monkeypatch, calculus, name, _with_terms(claim, _coefs(claim, **coefs)))
 
 
 # needs rule integration
@@ -393,7 +394,7 @@ def test_one_sided_soap_damping_formula():
 def test_rotated_eps_comes_from_its_claim(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
     changed = _with_terms(ROTATED_DAMPING, _coefs(ROTATED_DAMPING, rotated_out=1, rotated_in=F(1, 4)))
-    monkeypatch.setattr(calculus, "ROTATED_DAMPING", changed, raising=False)
+    patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed, raising=False)
     assert Rotated(True, True).eps(g, fi, fo) == g + fo + fi / 4
     assert Rotated(True, False).eps(g, fi, fo) == g + fo
     assert Rotated(True, False).entry(g, fi, fo) == -fo
@@ -459,3 +460,142 @@ def test_orthogonal_rank_cap_leaves_gradients_and_eps_unchanged():
 def test_orthogonal_rank_is_validated(rank):
     with pytest.raises(ValueError):
         Orthogonal(rank=rank)
+
+
+# ---------------------------------------------------------------- round 3: Newton-Schulz band, SOAP's spread
+
+def _quintic(t, k):
+    for _ in range(k):
+        t = 3.4445 * t - 4.7750 * t ** 3 + 2.0315 * t ** 5
+    return t
+
+
+def test_executed_newton_schulz_orbit_and_band():
+    """`spectral_entry_scale` (second part): the executed `orthogonalise` maps normalised singular values t by the
+    quintic's k-th iterate with min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100); with 3^k t_min >= 17/25
+    every t in [t_min, 1] is in the band; ||O||_F^2 lies between (17/25)^2 #{in band} and (121/100)^2 #{s != 0}."""
+    from tensor_engine.torch_optim import orthogonalise
+    m, n, r = 40, 30, 30
+    U, V = _semi_orthogonal(m, r, 21), _semi_orthogonal(n, r, 22)
+    s = torch.logspace(-6, 0, r, dtype=torch.float64)
+    s[0] = 0.0                                                # a zero singular value stays zero
+    g = U @ torch.diag(s) @ V.T
+    for k in range(1, 8):
+        for eps in (0.0, 1e-7):
+            O = orthogonalise(g, steps=k, eps=eps)
+            out = torch.diag(U.T @ O @ V)                     # O = U diag(p^k(t)) V^T
+            assert torch.allclose(U @ torch.diag(out) @ V.T, O, atol=1e-12)
+            t = s / (s.norm() + eps)
+            assert torch.allclose(out, _quintic(t, k), atol=1e-12)
+            lo = torch.minimum(3.0 ** k * t, torch.full_like(t, 17 / 25))
+            hi = torch.minimum(3.4445 ** k * t, torch.full_like(t, 121 / 100))
+            assert torch.all(out >= lo - 1e-12) and torch.all(out <= hi + 1e-12)
+            tmin = (17 / 25) / 3.0 ** k
+            band = t >= tmin
+            assert torch.all(out[band] >= 17 / 25 - 1e-12) and torch.all(out[band] <= 121 / 100 + 1e-12)
+            frob = O.pow(2).sum().item()
+            in_band = int(((s > 0) & (s >= tmin * (s.norm() + eps))).sum())
+            assert (17 / 25) ** 2 * in_band <= frob * (1 + 1e-12)
+            assert frob <= (121 / 100) ** 2 * int((s != 0).sum()) * (1 + 1e-12)
+    # flat spectrum of rank r: t = r^-1/2; five steps keep it in the band only while 3^5 / sqrt(r) >= 17/25
+    for rank in (10 ** 3, 10 ** 5, 10 ** 7):
+        out = _quintic(rank ** -0.5, 5)
+        assert out <= 3.4445 ** 5 * rank ** -0.5 + 1e-12
+        if 3 ** 5 * rank ** -0.5 >= 17 / 25:
+            assert 17 / 25 <= out <= 121 / 100
+    assert _quintic(1e-7 ** 0.5, 5) < 0.2                     # r = 1e7: far below 1 (exponent -rank/2 at fixed k)
+
+
+def test_executed_soap_first_step_counts_rotated_entries():
+    """`rotated_rank_one` (1): the executed SOAP step at t = 1 (`torch_precond.chain_direction('soap')`, its own
+    eigenbases) has ||S||_F^2 = sum Phi(R)^2 <= #{R != 0}, R = QL^T G QR. For a rank-r G with distinct nonzero singular
+    values these bases are paired singular bases, so R has r nonzero entries and ||S||_F^2 -> r as eps -> 0 (the rule's
+    'spread' identity n_eff = fan_out^s_L fan_in^s_R gives s_L fan_out + s_R fan_in = log_N r). A flat spectrum
+    (repeated singular value) lets `eigh` pick QL and QR independently inside the eigenspace: up to r^2 entries."""
+    from tensor_engine.torch_precond import chain_direction
+    gen = torch.Generator().manual_seed(23)
+    m, n = 7, 5
+    for r in (1, 2, 3, 5):
+        G = torch.randn(m, r, generator=gen, dtype=torch.float64) @ torch.randn(r, n, generator=gen, dtype=torch.float64)
+        for eps in (1e-9, 1e-2, 1.0):
+            state = {}
+            S = chain_direction("soap", G, state, 1, (0.9, 0.99), eps)
+            QL, QR = state["QL"], state["QR"]
+            R = QL.T @ G @ QR
+            phi = R / (R.abs() + eps)
+            assert math.isclose(S.pow(2).sum().item(), phi.pow(2).sum().item(), rel_tol=1e-9, abs_tol=1e-12)
+            assert math.isclose(R.pow(2).sum().item(), G.pow(2).sum().item(), rel_tol=1e-12)
+            assert S.pow(2).sum().item() <= int((R.abs() > 1e-10).sum()) + 1e-6
+        S = chain_direction("soap", G, {}, 1, (0.9, 0.99), 1e-9)
+        assert abs(S.pow(2).sum().item() - r) < 1e-4
+    # flat spectrum of rank r: G = U V^T, a repeated singular value; between r and r^2 rotated entries
+    many = 0
+    for r in (2, 3, 4):
+        U, V = _semi_orthogonal(m, r, 30 + r), _semi_orthogonal(n, r, 40 + r)
+        G = U @ V.T
+        state = {}
+        S = chain_direction("soap", G, state, 1, (0.9, 0.99), 1e-9)
+        R = state["QL"].T @ G @ state["QR"]
+        count = int((R.abs() > 1e-6).sum())
+        assert r <= count <= r * r
+        assert abs(S.pow(2).sum().item() - count) < 1e-3
+        many = max(many, count - r)
+    assert many > 0                                           # unpaired bases occur: more than r entries
+
+
+def test_rank_one_sign_step_in_any_bases_and_one_sided():
+    """`rotated_rank_one` (2), (3): a rank-one G in ANY orthogonal bases rotates to x y^T and its sign step is the
+    rank-one (QL sign x)(QR sign y)^T with ||S||_F^2 = #{x != 0} #{y != 0}, acting on b as (QL sign x) ||y||_1;
+    one-sided with the eigenbasis it is (a/|a|) sign(b)^T with ||S||_F^2 = #{b != 0}."""
+    gen = torch.Generator().manual_seed(24)
+    m, n = 6, 5
+    a, b = torch.randn(m, generator=gen, dtype=torch.float64), torch.randn(n, generator=gen, dtype=torch.float64)
+    G = torch.outer(a, b)
+    QL, QR = _semi_orthogonal(m, m, 25), _semi_orthogonal(n, n, 26)        # generic (stale) bases
+    x, y = QL.T @ a, QR.T @ b
+    R = QL.T @ G @ QR
+    assert torch.allclose(R, torch.outer(x, y), atol=1e-12)
+    S = QL @ torch.sign(R) @ QR.T
+    assert torch.allclose(S, torch.outer(QL @ torch.sign(x), QR @ torch.sign(y)), atol=1e-12)
+    assert math.isclose(S.pow(2).sum().item(), m * n, rel_tol=1e-12)    # generic bases: dense, spread (1, 1)
+    assert torch.allclose(S @ b, (QL @ torch.sign(x)) * y.abs().sum(), atol=1e-12)
+
+    def sign_clean(M):
+        return torch.sign(torch.where(M.abs() > 1e-12, M, torch.zeros_like(M)))
+
+    # a basis containing a's direction on the left: x = |a| e_0, so the count is 1 * n
+    QL0 = _frame(a, 27)
+    S0 = QL0 @ sign_clean(QL0.T @ G @ QR) @ QR.T
+    assert math.isclose(S0.pow(2).sum().item(), n, rel_tol=1e-9)
+    # one-sided (no right rotation)
+    S1 = QL0 @ sign_clean(QL0.T @ G)
+    assert torch.allclose(S1, torch.outer(a / a.norm(), torch.sign(b)), atol=1e-12)
+    assert math.isclose(S1.pow(2).sum().item(), n, rel_tol=1e-12)
+
+
+def test_executed_adam_two_sided_regimes():
+    """`adam_step_bound` (round 3) on the executed Adam (`torch_precond.chain_direction('adam')`): the general bound is at
+    most (1 - b1) / ((1 - b1/sqrt b2) sqrt(1 - b2)) at every step when b1^2 < b2; a constant gradient gives
+    g / (|g| + eps) at every step; same-sign gradients in [g_min, g_max] give steps in
+    [g_min / (g_max + eps), g_max / (g_min + eps)]."""
+    from tensor_engine.torch_precond import chain_direction
+    for b1, b2 in ((0.9, 0.99), (0.9, 0.999), (0.0, 0.95), (0.5, 0.3)):
+        assert b1 ** 2 < b2
+        limit = (1 - b1) / ((1 - b1 / math.sqrt(b2)) * math.sqrt(1 - b2))
+        for t in range(1, 200):
+            bound = ((1 - b1) / (1 - b1 ** t) * math.sqrt((1 - b2 ** t) / (1 - b2))
+                     * sum((b1 / math.sqrt(b2)) ** k for k in range(t)))
+            assert bound <= limit * (1 + 1e-12)
+    gen = torch.Generator().manual_seed(32)
+    g = torch.randn(4, 5, generator=gen, dtype=torch.float64)
+    for eps in (0.0, 1e-3, 0.5):
+        state = {}
+        for t in range(1, 30):
+            u = chain_direction("adam", g, state, t, (0.9, 0.999), eps)
+            assert torch.allclose(u, g / (g.abs() + eps), rtol=1e-9, atol=1e-12)
+    gmin, gmax, eps = 0.5, 2.0, 0.1
+    state = {}
+    for t in range(1, 60):
+        gt = gmin + (gmax - gmin) * torch.rand(4, 5, generator=gen, dtype=torch.float64)
+        u = chain_direction("adam", gt, state, t, (0.9, 0.999), eps)
+        assert torch.all(u >= gmin / (gmax + eps) - 1e-12) and torch.all(u <= gmax / (gmin + eps) + 1e-12)

@@ -14,7 +14,7 @@ from .core import F, Claim, PROBABILITY  # noqa: F401
 AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
-LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ConcreteDeep",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ConcreteDeep", "TensorEngine.Proofs.RuleCheck.LinkContract")
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",
@@ -45,10 +45,10 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "itself derived per op from `DeltaHyp`, ChannelBridge.lean: every op kind; the linear op, the one that "
         "emits, with or without a shared input change; every norm (rms or l2, with or without a gain) given a "
         "lower bound on its input's exact scale, which Lower.lean provides). The residual streams: see rule_model_evaluate_sound (Sweep.lean). Where the model "
-        "differs from solve.evaluate: solve continues past a violated require_le (recording an issue) while a node here fails; the "
-        "training-scale activations the backward pass reads are inputs here. Per-op soundness (each about the Lean "
-        "model, with the op's claim as a hypothesis `hid`; for linear, norm rms, relu, gain, add, mul and the "
-        "residual stack also derived from the proven claim identities themselves, Link*.lean): forward as listed; "
+        "differs from solve.evaluate: solve continues past a violated require_le (recording an issue) while a node "
+        "here fails (the lax run is covered upstream of every violation, `evaluate_lax_sound_upto`, and is not a "
+        "bound downstream in general, `residual_violated_not_bound`); the training-scale activations the backward pass reads are inputs here. Per-op soundness (each about the Lean "
+        "model, with the op's claim as a hypothesis `hid`): forward as listed; "
         "delta: every op kind (linear in every channel and for every update structure via update_gains, whose "
         "aligned / independent / sign / flat / fractional readings are each proved), normalized residual and "
         "softmax included; backward as listed plus concat at init and training scale; param_activation: linear, "
@@ -58,9 +58,47 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "forward pass (linear init, bias, relu, rms norm, stream, residual, gain, add); the concatenation's total is "
         "derived from a dominating part's lower bound and claims.CONCAT_FORWARD (`concat_total_lower`, "
         "`bwdHyp_concatTraining_of_parts`) and the flat update's rank from the sizes, which are counts "
-        "(`updateGains_flat_sound_sizes`). For sigmoid, the norm without gain, the normalized residual and "
-        "softmax (forward, delta, backward) the claim hypothesis is essentially the conclusion; softmax's "
-        "spread-attention hypothesis does not follow from the x <= 1 requirement the rule records."),
+        "(`updateGains_flat_sound_sizes`). "
+        "The per-op hypotheses DERIVED from the proven claim identities of the other areas (Link3-9.lean, "
+        "LinkNorm.lean; each lemma produces the FwdHyp / DeltaHyp / BwdHyp / LowHyp constructor for the executed op, "
+        "leaving only the claim's own hypotheses): semantics: for each N a probability space carries the network's "
+        "randomness, a tensor is a random vector, its quantity its expected mean square (a deterministic claim is "
+        "applied for every draw and integrated, only the bound's integrability needed; sizes are c N^e with a constant "
+        "c > 0, except the concatenation's parts, whose sizes are exact powers N^e). Forward: bias, add (no "
+        "orthogonality: ADD_BOUND), offset, scale, gain (entries bounded), relu / tanh / SiLU / GELU / sigmoid, RMS "
+        "and L2 norm with and without a uniform gain, reshape (a bijection), expand, rope, normalized residual, lerp "
+        "(weight entries bounded), mul (independent entries with equal second moments), linear at init "
+        "(LINEAR_INIT_FORWARD on every row: rows independent of the input), one query row of the score contraction at "
+        "init (CONTRACT_INIT_FORWARD), the causal softmax row (SOFTMAX_UNIFORM_INIT: the attended scores within 2M "
+        "for every draw and the row attending a fixed fraction of the keys, the claim's hypotheses, not consequences "
+        "of the rule's x <= 1 requirement), attention over mean-plus-noise values with FIXED weights "
+        "(ATTEND_MEAN_PLUS_NOISE; a softmax of random scores is not covered; the values' common part m is read "
+        "through the effective count, hypothesis m^2 N^eff <= Km (m^2 + s^2), the value-independence assumption), a two-part concatenation "
+        "(CONCAT_FORWARD). Change: add, bias (its step in the shared channel), offset, reshape, rope, scale, every "
+        "activation (ACT_LIPSCHITZ), gain (GAIN_DELTA; its step no larger than its grown part), the softmax row to "
+        "first order (SOFTMAX_DERIVATIVE; the first-order change is taken as the executed backward map applied to "
+        "the score change, the softmax Jacobian being symmetric, not proved here), the RMS norm with a uniform gain "
+        "(its Lipschitz bound ms(N(x+d) - N(x)) <= 4 ms(d) / (ms(x) + eps), proved in NormLip.lean, and the saturated "
+        "reading from RMS_NORM_OUTPUT; the input's mean square at least xlow for every draw and at most Cx xlow in "
+        "expectation), the linear op from its parts' actions (`deltaHyp_linear_of_actions`: the model's channel "
+        "decomposition; the init part's propagation derived from LINEAR_INIT_FORWARD when the change is independent "
+        "of W0's rows, P = fan_in; the update's action derived for an independent update "
+        "(INDEPENDENT_UPDATE_ACTION's hypotheses: iid mean-zero rows independent of the input) and for a flat one "
+        "(FLAT_UPDATE_ACTION: s Q with Q of orthonormal rows at every draw, so m <= n, Muon's step: gain "
+        "fan_in^2 / rank), LinkActions.lean; "
+        "the sign-like (Adam) action and the grown part's action are hypotheses), one query row of the score "
+        "contraction (the product rule, Cauchy-Schwarz over the features for the aligned gain d^2, MUL_FORWARD per "
+        "product of independent factors with constant second moments; LinkContract.lean). Backward: linear at init (LINEAR_BACKWARD_RANDOM), RMS norm with a gain "
+        "(RMS_NORM_BACKWARD; the input's mean square bounded below for every draw), softmax, gain, lerp, every "
+        "activation (ACT_BACKWARD), the identity-derivative ops (bias, offset, stream, add: ADD_BACKWARD), the "
+        "pre-norm residual (RESIDUAL_BACKWARD), reshape, mul (MUL_BACKWARD, independent entries). Lower: linear at "
+        "init (init variance and multiplier bounded below), ReLU of Gaussian entries (ACT_RELU_FORWARD), RMS norm "
+        "(RMS_NORM_OUTPUT_LOWER: the input's mean square positive and at least eps for every draw, the output's "
+        "mean square integrable), gain (entries bounded below), add and residual with orthogonal parts "
+        "(ADD_FORWARD). Not derived (no claim states them): the zero-initialised linear op's "
+        "grown action, the sign-like update's action and the grown part's, the attention's change, "
+        "attention with random weights, the normalized residual's change, the residual over L blocks with its depth "
+        "sums, the contraction and attention backward, expand / concat backward."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ) (q : Nat → ℝ → ℝ) (nodes : List Rules.GNode)
     (env final : List Rules.Exp),
@@ -97,8 +135,9 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
     statement=(
         "solve.evaluate's propagation, residual streams included (Rules/Sweep.lean: `sweep` models solve._propagate, "
         "`evaluateStreams` its loop; equal to solve on every derivation of the differential test): run from the "
-        "graph's inputs (scale 1, no change), when the stream iteration converges within MAX_STREAM_ITERATIONS = 20 "
-        "sweeps and every rule's require_le checks hold, every tensor's computed forward exponent and change "
+        "graph's inputs (scale 1, no change), when the stream iteration converges within the loop's cap (the model's "
+        "default Rules.MAX_STREAM_ITERATIONS = 20; any cap: `evaluate_sound_cap`; a larger cap gives the same "
+        "converged run: `evaluateStreams_fuel_mono`; the differential test passes solve.MAX_STREAM_ITERATIONS) and every rule's require_le checks hold, every tensor's computed forward exponent and change "
         "exponent per channel (shared, local, prop; a stream op's change is its stream's accumulated change S, in "
         "prop) bound the real quantities (second moment at init, mean-square change per step), given each op's "
         "per-op claims (`NodeHyp`: `FwdHyp`; `DeltaHyp` for an ordinary op; for a stream op `StreamHyp`: its own "
@@ -106,8 +145,14 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "The streams' values are computed, not assumed: the returned S is a fixed point of the sweep (also "
         "concluded), so it dominates every term of every op of its stream; the induction runs over the ops in "
         "order. Also proved (Sweep.lean): a sweep only grows the streams (`sweep_grows`), so the loop's sequence "
-        "is monotone (`evaluateStreams_grows`); convergence itself is not proved (solve reports a non-converged "
-        "stream as an issue). The norms' deltas read their input's forward scale as exact: `evaluate_sound_lower` "
+        "is monotone (`evaluateStreams_grows`). Convergence: the exact condition is proved (the loop reports "
+        "convergence iff an iterate within the cap is a fixed point of the sweep, `evaluateStreams_converges_iff`), "
+        "and so is stabilisation when the iterates' stream values stay in a finite set V (a fixed point within "
+        "K (|V| + 1) + 1 sweeps, K streams, `iterFrom_reaches_fixed`); there is no a-priori convergence: graphs of the "
+        "same structure need 40 and 80 sweeps (`slowStream_sweeps_40_80`), so no cap in terms of the graph "
+        "structure alone below 80 exists, and solve reports a non-converged stream as an issue. The stream's real "
+        "change from its blocks' changes by a discrete Gronwall bound (`gronwall_discrete`, `streamClaims_of_blocks`, "
+        "`ngpt_sphere_bounds_blocks`). The norms' deltas read their input's forward scale as exact: `evaluate_sound_lower` "
         "(Lower.lean) also proves the forward exponents attained (c N^(2e) <= q) on the norms' inputs, from "
         "per-op lower claims (`LowHyp`: the linear init identity, rms_norm_output_lower, a ReLU's half second "
         "moment, a sum's non-cancellation, with the dominance a max-of-two rule needs checked on the computed "
@@ -122,8 +167,17 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "structurally recursive, `Exp.sortAxes_eq_merge` proves the insertion sort equal to the previous merge "
         "sort) as upper bounds, with every model side condition (update gains, propagation gains, aligned gains, "
         "effective counts, coherence, dominance) discharged by computation, given only the claims on the real "
-        "quantities at each op (and, for the norms' inputs, the lower claims). Not covered: violated require_le "
-        "checks (solve records an issue and continues)."),
+        "quantities at each op (and, for the norms' inputs, the lower claims). Those per-op claim bundles are "
+        "themselves derived from the proven claims for real ops (LinkBundles.lean: LinearInitClaims, "
+        "LinearInitLower, BiasZeroClaims, ReluClaims for relu / tanh / SiLU / GELU, NormClaims, NormLower, "
+        "SoftmaxClaims, ReshapeClaims, AddClaims, StreamClaims; ContractClaims for one query row, "
+        "LinkContract.lean), except AttendClaims (its change and its forward with random weights) and ResidualClaims (the residual over L blocks with its depth "
+        "sums); for the MLP the whole assembly is done (rule_model_mlp2_real). Further concrete networks (Half B, "
+        "ConcreteMuon / ConcreteNgpt / ConcreteCatNorm.lean): the MLP with Muon, plain and with a rank-capped update "
+        "(`mlp2_relu_muon_bounds`, `mlp2_relu_muon_rank_bounds`, `mlpMuon_net_bounds`), nGPT's normalised stream "
+        "with sphere-constrained weights (`ngpt_sphere_bounds`), a concatenation feeding a norm with the lower bounds "
+        "carried through it (`cat_norm_adam_bounds`, `evaluate_sound_lowerC`). Runs past a violated require_le: "
+        "see rule_model_graph_sound (`evaluate_lax_sound_upto`, `residual_violated_not_bound`)."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (q : Nat → Rules.ChangeQ) (ops : List Rules.GOp) (nIn : Nat) (vals : List Rules.ChangeVal)
@@ -135,7 +189,51 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
     Rules.sweep true ops (Rules.inputVals nIn) S = some (vals, S) ∧ k ≤ Rules.MAX_STREAM_ITERATIONS""",
 )
 
-CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND)
+RULE_MODEL_MLP2_REAL = Claim(
+    name="rule_model_mlp2_real",
+    used_by="solve.evaluate (the derived exponents of a concrete network, its per-op claims discharged by the proven "
+            "claim identities)",
+    statement=(
+        "The engine's derived exponents bound the 2-hidden-layer ReLU MLP with Adam (the behaviour dump's mlp2_relu, "
+        "exponents `Mlp2.vals` computed by the kernel) UNDER GRADIENT INDEPENDENCE (Yang's GIA: the init weights' "
+        "rows independent of the changes reaching them, which does not hold for a network actually trained by "
+        "backpropagation, where an earlier layer's step depends on the later init weights through the backward "
+        "pass), every per-op claim except the update's and the grown part's actions (LinLayer.Claims.actions, "
+        "assumed) being discharged by the proven claim identities of the other areas (Proofs/RuleCheck/Link3-9.lean, "
+        "LinkNode.lean, LinkMlp2.lean). "
+        "Semantics: for each N >= 1 a probability space Omega_N carries the network's randomness; a tensor is a "
+        "random vector, its quantity its expected mean square E[ms X], and so is each channel's change, at a hybrid "
+        "base point (the model's convention): each linear layer at its init weights W0, each zero-initialised bias "
+        "at its grown value B (any vector with the grown scale), the activations of that network, the changes per "
+        "channel at that point; the channel "
+        "decomposition is the model's (linear layer W = W0 + G with step dW: shared = dW x + dW dx_S + G dx_S, local "
+        "= W0 dx_L + G dx_L + W0 dx_S, prop = W0 dx_P + G dx_P; a bias or a ReLU: the executed op on the input moved by "
+        "the channel's change, the bias also by its step in the shared channel). Hypotheses (`Mlp2Net.Claims`): the "
+        "input's expected mean square with scale 1 (no change); for each linear layer the hypotheses of "
+        "claims.LINEAR_INIT_FORWARD (each row of W0 with orthogonal entries of second moment sd^2, in L^2, "
+        "independent of the layer's input at init and of each channel's change, the latter being the GIA: "
+        "independent propagation, giving the propagation gain fan_in, which the model's spectral gain dominates, "
+        "checked by computation), the entries of the input and of each channel's change in L^2 (hX2, hD2), the "
+        "scales (sd^2, the multiplier, fan_in = c N^fi for a constant c > 0, so any fixed input dimension), and the update structure's actions as stated bounds (the step "
+        "on the input and on the shared change, the grown part on each change, each at most a constant times its "
+        "model value with the update gain and the step's / grown part's scales: NOT derived, the sign-update "
+        "structure's claim is not used); for each zero-initialised bias its grown value's and its step's expected "
+        "mean squares with scale 1; the integrability of every tensor's and change's mean square (so no bound "
+        "holds only through Lean's integral of a non-integrable function being 0). Conclusion: every tensor's "
+        "expected mean square at the base point and its change per channel are at most a width-independent constant "
+        "times width^(2e) for the engine's exponent e. Proof: each op's node hypotheses from the links (forward: "
+        "LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, ACT_LIPSCHITZ, the "
+        "linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the evaluator's soundness "
+        "(rule_model_evaluate_sound) on the kernel-computed evaluation."),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n1 n2 n3 : ℝ → ℕ) (M : Rules.Mlp2Net Ω d0 n1 n2 n3),
+  M.Claims A r → ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
+)
+
+CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND,
+                             RULE_MODEL_MLP2_REAL)
 
 # further Lean theorems (namespace TensorEngine) whose axioms the tests check: the semantics of the model's exponent
 # arithmetic, the generic soundness of a claim's reading, and the per-op soundness of the model's rules
@@ -202,6 +300,41 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",
     "updateGains_flat_sound_sizes", "nodeHyp_stream", "nodeHyp_residual", "nodeHyp_actBounded", "Deep.evaluate_eq",
     "deep_adam_bounds",
+    # round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, NormLip, LinkNode, LinkMlp2,
+    # LinkBundles)
+    "EQ_le_two", "EQ_le_one", "EQ_eq_mul", "EQ_le_const", "EQ_le_add_const", "fwdHyp_bias_of_claim",
+    "fwdHyp_biasZero_of_claim", "fwdHyp_add_of_claim", "fwdHyp_offset_of_claim", "fwdHyp_scale_of_claim",
+    "fwdHyp_gain_of_claim", "fwdHyp_act_relu_of_claim", "fwdHyp_act_tanh_of_claim", "fwdHyp_act_silu_of_claim",
+    "fwdHyp_act_sigmoid_of_claim", "fwdHyp_act_gelu_of_claim", "fwdHyp_normRms_of_claim",
+    "fwdHyp_normRmsNoGain_of_claim", "fwdHyp_normL2_of_claim", "fwdHyp_normL2NoGain_of_claim",
+    "fwdHyp_reshape_of_claim", "fwdHyp_expand_of_claim", "fwdHyp_rope_of_claim",
+    "fwdHyp_residualNormalized_of_claim", "fwdHyp_lerp_of_claim", "fwdHyp_mul_of_claim",
+    "memLp_two_mul_of_indep", "EQ_eq_sum", "EQ_linear_init", "fwdHyp_linearInit_of_claim",
+    "fwdHyp_contractInit_of_claim", "softmax_row_ms_le", "fwdHyp_softmax_of_claim", "fwdHyp_attend_of_claim",
+    "concatTotal_mem", "fwdHyp_concat_of_claim",
+    "deltaHyp_add_of_claim", "deltaHyp_bias_of_claim", "deltaHyp_offset_of_claim", "deltaHyp_reshape_of_claim",
+    "deltaHyp_rope_of_claim", "deltaHyp_scale_of_claim", "act_change_le", "deltaHyp_act_of_claim",
+    "deltaHyp_gain_of_claim", "EQ_softmaxBack_le", "deltaHyp_softmax_of_claim", "ms_add3_le", "EQ_add3_le",
+    "linearChange_bounds", "deltaHyp_linear_of_actions", "propAction_of_claim",
+    "sqrt_ms_add_le", "sqrt_ms_diff_sq_le", "rmsnorm_change_le", "normChange_bounds", "deltaHyp_normRms_of_lip",
+    "bwdHyp_linearInit_of_claim", "bwdHyp_normRms_of_claim", "bwdHyp_softmax_of_claim", "bwdHyp_gain_of_claim",
+    "bwdHyp_lerp_of_claim", "act_vjp_le", "bwdHyp_act_of_claim", "bwdHyp_identity_of_claim", "bwdHyp_add_of_claim",
+    "bwdHyp_residual_of_claim", "bwdHyp_reshape_of_claim", "bwdHyp_mul_of_claim",
+    "lowHyp_linearInit_of_claim", "lowHyp_relu_of_claim", "lowHyp_normRms_of_claim", "lowHyp_gain_of_claim",
+    "lowHyp_add_of_claim", "lowHyp_residual_of_claim",
+    "nodeHyp_linear_real", "nodeHyp_biasZero_real", "nodeHyp_relu_real", "mlp2_relu_adam_bounds_real",
+    "linearInitClaims_of_real", "linearInitLower_of_real", "biasZeroClaims_of_real", "reluClaims_of_real",
+    "normClaims_of_real", "normLower_of_real", "softmaxClaims_of_real", "reshapeClaims_of_real",
+    "addClaims_of_real", "streamClaims_of_real", "updateAction_independent", "updateAction_flat",
+    "sq_sum_le_card_mul", "mul_sq_integral", "contractClaims_of_real",
+    "upper_cmul", "lower_cmul", "count_pos_c", "upper_count_c", "EQ_softmax_row_le_c", "EQ_softmaxBack_le_c",
+    # round 3, Half B: Muon and nGPT corollaries, concatenations in the lower propagation, runs past a violated
+    # requirement, the stream loop's convergence
+    "mlp2_relu_muon_bounds", "mlp2_relu_muon_rank_bounds", "mlpMuon_net_bounds", "ngpt_sphere_bounds",
+    "cat_norm_adam_bounds", "evaluate_sound_lowerC", "evaluate_lax_sound_upto", "residual_violated_not_bound",
+    "evaluateStreams_converges_iff", "iterFrom_reaches_fixed", "slowStream_sweeps_40_80",
+    "evaluateStreams_fuel_mono", "evaluate_sound_cap", "gronwall_discrete", "streamClaims_of_blocks",
+    "ngpt_sphere_bounds_blocks",
 ))
 
 # the claims, exported by name from `tensor_engine.claims`

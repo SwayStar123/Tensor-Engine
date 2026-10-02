@@ -120,19 +120,40 @@ CONTRACT_SELF_DIAGONAL = Claim(
                "moment needs the correlations between coordinates, which are not assumed. A shared projection with "
                "the same input gives b_k = a_k, i.e. the first part. The exponent reading a + b + size + factor "
                "takes rho = Theta(sa sb) (a correlation coefficient bounded below: an assumption; provenance shows "
-               "only that E[a b] can be nonzero)."),
+               "only that E[a b] can be nonzero). "
+               "Round 3: (i) second moment of the diagonal, under the extra hypotheses E[x_qc^4] = kappa s^4, "
+               "E[x_qc^2 x_qc'^2] = s^4 for c != c' and the products integrable (e.g. independent coordinates of "
+               "kurtosis kappa; Gaussian kappa = 3): E[S_qq^2] = factor^2 (d^2 s^4 + d (kappa - 1) s^4), so "
+               "Var S_qq / (E S_qq)^2 = (kappa - 1)/d, so for any k > 0, with probability >= 1 - 1/k^2 (Chebyshev; not a "
+               "separate Lean statement) |S_qq - E S_qq| <= k sqrt((kappa - 1)/d) E S_qq: the diagonal's exponent "
+               "a + b + d + factor is two-sided. (ii) Deterministic, any vectors, factor >= 0: S_kk >= 0 and "
+               "|S_qk| <= sqrt(S_qq S_kk) (Cauchy-Schwarz). So the rule's 'row's largest entry' reading is an upper "
+               "bound for every entry of row q up to the ratio sqrt(S_kk / S_qq) of the row norms: exact when all "
+               "rows have the same norm (e.g. after qk-norm / rms-norm), within a factor sqrt((1 + k r) / (1 - k r)), "
+               "r = sqrt((kappa - 1)/d) and k r < 1, for i.i.d. rows with probability >= 1 - 2/k^2 by (i) (Chebyshev for both "
+               "diagonal entries, union bound), and it is attained by the diagonal entry itself."),
     terms=((("a", F(1)), ("b", F(1)), ("size", F(1)), ("factor", F(1))),),
     lean_identity=PROBABILITY + """
   (T d : ℕ) (factor s : ℝ) (x : Fin T → Fin d → Ω → ℝ) (q : Fin T),
   (∀ c, Integrable (fun ω => x q c ω ^ 2)) →
   (∀ c, ∫ ω, x q c ω ^ 2 = s ^ 2) →
   ∫ ω, Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q = factor * ((d : ℝ) * s ^ 2) ∧
-  ∀ (Tq Tk : ℕ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ) (q' : Fin Tq) (k : Fin Tk) (ρ : ℝ),
+  (∀ (Tq Tk : ℕ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ) (q' : Fin Tq) (k : Fin Tk) (ρ : ℝ),
     (∀ c, Integrable (fun ω => a q' c ω * b k c ω)) →
     (∀ c, ∫ ω, a q' c ω * b k c ω = ρ) →
     ∫ ω, Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k = factor * ((d : ℝ) * ρ) ∧
     (MemLp (fun ω => Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) 2 →
-      (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2)
+      (factor * ((d : ℝ) * ρ)) ^ 2 ≤ ∫ ω, (Ops.contract factor (fun i c => a i c ω) (fun j c => b j c ω) q' k) ^ 2)) ∧
+  (∀ κ : ℝ, (∀ c c', Integrable (fun ω => x q c ω ^ 2 * x q c' ω ^ 2)) →
+    (∀ c, ∫ ω, x q c ω ^ 4 = κ * s ^ 4) →
+    (∀ c c', c ≠ c' → ∫ ω, x q c ω ^ 2 * x q c' ω ^ 2 = s ^ 4) →
+    ∫ ω, (Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q) ^ 2
+      = factor ^ 2 * ((d : ℝ) ^ 2 * s ^ 4 + d * (κ - 1) * s ^ 4)) ∧
+  (0 ≤ factor → ∀ (ω : Ω) (k : Fin T),
+    0 ≤ Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) k k ∧
+      |Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q k|
+        ≤ Real.sqrt (Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) q q
+            * Ops.contract factor (fun q' c => x q' c ω) (fun q' c => x q' c ω) k k))
 """,
     lean_scaling="""
 ∀ (N t α β κ : ℝ), 0 < N →
@@ -282,8 +303,40 @@ SOFTMAX_DERIVATIVE = Claim(
                "<= sum_k dS_k^2 <= e^{4M} sum_{k<=q} v_k^2 / K^2: the exponent (RMS over the K keys) v - keys "
                "holds two-sided (v not concentrated on its mean) with constants e^{+-4M}, reading K = N^keys "
                "for a typical row. Assumption of the rule (spread attention): M bounded independently of the "
-               "scaling axes. Scores O(1) in exponent still allow a range c ln K (sharp attention): the "
-               "largest weight is then K^{c-1} (Theta(1) for c >= 1) and the derivative O(v); measured slope "
+               "scaling axes. "
+               "Any scores (round 3), with P the row's weights, D = sum_j v_j P_j and sums over the K unmasked "
+               "keys: (i) exactly sum_k dS_k^2 = sum_k P_k^2 (v_k - D)^2; (ii) sum_k dS_k^2 <= (1/4) sum_k v_k^2 "
+               "(the derivative's operator norm is at most 1/2; best constant: K = 2, constant scores, v = (1, -1) "
+               "give equality by the constant-score formula); (iii) for every key k0, sum_k dS_k^2 <= "
+               "8 (1 - P_k0)^2 sum_k v_k^2 (a saturated row, one key carrying 1 - r, has derivative O(r)); "
+               "(iv) for a top key k0 (every unmasked weight <= P_k0) sum_k dS_k^2 <= 32 (P_k0 (1 - P_k0))^2 "
+               "sum_k v_k^2 for every v, and (v) for every unmasked k0 the unit gradient v = e_k0 (sum_k v_k^2 = 1) "
+               "gives sum_k dS_k^2 >= (P_k0 (1 - P_k0))^2: the worst-case gain of the derivative (RMS to RMS over "
+               "the K keys) is Theta(p_max (1 - p_max)), constants 1 and sqrt(32); (vi) the pmax^2 bound is "
+               "attained: if v vanishes on every unmasked key whose weight is not c and D = 0, sum_k dS_k^2 = "
+               "c^2 sum_k v_k^2 (e.g. two tied top keys with v = (1, -1) on them). "
+               "Regimes of the rule's reading (exponent v - keys, i.e. sum dS^2 <~ sum v^2 / K^2). The reading "
+               "ASSUMES SPREAD ATTENTION. Worst case over v: it is an upper "
+               "bound up to constants for every v exactly when p_max (1 - p_max) = O(1/K): spread rows (p_max = "
+               "O(1/K), e.g. score range 2M with M bounded: constant e^{4M}) and saturated rows (1 - p_max = "
+               "O(1/K), by (iii)); in the spread regime it is attained (two-sided, v not concentrated on its "
+               "mean). In between it is NOT an upper bound: with p_max = K^-mu (0 <= mu < 1, 1 - p_max bounded "
+               "below) the worst-case exponent is v - mu keys ((iv), attained by (v)), so the rule under-estimates "
+               "by up to (1 - mu) keys (mu = 0: exponent v instead of v - keys). Typical case, v independent of "
+               "the scores (the gradient-independence approximation; at init dP = dO V^T): for v with uncorrelated "
+               "mean-zero entries of second moment rho^2 and fixed weights, (i) gives E sum_k dS_k^2 = rho^2 "
+               "sum_k P_k^2 (1 - 2 P_k + sum_j P_j^2), between rho^2 sum_k P_k^2 (1 - P_k)^2 and 2 rho^2 sum_k "
+               "P_k^2 (computed from (i); not a separate Lean statement), so the RMS gain squared is ~ sum P^2 / K "
+               "= 1 / (K K_eff), K_eff = 1 / sum_k P_k^2 (the effective number of keys): exponent v - keys/2 - "
+               "(1/2) log_N K_eff, i.e. v - keys - (1/2) log_N (K_eff / K). The reading is right for random v "
+               "when K_eff = Theta(K): at init with Gaussian scores of O(1) standard deviation sigma, sum P^2 ~ "
+               "e^{sigma^2} / K, a constant gain factor e^{sigma^2 / 2}. With p_max = K^-mu, p_max^2 <= sum P^2 <= "
+               "p_max gives K^mu <= K_eff <= K^(2 mu): for random v the reading certainly fails when mu < 1/2 "
+               "(K_eff <= K^(2 mu) << K), can fail for any mu < 1 if the mass sits on ~K^mu keys of weight K^-mu "
+               "(K_eff = K^mu), and holds if a few keys carry K^-mu each and the rest is spread (K_eff ~ K); in "
+               "the worst case over v it fails for every mu < 1 (above). Scores O(1) in exponent still "
+               "allow a range c ln K (sharp attention), which exponents do not see: the largest weight is then up "
+               "to K^{c-1} (Theta(1) for c >= 1) and the derivative O(v); measured slope "
                "~0 instead of -1 for v on the top key at c = 1. Gaussian O(1) scores have range ~ 2 sigma "
                "sqrt(2 ln K), so M is not bounded: e^{±4M} = K^{o(1)}, the exponent is right in the limit but "
                "finite-K slopes are shallower and seed-dependent (about -0.8 to -1.05 at sigma 1, -0.5 to -0.95 "
@@ -308,13 +361,33 @@ SOFTMAX_DERIVATIVE = Claim(
     pmin ^ 2 * ∑ k, (if k ≤ q then
         (dP k - (∑ j, if j ≤ q then dP j else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
       ≤ ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2) ∧
-  ∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (M : ℝ),
+  (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (M : ℝ),
     (∀ j k, j ≤ q → k ≤ q → s j - s k ≤ 2 * M) →
     ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
         ≤ Real.exp (4 * M) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0) ∧
       Real.exp (-(4 * M)) / (((q : ℕ) : ℝ) + 1) ^ 2 * ∑ k, (if k ≤ q then
           (dP k - (∑ j, if j ≤ q then dP j else 0) / (((q : ℕ) : ℝ) + 1)) ^ 2 else 0)
-        ≤ ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
+        ≤ ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2) ∧
+  (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ),
+    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
+      = ∑ k, Ops.causalSoftmaxRow q s k ^ 2 * (dP k - ∑ j, dP j * Ops.causalSoftmaxRow q s j) ^ 2) ∧
+  (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ),
+    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2 ≤ 1 / 4 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
+  (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (k0 : Fin T),
+    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
+      ≤ 8 * (1 - Ops.causalSoftmaxRow q s k0) ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
+  (∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (k0 : Fin T),
+    (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k ≤ Ops.causalSoftmaxRow q s k0) →
+    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2
+      ≤ 32 * (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
+          * ∑ k, (if k ≤ q then dP k ^ 2 else 0)) ∧
+  (∀ (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (k0 : Fin T), k0 ≤ q →
+    (Ops.causalSoftmaxRow q s k0 * (1 - Ops.causalSoftmaxRow q s k0)) ^ 2
+      ≤ ∑ k, Ops.causalSoftmaxBackRow q s (fun j => if j = k0 then 1 else 0) k ^ 2) ∧
+  ∀ (T : ℕ) (q : Fin T) (s dP : Fin T → ℝ) (c : ℝ),
+    (∀ k, k ≤ q → Ops.causalSoftmaxRow q s k = c ∨ dP k = 0) →
+    ∑ j, dP j * Ops.causalSoftmaxRow q s j = 0 →
+    ∑ k, Ops.causalSoftmaxBackRow q s dP k ^ 2 = c ^ 2 * ∑ k, (if k ≤ q then dP k ^ 2 else 0)
 """,
     lean_scaling="""
 ∀ (N t γ : ℝ), 0 < N →

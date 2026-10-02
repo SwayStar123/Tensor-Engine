@@ -197,3 +197,31 @@ def hdit_graph(outer_scale=None, mid_scale=None) -> Graph:
     dec = layer(dec, 0, "dec", outer_scale, "depth_outer")
     g.loss(g.linear(g.norm(dec, "out_norm"), patch, "patch_out"))
     return g
+
+
+def slow_stream(start=-5):
+    """A residual stream whose block narrows it (fan-out width^1/2), normalises and widens back, with a hand-written
+    parameterization (returns the graph and its scales): from the embedding's step width^start each stream sweep raises
+    the stream's change by width^1/8 until the norm caps it, so evaluate needs 8 (-start) sweeps (40 for start = -5,
+    more than its 20). Used by the rule-model tests (formal/TensorEngine/Rules/ExamplesMore.lean, `SlowStream`)."""
+    from fractions import Fraction
+    from tensor_engine import Mono
+    from tensor_engine.rules import ParamScales
+    g = Graph()
+    n, mid = g.dim("hidden", width=1), g.dim("mid", width=Fraction(1, 2))
+    h = g.stream(g.linear(g.input("x", g.dim("in")), n, "W_e"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.norm(g.linear(h, mid, "W_a"), "nb", gain=False), n, "W_b")
+    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-1)), g.dim("out"), "W_out"))
+    tiny = Mono.of(width=-100)
+    scales = {"W_e": ParamScales(Mono(), Mono.of(width=start)), "W_a": ParamScales(Mono.of(width="-3/2"), tiny),
+              "W_b": ParamScales(Mono.of(width="-3/8"), tiny), "W_out": ParamScales(Mono.of(width=-1), tiny)}
+    return g, scales
+
+
+def cat_norm() -> Graph:
+    """Two embeddings concatenated, normalised (no gain) and read out: a norm reading a concatenation."""
+    g = Graph()
+    n, x = g.dim("hidden", width=1), g.input("x", g.dim("in"))
+    cat = g.concat([g.linear(x, n, "W_1"), g.linear(x, n, "W_2")], (g.dim("cat", width=1),), "cat")
+    g.loss(g.linear(g.norm(cat, "ln", gain=False), g.dim("out"), "W_out"))
+    return g

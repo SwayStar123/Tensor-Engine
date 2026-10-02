@@ -115,7 +115,7 @@ CROSS_ENTROPY_UNIFORM_GRADIENT = Claim(
 
 ATOM_GAUSS_ENCLOSURE = Claim(
     name="atom_gauss_enclosure",
-    used_by=(f"{_USED_BY}: the Gaussian-moment atoms (E phi(z)^2, E phi'(z)^2 of tanh / silu / sigmoid / relu at a "
+    used_by=(f"{_USED_BY}: the Gaussian-moment atoms (E phi(z)^2, E phi'(z)^2 of tanh / silu / sigmoid / gelu / relu at a "
              "pre-activation variance; tensor_engine/claims/act_lower.py)"),
     statement=("The gauss atom's check (`Coefficients.atomOk (.gauss m)` = `ActLower.bracketOk m`): if it accepts the "
                "enclosure [out.lo, out.hi] for the variance interval [arg.lo, arg.hi], the moment m (E phi(z)^2 or "
@@ -137,7 +137,7 @@ CLAIMS: tuple[Claim, ...] = (COEFFICIENT_CERTIFICATE, ATOM_SQRT_ENCLOSURE, ATOM_
 # certificate)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Coefficients.{name}.nonzero" for name in ("MlpSgd", "MlpAdam", "MlpMuon", "DeepTransformerAdam", "MlpTanhAdam",
-                                                "MlpSiluSgd", "MlpSigmoidMuon"))
+                                                "MlpSiluSgd", "MlpSigmoidMuon", "MlpGeluAdam"))
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

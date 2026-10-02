@@ -6,7 +6,7 @@
    Scalar maps (applied elementwise by the vector statements):
    * activations (`torch_ops.ACTIVATIONS`): `relu` = max(x, 0); `tanhAct` = tanh; `sigmoid` = 1 / (1 + exp(-x))
      and `silu` = x / (1 + exp(-x)) (ATen's formulas for both). Exact `gelu` needs the error function, which
-     Lean's Float lacks, so it has no executable definition here (the claims cover relu, tanh, sigmoid, silu).
+     Lean's Float lacks; it is defined in `Ops/Gelu.lean` with its own Float erf.
    * activation backward maps (the vector-Jacobian products torch autograd computes, written in ATen's operation
      order): `reluVjp` = dy if x > 0 else 0; `tanhVjp` = dy (1 - tanh(x)^2); `sigmoidVjp` = dy (1 - s) s;
      `siluVjp` = dy s (1 + x (1 - s)), s = sigmoid(x).

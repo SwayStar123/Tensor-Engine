@@ -7,6 +7,10 @@ namespace TensorEngine.Rules.Claims
 
 open TensorEngine.Rules
 
+/-- `act_abs_mean` -/
+def ACT_ABS_MEAN : Claim :=
+  { name := "act_abs_mean", terms := [], constants := [] }
+
 /-- `act_backward` -/
 def ACT_BACKWARD : Claim :=
   { name := "act_backward", terms := [[("g", (1 : Rat))]], constants := [] }
@@ -30,6 +34,18 @@ def ACT_GAUSSIAN_BRACKETS : Claim :=
 /-- `act_gaussian_moments` -/
 def ACT_GAUSSIAN_MOMENTS : Claim :=
   { name := "act_gaussian_moments", terms := [], constants := [] }
+
+/-- `act_gelu_backward_lower` -/
+def ACT_GELU_BACKWARD_LOWER : Claim :=
+  { name := "act_gelu_backward_lower", terms := [[("g", (1 : Rat))]], constants := [("gelu_coef", (1 / 4 : Rat))] }
+
+/-- `act_gelu_exact` -/
+def ACT_GELU_EXACT : Claim :=
+  { name := "act_gelu_exact", terms := [], constants := [] }
+
+/-- `act_gelu_lower` -/
+def ACT_GELU_LOWER : Claim :=
+  { name := "act_gelu_lower", terms := [[("x", (1 : Rat))]], constants := [("lower_coef", (1 / 4 : Rat)), ("upper_coef", (1 / 2 : Rat))] }
 
 /-- `act_kernel_pos` -/
 def ACT_KERNEL_POS : Claim :=
@@ -63,9 +79,33 @@ def ADAM_DAMPING : Claim :=
 def ADAM_FIRST_STEP_PAIRING : Claim :=
   { name := "adam_first_step_pairing", terms := [], constants := [] }
 
+/-- `adam_map_bounded_lipschitz` -/
+def ADAM_MAP_BOUNDED_LIPSCHITZ : Claim :=
+  { name := "adam_map_bounded_lipschitz", terms := [], constants := [] }
+
+/-- `adam_mlp_tanh_logistic` -/
+def ADAM_MLP_TANH_LOGISTIC : Claim :=
+  { name := "adam_mlp_tanh_logistic", terms := [], constants := [] }
+
+/-- `adam_mlp_t_steps_executed` -/
+def ADAM_MLP_T_STEPS_EXECUTED : Claim :=
+  { name := "adam_mlp_t_steps_executed", terms := [], constants := [] }
+
+/-- `adam_mlp_t_steps_limit` -/
+def ADAM_MLP_T_STEPS_LIMIT : Claim :=
+  { name := "adam_mlp_t_steps_limit", terms := [], constants := [] }
+
+/-- `adam_outer_consistent` -/
+def ADAM_OUTER_CONSISTENT : Claim :=
+  { name := "adam_outer_consistent", terms := [], constants := [] }
+
 /-- `adam_step_bound` -/
 def ADAM_STEP_BOUND : Claim :=
   { name := "adam_step_bound", terms := [[("grad", (0 : Rat))]], constants := [] }
+
+/-- `adam_transposed_pivots` -/
+def ADAM_TRANSPOSED_PIVOTS : Claim :=
+  { name := "adam_transposed_pivots", terms := [], constants := [] }
 
 /-- `add_backward` -/
 def ADD_BACKWARD : Claim :=
@@ -171,6 +211,10 @@ def CONTRACT_SELF_LOWER : Claim :=
 def CROSS_ENTROPY_UNIFORM_GRADIENT : Claim :=
   { name := "cross_entropy_uniform_gradient", terms := [], constants := [] }
 
+/-- `deep_mlp_init` -/
+def DEEP_MLP_INIT : Claim :=
+  { name := "deep_mlp_init", terms := [], constants := [] }
+
 /-- `envelope_certificate` -/
 def ENVELOPE_CERTIFICATE : Claim :=
   { name := "envelope_certificate", terms := [], constants := [] }
@@ -230,6 +274,10 @@ def GAUSSIAN_CONDITIONING_TWO_SIDED : Claim :=
 /-- `gaussian_layer_kurtosis` -/
 def GAUSSIAN_LAYER_KURTOSIS : Claim :=
   { name := "gaussian_layer_kurtosis", terms := [], constants := [("kurtosis", (3 : Rat))] }
+
+/-- `gaussian_matrix_operator_norm` -/
+def GAUSSIAN_MATRIX_OPERATOR_NORM : Claim :=
+  { name := "gaussian_matrix_operator_norm", terms := [], constants := [] }
 
 /-- `gaussian_stein` -/
 def GAUSSIAN_STEIN : Claim :=
@@ -343,9 +391,17 @@ def MLP_INIT_BACKWARD : Claim :=
 def MLP_INIT_FORWARD : Claim :=
   { name := "mlp_init_forward", terms := [[("sigma2", (1 : Rat)), ("fan_mid", (1 / 2 : Rat)), ("sigma1", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("x", (1 : Rat)), ("factor1", (1 : Rat)), ("factor2", (1 : Rat))]], constants := [("relu_second_moment", (1 / 2 : Rat))] }
 
+/-- `mlp_init_rate` -/
+def MLP_INIT_RATE : Claim :=
+  { name := "mlp_init_rate", terms := [], constants := [] }
+
 /-- `mlp_layer_concentration` -/
 def MLP_LAYER_CONCENTRATION : Claim :=
   { name := "mlp_layer_concentration", terms := [], constants := [] }
+
+/-- `mlp_pair_rate` -/
+def MLP_PAIR_RATE : Claim :=
+  { name := "mlp_pair_rate", terms := [], constants := [] }
 
 /-- `momentum_late_step_no_pairing` -/
 def MOMENTUM_LATE_STEP_NO_PAIRING : Claim :=
@@ -379,6 +435,18 @@ def MUL_FORWARD : Claim :=
 def MUL_LOWER_GLU : Claim :=
   { name := "mul_lower_glu", terms := [[("a", (1 : Rat)), ("b", (1 : Rat))]], constants := [] }
 
+/-- `muon_mlp_t_steps_executed` -/
+def MUON_MLP_T_STEPS_EXECUTED : Claim :=
+  { name := "muon_mlp_t_steps_executed", terms := [], constants := [] }
+
+/-- `muon_mlp_t_steps_limit` -/
+def MUON_MLP_T_STEPS_LIMIT : Claim :=
+  { name := "muon_mlp_t_steps_limit", terms := [], constants := [] }
+
+/-- `muon_orthogonalise_core` -/
+def MUON_ORTHOGONALISE_CORE : Claim :=
+  { name := "muon_orthogonalise_core", terms := [], constants := [] }
+
 /-- `netsor_first_use_pivot` -/
 def NETSOR_FIRST_USE_PIVOT : Claim :=
   { name := "netsor_first_use_pivot", terms := [], constants := [] }
@@ -394,6 +462,10 @@ def NETSOR_GENERAL_RESAMPLE_LAW : Claim :=
 /-- `netsor_general_special_cases` -/
 def NETSOR_GENERAL_SPECIAL_CASES : Claim :=
   { name := "netsor_general_special_cases", terms := [], constants := [] }
+
+/-- `netsor_gia_diagonal_limit` -/
+def NETSOR_GIA_DIAGONAL_LIMIT : Claim :=
+  { name := "netsor_gia_diagonal_limit", terms := [], constants := [] }
 
 /-- `netsor_hypotheses_satisfiable` -/
 def NETSOR_HYPOTHESES_SATISFIABLE : Claim :=
@@ -415,6 +487,10 @@ def NETSOR_MLP_SGD_STEP_EXECUTED : Claim :=
 def NETSOR_MLP_SGD_STEP_LIMIT : Claim :=
   { name := "netsor_mlp_sgd_step_limit", terms := [], constants := [] }
 
+/-- `netsor_mlp_sgd_step_limit_free` -/
+def NETSOR_MLP_SGD_STEP_LIMIT_FREE : Claim :=
+  { name := "netsor_mlp_sgd_step_limit_free", terms := [], constants := [] }
+
 /-- `netsor_mlp_tanh_logistic` -/
 def NETSOR_MLP_TANH_LOGISTIC : Claim :=
   { name := "netsor_mlp_tanh_logistic", terms := [], constants := [] }
@@ -427,6 +503,18 @@ def NETSOR_MLP_T_STEPS : Claim :=
 def NETSOR_MLP_T_STEPS_EXECUTED : Claim :=
   { name := "netsor_mlp_t_steps_executed", terms := [], constants := [] }
 
+/-- `netsor_mlp_t_steps_executed_free` -/
+def NETSOR_MLP_T_STEPS_EXECUTED_FREE : Claim :=
+  { name := "netsor_mlp_t_steps_executed_free", terms := [], constants := [] }
+
+/-- `netsor_mlp_t_steps_free` -/
+def NETSOR_MLP_T_STEPS_FREE : Claim :=
+  { name := "netsor_mlp_t_steps_free", terms := [], constants := [] }
+
+/-- `netsor_moment_master_stable` -/
+def NETSOR_MOMENT_MASTER_STABLE : Claim :=
+  { name := "netsor_moment_master_stable", terms := [], constants := [] }
+
 /-- `netsor_moment_master_theorem` -/
 def NETSOR_MOMENT_MASTER_THEOREM : Claim :=
   { name := "netsor_moment_master_theorem", terms := [], constants := [] }
@@ -434,6 +522,22 @@ def NETSOR_MOMENT_MASTER_THEOREM : Claim :=
 /-- `netsor_moment_zdot_stein` -/
 def NETSOR_MOMENT_ZDOT_STEIN : Claim :=
   { name := "netsor_moment_zdot_stein", terms := [], constants := [] }
+
+/-- `netsor_piecewise_master_theorem` -/
+def NETSOR_PIECEWISE_MASTER_THEOREM : Claim :=
+  { name := "netsor_piecewise_master_theorem", terms := [], constants := [] }
+
+/-- `netsor_rank_stability` -/
+def NETSOR_RANK_STABILITY : Claim :=
+  { name := "netsor_rank_stability", terms := [], constants := [] }
+
+/-- `netsor_relu_mlp_init` -/
+def NETSOR_RELU_MLP_INIT : Claim :=
+  { name := "netsor_relu_mlp_init", terms := [], constants := [] }
+
+/-- `netsor_relu_mlp_t_steps` -/
+def NETSOR_RELU_MLP_T_STEPS : Claim :=
+  { name := "netsor_relu_mlp_t_steps", terms := [], constants := [] }
 
 /-- `netsor_resample_law` -/
 def NETSOR_RESAMPLE_LAW : Claim :=
@@ -487,6 +591,10 @@ def NONCANCEL_STRICT_DOMINANCE : Claim :=
 def NONCANCEL_SUM : Claim :=
   { name := "noncancel_sum", terms := [], constants := [] }
 
+/-- `nonsmooth_no_atom` -/
+def NONSMOOTH_NO_ATOM : Claim :=
+  { name := "nonsmooth_no_atom", terms := [], constants := [] }
+
 /-- `normalized_residual_backward` -/
 def NORMALIZED_RESIDUAL_BACKWARD : Claim :=
   { name := "normalized_residual_backward", terms := [[("g", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
@@ -494,6 +602,10 @@ def NORMALIZED_RESIDUAL_BACKWARD : Claim :=
 /-- `normalized_residual_forward` -/
 def NORMALIZED_RESIDUAL_FORWARD : Claim :=
   { name := "normalized_residual_forward", terms := [[]], constants := [] }
+
+/-- `normal_cdf_brackets` -/
+def NORMAL_CDF_BRACKETS : Claim :=
+  { name := "normal_cdf_brackets", terms := [], constants := [] }
 
 /-- `offset_lower` -/
 def OFFSET_LOWER : Claim :=
@@ -515,6 +627,18 @@ def POLYNOMIAL_AVERAGE_POWER_LAW : Claim :=
 def POLYNOMIAL_AVERAGE_WEIGHTS : Claim :=
   { name := "polynomial_average_weights", terms := [], constants := [] }
 
+/-- `program_stability` -/
+def PROGRAM_STABILITY : Claim :=
+  { name := "program_stability", terms := [], constants := [] }
+
+/-- `program_stability_inputs` -/
+def PROGRAM_STABILITY_INPUTS : Claim :=
+  { name := "program_stability_inputs", terms := [], constants := [] }
+
+/-- `program_stability_quantitative` -/
+def PROGRAM_STABILITY_QUANTITATIVE : Claim :=
+  { name := "program_stability_quantitative", terms := [], constants := [] }
+
 /-- `rank_one_frobenius` -/
 def RANK_ONE_FROBENIUS : Claim :=
   { name := "rank_one_frobenius", terms := [[("entry", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("fan_out", (1 / 2 : Rat))]], constants := [] }
@@ -522,6 +646,10 @@ def RANK_ONE_FROBENIUS : Claim :=
 /-- `reshape_forward` -/
 def RESHAPE_FORWARD : Claim :=
   { name := "reshape_forward", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `residual_attention_stream` -/
+def RESIDUAL_ATTENTION_STREAM : Claim :=
+  { name := "residual_attention_stream", terms := [], constants := [] }
 
 /-- `residual_backward` -/
 def RESIDUAL_BACKWARD : Claim :=
@@ -534,6 +662,10 @@ def RESIDUAL_DEPTH_BOUND : Claim :=
 /-- `residual_forward` -/
 def RESIDUAL_FORWARD : Claim :=
   { name := "residual_forward", terms := [[("stream", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+
+/-- `residual_mlp_stream` -/
+def RESIDUAL_MLP_STREAM : Claim :=
+  { name := "residual_mlp_stream", terms := [], constants := [] }
 
 /-- `residual_stream_filtration` -/
 def RESIDUAL_STREAM_FILTRATION : Claim :=
@@ -590,6 +722,10 @@ def RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS : Claim :=
 /-- `rule_model_graph_sound` -/
 def RULE_MODEL_GRAPH_SOUND : Claim :=
   { name := "rule_model_graph_sound", terms := [], constants := [] }
+
+/-- `rule_model_mlp2_real` -/
+def RULE_MODEL_MLP2_REAL : Claim :=
+  { name := "rule_model_mlp2_real", terms := [], constants := [] }
 
 /-- `sde_ema_complement` -/
 def SDE_EMA_COMPLEMENT : Claim :=
@@ -726,6 +862,18 @@ def TRAINING_STEP_NTK_CONTRAST : Claim :=
 /-- `transpose_reuse_action` -/
 def TRANSPOSE_REUSE_ACTION : Claim :=
   { name := "transpose_reuse_action", terms := [[("sigma", (1 : Rat)), ("fan_in", (1 : Rat)), ("fan_out", (-1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat))], [("sigma", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `transpose_reuse_mixed` -/
+def TRANSPOSE_REUSE_MIXED : Claim :=
+  { name := "transpose_reuse_mixed", terms := [], constants := [] }
+
+/-- `transpose_reuse_spectral` -/
+def TRANSPOSE_REUSE_SPECTRAL : Claim :=
+  { name := "transpose_reuse_spectral", terms := [], constants := [] }
+
+/-- `transpose_reuse_upper` -/
+def TRANSPOSE_REUSE_UPPER : Claim :=
+  { name := "transpose_reuse_upper", terms := [], constants := [] }
 
 /-- `zero_gradient_fixed_point` -/
 def ZERO_GRADIENT_FIXED_POINT : Claim :=

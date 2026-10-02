@@ -498,9 +498,7 @@ _GROWN = "a training statement (the accumulated updates): " + _PAIRING
 
 ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- act -----
-    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'):
-        ('upper_only: exact GELU has no executable op (it needs erf): act_bounded_forward covers tanh and '
-         'silu only'),
+    ('act', 'forward', 'act_bounded_forward', 0, 'gelu: x0'): 'lower: act_gelu_lower',    # every scale, as silu
     # Gaussian (unbounded) inputs: act_bounded_forward's bound needs every entry <= R; ActLower's bounds do not
     ('act', 'forward', 'act_bounded_forward', 0, 'silu: x0'): 'lower: act_silu_lower',
     ('act', 'forward', 'act_bounded_forward', 0, 'tanh: x0'): 'lower: act_tanh_lower',     # x <= 0 (BOUNDED_INPUT)
@@ -519,9 +517,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
     ('act', 'delta', 'act_lipschitz', 0, 'tanh: dx0'):
         "upper_only: Lipschitz bound; attained where act' is bounded below on the input's range",
-    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'):
-        ("upper_only: exact GELU has no executable op (it needs erf); act_backward_lower covers relu, tanh, "
-         "sigmoid and silu"),
+    ('act', 'backward', 'act_backward', 0, 'gelu: in0: g'): 'lower: act_gelu_backward_lower',
     ('act', 'backward', 'act_backward', 0, 'identity: in0: g'): 'exact',
     # E[act'(X)^2] bounded below for a Gaussian input, and E[(dy act'(X))^2] = E[dy^2] E[act'^2] for dy independent of X
     ('act', 'backward', 'act_backward', 0, 'relu: in0: g'): 'lower: act_backward_lower',

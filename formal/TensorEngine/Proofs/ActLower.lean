@@ -7,6 +7,8 @@
 import TensorEngine.Generated.ActLower
 import TensorEngine.Proofs.ActLower.Brackets
 import TensorEngine.Proofs.ActLower.Compose
+import TensorEngine.Proofs.ActLower.AbsMean
+import TensorEngine.Proofs.Gelu.CdfSeries
 
 open MeasureTheory ProbabilityTheory
 
@@ -111,6 +113,38 @@ theorem act_backward_lower_scaling_holds : act_backward_lower_scaling := by
   · have := (ActLower.gauss_siluVjp_sq w.toNNReal).1
     linarith
 
+/-! ### act_gelu_lower, act_gelu_backward_lower (exact GELU: `Proofs/Gelu/*.lean`) -/
+
+theorem act_gelu_lower_identity_holds : act_gelu_lower_identity := by
+  refine ⟨fun v => ?_, fun X R hX hR => Gelu.gelu_sq_lower_moments (μ := volume) X hX hR⟩
+  obtain ⟨h1, h2⟩ := Gelu.gauss_gelu_sq v
+  constructor <;> linarith
+
+theorem act_gelu_lower_scaling_holds : act_gelu_lower_scaling := by
+  intro N ξ hN
+  rw [one_mul]
+  have hw0 : (0 : ℝ) ≤ (N ^ ξ) ^ 2 := sq_nonneg _
+  obtain ⟨h1, h2⟩ := Gelu.gauss_gelu_sq ((N ^ ξ) ^ 2).toNNReal
+  rw [Real.coe_toNNReal _ hw0] at h1 h2
+  constructor <;> linarith
+
+theorem act_gelu_backward_lower_identity_holds : act_gelu_backward_lower_identity := by
+  refine ⟨fun G X hG hX hGX => Gelu.geluVjp_sq_indep G X hG hX hGX, fun v => ?_⟩
+  obtain ⟨h1, h2⟩ := Gelu.gauss_geluVjp_sq v
+  constructor <;> linarith
+
+theorem act_gelu_backward_lower_scaling_holds : act_gelu_backward_lower_scaling := by
+  intro N γ ξ hN
+  rw [one_mul]
+  have h := (Gelu.gauss_geluVjp_sq ((N ^ ξ) ^ 2).toNNReal).1
+  have := mul_le_mul_of_nonneg_left h (sq_nonneg (N ^ γ))
+  linarith
+
+/-! ### act_abs_mean -/
+
+theorem act_abs_mean_identity_holds : act_abs_mean_identity := fun v =>
+  ⟨ActLower.gauss_abs_silu v, ActLower.gauss_abs_gelu v⟩
+
 /-! ### act_gaussian_brackets -/
 
 theorem act_gaussian_brackets_identity_holds : act_gaussian_brackets_identity := by
@@ -121,12 +155,20 @@ theorem act_gaussian_brackets_identity_holds : act_gaussian_brackets_identity :=
     fun h => ActLower.bracketOk_sound .reluD a b lo hi h v ha hb,
     fun h => ActLower.bracketOk_sound .tanhD a b lo hi h v ha hb,
     fun h => ActLower.bracketOk_sound .sigmoidD a b lo hi h v ha hb,
-    fun h => ActLower.bracketOk_sound .siluD a b lo hi h v ha hb⟩
+    fun h => ActLower.bracketOk_sound .siluD a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .geluSq a b lo hi h v ha hb,
+    fun h => ActLower.bracketOk_sound .geluD a b lo hi h v ha hb⟩
+
+/-! ### normal_cdf_brackets -/
+
+theorem normal_cdf_brackets_identity_holds : normal_cdf_brackets_identity := by
+  intro m a b lo hi v ha hb h
+  exact ActLower.cdfOk_sound m a b lo hi h v ha hb
 
 /-! ### act_kernel_pos -/
 
 theorem act_kernel_pos_identity_holds : act_kernel_pos_identity := by
-  refine ⟨ActLower.kernel_pos, fun σ q0 hσ hq0 l => ⟨?_, ?_, ?_, ?_⟩⟩
+  refine ⟨ActLower.kernel_pos, fun σ q0 hσ hq0 l => ⟨?_, ?_, ?_, ?_, Gelu.kernel_pos_gelu σ q0 hσ hq0 l⟩⟩
   · have hfun : (relu : ℝ → ℝ) = fun x => max x 0 := funext relu_real
     refine ActLower.kernel_pos σ q0 relu 1 1 hσ hq0 (by rw [hfun]; fun_prop) (fun y => ?_) ⟨1, by simp⟩ l
     rw [relu_real, pow_one, one_mul]

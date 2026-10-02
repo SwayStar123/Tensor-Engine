@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Elementwise
 
 namespace TensorEngine
 
+#print axioms act_gelu_exact_identity_holds
 #print axioms act_relu_forward_identity_holds
 #print axioms act_relu_forward_scaling_holds
 #print axioms act_bounded_forward_identity_holds
@@ -65,6 +66,11 @@ namespace TensorEngine
 #print axioms integral_odd_gaussian
 #print axioms Ops.residualStack_eq
 #print axioms Ops.lerpMix_real
+#print axioms Ops.gelu_real
+#print axioms Ops.geluVjp_real
+#print axioms Gelu.hasDerivAt_normCdf
+#print axioms Gelu.normCdf_add_neg
+#print axioms Gelu.normCdf_eq_integral
 #print axioms add_forward_identity_of_indep
 #print axioms lerp_forward_identity_of_indep
 #print axioms broadcast_backward_sum_identity_of_indep

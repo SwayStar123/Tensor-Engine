@@ -14,6 +14,7 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import EQUICORRELATED_SUM, SUM_OF_MEAN_PLUS_NOISE
+from tests.patching import patch_claim
 
 F = Fraction
 ONE = Mono()
@@ -117,7 +118,7 @@ def test_equicorrelated_bounds_and_special_cases():
 def test_sum_gains_comes_from_the_equicorrelated_claim(monkeypatch):
     size, dilution = Mono.of(depth=1), Mono.of(seq=1)
     changed = _with_terms(EQUICORRELATED_SUM, ((("size", F(1)), ("effective", F(-1, 4))), (("size", F(1, 2)),)))
-    monkeypatch.setattr(rules, "EQUICORRELATED_SUM", changed, raising=False)
+    patch_claim(monkeypatch, rules, "EQUICORRELATED_SUM", changed, raising=False)
     assert rules.sum_gains(size, "diluted", dilution) == [size - dilution / 4, size / 2]
     assert rules.sum_gains(size, "independent") == [size * F(3, 4)]
 
@@ -126,7 +127,7 @@ def test_sum_gains_comes_from_the_equicorrelated_claim(monkeypatch):
 def test_effective_count_comes_from_the_claim_constants(monkeypatch):
     size = Mono.of(width=1)
     changed = _with_constants(EQUICORRELATED_SUM, aligned_fraction=F(1, 2), independent_fraction=F(2))
-    monkeypatch.setattr(rules, "EQUICORRELATED_SUM", changed, raising=False)
+    patch_claim(monkeypatch, rules, "EQUICORRELATED_SUM", changed, raising=False)
     assert rules._effective_count(size, "aligned") == size / 2
     assert rules._effective_count(size, "independent") == size * 2
 

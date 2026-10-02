@@ -33,9 +33,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import (act_lower, attention, calculus, coefficients, composition, elementwise, gaussian, limits, linear, norm,
-               pairing, positivity, programs, rulecheck, schedules, solver, steps, sums, updates)
+from . import (act_lower, adam_limit, attention, calculus, coefficients, composition, elementwise, gaussian, limits,
+               linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
+               stability, steps, sums, updates)
 from .act_lower import *         # noqa: F401,F403
+from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
 from .calculus import *           # noqa: F401,F403
 from .coefficients import *      # noqa: F401,F403
@@ -44,13 +46,17 @@ from .elementwise import *        # noqa: F401,F403
 from .gaussian import *           # noqa: F401,F403
 from .limits import *             # noqa: F401,F403
 from .linear import *             # noqa: F401,F403
+from .muon_limit import *        # noqa: F401,F403
+from .nonsmooth import *         # noqa: F401,F403
 from .norm import *               # noqa: F401,F403
 from .pairing import *           # noqa: F401,F403
 from .positivity import *        # noqa: F401,F403
 from .programs import *          # noqa: F401,F403
+from .rates import *             # noqa: F401,F403
 from .rulecheck import *          # noqa: F401,F403
 from .schedules import *          # noqa: F401,F403
 from .solver import *             # noqa: F401,F403
+from .stability import *          # noqa: F401,F403
 from .steps import *              # noqa: F401,F403
 from .sums import *               # noqa: F401,F403
 from .updates import *            # noqa: F401,F403
@@ -58,7 +64,7 @@ from .core import Claim           # noqa: F401  (after the star imports, which a
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
                              composition, steps, gaussian, limits, programs, rulecheck, positivity, act_lower, pairing,
-                             coefficients)}
+                             coefficients, stability, adam_limit, muon_limit, nonsmooth, rates)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 AREA_OF = {c.name: area for area, m in AREAS.items() for c in m.CLAIMS}
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):

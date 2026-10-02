@@ -25,9 +25,14 @@ on a program that reuses matrices in both ways the theorem allows:
   * general NETSOR⊤ (a training-step program: W1 forward, transposed, forward again; W0 forward, transposed,
     forward on its own transposed output): `netsor_general_resample_law` (exact finite-n resampling; dropping the
     finite-n Ż term is rejected) and `netsor_general_master_theorem` (convergence to the limit row map; agreement
-    with the stage-3 limit on the FwdThenBwd prefix, `netsor_general_special_cases`); the limit pivots that
-    `NonDegenerateG` requires are positive, also for a matrix used forward twice, then transposed, then forward again
-    (a later-use pivot);
+    with the stage-3 limit on the FwdThenBwd prefix, `netsor_general_special_cases`); the limit pivots are positive
+    in these programs, also for a matrix used forward twice, then transposed, then forward again (a later-use pivot);
+  * degenerate programs (round 3: no nondegeneracy hypothesis; `netsor_general_master_theorem`,
+    `netsor_rank_stability`): an input repeated, x and -x, and a zero input through a matrix used again (forward and
+    transposed): averages approach the limit row map read with zero pivots (0⁻¹ = 0), and the zero-pivot inputs are
+    exact linear combinations at finite width (empirical pivot 0); a moment that vanishes in the limit (outside
+    `RankStableG`): with mean-square stable inputs (`netsor_moment_master_stable`) the limit holds (checked), and
+    the limit formula still holds numerically for a program outside both proved classes;
   * NETSOR⊤+ (scalar moments as coefficients; `netsor_moment_master_theorem`, `netsor_mlp_sgd_step_limit`): the
     program of one μP SGD step of an MLP with an n x n hidden matrix equals torch autograd's step at finite width,
     and its moments (output before and after the step, ⟨x, x̄'⟩_n) and G-var averages (feature changes) approach the
@@ -45,7 +50,9 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
                                   NETSOR_MOMENT_MASTER_THEOREM, NETSOR_MOMENT_ZDOT_STEIN, NETSOR_LATER_USE_PIVOT,
                                   NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT,
                                   NETSOR_GENERAL_SPECIAL_CASES, NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_RESAMPLE_LAW, NETSOR_REUSE_LIMIT_KERNEL,
-                                  NETSOR_REUSE_MASTER_THEOREM, NETSOR_TRANSPOSE_MASTER_THEOREM,
+                                  NETSOR_REUSE_MASTER_THEOREM, NETSOR_TRANSPOSE_MASTER_THEOREM, NETSOR_RANK_STABILITY,
+                                  NETSOR_MOMENT_MASTER_STABLE, NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE,
+                                  NETSOR_MLP_T_STEPS_EXECUTED_FREE,
                                   NETSOR_TRANSPOSE_RESAMPLE_LAW)
 
 D = torch.float64
@@ -122,7 +129,9 @@ def test_claims_have_no_exponent_reading():
     for claim in (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, NETSOR_REUSE_LIMIT_KERNEL,
                   NETSOR_TRANSPOSE_RESAMPLE_LAW, NETSOR_TRANSPOSE_MASTER_THEOREM):
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
-    assert "NonDegenerate" in NETSOR_REUSE_MASTER_THEOREM.lean_identity
+    assert "NonDegenerate" not in NETSOR_REUSE_MASTER_THEOREM.lean_identity          # round 3: no hypothesis
+    assert "NonDegenerate" not in NETSOR_REUSE_LIMIT_KERNEL.lean_identity
+    assert "NonDegenerate" not in NETSOR_TRANSPOSE_MASTER_THEOREM.lean_identity
     assert "Measurable (φ k)" in NETSOR_RESAMPLE_LAW.lean_identity
 
 
@@ -609,9 +618,10 @@ def test_general_claims_statements():
     assert "¬ Programs.FwdThenBwd" in NETSOR_HYPOTHESES_SATISFIABLE.lean_identity
     assert "= σ 2" in NETSOR_HYPOTHESES_SATISFIABLE.lean_identity
     assert "Measurable (φ k)" in NETSOR_GENERAL_RESAMPLE_LAW.lean_identity
-    assert "NonDegenerateG" in NETSOR_GENERAL_MASTER_THEOREM.lean_identity
+    assert "NonDegenerate" not in NETSOR_GENERAL_MASTER_THEOREM.lean_identity        # round 3: no hypothesis
     assert "FwdThenBwd" not in NETSOR_GENERAL_MASTER_THEOREM.lean_identity
-    assert "NonDegenerate mat σ φ K →" in NETSOR_GENERAL_SPECIAL_CASES.lean_identity
+    special = NETSOR_GENERAL_SPECIAL_CASES.lean_identity
+    assert "NonDegenerate" not in special and "Programs.phiT" in special and "∀ ξ, Programs.zG" in special
 
 
 def test_general_resample_law_finite_width():
@@ -686,14 +696,16 @@ def _ones(n, lib):
     return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
 
 
-def _prog_mlp():
+def _prog_mlp(dl_override=None):
     """`Programs.GenX.mlpMat`, `mlpTr`, σ ≡ 1, `mlpPhi`, `mlpPsi` with act = tanh: g0 = h1, g1 (h̄1 = ρ g0 + s g1),
     g2 = v, g3 = h2 = W tanh(g0)/√n, g4 a placeholder, g5 = Wᵀ δh2/√n (δh2 = ℓ'(m4) v act'(h2)),
-    g6 = W tanh(h̄1')/√n; m4 = f, m5 = ms(δh2), m6 = ⟨tanh(h1), tanh(h̄1')⟩_n, m7 = f'."""
+    g6 = W tanh(h̄1')/√n; m4 = f, m5 = ms(δh2), m6 = ⟨tanh(h1), tanh(h̄1')⟩_n, m7 = f'. The loss derivative is the
+    logistic one unless `dl_override` is given."""
     mat, tr, sig = (0, 1, 2, 3, 4, 3, 3), (False,) * 5 + (True, False), (1.0,) * 7
 
     def inputs(g, m, k, n, lib):
         act, dact, dl = _lib_fns(lib)
+        dl = dl_override or dl
         if k == 3:
             return act(g[0])
         if k == 5:
@@ -704,6 +716,7 @@ def _prog_mlp():
 
     def moments(g, m, b, lib):
         act, dact, dl = _lib_fns(lib)
+        dl = dl_override or dl
         if b == 4:
             return g[2] * act(g[3])
         if b == 5:
@@ -837,6 +850,25 @@ def test_moment_claims_statements():
         assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
     ident = NETSOR_MOMENT_MASTER_THEOREM.lean_identity
     assert "Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ" in ident and "∀ b ≤ K" in ident
+    # round 3: rank stability replaces NonDegenerateG; it is implied by NonDegenerateG and holds for moment-free inputs
+    assert "Programs.GenX.RankStableG" in ident and "NonDegenerateG" not in ident
+    rs = NETSOR_RANK_STABILITY.lean_identity
+    assert NETSOR_RANK_STABILITY.terms == () and NETSOR_RANK_STABILITY.lean_scaling is None
+    assert "Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Programs.GenX.RankStableG" in rs
+    assert "Programs.GenX.MomentFree φ → Programs.GenX.RankStableG" in rs and "Programs.GenX.DegMomentFree" in rs
+    # round 3: mean-square stable nonlinearities need no rank hypothesis (degree-1 test functions)
+    st = NETSOR_MOMENT_MASTER_STABLE.lean_identity
+    assert "Programs.GenX.MsStab" in st and "Programs.GenX.AvgStab" in st and "PseudoLipschitz f L 1" in st
+    assert "RankStableG" not in st and "NonDegenerateG" not in st
+    for claim in (NETSOR_MOMENT_MASTER_STABLE, NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE):
+        assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
+    for claim in (NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE):
+        ident_f = claim.lean_identity
+        assert "NonDegenerateG" not in ident_f and "(∃ B, ∀ x, |dact x| ≤ B)" in ident_f
+        assert "dl 0 ≠ 0" not in ident_f and "Function.Injective" not in ident_f
+    assert "|1 - Real.tanh x ^ 2| ≤ 1" in NETSOR_MLP_SGD_STEP_LIMIT_FREE.lean_identity          # tanh discharges act' bounded
+    ex_f = NETSOR_MLP_T_STEPS_EXECUTED_FREE.lean_identity
+    assert "Programs.GenX.tState" in ex_f and "Function.Injective" not in ex_f and "(∃ B, ∀ x, |dact x| ≤ B)" in ex_f
     assert "↔ 0 < Programs.stdPi u (Function.support" in NETSOR_FIRST_USE_PIVOT.lean_identity
     assert "fderiv ℝ (Programs.GenX.resStar" in NETSOR_MOMENT_ZDOT_STEIN.lean_identity
     # the instance's nondegeneracy is a conclusion, not a hypothesis
@@ -1139,3 +1171,245 @@ def test_tsteps_limit_numeric():
     errors = np.array(errors)
     assert np.all(errors[-1] < 0.12), errors
     assert np.all(errors[-1] < errors[0] / 2), errors
+
+
+# ----- degenerate programs: no nondegeneracy hypothesis (round 3) ---------------------------------------------------
+#
+# Programs (spec format of `_run_m`) where a matrix used again has a use whose limit input is in the L² span of the
+# earlier ones (zero limit pivot). The limit is `Programs.GenX.zG K θ*` read with 0⁻¹ = 0; in floating point a pivot
+# that is zero mathematically comes out as a tiny number, so the transcription reads pivots below a relative
+# tolerance as 0 (exact arithmetic gives 0 exactly) and uses antithetic samples.
+
+_PIV_TOL = 1e-7
+
+
+def _chol_rec_tol(gram, cl, k, s, memo):
+    """`Programs.cholRec` with a class map (division by 0 read as 0), zero pivots detected up to _PIV_TOL."""
+    key = (k, s)
+    if key in memo:
+        return memo[key]
+    if s < k:
+        if cl[s] == cl[k]:
+            acc = sum(_chol_rec_tol(gram, cl, s, t, memo) * _chol_rec_tol(gram, cl, k, t, memo)
+                      for t in range(s) if cl[t] == cl[k])
+            piv = _chol_rec_tol(gram, cl, s, s, memo)
+            val = (gram[k][s] - acc) / piv if piv != 0 else 0.0
+        else:
+            val = 0.0
+    elif s == k:
+        acc = sum(_chol_rec_tol(gram, cl, k, t, memo) ** 2 for t in range(k) if cl[t] == cl[k])
+        rad = gram[k][k] - acc
+        val = math.sqrt(rad) if rad > _PIV_TOL * max(1.0, gram[k][k]) else 0.0
+    else:
+        val = 0.0
+    memo[key] = val
+    return val
+
+
+def _limit_deg(prog, exact_m=None, samples=1_000_000, seed=0, with_m=False):
+    """As `_limit_m`, with zero pivots read as 0 (`_chol_rec_tol`), antithetic ξ, and limit moments overridden by their
+    exact values where given (a moment that is 0 in the limit must be 0 exactly for its pivot to be 0)."""
+    exact_m = exact_m or {}
+    mat, tr, sig, inputs, _ = prog
+    K = len(mat)
+    cl = [_cls_g(mat, tr, s) for s in range(K)]
+    half = np.random.default_rng(seed).standard_normal((K, samples // 2))
+    xi = np.concatenate([half, -half], axis=1)
+    z, dirs, L, lam, c, m = [], [], {}, {}, {}, []
+    for k in range(K):
+        m.append(exact_m.get(k, _moment(prog, z, m, k, np)))
+        xs = {b: sig[b] * inputs(z, m, b, xi.shape[1], np) for b in range(k + 1) if cl[b] == cl[k]}
+        gram = [[float(np.mean(xs[a_] * xs[b])) if (a_ in xs and b in xs) else 0.0 for b in range(k + 1)]
+                for a_ in range(k + 1)]
+        memo = {}
+        for t in range(k + 1):
+            L[k, t] = _chol_rec_tol(gram, cl, k, t, memo)
+        same = [s for s in range(k) if cl[s] == cl[k]]
+        opp = [t for t in range(k) if cl[t] == _opp_g(mat, tr, k)]
+        for t in opp:
+            c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
+        used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
+        lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
+
+        def gam(s):
+            return lam[s] * (L[s, s] * xi[s] + sum(c[s, t] * dirs[t] for t in range(s)
+                                                  if cl[t] == _opp_g(mat, tr, s)))
+        z.append(L[k, k] * xi[k] + sum(L[k, s] * gam(s) for s in same) + sum(c[k, t] * dirs[t] for t in opp))
+        dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
+    if with_m:
+        m.append(exact_m.get(K, _moment(prog, z, m, K, np)))
+        return L, z, m
+    return L, z
+
+
+def _prog_repeat(sign):
+    """g0 = A 1, g1 = W tanh g0, g2 = W (sign tanh g0) (zero limit pivot; W used again), g3 = Wᵀ (tanh g1 + g2 g0)
+    (Ż on the directions of uses 1, 2), g4 = W (g3 + sin g0) (a forward use dividing by the zero pivot of 2),
+    g5 = Wᵀ (g4 g1) (Ż after the degenerate use). No moments: `netsor_general_master_theorem`."""
+    mat, tr, sig = (0, 1, 1, 1, 1, 1), (False, False, False, True, False, True), (1.0,) * 6
+
+    def inputs(g, m, k, n, lib):
+        tanh, sin = (torch.tanh, torch.sin) if lib is torch else (np.tanh, np.sin)
+        return [lambda: _ones(n, lib), lambda: tanh(g[0]), lambda: sign * tanh(g[0]),
+                lambda: tanh(g[1]) + g[2] * g[0], lambda: g[3] + sin(g[0]), lambda: g[4] * g[1]][k]()
+    return mat, tr, sig, inputs, (lambda g, m, b, lib: None)
+
+
+def _prog_zero_input():
+    """g0 = A 1, g1 = W 0 (zero input: zero limit pivot, W used again), g2 = Wᵀ tanh g0 (Ż on the zero direction),
+    g3 = W tanh(g0 + g2) (divides by the zero pivot of 1), g4 = Wᵀ (g3 g0)."""
+    mat, tr, sig = (0, 1, 1, 1, 1), (False, False, True, False, True), (1.0,) * 5
+
+    def inputs(g, m, k, n, lib):
+        tanh = torch.tanh if lib is torch else np.tanh
+        return [lambda: _ones(n, lib), lambda: 0.0 * g[0], lambda: tanh(g[0]), lambda: tanh(g[0] + g[2]),
+                lambda: g[3] * g[0]][k]()
+    return mat, tr, sig, inputs, (lambda g, m, b, lib: None)
+
+
+def _prog_vanishing_moment():
+    """NOT rank stable: g0 = A 1, g1 = B 1, m2 = mean(g0) (-> 0 like n^-1/2), g2 = W tanh g0,
+    g3 = W (tanh g0 + 3 m2 g0²) (limit pivot 0, empirical pivot ~ |m2| ≠ 0; W used again), g4 = Wᵀ (tanh g2 + g3 g1),
+    g5 = W (g0² + g4) (its coefficient on the direction of 3 is O(1) and does not converge), g6 = Wᵀ (g5 g1)."""
+    mat, tr, sig = (0, 2, 1, 1, 1, 1, 1), (False, False, False, False, True, False, True), (1.0,) * 7
+
+    def inputs(g, m, k, n, lib):
+        tanh = torch.tanh if lib is torch else np.tanh
+        return [lambda: _ones(n, lib), lambda: _ones(n, lib), lambda: tanh(g[0]),
+                lambda: tanh(g[0]) + m[2] * 3.0 * g[0] ** 2, lambda: tanh(g[2]) + g[3] * g[1],
+                lambda: g[0] ** 2 + g[4], lambda: g[5] * g[1]][k]()
+
+    def moments(g, m, b, lib):
+        return g[0] if b == 2 else None
+    return mat, tr, sig, inputs, moments
+
+
+def _stats_deg(g, lib):
+    tanh = torch.tanh if lib is torch else np.tanh
+    out = []
+    for a_ in range(1, len(g)):
+        out.append(float((g[a_] ** 2).mean()))
+        out.append(float((g[a_] * g[a_ - 1]).mean()))
+    out.append(float((tanh(g[-1]) * g[-2]).mean()))
+    out.append(float((tanh(g[-1]) * tanh(g[-2]) * tanh(g[0])).mean()))
+    return out
+
+
+def _deg_errors(prog, exact_m=None, widths=(256, 1024, 4096), seeds=6, seed0=1300, moms=()):
+    _, z, mlim = _limit_deg(prog, exact_m, with_m=True)
+    targets = np.array(_stats_deg(z, np) + [mlim[b] for b in moms])
+
+    def stats(run):
+        g, m = run
+        return _stats_deg(g, torch) + [m[b] for b in moms]
+    errors = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(seed0 + width)
+        sims = np.array([stats(_run_m(prog, width, gen)) for _ in range(seeds)])
+        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 1.0))
+    return np.array(errors)
+
+
+def test_degenerate_general_programs_numeric():
+    """netsor_general_master_theorem without nondegeneracy: x then x, x then -x, and a zero input through a matrix
+    used again forward and transposed. The limit pivot of the degenerate use is 0, later uses divide by it (read as
+    0⁻¹ = 0), and averages still approach the limit row map (errors shrinking like n^-1/2)."""
+    for prog in (_prog_repeat(1.0), _prog_repeat(-1.0), _prog_zero_input()):
+        L, _ = _limit_deg(prog, samples=200_000)
+        degenerate = 2 if len(prog[0]) == 6 else 1
+        assert L[degenerate, degenerate] == 0.0                              # the zero limit pivot
+        assert any(L[k, k] > 0.1 for k in range(degenerate + 1, len(prog[0])))
+        errors = _deg_errors(prog)
+        assert np.all(errors[-1] < 0.1), errors
+        assert errors[-1].mean() < errors[0].mean() / 2, errors
+
+
+def test_rank_stability_exact_at_finite_width():
+    """netsor_rank_stability (2): in a moment-free program the zero-pivot input is EXACTLY a combination of the earlier
+    inputs of its class at finite width (the empirical pivot vanishes up to rounding); with a moment that vanishes in
+    the limit it is not (empirical pivot ~ |m| ~ n^-1/2): such programs are outside RankStableG."""
+    gen = torch.Generator().manual_seed(5)
+    n = 512
+    for sign in (1.0, -1.0):
+        prog = _prog_repeat(sign)
+        g, m = _run_m(prog, n, gen)
+        x1, x2 = prog[3](g, m, 1, n, torch), prog[3](g, m, 2, n, torch)
+        res = x2 - (x2 @ x1) / (x1 @ x1) * x1
+        assert float(res.norm()) / math.sqrt(n) < 1e-12
+    prog = _prog_vanishing_moment()
+    g, m = _run_m(prog, n, gen)
+    x2, x3 = prog[3](g, m, 2, n, torch), prog[3](g, m, 3, n, torch)
+    res = x3 - (x3 @ x2) / (x2 @ x2) * x2
+    piv = float(res.norm()) / math.sqrt(n)
+    assert 1e-4 < piv < 1.0 and abs(m[2]) > 1e-4                           # nonzero empirical pivot, -> 0 with n
+
+
+def test_vanishing_moment_limit_numeric():
+    """A program outside RankStableG (a moment that vanishes in the limit puts an input asymptotically, not exactly,
+    in the span of an earlier one) and outside the mean-square stable class of `netsor_moment_master_stable` (the
+    inputs 3 m g0² and g3 g1 are products of unbounded factors): neither theorem covers it, but the stated limit (the
+    row map with the exact limit moment 0 and the zero pivot read as 0⁻¹ = 0) still holds numerically. Recorded as a
+    check of the formula beyond the proved hypotheses."""
+    prog = _prog_vanishing_moment()
+    L, _ = _limit_deg(prog, exact_m={2: 0.0}, samples=200_000)
+    assert L[3, 3] == 0.0 and L[5, 5] > 0.1
+    errors = _deg_errors(prog, exact_m={2: 0.0})
+    assert np.all(errors[-1] < 0.1), errors
+    assert errors[-1].mean() < errors[0].mean() / 2, errors
+
+
+def _prog_vanishing_moment_stable():
+    """Outside RankStableG but mean-square stable (`netsor_moment_master_stable`): g0 = A 1, g1 = B 1, m2 = mean(g0),
+    g2 = W tanh g0, g3 = W (tanh g0 + m2 g0) (zero limit pivot, empirical pivot ~ |m2|), g4 = Wᵀ (tanh g2 + g1 tanh g3)
+    (a bounded factor times a coordinate), g5 = W (g0 + g4), g6 = Wᵀ (g1 tanh g5)."""
+    mat, tr, sig = (0, 2, 1, 1, 1, 1, 1), (False, False, False, False, True, False, True), (1.0,) * 7
+
+    def inputs(g, m, k, n, lib):
+        tanh = torch.tanh if lib is torch else np.tanh
+        return [lambda: _ones(n, lib), lambda: _ones(n, lib), lambda: tanh(g[0]), lambda: tanh(g[0]) + m[2] * g[0],
+                lambda: tanh(g[2]) + g[1] * tanh(g[3]), lambda: g[0] + g[4], lambda: g[1] * tanh(g[5])][k]()
+
+    def moments(g, m, b, lib):
+        return g[0] if b == 2 else None
+    return mat, tr, sig, inputs, moments
+
+
+def test_vanishing_moment_stable_numeric():
+    """netsor_moment_master_stable on a program outside RankStableG: the zero-pivot use reads a moment that vanishes in
+    the limit (its empirical pivot is nonzero), every input is mean-square stable, and degree-1 averages approach the
+    limit row map (errors shrinking like n^-1/2)."""
+    prog = _prog_vanishing_moment_stable()
+    L, _ = _limit_deg(prog, exact_m={2: 0.0}, samples=200_000)
+    assert L[3, 3] == 0.0 and L[5, 5] > 0.1
+    gen = torch.Generator().manual_seed(9)
+    g, m = _run_m(prog, 512, gen)
+    x2, x3 = prog[3](g, m, 2, 512, torch), prog[3](g, m, 3, 512, torch)
+    assert float((x3 - (x3 @ x2) / (x2 @ x2) * x2).norm()) / math.sqrt(512) > 1e-4   # not rank stable
+    errors = _deg_errors(prog, exact_m={2: 0.0}, moms=(2,))                      # the moment m2 is a statistic too
+    assert np.all(errors[-1] < 0.1), errors
+    assert errors[-1].mean() < errors[0].mean() / 2, errors
+
+
+def test_mlp_sgd_step_zero_loss_derivative_numeric():
+    """netsor_mlp_sgd_step_limit_free in the regime round 2 excluded: the squared loss with target 0, ℓ'(f) = f, so the
+    limit loss derivative ℓ'(m*_4) = 0 (the output m4 = ⟨v, tanh(h2)⟩_n -> 0 like n^-1/2) and the input of the first
+    transposed use of W, δh2 = ℓ'(m4) v act'(h2), has limit pivot 0 while its empirical pivot |m4| ‖v act'(h2)‖_n is
+    nonzero (not rank stable). The moments m5 = ms(δh2), m7 = f' and the degree-1 averages still approach the limit
+    row map (the zero pivot read as 0⁻¹ = 0), errors shrinking like n^-1/2."""
+    prog = _prog_mlp(dl_override=lambda f: f)
+    L, z, m = _limit_deg(prog, exact_m={4: 0.0}, samples=400_000, with_m=True)
+    assert L[3, 3] > 0.3 and L[5, 5] == 0.0                               # the zero limit pivot of Wᵀ
+    targets = np.array(_stats_mlp(z, m, np))
+    gen = torch.Generator().manual_seed(21)
+    g, mm = _run_m(prog, 1024, gen)
+    piv = float(torch.sqrt(((mm[4] * g[2] * (1 - torch.tanh(g[3]) ** 2)) ** 2).mean()))
+    assert 1e-4 < piv < 0.5                                               # nonzero empirical pivot
+    widths, seeds = (256, 1024, 4096), 6
+    errors = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(500 + width)
+        sims = np.array([_stats_mlp(*_run_m(prog, width, gen), torch) for _ in range(seeds)])
+        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 0.1))
+    errors = np.array(errors)
+    assert np.all(errors[-1] < 0.12), errors
+    assert errors[-1].mean() < errors[0].mean() / 2, errors

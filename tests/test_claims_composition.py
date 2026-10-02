@@ -5,10 +5,14 @@ For them, criterion 2 is that the engine's DERIVED scales agree with the compose
 (forward at init for every optimizer; the input gradient with gradient_scale="init", the setting whose
 hypothesis the claim states). The Lean claims are about ONE two-layer net with a FIXED input x (and a fixed dy);
 for the first layer pair of an mlp graph that is exactly the setting, while for the interior pairs of deeper
-graphs (depth 2, 3) the pair's input is itself random (the previous layers' output), and applying the claim
-there relies on conditioning on the earlier layers (independent of this pair's weights), which is not proved
-in Lean: those comparisons check the engine's composition rule, not a proved statement. The residual depth bound
-is the gap that rules.forward (residual) constrains: rules reads ``RESIDUAL_DEPTH_BOUND`` for it.
+graphs (depth 2, 3) the pair's input is itself random (the previous layers' output). Round 3 proves that step:
+`deep_mlp_init` (any depth, any widths) conditions on the earlier layers (W_{l+1} is independent of h_l, a
+filtration argument) and gives the exact one-layer step, so the interior comparisons below are the proved forward
+reading (the backward ones still rest on gradient independence). The residual depth bound is the gap that
+rules.forward (residual) constrains: rules reads ``RESIDUAL_DEPTH_BOUND`` for it. The round-3 tests at the end
+check the new claims by Monte Carlo (float64): the deep MLP's closed form (relu) and step / bound (tanh), the
+MLP-branch stream's exact recursion (relu, eps = 0) and depth bound (tanh), and the attention-branch stream's
+per-token recursion and |zeta|^2 <= n gamma^2.
 """
 from fractions import Fraction
 
@@ -20,6 +24,7 @@ from tensor_engine.claims import (ACT_RELU_FORWARD, LINEAR_BACKWARD_RANDOM, LINE
                                   RESIDUAL_STREAM_FILTRATION, RMS_NORM_OUTPUT)
 from tensor_engine.graph import Graph
 from tests.models import deep_transformer, mlp
+from tests.patching import patch_claim
 
 F = Fraction
 
@@ -173,7 +178,7 @@ def test_depth_bound_claim_drives_the_residual_constraint(monkeypatch):
     constraint rules.forward (residual) imposes."""
     op = _residual_ops()[0]
     depth = op.attrs["depth"]
-    monkeypatch.setattr(rules, "RESIDUAL_DEPTH_BOUND", _with_terms(
+    patch_claim(monkeypatch, rules, "RESIDUAL_DEPTH_BOUND", _with_terms(
         RESIDUAL_DEPTH_BOUND, ((("factor", F(1)), ("depth", F(1)), ("branch", F(1)), ("stream", F(-1))),)))
     ctx = _RecordingCtx()
     rules.forward(op, [X, B], None, ctx)
@@ -191,3 +196,146 @@ def test_filtration_bound_reading_composes_norm_linear_residual():
     claim = RESIDUAL_STREAM_FILTRATION.exponent(stream=stream, factor=K, depth=depth, k=k, sigma=sigma,
                                                 fan_in=fan_in, gain=gain)
     assert claim == composed
+
+
+# ----- round 3: deep MLP, MLP-branch and attention-branch residual streams at init (Monte Carlo, float64) -----
+
+import math  # noqa: E402
+
+import torch  # noqa: E402
+
+from tensor_engine import torch_ops  # noqa: E402
+from tensor_engine.claims import DEEP_MLP_INIT, RESIDUAL_ATTENTION_STREAM, RESIDUAL_MLP_STREAM  # noqa: E402
+
+DT = torch.float64
+
+
+def _blin(W, x, k):
+    """The executed linear map with one weight draw per sample: W (S, out, in), x (S, ..., in)."""
+    return torch.einsum("soi,s...i->s...o", W, x) * k
+
+
+def test_batched_linear_is_the_executed_linear():
+    g = torch.Generator().manual_seed(10)
+    W, x = torch.randn(3, 4, 5, generator=g, dtype=DT), torch.randn(3, 2, 5, generator=g, dtype=DT)
+    for s in range(3):
+        assert torch.allclose(_blin(W, x, 0.7)[s], torch_ops.linear(x[s], W[s], 1, 1, factor=0.7), atol=1e-14)
+
+
+def _close(sample, claim, sigmas=5.0):
+    """|mean(sample) - claim| within `sigmas` standard errors (plus rounding, for a deterministic sample)."""
+    se = sample.std() / math.sqrt(sample.numel())
+    return abs(sample.mean().item() - claim) < sigmas * se.item() + 1e-12 * (1 + abs(claim))
+
+
+def test_deep_mlp_relu_closed_form():
+    """`deep_mlp_init` (flip class, relu: c = 1): E[h_{l,i}^2] = k_0^2 s_0^2 |x|^2 prod_t k^2 s^2 n_{t+1} / 2 at every
+    layer of a 4-layer net with different widths, and the conditioning step E[h_{l+1}^2] = k^2 s^2 sum_j E relu^2."""
+    assert DEEP_MLP_INIT.terms == ()
+    g = torch.Generator().manual_seed(11)
+    widths, ks, ss, draws = [4, 7, 5, 6, 3], [0.9, 1.1, 0.7, 1.3], [0.8, 1.2, 0.6, 0.9], 200_000
+    x = torch.tensor([0.5, -1.0, 2.0, 0.3], dtype=DT)
+    h = _blin(torch.randn(draws, widths[1], widths[0], generator=g, dtype=DT) * ss[0], x.expand(draws, -1), ks[0])
+    closed = ks[0] ** 2 * ss[0] ** 2 * (x * x).sum().item()
+    for i in range(widths[1]):
+        assert _close(h[:, i] ** 2, closed)
+    for l in range(1, len(ks)):
+        a = torch_ops.act(h, "relu")
+        assert _close(a ** 2 - 0.5 * h ** 2, 0.0)                     # E act(h)^2 = (c/2) E h^2, c = 1
+        W = torch.randn(draws, widths[l + 1], widths[l], generator=g, dtype=DT) * ss[l]
+        h = _blin(W, a, ks[l])
+        closed *= ks[l] ** 2 * ss[l] ** 2 * widths[l] * 0.5
+        for i in range(widths[l + 1]):
+            assert _close(h[:, i] ** 2, closed)
+
+
+def test_deep_mlp_tanh_step_and_bound():
+    """For tanh (C = 1, not in the flip class): the exact step E[h_{l+1,i}^2] = k^2 s^2 sum_j E tanh(h_{l,j})^2 and
+    the bound E[h_{l,i}^2] <= k_0^2 s_0^2 |x|^2 prod k^2 s^2 n C."""
+    g = torch.Generator().manual_seed(12)
+    widths, ks, ss, draws = [3, 6, 5, 4], [1.0, 0.8, 1.2], [1.1, 0.9, 0.7], 200_000
+    x = torch.tensor([1.5, -0.5, 1.0], dtype=DT)
+    h = _blin(torch.randn(draws, widths[1], widths[0], generator=g, dtype=DT) * ss[0], x.expand(draws, -1), ks[0])
+    bound = ks[0] ** 2 * ss[0] ** 2 * (x * x).sum().item()
+    for l in range(1, len(ks)):
+        a = torch_ops.act(h, "tanh")
+        W = torch.randn(draws, widths[l + 1], widths[l], generator=g, dtype=DT) * ss[l]
+        h_next = _blin(W, a, ks[l])
+        step = ks[l] ** 2 * ss[l] ** 2 * (a ** 2).sum(1)
+        for i in range(widths[l + 1]):
+            assert _close(h_next[:, i] ** 2 - step, 0.0)
+        bound *= ks[l] ** 2 * ss[l] ** 2 * widths[l] * 1.0
+        assert (h_next ** 2).mean(0).max().item() <= bound
+        h = h_next
+
+
+def _mlp_stream(draws, n, m, L, a, k1, k2, s1, s2, gamma, x0, fn, g):
+    x = x0.expand(draws, -1).clone()
+    out = [x]
+    for _ in range(L):
+        z = torch_ops.norm(x, 1, gain=torch.full((n,), gamma, dtype=DT), eps=0.0)
+        U = torch.randn(draws, m, n, generator=g, dtype=DT) * s1
+        V = torch.randn(draws, n, m, generator=g, dtype=DT) * s2
+        f = _blin(V, torch_ops.act(_blin(U, z, k1), fn), k2)
+        x = torch_ops.residual(x, f, a)
+        out.append(x)
+    return out
+
+
+def test_residual_mlp_stream_exact_relu():
+    """`residual_mlp_stream` (vi): relu, eps = 0, E[ms(x_L)] = ms(x0) + L a^2 k2^2 s2^2 m (1/2) k1^2 s1^2 n gamma^2,
+    and (ii) the branch is uncorrelated with the stream."""
+    assert RESIDUAL_MLP_STREAM.terms == ()
+    g = torch.Generator().manual_seed(13)
+    n, m, L, a, k1, k2, s1, s2, gamma, draws = 6, 5, 3, 0.6, 0.9, 1.1, 0.7, 0.8, 1.3, 200_000
+    x0 = torch.tensor([1.0, -0.5, 0.3, 2.0, -1.2, 0.4], dtype=DT)
+    xs = _mlp_stream(draws, n, m, L, a, k1, k2, s1, s2, gamma, x0, "relu", g)
+    inc = a ** 2 * k2 ** 2 * s2 ** 2 * m * 0.5 * k1 ** 2 * s1 ** 2 * n * gamma ** 2
+    ms0 = (x0 * x0).mean().item()
+    for l, x in enumerate(xs):
+        assert _close((x * x).mean(1), ms0 + l * inc)
+    for l in range(L):
+        assert _close(((xs[l + 1] - xs[l]) / a * xs[l]).sum(1), 0.0)
+
+
+def test_residual_mlp_stream_bound_tanh_and_depth():
+    """(v): tanh (C = 1), eps > 0: E[ms(x_L)] <= ms(x0) + L a^2 k2^2 s2^2 m C k1^2 s1^2 n gamma^2; with a = L^-1/2 the
+    bound is the same for every depth L."""
+    g = torch.Generator().manual_seed(14)
+    n, m, k1, k2, s1, s2, gamma, draws = 5, 4, 1.0, 1.0, 0.9, 0.8, 1.0, 50_000
+    x0 = torch.tensor([0.5, -1.0, 1.5, 0.2, -0.3], dtype=DT)
+    ms0 = (x0 * x0).mean().item()
+    K = k2 ** 2 * s2 ** 2 * m * 1.0 * k1 ** 2 * s1 ** 2 * n * gamma ** 2
+    for L in [1, 4, 16]:
+        a = L ** -0.5
+        x = x0.expand(draws, -1).clone()
+        for _ in range(L):
+            z = torch_ops.norm(x, 1, gain=torch.full((n,), gamma, dtype=DT), eps=1e-3)
+            U = torch.randn(draws, m, n, generator=g, dtype=DT) * s1
+            V = torch.randn(draws, n, m, generator=g, dtype=DT) * s2
+            x = torch_ops.residual(x, _blin(V, torch_ops.act(_blin(U, z, k1), "tanh"), k2), a)
+        assert (x * x).mean().item() <= ms0 + K
+
+
+def test_residual_attention_stream_recursion():
+    """`residual_attention_stream` (iii)-(iv): per token, E[ms(x_{l+1,t})] - E[ms(x_{l,t})] = a^2 ko^2 sO^2 d kv^2 sV^2
+    E|zeta_t|^2 with zeta = attend(P, z), and |zeta_t|^2 <= n gamma^2 for every draw (any scores)."""
+    assert RESIDUAL_ATTENTION_STREAM.terms == ()
+    g = torch.Generator().manual_seed(15)
+    T, n, dq, d, L, draws = 4, 6, 3, 5, 2, 200_000
+    a, kq, kk, kv, ko, f, sV, sO, gamma = 0.7, 1.0, 1.0, 0.9, 1.1, 1.5, 0.8, 0.6, 1.2
+    x = torch.randn(T, n, generator=g, dtype=DT).expand(draws, -1, -1).clone()
+    for _ in range(L):
+        z = torch_ops.norm(x, 1, gain=torch.full((n,), gamma, dtype=DT), eps=0.0)
+        WQ, WK = (torch.randn(draws, dq, n, generator=g, dtype=DT) for _ in range(2))
+        WV = torch.randn(draws, d, n, generator=g, dtype=DT) * sV
+        WO = torch.randn(draws, n, d, generator=g, dtype=DT) * sO
+        P = torch_ops.causal_softmax(torch_ops.contract(_blin(WQ, z, kq), _blin(WK, z, kk), 1, factor=f))
+        zeta = torch_ops.attend(P, z)
+        assert ((zeta * zeta).sum(-1) <= n * gamma ** 2 * (1 + 1e-12)).all()
+        x_new = torch_ops.residual(x, _blin(WO, torch_ops.attend(P, _blin(WV, z, kv)), ko), a)
+        for t in range(T):
+            diff = (x_new[:, t] ** 2).mean(-1) - (x[:, t] ** 2).mean(-1) \
+                - a ** 2 * ko ** 2 * sO ** 2 * d * kv ** 2 * sV ** 2 * (zeta[:, t] ** 2).sum(-1)
+            assert _close(diff, 0.0)
+        x = x_new

@@ -18,6 +18,9 @@ from fractions import Fraction
 from .core import F, Claim, PROBABILITY  # noqa: F401
 
 AREA = "Calculus"
+# Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): Muon's executed
+# `Ops.orthogonalise` over ℝ (for the Newton-Schulz band of `spectral_entry_scale`)
+LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates",)
 
 # Hypotheses and recursions shared by the statements about Adam's moments (executed in
 # `torch_optim.EngineOptimizer._direction` / `torch_precond.chain_direction`): zero-initialised EMAs
@@ -73,14 +76,49 @@ SPECTRAL_ENTRY_SCALE = Claim(
                "min(fan_in, fan_out)) the entry N^((r - fan_in - fan_out)/2) is increasing in r, so it is the min of "
                "this reading at rank = R and at rank = min(fan_in, fan_out): the rule applies the claim to each and "
                "takes the min (one power law when R and the fans are ordered on every axis, else an Envelope). About "
-               "the mathematical matrix (Mathlib `Matrix`), not an executable op."),
+               "the mathematical matrix (Mathlib `Matrix`), not an executable op. "
+               "Second part (round 3), how far the executed Muon (`Ops.orthogonalise` = torch_optim.orthogonalise, "
+               "k Newton-Schulz steps of the quintic p(t) = 3.4445 t - 4.7750 t^3 + 2.0315 t^5 on the normalised "
+               "singular values t = s / (||s||_2 + eps), `newton_schulz_spectral`) realises s = 1: (a) for t in "
+               "[0, 1], min(3^k t, 17/25) <= p^k(t) <= min(3.4445^k t, 121/100): below the band the orbit grows "
+               "geometrically, between 3x and 3.4445x per step, so a small singular value comes out as Theta(t) "
+               "times a k-dependent constant, not 1; (b) explicit step count: if 3^k t_min >= 17/25 (k >= "
+               "log_3(17/(25 t_min))), every t in [t_min, 1] ends in the band [17/25, 121/100] (k = 5: t_min = "
+               "7/2500, `newton_schulz_band`); (c) for the executed output O of g = U diag(s) V^T (orthonormal "
+               "columns, s >= 0, eps >= 0) and 3^k t_min >= 17/25: (17/25)^2 #{i : s_i > 0, s_i >= t_min (||s||_2 + "
+               "eps)} <= ||O||_F^2 <= (121/100)^2 #{i : s_i != 0}; (d) the honest condition on the normalisation: "
+               "s_i >= t_min (sqrt(r) s_max + eps) implies s_i >= t_min (||s||_2 + eps) (r = number of singular "
+               "values, s_max >= all of them). Normalisation alone guarantees no t_min > 0: t_i <= s_i / ||s||_2 can "
+               "be arbitrarily small, and for r comparable singular values t ~ r^-1/2. So the s = 1 reading of the "
+               "rule (sing = 0) holds within [0.68, 1.21] for the singular values with s_i / s_max >= t_min "
+               "(sqrt(r) + eps / s_max); with the fixed k = 5 a flat spectrum is covered for r <= (2500/7)^2 ~ "
+               "1.3e5 (proved; ~4e5 numerically), while for r -> infinity at fixed k the output singular values "
+               "are <= 3.4445^5 r^-1/2 -> 0, i.e. exponent -rank/2 instead of 0 (a fixed step count is a "
+               "finite-width approximation of the polar factor)."),
     terms=((("sing", F(1)), ("rank", F(1, 2)), ("fan_in", F(-1, 2)), ("fan_out", F(-1, 2))),),
     lean_identity="""
-∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ),
+(∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ) (σ : Fin r → ℝ),
   Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 →
   (∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = ∑ k, σ k ^ 2) ∧
   (∀ s : ℝ, (∀ k, σ k = s) →
-    ∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = r * s ^ 2)
+    ∑ i, ∑ j, (U * Matrix.diagonal σ * Matrix.transpose V) i j ^ 2 = r * s ^ 2)) ∧
+(∀ (k : ℕ) (t : ℝ), 0 ≤ t → t ≤ 1 →
+  min (3 ^ k * t) (17 / 25) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
+    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ min (3.4445 ^ k * t) (121 / 100)) ∧
+(∀ (k : ℕ) (tmin t : ℝ), 0 < tmin → 17 / 25 ≤ 3 ^ k * tmin → tmin ≤ t → t ≤ 1 →
+  17 / 25 ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ∧
+    (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[k] t ≤ 121 / 100) ∧
+(∀ (m n r k : ℕ) (eps tmin : ℝ) (U : Matrix (Fin m) (Fin r) ℝ) (s : Fin r → ℝ) (V : Matrix (Fin n) (Fin r) ℝ),
+  Matrix.transpose U * U = 1 → Matrix.transpose V * V = 1 → (∀ i, 0 ≤ s i) → 0 ≤ eps → 0 < tmin →
+  17 / 25 ≤ 3 ^ k * tmin →
+  (17 / 25) ^ 2 * (∑ i, if 0 < s i ∧ tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i then (1 : ℝ) else 0)
+      ≤ ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps
+          (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2 ∧
+    ∑ a, ∑ b, (Matrix.of (Ops.orthogonalise k eps
+          (Matrix.of.symm (U * Matrix.diagonal s * Matrix.transpose V)))) a b ^ 2
+      ≤ (121 / 100) ^ 2 * ∑ i, (if s i ≠ 0 then (1 : ℝ) else 0)) ∧
+∀ (r : ℕ) (s : Fin r → ℝ) (smax eps tmin : ℝ), (∀ i, 0 ≤ s i) → (∀ i, s i ≤ smax) → 0 ≤ tmin →
+  ∀ i, tmin * (Real.sqrt r * smax + eps) ≤ s i → tmin * (Real.sqrt (∑ i', s i' ^ 2) + eps) ≤ s i
 """,
     lean_scaling="""
 ∀ (N s r fi fo : ℝ), 0 < N →
@@ -209,15 +247,37 @@ ADAM_STEP_BOUND = Claim(
                "at most O(1), not that they are of order 1 (a sign-like gradient makes them order 1; the "
                "coherence of Adam's update is a separate matter, see the update-coherence item). It is about "
                "the per-entry recursion; Adafactor's factored second moment is not covered by the bound "
-               "(only by the degree-0 homogeneity of the damped ratio)."),
+               "(only by the degree-0 homogeneity of the damped ratio). "
+               "Round 3, explicit constants and the two-sided regime: (a) if b1^2 < b2 the bound is at most its "
+               "t -> infinity value (1 - b1) / ((1 - b1/sqrt(b2)) sqrt(1 - b2)) for EVERY t (about 31.8 at "
+               "(0.9, 0.999)); (b) a constant gradient g gives u_t = g / (|g| + eps) exactly at every step (|u| = 1 "
+               "at eps = 0: the O(1) reading is attained); (c) gradients of one sign with 0 < g_min <= g_t <= g_max "
+               "for all steps give g_min / (g_max + eps) <= u_t <= g_max / (g_min + eps) (two-sided, constants set "
+               "by the ratio g_max / g_min and eps / g_min). So the entry exponent 0 is two-sided for a persistent "
+               "gradient sign with bounded magnitude ratio. Not covered: zero-mean sign-flipping gradients, where "
+               "the bias-corrected first moment averages over ~1/(1 - b1) steps and the step is about "
+               "sqrt((1 - b1)/(1 + b1)) for i.i.d. noise (a heuristic, not a Lean statement): O(1) for fixed b1, "
+               "but not if the duration rules scale 1 - b1 with the axes."),
     terms=((("grad", F(0)),),),
     lean_identity=f"""
-∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} → 0 ≤ ε →
+(∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} → 0 ≤ ε →
   ∀ (g m v : ℕ → ℝ), {_adam_moments('g', 'm', 'v')} →
     ∀ n : ℕ,
       |m (n + 1) / (1 - b1 ^ (n + 1))| / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε)
         ≤ (1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
-            * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k
+            * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k) ∧
+(∀ (b1 b2 : ℝ), 0 ≤ b1 → 0 < b2 → b2 < 1 → b1 ^ 2 < b2 → ∀ n : ℕ,
+  (1 - b1) / (1 - b1 ^ (n + 1)) * Real.sqrt ((1 - b2 ^ (n + 1)) / (1 - b2))
+      * ∑ k ∈ Finset.range (n + 1), (b1 / Real.sqrt b2) ^ k
+    ≤ (1 - b1) / ((1 - b1 / Real.sqrt b2) * Real.sqrt (1 - b2))) ∧
+(∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} →
+  ∀ (g : ℝ) (m v : ℕ → ℝ), {_adam_moments('(fun _ => g)', 'm', 'v')} →
+    ∀ n : ℕ, m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) = g / (|g| + ε)) ∧
+∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} → 0 ≤ ε →
+  ∀ (g m v : ℕ → ℝ), {_adam_moments('g', 'm', 'v')} →
+    ∀ (gmin gmax : ℝ), 0 < gmin → (∀ t, gmin ≤ g t ∧ g t ≤ gmax) → ∀ n : ℕ,
+      gmin / (gmax + ε) ≤ m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ∧
+        m (n + 1) / (1 - b1 ^ (n + 1)) / (Real.sqrt (v (n + 1) / (1 - b2 ^ (n + 1))) + ε) ≤ gmax / (gmin + ε)
 """,
     lean_scaling=f"""
 ∀ (b1 b2 ε : ℝ), {_ADAM_BETAS} →
@@ -387,13 +447,46 @@ ROTATED_RANK_ONE = Claim(
                "(Adam's first step at eps = 0, and sign descent's step) is the single entry 1; rotating back, "
                "QL (sign) QR^T = (a/|a|)(b/|b|)^T, a rank-one matrix with unit singular value, whose Frobenius "
                "norm is 1 (`spectral_entry_scale`, r = 1, sigma = 1). This is the model of the rule with "
-               "spread 0 on both sides; the rule's `spread` (full-rank EMA statistics spread the rotated gradient "
-               "over more coordinates) and the one-sided and full-rank variants are structural inputs the "
-               "theory does not fix, not covered by this identity. About mathematical matrices, not an "
-               "executable op."),
+               "spread 0 on both sides. "
+               "Round 3, what `spread` measures (SOAP's first step, zero-initialised EMAs, i.e. the Adam ratio "
+               "Phi(x) = x / (sqrt(x^2) + eps) of the rotated gradient R = QL^T G QR, rotated back): (1) for ANY "
+               "orthogonal bases QL, QR (square, Q^T Q = 1), any G and eps >= 0, the step S = QL Phi(R) QR^T has "
+               "||S||_F^2 = sum_kl Phi(R_kl)^2 <= #{R_kl != 0}, with equality at eps = 0 (a count of the rotated "
+               "gradient's nonzero entries; with eps > 0 a soft count of the entries above eps). At eps = 0 the "
+               "statement uses Lean's convention 0 / 0 = 0, so Phi(0) = 0; the executed torch formula gives NaN "
+               "there (0 / 0), so the eps = 0 case is a limit statement for the executed code (eps -> 0+, where "
+               "Phi(0) = 0 for every eps > 0). ||R||_F = ||G||_F; and G = QL D QR^T gives R = D. So in PAIRED "
+               "singular bases of a rank-r G (columns u_k of QL and v_k of QR with G v_k = sigma_k u_k, e.g. the "
+               "bases `eigh` returns when the nonzero singular values are distinct, up to order and sign) R has r "
+               "nonzero entries and the count is r. `eigh` chooses QL and QR independently inside a repeated "
+               "eigenspace: a singular value of multiplicity d then gives a d x d block sigma O with O an arbitrary "
+               "orthogonal matrix (QL_block^T U_block V_block^T QR_block), generically dense, so the count is up "
+               "to the sum of d^2 over the blocks: a flat spectrum of rank r (G = sigma U V^T) gives up to r^2 "
+               "(r^2 generically; measured on the executed SOAP: rank 4, 16 entries, ||S||_F^2 = 16). "
+               "The rule's entry reading -(fan_out (1 - s_L) + fan_in (1 - s_R))/2 is the RMS of S's m n entries "
+               "exactly when this count n_eff = ||S||_F^2 equals fan_out^s_L fan_in^s_R: that is the identity "
+               "defining `spread`; since 1 <= n_eff <= m n for G != 0 at eps = 0, only s_L fan_out + s_R fan_in in "
+               "[0, fan_out + fan_in] is constrained (each spread in [0, 1] is the natural range). (2) Rank-one "
+               "G = a b^T in ANY bases: R = x y^T with x = QL^T a, y = QR^T b, the sign step is the rank-one "
+               "(QL sign x)(QR sign y)^T with ||S||_F^2 = #{x != 0} #{y != 0}: the two sides separate exactly, "
+               "fan_out^s_L = #{x != 0} and fan_in^s_R = #{y != 0} (so a per-side spread is the exact "
+               "parameterisation); it acts on the example's input b as S b = (QL sign x) sum_l |y_l| (coherent, "
+               "like sign descent). Theory values: s = 0 for the gradient's own eigenbases (rank one: x = |a| e_0; "
+               "rank r with paired bases, i.e. distinct nonzero singular values: s_L fan_out + s_R fan_in = log_N r; "
+               "a flat rank-r spectrum: up to log_N r^2), s = 1 on a side whose basis is generic for the "
+               "current gradient (e.g. stale bases between refreshes: x dense), and when x, y are flat on their "
+               "supports the rotated entries are |a||b| / sqrt(#x #y), which is the rule's eps reading with the "
+               "rotated fans scaled by (1 - spread) (a consequence of (2), not a separate Lean statement). The "
+               "measured (0.75, 0.2) with EMA statistics and Adam's time-averaged second moment is not fixed by "
+               "this theory (it depends on how the gradients' directions spread over the statistics' "
+               "eigenbases): it stays a structural input. (3) One-sided (left rotation only) on a rank-one G with "
+               "QL's first column a/|a|: the sign step is (a/|a|) sign(b)^T with ||S||_F^2 = #{b != 0}: the "
+               "rotated side collects into one coordinate, the unrotated side keeps Adam's dense +-1 entries "
+               "(the one-sided rule's rotated_in = 1). About mathematical matrices, not an executable op "
+               "(tests/test_claims_calculus.py checks (1) on the executed `torch_precond` SOAP at step 1)."),
     terms=(),
     lean_identity="""
-∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
+(∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin (n + 1) → ℝ), a ≠ 0 → b ≠ 0 →
   ∀ (QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ) (QR : Matrix (Fin (n + 1)) (Fin (n + 1)) ℝ),
     Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
     (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
@@ -405,7 +498,48 @@ ROTATED_RANK_ONE = Claim(
           = if i = 0 ∧ j = 0 then 1 else 0) ∧
       (∀ i j, (QL * Matrix.of (fun k l => ((SignType.sign ((Matrix.transpose QL * G * QR) k l) : SignType) : ℝ))
           * Matrix.transpose QR) i j
-        = a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b)))
+        = a i / Real.sqrt (dotProduct a a) * (b j / Real.sqrt (dotProduct b b)))) ∧
+(∀ (m n : ℕ) (G : Matrix (Fin m) (Fin n) ℝ) (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
+  Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 → ∀ eps : ℝ, 0 ≤ eps →
+  (∑ i, ∑ j, (QL * Matrix.of (fun k l => (Matrix.transpose QL * G * QR) k l
+        / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + eps)) * Matrix.transpose QR) i j ^ 2
+      = ∑ k, ∑ l, ((Matrix.transpose QL * G * QR) k l
+          / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + eps)) ^ 2) ∧
+  (∑ k, ∑ l, ((Matrix.transpose QL * G * QR) k l / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + eps)) ^ 2
+      ≤ ∑ k, ∑ l, (if (Matrix.transpose QL * G * QR) k l ≠ 0 then (1 : ℝ) else 0)) ∧
+  (eps = 0 → ∑ k, ∑ l, ((Matrix.transpose QL * G * QR) k l
+          / (Real.sqrt ((Matrix.transpose QL * G * QR) k l ^ 2) + eps)) ^ 2
+      = ∑ k, ∑ l, (if (Matrix.transpose QL * G * QR) k l ≠ 0 then (1 : ℝ) else 0)) ∧
+  (∑ k, ∑ l, (Matrix.transpose QL * G * QR) k l ^ 2 = ∑ i, ∑ j, G i j ^ 2) ∧
+  (∀ D : Matrix (Fin m) (Fin n) ℝ, G = QL * D * Matrix.transpose QR → Matrix.transpose QL * G * QR = D)) ∧
+(∀ (m n : ℕ) (a : Fin m → ℝ) (b : Fin n → ℝ) (QL : Matrix (Fin m) (Fin m) ℝ) (QR : Matrix (Fin n) (Fin n) ℝ),
+  Matrix.transpose QL * QL = 1 → Matrix.transpose QR * QR = 1 →
+  (∀ k l, (Matrix.transpose QL * Matrix.vecMulVec a b * QR) k l
+      = Matrix.mulVec (Matrix.transpose QL) a k * Matrix.mulVec (Matrix.transpose QR) b l) ∧
+  (∀ i j, (QL * Matrix.of (fun k l =>
+        ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b * QR) k l) : SignType) : ℝ))
+        * Matrix.transpose QR) i j
+      = Matrix.mulVec QL (fun k => ((SignType.sign (Matrix.mulVec (Matrix.transpose QL) a k) : SignType) : ℝ)) i
+        * Matrix.mulVec QR (fun l => ((SignType.sign (Matrix.mulVec (Matrix.transpose QR) b l) : SignType) : ℝ)) j) ∧
+  (∑ i, ∑ j, (QL * Matrix.of (fun k l =>
+        ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b * QR) k l) : SignType) : ℝ))
+        * Matrix.transpose QR) i j ^ 2
+      = (∑ k, if Matrix.mulVec (Matrix.transpose QL) a k ≠ 0 then (1 : ℝ) else 0)
+        * ∑ l, if Matrix.mulVec (Matrix.transpose QR) b l ≠ 0 then (1 : ℝ) else 0) ∧
+  (∀ i, ∑ j, (QL * Matrix.of (fun k l =>
+        ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b * QR) k l) : SignType) : ℝ))
+        * Matrix.transpose QR) i j * b j
+      = Matrix.mulVec QL (fun k => ((SignType.sign (Matrix.mulVec (Matrix.transpose QL) a k) : SignType) : ℝ)) i
+        * ∑ l, |Matrix.mulVec (Matrix.transpose QR) b l|)) ∧
+∀ (m n : ℕ) (a : Fin (m + 1) → ℝ) (b : Fin n → ℝ), a ≠ 0 →
+  ∀ QL : Matrix (Fin (m + 1)) (Fin (m + 1)) ℝ, Matrix.transpose QL * QL = 1 →
+    (∀ i, QL i 0 = a i / Real.sqrt (dotProduct a a)) →
+    (∀ i j, (QL * Matrix.of (fun k l =>
+          ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b) k l) : SignType) : ℝ))) i j
+        = a i / Real.sqrt (dotProduct a a) * ((SignType.sign (b j) : SignType) : ℝ)) ∧
+    ∑ i, ∑ j, (QL * Matrix.of (fun k l =>
+          ((SignType.sign ((Matrix.transpose QL * Matrix.vecMulVec a b) k l) : SignType) : ℝ))) i j ^ 2
+      = ∑ j, if b j ≠ 0 then (1 : ℝ) else 0
 """,
 )
 

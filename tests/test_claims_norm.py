@@ -11,6 +11,12 @@ from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2
                                   RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
 from tensor_engine.graph import total_size
 from tests.models import hdit_graph, transformer
+from tests.patching import patch_claim
+
+try:  # after the primitive registry the helper lives with its primitive; rules keeps a shim until then
+    from tensor_engine.primitives.norm import l2_shift as _l2_shift
+except ImportError:
+    _l2_shift = rules._l2_shift
 
 F = Fraction
 X, G, SIGMA = Mono.of(width=F(1, 3)), Mono.of(width=F(-1, 2), depth=F(1, 5)), Mono.of(width=F(-1, 4))
@@ -95,11 +101,11 @@ def test_claim_exponent_equals_l2_shift():
     shifts = []
     for op in _norm_ops("l2"):
         (claim,) = L2_NORM_OUTPUT.exponent(gain=Mono(), size=total_size(op.attrs["over"]))
-        assert rules._l2_shift(op) == claim
+        assert _l2_shift(op) == claim
         shifts.append(claim)
     assert Mono.of(width=F(-1, 2)) in shifts        # an l2 norm over a width-sized dim: entries d^-1/2
     for op in _norm_ops("rms"):
-        assert rules._l2_shift(op) == Mono()
+        assert _l2_shift(op) == Mono()
 
 
 def test_claim_exponent_equals_rule_backward_norm():
@@ -122,7 +128,7 @@ def test_rms_norm_backward_claim_drives_the_rule(monkeypatch):
     op = next(op for op in _norm_ops("rms") if op.param is not None)
     p = _gain(op)
     changed = _with_terms(RMS_NORM_BACKWARD, ((("g", F(2)), ("gain", F(1)), ("x", F(-1))),))
-    monkeypatch.setattr(rules, "RMS_NORM_BACKWARD", changed, raising=False)
+    patch_claim(monkeypatch, rules, "RMS_NORM_BACKWARD", changed, raising=False)
     assert rules.backward(op, [X], G, p, None, A) == [G * 2 + SIGMA - X]
 
 
@@ -131,7 +137,7 @@ def test_l2_norm_backward_claim_drives_the_rule(monkeypatch):
     op = _growing_l2_op()
     size = total_size(op.attrs["over"])
     changed = _with_terms(L2_NORM_BACKWARD, ((("g", F(1)), ("gain", F(1)), ("size", F(-1, 3)), ("x", F(-1))),))
-    monkeypatch.setattr(rules, "L2_NORM_BACKWARD", changed, raising=False)
+    patch_claim(monkeypatch, rules, "L2_NORM_BACKWARD", changed, raising=False)
     assert rules.backward(op, [X], G, None, None, A) == [G - size / 3 - X]
 
 
@@ -140,8 +146,8 @@ def test_l2_norm_output_claim_drives_the_rule(monkeypatch):
     op = _growing_l2_op()
     size = total_size(op.attrs["over"])
     changed = _with_terms(L2_NORM_OUTPUT, ((("gain", F(1)), ("size", F(-1, 3))),))
-    monkeypatch.setattr(rules, "L2_NORM_OUTPUT", changed, raising=False)
-    assert rules._l2_shift(op) == -size / 3
+    patch_claim(monkeypatch, rules, "L2_NORM_OUTPUT", changed, raising=False)
+    assert _l2_shift(op) == -size / 3
     assert rules.forward(op, [X], None, _Ctx()) == [-size / 3]
 
 

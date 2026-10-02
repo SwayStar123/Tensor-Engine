@@ -14,6 +14,7 @@ import pytest
 from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, FORMAL, LINEAR_INIT_FORWARD, RMS_NORM_OUTPUT,
                                   ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from tests.patching import patch_claim
 
 GENERATED = claims.generated_files()
 
@@ -43,7 +44,7 @@ def test_rules_take_their_coefficients_from_the_claims(monkeypatch):
     changed = SUM_OF_MEAN_PLUS_NOISE.__class__(**{**SUM_OF_MEAN_PLUS_NOISE.__dict__,
                                                   "terms": ((("size", Fraction(1)), ("mean", Fraction(1))),
                                                             (("size", Fraction(1, 3)), ("noise", Fraction(1))))})
-    monkeypatch.setattr(rules, "SUM_OF_MEAN_PLUS_NOISE", changed)
+    patch_claim(monkeypatch, rules, "SUM_OF_MEAN_PLUS_NOISE", changed)
     assert rules.init_gain(n) == n / 3
 
 
@@ -93,9 +94,9 @@ def test_new_claims_drive_their_rules(monkeypatch):
     keys = attend.attrs["keys"]
     assert keys == Mono.of(seq=1)
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 2]
-    monkeypatch.setattr(rules, "RMS_NORM_OUTPUT", _with_terms(RMS_NORM_OUTPUT, ((("gain", F(2)),),)))
-    monkeypatch.setattr(rules, "ROPE_ROTATION", _with_terms(ROPE_ROTATION, ((("x", F(3)),),)))
-    monkeypatch.setattr(rules, "ATTEND_MEAN_PLUS_NOISE", _with_terms(
+    patch_claim(monkeypatch, rules, "RMS_NORM_OUTPUT", _with_terms(RMS_NORM_OUTPUT, ((("gain", F(2)),),)))
+    patch_claim(monkeypatch, rules, "ROPE_ROTATION", _with_terms(ROPE_ROTATION, ((("x", F(3)),),)))
+    patch_claim(monkeypatch, rules, "ATTEND_MEAN_PLUS_NOISE", _with_terms(
         ATTEND_MEAN_PLUS_NOISE, ((("size", F(1)), ("weight", F(1)), ("mean", F(1))),
                                  (("size", F(3, 4)), ("weight", F(1)), ("noise", F(1))))))
     assert rules.forward(norm, [n], gain, ctx) == [gain.sigma * 2]

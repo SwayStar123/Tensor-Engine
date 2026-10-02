@@ -5,6 +5,7 @@
 import TensorEngine.Generated.Linear
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sums
+import TensorEngine.Proofs.AttnCalc2.Grown
 
 open MeasureTheory ProbabilityTheory
 
@@ -184,8 +185,21 @@ theorem linear_zero_init_grown_scaling_holds : linear_zero_init_grown_scaling :=
   congr 1; ring
 
 theorem linear_zero_init_grown_identity_holds : linear_zero_init_grown_identity := by
-  intro m n T k x i
-  refine ⟨fun dW => ?_, fun a xs => ?_, fun a c => ?_⟩
+  refine ⟨fun m n T k x i => ?_, ?_⟩
+  swap
+  · -- random history over the steps (round 3, `Proofs/AttnCalc2/Grown.lean`)
+    intro Ω _ _ T c μ σ ξ hL2 horth hmean hvar
+    exact AttnCalc2.combo_mean_plus_noise c μ σ ξ hL2 horth hmean hvar
+  refine ⟨fun dW => ?_, fun a xs => ?_, fun a c => ?_, fun u v => ?_,
+    fun u v => AttnCalc2.grown_same_direction k u v x i, fun a b i' j => AttnCalc2.sign_rank_one (a i') (b j),
+    AttnCalc2.sign_inner_self x⟩
+  rotate_left 3
+  · -- rank-one steps: exact norm, triangle bound, incoherent and aligned histories (round 3)
+    have hA : ∀ i', Ops.linear k (fun i'' j => ∑ s, u s i'' * v s j) x i'
+        = ∑ s, (k * ∑ j, v s j * x j) * u s i' := fun i' => AttnCalc2.grown_apply k u v x i'
+    simp only [hA]
+    exact ⟨AttnCalc2.sq_norm_combo _ u, AttnCalc2.combo_le _ u, AttnCalc2.combo_incoherent _ u,
+      fun u0 h => AttnCalc2.combo_aligned _ u u0 h⟩
   · simp only [linear_apply]
     rw [← Finset.sum_mul, Finset.sum_comm]
     congr 1

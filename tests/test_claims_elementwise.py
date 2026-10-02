@@ -23,7 +23,13 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
+from tests.patching import patch_claim
 from tests.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
+
+try:  # after the primitive registry the helper lives with its primitive; rules keeps a shim until then
+    from tensor_engine.primitives.norm import l2_shift as _l2_shift
+except ImportError:
+    _l2_shift = rules._l2_shift
 
 F = Fraction
 ONE = Mono()
@@ -278,38 +284,38 @@ def test_claim_exponent_equals_rule_param_activation():
     norm = next(op for op in deep_transformer().ops if op.kind == "norm" and op.param is not None
                 and rules._broadcast(op) != ONE)
     assert rules.param_activation(norm, [X], TRAINING) == GAIN_PARAM_GRADIENT.exponent(
-        copies=rules._broadcast(norm), x=rules._l2_shift(norm), mean=ONE, noise=ONE)[0]
+        copies=rules._broadcast(norm), x=_l2_shift(norm), mean=ONE, noise=ONE)[0]
 
 
 # ----- (b) the rule computes from the claim (fail until the rule reads rules.<CLAIM>) --------------------------------------
 
 # needs rule integration
 def test_act_relu_forward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "ACT_RELU_FORWARD", _scaled(ACT_RELU_FORWARD, 0, "x", 2), raising=False)
+    patch_claim(monkeypatch, rules, "ACT_RELU_FORWARD", _scaled(ACT_RELU_FORWARD, 0, "x", 2), raising=False)
     assert rules.forward(_act("relu"), [X], None, _Ctx()) == [X * 2]
 
 
 # needs rule integration
 def test_act_bounded_forward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "ACT_BOUNDED_FORWARD", _scaled(ACT_BOUNDED_FORWARD, 0, "x", 2), raising=False)
+    patch_claim(monkeypatch, rules, "ACT_BOUNDED_FORWARD", _scaled(ACT_BOUNDED_FORWARD, 0, "x", 2), raising=False)
     assert rules.forward(_act("tanh"), [Mono.of(width=F(-1, 3))], None, _Ctx()) == [Mono.of(width=F(-2, 3))]
 
 
 # needs rule integration
 def test_act_lipschitz_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "ACT_LIPSCHITZ", _scaled(ACT_LIPSCHITZ, 0, "dx", 2), raising=False)
+    patch_claim(monkeypatch, rules, "ACT_LIPSCHITZ", _scaled(ACT_LIPSCHITZ, 0, "dx", 2), raising=False)
     assert rules.delta(_act("relu"), [X], [DX], None, _Ctx()) == [DX * 2]
 
 
 # needs rule integration
 def test_act_backward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "ACT_BACKWARD", _scaled(ACT_BACKWARD, 0, "g", 2), raising=False)
+    patch_claim(monkeypatch, rules, "ACT_BACKWARD", _scaled(ACT_BACKWARD, 0, "g", 2), raising=False)
     assert rules.backward(_act("relu"), [X], G, None, None, TRAINING) == [G * 2]
 
 
 # needs rule integration
 def test_add_forward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "ADD_FORWARD", _scaled(ADD_FORWARD, 1, "b", 2), raising=False)
+    patch_claim(monkeypatch, rules, "ADD_FORWARD", _scaled(ADD_FORWARD, 1, "b", 2), raising=False)
     assert rules.forward(ADD_OP, [X, Y], None, _Ctx()) == [X, Y * 2]
     assert rules.forward(OFFSET_OP, [X], None, _Ctx()) == [X, ONE]
     p = rules.ParamScales(SIGMA, MU)
@@ -318,38 +324,38 @@ def test_add_forward_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_add_bound_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "ADD_BOUND", _scaled(ADD_BOUND, 0, "a", 2), raising=False)
+    patch_claim(monkeypatch, rules, "ADD_BOUND", _scaled(ADD_BOUND, 0, "a", 2), raising=False)
     assert rules.delta(ADD_OP, [X, Y], [DX, DY], None, _Ctx()) == [DX * 2, DY]
 
 
 # needs rule integration
 def test_add_backward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "ADD_BACKWARD", _scaled(ADD_BACKWARD, 0, "g", 2), raising=False)
+    patch_claim(monkeypatch, rules, "ADD_BACKWARD", _scaled(ADD_BACKWARD, 0, "g", 2), raising=False)
     assert rules.backward(ADD_OP, [X, Y], G, None, None, TRAINING) == [G * 2, G * 2]
     assert rules.backward(MLP_BIAS, [X], G, None, None, TRAINING) == [G * 2]
 
 
 # needs rule integration
 def test_mul_forward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "MUL_FORWARD", _scaled(MUL_FORWARD, 0, "a", 2), raising=False)
+    patch_claim(monkeypatch, rules, "MUL_FORWARD", _scaled(MUL_FORWARD, 0, "a", 2), raising=False)
     assert rules.forward(MUL_OP, [X, Y], None, _Ctx()) == [X * 2 + Y]
 
 
 # needs rule integration
 def test_mul_backward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "MUL_BACKWARD", _scaled(MUL_BACKWARD, 0, "other", 2), raising=False)
+    patch_claim(monkeypatch, rules, "MUL_BACKWARD", _scaled(MUL_BACKWARD, 0, "other", 2), raising=False)
     assert rules.backward(MUL_OP, [X, Y], G, None, None, TRAINING) == [G + Y * 2, G + X * 2]
 
 
 # needs rule integration
 def test_mul_delta_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "MUL_DELTA", _scaled(MUL_DELTA, 0, "b", 2), raising=False)
+    patch_claim(monkeypatch, rules, "MUL_DELTA", _scaled(MUL_DELTA, 0, "b", 2), raising=False)
     assert rules.delta(MUL_OP, [X, Y], [DX, DY], None, _Ctx()) == [DX + Y * 2, X + DY, DX + DY]
 
 
 # needs rule integration
 def test_gain_forward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "GAIN_FORWARD", _scaled(GAIN_FORWARD, 0, "sigma", 2), raising=False)
+    patch_claim(monkeypatch, rules, "GAIN_FORWARD", _scaled(GAIN_FORWARD, 0, "sigma", 2), raising=False)
     p = rules.ParamScales(SIGMA, MU)
     assert rules.forward(LOGIT_GAIN_OP, [X], p, _Ctx()) == [SIGMA * 2 + X]
     assert rules.forward(SCALE_OP, [X], None, _Ctx(factor=DY)) == [DY * 2 + X]       # scale: same identity
@@ -357,23 +363,23 @@ def test_gain_forward_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_gain_backward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "GAIN_BACKWARD", _scaled(GAIN_BACKWARD, 0, "sigma", 2), raising=False)
+    patch_claim(monkeypatch, rules, "GAIN_BACKWARD", _scaled(GAIN_BACKWARD, 0, "sigma", 2), raising=False)
     assert rules.backward(LOGIT_GAIN_OP, [X], G, rules.ParamScales(SIGMA, MU), None, TRAINING) == [G + SIGMA * 2]
     assert rules.backward(SCALE_OP, [X], G, None, DY, TRAINING) == [G + DY * 2]
 
 
 # needs rule integration
 def test_gain_delta_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 1, "x", 2), raising=False)
+    patch_claim(monkeypatch, rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 1, "x", 2), raising=False)
     p = rules.ParamScales(SIGMA, MU, MU)
     assert rules.delta(LOGIT_GAIN_OP, [X], [DX], p, _Ctx()) == [SIGMA + DX, MU + X * 2, MU + DX]
-    monkeypatch.setattr(rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 2, "dx", 2), raising=False)
+    patch_claim(monkeypatch, rules, "GAIN_DELTA", _scaled(GAIN_DELTA, 2, "dx", 2), raising=False)
     assert rules.delta(LOGIT_GAIN_OP, [X], [DX], p, _Ctx())[2] == MU + DX * 2
 
 
 # needs rule integration
 def test_broadcast_backward_sum_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "BROADCAST_BACKWARD_SUM", _scaled(BROADCAST_BACKWARD_SUM, 0, "copies", 2), raising=False)
+    patch_claim(monkeypatch, rules, "BROADCAST_BACKWARD_SUM", _scaled(BROADCAST_BACKWARD_SUM, 0, "copies", 2), raising=False)
     copies = rules._broadcast(BIAS_OP)
     assert rules.param_activation(BIAS_OP, [X], TRAINING) == copies * 2
     big = EXPAND_OP.output.size - EXPAND_OP.inputs[0].size
@@ -382,7 +388,7 @@ def test_broadcast_backward_sum_claim_drives_the_rule(monkeypatch):
 
 # needs rule integration
 def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "GAIN_PARAM_GRADIENT", _scaled(GAIN_PARAM_GRADIENT, 0, "copies", 2), raising=False)
+    patch_claim(monkeypatch, rules, "GAIN_PARAM_GRADIENT", _scaled(GAIN_PARAM_GRADIENT, 0, "copies", 2), raising=False)
     assert rules.param_activation(GAIN_OP, [X], TRAINING) == X + rules._broadcast(GAIN_OP) * 2
 
 
@@ -390,60 +396,60 @@ def test_gain_param_gradient_claim_drives_the_rule(monkeypatch):
 def test_residual_forward_claim_drives_the_rule(monkeypatch):
     """The kept stream term comes from claims.RESIDUAL_FORWARD; the depth constraint reads claims.RESIDUAL_DEPTH_BOUND
     (round 2; its drive test is in tests/test_claims_composition.py)."""
-    monkeypatch.setattr(rules, "RESIDUAL_FORWARD", _scaled(RESIDUAL_FORWARD, 0, "stream", 2), raising=False)
+    patch_claim(monkeypatch, rules, "RESIDUAL_FORWARD", _scaled(RESIDUAL_FORWARD, 0, "stream", 2), raising=False)
     stream, branch = Mono.of(width=F(1, 4)), Mono.of(width=F(-1, 4))
     assert rules.forward(RESIDUAL_OP, [stream, branch], None, _Ctx()) == [stream * 2]
 
 
 # needs rule integration
 def test_residual_backward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "RESIDUAL_BACKWARD", _scaled(RESIDUAL_BACKWARD, 0, "factor", 2), raising=False)
+    patch_claim(monkeypatch, rules, "RESIDUAL_BACKWARD", _scaled(RESIDUAL_BACKWARD, 0, "factor", 2), raising=False)
     assert rules.backward(RESIDUAL_OP, [X, Y], G, None, DY, TRAINING) == [G, G + DY * 2]
 
 
 # needs rule integration
 def test_normalized_residual_backward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "NORMALIZED_RESIDUAL_BACKWARD", _scaled(NORMALIZED_RESIDUAL_BACKWARD, 0, "factor", 2),
-                        raising=False)
+    patch_claim(monkeypatch, rules, "NORMALIZED_RESIDUAL_BACKWARD", _scaled(NORMALIZED_RESIDUAL_BACKWARD, 0, "factor", 2),
+                             raising=False)
     p = rules.ParamScales(SIGMA, MU)
     assert rules.backward(NORMALIZED_OP, [X, Y], G, p, DY, TRAINING) == [G, G + (DY + SIGMA) * 2]
 
 
 # needs rule integration
 def test_normalized_residual_forward_claim_drives_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "NORMALIZED_RESIDUAL_FORWARD", _with_terms(NORMALIZED_RESIDUAL_FORWARD, ()), raising=False)
+    patch_claim(monkeypatch, rules, "NORMALIZED_RESIDUAL_FORWARD", _with_terms(NORMALIZED_RESIDUAL_FORWARD, ()), raising=False)
     assert rules.forward(NORMALIZED_OP, [X, Y], rules.ParamScales(SIGMA, MU), _Ctx()) == []
 
 
 # needs rule integration
 def test_lerp_claims_drive_the_rule(monkeypatch):
     p = rules.ParamScales(SIGMA, MU, MU)
-    monkeypatch.setattr(rules, "LERP_FORWARD", _scaled(LERP_FORWARD, 1, "sigma", 2), raising=False)
+    patch_claim(monkeypatch, rules, "LERP_FORWARD", _scaled(LERP_FORWARD, 1, "sigma", 2), raising=False)
     assert rules.forward(LERP_OP, [X, Y], p, _Ctx()) == [X, SIGMA * 2 + Y, SIGMA + X]
-    monkeypatch.setattr(rules, "LERP_BACKWARD", _scaled(LERP_BACKWARD, 0, "sigma", 2), raising=False)
+    patch_claim(monkeypatch, rules, "LERP_BACKWARD", _scaled(LERP_BACKWARD, 0, "sigma", 2), raising=False)
     assert rules.backward(LERP_OP, [X, Y], G, p, None, TRAINING) == [G, G + SIGMA * 2]
-    monkeypatch.setattr(rules, "LERP_DELTA", _scaled(LERP_DELTA, 3, "mu", 2), raising=False)
+    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 3, "mu", 2), raising=False)
     got = rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())
     assert got[3] == MU * 2 + X
-    monkeypatch.setattr(rules, "LERP_DELTA", _scaled(LERP_DELTA, 5, "db", 2), raising=False)
+    patch_claim(monkeypatch, rules, "LERP_DELTA", _scaled(LERP_DELTA, 5, "db", 2), raising=False)
     assert rules.delta(LERP_OP, [X, Y], [DX, DY], p, _Ctx())[5] == MU + DY * 2
 
 
 # needs rule integration
 def test_structural_claims_drive_the_rule(monkeypatch):
-    monkeypatch.setattr(rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "a", 2), raising=False)
+    patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "a", 2), raising=False)
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X * 2, Y * 2]
     assert rules.delta(CONCAT_OP, [X, Y], [DX, None], None, _Ctx()) == [DX * 2]
-    monkeypatch.setattr(rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "size_a", 1), raising=False)
+    patch_claim(monkeypatch, rules, "CONCAT_FORWARD", _scaled(CONCAT_FORWARD, 0, "size_a", 1), raising=False)
     # every part goes through the claim's first (per-part) term
     assert rules.forward(CONCAT_OP, [X, Y], None, _Ctx()) == [X + CONCAT_OP.inputs[0].size / 2, Y + CONCAT_OP.inputs[1].size / 2]
     # concat backward: a slice of g (claims.RESHAPE_FORWARD's gather)
-    monkeypatch.setattr(rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2), raising=False)
+    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2), raising=False)
     assert rules.backward(CONCAT_OP, [X, X], G, None, None, INIT) == [G * 2, G * 2]
-    monkeypatch.setattr(rules, "RESHAPE_FORWARD", RESHAPE_FORWARD, raising=False)
-    monkeypatch.setattr(rules, "EXPAND_FORWARD", _scaled(EXPAND_FORWARD, 0, "x", 2), raising=False)
+    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", RESHAPE_FORWARD, raising=False)
+    patch_claim(monkeypatch, rules, "EXPAND_FORWARD", _scaled(EXPAND_FORWARD, 0, "x", 2), raising=False)
     assert rules.forward(EXPAND_OP, [X], None, _Ctx()) == [X * 2]
-    monkeypatch.setattr(rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2), raising=False)
+    patch_claim(monkeypatch, rules, "RESHAPE_FORWARD", _scaled(RESHAPE_FORWARD, 0, "x", 2), raising=False)
     assert rules.forward(RESHAPE_OP, [X], None, _Ctx()) == [X * 2]
     assert rules.delta(RESHAPE_OP, [X], [DX], None, _Ctx()) == [DX * 2]
     assert rules.backward(RESHAPE_OP, [X], G, None, None, TRAINING) == [G * 2]
@@ -714,3 +720,30 @@ def test_residual_stack_of_mlp_blocks(prenorm):
         assert out.pow(2).mean().item() == pytest.approx(1.0 + a * a * L / 2, rel=0.03)
     else:
         assert moments[-1].item() > 1.3 * moments[0].item()              # unequal: grow with depth
+
+
+def test_gelu_claims_numerically():
+    """act_gelu_exact and the gelu conjuncts of act_bounded_forward / act_backward / act_lipschitz /
+    act_gaussian_moments on the executed torch code (torch_ops.act(x, 'gelu') = F.gelu, exact erf; float64):
+    gelu = x Phi(x); torch autograd = Phi + x phi in [-1/4, 5/4] with gelu'(-x) = 1 - gelu'(x); |gelu z| <= |z|,
+    |z| Phi(-|z|) <= |gelu z|; Lipschitz 5/4; E gelu(z)^2 <= v."""
+    from tensor_engine import constants
+    x = torch.linspace(-10.0, 10.0, 20001, dtype=torch.float64).requires_grad_(True)
+    y = torch_ops.act(x, "gelu")
+    (d,) = torch.autograd.grad(y.sum(), x)
+    x, y = x.detach(), y.detach()
+    normal = torch.distributions.Normal(torch.tensor(0.0, dtype=torch.float64), torch.tensor(1.0, dtype=torch.float64))
+    cdf, pdf = normal.cdf(x), normal.log_prob(x).exp()
+    assert torch.allclose(y, x * cdf, atol=1e-14)
+    assert torch.allclose(d, cdf + x * pdf, atol=1e-14)
+    assert d.min().item() >= -0.25 and d.max().item() <= 1.25
+    assert torch.allclose(d.flip(0), 1.0 - d, atol=1e-14)                      # the grid is symmetric
+    assert bool((y.abs() <= x.abs() + 1e-15).all())
+    assert bool((x.abs() * normal.cdf(-x.abs()) <= y.abs() + 1e-15).all())
+    gen = torch.Generator().manual_seed(31)
+    a, b = torch.randn(10000, generator=gen, dtype=torch.float64) * 3, torch.randn(10000, generator=gen,
+                                                                                    dtype=torch.float64) * 3
+    lip = (torch_ops.act(a, "gelu") - torch_ops.act(b, "gelu")).abs() / (a - b).abs()
+    assert lip.max().item() <= 1.25
+    for v in (0.01, 1.0, 9.0):
+        assert constants.act_rms("gelu", math.sqrt(v)) ** 2 <= v

@@ -5,6 +5,7 @@
 import TensorEngine.Generated.Elementwise
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Norm
+import TensorEngine.Proofs.Gelu.Elementwise
 
 open MeasureTheory ProbabilityTheory
 
@@ -163,14 +164,18 @@ theorem act_bounded_forward_scaling_holds : act_bounded_forward_scaling := by
   simp only [rpow_sq_eq hN]
   congr 2; ring
 
+/-- Exact GELU (`Ops.gelu` = x Φ(x)): `Proofs/Gelu/*.lean`. -/
+theorem act_gelu_exact_identity_holds : act_gelu_exact_identity := Gelu.exact
+
 theorem act_bounded_forward_identity_holds : act_bounded_forward_identity := by
-  refine ⟨fun z => ?_, fun z => abs_silu_facts z, ?_⟩
+  refine ⟨fun z => ?_, fun z => abs_silu_facts z, Gelu.bounded_forward.1, ?_⟩
   · simpa only [tanhAct_real] using abs_tanh_facts z
   intro n R x hx
+  obtain ⟨hg1, hg2⟩ := Gelu.bounded_forward.2 n R x hx
   have hT : ∀ i, |Ops.tanhAct (x i)| ≤ |x i| ∧ |Ops.tanhAct (x i)| ≤ 1 ∧
       |x i| / (1 + |x i|) ≤ |Ops.tanhAct (x i)| := fun i => by
     simpa only [tanhAct_real] using abs_tanh_facts (x i)
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, hg1, hg2⟩
   · simpa using meanSquare_le_mul (fun i => Ops.tanhAct (x i)) x 1
       fun i => by simpa using sq_le_of_abs_le (hT i).1
   · exact meanSquare_le_one _ fun i => by
@@ -296,7 +301,7 @@ lemma hasDerivAt_relu_term (dy x v : ℝ) (hx : x ≠ 0) :
 
 theorem act_backward_adjoint_identity_holds : act_backward_adjoint_identity := by
   intro n dy x v
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, Gelu.backward_adjoint n dy x v, ?_⟩
   · have := hasDerivAt_pairing dy x v Real.tanh (fun y => 1 - Real.tanh y ^ 2) hasDerivAt_tanh'
     simp only [tanhAct_real, tanhVjp_real]
     refine this.congr_deriv (Finset.sum_congr rfl fun i _ => by ring)
@@ -320,7 +325,7 @@ theorem act_backward_scaling_holds : act_backward_scaling := by
 
 theorem act_backward_identity_holds : act_backward_identity := by
   intro n dy x
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, Gelu.backward n dy x⟩
   · simpa using meanSquare_le_mul (fun i => Ops.reluVjp (dy i) (x i)) dy 1 fun i => by
       simp only [reluVjp_real]
       split_ifs <;> nlinarith [sq_nonneg (dy i)]
@@ -403,7 +408,7 @@ theorem act_lipschitz_identity_holds : act_lipschitz_identity := by
     have := h (x i + d i) (x i)
     rw [add_sub_cancel_left] at this
     exact abs_sub_sq_le this
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, Gelu.lipschitz n x d⟩
   · simpa using meanSquare_le_mul (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) d 1
       fun i => by simpa using step 1 Ops.relu i hrelu
   · simpa using meanSquare_le_mul (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) d 1
@@ -1142,7 +1147,7 @@ theorem act_gaussian_moments_identity_holds : act_gaussian_moments_identity := b
       integral_const_mul, integral_const_mul, hodd]
     simp
     ring
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, Gelu.gaussian_moment v, ?_, ?_, ?_⟩
   · refine le_min ?_ ?_
     · have hint : Integrable (fun z : ℝ => (Real.tanh z) ^ 2) μ := by simpa using htanh_sq 1
       rw [← hv]

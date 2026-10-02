@@ -5,9 +5,17 @@
 
    The general lemmas (second moments of sums of products of independent vectors, symmetric laws, the
    filtration argument) are in `Proofs/Composition/Lemmas.lean`; `Proofs/Composition/Gaussian.lean` proves that
-   iid Gaussian rows satisfy the MLP claims' row hypotheses (`gaussian_row_hypotheses`, an extra theorem). -/
+   iid Gaussian rows satisfy the MLP claims' row hypotheses (`gaussian_row_hypotheses`, an extra theorem).
+
+   Round 3 (deep MLP, MLP- and attention-branch residual streams): `Proofs/Composition3/` (per-layer lemmas with a
+   random input independent of the weights in `Layer.lean`; the theorems in `DeepMlp.lean`, `MlpStream.lean`,
+   `AttnStream*.lean`; the claims in `Claims.lean`; Gaussian non-vacuity in `Gaussian*.lean`, incl. the a.s.-nonzero
+   stream for (vi) / (vii) in `GaussianExact.lean`). -/
 import TensorEngine.Generated.Composition
 import TensorEngine.Proofs.Composition.Gaussian
+import TensorEngine.Proofs.Composition3.Claims
+import TensorEngine.Proofs.Composition3.GaussianAttn
+import TensorEngine.Proofs.Composition3.GaussianExact
 
 open MeasureTheory ProbabilityTheory
 
@@ -536,5 +544,14 @@ theorem residual_stream_filtration_gaussian (n : ℕ) (v : NNReal) (a k eps γ :
     (fun l i j => by rw [Real.sq_sqrt v.coe_nonneg]; exact (G l i).2.2.1 j) (fun _ => rfl) (fun _ _ _ => rfl)
   rw [Real.sq_sqrt v.coe_nonneg] at key
   exact ⟨key.1, key.2.1, key.2.2.2.2.1, key.2.2.2.2.2.1⟩
+
+/-! ### Round 3: deep MLP and residual streams with MLP / attention branches (`Proofs/Composition3/`) -/
+
+theorem deep_mlp_init_identity_holds : deep_mlp_init_identity := Comp3.deep_mlp_init_holds
+
+theorem residual_mlp_stream_identity_holds : residual_mlp_stream_identity := Comp3.residual_mlp_stream_holds
+
+theorem residual_attention_stream_identity_holds : residual_attention_stream_identity :=
+  Comp3.residual_attention_stream_holds
 
 end TensorEngine

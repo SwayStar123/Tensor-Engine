@@ -32,6 +32,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.graph import total_size
 from tests import models as M
+from tests.patching import patch_everywhere
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -244,7 +245,7 @@ def _instrument():
     mp.setattr(Claim, "coef", coef)
     mp.setattr(Mono, "max", mono_max)
     for h in _HELPERS:
-        mp.setattr(rules, h, helper(h))
+        patch_everywhere(mp, h, orig_helpers[h], helper(h))
     try:
         yield rec
     finally:
@@ -455,7 +456,12 @@ def test_roles_separate_the_uses_of_one_claim_term(returned):
 
 
 def _rule_kinds(direction: str) -> set[str]:
-    """Op kinds a rule function dispatches on (from its source)."""
+    """Op kinds a rule function dispatches on: the registered primitives (`rules.KINDS`) if there is a registry,
+    else parsed from the rule function's source. Only parameterised kinds have a param_activation rule
+    (`rules.PARAM_KINDS` with a registry)."""
+    kinds = getattr(rules, "PARAM_KINDS" if direction == "param_activation" else "KINDS", None)
+    if kinds is not None:
+        return set(kinds)
     source = inspect.getsource(getattr(rules, direction))
     kinds = set(re.findall(r'kind == "(\w+)"', source))
     for group in re.findall(r"kind in \(([^)]*)\)", source):
@@ -510,14 +516,15 @@ def test_known_cancellation_cases_are_upper_only():
                 ("lerp", "backward", "lerp_backward", 0, "in1: g+sigma"), ("lerp", "backward", "passthrough", 0, "in0: g"),
                 ("softmax", "backward", "softmax_derivative", 0, "in0: g"),
                 ("attend", "forward", "attend_mean_plus_noise", 0, "x0+x1"),
-                ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain"),
-                ("act", "forward", "act_bounded_forward", 0, "gelu: x0")]:
+                ("residual", "delta", "equicorrelated_sum", 0, "dx1+factor+gain")]:
         assert attains(*key)[0] == "upper_only", key
     assert attains("act", "forward", "act_bounded_forward", 0, "tanh: x0") == ("lower", "act_tanh_lower")
     assert attains("act", "forward", "act_bounded_forward", 0, "silu: x0") == ("lower", "act_silu_lower")
     for fn in ("relu", "tanh", "sigmoid", "silu"):
         assert attains("act", "backward", "act_backward", 0, f"{fn}: in0: g") == ("lower", "act_backward_lower")
-    assert attains("act", "backward", "act_backward", 0, "gelu: in0: g")[0] == "upper_only"
+    # exact GELU (Lean computes erf; Proofs/Gelu): attained at every input scale, forward and backward
+    assert attains("act", "forward", "act_bounded_forward", 0, "gelu: x0") == ("lower", "act_gelu_lower")
+    assert attains("act", "backward", "act_backward", 0, "gelu: in0: g") == ("lower", "act_gelu_backward_lower")
     # norm backward: attained at init only; the at-init claim states it (training: radial cancellation)
     assert attains("norm", "backward", "rms_norm_backward", 0, "in0: g-x0") == ("lower", "rms_norm_backward_lower_init")
 

@@ -38,10 +38,10 @@ def independent_update_action_scaling : Prop :=
   ∀ (N f α ξ : ℝ), 0 < N →
     (N ^ α) ^ 2 * (N ^ f * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * α + ((1 : ℝ) / 2) * f + (1 : ℝ) * ξ)) ^ 2
 
-/-- Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map (`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from docs/findings.md 'Theory of Adam's update coherence'): G_ij = c_i x_j + R_ij is the summed gradient with the input x's own contribution c_i x_j split off (c_i normalised); x_j ~ N(0, 1) i.i.d. (features independent across j), R_ij ~ N(0, v) Gaussian (CLT over the other positions), v > 0, and the pairs (x_j, R_ij) independent across j with x_j independent of R_ij (positions independent of x; correlated positions enter through c). Then, exactly: E[(sum_j x_j sign(c x_j + R_j))^2] = n^2 mu^2 + n (1 - mu^2) with mu = E[x sign(c x + R)] = sqrt(2/pi) c / sqrt(c^2 + v) (Stein-type identity, Lean `sign_stein_identity`), times k^2. With c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) the sum is diluted: within constant factors (1 - 2/pi and 1) it is n^2/P_eff + n, so the RMS gain exponent is max(f - p/2, f/2) for n = N^f, P_eff = N^p, P_eff >= 1. The rule uses only this exponent reading; the constant sqrt(2/pi) is in the Lean statement (Python cannot hold pi exactly).
+/-- Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map (`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from docs/findings.md 'Theory of Adam's update coherence'): G_ij = c_i x_j + R_ij is the summed gradient with the input x's own contribution c_i x_j split off (c_i normalised); x_j ~ N(0, 1) i.i.d. (features independent across j), R_ij ~ N(0, v) Gaussian (CLT over the other positions), v > 0, and the pairs (x_j, R_ij) independent across j with x_j independent of R_ij (positions independent of x; correlated positions enter through c). Then, exactly: E[(sum_j x_j sign(c x_j + R_j))^2] = n^2 mu^2 + n (1 - mu^2) with mu = E[x sign(c x + R)] = sqrt(2/pi) c / sqrt(c^2 + v) (Stein-type identity, Lean `sign_stein_identity`), times k^2. With c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) the sum is diluted: within constant factors (1 - 2/pi and 1) it is n^2/P_eff + n, so the RMS gain exponent is max(f - p/2, f/2) for n = N^f, P_eff = N^p, P_eff >= 1. The rule uses only this exponent reading; the constant sqrt(2/pi) is in the Lean statement (Python cannot hold pi exactly). Beyond step 1 (round 3): for the executed Adam EMAs (zero-initialised, bias-corrected) and a gradient whose direction is fixed across steps, g_t,ij = alpha_t G_ij (one scalar schedule alpha_t for all entries, e.g. a repeated example or a persistent direction with a varying loss scale), exactly m_t = G m^alpha_t, v_t = G^2 v^alpha_t, the step is m^^alpha G / (|G| sqrt(v^^alpha) + eps), and at eps = 0 it is rho_t sign(G) with rho_t = m^^alpha / sqrt(v^^alpha) the same for every entry (m^^, v^^ bias-corrected). So Adam's update is the step-1 sign update scaled by rho_t, and through the linear map (linear in the update) the identity above holds with the extra factor rho_t^2: rho = 1 for constant alpha, rho in [alpha_min/alpha_max, alpha_max/alpha_min] for 0 < alpha_min <= alpha_t <= alpha_max (`adam_step_bound`, (c)). Not covered: gradients whose direction changes between steps (different examples), where the EMAs mix directions; that this acts like a larger P_eff (positions over time) is a hypothesis, not proved.
     Used by: rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions). -/
 def sign_update_coherence_identity : Prop :=
-  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
     (i : Fin m),
     v ≠ 0 →
@@ -51,7 +51,18 @@ def sign_update_coherence_identity : Prop :=
     (∀ j, HasLaw (R i j) (gaussianReal 0 v)) →
     ∫ ω, (Ops.linear k (fun i' j => Real.sign (c i' * X j ω + R i' j ω)) (fun j => X j ω) i) ^ 2
       = k ^ 2 * ((n : ℝ) ^ 2 * (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2
-          + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))
+          + n * (1 - (Real.sqrt (2 / Real.pi) * c i / Real.sqrt (c i ^ 2 + v)) ^ 2))) ∧
+  (∀ (b1 b2 : ℝ) (α mα vα : ℕ → ℝ), mα 0 = 0 → vα 0 = 0 →
+    (∀ t, mα (t + 1) = b1 * mα t + (1 - b1) * α t) → (∀ t, vα (t + 1) = b2 * vα t + (1 - b2) * α t ^ 2) →
+    ∀ (G : ℝ) (m v : ℕ → ℝ), m 0 = 0 → v 0 = 0 →
+      (∀ t, m (t + 1) = b1 * m t + (1 - b1) * (α t * G)) → (∀ t, v (t + 1) = b2 * v t + (1 - b2) * (α t * G) ^ 2) →
+      ∀ t : ℕ, m t = G * mα t ∧ v t = G ^ 2 * vα t ∧
+        (∀ ε : ℝ, m t / (1 - b1 ^ t) / (Real.sqrt (v t / (1 - b2 ^ t)) + ε)
+          = mα t / (1 - b1 ^ t) * G / (|G| * Real.sqrt (vα t / (1 - b2 ^ t)) + ε)) ∧
+        m t / (1 - b1 ^ t) / (Real.sqrt (v t / (1 - b2 ^ t)) + 0)
+          = Real.sign G * (mα t / (1 - b1 ^ t) / Real.sqrt (vα t / (1 - b2 ^ t)))) ∧
+  ∀ (m n : ℕ) (k ρ : ℝ) (G : Fin m → Fin n → ℝ) (x : Fin n → ℝ) (i : Fin m),
+    Ops.linear k (fun i' j => ρ * Real.sign (G i' j)) x i = ρ * Ops.linear k (fun i' j => Real.sign (G i' j)) x i
 
 /-- Exponent reading of `sign_update_coherence_identity` (coefficients generated from the engine). -/
 def sign_update_coherence_scaling : Prop :=

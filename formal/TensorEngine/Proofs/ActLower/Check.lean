@@ -17,14 +17,17 @@
    | reluD     E relu'²  | 1/2 (needs a > 0)             | 1/2                                 |
    | tanhD     E tanh'²  | 1/√(1 + 4v)           (at b)  | (1 + 2v)/(1 + 3v)        (at a)     |
    | sigmoidD  E σ'²     | 1/(16√(1 + v))        (at b)  | (2 + v)/(8(4 + 3v))      (at a)     |
-   | siluD     E silu'²  | 1/8                           | 9/4                                 | -/
+   | siluD     E silu'²  | 1/8                           | 9/4                                 |
+   | geluSq    E gelu²   | v/4                   (at a)  | v/2                      (at b)     |
+   | geluD     E gelu'²  | 1/4                           | 13/16                               |
+   (gelu is the exact GELU x Φ(x), `TensorEngine/OpsReal/Gelu.lean`; its brackets: `Proofs/Gelu/Gaussian.lean`.) -/
 import Mathlib.Basic.Real.Basic
 
 namespace TensorEngine.ActLower
 
 /-- The Gaussian moments with rational brackets: E φ(z)² (`...Sq`) and E φ'(z)² (`...D`) for z ~ N(0, v). -/
 inductive Moment where
-  | tanhSq | siluSq | sigmoidSq | reluD | tanhD | sigmoidD | siluD
+  | tanhSq | siluSq | sigmoidSq | reluD | tanhD | sigmoidD | siluD | geluSq | geluD
   deriving DecidableEq, Repr
 
 /-- `lo ≤ m_k(v) ≤ hi` for every v ∈ [a, b]: a rational test (see the table in the module doc). -/
@@ -47,5 +50,9 @@ def bracketOk : Moment → Rat → Rat → Rat → Rat → Bool
       decide (2 + a ≤ hi * (8 * (4 + 3 * a)))
   | .siluD, a, b, lo, hi =>
     decide (0 ≤ a) && decide (a ≤ b) && decide (8 * lo ≤ 1) && decide (9 ≤ 4 * hi)
+  | .geluSq, a, b, lo, hi =>
+    decide (0 ≤ a) && decide (a ≤ b) && decide (4 * lo ≤ a) && decide (b ≤ 2 * hi)
+  | .geluD, a, b, lo, hi =>
+    decide (0 ≤ a) && decide (a ≤ b) && decide (4 * lo ≤ 1) && decide (13 ≤ 16 * hi)
 
 end TensorEngine.ActLower

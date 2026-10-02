@@ -24,13 +24,19 @@
                                                   field strings (the keys above plus `in`: input tensor indices
                                                   `.`-separated or `-`, `stream`: the stream's name or `_`), each
                                                   percent-encoded, `,`-separated (`-`: none); `n_in` graph inputs;
-                                                  `strict=1`: fail on a violated `require_le`.
+                                                  `strict=1`: fail on a violated `require_le`; `cap`: the
+                                                  number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
+                                                  `Rules.MAX_STREAM_ITERATIONS` = 20).
                                                   Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p;...>
                                                   streams=<name>opt|...|->` or `error <message>`.
-     sweep_builtin      name strict            -> the same for a graph defined in Lean (`Rules/Examples.lean`):
+     sweep_builtin      name strict (cap)      -> the same for a graph defined in Lean (`Rules/Examples.lean`):
                                                   name `mlp2_relu_adam` (`Mlp2.ops`, one input) or
                                                   `attn_plain_adam` (`Attn.ops`, one input) or `deep_adam`
-                                                  (`Deep.ops`, one input)
+                                                  (`Deep.ops`, one input), or (`Rules/ExamplesMore.lean`)
+                                                  `mlp2_relu_muon` (`MlpMuon.ops`), `mlp2_relu_muon_rank`
+                                                  (`MlpMuon.opsRank`), `ngpt_sphere` (`Ngpt.ops`),
+                                                  `slow_stream` (`SlowStream.ops (-5)`), `cat_norm_adam`
+                                                  (`CatNorm.ops`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions (opt), norm_kind, over (opt), keys (opt), depth (opt), dilution (opt), normalized,
      same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name).
@@ -42,7 +48,7 @@
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
-import TensorEngine.Rules.Examples
+import TensorEngine.Rules.ExamplesMore
 
 namespace TensorEngine.Rules.Protocol
 
@@ -197,14 +203,24 @@ def answerSweep (f : Fields) : Except String String := do
   let name := str f "name" "-"
   let (ops, nIn) ← if name == "mlp2_relu_adam" then pure (Mlp2.ops, 1)
     else if name == "attn_plain_adam" then pure (Attn.ops, 1)
-    else if name == "deep_adam" then pure (Deep.ops, 1) else do
+    else if name == "deep_adam" then pure (Deep.ops, 1)
+    else if name == "mlp2_relu_muon" then pure (MlpMuon.ops, 1)
+    else if name == "mlp2_relu_muon_rank" then pure (MlpMuon.opsRank, 1)
+    else if name == "ngpt_sphere" then pure (Ngpt.ops, 1)
+    else if name == "slow_stream" then pure (SlowStream.ops (-5), 1)
+    else if name == "cat_norm_adam" then pure (CatNorm.ops, 1) else do
     let enc := str f "ops" "-"
     let ops ← if enc == "-" then pure [] else (enc.splitOn ",").mapM parseGOp
     let nIn ← match (str f "n_in" "0").toNat? with
       | some n => pure n
       | none => throw "bad n_in"
     pure (ops, nIn)
-  match evaluateStreams (bool f "strict") ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 with
+  let cap ← match lookupField f "cap" with
+    | none => pure MAX_STREAM_ITERATIONS
+    | some c => match c.toNat? with
+      | some n => pure n
+      | none => throw "bad cap"
+  match evaluateStreams (bool f "strict") ops (inputVals nIn) cap [] 0 with
   | some (vals, S, conv, k) =>
     let vs := if vals.isEmpty then "-" else ";".intercalate (vals.map showVal)
     return s!"ok iters={k} conv={if conv then 1 else 0} vals={vs} streams={showStreams S}"

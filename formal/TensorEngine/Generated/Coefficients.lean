@@ -28,7 +28,7 @@ def atom_pi_enclosure_identity : Prop :=
   Coefficients.piInterval.Mem Real.pi
 
 /-- The gauss atom's check (`Coefficients.atomOk (.gauss m)` = `ActLower.bracketOk m`): if it accepts the enclosure [out.lo, out.hi] for the variance interval [arg.lo, arg.hi], the moment m (E phi(z)^2 or E phi'(z)^2 of the executed activation, z ~ N(0, v), `ActLower.Moment.eval`) lies in the enclosure for every v in the interval. A restatement of `ActLower.bracketOk_sound` (claim `act_gaussian_brackets`, area ActLower) for the coefficient checker.
-    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): the Gaussian-moment atoms (E phi(z)^2, E phi'(z)^2 of tanh / silu / sigmoid / relu at a pre-activation variance; tensor_engine/claims/act_lower.py). -/
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): the Gaussian-moment atoms (E phi(z)^2, E phi'(z)^2 of tanh / silu / sigmoid / gelu / relu at a pre-activation variance; tensor_engine/claims/act_lower.py). -/
 def atom_gauss_enclosure_identity : Prop :=
   ∀ (m : ActLower.Moment) (arg out : Coefficients.Interval), Coefficients.atomOk (.gauss m) arg out = true →
     ∀ x : ℝ, arg.Mem x → out.Mem (m.eval x)

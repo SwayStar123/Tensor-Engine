@@ -4,6 +4,9 @@
    `sorry`. -/
 import TensorEngine.Generated.Schedules
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Sched3.LowerTail
+import TensorEngine.Proofs.Sched3.GaussChi
+import TensorEngine.Proofs.Sched3.SphereMomentum
 
 open MeasureTheory ProbabilityTheory
 
@@ -563,7 +566,71 @@ theorem confinement_null_spread_identity_holds : confinement_null_spread_identit
     rw [sum_sq_indep D Z hZL2 hZind hZmean]
     simp_rw [hZvar]
     rw [Finset.mul_sum]
-  refine ⟨hA, hB, ?_, ?_⟩
+  -- round 3: tails (`Proofs/Sched3/LowerTail.lean`)
+  have hlow : 0 < ∑ i, (v i : ℝ) ^ 2 → ∀ t : ℝ, 0 ≤ t →
+      (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ ∑ i, (v i : ℝ) - t}
+        ≤ Real.exp (-(t ^ 2) / (4 * ∑ i, (v i : ℝ) ^ 2)) := fun hpos t ht =>
+    Sched3.gauss_sq_lower_tail v X hlaw hind hpos t ht
+  have hop : 0 < ∑ i, (v i : ℝ) ^ 2 → D ≠ 0 →
+      (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
+        ≤ Real.exp (-(9 * (∑ i, (v i : ℝ)) ^ 2 / (2 * D * ∑ i, (v i : ℝ) ^ 2))) := by
+    intro hpos hD
+    have hDpos : (0 : ℝ) < D := by exact_mod_cast Nat.pos_of_ne_zero hD
+    have hμ : 0 ≤ ∑ i, (v i : ℝ) := Finset.sum_nonneg fun i _ => (v i).coe_nonneg
+    set μ := ∑ i, (v i : ℝ)
+    set t := 3 * Real.sqrt ((2 : ℝ) / D) * μ with htdef
+    have ht : 0 ≤ t := by positivity
+    have hset : {ω | ∑ i, (X i ω) ^ 2 ≤ μ * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
+        = {ω | ∑ i, (X i ω) ^ 2 ≤ μ - t} := by
+      ext ω; simp only [Set.mem_ofPred_eq, htdef]; constructor <;> intro h <;> linarith
+    rw [hset]
+    refine (hlow hpos t ht).trans (le_of_eq ?_)
+    congr 1
+    have hs : Real.sqrt ((2 : ℝ) / D) ^ 2 = 2 / D := Real.sq_sqrt (by positivity)
+    rw [htdef, mul_pow, mul_pow, hs]
+    field_simp
+    ring
+  have hopeq : ∀ w : NNReal, w ≠ 0 → (∀ i, v i = w) → D ≠ 0 →
+      (volume : Measure Ω).real {ω | ∑ i, (X i ω) ^ 2 ≤ (∑ i, (v i : ℝ)) * (1 - 3 * Real.sqrt ((2 : ℝ) / D))}
+        ≤ Real.exp (-(9 / 2)) := by
+    intro w hw hvw hD
+    have hw' : (0 : ℝ) < w := lt_of_le_of_ne w.coe_nonneg (by exact_mod_cast (Ne.symm hw))
+    have hDpos : (0 : ℝ) < D := by exact_mod_cast Nat.pos_of_ne_zero hD
+    have h1 : ∑ i, (v i : ℝ) = D * w := by simp [hvw]
+    have h2 : ∑ i, (v i : ℝ) ^ 2 = D * w ^ 2 := by simp [hvw]
+    have hpos : 0 < ∑ i, (v i : ℝ) ^ 2 := by rw [h2]; positivity
+    refine (hop hpos hD).trans (le_of_eq ?_)
+    rw [h1, h2]
+    congr 1
+    field_simp
+  have hup : ∀ δ : ℝ, 0 < δ →
+      (volume : Measure Ω).real {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
+        ≤ (2 : ℝ) * ∑ i, (v i : ℝ) ^ 2 / δ ^ 2 := by
+    intro δ hδ
+    have hfint : Integrable (fun ω => (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2) := by
+      have hS : MemLp (fun ω => ∑ i, Z i ω) 2 := by
+        have := memLp_finsetSum' (s := Finset.univ) (fun i _ => hZL2 i)
+        convert this using 1
+        funext ω
+        simp [Finset.sum_apply]
+      have := hS.integrable_sq
+      simpa [hsum] using this
+    have hM := mul_meas_ge_le_integral_of_nonneg (μ := volume)
+      (Filter.Eventually.of_forall fun ω => sq_nonneg (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ))) hfint (δ ^ 2)
+    rw [hB] at hM
+    have hsub : {ω | ∑ i, (v i : ℝ) + δ ≤ ∑ i, (X i ω) ^ 2}
+        ⊆ {ω | δ ^ 2 ≤ (∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ)) ^ 2} := by
+      intro ω hω
+      simp only [Set.mem_ofPred_eq] at hω ⊢
+      have h0 : δ ≤ ∑ i, (X i ω) ^ 2 - ∑ i, (v i : ℝ) := by linarith
+      exact pow_le_pow_left₀ hδ.le h0 2
+    have hmono := measureReal_mono (μ := volume) hsub
+    have hδ2 : 0 < δ ^ 2 := by positivity
+    rw [← Finset.sum_div]
+    rw [show (2 : ℝ) * ((∑ i, (v i : ℝ) ^ 2) / δ ^ 2) = (2 * ∑ i, (v i : ℝ) ^ 2) / δ ^ 2 by ring,
+      le_div_iff₀ hδ2]
+    nlinarith [hmono, hM]
+  refine ⟨hA, hB, ?_, ?_, hlow, hop, hopeq, hup⟩
   · intro hne hD
     have hDpos : (0 : ℝ) < D := lt_of_le_of_ne (Nat.cast_nonneg D) (Ne.symm hD)
     have hS : 0 < ∑ i, (v i : ℝ) :=
@@ -622,6 +689,16 @@ lemma cos_le_exp_sq (x : ℝ) (hx : |x| ≤ Real.pi / 2) : Real.cos x ≤ Real.e
     exact (Real.exp_pos _).le
 
 theorem sphere_walk_cosine_identity_holds : sphere_walk_cosine_identity := by
+  refine ⟨?_, ?_, ?_⟩
+  rotate_left
+  · -- any tangent directions, second order (round 3, `Proofs/Sched3/SphereMomentum.lean`)
+    intro Ω _ _ D T e x n hxm hnm hx0 hn horth hrec he
+    refine ⟨fun ω => ?_, Sched3.sphere_cos_expectation D T e x n hxm hnm hx0 hn horth hrec he⟩
+    have hxn := Sched3.sphere_norm e (fun k => x k ω) (fun k => n k ω) (hx0 ω) (fun k => hn k ω)
+      (fun k => horth k ω) (fun k => hrec k ω)
+    exact Sched3.cos_chord _ _ (hxn T) (hx0 ω)
+  · intro Ω _ _ D T e β x n hxm hnm hx0 hn horth hrec he hβ hcorr
+    exact Sched3.sphere_cos_momentum D T e β x n hxm hnm hx0 hn horth hrec he hβ hcorr
   intro Ω _ _ T ε c m hm hm0 hc0 hrec
   have hcint : ∀ k, Integrable (c k) := by
     intro k

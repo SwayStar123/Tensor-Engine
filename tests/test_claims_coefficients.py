@@ -15,6 +15,7 @@ import torch.nn.functional as F
 
 from tensor_engine.claims import AREAS, CLAIMS, FORMAL, coefficients
 from tensor_engine.claims import coefficient_certificates as cc
+from tools.coefficient_certificates import CERTIFIED
 
 Q = Fraction
 
@@ -24,12 +25,12 @@ def test_area_and_claims_registered():
     for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "coef_algebraic_analytic",
                  "cross_entropy_uniform_gradient"):
         assert name in CLAIMS
-    assert coefficients.EXTRA_THEOREMS == tuple(f"Coefficients.{n}.nonzero" for n in cc.CERTIFIED)
+    assert coefficients.EXTRA_THEOREMS == tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
 
 
 def test_every_certified_derivation_is_applied_in_lean():
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients.lean").read_text(encoding="utf-8")
-    for name in cc.CERTIFIED:
+    for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Coefficients.{name}\n" in proofs
         assert f"theorem Coefficients.{name}.nonzero" in proofs
         assert f"coefficient_certificate_identity_holds _ Coefficients.{name}.checks" in proofs

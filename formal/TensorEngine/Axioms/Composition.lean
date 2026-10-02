@@ -13,9 +13,17 @@ namespace TensorEngine
 #print axioms residual_depth_bound_scaling_holds
 #print axioms residual_stream_filtration_identity_holds
 #print axioms residual_stream_filtration_scaling_holds
+#print axioms deep_mlp_init_identity_holds
+#print axioms residual_mlp_stream_identity_holds
+#print axioms residual_attention_stream_identity_holds
 #print axioms gaussian_row_hypotheses
 #print axioms mlp_init_forward_gaussian
 #print axioms mlp_init_backward_gaussian
 #print axioms residual_stream_filtration_gaussian
+#print axioms deep_mlp_init_gaussian
+#print axioms residual_mlp_stream_gaussian
+#print axioms residual_attention_stream_gaussian
+#print axioms residual_mlp_stream_gaussian_exact
+#print axioms residual_mlp_stream_gaussian_diverges
 
 end TensorEngine

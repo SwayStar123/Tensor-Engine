@@ -33,11 +33,12 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, rules, solve
+from tensor_engine import Assumptions, Graph, Mono, claims, rules, solve
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.graph import total_size
 from tests import models as M
 from tests.lean_runner import FORMAL, LAKE
+from tests.patching import patch_everywhere
 
 pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
 
@@ -337,7 +338,8 @@ def _sweep_query(args) -> tuple[str, tuple]:
                   "in": ".".join(str(index[t]) for t in op.inputs) or "-",
                   "stream": _name(graph.stream_of(op.output).name) if op.kind in solve.STREAM_OPS else "_"}
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
-    query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "ops": ",".join(encoded) or "-"})
+    query = _query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
+                             "ops": ",".join(encoded) or "-"})
     converged = updated == streams_in
     final = streams_in if converged else updated
     vals = ";".join("~".join([_m(fwd[t])] + [_o(change[t][c]) for c in solve.CHANNELS]) for t in order) or "-"
@@ -451,11 +453,25 @@ def collect() -> tuple[dict, list[str]]:
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
     # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
     _, expected = _sweep_query(_final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "mlp2_relu_adam", "strict": "0"})] = expected
+    cap = str(solve.MAX_STREAM_ITERATIONS)    # the loop's cap, passed to the Lean model
+    queries[_query("sweep_builtin", {"name": "mlp2_relu_adam", "strict": "0", "cap": cap})] = expected
     _, expected = _sweep_query(_final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "attn_plain_adam", "strict": "0"})] = expected
+    queries[_query("sweep_builtin", {"name": "attn_plain_adam", "strict": "0", "cap": cap})] = expected
     _, expected = _sweep_query(_final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
-    queries[_query("sweep_builtin", {"name": "deep_adam", "strict": "0"})] = expected
+    queries[_query("sweep_builtin", {"name": "deep_adam", "strict": "0", "cap": cap})] = expected
+    # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
+    # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
+    for name, gname, opt in (("mlp2_relu_muon", "mlp2_relu", MUON), ("mlp2_relu_muon_rank", "mlp2_relu",
+                                                                      OPTS["muon_rank"]),
+                             ("ngpt_sphere", "deep_normalized_logit", OPTS["ngpt"])):
+        _, expected = _sweep_query(_final_evaluation(GRAPHS[gname](), opt, Assumptions()))
+        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
+    _, expected = _sweep_query(_final_evaluation(M.cat_norm(), ADAM, Assumptions()))
+    queries[_query("sweep_builtin", {"name": "cat_norm_adam", "strict": "0", "cap": cap})] = expected
+    _, expected = _sweep_query((*M.slow_stream(-5), Assumptions(), None))
+    # 40 sweeps to converge: unconverged at a cap below 40
+    assert (f" iters={cap} conv=0 " if solve.MAX_STREAM_ITERATIONS < 40 else " iters=40 conv=1 ") in expected[1]
+    queries[_query("sweep_builtin", {"name": "slow_stream", "strict": "0", "cap": cap})] = expected
     _helper_queries(queries)
     return queries, failed
 
@@ -518,9 +534,13 @@ WIRING_BUGS = {
 def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     name, value = WIRING_BUGS[bug]
     if value is None:      # the claim without the sum: count's coefficient dropped from the coherent term
-        claim = getattr(rules, name)
-        value = replace(claim, terms=(tuple((k, c) for k, c in claim.terms[0] if k != "count"),) + claim.terms[1:])
-    monkeypatch.setattr(rules, name, value)
+        original = getattr(claims, name)
+        value = replace(original, terms=(tuple((k, c) for k, c in original.terms[0] if k != "count"),)
+                        + original.terms[1:])
+    else:
+        original = getattr(rules, name)
+    # Patch every module that holds the object (rules may move into per-primitive modules), not only `rules`.
+    patch_everywhere(monkeypatch, name, original, value)
     queries: dict = {}
     for gname in ("attn_norm_unit", "structural"):
         _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
@@ -528,8 +548,10 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
 
 
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
-    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point)."""
+    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
+    while the query keeps the real cap."""
     args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
+    q, _ = _sweep_query(args)
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    q, expected = _sweep_query(args)
+    _, expected = _sweep_query(args)
     assert _mismatches({q: expected})

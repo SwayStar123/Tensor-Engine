@@ -11,6 +11,9 @@ namespace TensorEngine
 #print axioms sgd_step_correlation_identity_holds
 #print axioms sign_rank_one_action_identity_holds
 #print axioms sign_rank_one_action_scaling_holds
+#print axioms transpose_reuse_mixed_identity_holds
+#print axioms transpose_reuse_upper_identity_holds
+#print axioms transpose_reuse_spectral_identity_holds
 #print axioms transpose_reuse_mean
 
 end TensorEngine

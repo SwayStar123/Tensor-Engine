@@ -19,7 +19,8 @@ AREA = "Programs"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Defs", "TensorEngine.Proofs.Programs.Transpose.Defs",
                 "TensorEngine.Proofs.Programs.General.Defs", "TensorEngine.Proofs.Programs.Training.Defs",
                 "TensorEngine.Proofs.Programs.General.X.MMom", "TensorEngine.Proofs.Programs.General.X.MlpDefs",
-                "TensorEngine.Proofs.Programs.General.X.MlpTDefs")
+                "TensorEngine.Proofs.Programs.General.X.MlpTDefs", "TensorEngine.Proofs.Programs.Degenerate.Defs",
+                "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs")
 
 _PROGRAM = ("Program (`Programs.gvarsR`): M square n x n matrices W_0, ..., W_(M-1) with iid N(0, 1) entries "
             "(one iid family over all entries, `Programs.matsLaw`); instruction k computes the G-var "
@@ -59,44 +60,38 @@ NETSOR_REUSE_MASTER_THEOREM = Claim(
              "WITH matrix reuse, behind reading every hidden vector of an init-time forward pass that applies one "
              "matrix several times (the same network on >= 2 inputs or positions: the cross-input kernel every "
              "attention / sequence argument needs; tied weights; recurrence) as Θ(1) per coordinate with a "
-             "deterministic limit kernel. Generalizes `netsor_master_theorem` (when the first k instructions use "
-             "distinct matrices the nondegeneracy hypothesis is vacuous, `Programs.nonDegenerate_of_used_once`). "
+             "deterministic limit kernel. Generalizes `netsor_master_theorem` (the first k instructions on distinct "
+             "matrices). "
              "Inputs of a fixed fan-in d are encodable (d initial instructions on fresh matrices with constant φ, "
              "combined by the next φ) and μP 1/n readouts are ψ-averages. NOT covered: transposes (backward "
              "passes; see the transposed claims), non-Gaussian weights, 1/√n readout fluctuations"),
     statement=("Master theorem (Tensor Programs I) for NETSOR programs WITHOUT transposes, matrices REUSED, in "
-               "probability. " + _PROGRAM + " Hypotheses: every φ_k pseudo-Lipschitz, |φ(u) - φ(u')| <= "
-               "L (1 + ‖u‖ + ‖u'‖)^p ‖u - u'‖ (sup norm); `Programs.NonDegenerate … k` (horizon k = the number of "
-               "instructions in the statement): for every instruction j < k and every earlier instruction s < j of "
-               "the same matrix, the limit pivot of s (`cholRec` s s of the stage-j limit Gram matrix) is nonzero, "
-               "i.e. (inductively) the limit input of s is not in the L² span of the limit inputs of the earlier "
-               "uses of its matrix; only pivots that a later use divides by are constrained. For an MLP applied to "
-               "B inputs (each layer's matrix used on the B inputs in turn) it says: per layer, the limit inputs of "
-               "the first B - 1 inputs are linearly independent in L². Satisfiable with heavy reuse "
-               "(`Programs.nonDegenerate_example`: one matrix reused at every instruction of a linear recurrence). "
-               "NonDegenerate is a hypothesis of THIS proof, not of Yang's theorem (for pseudo-Lipschitz "
-               "nonlinearities that needs no rank condition): it fails on natural programs where the conclusion "
-               "still holds (an input repeated, or x and -x, through a matrix that is used again afterwards; zero "
-               "inputs), because a limit pivot is then 0; with the convention 0/0 = 0 the stated L* is still the "
-               "right limit (checked numerically in tests/test_claims_programs.py), only the continuity step of "
-               "this proof (Cholesky coefficients converge) breaks there. Then for "
-               "every k, every pseudo-Lipschitz test function ψ : R^k -> R and ε > 0: "
+               "probability, with NO nondegeneracy hypothesis. " + _PROGRAM + " Hypothesis: every φ_k "
+               "pseudo-Lipschitz, |φ(u) - φ(u')| <= L (1 + ‖u‖ + ‖u'‖)^p ‖u - u'‖ (sup norm). Degenerate programs "
+               "are included: an input repeated, x and -x, a zero input, any linear dependence among the limit "
+               "inputs of the uses of a matrix that is used again afterwards (round 2 assumed `Programs.NonDegenerate`, "
+               "nonzero limit pivots, a hypothesis of that proof only; it is no longer assumed). Then for every k, "
+               "every pseudo-Lipschitz test function ψ : R^k -> R and ε > 0: "
                "P(|(1/n) Σ_i ψ(g^0_i, ..., g^(k-1)_i) - E ψ(L* ξ)| >= ε) -> 0 as n -> infinity, where ξ ~ N(0, I_k) "
                "and L* = `Programs.limStage k` is the lower-triangular limit coefficient matrix: row t is "
-               "`Programs.cholRec` (Cholesky / Gram-Schmidt within the instructions of matrix mat t) of the limit "
-               "Gram matrix Γ*_ab = E x̃^a(L*_t ξ) x̃^b(L*_t ξ) of the inputs (`Programs.limGram`), computed from the "
-               "first t rows. So the limit (Z^0, ..., Z^(k-1)) = L* ξ is a centred Gaussian vector (a linear image "
-               "of ξ); its covariance is Yang's kernel Σ_ab = [mat a = mat b] E x̃^a(Z) x̃^b(Z) "
-               "(`netsor_reuse_limit_kernel`). Proof: exact resampling (`netsor_resample_law`) + a law of large "
-               "numbers with a random coefficient matrix (rows of the resampled array are iid) + continuity of "
-               "the Cholesky map at the limit Gram matrix (where NonDegenerate is used) + induction over "
-               "instructions. Gaussian weights are assumed; no rate is stated. No exponent reading."),
+               "`Programs.cholRec` (Cholesky / Gram-Schmidt within the instructions of matrix mat t, a division by a "
+               "zero pivot read as 0) of the limit Gram matrix Γ*_ab = E x̃^a(L*_t ξ) x̃^b(L*_t ξ) of the inputs "
+               "(`Programs.limGram`), computed from the first t rows. So the limit (Z^0, ..., Z^(k-1)) = L* ξ is a "
+               "centred Gaussian vector (a linear image of ξ); its covariance is Yang's kernel "
+               "Σ_ab = [mat a = mat b] E x̃^a(Z) x̃^b(Z) (`netsor_reuse_limit_kernel`). Proof: the general NETSOR⊤ "
+               "theorem, which has no nondegeneracy hypothesis (`netsor_general_master_theorem`), restricted to "
+               "tr ≡ false: the executed programs coincide and the general limit row map is `mv (limStage k)` at "
+               "every Gaussian row, zero pivots included (`netsor_general_special_cases` (1)). In the general proof "
+               "(exact resampling, a law of large numbers with random parameters, convergence of the empirical "
+               "Cholesky coefficients by induction) a zero limit pivot is handled by rank stability: the input of "
+               "such a use is EXACTLY a fixed linear combination of the inputs of the earlier uses of its matrix at "
+               "every width (`netsor_rank_stability`), so its empirical pivot is 0 and both the empirical and the "
+               "limit quotients are x/0 = 0. Gaussian weights are assumed; no rate is stated. No exponent reading."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-  ∀ (k : ℕ), Programs.NonDegenerate mat σ φ k →
-  ∀ (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
+  ∀ (k : ℕ) (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsR mat σ φ n k Ws i)) / n
                   - ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ k) ξ) ∂(Programs.stdPi k)|})
@@ -110,8 +105,8 @@ NETSOR_REUSE_LIMIT_KERNEL = Claim(
              "cross-input covariance of the same network on two inputs (the 2 x 2 kernel recursion of an MLP at "
              "init on inputs x, x': Σ_(l+1)(x, x') = σ² E φ(Z) φ(Z'), (Z, Z') ~ N(0, Σ_l restricted to x, x')), "
              "which attention / sequence reasoning needs"),
-    statement=("Yang's kernel for NETSOR programs with matrix reuse. Setting and hypotheses of "
-               "`netsor_reuse_master_theorem` (pseudo-Lipschitz φ_k, `Programs.NonDegenerate … k`). (1) The limit "
+    statement=("Yang's kernel for NETSOR programs with matrix reuse. Setting and hypothesis of "
+               "`netsor_reuse_master_theorem` (pseudo-Lipschitz φ_k; no nondegeneracy hypothesis). (1) The limit "
                "Z = L* ξ, ξ ~ N(0, I_k), L* = `Programs.limStage k`, has second moments "
                "E Z_a Z_b = [mat a = mat b] E x̃^a(Z) x̃^b(Z) (`Programs.limGram`): G-vars produced by different "
                "matrices are uncorrelated, and those of one matrix have the limit Gram matrix of their inputs as "
@@ -120,13 +115,15 @@ NETSOR_REUSE_LIMIT_KERNEL = Claim(
                "covariance. (2) Consequently (1/n) Σ_i g^a_i g^b_i -> [mat a = mat b] E x̃^a(Z) x̃^b(Z) in "
                "probability. Proof of (1): the limit Gram matrix does not depend on the stage at which it is "
                "computed (integrating out trailing coordinates of ξ), so L* is the Cholesky factor of its own Gram "
-               "matrix and L* L*ᵀ = Σ (Cholesky identity; the pivot radicands are >= 0 because they are limits in "
-               "probability of squared Gram-Schmidt residual norms at finite n). No exponent reading."),
+               "matrix and L* L*ᵀ = Σ (Cholesky identity with zero pivots allowed: the limit Gram matrix is the Gram "
+               "matrix of the L² functions x̃^a(L* ξ), so every pivot radicand is >= 0 and a zero pivot b forces "
+               "Γ_ab = Σ_(t<b) L_bt L_at; Gram-Schmidt for a positive semidefinite form, `Programs.gs_bilin0`). "
+               "(2) is `netsor_reuse_master_theorem` with the test function u_a u_b. No exponent reading."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-  ∀ (k : ℕ), Programs.NonDegenerate mat σ φ k → ∀ (a b : Fin k),
+  ∀ (k : ℕ) (a b : Fin k),
     ∫ ξ, Programs.mv (Programs.limStage mat σ φ k) ξ a * Programs.mv (Programs.limStage mat σ φ k) ξ b
         ∂(Programs.stdPi k)
       = (if mat a = mat b then Programs.limGram σ φ (Programs.limStage mat σ φ k) a b else 0) ∧
@@ -180,9 +177,10 @@ NETSOR_TRANSPOSE_MASTER_THEOREM = Claim(
              "forward pass (Tensor Programs II/III), and the gradient-independence assumption (GIA) the engine's "
              "backward rules rely on: GIA is the limit exactly when every Ż coefficient b*_t vanishes"),
     statement=("Master theorem for NETSOR⊤ programs of class FwdThenBwd, in probability. " + _PROGRAM_T +
-               " Hypotheses: every φ_k pseudo-Lipschitz; `Programs.NonDegenerateT … k`: for every transposed use "
-               "j < k of a matrix used forward at s, E x̃^s(Z)² > 0 in the limit (a hypothesis of this proof; it "
-               "excludes a zero forward input). Then (1) for every pseudo-Lipschitz ψ and ε > 0: "
+               " Hypothesis: every φ_k pseudo-Lipschitz; no nondegeneracy (round 2 assumed "
+               "`Programs.NonDegenerateT`, E x̃^s(Z)² > 0 for the forward input of a matrix used transposed later; a "
+               "zero forward input is now included, with b*_t = (…)/0 = 0). Then (1) for every pseudo-Lipschitz ψ "
+               "and ε > 0: "
                "P(|(1/n) Σ_i ψ(g^0_i, ..., g^(k-1)_i) − E ψ(Z)| >= ε) -> 0, where Z = `Programs.phiT k θ* ξ`, "
                "ξ ~ N(0, I_k), is the NONLINEAR (not jointly Gaussian) limit Z_t = b*_t x̃^s(Z) + a*_t ξ_t with "
                "a*_t = √(E x̃^t(Z)²) and the Ż coefficient b*_t = E[Z_s x̃^t(Z)] / E[x̃^s(Z)²] for a transposed use "
@@ -199,14 +197,17 @@ NETSOR_TRANSPOSE_MASTER_THEOREM = Claim(
                "readout vector not used in the forward pass (b* = 0 even though a layer's backward input may depend "
                "on its forward output: in the test, W0's backward input depends on g0), and fails when the seed "
                "reuses the forward output (loss ½‖h‖² on the output h: b* = σ for W1ᵀ and ≈ 0.216 for W0ᵀ); both "
-               "checked numerically. Proof: exact resampling + LLN with random parameters "
-               "(`Programs.lln_param`, locally uniformly pseudo-Lipschitz row maps) + convergence of the "
-               "parameters by induction (`Programs.thetaHat_cvp`). Gaussian weights; no rate."),
+               "checked numerically. Proof of (1): the general NETSOR⊤ theorem without nondegeneracy "
+               "(`netsor_general_master_theorem`) and the identity of its limit row map with `phiT k θ*` at every "
+               "Gaussian row for programs of class FwdThenBwd (`netsor_general_special_cases` (2), "
+               "`Programs.zG_eq_phiT`). (Round 2 proved (1) directly by exact resampling + LLN with random "
+               "parameters + convergence of the parameters, `Programs.netsorT_master`, which needs NonDegenerateT.) "
+               "Gaussian weights; no rate."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-  ∀ (k : ℕ), Programs.FwdThenBwd mat tr k → Programs.NonDegenerateT mat tr σ φ k →
+  ∀ (k : ℕ), Programs.FwdThenBwd mat tr k →
   ∀ (ψ : (Fin k → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
     (∀ (ε : ℝ), 0 < ε →
       Filter.Tendsto (fun n => Programs.matsLaw M n
@@ -361,43 +362,38 @@ NETSOR_GENERAL_MASTER_THEOREM = Claim(
              "on the backward pass), forward and backward passes on a batch (each matrix used several times in each "
              "direction), weight tying with transposes. Contains `netsor_reuse_master_theorem` and "
              "`netsor_transpose_master_theorem` (`netsor_general_special_cases`)"),
-    statement=("Master theorem for general NETSOR⊤ programs, in probability. " + _PROGRAM_G + " Hypotheses: every "
-               "φ_k pseudo-Lipschitz; `Programs.NonDegenerateG … K` (horizon K = the number of instructions in the "
-               "statement): every use u of a matrix that is used again (in either direction) before K has a nonzero "
-               "limit pivot, `cholRec` u u of the stage-u limit Gram matrix within u's class (forward or transposed "
-               "uses of that matrix), i.e. the limit input of u is not in the L² span of the limit inputs of the "
-               "earlier uses of its class (a hypothesis of this proof, not of Yang's theorem; same shape as stage 2's "
-               "`NonDegenerate`, and implied by it without transposes). Then for every pseudo-Lipschitz ψ and "
+    statement=("Master theorem for general NETSOR⊤ programs, in probability, with NO nondegeneracy hypothesis. "
+               + _PROGRAM_G + " Hypothesis: every φ_k pseudo-Lipschitz. Degenerate programs are included (round 2 "
+               "assumed `Programs.NonDegenerateG`: every use of a matrix used again has a nonzero limit pivot; a "
+               "hypothesis of that proof only, now dropped): (a) a batch containing the same input twice, or two "
+               "inputs whose limit features coincide, or x and -x, followed by another use of the matrix; (b) a "
+               "backward input with limit 0 (a zero input) followed by another use of the matrix; (c) linear-span "
+               "cases such as linear activations or inputs x^b = c x^a. Then for every pseudo-Lipschitz ψ and "
                "ε > 0: P(|(1/n) Σ_i ψ(g^0_i, ..., g^(K-1)_i) − E ψ(Z)| >= ε) -> 0, where Z = `Programs.zG K θ* ξ`, "
                "ξ ~ N(0, I_K): the limit row map with state (Z_s, dir_s) and limit parameters θ* "
                "(`Programs.thetaStarG`): Z_k = Σ_(s<k, same class) L*_ks γ_s + L*_kk ξ_k + Σ_(t<k, opposite class) "
-               "c*_tk dir_t, γ_s = ξ_s + Σ_(t<s, opposite) (c*_ts / L*_ss) dir_t, dir_k = (x̃^k − Σ_(u<k, same) "
-               "L*_ku dir_u) / L*_kk (the limit Gram-Schmidt direction), L* the Cholesky factor of the limit Gram "
-               "matrix of the inputs within each class, and the Ż coefficients c*_tk = E[ξ_t res_k(Z)] "
-               "(res_k = L*_kk dir_k the limit Gram-Schmidt residual of x̃^k; by Stein's lemma, not formalized "
-               "here, this is E ∂res_k/∂ξ_t, Yang's Ż summed over the correlated uses). Z is NOT jointly Gaussian "
-               "when some c*_tk ≠ 0. Proof: exact resampling (`netsor_general_resample_law`); the resampled program "
-               "is exactly the row map applied to the rows of the driving array with empirical parameters "
-               "(`Programs.resGen_eq_rowmap`, every n, no hypothesis); every coordinate of the row map is "
-               "pseudo-Lipschitz in (parameters, row) locally uniformly (`Programs.locPL_stG`); the empirical "
-               "parameters (Cholesky coefficients, inverse pivots of uses whose matrix is used again, the finite-n "
-               "Ż coefficients ⟨a_t, res_k⟩_n and the projections ⟨dir_t, e^k⟩_n -> 0) converge in probability by "
-               "induction (`Programs.thetaHatG_cvp`, the only place NonDegenerateG is used); the LLN with a random "
-               "parameter (`Programs.lln_param`). Gaussian weights, square n x n matrices; no rate. What "
-               "NonDegenerateG excludes that Yang's theorem covers (his proof conditions with pseudo-inverses): every "
-               "program in which a use whose matrix is used again has a limit input in the L² span of the limit "
-               "inputs of the earlier uses of its class, e.g. (a) a batch containing the same input twice (or two "
-               "inputs whose limit features coincide) followed by another use of the matrix; (b) a training step whose "
-               "limit loss derivative χ̊ vanishes (the backward input of Wᵀ has limit 0) followed by a forward use of "
-               "W; (c) linear-span cases such as linear activations or inputs x^b = c x^a. In these cases the stated "
-               "limit is still expected to hold (numerically checked for a repeated input, "
-               "tests/test_claims_programs.py) but is not proved here."),
+               "c*_tk dir_t, γ_s = λ_s (L*_ss ξ_s + Σ_(t<s, opposite) c*_ts dir_t), dir_k = λ_k (x̃^k − Σ_(u<k, "
+               "same) L*_ku dir_u) (the limit Gram-Schmidt direction), λ_k = 1/L*_kk for a use whose matrix is used "
+               "again (0⁻¹ = 0: a zero pivot gives γ = dir = 0, and every later coefficient L*_jk = (…)/0 = 0), L* "
+               "the Cholesky factor of the limit Gram matrix of the inputs within each class (forward or transposed "
+               "uses of one matrix), and the Ż coefficients c*_tk = E[ξ_t res_k(Z)] (res_k = x̃^k − Σ L*_ku dir_u the "
+               "limit Gram-Schmidt residual of x̃^k; Stein form `netsor_moment_zdot_stein`). Z is NOT jointly "
+               "Gaussian when some c*_tk ≠ 0. Proof: the program is the moment-free case of NETSOR⊤+ "
+               "(`Programs.gvarsT_eq_genX`; the limit row maps agree, `Programs.zG_eq_genX`), whose master theorem "
+               "holds under rank stability (`netsor_moment_master_theorem`), and moment-free programs are rank "
+               "stable (`netsor_rank_stability`: a zero limit pivot forces an exact linear relation between the "
+               "inputs at every width). The NETSOR⊤+ proof: exact resampling (`netsor_general_resample_law`); the "
+               "resampled program is the row map applied to the rows of the driving array with empirical "
+               "parameters (every n, no hypothesis); the row map is locally uniformly pseudo-Lipschitz in "
+               "(parameters, row); the empirical parameters converge in probability by induction "
+               "(`Programs.GenX.thetaHatGM_cvp_deg`: at a zero limit pivot the empirical pivot is 0, so both "
+               "quotients are x/0 = 0); the LLN with a random parameter. Gaussian weights, square n x n matrices; "
+               "no rate. (Round 2's direct proof, `Programs.netsorGen_master`, under NonDegenerateG, is kept.)"),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-  ∀ (K : ℕ), Programs.NonDegenerateG mat tr σ φ K →
-  ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
+  ∀ (K : ℕ) (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p → ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {Ws | ε ≤ |(∑ i, ψ (Programs.gvarsT mat tr σ φ n K Ws i)) / n
                   - ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ)
@@ -410,45 +406,45 @@ NETSOR_GENERAL_SPECIAL_CASES = Claim(
     name="netsor_general_special_cases",
     used_by=("consistency: `netsor_reuse_master_theorem` (no transposes) and `netsor_transpose_master_theorem` "
              "(class FwdThenBwd) are special cases of `netsor_general_master_theorem`"),
-    statement=("(1) No transposes (tr ≡ false): stage 2's `NonDegenerate … K` implies `NonDegenerateG … K`, the "
-               "executed programs coincide (`gvarsT` with tr ≡ false is `gvarsR`), and for every test function ψ "
-               "E ψ(`zG K θ*` ξ) = E ψ(`limStage K` ξ): the general limit row map is the stage-2 linear map "
-               "(`Programs.zG_false`, a direct computation: without transposes every Ż term vanishes and "
-               "γ_s = ξ_s), so the general theorem restricted to tr ≡ false is `netsor_reuse_master_theorem`. "
-               "(2) Class FwdThenBwd: when both `NonDegenerateT … K` and `NonDegenerateG … K` hold, the general limit "
-               "equals the stage-3 limit E ψ(`phiT K θ*` ξ) for every pseudo-Lipschitz ψ (both are limits in "
-               "probability of the same averages, which are unique). Under FwdThenBwd the two nondegeneracy "
-               "conditions say the same thing mathematically (the forward input of a matrix used transposed later "
-               "has nonzero limit mean square), but that identification is not formalized, so (2) assumes both."),
+    statement=("Every φ_k pseudo-Lipschitz; no nondegeneracy hypothesis. (1) No transposes (tr ≡ false): the executed programs coincide "
+               "(`gvarsT` with tr ≡ false is `gvarsR`) and the general limit row map IS the stage-2 linear map at "
+               "every Gaussian row, `zG K θ*` ξ = `limStage K` ξ, zero pivots allowed (`Programs.zG_false_free`: "
+               "without transposes every Ż term vanishes, γ_s = ξ_s for a nonzero pivot, and a zero pivot s makes "
+               "every later coefficient L*_ks of its matrix (…)/0 = 0, so the term L*_ks γ_s vanishes on both "
+               "sides); so the general theorem restricted to tr ≡ false is `netsor_reuse_master_theorem`. (2) Class "
+               "FwdThenBwd: the general limit row map IS the stage-3 limit, `zG K θ*` ξ = `phiT K θ*` ξ at every "
+               "Gaussian row (`Programs.zG_eq_phiT`, a direct computation: the Ż term c*_sk λ_s x̃^s of a transposed "
+               "use k of the matrix used forward at s equals stage 3's b*_k x̃^s, since c*_sk = E[ξ_s x̃^k], "
+               "λ_s = 1/a*_s and Z_s = a*_s ξ_s give b*_k = E[Z_s x̃^k]/E[(x̃^s)²] = c*_sk / a*_s; both are 0 when "
+               "a*_s = 0). Round 2 identified the two limits only for test averages, through the uniqueness of "
+               "limits in probability, which needed both NonDegenerateT and NonDegenerateG."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
   (∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) →
-  (∀ (K : ℕ), Programs.NonDegenerate mat σ φ K →
-    Programs.NonDegenerateG mat (fun _ => false) σ φ K ∧
+  (∀ (K : ℕ),
     (∀ n, Programs.gvarsT mat (fun _ => false) σ φ n K = Programs.gvarsR mat σ φ n K) ∧
-    ∀ ψ : (Fin K → ℝ) → ℝ,
-      ∫ ξ, ψ (Programs.zG mat (fun _ => false) σ φ K (Programs.thetaStarG mat (fun _ => false) σ φ K K) ξ)
-          ∂(Programs.stdPi K)
-        = ∫ ξ, ψ (Programs.mv (Programs.limStage mat σ φ K) ξ) ∂(Programs.stdPi K)) ∧
-  (∀ (tr : ℕ → Bool) (K : ℕ), Programs.FwdThenBwd mat tr K → Programs.NonDegenerateT mat tr σ φ K →
-    Programs.NonDegenerateG mat tr σ φ K →
-    ∀ (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz ψ L p →
-      ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(Programs.stdPi K)
-        = ∫ ξ, ψ (Programs.phiT mat σ φ K (Programs.thetaStar mat tr σ φ K) ξ) ∂(Programs.stdPi K))
+    ∀ ξ, Programs.zG mat (fun _ => false) σ φ K (Programs.thetaStarG mat (fun _ => false) σ φ K K) ξ
+      = Programs.mv (Programs.limStage mat σ φ K) ξ) ∧
+  (∀ (tr : ℕ → Bool) (K : ℕ), Programs.FwdThenBwd mat tr K →
+    ∀ ξ, Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ
+      = Programs.phiT mat σ φ K (Programs.thetaStar mat tr σ φ K) ξ)
 """,
 )
 
 NETSOR_HYPOTHESES_SATISFIABLE = Claim(
     name="netsor_hypotheses_satisfiable",
-    used_by=("non-vacuity of the hypotheses of `netsor_general_master_theorem` and `netsor_transpose_master_theorem` "
-             "in the cases that matter"),
+    used_by=("historical: non-vacuity of round 2's nondegeneracy hypotheses (`NonDegenerateG`, `NonDegenerateT`), "
+             "which the master theorems no longer assume (`netsor_general_master_theorem`, "
+             "`netsor_transpose_master_theorem`); (2) remains a witness that GIA fails on a program of class "
+             "FwdThenBwd"),
     statement=("(1) `NonDegenerateG` holds for a program OUTSIDE the class FwdThenBwd: one matrix W used forward, then "
                "transposed, then forward again (g0 = W 1, g1 = Wᵀ 1, g2 = W x² with x² = φ_2(g0, g1) any input, e.g. "
                "g2 = W Wᵀ 1), whenever σ_0, σ_1 ≠ 0 (the reused uses have constant inputs, so their limit pivots are "
-               "|σ_0|, |σ_1|). (2) GIA fails under the hypotheses of `netsor_transpose_master_theorem`: the linear "
+               "|σ_0|, |σ_1|). (2) GIA fails for a program of class FwdThenBwd: the linear "
                "backprop program g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1 (loss ½‖g1‖² through W1) is of class FwdThenBwd, "
-               "satisfies `NonDegenerateT` (σ_0, σ_1 ≠ 0), and its Ż coefficient is b*_2 = σ_2 (nonzero for "
+               "satisfies `NonDegenerateT` (σ_0, σ_1 ≠ 0; historical: round 2's hypothesis, no longer assumed by "
+               "`netsor_transpose_master_theorem`), and its Ż coefficient is b*_2 = σ_2 (nonzero for "
                "σ_2 ≠ 0). Witnesses with more reuse need the limit pivots computed (here they are explicit)."),
     terms=(),
     lean_identity="""
@@ -480,9 +476,26 @@ NETSOR_MOMENT_MASTER_THEOREM = Claim(
     statement=("Master theorem for NETSOR⊤+, in probability, with convergence of the moments. " + _PROGRAM_M + " "
                "Hypotheses: φ and ψ jointly pseudo-Lipschitz in (moments, row) (`Programs.GenX.JointPL`; a product "
                "of a moment and a pseudo-Lipschitz function of the row is; a division by a moment is not, so "
-               "normalisations need ε > 0 or a separate argument); `Programs.GenX.NonDegenerateG … K` (as in "
-               "`netsor_general_master_theorem`, with the moments read from the limit parameters; a hypothesis of "
-               "this proof). Then (1) for every pseudo-Lipschitz f and ε > 0: P(|(1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) − "
+               "normalisations need ε > 0 or a separate argument); `Programs.GenX.RankStableG … K` (a pivot-wise, "
+               "in-probability form of Yang's rank stability: one-directional, in probability, and only for the "
+               "pivots the proof divides by): every use u of a matrix used again before K whose limit pivot "
+               "(`cholRec` u u of the stage-u limit Gram matrix within u's class, the moments read from the limit "
+               "parameters) is ZERO has a zero empirical pivot (`Programs.GenX.empPivot`: its input lies exactly in "
+               "the span of the inputs of the earlier uses of its class) with probability -> 1. Nonzero limit "
+               "pivots are unconstrained, so round 2's `GenX.NonDegenerateG` (no zero limit pivot) implies it; "
+               "programs whose inputs do not read the moments satisfy it, and so do programs whose zero-pivot uses "
+               "and the earlier uses of their classes do not read the moments (`netsor_rank_stability`). Not "
+               "covered: a zero limit pivot with a nonzero empirical pivot, which needs the zero-pivot use or an "
+               "earlier use of its class to read the moments and to leave the span only through a moment-dependent "
+               "term that vanishes in the limit (the moment itself need not tend to 0: e.g. x^u = x^s + m v with "
+               "m = (1/n) Σ_i g_i -> 0, or x^u = x^s + (m − 1) v with m -> 1, or x^s = w + m v with x^u = w); "
+               "there the stated "
+               "limit still holds numerically (tests/test_claims_programs.py), and Yang (TP IV Thm 7.4, citing TP "
+               "III Thm E.15) states the theorem without rank stability for nonlinearities pseudo-Lipschitz in the "
+               "moments too, but this proof does not cover it (the empirical Gram-Schmidt coefficients do not "
+               "converge there); `netsor_moment_master_stable` covers it for mean-square stable nonlinearities and "
+               "test functions of degree 1, with no rank hypothesis. Then (1) for every pseudo-Lipschitz f and ε > 0: "
+               "P(|(1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) − "
                "E f(Z)| >= ε) -> 0 with Z = `Programs.GenX.zG K θ* ξ`, ξ ~ N(0, I_K), the limit row map of "
                "`netsor_general_master_theorem` whose parameters θ* (`Programs.GenX.thetaStarG`) carry a fifth slot "
                "with the limit moments; (2) every moment m_b, b <= K (m_K uses all K G-vars), converges in probability "
@@ -493,13 +506,17 @@ NETSOR_MOMENT_MASTER_THEOREM = Claim(
                "empirical parameters AND the stored moments are the empirical moments of the row map's G-vars "
                "(`Programs.GenX.rowInv_succ`, every n, no hypothesis); every coordinate of the row map is locally "
                "uniformly pseudo-Lipschitz in (parameters incl. moments, row) (`Programs.GenX.locPL_stGM`); the "
-               "empirical parameters and moments converge by induction (`Programs.GenX.thetaHatGM_cvp`); the LLN with "
-               "a random parameter. Gaussian weights, square n x n matrices, fixed number of instructions; no rate."),
+               "empirical parameters and moments converge by induction (`Programs.GenX.thetaHatGM_cvp_deg`: at a "
+               "zero limit pivot, on the event of probability -> 1 where the empirical pivot vanishes, both the "
+               "empirical and the limit Cholesky quotients and inverse pivots are x/0 = 0, `Programs.cholRec_cvp_deg`; "
+               "the row map's empirical pivot has the law of the executed program's, "
+               "`Programs.GenX.rowPivot_measure`); the LLN with a random parameter. Gaussian weights, square n x n "
+               "matrices, fixed number of instructions; no rate."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
   Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ →
-  ∀ (K : ℕ), Programs.GenX.NonDegenerateG mat tr σ φ ψ K →
+  ∀ (K : ℕ), Programs.GenX.RankStableG mat tr σ φ ψ K →
   (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), Limits.PseudoLipschitz f L p → ∀ (ε : ℝ), 0 < ε →
     Filter.Tendsto (fun n => Programs.matsLaw M n
         {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
@@ -513,6 +530,239 @@ NETSOR_MOMENT_MASTER_THEOREM = Claim(
                       (Programs.GenX.zG mat tr σ φ b (Programs.GenX.thetaStarG mat tr σ φ ψ K b) ξ)
                       ∂(Programs.stdPi b)|})
       Filter.atTop (nhds 0))
+""",
+)
+
+NETSOR_RANK_STABILITY = Claim(
+    name="netsor_rank_stability",
+    used_by=("the hypothesis `RankStableG` of `netsor_moment_master_theorem`: with it the general NETSOR⊤ master "
+             "theorem (moment-free) needs no nondegeneracy hypothesis (`netsor_general_master_theorem`, "
+             "`netsor_reuse_master_theorem`, `netsor_transpose_master_theorem`)"),
+    statement=("Rank stability of NETSOR⊤+ programs (" + "φ and ψ jointly pseudo-Lipschitz, horizon K). (1) "
+               "`Programs.GenX.NonDegenerateG … K` implies `Programs.GenX.RankStableG … K` (it excludes the zero "
+               "limit pivots that rank stability constrains). (2) If every use u < K with a zero limit pivot, and "
+               "every earlier use of its class, has an input that does not read the moments "
+               "(`Programs.GenX.DegMomentFree`; the other inputs may read them), then the input of every such u is "
+               "EXACTLY a fixed linear combination of the inputs of the earlier uses of its class: there are "
+               "coefficients β, independent of the width and of the matrices, with x̃^u_j = Σ_(s<u, same class) "
+               "β_s x̃^s_j for every n, every draw of the matrices and every row j; hence its empirical pivot is 0 at "
+               "every width, and `RankStableG … K` holds. (3) In particular programs whose inputs never read the "
+               "moments (`Programs.GenX.MomentFree φ`: general NETSOR⊤; moments may still be computed as outputs) "
+               "are rank stable at every horizon. Proof of (2), strong induction on u: the earlier zero-pivot uses "
+               "are exact (induction hypothesis), so their empirical pivots are 0 (Gram-Schmidt for a positive "
+               "semidefinite form, `Programs.pivot_zero_of_span`) and the master theorem holds at stage u "
+               "(`Programs.GenX.netsorGenM_master_deg`); an exact earlier use k has g^k = Σ β_s g^s at every width "
+               "(the executed op is linear; one matrix and orientation per class), and averaging "
+               "(g^k − Σ β_s g^s)², identically 0, gives the same relation for the limit row map at every Gaussian "
+               "row (continuity; the Gaussian charges open sets); so every row of the executed program is a value "
+               "of the limit row map (`Programs.GenX.rowmap_surj`: solve coordinate by coordinate, a nonzero pivot "
+               "makes coordinate k affine in ξ_k with slope L*_kk); a zero limit pivot of u makes the limit input of "
+               "u a fixed combination of the earlier limit inputs of its class at every Gaussian row "
+               "(`Programs.GenX.limit_span_of_pivot_zero`: Gram-Schmidt in L² with zero pivots, the residual is "
+               "continuous with zero mean square, the directions are combinations of the inputs); at the rows of "
+               "the executed program the inputs (not reading the moments) are these limit inputs, which gives the "
+               "exact relation. Not covered: zero-pivot uses whose inputs read a moment (see "
+               "`netsor_moment_master_theorem`)."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ (K : ℕ),
+    (Programs.GenX.NonDegenerateG mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
+    (Programs.GenX.DegMomentFree mat tr σ φ ψ K →
+      (∀ u < K, Programs.cholRec (Programs.cls mat tr)
+          (Programs.GenX.gramG mat tr σ φ u (Programs.GenX.thetaStarG mat tr σ φ ψ K u)) u u = 0 →
+        ∃ β : ℕ → ℝ, ∀ (n : ℕ) (Ws : Programs.Idx M n → ℝ) (j : Fin n),
+          Programs.GenX.xin (Programs.GenX.xM σ φ ψ) (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n u Ws) u j
+            = ∑ s : Fin u, if Programs.cls mat tr s = Programs.cls mat tr u then
+                β s * Programs.GenX.xin (Programs.GenX.xM σ φ ψ)
+                  (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n u Ws) s j else 0) ∧
+      Programs.GenX.RankStableG mat tr σ φ ψ K) ∧
+    (Programs.GenX.MomentFree φ → Programs.GenX.RankStableG mat tr σ φ ψ K)
+""",
+)
+
+NETSOR_MOMENT_MASTER_STABLE = Claim(
+    name="netsor_moment_master_stable",
+    used_by=("the NETSOR⊤+ master theorem with NO rank or nondegeneracy hypothesis for the nonlinearities of training "
+             "programs (`netsor_mlp_sgd_step_limit_free`, `netsor_mlp_t_steps_free`), including the degenerate uses "
+             "that read a moment, which `netsor_moment_master_theorem` needs rank stability for"),
+    statement=("Master theorem for NETSOR⊤+ with mean-square stable nonlinearities, in probability, with NO rank or "
+               "nondegeneracy hypothesis. " + _PROGRAM_M + " Hypotheses: ψ jointly pseudo-Lipschitz "
+               "(`Programs.GenX.JointPL`); every input nonlinearity φ_k (k < K) is mean-square stable at the limit "
+               "moments m* (`Programs.GenX.MsStab`, m*_b = `Programs.GenX.momStar … K b` = E ψ_b(m*_(<b); Z^(b))): "
+               "φ_k(m*; ·) is pseudo-Lipschitz and, for every width-indexed array G obeying the master theorem with "
+               "a pseudo-Lipschitz limit row map (`Programs.GenX.Good`), every array G' whose columns are close to "
+               "G's in mean square in probability, and every moment vector m → m* in probability, "
+               "φ_k(m; G'_i) − φ_k(m*; G_i) → 0 in mean square in probability; and every moment nonlinearity ψ_b "
+               "(b <= K) has stable averages (`Programs.GenX.AvgStab`: (1/n) Σ_i ψ_b(m; G'_i) − (1/n) Σ_i ψ_b(m*; G_i) "
+               "-> 0 in probability under the same conditions). The class (`Degenerate/FrozenStab.lean`) contains "
+               "every Lipschitz function of the row (`msStab_lip`) and is closed under sums and differences, "
+               "Lipschitz compositions (`msStab_comp`), coefficients continuous in the moments (`msStab_smul`) and "
+               "products with a BOUNDED stable factor (`msStab_mul_bdd`, by truncation and empirical uniform "
+               "integrability); products of two stable functions have stable averages (`avgStab_mul`). E.g. "
+               "ℓ'(m) v act'(h) with act' bounded Lipschitz and ℓ' continuous, act(h̄ − η m g act'(h)) with act "
+               "Lipschitz, inner products ⟨x, x̄⟩_n of such inputs. A product of two unbounded G-vars as an input "
+               "(x = g g') is not in the class. Then (1) for every test function f pseudo-Lipschitz of DEGREE 1 "
+               "(|f(u) − f(u')| <= L (1 + ‖u‖ + ‖u'‖) ‖u − u'‖: second moments and inner products of G-vars "
+               "included) and ε > 0: P(|(1/n) Σ_i f(g^0_i, ..., g^(K-1)_i) − E f(Z)| >= ε) -> 0, Z = "
+               "`Programs.GenX.zG K θ* ξ` the limit row map of `netsor_moment_master_theorem`; (2) every moment m_b "
+               "(b <= K) converges in probability to m*_b. Higher-degree test functions are not covered (the "
+               "comparison below controls G-var differences in mean square only). Proof: the FROZEN program (every "
+               "moment in the inputs replaced by its limit value, `Programs.GenX.phiFrozen`) is moment-free, hence "
+               "rank stable (`netsor_rank_stability`), so its master theorem holds at every stage "
+               "(`Programs.GenX.good_frozen`), and it has the same limit parameters (`Programs.GenX.thetaStar_frozen`: "
+               "the original limit row map reads the moments from the limit parameters, which are m*). On the same "
+               "matrices the original program's G-vars stay within o(1) of the frozen program's in mean square in "
+               "probability (`Programs.Stab.gvars_msClose'`, the operator-norm bound discharged), by induction over "
+               "instructions with the moments: at instruction k the earlier G-vars are close, so the earlier "
+               "moments converge (AvgStab) and the inputs are close (MsStab). Degree-1 test averages then transfer "
+               "(`Programs.Stab.avg_limit_transfer`). Gaussian weights, square n x n matrices; no rate."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  Programs.GenX.JointPL ψ → ∀ (K : ℕ),
+  (∀ k < K, Programs.GenX.MsStab (φ k) (fun c : Fin k => Programs.GenX.momStar mat tr σ φ ψ K c)) →
+  (∀ b ≤ K, Programs.GenX.AvgStab (ψ b) (fun c : Fin b => Programs.GenX.momStar mat tr σ φ ψ K c)) →
+  (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw M n
+        {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws i)) / n
+                  - ∫ ξ, f (Programs.GenX.zG mat tr σ φ K (Programs.GenX.thetaStarG mat tr σ φ ψ K K) ξ)
+                      ∂(Programs.stdPi K)|})
+      Filter.atTop (nhds 0)) ∧
+  (∀ b ≤ K, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw M n
+        {Ws | ε ≤ |Programs.GenX.momF ψ (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n K Ws) b
+                  - Programs.GenX.momStar mat tr σ φ ψ K b|})
+      Filter.atTop (nhds 0))
+""",
+)
+
+_TANH_NOTE = ("Discharged in Lean only for act = tanh: its Lipschitz facts and those of the logistic loss are "
+              "`netsor_mlp_tanh_logistic`, and the bound |1 − tanh²| <= 1 on act' is part (2) here; gelu and silu "
+              "satisfy the hypotheses mathematically (not formalized); relu is still excluded (act' must be "
+              "Lipschitz; relu is treated separately in the NonSmooth area).")
+
+NETSOR_MLP_SGD_STEP_LIMIT_FREE = Claim(
+    name="netsor_mlp_sgd_step_limit_free",
+    used_by=("validation (tests/test_claims_programs.py, test_mlp_sgd_step_zero_loss_derivative_numeric): one μP "
+             "SGD step of an MLP at the infinite-width limit without the pivot hypotheses of "
+             "`netsor_mlp_sgd_step_limit`, e.g. the squared loss with target 0 (ℓ'(f) = f, a vanishing limit loss "
+             "derivative: the limit pivot of Wᵀ is 0, its empirical pivot is not)"),
+    statement=("The program of `netsor_mlp_sgd_step_limit` (one μP SGD step of x ↦ ⟨v, act(W act(U x)/√n)⟩_n, "
+               "`Programs.GenX.mlpPhi`, `mlpPsi`). (1) Hypotheses: act, act' (`dact`) and ℓ' (`dl`) Lipschitz and "
+               "act' bounded (the logistic or the squared loss). " + _TANH_NOTE + " NOT assumed (round 2 needed them to prove "
+               "the limit pivots nonzero): act ≢ 0, act' ≢ 0, ℓ'(0) ≠ 0. Then every degree-1 pseudo-Lipschitz "
+               "average of the seven G-vars and every moment m_b (b <= 7; the output after the step f' = m7) "
+               "converge in probability to the limit row map values. Proof: the inputs and moments are mean-square "
+               "stable at every moment vector (`Programs.GenX.msStab_mlpPhi`, `avgStab_mlpPsi`: δh2 = ℓ'(m4) v act'(h2) "
+               "is a continuous coefficient times a bounded stable factor times a coordinate; act(h̄1') a Lipschitz "
+               "composition), so `netsor_moment_master_stable` applies. The conclusion is restricted to test functions "
+               "of degree 1 (round 2's claim, under its hypotheses, has every degree); act' bounded is new. (2) For act = "
+               "tanh: |act'| = |1 − tanh²| <= 1."),
+    terms=(),
+    lean_identity="""
+(∀ (act dact dl : ℝ → ℝ) (ρ s η : ℝ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
+  (∃ B, ∀ x, |dact x| ≤ B) →
+  (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |(∑ i, f (Programs.GenX.gvarsT Programs.GenX.mlpMat
+          Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η)
+            (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws i)) / n
+        - ∫ ξ, f (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
+            (Programs.GenX.mlpPhi act dact dl ρ s η) 7
+            (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
+              (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 7) ξ)
+          ∂(Programs.stdPi 7)|}) Filter.atTop (nhds 0)) ∧
+  (∀ b ≤ 7, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw 5 n {Ws | ε ≤ |Programs.GenX.momF (Programs.GenX.mlpPsi act dact dl ρ s η)
+        (Programs.GenX.gvarsT Programs.GenX.mlpMat Programs.GenX.mlpTr (Programs.GenX.xM (fun _ => 1)
+          (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η)) n 7 Ws) b
+        - ∫ ξ, Programs.GenX.mlpPsi act dact dl ρ s η b
+            (fun c : Fin b => Programs.GenX.pg (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr
+              (fun _ => 1) (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 b) 4 c c)
+            (Programs.GenX.zG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
+              (Programs.GenX.mlpPhi act dact dl ρ s η) b
+              (Programs.GenX.thetaStarG Programs.GenX.mlpMat Programs.GenX.mlpTr (fun _ => 1)
+                (Programs.GenX.mlpPhi act dact dl ρ s η) (Programs.GenX.mlpPsi act dact dl ρ s η) 7 b) ξ)
+          ∂(Programs.stdPi b)|}) Filter.atTop (nhds 0))) ∧
+  (∀ x : ℝ, |1 - Real.tanh x ^ 2| ≤ 1)
+""",
+)
+
+NETSOR_MLP_T_STEPS_FREE = Claim(
+    name="netsor_mlp_t_steps_free",
+    used_by=("T μP SGD steps of an MLP at the infinite-width limit without the pivot hypotheses of "
+             "`netsor_mlp_t_steps`; the executed outputs, `netsor_mlp_t_steps_executed_free` (the program itself is "
+             "checked numerically in the round-2 setting, tests/test_claims_programs.py::test_tsteps_limit_numeric)"),
+    statement=("The program of `netsor_mlp_t_steps` (T μP SGD steps, U, W and v trained, `Programs.GenX.tPhi`, "
+               "`tPsi`). Hypotheses: act, act' (`dact`) and ℓ' (`dl`) Lipschitz and act' bounded. NOT assumed "
+               "(round 2 needed them to prove the later-use pivots nonzero): act injective, act bounded, act' never 0, "
+               "act' not constant, ℓ' never 0, η ≠ 0. Then every degree-1 pseudo-Lipschitz average of the G-vars and "
+               "every moment (the outputs f_0, ..., f_T, the update inner products) converge in probability to the "
+               "limit row map values. Proof: the recursively defined inputs h1_t, h2_t, v_t, δh2_t and the moments "
+               "are mean-square stable at every moment vector (`Programs.GenX.msStab_tPhi`, `avgStab_tPsi`, by "
+               "induction over t), so `netsor_moment_master_stable` applies. Restricted to test functions of degree 1; "
+               "act' bounded is new. " + _TANH_NOTE.replace(" is part (2) here", " is `netsor_mlp_sgd_step_limit_free` (2)")),
+    terms=(),
+    lean_identity="""
+∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
+  (∃ B, ∀ x, |dact x| ≤ B) →
+  (∀ (f : (Fin (Programs.GenX.tK T) → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 → ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |(∑ i, f
+        (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1)
+          (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws i)) / n
+      - ∫ ξ, f (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+          (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tK T)
+          (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+            (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T)
+            (Programs.GenX.tK T)) ξ) ∂(Programs.stdPi (Programs.GenX.tK T))|}) Filter.atTop (nhds 0)) ∧
+  (∀ b ≤ Programs.GenX.tK T, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.momF
+        (Programs.GenX.tPsi act dact dl η T)
+        (Programs.GenX.gvarsT (Programs.GenX.tMat T) (Programs.GenX.tTr T) (Programs.GenX.xM (fun _ => 1)
+          (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)) n (Programs.GenX.tK T) Ws) b
+      - ∫ ξ, Programs.GenX.tPsi act dact dl η T b
+          (fun c : Fin b => Programs.GenX.pg (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T)
+            (fun _ => 1) (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T)
+            (Programs.GenX.tK T) b) 4 c c)
+          (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+            (Programs.GenX.tPhi act dact dl η T) b
+            (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+              (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) b) ξ)
+        ∂(Programs.stdPi b)|}) Filter.atTop (nhds 0))
+""",
+)
+
+NETSOR_MLP_T_STEPS_EXECUTED_FREE = Claim(
+    name="netsor_mlp_t_steps_executed_free",
+    used_by=("the EXECUTED network's outputs along T μP SGD steps converge at infinite width without the round-2 pivot "
+             "hypotheses (corollary of `netsor_mlp_t_steps_executed` (1) and `netsor_mlp_t_steps_free`)"),
+    statement=("The executed network of `netsor_mlp_t_steps_executed` (x ↦ ⟨v, act(W act(U x)/√n)⟩_n trained for T "
+               "μP SGD steps on x0 = (1, 0), starting from the program's arrays, `Programs.GenX.tState`). Hypotheses: "
+               "act, act' (`dact`) and ℓ' (`dl`) Lipschitz, act' bounded. NOT assumed: act injective, act bounded, act' "
+               "never 0, act' not constant, ℓ' never 0, η ≠ 0. Then for every t <= T the executed output after t "
+               "steps converges in probability to the limit moment f*_t (the Gaussian expectation of the row map). "
+               "Proof: the output is exactly the program's moment f_t at every width (`netsor_mlp_t_steps_executed` "
+               "(1), `Programs.GenX.tState_out`), and every moment of the program converges "
+               "(`netsor_mlp_t_steps_free`, `Programs.GenX.tExec_out_limit_free`). The output is a moment, so the "
+               "degree-1 restriction of `netsor_mlp_t_steps_free` (on test functions of the G-vars) does not apply "
+               "to this conclusion."),
+    terms=(),
+    lean_identity="""
+∀ (act dact dl : ℝ → ℝ) (η : ℝ) (T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl →
+  (∃ B, ∀ x, |dact x| ≤ B) → ∀ t ≤ T, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw (Programs.GenX.tK T + 1) n {Ws | ε ≤ |Programs.GenX.netOut act
+        (Programs.GenX.tState act dact dl η T Ws t).2.1 (Programs.GenX.tState act dact dl η T Ws t).1
+        (Programs.GenX.tState act dact dl η T Ws t).2.2 ![1, 0]
+      - ∫ ξ, Programs.GenX.tPsi act dact dl η T (Programs.GenX.outIdx T t)
+          (fun c : Fin (Programs.GenX.outIdx T t) => Programs.GenX.pg (Programs.GenX.thetaStarG
+            (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi act dact dl η T)
+            (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) 4 c c)
+          (Programs.GenX.zG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+            (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.outIdx T t)
+            (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1)
+              (Programs.GenX.tPhi act dact dl η T) (Programs.GenX.tPsi act dact dl η T) (Programs.GenX.tK T)
+              (Programs.GenX.outIdx T t)) ξ)
+          ∂(Programs.stdPi (Programs.GenX.outIdx T t))|}) Filter.atTop (nhds 0)
 """,
 )
 
@@ -1363,7 +1613,10 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
                              NETSOR_TRANSPOSE_RESAMPLE_LAW, NETSOR_TRANSPOSE_MASTER_THEOREM, GAUSSIAN_STEIN,
                              NETSOR_TRANSPOSE_ZDOT, NETSOR_USED_ONCE_FROM_REUSE, NETSOR_GENERAL_RESAMPLE_LAW,
                              NETSOR_GENERAL_MASTER_THEOREM, NETSOR_GENERAL_SPECIAL_CASES,
-                             NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_MOMENT_MASTER_THEOREM, NETSOR_FIRST_USE_PIVOT,
+                             NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_MOMENT_MASTER_THEOREM, NETSOR_RANK_STABILITY,
+                             NETSOR_MOMENT_MASTER_STABLE, NETSOR_MLP_SGD_STEP_LIMIT_FREE, NETSOR_MLP_T_STEPS_FREE,
+                             NETSOR_MLP_T_STEPS_EXECUTED_FREE,
+                             NETSOR_FIRST_USE_PIVOT,
                              NETSOR_MOMENT_ZDOT_STEIN, NETSOR_MLP_SGD_STEP_LIMIT, NETSOR_MLP_SGD_STEP_EXECUTED,
                              NETSOR_MLP_TANH_LOGISTIC, NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_YANG_ZDOT,
                              NETSOR_MLP_T_STEPS_EXECUTED,
@@ -1435,6 +1688,16 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.GenX.tMo_q", "Programs.GenX.tInv_succ", "Programs.GenX.tState_out", "Programs.GenX.tExec_out_limit",
     "Programs.Training.rowProg_limit", "Programs.Training.lln_LPS", "Programs.Training.LPS.jump",
     "Programs.Training.LPS.ratio", "Programs.Training.noAtom_zero", "Programs.Training.rsA_moment_bound",
+    "Programs.cholRec_cvp_deg", "Programs.gs_bilin0", "Programs.pivot_zero_of_span", "Programs.dir_mem_span",
+    "Programs.GenX.rowPivot_measure", "Programs.GenX.thetaHatGM_cvp_deg", "Programs.GenX.netsorGenM_master_deg",
+    "Programs.GenX.netsorGenM_moments_deg", "Programs.GenX.limit_span_of_pivot_zero", "Programs.GenX.rowmap_surj",
+    "Programs.GenX.exact_of_momentFree", "Programs.GenX.rankStableG_of_momentFree", "Programs.gvarsT_eq_genX",
+    "Programs.zG_eq_genX", "Programs.netsorGen_master_free", "Programs.zG_false_free",
+    "Programs.netsor_master_reuse_free", "Programs.zG_eq_phiT", "Programs.netsorT_master_free",
+    "Programs.limit_kernel_free", "Programs.GenX.thetaStar_frozen", "Programs.GenX.good_frozen",
+    "Programs.GenX.netsorGenM_master_frozen", "Programs.GenX.msStab_mul_bdd", "Programs.GenX.msStab_smul",
+    "Programs.GenX.avgStab_mul", "Programs.GenX.msStab_mlpPhi", "Programs.GenX.avgStab_mlpPsi",
+    "Programs.GenX.msStab_tPhi", "Programs.GenX.avgStab_tPsi", "Programs.GenX.tExec_out_limit_free",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

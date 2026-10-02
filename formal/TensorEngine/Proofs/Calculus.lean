@@ -4,6 +4,9 @@
    `sorry`. -/
 import TensorEngine.Generated.Calculus
 import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.AttnCalc.NewtonSchulz
+import TensorEngine.Proofs.AttnCalc.Rotated
+import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 
 open MeasureTheory ProbabilityTheory
 
@@ -151,11 +154,20 @@ lemma frob_sq_semi {m n r : ℕ} (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (F
   exact Finset.sum_congr rfl fun k _ => by ring
 
 theorem spectral_entry_scale_identity_holds : spectral_entry_scale_identity := by
-  intro m n r U V σ hU hV
-  have h := frob_sq_semi U V σ hU hV
-  refine ⟨h, fun s hs => ?_⟩
-  rw [h]
-  simp [hs]
+  have hP : (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5) = Updates.nsPoly := rfl
+  refine ⟨fun m n r U V σ hU hV => ?_, fun k t h0 h1 => ?_, fun k tmin t hmin hk ht h1 => ?_,
+    fun m n r k eps tmin U s V hU hV hs heps hmin hk => ?_,
+    fun r s smax eps tmin hs hmax ht i hi => AttnCalc.ns_normalisation s hs smax eps tmin hmax ht i hi⟩
+  · have h := frob_sq_semi U V σ hU hV
+    refine ⟨h, fun s hs => ?_⟩
+    rw [h]
+    simp [hs]
+  · -- the executed quintic's orbit (round 3, `Proofs/AttnCalc/NewtonSchulz.lean`)
+    rw [hP, show (3.4445 : ℝ) = 34445 / 10000 by norm_num]
+    exact AttnCalc.ns_orbit k t h0 h1
+  · rw [hP]
+    exact AttnCalc.ns_band_steps k tmin t hmin hk ht h1
+  · exact AttnCalc.ns_executed_frobenius m n r k eps tmin U s V hU hV hs heps hmin hk
 
 theorem spectral_entry_scale_scaling_holds : spectral_entry_scale_scaling := by
   intro N s r fi fo hN
@@ -377,6 +389,13 @@ lemma adam_abs_m_le (b1 b2 : ℝ) (hb1 : 0 ≤ b1) (hb1' : b1 < 1) (hb2 : 0 < b2
     _ = (1 - b1) * (∑ k ∈ Finset.range t, (b1 / Real.sqrt b2) ^ k) * Real.sqrt V := by ring
 
 theorem adam_step_bound_identity_holds : adam_step_bound_identity := by
+  refine ⟨?_, fun b1 b2 h0 h2 h2' hsq n => AttnCalc2.adam_bound_uniform b1 b2 h0 h2 h2' hsq n, ?_, ?_⟩
+  rotate_left
+  · -- constant gradient and same-sign gradients (round 3, `Proofs/AttnCalc2/AdamTwoSided.lean`)
+    intro b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
+    exact AttnCalc2.adam_constant b1 b2 ε hb1 hb1' hb2 hb2' g m v hm0 hv0 hm hv n
+  · intro b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
+    exact AttnCalc2.adam_same_sign b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv gmin gmax hpos hg n
   intro b1 b2 ε hb1 hb1' hb2 hb2' hε g m v hm0 hv0 hm hv n
   set t := n + 1 with ht
   have h1b2 : 0 < 1 - b2 := by linarith
@@ -488,6 +507,9 @@ lemma rot_vec {p : ℕ} (Q : Matrix (Fin (p + 1)) (Fin (p + 1)) ℝ) (hQ : Qᵀ 
   split_ifs <;> simp
 
 theorem rotated_rank_one_identity_holds : rotated_rank_one_identity := by
+  refine ⟨?_, fun m n G QL QR hL hR eps heps => AttnCalc.rotated_count G QL QR hL hR eps heps,
+    fun m n a b QL QR hL hR => AttnCalc.rotated_rank_one_any_bases a b QL QR hL hR,
+    fun m n a b ha QL hL hcol => AttnCalc.rotated_one_sided a b ha QL hL hcol⟩
   intro m n a b ha hb QL QR hQL hQR hL hR G hG
   subst hG
   have sa : 0 < Real.sqrt (a ⬝ᵥ a) := by
@@ -541,7 +563,7 @@ theorem rotated_damping_scaling_holds : rotated_damping_scaling := by
 
 theorem rotated_damping_identity_holds : rotated_damping_identity := by
   intro m n a b ha hb ε hε QL QR hQL hQR hL hR G hG
-  obtain ⟨part1, -, -⟩ := rotated_rank_one_identity_holds m n a b ha hb QL QR hQL hQR hL hR G hG
+  obtain ⟨part1, -, -⟩ := rotated_rank_one_identity_holds.1 m n a b ha hb QL QR hQL hQR hL hR G hG
   subst hG
   have sa : 0 < Real.sqrt (a ⬝ᵥ a) := by
     refine Real.sqrt_pos.mpr (lt_of_le_of_ne (Finset.sum_nonneg fun i _ => mul_self_nonneg _) ?_)

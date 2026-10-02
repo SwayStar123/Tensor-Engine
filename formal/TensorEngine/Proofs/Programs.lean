@@ -27,7 +27,15 @@
    `MlpTanh` (tanh with the logistic or squared loss discharges every hypothesis; the executed output converges),
    `MStein` (Stein form of the Ż coefficients, any number of uses), `MPivot` (causality of the row map, Gram-Schmidt
    in L², the later-use pivot lemma), `MlpTDefs` / `MlpT` (T SGD steps of the MLP, U, W and v trained: nondegeneracy by
-   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MlpTExec` (the T-step program is T executed SGD steps))). -/
+   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MlpTExec` (the T-step program is T executed SGD steps));
+   `Degenerate/` (round 3: no nondegeneracy hypotheses: `Defs` (`empPivot`, `RankStableG`, `MomentFree`), `Chol`
+   (continuity of `cholRec` with zero pivots), `Cvp` (convergence of the parameters and the NETSOR⊤+ master theorem
+   under rank stability), `GS` (Gram-Schmidt for a positive semidefinite form, zero pivots allowed), `Exact` /
+   `Rank` (moment-free programs: a zero limit pivot is an exact linear relation at every width), `Bridge` (general
+   NETSOR⊤ is the moment-free case of NETSOR⊤+), `Special` (no transposes), `Transpose` (class FwdThenBwd),
+   `Kernel` (Yang's kernel with zero pivots), `FrozenDefs` / `FrozenStab` / `Frozen` (NETSOR⊤+ with mean-square stable
+   nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenMlp` / `FrozenMlpLimit` (the MLP
+   training programs without pivot hypotheses))). -/
 import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Programs.Examples
@@ -42,6 +50,9 @@ import TensorEngine.Proofs.Programs.General.X.MlpT
 import TensorEngine.Proofs.Programs.General.X.MYang
 import TensorEngine.Proofs.Programs.General.X.MlpTExec
 import TensorEngine.Proofs.Programs.Training.Claims
+import TensorEngine.Proofs.Programs.Degenerate.Kernel
+import TensorEngine.Proofs.Programs.Degenerate.Transpose
+import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 
 open MeasureTheory ProbabilityTheory
 
@@ -54,21 +65,21 @@ theorem netsor_resample_law_identity_holds : netsor_resample_law_identity := by
   exact Programs.resample_law mat σ hφ k
 
 theorem netsor_reuse_master_theorem_identity_holds : netsor_reuse_master_theorem_identity := by
-  intro M mat σ φ hφ k hND ψ L p hψ ε hε
-  exact Programs.netsor_master_reuse mat σ φ hφ k hND ψ L p hψ ε hε
+  intro M mat σ φ hφ k ψ L p hψ ε hε
+  exact Programs.netsor_master_reuse_free mat σ φ hφ k ψ L p hψ ε hε
 
 theorem netsor_reuse_limit_kernel_identity_holds : netsor_reuse_limit_kernel_identity := by
-  intro M mat σ φ hφ k hND a b
-  exact ⟨Programs.limit_kernel mat σ φ hφ k hND a b,
-    fun ε hε => Programs.netsor_reuse_second_moments mat σ φ hφ k hND a b hε⟩
+  intro M mat σ φ hφ k a b
+  exact ⟨Programs.limit_kernel_free mat σ φ hφ k a b,
+    fun ε hε => Programs.netsor_reuse_second_moments_free mat σ φ hφ k a b hε⟩
 
 theorem netsor_transpose_resample_law_identity_holds : netsor_transpose_resample_law_identity := by
   intro M mat tr σ φ hφ n k hFB
   exact Programs.resampleT_law (σ := σ) hφ k hFB
 
 theorem netsor_transpose_master_theorem_identity_holds : netsor_transpose_master_theorem_identity := by
-  intro M mat tr σ φ hφ k hFB hND ψ L p hψ
-  exact ⟨fun ε hε => Programs.netsorT_master mat tr σ φ hφ k hFB hND ψ L p hψ ε hε,
+  intro M mat tr σ φ hφ k hFB ψ L p hψ
+  exact ⟨fun ε hε => Programs.netsorT_master_free mat tr σ φ hφ k hFB ψ L p hψ ε hε,
     fun h => Programs.limit_gia mat tr σ φ k h ψ⟩
 
 theorem gaussian_stein_identity_holds : gaussian_stein_identity :=
@@ -97,22 +108,50 @@ theorem netsor_general_resample_law_identity_holds : netsor_general_resample_law
   exact Programs.resampleGen_law mat tr σ φ hφ k
 
 theorem netsor_general_master_theorem_identity_holds : netsor_general_master_theorem_identity := by
-  intro M mat tr σ φ hφ K hND ψ L p hψ ε hε
-  exact Programs.netsorGen_master mat tr σ φ hφ K hND ψ L p hψ ε hε
+  intro M mat tr σ φ hφ K ψ L p hψ ε hε
+  exact Programs.netsorGen_master_free mat tr σ φ hφ K ψ L p hψ ε hε
 
 theorem netsor_general_special_cases_identity_holds : netsor_general_special_cases_identity := by
   intro M mat σ φ hφ
-  exact ⟨fun K hND => Programs.netsorGen_reduces_to_reuse mat σ φ hφ hND,
-    fun tr K hFB hNDT hNDG ψ L p hψ => Programs.netsorGen_agrees_fwdThenBwd mat tr σ φ hφ hFB hNDT hNDG ψ L p hψ⟩
+  exact ⟨fun K => ⟨fun n => Programs.gvarsT_false mat σ φ n K, fun ξ => Programs.zG_false_free mat σ φ hφ K le_rfl ξ⟩,
+    fun tr K hFB ξ => (congrFun (Programs.zG_eq_genX mat tr σ φ K) ξ).trans
+      (congrFun (Programs.zG_eq_phiT mat tr σ φ hφ hFB K le_rfl) ξ)⟩
 
 theorem netsor_hypotheses_satisfiable_identity_holds : netsor_hypotheses_satisfiable_identity :=
   ⟨fun σ φ h0 h1 hσ0 hσ1 => Programs.nonDegenerateG_example σ φ h0 h1 hσ0 hσ1,
     fun σ φ h0 h1 h2 hσ0 hσ1 => Programs.gia_fails_example σ φ h0 h1 h2 hσ0 hσ1⟩
 
 theorem netsor_moment_master_theorem_identity_holds : netsor_moment_master_theorem_identity := by
-  intro M mat tr σ φ ψ hφ hψ K hND
-  exact ⟨fun f L p hf ε hε => Programs.GenX.netsorGenM_master mat tr σ hφ hψ K hND f L p hf ε hε,
-    fun b hb ε hε => Programs.GenX.netsorGenM_moments mat tr σ hφ hψ K hND hb ε hε⟩
+  intro M mat tr σ φ ψ hφ hψ K hRS
+  have hOK := Programs.GenX.pivotsOK_of_rankStable mat tr σ hRS K
+  exact ⟨fun f L p hf ε hε => Programs.GenX.netsorGenM_master_deg mat tr σ hφ hψ le_rfl hOK f L p hf ε hε,
+    fun b hb ε hε => Programs.GenX.netsorGenM_moments_deg mat tr σ hφ hψ K hOK hb ε hε⟩
+
+theorem netsor_moment_master_stable_identity_holds : netsor_moment_master_stable_identity := by
+  intro M mat tr σ φ ψ hψ K hφS hψS
+  exact Programs.GenX.netsorGenM_master_frozen mat tr σ hψ hφS hψS
+
+theorem netsor_mlp_sgd_step_limit_free_identity_holds : netsor_mlp_sgd_step_limit_free_identity := by
+  refine ⟨fun act dact dl ρ s η ha hd hl ⟨B, hB⟩ => Programs.GenX.mlp_step_limit_free ha hd hB hl ρ s η,
+    fun x => ?_⟩
+  have h1 := Programs.GenX.tanh_sq_le_one x
+  rw [abs_le]
+  constructor <;> nlinarith [sq_nonneg (Real.tanh x)]
+
+theorem netsor_mlp_t_steps_executed_free_identity_holds : netsor_mlp_t_steps_executed_free_identity := by
+  intro act dact dl η T ha hd hl ⟨B, hB⟩ t ht ε hε
+  exact Programs.GenX.tExec_out_limit_free ha hd hB hl ht ε hε
+
+theorem netsor_mlp_t_steps_free_identity_holds : netsor_mlp_t_steps_free_identity := by
+  intro act dact dl η T ha hd hl ⟨B, hB⟩
+  exact Programs.GenX.mlpT_limit_free ha hd hB hl η T
+
+theorem netsor_rank_stability_identity_holds : netsor_rank_stability_identity := by
+  intro M mat tr σ φ ψ hφ hψ K
+  exact ⟨Programs.GenX.rankStable_of_nonDegenerate mat tr σ,
+    fun hMF => ⟨fun u hu h0 => Programs.GenX.exact_of_momentFree mat tr σ hφ hψ hMF u hu h0,
+      Programs.GenX.rankStableG_of_degMomentFree mat tr σ hφ hψ K hMF⟩,
+    fun hMF => Programs.GenX.rankStableG_of_momentFree mat tr σ hφ hψ hMF K⟩
 
 theorem netsor_first_use_pivot_identity_holds : netsor_first_use_pivot_identity := by
   intro M mat tr σ φ ψ hφ K u hfirst

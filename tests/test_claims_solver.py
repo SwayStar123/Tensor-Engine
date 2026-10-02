@@ -16,35 +16,36 @@ from tensor_engine import solve
 from tensor_engine.claims import FORMAL, solver
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Affine, Envelope, Var
+from tools.solver_certificates import CERTIFIED, certificates, lean_file
 
 F = Fraction
-CERTS = {name: sc.certificates(name) for name in sc.CERTIFIED}
+CERTS = {name: certificates(name) for name in CERTIFIED}
 
 
-@pytest.mark.parametrize("name", sc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_certificate_files_are_current(name):
     path = sc.CERT_DIR / f"{name}.lean"
-    assert path.exists() and path.read_text(encoding="utf-8") == sc.lean_file(name), \
+    assert path.exists() and path.read_text(encoding="utf-8") == lean_file(name), \
         f"{path.name} is stale: run `python -m tensor_engine.claims.solver_certificates --write`"
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean"} | {f"{name}.lean" for name in sc.CERTIFIED}
+    expected = {"Check.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in sc.CERT_DIR.glob("*.lean")} == expected
 
 
 def test_every_certified_derivation_is_proved_in_lean():
     """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
-    assert solver.EXTRA_THEOREMS == tuple(f"Solver.{name}.{theorem}" for name in sc.CERTIFIED
+    assert solver.EXTRA_THEOREMS == tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
                                           for theorem in ("lex_max", "envelopes_exact"))
-    for name in sc.CERTIFIED:
+    for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
         assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ c ∈ Solver\.{name}\.certificates,", proofs)
         assert re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,", proofs)
 
 
-@pytest.mark.parametrize("name", sc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_certificates_verify_exactly(name):
     _, _, calls, certs = CERTS[name]
     assert calls and len(calls) == len(certs)
@@ -62,7 +63,7 @@ def _along(rule, weights):
     return at(rule)
 
 
-@pytest.mark.parametrize("name", sc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_optima_are_the_engines(name):
     """Per solve: the certified point is the engine's solution. And `derive`'s returned rules (sigma, mu,
     multipliers; envelope rules where axes couple) reproduce the certified optimum on every solved axis and
@@ -96,12 +97,12 @@ def test_envelope_rules_reproduce_the_certified_solves():
         first, *rest = env.rule.terms
         moved = Envelope(env.rule.kind, (first + Mono.of(positions=F(1, 8)), *rest))
         assert sc.verify_envelope(sc.EnvelopeRule(env.var, moved, env.axes, env.samples), certs)
-    for name in sc.CERTIFIED:
+    for name in CERTIFIED:
         if name != "MlpPositionsAdam":
             assert sc.envelope_rules(CERTS[name][1], CERTS[name][2]) == []
 
 
-@pytest.mark.parametrize("name", sc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_perturbed_certificates_are_rejected(name):
     """Negative control (also in Lean: `rejects_raised` / `rejects_lowered` in each certificate file)."""
     for cert in CERTS[name][3]:

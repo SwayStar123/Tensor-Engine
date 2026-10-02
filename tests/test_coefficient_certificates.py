@@ -15,24 +15,25 @@ import torch.nn.functional as F
 
 from tensor_engine.claims import coefficient_certificates as cc
 from tensor_engine.parameterize import parameterize
+from tools.coefficient_certificates import CERTIFIED, certify, lean_file, optimizers
 
 Q = Fraction
-CERTS = {name: cc.certify(name) for name in cc.CERTIFIED}
+CERTS = {name: certify(name) for name in CERTIFIED}
 
 
-@pytest.mark.parametrize("name", cc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_certificate_files_are_current(name):
     path = cc.CERT_DIR / f"{name}.lean"
-    assert path.exists() and path.read_text(encoding="utf-8") == cc.lean_file(name), \
+    assert path.exists() and path.read_text(encoding="utf-8") == lean_file(name), \
         f"{path.name} is stale: run `python -m tensor_engine.claims.coefficient_certificates --write`"
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Atoms.lean"} | {f"{name}.lean" for name in cc.CERTIFIED}
+    expected = {"Check.lean", "Atoms.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in cc.CERT_DIR.glob("*.lean")} == expected
 
 
-@pytest.mark.parametrize("name", cc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_certificates_verify_exactly(name):
     _, _, tgts, cert = CERTS[name]
     assert cert.coefs and cc.verify(cert) == []
@@ -44,7 +45,7 @@ def test_certificates_verify_exactly(name):
         assert t.step == (0 if t.target.startswith("sigma") else 1)
 
 
-@pytest.mark.parametrize("name", cc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_the_box_contains_the_executed_defaults(name):
     _, _, _, cert = CERTS[name]
     defaults = {"eta": Q(1, 100), "eps": Q(1, 10 ** 12), "eps_norm": Q(1, 10 ** 12), "std": Q(1), "gain": Q(1),
@@ -73,9 +74,10 @@ def test_perturbed_certificates_are_rejected():
 
 
 def test_gaussian_moment_atoms_are_used_and_checked():
-    """tanh / silu / sigmoid MLPs: their coefficients use Gaussian-moment atoms (act_lower brackets), and a wrong
+    """tanh / silu / sigmoid / gelu MLPs: their coefficients use Gaussian-moment atoms (act_lower brackets), and a wrong
     carried bracket fails the check."""
-    for name, moment in (("MlpTanhAdam", "tanh_sq"), ("MlpSiluSgd", "silu_d"), ("MlpSigmoidMuon", "sigmoid_sq")):
+    for name, moment in (("MlpTanhAdam", "tanh_sq"), ("MlpSiluSgd", "silu_d"), ("MlpSigmoidMuon", "sigmoid_sq"),
+                         ("MlpGeluAdam", "gelu_sq"), ("MlpGeluAdam", "gelu_d")):
         _, _, _, cert = CERTS[name]
         assert any(f"('gauss', '{moment}'" in repr(c[1]) for c in cert.coefs), name
         text = (cc.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8")
@@ -92,7 +94,7 @@ def test_gaussian_moment_atoms_are_used_and_checked():
 
 
 def test_lean_files_carry_negative_controls():
-    for name in cc.CERTIFIED:
+    for name in CERTIFIED:
         text = (cc.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8")
         assert "theorem checks : check certificate = true := by decide +kernel" in text
         assert "theorem rejects_wrong_bound" in text and "theorem rejects_bound_with_zero" in text
@@ -113,7 +115,7 @@ def test_coherent_init_outputs_have_no_reading():
     import dataclasses
     _, d, _, _ = CERTS["MlpSgd"]
     coherent = dataclasses.replace(d, assumptions=dataclasses.replace(d.assumptions, init_coherent=("W_h1",)))
-    cfg = cc.Config(d.graph, coherent, parameterize(d, cc._optimizers()["MlpSgd"]))
+    cfg = cc.Config(d.graph, coherent, parameterize(d, optimizers()["MlpSgd"]))
     fwd = cc.forward_readings(cfg)
     assert isinstance(fwd["W_h1"], cc.Unavailable) and "coherent init" in fwd["W_h1"].reason
     assert isinstance(fwd["h1"], cc.Unavailable)
@@ -142,33 +144,33 @@ EXPECTED = {
     "MlpTanhAdam": MLP_ALL,
     "MlpSiluSgd": MLP_ALL,
     "MlpSigmoidMuon": MLP_ALL,
+    "MlpGeluAdam": MLP_ALL,
     "DeepTransformerAdam": {"sigma[embed]", "sigma[ln_attn]", "sigma[W_q]", "sigma[W_k]", "sigma[W_v]", "sigma[W_o]",
-                            "sigma[ln_mlp]", "sigma[W_up]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]"},
+                            "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]"},
 }
 
 
-@pytest.mark.parametrize("name", cc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_targets(name):
     _, _, tgts, _ = CERTS[name]
     assert {t.target for t in tgts if t.certified} == EXPECTED[name]
 
 
 def test_reasons_for_what_is_not_certified():
-    reasons = {(name, t.target): t.reason for name in cc.CERTIFIED for t in CERTS[name][2] if not t.certified}
+    reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
     # the muP readout init binds through the change of a relu layer (local row): not a closed form
-    for name in ("MlpSgd", "MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon"):
+    for name in ("MlpSgd", "MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon", "MlpGeluAdam"):
         assert "local row 'term of Dlocal[W_out]'" in reasons[(name, "sigma[W_out]")]
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
     assert "depth_alignment" in dt["alpha[res_attn]"] and "depth_alignment" in dt["alpha[res_mlp]"]
     assert "requirement row" in dt["alpha[scores]"]
-    assert "gelu forward" in dt["sigma[W_down]"]
     assert "norm over fixed dims ['head_dim']" in dt["sigma[q_norm]"]
     assert "norm backward" in dt["mu[W_up]"]
     assert "a sum over 2 uses" in dt["mu[W_q]"]
 
 
 def test_report_lists_every_target():
-    for name in cc.CERTIFIED:
+    for name in CERTIFIED:
         _, _, tgts, cert = CERTS[name]
         text = cc.format_report(name, tgts, cert)
         for t in tgts:
@@ -177,13 +179,13 @@ def test_report_lists_every_target():
 
 # ----- the readings agree with the engine's exponents ---------------------------------------------------------
 
-@pytest.mark.parametrize("name", cc.CERTIFIED)
+@pytest.mark.parametrize("name", CERTIFIED)
 def test_readings_have_the_engines_exponents(name):
     """The engine's exponents are upper bounds: no reading's mean-square exponent exceeds twice the engine's forward /
     gradient exponent, and the readings attain it on most tensors (the exceptions are, e.g., a zero-init bias's
     output, whose engine scale includes the bias's grown size)."""
     _, d, _, _ = CERTS[name]
-    rules = parameterize(d, cc._optimizers()[name])
+    rules = parameterize(d, optimizers()[name])
     cfg = cc.Config(d.graph, d, rules)
     fwd = cc.forward_readings(cfg)
     bwd = cc.backward_readings(cfg, fwd)
@@ -205,7 +207,7 @@ def _run(name, base, ratios, base_depth, tokens, loss_at_last):
     from tensor_engine.torch_model import GraphModel, Shape, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     _, d, tgts, cert = CERTS[name]
-    optimizer = cc._optimizers()[name]
+    optimizer = optimizers()[name]
     model = GraphModel(d.graph, d, parameterize(d, optimizer), Shape(base, ratios, base_depth))
     opt = EngineOptimizer(param_groups(model, 1e-2, 1e-12, optimizer=optimizer))
     (logits,), rec = model(tokens, record=True)
@@ -259,7 +261,8 @@ def _predicted(name, keys=16):
     return {t.target: (cc.value(t.entries[0].expr, point), t.exact) for t in tgts if t.certified}
 
 
-@pytest.mark.parametrize("name", ["MlpSgd", "MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon"])
+@pytest.mark.parametrize("name", ["MlpSgd", "MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon",
+                                  "MlpGeluAdam"])
 def test_mlp_coefficients_match_the_executed_first_step(name):
     """One sample, one position, base sizes 64 (in, hidden) and 10 classes, base lr 1e-2, at width ratio 8. SGD's
     coefficients are exact (within sampling error); Adam's are lower bounds; Muon's are exact given the
@@ -292,6 +295,88 @@ def test_lower_bounds_and_exact_flags():
     for name in ("MlpSgd", "MlpSiluSgd"):
         _, _, tgts, _ = CERTS[name]
         assert all(t.exact for t in tgts if t.certified)
-    for name in ("MlpAdam", "DeepTransformerAdam", "MlpTanhAdam"):
+    for name in ("MlpAdam", "DeepTransformerAdam", "MlpTanhAdam", "MlpGeluAdam"):
         _, _, tgts, _ = CERTS[name]
         assert all(not t.exact for t in tgts if t.certified and t.target.startswith("mu"))
+
+
+def test_gelu_layer_reads_through_a_lower_bound_variance():
+    """The deep transformer's GELU input is only a lower-bound Gaussian reading (rms norm output): act_gelu_lower's
+    v/4 <= E gelu(z)^2 (monotone in v, any scale) still gives the W_down init coefficient; the v-free brackets the
+    certificates use are the claims' (and Lean's bracketOk accepts them); E|gelu(z)| = E|silu(z)| = sqrt(v / (2 pi))
+    (act_abs_mean) numerically."""
+    from tensor_engine.claims import act_lower
+    _, _, tgts, _ = CERTS["DeepTransformerAdam"]
+    down = next(t for t in tgts if t.target == "sigma[W_down]")
+    assert down.certified and "act_gelu_lower" in down.cites
+    for fn, kind in (("silu", "silu_d"), ("gelu", "gelu_d")):
+        _, lo, hi = cc.FLAT_DERIVATIVE[fn]
+        for a, b in ((0, 0), (0, 10 ** 6), (Q(1, 3), 7)):
+            assert act_lower.bracket_ok(kind, a, b, lo, hi)
+    assert cc.SUP_DERIVATIVE["gelu"] == Q(5, 4) and "gelu" in cc.SUP_PROVED
+    gen = torch.Generator().manual_seed(5)
+    for v in (0.01, 1.0, 25.0):
+        z = torch.randn(2_000_000, generator=gen, dtype=torch.float64) * v ** 0.5
+        want = (v / (2 * torch.pi)) ** 0.5
+        assert F.gelu(z).abs().mean().item() == pytest.approx(want, rel=5e-3)
+        assert F.silu(z).abs().mean().item() == pytest.approx(want, rel=5e-3)
+
+
+def test_gelu_mlp_uses_the_mean_abs_reading():
+    """MlpGeluAdam: Adam's bound on W_out needs E|gelu(z)| (act_abs_mean, cited only where that reading is used), and
+    the gelu backward's mean |.| uses the proved sup |gelu'| <= 5/4 (act_gelu_exact, no elementary assumption)."""
+    _, _, tgts, _ = CERTS["MlpGeluAdam"]
+    by = {t.target: t for t in tgts}
+    assert "act_abs_mean" in by["mu[W_out]"].cites
+    assert "act_abs_mean" not in by["sigma[W_h1]"].cites
+    assert "act_gelu_exact" in by["mu[W_in]"].cites
+    assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified)
+
+
+def _reading(ms, law="gaussian", x=None):
+    from tensor_engine import Mono
+    q = cc.Q(cc.lit(ms), x if x is not None else Mono())
+    return cc.Reading(q, q, cc.Q(cc.lit(1)), law)
+
+
+@pytest.mark.parametrize("fn", ["silu", "gelu"])
+def test_flat_derivative_branch_on_a_non_unit_gaussian(fn):
+    """Synthetic graph: the silu / gelu backward at a pre-activation that is a centred Gaussian of a non-Theta(1)
+    scale (no Gaussian-moment atom applies) uses the variance-free brackets of E phi'(z)^2; a non-Gaussian
+    pre-activation gets no reading."""
+    from tensor_engine import Mono
+    from tests.models import mlp
+    g = mlp(act=fn)
+    op = next(o for o in g.ops if o.kind == "act")
+    grad = _reading(Q(3))
+    fwd = {op.inputs[0].name: _reading(Q(2), x=Mono.of(width=Q(-1, 2)))}
+    r = cc._backward(op, 0, grad, fwd, None)
+    _, lo, hi = cc.FLAT_DERIVATIVE[fn]
+    assert isinstance(r, cc.Reading) and not r.exact
+    assert cc.interval(r.ms.e, {}) == (3 * lo, 3 * lo) and cc.interval(r.ms_hi.e, {}) == (3 * hi, 3 * hi)
+    assert "act_gaussian_brackets" in r.cites and r.abs is not None
+    fwd = {op.inputs[0].name: _reading(Q(2), law="other", x=Mono.of(width=Q(-1, 2)))}
+    assert isinstance(cc._backward(op, 0, grad, fwd, None), cc.Unavailable)
+
+
+def test_residual_reading_is_gaussian_only_with_a_centred_branch():
+    """A stream / residual reading is a (centred) Gaussian only if every summand is: a relu branch added straight
+    into the stream makes the sum 'other', so a gelu reading the stream gets no reading (act_gelu_lower needs a
+    centred Gaussian)."""
+    from tensor_engine import Graph, Mono
+    from tensor_engine.solve import derive_for
+    from tensor_engine import ADAM
+    def build(branch_act):
+        g = Graph()
+        tok, d = g.dim("vocab"), g.dim("d_model", width=1)
+        h = g.stream(g.linear(g.input("tokens", tok), d, "embed"), "stream",
+                     depth=Mono.of(depth=1))
+        b = g.linear(g.norm(h, "ln"), d, "W_b")
+        h = g.residual(h, g.act(b, branch_act, name="br") if branch_act else b, "res")
+        g.loss(g.linear(g.act(h, "gelu", name="out_act"), tok, "unembed"))
+        return g
+    for branch_act, law in ((None, "gaussian"), ("relu", "other")):
+        d = derive_for(build(branch_act), ADAM)
+        fwd = cc.forward_readings(cc.Config(d.graph, d, parameterize(d, ADAM)))
+        assert fwd["res"].law == law and fwd["stream"].law == law
+        assert isinstance(fwd["out_act"], cc.Reading) == (law == "gaussian")

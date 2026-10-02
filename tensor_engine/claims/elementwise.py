@@ -11,8 +11,8 @@ from .core import F, Claim, PROBABILITY
 
 AREA = "Elementwise"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
-# executable ops over ℝ (formal/TensorEngine/OpsReal/Elementwise.lean)
-LEAN_IMPORTS = ("TensorEngine.OpsReal.Elementwise",)
+# executable ops over ℝ (formal/TensorEngine/OpsReal/Elementwise.lean; exact GELU: OpsReal/Gelu.lean)
+LEAN_IMPORTS = ("TensorEngine.OpsReal.Elementwise", "TensorEngine.OpsReal.Gelu")
 
 # ----- activations ---------------------------------------------------------------------------------------
 
@@ -38,29 +38,66 @@ ACT_RELU_FORWARD = Claim(
 """,
 )
 
+ACT_GELU_EXACT = Claim(
+    name="act_gelu_exact",
+    used_by=("the gelu conjuncts of act_bounded_forward / act_backward_adjoint / act_backward / act_lipschitz / "
+             "act_gaussian_moments and act_lower's gelu claims (what `Ops.gelu` and `Ops.geluVjp` are over ℝ)"),
+    statement=("Exact GELU as executed (`Ops.gelu`: x (1/2) (1 + erf(x sqrt(1/2))), ATen's formula for "
+               "`F.gelu(approximate='none')`; `Ops.geluVjp`: ATen's GeluBackward dy (cdf + x pdf), cdf = (1/2)(1 + "
+               "erf(x sqrt(1/2))), pdf = (2/sqrt(pi)) sqrt(1/2) (1/2) exp(-x^2/2)). Over the reals the error function "
+               "is the true one, written through Mathlib's standard normal CDF Phi = `cdf (gaussianReal 0 1)` (Mathlib "
+               "has no erf): erf x = 2 Phi(sqrt(2) x) - 1, so gelu x = x Phi(x). Proved: Phi' = phi, the standard "
+               "normal density `gaussianPDFReal 0 1` (Phi is the integral of phi over (-inf, x]: "
+               "`Gelu.normCdf_eq_integral`); the executed "
+               "backward is dy (Phi(x) + x phi(x)) = dy gelu'(x) (HasDerivAt); -1/4 <= gelu' <= 5/4 (|x| phi(x) <= "
+               "1/4; the true range is about [-0.129, 1.129]); gelu'(-x) = 1 - gelu'(x) and Phi(-x) = 1 - Phi(x). "
+               "On Float, Lean's core has no erf: `Ops.floatErf` (formal/TensorEngine/Ops/Gelu.lean) computes it "
+               "(Maclaurin series for |t| < 1, Laplace's continued fraction for erfc on 1 <= |t| < 6, +-1 beyond); "
+               "that algorithm is validated numerically only, not proved (tests/test_lean_differential_elementwise.py: "
+               "within ~2e-16 of torch on a dense grid, forward and backward), as Float rounding is for every op. "
+               "Deterministic. No exponent reading."),
+    terms=(),
+    lean_identity="""
+(∀ x : ℝ, (Ops.ScalarErf.erf x : ℝ) = 2 * cdf (gaussianReal 0 1) (Real.sqrt 2 * x) - 1) ∧
+  (∀ x : ℝ, Ops.gelu x = x * cdf (gaussianReal 0 1) x) ∧
+  (∀ x : ℝ, HasDerivAt (cdf (gaussianReal 0 1)) (gaussianPDFReal 0 1 x) x) ∧
+  (∀ dy x : ℝ, Ops.geluVjp dy x = dy * (cdf (gaussianReal 0 1) x + x * gaussianPDFReal 0 1 x)) ∧
+  (∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.gelu y) (Ops.geluVjp 1 x) x) ∧
+  (∀ x : ℝ, cdf (gaussianReal 0 1) (-x) = 1 - cdf (gaussianReal 0 1) x) ∧
+  (∀ x : ℝ, -(1 / 4) ≤ Ops.geluVjp 1 x ∧ Ops.geluVjp 1 x ≤ 5 / 4) ∧
+  (∀ x : ℝ, Ops.geluVjp 1 (-x) = 1 - Ops.geluVjp 1 x)
+""",
+)
+
 ACT_BOUNDED_FORWARD = Claim(
     name="act_bounded_forward",
     used_by="rules.forward / rules.delta (act: tanh, silu, gelu; the BOUNDED_INPUT requirement that the input be O(1))",
-    statement=("tanh and SiLU as executed (`Ops.tanhAct`, `Ops.silu`; exact GELU needs the error function, which "
-               "Lean's Float lacks, so it has no executable op and is not covered; it behaves like SiLU). "
+    statement=("tanh, SiLU and exact GELU as executed (`Ops.tanhAct`, `Ops.silu`, `Ops.gelu` = x Phi(x), Phi the "
+               "standard normal CDF, `act_gelu_exact`). "
                "Per entry, deterministic: |tanh z| <= |z|, |tanh z| <= 1, |tanh z| >= |z| / (1 + |z|); "
-               "|silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|). Hence for a vector with every entry "
-               "bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1) and "
-               "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) (ms = mean square). So for an O(1)-bounded input "
+               "|silu z| <= |z|, |silu z| >= |z| / (1 + exp|z|); |gelu z| <= |z|, |gelu z| >= |z| Phi(-|z|). "
+               "Hence for a vector with every entry "
+               "bounded by R: ms(x) / (1 + R)^2 <= ms(tanh x) <= min(ms(x), 1), "
+               "ms(x) / (1 + exp R)^2 <= ms(silu x) <= ms(x) and Phi(-R)^2 ms(x) <= ms(gelu x) <= ms(x) "
+               "(ms = mean square). So for an O(1)-bounded input "
                "the output's scale is the input's up to constants (exponent x: the rule's [x]); for a large "
                "input tanh saturates at 1 (so [x] is only right for x <= 0, which is the BOUNDED_INPUT "
                "requirement). The two-sided bound needs |x_i| <= R for every entry; a Gaussian input has "
-               "unbounded entries, which this claim does not cover (it needs a tail bound)."),
+               "unbounded entries, which this claim does not cover (it needs a tail bound; for a Gaussian input "
+               "see act_silu_lower / act_gelu_lower)."),
     terms=((("x", F(1)),),),
     lean_identity="""
 (∀ z : ℝ, |Ops.tanhAct z| ≤ |z| ∧ |Ops.tanhAct z| ≤ 1 ∧ |z| / (1 + |z|) ≤ |Ops.tanhAct z|) ∧
   (∀ z : ℝ, |Ops.silu z| ≤ |z| ∧ |z| / (1 + Real.exp |z|) ≤ |Ops.silu z|) ∧
+  (∀ z : ℝ, |Ops.gelu z| ≤ |z| ∧ |z| * cdf (gaussianReal 0 1) (-|z|) ≤ |Ops.gelu z|) ∧
   ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), (∀ i, |x i| ≤ R) →
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ Ops.meanSquare n x ∧
     Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ≤ 1 ∧
     Ops.meanSquare n x / (1 + R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.tanhAct (x i)) ∧
     Ops.meanSquare n (fun i => Ops.silu (x i)) ≤ Ops.meanSquare n x ∧
-    Ops.meanSquare n x / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.silu (x i))
+    Ops.meanSquare n x / (1 + Real.exp R) ^ 2 ≤ Ops.meanSquare n (fun i => Ops.silu (x i)) ∧
+    Ops.meanSquare n (fun i => Ops.gelu (x i)) ≤ Ops.meanSquare n x ∧
+    cdf (gaussianReal 0 1) (-R) ^ 2 * Ops.meanSquare n x ≤ Ops.meanSquare n (fun i => Ops.gelu (x i))
 """,
     lean_scaling="""
 ∀ (N ξ : ℝ), 0 < N →
@@ -93,8 +130,8 @@ ACT_SIGMOID_FORWARD = Claim(
 ACT_BACKWARD_ADJOINT = Claim(
     name="act_backward_adjoint",
     used_by="rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations)",
-    statement=("`Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp` and `Ops.reluVjp` are the vector-Jacobian products "
-               "of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked "
+    statement=("`Ops.tanhVjp`, `Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp` and `Ops.reluVjp` are the "
+               "vector-Jacobian products of the executed activations (they are what torch autograd of `torch_ops.act` computes, checked "
                "by tests/test_lean_differential_elementwise.py): for every direction v, the derivative at t = 0 of "
                "t -> sum_i dy_i act(x_i + t v_i) is sum_i vjp(dy_i, x_i) v_i (HasDerivAt). ReLU needs x_i != 0 "
                "(at the kink torch's subgradient is 0, which is not a derivative). Deterministic. "
@@ -108,6 +145,8 @@ ACT_BACKWARD_ADJOINT = Claim(
       (∑ i, Ops.sigmoidVjp (dy i) (x i) * v i) 0 ∧
     HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.silu (x i + t * v i))
       (∑ i, Ops.siluVjp (dy i) (x i) * v i) 0 ∧
+    HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.gelu (x i + t * v i))
+      (∑ i, Ops.geluVjp (dy i) (x i) * v i) 0 ∧
     ((∀ i, x i ≠ 0) →
       HasDerivAt (fun t : ℝ => ∑ i, dy i * Ops.relu (x i + t * v i))
         (∑ i, Ops.reluVjp (dy i) (x i) * v i) 0)
@@ -118,20 +157,22 @@ ACT_BACKWARD = Claim(
     name="act_backward",
     used_by="rules.backward (act: gradient scale = the output gradient's)",
     statement=("The backward maps of the activations as executed (`Ops.reluVjp`, `Ops.tanhVjp`, "
-               "`Ops.sigmoidVjp`, `Ops.siluVjp`) multiply the incoming gradient entrywise by act'(x_i), a "
-               "number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 (silu; "
-               "the true supremum is about 1.1). Hence for every dy and x, ms(vjp) <= c^2 ms(dy) with "
-               "c = 1, 1, 1/4, 3/2 respectively. Deterministic. The rule's gradient exponent g is therefore an "
+               "`Ops.sigmoidVjp`, `Ops.siluVjp`, `Ops.geluVjp`) multiply the incoming gradient entrywise by "
+               "act'(x_i), a number bounded independent of x: |act'| <= 1 (relu, tanh), <= 1/4 (sigmoid), <= 3/2 "
+               "(silu; the true supremum is about 1.1), <= 5/4 (exact gelu, gelu' = Phi + x phi with |x| phi(x) "
+               "<= 1/4; the true supremum is about 1.13, `act_gelu_exact`). Hence for every dy and x, "
+               "ms(vjp) <= c^2 ms(dy) with c = 1, 1, 1/4, 3/2, 5/4 respectively. Deterministic. The rule's gradient "
+               "exponent g is therefore an "
                "upper bound; it is attained when act' is O(1) on a non-vanishing fraction of the entries "
-               "(an O(1) input; for a saturated tanh / sigmoid the gradient is smaller). Exact GELU has no "
-               "executable op and is not covered (|gelu'| <= 1.13)."),
+               "(an O(1) input; for a saturated tanh / sigmoid the gradient is smaller)."),
     terms=((("g", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (dy x : Fin n → ℝ),
   Ops.meanSquare n (fun i => Ops.reluVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.tanhVjp (dy i) (x i)) ≤ Ops.meanSquare n dy ∧
   Ops.meanSquare n (fun i => Ops.sigmoidVjp (dy i) (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n dy ∧
-  Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n dy
+  Ops.meanSquare n (fun i => Ops.siluVjp (dy i) (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n dy ∧
+  Ops.meanSquare n (fun i => Ops.geluVjp (dy i) (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n dy
 """,
     lean_scaling="""
 ∀ (N γ : ℝ), 0 < N →
@@ -141,21 +182,23 @@ ACT_BACKWARD = Claim(
 
 ACT_GAUSSIAN_MOMENTS = Claim(
     name="act_gaussian_moments",
-    used_by="constants.act_rms (unit-scaling constants of tanh / silu / sigmoid: provable brackets for the quadrature)",
+    used_by=("constants.act_rms (unit-scaling constants of tanh / silu / sigmoid / gelu: provable brackets for the "
+             "quadrature)"),
     statement=("For a Gaussian pre-activation z ~ N(0, v) (the unit-scaling assumption of constants.py) and the "
-               "activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v (|act z| <= |z|, "
-               "`act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = "
+               "activations as executed: E[tanh(z)^2] <= min(v, 1); E[silu(z)^2] <= v and E[gelu(z)^2] <= v "
+               "(|act z| <= |z|, `act_bounded_forward`); and sigmoid(z) = 1/2 + tanh(z/2)/2, so E[sigmoid(z)^2] = "
                "1/4 + E[tanh(z/2)^2] / 4 (the cross term is the mean of an odd function under a symmetric "
                "law), which lies in [1/4, 1]. These are brackets, not the constants: tanh, silu and gelu have "
                "no closed-form E[act^2] (it is a Gaussian integral that constants.py evaluates by "
                "quadrature); the brackets make that quadrature checkable (tests/test_claims_elementwise.py). "
-               "Only relu's constant is exact: `act_relu_forward`. Exact GELU has no executable op (no erf "
-               "in Float) and is not covered. No exponent reading."),
+               "Only relu's constant is exact: `act_relu_forward` (two-sided Gaussian brackets for silu and gelu: "
+               "`act_silu_lower`, `act_gelu_lower`). No exponent reading."),
     terms=(),
     lean_identity="""
 ∀ (v : NNReal),
   ∫ z, (Ops.tanhAct z) ^ 2 ∂(gaussianReal 0 v) ≤ min (v : ℝ) 1 ∧
   ∫ z, (Ops.silu z) ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) ∧
+  ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v) ≤ (v : ℝ) ∧
   ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v)
     = 1 / 4 + (∫ z, (Ops.tanhAct (z / 2)) ^ 2 ∂(gaussianReal 0 v)) / 4 ∧
   1 / 4 ≤ ∫ z, (Ops.sigmoid z) ^ 2 ∂(gaussianReal 0 v) ∧
@@ -166,22 +209,23 @@ ACT_GAUSSIAN_MOMENTS = Claim(
 ACT_LIPSCHITZ = Claim(
     name="act_lipschitz",
     used_by="rules.delta (act: the change of the output is bounded by the change of the input)",
-    statement=("The activations as executed (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`) are Lipschitz: "
-               "|act(a) - act(b)| <= c |a - b| with c = 1, 1, 1/4, 3/2 (the same constants as the derivative "
-               "bounds of `act_backward`; the true Lipschitz constant of silu is about 1.1). Hence the change of "
+    statement=("The activations as executed (`Ops.relu`, `Ops.tanhAct`, `Ops.sigmoid`, `Ops.silu`, `Ops.gelu`) are "
+               "Lipschitz: |act(a) - act(b)| <= c |a - b| with c = 1, 1, 1/4, 3/2, 5/4 (the same constants as the "
+               "derivative bounds of `act_backward`; the true Lipschitz constants of silu and gelu are about 1.1 and "
+               "1.13). Hence the change of "
                "an activation's output caused by a change d of its input obeys, for every x and d: "
                "ms(act(x + d) - act(x)) <= c^2 ms(d). Deterministic, no assumption on the size of d (a large "
                "change saturates tanh / sigmoid and is smaller). The delta rule's [dx] is therefore an upper "
                "bound, attained when act' is O(1) on a non-vanishing fraction of the entries (for sigmoid the "
-               "constant 1/4 is the maximum of act', at x = 0). Exact GELU has no executable op and is not "
-               "covered (its Lipschitz constant is about 1.13)."),
+               "constant 1/4 is the maximum of act', at x = 0)."),
     terms=((("dx", F(1)),),),
     lean_identity="""
 ∀ (n : ℕ) (x d : Fin n → ℝ),
   Ops.meanSquare n (fun i => Ops.relu (x i + d i) - Ops.relu (x i)) ≤ Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.tanhAct (x i + d i) - Ops.tanhAct (x i)) ≤ Ops.meanSquare n d ∧
   Ops.meanSquare n (fun i => Ops.sigmoid (x i + d i) - Ops.sigmoid (x i)) ≤ (1 / 4) ^ 2 * Ops.meanSquare n d ∧
-  Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n d
+  Ops.meanSquare n (fun i => Ops.silu (x i + d i) - Ops.silu (x i)) ≤ (3 / 2) ^ 2 * Ops.meanSquare n d ∧
+  Ops.meanSquare n (fun i => Ops.gelu (x i + d i) - Ops.gelu (x i)) ≤ (5 / 4) ^ 2 * Ops.meanSquare n d
 """,
     lean_scaling="""
 ∀ (N δ : ℝ), 0 < N →
@@ -853,7 +897,7 @@ EXPAND_FORWARD = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
+    ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,
@@ -866,7 +910,8 @@ CLAIMS: tuple[Claim, ...] = (
 
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ("gaussian_relu_sq", "integral_odd_gaussian", "Ops.residualStack_eq",
-                                   "Ops.lerpMix_real",
+                                   "Ops.lerpMix_real", "Ops.gelu_real", "Ops.geluVjp_real",
+                                   "Gelu.hasDerivAt_normCdf", "Gelu.normCdf_add_neg", "Gelu.normCdf_eq_integral",
                                    # the earlier independence versions of the weakened (pairwise-uncorrelated)
                                    # identities, proved as corollaries of the new ones
                                    "add_forward_identity_of_indep", "lerp_forward_identity_of_indep",

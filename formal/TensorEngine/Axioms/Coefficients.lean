@@ -18,5 +18,6 @@ namespace TensorEngine
 #print axioms Coefficients.MlpTanhAdam.nonzero
 #print axioms Coefficients.MlpSiluSgd.nonzero
 #print axioms Coefficients.MlpSigmoidMuon.nonzero
+#print axioms Coefficients.MlpGeluAdam.nonzero
 
 end TensorEngine

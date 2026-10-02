@@ -11,9 +11,20 @@
    * `Proofs/RuleCheck/Sweep.lean`: `solve.evaluate`'s whole propagation, residual streams at their fixed point;
    * `Proofs/RuleCheck/Lower.lean`, `Lower2.lean`: the forward exponents attained (lower bounds), for the norms'
      deltas; a concatenation's scale and the flat update's rank from below;
+   * `Proofs/RuleCheck/Link3.lean` ... `Link9.lean`, `NormLip.lean`, `LinkNorm.lean`: the per-op hypotheses
+     (FwdHyp, DeltaHyp, BwdHyp, LowHyp) derived from the proven claim identities for the executed ops (quantities:
+     expected mean squares of random tensors); `LinkNode.lean`, `LinkMlp2.lean`: the MLP corollary with every
+     per-op claim so discharged (`mlp2_relu_adam_bounds_real`); `LinkBundles.lean`, `LinkContract.lean`: the other
+     corollaries' bundles; `LinkActions.lean`: the independent and flat (Muon) update actions;
    * `Proofs/RuleCheck/Concrete.lean`, `ConcreteAttn.lean`, `ConcreteDeep.lean`: the derived exponents of three
      concrete networks (an MLP, an attention block, a deep pre-norm transformer with its residual stream) as upper
-     bounds, computed by the kernel, given only the claims. -/
+     bounds, computed by the kernel, given only the claims;
+   * `ConcreteMuon.lean`, `ConcreteNgpt.lean`: the same for the MLP with Muon (plain and rank-capped) and for nGPT's
+     normalised residual stream (`SweepConvDepth.lean`: its head stream bound derived block by block); `SweepConv.lean`,
+     `SweepSlow.lean`: when the stream loop converges (exact condition,
+     a bound from monotonicity in a finite set, no bound in terms of the graph alone); `LowerConcat.lean`,
+     `ConcreteCatNorm.lean`: lower bounds carried through concatenations; `Violated.lean`: runs past a violated
+     requirement (sound where no violation is upstream; not in general downstream). -/
 import TensorEngine.Generated.RuleCheck
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.RuleCheck.Backward
@@ -25,6 +36,15 @@ import TensorEngine.Proofs.RuleCheck.ChannelGraph
 import TensorEngine.Proofs.RuleCheck.Graph
 import TensorEngine.Proofs.RuleCheck.Sweep
 import TensorEngine.Proofs.RuleCheck.ConcreteDeep
+-- round 3, Half B: Muon and nGPT corollaries, the stream loop's convergence, concat in the lower propagation, runs
+-- past a violated requirement
+import TensorEngine.Proofs.RuleCheck.ConcreteMuon
+import TensorEngine.Proofs.RuleCheck.ConcreteNgpt
+import TensorEngine.Proofs.RuleCheck.SweepConvDepth
+import TensorEngine.Proofs.RuleCheck.SweepSlow
+import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
+-- round 3, Half A: the per-op hypotheses derived from the proven claims, the MLP corollary with them
+import TensorEngine.Proofs.RuleCheck.LinkContract
 
 open MeasureTheory ProbabilityTheory
 
@@ -40,5 +60,8 @@ theorem rule_model_forward_graph_from_claims_identity_holds : rule_model_forward
 
 theorem rule_model_evaluate_sound_identity_holds : rule_model_evaluate_sound_identity :=
   fun _ _ hr q ops nIn vals S k h hin hnode => Rules.evaluate_sound hr q ops nIn vals S k h hin hnode
+
+theorem rule_model_mlp2_real_identity_holds : rule_model_mlp2_real_identity :=
+  by intro _ _ hr _ _ _ _ _ _ _ M hM; exact Rules.mlp2_relu_adam_bounds_real hr M hM
 
 end TensorEngine

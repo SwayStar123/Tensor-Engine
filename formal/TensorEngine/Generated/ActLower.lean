@@ -3,8 +3,10 @@
 import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.OpsReal.Gelu
 import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.ActLower.Check
+import TensorEngine.Proofs.ActLower.CdfCheck
 
 open MeasureTheory ProbabilityTheory
 
@@ -69,7 +71,43 @@ def act_backward_lower_scaling : Prop :=
       ((1 : ℝ) / 8) * (N ^ ((1 : ℝ) * γ)) ^ 2
         ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
 
-/-- Two-sided rational brackets for the Gaussian moments of the executed activations, valid over a box of variances: if the rational test `ActLower.bracketOk k a b lo hi` passes (Proofs/ActLower/Check.lean, exact Rat arithmetic, no irrational number computed) then lo <= m_k(v) <= hi for EVERY real v in [a, b], where m_k(v) is E[phi(z)^2] (tanhSq, siluSq, sigmoidSq) or E[phi'(z)^2] (reluD, tanhD, sigmoidD, siluD) for z ~ N(0, v). The closed-form bounds behind the tests (each monotone in v, checked at the weaker box end; square roots checked by squaring): tanh^2 in [v/(1+3v), 1 - 1/sqrt(1+2v)]; silu^2 in [v/4, v/2]; sigmoid^2 in [1/4 + v/(4(4+3v)), 1/2 - 1/(4 sqrt(1+v/2))]; relu'^2 = 1/2 (v > 0); tanh'^2 in [1/sqrt(1+4v), (1+2v)/(1+3v)]; sigmoid'^2 in [1/(16 sqrt(1+v)), (2+v)/(8(4+3v))]; silu'^2 in [1/8, 9/4]. At v = 1 (quadrature in brackets): tanh^2 0.394 in [0.25, 0.423]; silu^2 0.356 in [0.25, 0.5]; sigmoid^2 0.293 in [0.286, 0.296]; tanh'^2 0.464 in [0.447, 0.75]; sigmoid'^2 0.0448 in [0.0442, 0.0536]; silu'^2 0.380 in [0.125, 2.25]. The brackets are crude where the theory is (silu', the tanh lower bound: only the second and fourth moments enter), never fitted. No exponent reading.
+/-- Exact GELU as executed (`Ops.gelu` = x Phi(x), Phi the standard normal CDF, `act_gelu_exact`). (1) Gaussian z ~ N(0, v), every v >= 0: v/4 <= E[gelu(z)^2] <= v/2, exactly from the symmetry of the law: gelu(z)^2 + gelu(-z)^2 = z^2 (Phi^2 + (1 - Phi)^2) (Phi(-z) = 1 - Phi(z)) and 1/2 <= Phi^2 + (1 - Phi)^2 <= 1. (2) Any law (X in L^4) and any R > 0: (E[X^2] - E[X^4]/R^2) Phi(-R)^2 <= E[gelu(X)^2] (|gelu x| >= |x| Phi(-R) for |x| <= R; the minorant x^2 - x^4/R^2 is negative for |x| > R). Exponent reading: for a Gaussian (symmetric) input of ANY exponent x the output's mean square is between N^(2x)/4 and N^(2x)/2, so the rule's [x] is attained with constant 1/4 (as for silu, `act_silu_lower`: a large symmetric input behaves like relu). The quadrature value at v = 1 is about 0.425.
+    Used by: ATTAINS (act forward, gelu: the [x] term of `act_bounded_forward` is attained, at every input scale for a symmetric input); coefficient certificates (`act_gaussian_brackets`, moment geluSq). -/
+def act_gelu_lower_identity : Prop :=
+  (∀ (v : NNReal),
+      ((1 : ℝ) / 4) * (v : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v) ∧
+        ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v) ≤ ((1 : ℝ) / 2) * (v : ℝ)) ∧
+    ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (X : Ω → ℝ) (R : ℝ), MemLp X 4 → 0 < R →
+      ((∫ ω, (X ω) ^ 2) - (∫ ω, (X ω) ^ 4) / R ^ 2) * cdf (gaussianReal 0 1) (-R) ^ 2 ≤ ∫ ω, (Ops.gelu (X ω)) ^ 2
+
+/-- Exponent reading of `act_gelu_lower_identity` (coefficients generated from the engine). -/
+def act_gelu_lower_scaling : Prop :=
+  ∀ (N ξ : ℝ), 0 < N →
+    ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * ξ)) ^ 2 ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ∧
+      ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal) ≤ ((1 : ℝ) / 2) * (N ^ ξ) ^ 2
+
+/-- The executed GELU backward (`Ops.geluVjp` = dy gelu'(x), gelu' = Phi + x phi, `act_gelu_exact`). (1) For an incoming gradient G independent of the pre-activation X (both measurable; at init: gradient independence), E[geluVjp(G, X)^2] = E[G^2] E[gelu'(X)^2] exactly. (2) Gaussian z ~ N(0, v), every v >= 0: 1/4 <= E[gelu'(z)^2] <= 13/16, from gelu'(-z) = 1 - gelu'(z) (so gelu'(z)^2 + gelu'(-z)^2 = a^2 + (1 - a)^2 >= 1/2) and -1/4 <= gelu' <= 5/4 (so a^2 + (1 - a)^2 <= 13/8). Exponent reading: with E[G^2] = N^(2 gamma), E[vjp^2] >= (1/4) N^(2 gamma) at every input scale (no saturation, like relu and silu): the rule's [g] is attained. The quadrature value at v = 1 is about 0.456 (and tends to 1/4 as v -> 0: gelu'(0) = 1/2).
+    Used by: ATTAINS (act backward, gelu: the [g] term of `act_backward` is attained); coefficient certificates (`act_gaussian_brackets`, moment geluD). -/
+def act_gelu_backward_lower_identity : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] (G X : Ω → ℝ), Measurable G → Measurable X → IndepFun G X →
+      ∫ ω, (Ops.geluVjp (G ω) (X ω)) ^ 2 = (∫ ω, (G ω) ^ 2) * ∫ ω, (Ops.geluVjp 1 (X ω)) ^ 2) ∧
+    ∀ v : NNReal, ((1 : ℝ) / 4) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ∧
+      ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) ≤ 13 / 16
+
+/-- Exponent reading of `act_gelu_backward_lower_identity` (coefficients generated from the engine). -/
+def act_gelu_backward_lower_scaling : Prop :=
+  ∀ (N γ ξ : ℝ), 0 < N →
+    ((1 : ℝ) / 4) * (N ^ ((1 : ℝ) * γ)) ^ 2
+      ≤ (N ^ γ) ^ 2 * ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 ((N ^ ξ) ^ 2).toNNReal)
+
+/-- SiLU and exact GELU as executed (`Ops.silu` = x sigma(x), `Ops.gelu` = x Phi(x)) under a centred Gaussian z ~ N(0, v), every v >= 0: E|silu(z)| = E|gelu(z)| = E|z| / 2, exactly. Both are x s(x) with 0 <= s <= 1 and s(-x) = 1 - s(x), so |act(z)| + |act(-z)| = |z| (s(z) + s(-z)) = |z|, and the law is symmetric. With E|z| = sqrt(2 v / pi) (the Gaussian absolute moment, proved as `Updates.integral_abs_gaussianReal`, formal/TensorEngine/Proofs/Updates.lean, v > 0) the mean |.| is sqrt(v / (2 pi)), monotone in v. No exponent reading.
+    Used by: coefficient certificates (the mean |.| of a silu / gelu layer's output, which an Adam step-1 coefficient bound needs: E|phi(z)| = sqrt(v / (2 pi)) for z ~ N(0, v)). -/
+def act_abs_mean_identity : Prop :=
+  ∀ (v : NNReal),
+    ∫ z, |Ops.silu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2 ∧
+      ∫ z, |Ops.gelu z| ∂(gaussianReal 0 v) = (∫ z, |z| ∂(gaussianReal 0 v)) / 2
+
+/-- Two-sided rational brackets for the Gaussian moments of the executed activations, valid over a box of variances: if the rational test `ActLower.bracketOk k a b lo hi` passes (Proofs/ActLower/Check.lean, exact Rat arithmetic, no irrational number computed) then lo <= m_k(v) <= hi for EVERY real v in [a, b], where m_k(v) is E[phi(z)^2] (tanhSq, siluSq, sigmoidSq, geluSq) or E[phi'(z)^2] (reluD, tanhD, sigmoidD, siluD, geluD) for z ~ N(0, v), gelu the exact GELU x Phi(x). The closed-form bounds behind the tests (each monotone in v, checked at the weaker box end; square roots checked by squaring): tanh^2 in [v/(1+3v), 1 - 1/sqrt(1+2v)]; silu^2 in [v/4, v/2]; sigmoid^2 in [1/4 + v/(4(4+3v)), 1/2 - 1/(4 sqrt(1+v/2))]; relu'^2 = 1/2 (v > 0); tanh'^2 in [1/sqrt(1+4v), (1+2v)/(1+3v)]; sigmoid'^2 in [1/(16 sqrt(1+v)), (2+v)/(8(4+3v))]; silu'^2 in [1/8, 9/4]; gelu^2 in [v/4, v/2]; gelu'^2 in [1/4, 13/16]. At v = 1 (quadrature in brackets): tanh^2 0.394 in [0.25, 0.423]; silu^2 0.356 in [0.25, 0.5]; sigmoid^2 0.293 in [0.286, 0.296]; tanh'^2 0.464 in [0.447, 0.75]; sigmoid'^2 0.0448 in [0.0442, 0.0536]; silu'^2 0.380 in [0.125, 2.25]; gelu^2 0.425 in [0.25, 0.5]; gelu'^2 0.456 in [0.25, 0.8125]. The brackets are crude where the theory is (silu', the tanh lower bound: only the second and fourth moments enter), never fitted. No exponent reading.
     Used by: coefficient certificates (atoms for E phi(sqrt(q) Z)^2 and E phi'(sqrt(q) Z)^2 over a box of q: `act_lower.gaussian_bracket` computes the enclosure, `ActLower.bracketOk` checks it); tests/test_claims_act_lower.py (the quadrature constants of constants.py lie inside). -/
 def act_gaussian_brackets_identity : Prop :=
   ∀ (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b →
@@ -93,15 +131,28 @@ def act_gaussian_brackets_identity : Prop :=
         ∫ z, (Ops.sigmoidVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
     (ActLower.bracketOk .siluD a b lo hi = true →
       (lo : ℝ) ≤ ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
-        ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi)
+        ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+    (ActLower.bracketOk .geluSq a b lo hi = true →
+      (lo : ℝ) ≤ ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+        ∫ z, (Ops.gelu z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi) ∧
+    (ActLower.bracketOk .geluD a b lo hi = true →
+      (lo : ℝ) ≤ ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ∧
+        ∫ z, (Ops.geluVjp 1 z) ^ 2 ∂(gaussianReal 0 v.toNNReal) ≤ hi)
 
-/-- The Gaussian-process kernel recursion `Limits.kernel` (q_0 = sigma^2 q0, q_{l+1} = sigma^2 E phi(sqrt(q_l) Z)^2, the variance of layer l+1's pre-activations in the width limit, `mlp_limit`) is positive at every depth l, for sigma != 0, q0 > 0 and any continuous phi with polynomial growth (|phi y| <= C (1 + |y|^p)) that is not identically zero: phi^2 is positive on a nonempty open set, which N(0, q) charges for q > 0 (Mathlib: Lebesgue measure is absolutely continuous w.r.t. `gaussianReal`), and integrable by the growth bound. In particular for the executed activations relu, tanh, sigmoid and silu. Positivity only: the constants are the brackets above. No exponent reading.
+/-- Rational brackets of the standard normal CDF Phi = `cdf (gaussianReal 0 1)` over a box of arguments: if the rational test `ActLower.cdfOk m a b lo hi` passes (Proofs/ActLower/CdfCheck.lean, exact Rat arithmetic) then lo <= Phi(v) <= hi for EVERY real v in [a, b]. Behind the test: Phi(q) = 1/2 + I(q)/sqrt(2 pi), I(q) = integral of exp(-t^2/2) over [0, q] (Phi' = phi, `act_gelu_exact`); the Maclaurin partial sums of exp(-u) alternate around it for u >= 0 (proved by induction: (-1)^n (exp(-t^2/2) - P_n(t)) has derivative t (-1)^(n-1) (exp(-t^2/2) - P_(n-1)(t)) and vanishes at 0), so I(q) lies between the integrated partial sums with 2m and 2m + 1 terms (q >= 0); sqrt(2 pi) in [2.506628274631, 2.506628274632] from pi's 20-digit bounds; Phi(-q) = 1 - Phi(q); Phi increasing. With m = 30 the brackets are tight to ~1e-12 for |q| <= 4 (e.g. Phi(1) in [0.84134474, 0.84134475]); valid but loose beyond. No exponent reading.
+    Used by: a coefficient-checker atom for values of the standard normal CDF (e.g. a relu layer's change with a shifted pre-activation, E[W relu(Z + aW + b)] = a Phi(b / sqrt(q + a^2))); not yet read by any certificate. `act_lower.cdf_ok` / `cdf_bracket` mirror the check. -/
+def normal_cdf_brackets_identity : Prop :=
+  ∀ (m : ℕ) (a b lo hi : ℚ) (v : ℝ), (a : ℝ) ≤ v → v ≤ b → ActLower.cdfOk m a b lo hi = true →
+    (lo : ℝ) ≤ cdf (gaussianReal 0 1) v ∧ cdf (gaussianReal 0 1) v ≤ hi
+
+/-- The Gaussian-process kernel recursion `Limits.kernel` (q_0 = sigma^2 q0, q_{l+1} = sigma^2 E phi(sqrt(q_l) Z)^2, the variance of layer l+1's pre-activations in the width limit, `mlp_limit`) is positive at every depth l, for sigma != 0, q0 > 0 and any continuous phi with polynomial growth (|phi y| <= C (1 + |y|^p)) that is not identically zero: phi^2 is positive on a nonempty open set, which N(0, q) charges for q > 0 (Mathlib: Lebesgue measure is absolutely continuous w.r.t. `gaussianReal`), and integrable by the growth bound. In particular for the executed activations relu, tanh, sigmoid and silu. Positivity only: the constants are the brackets above. Also for the exact GELU (`Ops.gelu`). No exponent reading.
     Used by: Limits (`mlp_limit` / `mlp_second_moment`: the kernel q_l is positive at every depth, so the GP limit's pre-activations never degenerate to 0); nondegeneracy of init-forward witness paths through activations. -/
 def act_kernel_pos_identity : Prop :=
   (∀ (σ q0 : ℝ) (φ : ℝ → ℝ) (C : ℝ) (p : ℕ), σ ≠ 0 → 0 < q0 → Continuous φ →
       (∀ y, |φ y| ≤ C * (1 + |y| ^ p)) → (∃ z, φ z ≠ 0) → ∀ l, 0 < Limits.kernel σ φ q0 l) ∧
     ∀ (σ q0 : ℝ), σ ≠ 0 → 0 < q0 → ∀ l,
       0 < Limits.kernel σ Ops.relu q0 l ∧ 0 < Limits.kernel σ Ops.tanhAct q0 l ∧
-        0 < Limits.kernel σ Ops.sigmoid q0 l ∧ 0 < Limits.kernel σ Ops.silu q0 l
+        0 < Limits.kernel σ Ops.sigmoid q0 l ∧ 0 < Limits.kernel σ Ops.silu q0 l ∧
+        0 < Limits.kernel σ Ops.gelu q0 l
 
 end TensorEngine
