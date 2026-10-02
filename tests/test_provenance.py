@@ -72,3 +72,28 @@ def test_gaussian_product_resets_own_parities():
     assert par["W_proj"] == {"W_proj": -1, "W_proj~": -1, "embed": -1}        # x's own-values key reset
     # e + W e: odd under the exact flip of embed (both terms flip), which the own-values keys alone would miss
     assert par_merge({"embed": -1, "embed~": -1}, par["W_proj"])["embed"] == -1
+
+
+def test_odd_activations_keep_parity_sin_included():
+    """A tied head reading h * phi(h) of its own embedding h: for an odd phi (tanh, sin) the product is even under
+    the embedding's sign flip, so E[w h phi(h)] = 0 and the head's init contraction is a CLT sum (forward n^-1/2).
+    sin is odd (`activations.Activation.odd`, checked against torch); before the registry only tanh and the
+    identity were, so this graph read sin's output as mixed parity and the head as coherent (forward 1)."""
+    import torch
+
+    from tensor_engine import Graph, derive_for
+
+    def tied(fn):
+        g = Graph()
+        vocab, d = g.dim("vocab"), g.dim("d", width=1)
+        h = g.linear(g.input("tokens", vocab), d, "E")
+        g.loss(g.linear(g.norm(g.mul(h, g.act(h, fn), "s"), "n", gain=False), vocab, "head", shared="E"))
+        return g
+    for fn in ("sin", "tanh"):
+        (c,) = init_coherence(tied(fn))
+        assert not c.coherent, fn
+        assert str(derive_for(tied(fn), ADAM).forward["head"]) == "n^(-1/2)"
+    (c,) = init_coherence(tied("silu"))                    # not odd: h * silu(h) has a nonzero mean
+    assert c.coherent
+    w = torch.randn(1_000_000, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    assert abs((w * w * torch.sin(w)).mean().item()) < 5e-3 < (w * w * torch.nn.functional.silu(w)).mean().item()

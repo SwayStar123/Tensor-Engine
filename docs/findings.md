@@ -82,6 +82,13 @@ each with a test:
   traced model in the goldens does this.
 - **A size-changing `Graph.slice` is refused by the executor** with a clear `NotImplementedError` (it failed
   in a reshape): the slice records neither which features it keeps nor which positions it folds in.
+- **sin keeps parity (provenance).** The init-parity analysis treated only tanh and the identity as odd
+  (`provenance.ODD_ACTS`); each activation now declares its oddness (`Activation.odd`, checked against torch),
+  and sin is odd. This changed in the registry's stage 1 commit (7a5ebd7), which should have been a pure
+  restructuring; no golden graph has sin on a coherence path, so the dumps did not move. It matters for a tied
+  head reading an even function of its own embedding: for h * sin(h) the head's init contraction is a CLT sum
+  (E[w^2 sin w] = 0), forward n^-1/2, where the old reading (sin mixed) said coherent, forward 1
+  (`tests/test_provenance.py::test_odd_activations_keep_parity_sin_included`).
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
