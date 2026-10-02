@@ -344,12 +344,14 @@ class Graph:
 
     @staticmethod
     def stream_of(t: Tensor) -> Tensor:
-        """The stream-start tensor that ``t`` is a (typical-layer) view of."""
-        op = t.producer
-        if op is not None and op.kind == "stream":
+        """The stream-start tensor that ``t`` is a (typical-layer) view of: the output of a stream-starting op,
+        reached through the stream input (input 0) of the ops updating it (`Primitive.stream_role`)."""
+        from .primitives import of
+        role = of(t.producer).stream_role if t.producer is not None else None
+        if role == "start":
             return t
-        if op is not None and op.kind == "residual":
-            return Graph.stream_of(op.inputs[0])
+        if role == "update":
+            return Graph.stream_of(t.producer.inputs[0])
         raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
 
     def require_unit(self, t: Tensor) -> None:

@@ -1,0 +1,79 @@
+"""contract: scaled inner products of two activations over ``over`` for every (query, key) pair of positions (e.g.
+attention scores); the ``factor`` is fused, as in attention kernels."""
+from __future__ import annotations
+
+import math
+
+from .. import provenance
+from ..assumptions import Coherence
+from .base import Primitive
+
+
+class Contract(Primitive):
+    kind = "contract"
+    output_factor = True
+
+    def carried(self, op):
+        return ()                           # a new space (scores over pairs of positions)
+
+    # ----- structural zeros: a . b ---------------------------------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0] or z[1]
+
+    def backward_zero(self, op, z, pz):
+        return [z[1], z[0]], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
+
+    # ----- parities ------------------------------------------------------------------------------------------------
+    def init_parity(self, op, xs, sweep):
+        a, b = op.inputs
+        if not provenance.grows(op.attrs["over"]):
+            return provenance.par_mul(xs[0], xs[1])
+        coherent = not provenance.odd_product(xs[0], xs[1])
+        if a is b:
+            reason = "an operand with itself"
+        elif coherent:
+            shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
+            reason = "operands share " + (", ".join(shared) if shared else "no random source (deterministic)")
+        else:
+            reason = "odd under " + ", ".join(k[:-1] + " (own values)" if k.endswith(provenance.OWN) else k
+                                              for k in provenance.odd_sources(xs[0], xs[1]))
+        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent or a is b,
+                                                             reason, a is b))
+        return {}                           # an LLN limit is deterministic
+
+    def change_coherence(self, op, trained, assumptions):
+        if not provenance.grows(op.attrs["over"]):
+            return None
+        q, k = op.inputs
+        derived = Coherence.ALIGNED if (trained[q.name] or trained[k.name]) else Coherence.INDEPENDENT
+        reason = "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"
+        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
+                                          assumptions.activation_alignment, reason)
+
+    # ----- execution -----------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        from .. import torch_ops
+        return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
+
+    def predict(self, op, xs, ctx):
+        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), 0.0
+
+    def base_factor(self, op, value, ctx):
+        """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
+        return value / math.sqrt(math.prod(ctx.base_size(d) for d in op.attrs["over"]))
+
+    def limit(self, op, model, xs, layer, name):
+        a, b = xs
+        axes = ("B", "P", "K") + tuple(op.output.dims)
+        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
+        fn = model.fn(op)
+        node = model.tape.bilinear(fn, a, b, axes, moment=grows, name=name)
+        f = model.factor(op)
+        if grows and model.at_init and node.value.is_zero:
+            best = model.moment_fluctuation(fn, a.value, b.value, grows)
+            if best is not None:
+                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
+        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node

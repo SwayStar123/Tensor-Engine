@@ -15,8 +15,8 @@ Inputs are built by their declared encoding (`Graph.input`): token ids one-hot o
 the one-hot position index (for learned position embeddings), or dense features passed in.
 The loss is cross-entropy.
 
-What each op kind does (its execution, parameter init, init-RMS prediction and base constants) is its
-entry in the registry `torch_ops.EXECUTIONS`; the repeated blocks come from `roles.blocks`.
+What each op kind does (its execution, parameter init, init-RMS prediction and base constants) is the
+execution half of its primitive (`tensor_engine.primitives`); the repeated blocks come from `roles.blocks`.
 """
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ from .graph import Graph, Op, Tensor
 from .parameterize import Rule
 from . import roles
 from . import torch_ops as ops
+from .primitives import of
 from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
@@ -73,7 +74,7 @@ class GraphModel(torch.nn.Module):
         self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
         self.base_multiplier: dict[str, float] = {}
         if unit:
-            self.base_multiplier = {op.param.name: ops.execution(op).base_gain(op, self.ctx)
+            self.base_multiplier = {op.param.name: of(op).base_gain(op, self.ctx)
                                     for op in graph.ops if op.param is not None}
         self.params = torch.nn.ParameterDict()
         for op in graph.ops:
@@ -135,8 +136,8 @@ class GraphModel(torch.nn.Module):
 
         def run(op, layer):
             xs = [(1.0, 0.0) if unit_inputs else state[t] for t in op.inputs]
-            y = ops.predict(op, xs, ctx)
-            if make_unit and ops.execution(op).unit_constant and y[0] > 0:
+            y = of(op).predict(op, xs, ctx)
+            if make_unit and of(op).unit_constant and y[0] > 0:
                 self.op_scale[(op, layer)] = 1.0 / y[0]
             y = (y[0] * self.op_scale.get((op, layer), 1.0), y[1])
             state[op.output] = y
@@ -163,7 +164,7 @@ class GraphModel(torch.nn.Module):
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
         shape = [self.shape.size(self.graph, d.name) for d in op.param.shape]
         scale = self._init_scale(op)
-        value = torch.zeros(shape) if scale is None else ops.execution(op).init(op, shape, scale, self.ctx)
+        value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
     def multiplier(self, name: str) -> float:
@@ -171,11 +172,11 @@ class GraphModel(torch.nn.Module):
 
     def factor(self, op: Op) -> float:
         """The op's fused multiplier: fixed, or derived (relative to the base shape) times the op's base
-        value (`torch_ops.Execution.base_factor`)."""
+        value (`Primitive.base_factor`)."""
         fixed = op.attrs["factor"]
         if fixed is not None:
             return fixed.value(self.shape.ratios)
-        return ops.execution(op).base_factor(op, self.factors[op.output.name], self.ctx)
+        return of(op).base_factor(op, self.factors[op.output.name], self.ctx)
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, values: dict) -> None:
@@ -228,7 +229,7 @@ class GraphModel(torch.nn.Module):
         w = None
         if op.param is not None:
             w = self.params[self.key(op.param.name, layer)] * self.multiplier(op.param.name)
-        out = ops.run(op, xs, w, self.ctx)
+        out = of(op).run(op, xs, w, self.ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]
         values[op.output] = out

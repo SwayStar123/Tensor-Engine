@@ -1,9 +1,10 @@
-"""GraphModel's execution of a graph (`torch_ops.EXECUTIONS`, `roles`): structure read from the graph, not
-from names or fixed axes."""
+"""GraphModel's execution of a graph (the primitives' execution halves, `roles`): structure read from the graph,
+not from names or fixed axes."""
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, derive_for, parameterize, torch_ops
+from tensor_engine import Graph, Mono, derive_for, parameterize
+from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM
 from tensor_engine.torch_model import GraphModel, Shape
 
@@ -61,8 +62,8 @@ def test_inputs_follow_their_encoding():
     torch.manual_seed(0)
     model = _model(g, Shape({"feats": 16, "ctx": 5, "vocab": 8, "d": 8}, {"width": 1.0}, {}))
     ops = {op.output.name: op for op in g.ops}
-    assert torch_ops.execution(ops["W_f"]).base_gain(ops["W_f"], model.ctx) == 0.25   # CLT
-    assert torch_ops.execution(ops["W_p"]).base_gain(ops["W_p"], model.ctx) == 1.0                  # one column
+    assert of(ops["W_f"]).base_gain(ops["W_f"], model.ctx) == 0.25   # CLT
+    assert of(ops["W_p"]).base_gain(ops["W_p"], model.ctx) == 1.0    # one column
     tokens = torch.zeros(2, 5, dtype=torch.long)
     with pytest.raises(ValueError, match="inputs="):
         model(tokens)
@@ -131,7 +132,7 @@ def test_rope_rotates_the_last_dim_for_any_number_of_feature_dims(features):
     sizes = (2, 3, 4)[:features - 1] + (8,)
     torch.manual_seed(0)
     v = torch.randn(2, 5, *sizes)
-    y = torch_ops.run(out.producer, [v], None, None)
+    y = of(out.producer).run(out.producer, [v], None, None)
     T, d = v.shape[1], v.shape[-1]
     inv = 10000.0 ** (-torch.arange(0, d, 2, dtype=v.dtype) / d)
     ang = torch.arange(T, dtype=v.dtype)[:, None] * inv[None]

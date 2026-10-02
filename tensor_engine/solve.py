@@ -43,13 +43,13 @@ from math import gcd
 import numpy as np
 from scipy.optimize import linprog
 
-from . import rules
+from . import primitives, rules
 from .assumptions import Beta, GradientScale, Stated, Structure
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .rules import Assumptions, Channel, ParamScales
 
-STREAM_OPS = ("stream", "residual")
+STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
 CHANNELS = tuple(Channel)   # equal to the strings "shared", "local", "prop"
 NO_CHANGE = {c: None for c in CHANNELS}
 
@@ -100,7 +100,7 @@ class Derivation:
         CompleteP's "lazy" regime). Entries: the offending change."""
         result = {}
         for t in self.graph.tensors.values():
-            if t.producer is None or t.producer.kind in STREAM_OPS:
+            if t.producer is None or _in_stream(t.producer):
                 continue
             natural = self.forward[t.name].min(ONE)
             total, own = self.delta[t.name], self.own[t.name]
@@ -203,7 +203,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str])
         fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
         terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
 
-        if op.kind in STREAM_OPS:
+        if _in_stream(op):
             stream = graph.stream_of(out).name
             S = Affine.var(Var("S", stream))
             for term in (t for c in CHANNELS for t in terms[c]):
@@ -368,9 +368,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             return {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
                     if v.kind == "sigma"
                     or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
-        # init_independent_of fixes init scales, not multipliers: a normalised residual's learned step
-        # is the branch multiplier, so it stays free
-        steps = {op.param.name for op in graph.ops if op.kind == "residual" and op.param is not None}
+        # init_independent_of fixes init scales, not multipliers: a parameter acting as a multiplier (e.g. a
+        # normalised residual's learned step, `Primitive.param_is_multiplier`) stays free
+        steps = {op.param.name for op in graph.ops if op.param is not None and primitives.of(op).param_is_multiplier(op)}
         pinned = {v: Fraction(0) for v in order
                   if v.kind == "sigma" and axis in init_independent_of and v.owner not in steps}
         pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
@@ -605,7 +605,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         ctx.issues.append(f"residual stream change grows without bound over depth: {updated}")
 
     for t in graph.tensors.values():
-        if t.producer is None or t.producer.kind in STREAM_OPS:
+        if t.producer is None or _in_stream(t.producer):
             continue
         for channel, value in change[t].items():
             if value is not None:
@@ -655,25 +655,26 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
                           ctx: _EvalContext) -> list[str]:
     """Check the reading of `claims.LINEAR_INIT_COHERENT` for every init-coherent linear use: it takes the weights' own
     row (from an earlier use of the same parameter, e.g. the embedding a tied head reads) at the input's full scale.
-    Propagate that own component's scale from the earlier use's output to the input (linear passes, norms dividing by
-    their input's scale, multipliers and gains; activations taken at their slope at 0, an approximation; other random
-    matrices, contractions and attention drop it) and report when it is smaller than the input's scale (the coherent
+    Propagate that own component's scale from the earlier use's output to the input (`Primitive.own_through`:
+    linear passes, norms dividing by their input's scale, multipliers and gains; activations taken at their slope at
+    0, an approximation; other random matrices, contractions and attention drop it) and report when it is smaller than the input's scale (the coherent
     reading then overestimates the output)."""
     issues = []
     coherent = set(ctx.assumptions.init_coherent or ())
     for target in graph.ops:
-        if target.kind != "linear" or target.output.name not in coherent:
+        # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
+        if target.param is None or not target.param.is_matrix or target.output.name not in coherent:
             continue
         own: dict[Tensor, Mono] = {}
         for op in graph.ops:
             if op is target:
                 break
-            if op.kind == "linear" and op.param is target.param:
+            if op.param is target.param:
                 own[op.output] = fwd[op.output]
                 continue
             ins = [own.get(t) for t in op.inputs]
             if any(v is not None for v in ins):
-                y = _own_through(op, ins, fwd, scales, ctx)
+                y = primitives.of(op).own_through(op, ins, fwd, scales, ctx)
                 if y is not None:
                     own[op.output] = y
         x = target.inputs[0]
@@ -685,27 +686,10 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
     return issues
 
 
-def _own_through(op: Op, ins: list, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales], ctx: _EvalContext):
-    """Scale of an own (source-row) component through one op (None: dropped)."""
-    k, a = op.kind, ins[0]
-    present = [v for v in ins if v is not None]
-    if k in ("reshape", "rope", "stream", "expand", "bias", "offset", "act"):
-        return a
-    if k in ("add", "lerp", "concat"):
-        return mono_max(present)
-    if k == "residual":
-        stream, branch = ins
-        return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
-    if k == "scale":
-        return a + ctx.factor(op)
-    if k == "gain":
-        sigma = scales[op.param.name].sigma
-        return None if sigma is None else a + sigma
-    if k == "norm":
-        return a - fwd[op.inputs[0]] + fwd[op.output]
-    if k == "mul":
-        return mono_max([v + fwd[other] for v, other in zip(ins, reversed(op.inputs)) if v is not None])
-    return None                    # another random matrix, a contraction, softmax or attention: dropped
+def _in_stream(op: Op) -> bool:
+    """Whether the op is part of a residual stream (`Primitive.stream_role`): its output carries the stream's single
+    accumulated change."""
+    return primitives.of(op).stream_role is not None
 
 
 def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono]):
@@ -726,7 +710,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
-        if op.kind in STREAM_OPS:
+        if _in_stream(op):
             stream = graph.stream_of(out).name
             candidates = [t for c in CHANNELS for t in terms[c]]
             candidates += [v for v in (streams.get(stream), updated.get(stream)) if v is not None]

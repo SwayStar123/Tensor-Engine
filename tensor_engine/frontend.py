@@ -55,6 +55,7 @@ from .activations import traced_functions, traced_methods, traced_modules, trace
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Tensor
 from .parameterize import Rule
+from .primitives import of
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -728,11 +729,11 @@ class _Builder:
 
     @staticmethod
     def added_table(t: Tensor) -> str | None:
-        """The fixed table added on the way to ``t`` through ops that keep each entry where it is (scales,
-        reshapes, offsets), if any."""
+        """The fixed table added on the way to ``t`` through ops that keep each entry where it is
+        (`Primitive.keeps_entries`: scales, reshapes, offsets), if any."""
         op = t.producer
-        while op is not None and op.kind in ("scale", "reshape", "offset"):
-            if op.kind == "offset" and "table" in op.attrs:
+        while op is not None and of(op).keeps_entries:
+            if "table" in op.attrs:
                 return op.attrs["table"]
             op = op.inputs[0].producer
         return None

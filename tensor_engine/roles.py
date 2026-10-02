@@ -1,7 +1,7 @@
 """Structural roles read from a graph: residual streams, their repeated blocks, and the stream side of weights.
 
 Roles are derived from the graph's structure (declared streams and residual ops, which inputs an op's output
-carries the coordinates of: `torch_ops.carried`), never from names. `GraphModel` repeats each stream's block;
+carries the coordinates of: `Primitive.carried`), never from names. `GraphModel` repeats each stream's block;
 `torch_bridge` uses the stream sides for per-row spheres.
 """
 from __future__ import annotations
@@ -9,7 +9,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .graph import Graph, Op, Tensor
-from .torch_ops import carried
+from .primitives import of
+
+
+def carried(op: Op) -> tuple:
+    """The inputs whose feature coordinates ``op``'s output carries (`Primitive.carried`)."""
+    return of(op).carried(op)
 
 
 @dataclass
@@ -25,9 +30,9 @@ class Block:
 def blocks(graph: Graph) -> dict[str, Block]:
     """For each declared stream (by its stream tensor's name), its representative block."""
     out = {}
-    for start in [op for op in graph.ops if op.kind == "stream"]:
+    for start in [op for op in graph.ops if of(op).stream_role == "start"]:
         name = start.output.name
-        residuals = [op for op in graph.ops if op.kind == "residual" and op.attrs["stream"] == name]
+        residuals = [op for op in graph.ops if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
         first, last = graph.ops.index(start), graph.ops.index(residuals[-1])
         depends = {start.output}
         ops = []
@@ -35,8 +40,8 @@ def blocks(graph: Graph) -> dict[str, Block]:
             if any(t in depends for t in op.inputs):
                 depends.add(op.output)
                 ops.append(op)
-        out[name] = Block(start.output, ops, [o for o in ops if o.kind == "residual"][-1].output,
-                          sum(o.kind == "residual" for o in ops))
+        updates = [o for o in ops if of(o).stream_role == "update"]
+        out[name] = Block(start.output, ops, updates[-1].output, len(updates))
     return out
 
 
@@ -55,13 +60,13 @@ def _depends_on(t: Tensor, source: Tensor) -> bool:
 
 def stream_tensors(graph: Graph) -> set[int]:
     """ids of the residual-stream tensors: the skip input and the output of every residual add, i.e. of
-    a declared stream or residual op, or of an add / lerp ``x + f(x)`` one of whose operands is used to
-    compute the other (the skip; the other is the branch written into the stream)."""
+    a stream op (`Primitive.stream_role`), or of an op summing its operands (add, lerp: ``x + f(x)``) one of whose
+    operands is used to compute the other (the skip; the other is the branch written into the stream)."""
     out: set[int] = set()
     for op in graph.ops:
-        if op.kind in ("stream", "residual"):
+        if of(op).stream_role is not None:
             out |= {id(op.inputs[0]), id(op.output)}
-        elif op.kind in ("add", "lerp"):
+        elif of(op).sums_operands:
             a, b = op.inputs
             for skip, branch in ((a, b), (b, a)):
                 if skip is not branch and _depends_on(branch, skip):
@@ -77,7 +82,7 @@ def stream_sides(graph: Graph) -> dict[str, str]:
 
     Read from the graph's structure, not from dim names (a traced d -> d weight has the same dim on both
     sides): a use reads the stream when its input is a stream tensor (`stream_tensors`) carried through
-    coordinate-preserving ops (`torch_ops.carried`: norms, gains, reshapes, ...), and writes it when its
+    coordinate-preserving ops (`Primitive.carried`: norms, gains, reshapes, ...), and writes it when its
     output is carried into a stream tensor. A transposed (tied) use swaps the weight's sides. A weight whose
     uses put the stream on neither side or on both falls back to dims: "out" if its fan-out dims are dims of
     declared streams and its fan-in dims are not, else "in"."""
@@ -114,7 +119,7 @@ def stream_sides(graph: Graph) -> dict[str, str]:
             sides.add("out" if swap else "in")
         if reaches_stream(op.output, downstream):
             sides.add("in" if swap else "out")
-    stream_dims = {d for op in graph.ops if op.kind == "stream" for d in op.output.dims}
+    stream_dims = {d for op in graph.ops if of(op).stream_role == "start" for d in op.output.dims}
     result = {}
     for name, p in graph.params.items():
         if not p.is_matrix:

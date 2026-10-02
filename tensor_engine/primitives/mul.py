@@ -1,0 +1,39 @@
+"""mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
+from __future__ import annotations
+
+from .. import provenance
+from ..exponents import mono_max
+from .base import Primitive
+
+
+class Mul(Primitive):
+    kind = "mul"
+
+    def carried(self, op):
+        return op.inputs
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        return mono_max([v + fwd[other] for v, other in zip(ins, reversed(op.inputs)) if v is not None])
+
+    # ----- structural zeros: a * b ---------------------------------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0] or z[1]
+
+    def backward_zero(self, op, z, pz):
+        return [z[1], z[0]], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # da b1 + a0 db
+
+    def init_parity(self, op, xs, sweep):
+        return provenance.par_mul(xs[0], xs[1])
+
+    def run(self, op, xs, w, ctx):
+        return xs[0] * xs[1]
+
+    def predict(self, op, xs, ctx):
+        (x, rho), (y, sigma) = xs
+        return x * y, rho * sigma
+
+    def limit(self, op, model, xs, layer, name):
+        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)
