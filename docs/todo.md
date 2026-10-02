@@ -202,9 +202,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 19. **Codegen**: emit a patched `nn.Module` + param groups directly.
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread from theory (the gradient covariance spectrum) or from the probe (item 12).
-22. SOAP fails the MLP width conformance check at a rank-one gradient (per-step changes ~ width^1.5-2, engine 0;
-    findings 2026-10-02, `tests/test_conformance.py` xfail): find out whether it is the tiny eps on numerically zero
-    rotated coordinates or a rule error.
+22. SOAP's rank-one rule needs eps / ||G||_F above float32's noise (findings 2026-10-02; the conformance failure was
+    the harness's base eps 1e-12, now `validate.BASE_EPS = 1e-4`; SOAP passes). Decide: state it as a `Stated`
+    assumption of two-sided `Rotated` at rank one, and/or guard it in `_soap` (a floor at the arithmetic's
+    resolution). Rerun SOAP transfer at base eps >= 1e-5 (it ran at 1e-8, eps / ||G||_F ~ 4e-9) to see whether
+    float32 noise contributes to the measured spread / drift.
 
 ## Done (recent)
 

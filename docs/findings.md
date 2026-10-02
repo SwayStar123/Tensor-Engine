@@ -101,6 +101,59 @@ each with a test:
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
+## 2026-10-02 — SOAP's rank-one conformance failure is floating-point noise above a too-small damping
+
+The SOAP conformance failure (refactor entry below: every per-step change ~ width^1.5-2.1 at batch 1 x 1 position)
+is neither a rule error nor an eps-placement bug. The harness ran every transform at base eps 1e-12, far below
+what float32 resolves; SOAP's rank-one step is the one rule that needs the damping above the arithmetic's noise.
+Measured (MLP of the test, widths 64-1024, 4 seeds; single matrices n = 32-512; scripts in the session scratchpad):
+
+- **eps is applied as derived.** `Rotated.eps` tracks ||G||_F (the single rotated coordinate, claims.ROTATED_DAMPING);
+  the executed eps / ||G||_F is width-independent (hidden matrices 3.3e-13..4.6e-13 at every width), and `_soap`
+  adds it where the claim says (sqrt(v) of the rotated second moment; the eps added to L, R before `eigh` does not
+  change the bases). The test reaches t = 1 only, so the bases are fresh and `every` plays no part.
+- **In exact arithmetic the claim holds.** float64 on an exactly rank-one G (or the MLP's one-hot-input W_in) gives
+  ||u||_F = 1.000 at eps / ||G||_F down to 1e-12.
+- **The float32 gradient is not rank one.** G = fl(delta h^T) is rank one only to ~1e-7 relative (each entry is
+  rounded separately). Running the SOAP step in float64 on that gradient still gives ||u||_F ~ n/2 at eps / ||G||_F
+  ~ 4e-13 (W_h1: 29 at n = 64, 475 at n = 1024): Adam is scale-invariant per coordinate, so every rounding-noise
+  coordinate above eps becomes O(1), i.e. Adam's dense limit. No executor change can remove this.
+- **The float32 rotation adds more.** Off-lead rotated coordinates reach 1.5e-7 ||G||_F (eigenvector roundoff along
+  the leading row / column), and the first moment and the second moment are rotated by separate roundoff paths, so on
+  noise coordinates |m_rot| / sqrt(v_rot) is a ratio of independent noises: measured up to 1e3-2e4 (float64: 1e-3).
+  Executed ||u||_F at eps / ||G||_F = 1e-12: 660 (n = 32) -> 7000 (n = 512) on a single matrix; 3e2-7e4 in the MLP.
+  This is the width^1.5-2 growth the test saw.
+- **The base eps sweep** (float32, as executed; off = checks beyond 0.15):
+
+  | base eps | eps / ||G||_F (hidden) | executed ||u||_F (W_h1, n = 64 -> 1024) | off |
+  |---|---|---|---|
+  | 1e-12 | ~4e-13 | 4e2-1.5e3 -> 1.2e4-2.9e4 | 8 |
+  | 1e-8 | ~4e-9 | 10-13 -> 43-50 | 6 |
+  | 1e-6 | ~4e-7 | 1.1-1.3 -> 1.7-2.0 | 0 |
+  | 1e-4 | ~4e-5 | 1.000 -> 1.000 | 0 |
+
+  At 1e-6 the test passes but the step still carries junk growing with width; it is invisible to this test because
+  it lies in the null space of the single input (the rotated bases' other directions are orthogonal to it).
+
+**Fix (validation harness, not engine).** `validate.measure` takes `base_eps`, default `validate.BASE_EPS = 1e-4`
+(~1e3 x float32's unit roundoff, still negligible against every rule's damped quantity); the SOAP xfail is removed
+and every executed transform passes `test_mlp_width`. `tests/test_calculus.py::
+test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise` pins the mechanism (float32 at 1e-13: ||u||_F >
+10; at 1e-4: rank one, norm 1; float64 on an exactly rank-one G: norm 1 at both). Rules, claims and the executor
+are unchanged; the behaviour dumps are unchanged.
+
+**Established:** the rank-one SOAP rule needs eps / ||G||_F well above the arithmetic's unit roundoff (float32:
+>~1e-5 for a clean step at n <= 1024). It is a precondition on the O(1) base constant, not an exponent error.
+
+**Not established / open:**
+- Whether to state it in the engine (a `Stated` assumption on two-sided `Rotated` at rank one, like
+  `FLAT_SPECTRUM`) or guard it in the executor (a damping floor at the arithmetic's resolution; a floor of
+  u ||G||_F alone still leaves junk growing ~n^0.25, so a clean floor needs ~sqrt(n) u ||G||_F, which starts to damp
+  genuine dense coordinates at n ~ 4096 in float32). Left to the lead.
+- The SOAP transfer runs (`experiments/calculus_transfer.py`) use base eps 1e-8, i.e. eps / ||G||_F ~ 4e-9, below
+  float32's resolution. With full-rank statistics this matters only where the rotated gradient has coordinates
+  below ~1e-7 ||G||_F (early steps, rank-deficient batches). Whether it contributes to SOAP's measured spread or
+  drift is untested (a rerun at base eps 1e-5 would tell).
 
 ## 2026-10-02 — Generality refactor: transforms own their semantics; roles from structure
 
@@ -164,7 +217,8 @@ behaviour dumps byte for byte.
   executed transform): at batch 1 x 1 position every per-step change grows like width^1.5-2.1 in the executed
   SOAP, where the engine predicts width^0; SGD, Adam, Lion, Muon and Shampoo pass. Not investigated (suspect:
   Adam on rotated coordinates whose gradient is numerically zero, divided by the tiny eps 1e-12 used there).
-  `tests/test_conformance.py` marks it as an expected failure.
+  `tests/test_conformance.py` marks it as an expected failure. **Resolved** (entry above: float32 noise in the
+  gradient and the rotation above a damping of 1e-12; the harness now runs at base eps 1e-4 and SOAP passes).
 - **Frozen rules re-frozen** (`tests/golden/execution_rules.json`): only Adafactor's vector eps (power 2, above) and
   `Sphere(LION)`'s vector eps (now none) change; in the execution dump the `sphere_lion_rows` vector groups lose
   their (unused) eps.
