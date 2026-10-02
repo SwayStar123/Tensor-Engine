@@ -58,6 +58,91 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-02 — The confinement detector's null, derived exactly: calibrated to ~0.05% and the nominal rate
+
+Fixes the miscalibration found below (entry "The confinement detector's null is miscalibrated by ~0.4%").
+Theory only: nothing is fitted; the one numerical expectation (Muon's correlation map at each shape) is
+taken over the null's own input distribution (Gaussian noise), with its error budgeted against the
+detector's sd. Code: `walk.window_null` / `sphere_walk_null`, `sampled_map.py`,
+`Transform.null_map_sampler`, `EngineOptimizer.confinement_null` / `confinement_statistic`.
+
+**Derivation.**
+- *Mean, exact walk on the sphere (high-dimensional limit).* The unit steps' Gram matrix is derived:
+  inputs from the momentum filter truncated at the first gradient (h_0 = a, h_j = c r^j), with
+  <in_i, in_k> = c r^d (a + c s_i), |in_i|^2 = a^2 + c^2 s_i, s_i = r^2 (1 - r^(2i)) / (1 - r^2)
+  (exact from step 0, so no settling assumption), then G_ik = f(rho_ik) (the transform's map). With
+  p_k = (<x_k, u_j>)_j and q_k = <x_k, x_s>, the executed step and retraction give exactly
+  n_k^2 = 1 - 2 a_k p_k[k] + a_k^2, p_{k+1} = (p_k - a_k G_k) / n_k, q_{k+1} = (q_k - a_k p_s[k]) / n_k,
+  theta^2 = arccos(q)^2, at the executed angles a_k = ratio x eta_k (DoG's varying angle included) and the
+  tangent factor sqrt(1 - 1/D) (leading finite-size term). History before the window is kept back to
+  r^lag < 1e-6. The old arccos(exp(-Theta^2/2)) bending is right only to second order: coherent stretches
+  follow great circles (cos Theta), and the fourth-order terms differ by Theta^4 / 12 (at Theta ~ 1, the
+  old reference is 1-6% high; tests/test_confinement_null.py).
+- *Statistic.* Each matrix's angle^2 over its own null; ratios combined with inverse-variance weights;
+  1 on pure noise. Its sd: sqrt(1 / sum_m 1 / s_m^2), independent matrices.
+- *Spread s_m^2 = Var theta^2 / E^2,* first order in the Gram matrix's sampling noise, modelled as
+  normalised Gaussian vectors over D_m coordinates (Wishart): Var = (2 / D_m) tr(M A M A), M = d theta^2 /
+  dA by the recursion's adjoint. Exactly normalised, momentum-coherent steps fluctuate less than
+  sqrt(2 / D) (fully coherent: not at all). This is why the measured sd was below sqrt(2/D).
+- *Muon's map, measured per shape.* The stated map tabulates the higher chaos at 128 x 128; at other
+  shapes it is off by 1-3% (f(0.9): 32 x 32 -2%, 64 x 64 -0.5%, 32 x 96 +1.5%, 128 x 344 +3%). The map is
+  measured on Gaussian pairs through the executed `orthogonalise` (vmapped) on a 0.05 grid, and refined
+  until its standard error moves the statistic by < 0.1 null sd. The bound uses each matrix's map
+  sensitivity sum_{i != j} |d theta^2 / dG_ij| / theta^2 (from the adjoint; 4-6 here). Square matrices
+  need ~1 / (D e^2) samples: their steps' inner products fluctuate by ~1/sqrt(D) at any correlation.
+
+**Validation on the shipped path** (`experiments/confinement_null.py`): pure-noise gradients through
+`EngineOptimizer(lr_free=True, anytime=True)`, HyperP, window 100, a check every 25 steps, and the
+detector re-armed after each firing.
+
+| setting | checks | mean statistic | sd measured / derived (sqrt(2/D)) | firings |
+|---|---:|---:|---|---:|
+| width 1 (D = 115,200), 6 seeds x 10,000 steps | 2364 | 0.99930 | 0.00326 / 0.00334 (0.00417) | 3 (0.13%) |
+| width 2, 3 seeds x 5000 | 582 | 0.99997 | 0.00183 / 0.00174 (0.00216) | 0 |
+| width 1 depth x2, 3 seeds x 5000 | 582 | 0.99958 | 0.00241 / 0.00244 (0.00306) | 2 (0.34%) |
+
+- Pooled: 5 firings in 3528 checks (0.14%; nominal Phi(-3) = 0.135%), against 0.9% before.
+- After merging the transforms refactor, the code reproduces these runs bit for bit (3 seeds x 3000 steps).
+- Per matrix kind, moved / null is 0.997-1.002 everywhere; the old reference ranged 0.993-0.995 (width 1)
+  and up to 1.013 (width 2 MLP). The residual is the measured maps' sampling error, inside its budget.
+- Isolated (batched independent matrices, constant angle), sim / exact:
+  - Gaussian normalised steps 64^2: 1.0007 +- 0.0003, spread 0.0190 vs 0.0189 derived;
+  - Muon 64^2: 1.0001 +- 0.0003, spread 0.0195 vs 0.0193;
+  - Muon 128 x 344 (map error 1e-4): 1.0001-1.0005 +- 0.0002, spread 0.0054 vs 0.0056.
+- Lessons on the way:
+  - With the 128^2 table, width 1 averaged 0.9998 only by cancellation (attention -0.35%, MLP +0.12%).
+  - Measured maps on a sparse 8-point grid at a fixed error 5e-4 gave width 2 a -0.19% bias and 3.4%
+    false triggers. Two causes: chords of the convex correction, and map errors amplified 4-6x by the
+    walk.
+  - The precision needed scales as 1 / sqrt(D), so any approximation in the null must shrink with model
+    size (below).
+
+**Firing** (`experiments/confinement_fire.py`, CPU, TinyStories bytes, the shipped optimizer).
+- It fires at different times for different settings, after its first possible check when the window
+  allows.
+- Window 50, checks every 10 (first possible check: step 110). The statistic at 110 is 1.02-1.56
+  (coherent drift), then falls.
+  - Fixed batch: width 1 fires at 120-150; width 2 at 120-130.
+  - Stream (real task): width 1 at 120; width 2 at 140 (3 seeds each).
+- Default window 100 (first possible check: 175).
+  - Stream, widths 1 and 2: fires at 175 in 6/6 runs, the same step as the old criterion on the same
+    trajectory (width 1 statistic 0.86-0.89, ~35 sd below 1).
+  - Fixed batch: 175, 175, 250 (batch 4); 175 x 3 (batch 16).
+- Width 4, stream, one seed: fires at 225, where the old criterion (biased low) would have fired at 200.
+- Caveat: with the default window the real-task onset (~120-140, from the window-50 runs) comes before the
+  first possible check, so at width 1 the default fires at its first opportunity. The window-50 runs are
+  the evidence that it detects something. The exact null no longer needs the settle delay (todo).
+
+**Open.**
+- The null sd shrinks as sqrt(2/D), so the mean must be right to ~0.1 sd = 0.03% at width 1 and ~0.005%
+  at d_model 512.
+- Remaining approximations, each to be re-checked as D grows:
+  - the Wishart spread model (Muon's per-pair fluctuations are larger; measured sd within +-5%);
+  - the O(1/D) mean terms beyond the tangent factor;
+  - the shape-wise measured map (cost ~1 / (D e^2) samples per shape; GPU at scale).
+- Real confinement moves the statistic by 2-15%, so a coarser threshold would lose nothing. A
+  theory-derived floor on the null's own accuracy is the open design question (todo).
+
 ## 2026-10-02 — Generality refactor: transforms own their semantics; roles from structure
 
 Steps 7 and 8 of the refactor (todo P0.1). Behaviour changes, each deliberate; everything else reproduces the
@@ -352,9 +437,7 @@ checks). No code changed yet.
 - Bearing on results: real runs confine at steps 175-275, far earlier than the null's ~2500 (about 7
   checks by step 275, so a false firing by then has ~6% probability). So the recorded firings are most
   likely real, but the detector's null must be fixed before longer or noisier runs rely on it.
-- Fix (in progress): derive the reference walk exactly per matrix for the executed step (beyond the
-  second-order geodesic correction), normalise each matrix by its own walk, and take the spread from the
-  per-matrix D_m; validate on the shipped path with pure noise.
+- Fixed: see "The confinement detector's null, derived exactly" (above).
 
 ## 2026-10-02 — Two unstated assumptions found by formalization: spread attention and a flat update spectrum
 

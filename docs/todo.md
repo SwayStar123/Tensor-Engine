@@ -150,7 +150,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - Claim `confinement_null_spread` (sqrt(2 / D)) no longer describes the detector's spread; the
       formalization lead should state the per-matrix first-order spread (Wishart model) instead.
     - The spread model treats the steps' fourth moments as those of normalised Gaussian vectors; it
-      matches Muon at 64-172 wide matrices within 3%, but is untested for sign (Lion) steps.
+      matches Muon at 64-344 wide matrices within 5%, but is untested for sign (Lion) steps.
+    - The null sd shrinks as sqrt(2 / D): at d_model 512 the mean must be right to ~0.005%. Derive a floor
+      for the null's own accuracy (O(1/D) terms, spread model, measured-map error), or a threshold that
+      does not tighten past it (real confinement moves the statistic by 2-15%).
+    - Maps of transposed shapes are measured twice (orthogonalisation is transpose-equivariant); let the
+      transform say so (`Transform.transposed`-style) and share them.
 
 ## P2 — connect to reality
 
