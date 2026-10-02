@@ -34,7 +34,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Sphere vectors hardcoded to Adam;
    - causal attention, one-hot inputs and the residual-stream structure hardwired in execution;
    - frontend pass-throughs with wrong semantics (cos / sin / log, BatchNorm, pooling);
-   - test fixtures imported by `claims/solver_certificates.py`;
+   - test fixtures imported by `claims/coefficient_certificates.py` (`solver_certificates`: done, its
+     certified graphs and CLI are in tools/; lazy shims `_derivations`, `CERTIFIED`, `certificates`,
+     `lean_file` remain until callers import tools/);
    - bug: `Shape.blocks` ignores the stream's depth Mono.
 
    Refactor plan:
@@ -54,7 +56,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - nGPT residual as norm∘lerp;
      - typed Assumptions;
      - per-op keys / positions replacing the global `Graph.seq` / `positions`;
-     - claims `used_by` generated from the registry; `solver_certificates` moved out of the package.
+     - claims `used_by` generated from the registry; the `solver_certificates` compatibility shims removed.
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour

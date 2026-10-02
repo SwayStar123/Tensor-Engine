@@ -14,17 +14,20 @@ the solution. It does not rebuild the LPs itself, so the certificate is about ex
 `verify` checks a certificate in exact `Fraction` arithmetic, the same check as Lean's `Solver.check`
 (formal/TensorEngine/Proofs/Solver/Check.lean). `envelope_rules` / `verify_envelope` (claim
 `envelope_certificate`): every mu / alpha rule `derive` reports as an `Envelope` reproduces the certified optimum
-of its variable at every solve (as Lean's `Solver.envelopeOk`). `lean_file` renders the certificates and envelope
-rules of one derivation, plus two negative controls; the kernel evaluates the checkers on them
+of its variable at every solve (as Lean's `Solver.envelopeOk`). `render_lean_file` renders the certificates and
+envelope rules of one derivation, plus two negative controls; the kernel evaluates the checkers on them
 (`decide +kernel`, no extra axiom).
+
+This module is general: it certifies whatever derivation it is given. Which derivations are certified (the
+reference models of tests/) and the CLI that writes formal/TensorEngine/Proofs/Solver/<Name>.lean live in
+tools/solver_certificates.py:
 
     python -m tensor_engine.claims.solver_certificates [--write]
 
-prints (or writes) formal/TensorEngine/Proofs/Solver/<Name>.lean for every derivation in `CERTIFIED`.
+prints (or writes) the file of every certified derivation (the `__main__` entry below just calls the tool).
 """
 from __future__ import annotations
 
-import argparse
 import dataclasses
 import re
 from dataclasses import dataclass
@@ -281,38 +284,6 @@ def certified_values(call: LexSolve, cert: Certificate) -> dict[Var, Fraction]:
     return {call.variables[i]: cert.point[i] for i in cert.pins + cert.order}
 
 
-# ----- the certified derivations -----------------------------------------------------------------------
-
-def _derivations():
-    """Name -> (description, call of derive). Uses the reference models of tests/models.py (run from the repo
-    root, as the CLI and the tests are)."""
-    from .. import ADAM, MUON, SGD, derive_for
-    from tests.models import deep_transformer, mlp
-    from tests.test_coherence import mlp_with_positions   # Adam's coherence envelope min(n^-1/2, sqrt(P)/n)
-
-    return {
-        "MlpSgd": ("derive_for(mlp(), SGD)", lambda: derive_for(mlp(), SGD)),
-        "MlpAdam": ("derive_for(mlp(), ADAM)", lambda: derive_for(mlp(), ADAM)),
-        "MlpMuon": ("derive_for(mlp(), MUON)", lambda: derive_for(mlp(), MUON)),
-        "MlpPositionsAdam": ("derive_for(mlp_with_positions(), ADAM) (width x positions coupled)",
-                             lambda: derive_for(mlp_with_positions(), ADAM)),
-        "DeepTransformerAdam": ("derive_for(deep_transformer(), ADAM, init_independent_of=('depth',))",
-                                lambda: derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))),
-    }
-
-
-CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam")
-
-
-def certificates(name: str):
-    """(description, derivation, calls, certificates) for one certified derivation."""
-    description, run = _derivations()[name]
-    result = {}
-    calls = capture(lambda: result.setdefault("d", run()))
-    certs = [certify(call, f"lp{k}") for k, call in enumerate(calls)]
-    return description, result["d"], calls, certs
-
-
 # ----- Lean rendering ---------------------------------------------------------------------------------
 
 def _q(x: Fraction) -> str:
@@ -411,8 +382,10 @@ def _lean_envelope(k: int, env: EnvelopeRule) -> str:
             f"  samples := [{samples}]\n")
 
 
-def lean_file(name: str) -> str:
-    description, derivation, calls, certs = certificates(name)
+def render_lean_file(name: str, description: str, derivation, calls: list[LexSolve],
+                     certs: list[Certificate]) -> str:
+    """formal/TensorEngine/Proofs/Solver/<name>.lean for a certified derivation (``description``: how it is
+    called), after verifying its certificates and envelope rules."""
     envelopes = envelope_rules(derivation, calls)
     for env in envelopes:
         problems = verify_envelope(env, certs)
@@ -440,21 +413,36 @@ def lean_file(name: str) -> str:
             f"end TensorEngine.Solver.{name}\n")
 
 
-def files() -> dict[Path, str]:
-    return {CERT_DIR / f"{name}.lean": lean_file(name) for name in CERTIFIED}
+# ----- compatibility shims ------------------------------------------------------------------------------
+# The certified derivations need the reference models of tests/, so they live in tools/solver_certificates.py.
+# These lazy delegates keep the old names importable here (tests/test_claims_solver.py uses CERTIFIED,
+# certificates and lean_file; claims/coefficient_certificates.py uses _derivations). New code imports tools.
+
+def __getattr__(name: str):
+    if name == "CERTIFIED":
+        from tools.solver_certificates import CERTIFIED
+        return CERTIFIED
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true", help="write the certificate files that changed")
-    args = ap.parse_args()
-    for path, text in files().items():
-        if not args.write:
-            print(f"-- {path}\n{text}")
-        elif not path.exists() or path.read_text(encoding="utf-8") != text:
-            path.write_text(text, encoding="utf-8", newline="\n")
-            print(f"wrote {path}")
+def _derivations():
+    """Compatibility shim: `tools.solver_certificates.derivations`."""
+    from tools.solver_certificates import derivations
+    return derivations()
 
 
-if __name__ == "__main__":
+def certificates(name: str):
+    """Compatibility shim: `tools.solver_certificates.certificates`."""
+    from tools.solver_certificates import certificates
+    return certificates(name)
+
+
+def lean_file(name: str) -> str:
+    """Compatibility shim: `tools.solver_certificates.lean_file`."""
+    from tools.solver_certificates import lean_file
+    return lean_file(name)
+
+
+if __name__ == "__main__":   # CLI convenience (the command named in the generated files): runs the tool
+    from tools.solver_certificates import main
     main()
