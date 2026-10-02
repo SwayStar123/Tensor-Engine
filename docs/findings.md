@@ -89,6 +89,15 @@ each with a test:
   head reading an even function of its own embedding: for h * sin(h) the head's init contraction is a CLT sum
   (E[w^2 sin w] = 0), forward n^-1/2, where the old reading (sin mixed) said coherent, forward 1
   (`tests/test_provenance.py::test_odd_activations_keep_parity_sin_included`).
+- **A convolution is refused by the executor** (it contracted its kernel window with the positions axis); a
+  derivation through an activation at an exact zero no longer imports torch (declared `zero_at_zero` /
+  `flat_at_zero`, checked against torch).
+- What still names op kinds or attrs outside the primitives, and why: the IR-wide multiplier convention
+  (``factor`` / ``free_axes`` attrs: `Graph.free_scales`, the solver, the executors); the residual's ``stream``
+  attr, which nothing reads but the goldens and the Lean rule-model serialisation print; the frontend's
+  torch-function table (the translation itself); `claims/coefficient_certificates.py` (the formalization
+  team's); the nGPT residual stays a variant of the residual primitive (norm o lerp is not a pure composition:
+  the per-block renormalisation removes the depth bound, and the stream would need a stream norm op).
 - `validate.measure` draws every graph input from its encoding and the targets from the loss input
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
