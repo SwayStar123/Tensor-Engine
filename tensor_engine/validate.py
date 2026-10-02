@@ -24,6 +24,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .assumptions import GradientScale
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
@@ -108,7 +109,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
 
 def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
-                base_depth: dict | None = None, gradient_scale: str = "training", **kwargs) -> list[Check]:
+                base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING, **kwargs) -> list[Check]:
     """Engine exponent vs measured slope along ``axis`` for every tensor and parameter.
 
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
