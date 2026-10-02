@@ -176,11 +176,11 @@ class Linear(Primitive):
         return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
 
     def base_gain(self, op, ctx):
-        """1/sqrt(base fan-in) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids select one
-        column)."""
+        """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
+        select one column)."""
         if _selects(op):
             return 1.0
-        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in op.param.in_dims))
+        return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
 
     # ----- the infinite-width limit --------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):

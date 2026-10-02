@@ -48,7 +48,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - frontend correctness and depth detection;
      - test code moved out of the package.
    - **Steps 6-11 (wait for the formalization team to free rules.py / calculus / claims):**
-     - a theory registry: one `Primitive` class per op;
+     - ~~a theory registry: one `Primitive` class per op~~ (done 2026-10-02: `tensor_engine/primitives/`, one
+       module per op kind with its theory (rules, claims, stated assumptions), structure (stream role,
+       carried inputs, multiplier parameters, own-component propagation), onset and provenance rules, execution,
+       Tensor Programs limit and its `Graph` builders; `rules.py` keeps the shared helpers and dispatches;
+       findings 2026-10-02 "Generality refactor: fixes (registry)"). Left outside the primitives: see the
+       registry findings entry;
      - Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
        execution);
      - `roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
@@ -60,7 +65,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - stated assumptions (`assumptions.Stated`, `Derivation.stated`): the softmax primitive (spread attention,
        K_eff ~ K) and the Orthogonal transform (flat singular spectrum over the update's rank) declare theirs
        (findings 2026-10-02);
-     - per-op keys / positions replacing the global `Graph.seq` / `positions`;
+     - ~~per-op keys / positions replacing the global `Graph.seq` / `positions`~~ (done 2026-10-02: builders take
+       ``keys=`` / ``positions=`` / ``dilution=``; the graph's values are only their defaults; `validate` draws
+       inputs from their encodings and needs no tokens or "seq" axis);
      - claims `used_by` generated from the registry; the `solver_certificates` compatibility shims removed.
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
@@ -79,7 +86,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 5. ~~TP limit calculator + derived alignment~~ (done: `tensor_engine/tp/`, `provenance.py`; findings
    2026-10-01). Open:
    - wire `provenance.init_coherence` into `rules.forward` (tied heads, shared QK: wrong rules under
-     unit scaling);
+     unit scaling). Executor side done 2026-10-02: unit scaling's base multiplier is per use, so a tied
+     embedding and head both start at unit scale (findings "Generality refactor: fixes (registry)");
    - choose Muon's rank regime (flat vs `rank="one"`) from batch x positions vs width;
    - r^-1/2 fluctuation corrections after init;
    - longer-horizon depth checks in the limit.
@@ -143,7 +151,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - position correlation beta;
     - gradient noise scale;
     - SOAP's spread;
-    - gamma (item 7).
+    - gamma (item 7);
+    - attention's effective number of keys K_eff = 1 / sum_k p_k^2: the softmax / attend rules assume spread
+      attention (K_eff ~ keys, `primitives.softmax.SPREAD_ATTENTION`); sharp heads and attention sinks at long
+      context have K_eff ~ O(1), where the rules under-estimate (findings 2026-10-02, spread attention).
     These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
 13. **Parameter gradients summing over positions** (audit item 11): model it, and reconcile it with
     the batch axis in `sde.py` (eps ~ B^-1/2).

@@ -1,6 +1,8 @@
 """reshape: regroup feature dims (same entries, new dims); also a slice of the features (``slice=True``)."""
 from __future__ import annotations
 
+import math
+
 from .. import rules
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
@@ -57,7 +59,12 @@ class Reshape(Primitive):
         return xs[0]
 
     def run(self, op, xs, w, ctx):
-        return xs[0].reshape(*xs[0].shape[:2], *[ctx.size(d) for d in op.output.dims])
+        sizes = [ctx.size(d) for d in op.output.dims]
+        if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
+            # which features it keeps (or which positions it folds in) is not recorded
+            raise NotImplementedError(f"slice {op.output.name} changes the number of features "
+                                      f"({math.prod(xs[0].shape[2:])} -> {math.prod(sizes)}): not executed")
+        return xs[0].reshape(*xs[0].shape[:2], *sizes)
 
     def predict(self, op, xs, ctx):
         return xs[0]

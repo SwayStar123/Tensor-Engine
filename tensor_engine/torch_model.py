@@ -72,10 +72,15 @@ class GraphModel(torch.nn.Module):
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
-        self.base_multiplier: dict[str, float] = {}
+        # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
+        # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
+        self.base_multiplier: dict[Op, float] = {}
         if unit:
-            self.base_multiplier = {op.param.name: of(op).base_gain(op, self.ctx)
-                                    for op in graph.ops if op.param is not None}
+            self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in graph.ops if op.param is not None}
+        self.first_use = {}                 # parameter name -> the op it is created (and initialised) at
+        for op in graph.ops:
+            if op.param is not None:
+                self.first_use.setdefault(op.param.name, op)
         self.params = torch.nn.ParameterDict()
         for op in graph.ops:
             if op.param is None:
@@ -93,17 +98,18 @@ class GraphModel(torch.nn.Module):
         """The execution context at the model's current shape (built on demand from bound methods, so the
         model pickles and copies, and later changes of ``shape`` / ``unit`` reach every op)."""
         return ops.Context(size=self._dim_size, base_size=self._base_dim_size, factor=self.factor,
-                           init_scale=self._init_scale, multiplier=self._op_multiplier,
-                           base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit)
+                           init_scale=self._init_scale, multiplier=self.use_multiplier,
+                           base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
+                           init_op=self._init_op)
+
+    def _init_op(self, op: Op) -> Op:
+        return self.first_use[op.param.name]
 
     def _dim_size(self, d) -> int:
         return self.shape.size(self.graph, d.name)
 
     def _base_dim_size(self, d) -> int:
         return self.shape.base[d.name]
-
-    def _op_multiplier(self, op: Op) -> float:
-        return self.multiplier(op.param.name)
 
     def _init_scale(self, op: Op) -> float | None:
         rule = self.rules[op.param.name]
@@ -167,8 +173,15 @@ class GraphModel(torch.nn.Module):
         value = torch.zeros(shape) if scale is None else of(op).init(op, shape, scale, self.ctx)
         return torch.nn.Parameter(value, requires_grad=op.param.trainable)
 
+    def use_multiplier(self, op: Op) -> float:
+        """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
+        scaling (`Primitive.base_gain`)."""
+        return self.rules[op.param.name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(op, 1.0)
+
     def multiplier(self, name: str) -> float:
-        return self.rules[name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(name, 1.0)
+        """The forward multiplier of a parameter at its first use (`use_multiplier`; the same at every use unless
+        the parameter is shared between uses with different base gains under unit scaling)."""
+        return self.use_multiplier(self.first_use[name])
 
     def factor(self, op: Op) -> float:
         """The op's fused multiplier: fixed, or derived (relative to the base shape) times the op's base
@@ -228,7 +241,7 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            w = self.params[self.key(op.param.name, layer)] * self.multiplier(op.param.name)
+            w = self.params[self.key(op.param.name, layer)] * self.use_multiplier(op)
         out = of(op).run(op, xs, w, self.ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]

@@ -139,6 +139,7 @@ class Context:
     unit: bool = False                            # unit scaling: stored weights start at unit entries
     seq_len: int | None = None                    # positions (init-RMS prediction)
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
+    init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

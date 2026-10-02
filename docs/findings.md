@@ -58,6 +58,34 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-02 — Generality refactor: fixes (registry)
+
+The primitive registry (todo P0.1 step 6: `tensor_engine/primitives/`, one class per op kind) is a pure
+restructuring: both behaviour dumps are byte-identical through stages 1-3. The deliberate behaviour changes,
+each with a test:
+
+- **Tied weights under unit scaling get a base gain per use.** `GraphModel`'s unit-scaling base multiplier was
+  per parameter (the last use won), so a tied embedding (one-hot ids select a column: base gain 1) and head (a
+  CLT sum over the stream: 1/sqrt(fan-in)) shared the head's gain, and the embedding started at 1/sqrt(base d)
+  instead of unit scale. Now each use multiplies by its own base gain (`GraphModel.use_multiplier`). Two related
+  fixes: the base gain of a transposed (tied) use sums over the use's side (the weight's out dims), not its
+  in dims (it was 1/sqrt(vocab) for a tied head); and the init-RMS prediction reads a shared weight's base std
+  from the use it is initialised at (`Context.init_op`), as the executor draws it. Measured on the dump's
+  `deep_tied` model (width 2, vocab 4096): mu-P gauge head RMS 2.82, predicted 2.83 (was predicted 0.5); unit
+  gauge embedding 0.99 (was 1/sqrt(base vocab): 0.18 in the dump), head 0.71, both as predicted. Execution
+  golden: only the `deep_tied` cases move (the unit-gauge runs, and the mu-P prediction of `unembed`). Untied
+  graphs are unchanged.
+- **Frontend: a constant times the residual stream is refused.** `(x + f(x)) * c` was fused into the residual
+  op's factor, which scales only the branch; the constant rescales the whole stream at every block (a
+  depth-dependent scale the engine does not model), so it is now a `FrontendError`. Fusion into a producer
+  now requires its factor to scale its whole output (`Primitive.output_factor`: linear, contract, scale). No
+  traced model in the goldens does this.
+- **A size-changing `Graph.slice` is refused by the executor** with a clear `NotImplementedError` (it failed
+  in a reshape): the slice records neither which features it keeps nor which positions it folds in.
+- `validate.measure` draws every graph input from its encoding and the targets from the loss input
+  (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
+  the same random numbers as before.
+
 ## 2026-10-02 — Unrolled maximality order: a stream's change before the block that reads it
 
 **Change** (supersedes the open question of the entry below). Maximality stays lexicographic and upstream-first, but

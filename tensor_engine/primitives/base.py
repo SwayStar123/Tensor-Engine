@@ -164,9 +164,11 @@ class Primitive:
 # ----- shared execution helpers -------------------------------------------------------------------------------------
 
 def base_std(op: Op, ctx) -> float:
-    """Base std of the op's parameter: an override, 1 for unit scaling, else the op's base gain."""
+    """Base std of the op's parameter: an override, 1 for unit scaling, else the base gain of the use it is
+    initialised at (`Context.init_op`; a shared weight's later uses read the same entries)."""
     from . import of
-    return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(op).base_gain(op, ctx))
+    first = ctx.init_op(op) if ctx.init_op is not None else op
+    return ctx.base_std.get(op.param.name, 1.0 if ctx.unit else of(first).base_gain(first, ctx))
 
 
 def weight_std(op: Op, ctx) -> float:

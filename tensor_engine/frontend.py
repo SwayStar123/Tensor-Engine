@@ -781,9 +781,13 @@ class _Builder:
             cs = tuple(1 / v for v in cs)
         factor = self.factor(*(float(v) for v in cs))
         producer = x.tensor.producer
-        # Fuse a constant into the op that just produced x when that op already has a multiplier
-        # (a scaled matmul or linear), as fused kernels do; otherwise add a scale op.
-        if producer is not None and "factor" in producer.attrs and producer.attrs["factor"] is not None \
+        if producer is not None and of(producer).stream_role is not None:
+            raise FrontendError(f"{n.name}: a constant times the residual stream (e.g. (x + f(x)) * c) rescales the "
+                                "stream at every block, a depth-dependent scale the engine does not model")
+        # Fuse a constant into the op that just produced x when that op's multiplier scales its whole output
+        # (`Primitive.output_factor`: a scaled matmul or linear), as fused kernels do; otherwise add a scale op
+        # (a residual's factor scales only its branch).
+        if producer is not None and of(producer).output_factor and producer.attrs.get("factor") is not None \
                 and self.uses(x.tensor) == 0:
             producer.attrs["factor"] = producer.attrs["factor"] + factor
             return x
