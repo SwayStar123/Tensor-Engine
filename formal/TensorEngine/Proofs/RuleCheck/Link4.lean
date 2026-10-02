@@ -68,7 +68,7 @@ theorem EQ_linear_init (m nn : ℝ → ℕ) (kf sd : ℝ → ℝ) (W : ∀ N, Fi
   simp only [hrow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   field_simp
 
-/-- The linear map at init (fan-in nn = c N^fi, any constant c > 0), from claims.LINEAR_INIT_FORWARD applied to every
+/-- The linear map at init (fan-in nn of order N^fi: `SizeTheta`), from claims.LINEAR_INIT_FORWARD applied to every
     output row: each row of W (orthogonal
     entries of second moment sd², in L²) is independent of the input x (entries in L²), m ≥ 1 rows. The quantities
     are the expected mean squares of x and of y = k W x. -/
@@ -79,19 +79,24 @@ theorem fwdHyp_linearInit_of_claim {op : OpInfo} (hk : op.kind = "linear") {σ k
     (horth : ∀ N i j j', j ≠ j' → ∫ ω, W N i j ω * W N i j' ω = 0)
     (hsd : ∀ N i j, ∫ ω, (W N i j ω) ^ 2 = sd N ^ 2)
     (hind : ∀ N i, IndepFun (fun ω j => W N i j ω) (fun ω j => X N ω j))
-    (cn : ℝ) (hcn : 0 < cn) (hn : ∀ N : ℝ, 1 ≤ N → (nn N : ℝ) = cn * N ^ val A r (fans op).1)
+    (hn : SizeTheta A r nn (fans op).1)
     (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k) :
     FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω nn X :: rest)
       (EQ Ω m fun N ω => Ops.linear (kf N) (fun i j => W N i j ω) (X N ω)) := by
-  refine FwdHyp.linearInit hk hf hcoh hs (upper_cmul hcn.le hk2) (n := fun N => N ^ val A r (fans op).1)
-    (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, EQ_nonneg nn X, fun N _ => by positivity⟩ (fun N hN => ?_)
-  rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (count_pos_c hcn hn N hN) (hW2 N) (hX2 N) (horth N)
-    (hsd N) (hind N), hn N hN]
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
+  have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r nn (fans op).1 N := fun N hN => (hn.ratio_pos hN).le
+  refine FwdHyp.linearInit hk hf hcoh hs
+    (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2)
+    (n := fun N => N ^ val A r (fans op).1)
+    (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, EQ_nonneg nn X, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩
+    (fun N hN => ?_)
+  rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (count_pos_c hn N hN) (hW2 N) (hX2 N) (horth N)
+    (hsd N) (hind N), sizeRatio_mul (A := A) (r := r) nn (fans op).1 hN]
   ring
 
 /-- One query row of the score contraction at init, from claims.CONTRACT_INIT_FORWARD applied to every key k: the
     query row a_q and each key row b_k are independent, a_q has orthogonal entries, entries of second moment sa²
-    (resp. sb²), in L², over d = c N^o features (c > 0). The quantity of the scores is the expected mean square of the row
+    (resp. sb²), in L², over d features, d of order N^o (`SizeTheta`). The quantity of the scores is the expected mean square of the row
     S_q· over the Tk keys; the inputs' quantities are sa² and sb² (their entries' second moment). -/
 theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
     {o k : Exp} (ho : op.over = some o) {p : Option ParamScales} {ctx : Ctx} (hf : ctx.factor = some k)
@@ -102,13 +107,18 @@ theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (
     (horth : ∀ N c c', c ≠ c' → ∫ ω, a N (q N) c ω * a N (q N) c' ω = 0)
     (hind : ∀ N kk, IndepFun (fun ω c => a N (q N) c ω) (fun ω c => b N kk c ω))
     (hsa : ∀ N c, ∫ ω, (a N (q N) c ω) ^ 2 = sa N ^ 2) (hsb : ∀ N kk c, ∫ ω, (b N kk c ω) ^ 2 = sb N ^ 2)
-    (cd : ℝ) (hcd : 0 < cd) (hn : ∀ N : ℝ, 1 ≤ N → (d N : ℝ) = cd * N ^ val A r o)
+    (hn : SizeTheta A r d o)
     (hk2 : Upper A r (fun N => kf N ^ 2) k)
     (hS2 : ∀ N kk, MemLp (fun ω => Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) 2) :
     FwdHyp A r op p ctx ((fun N => sa N ^ 2) :: (fun N => sb N ^ 2) :: rest)
       (EQ Ω Tk fun N ω kk => Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) := by
-  refine FwdHyp.contractInit hk hsame ho hf hcoh (upper_cmul hcd.le hk2) (n := fun N => N ^ val A r o)
-    (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => sq_nonneg _, fun N _ => by positivity⟩ (fun N hN => ?_)
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
+  have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r d o N := fun N hN => (hn.ratio_pos hN).le
+  refine FwdHyp.contractInit hk hsame ho hf hcoh
+    (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2)
+    (n := fun N => N ^ val A r o)
+    (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => sq_nonneg _, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩
+    (fun N hN => ?_)
   rw [EQ_eq_sum Tk _ N (hS2 N)]
   have hrow : ∀ kk, ∫ ω, (Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) ^ 2
       = kf N ^ 2 * ((d N : ℝ) * (sa N ^ 2 * sb N ^ 2)) := fun kk =>
@@ -116,7 +126,7 @@ theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (
       (ha2 N) (hb2 N kk) (horth N) (hind N kk) (hsa N) (hsb N kk)
   simp only [hrow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   have : (Tk N : ℝ) ≠ 0 := by exact_mod_cast (hTk N).ne'
-  rw [hn N hN]
+  rw [sizeRatio_mul (A := A) (r := r) d o hN]
   field_simp
 
 /-- The mean square of a causal softmax row is at most e^(4M) c / T² when the attended scores differ by at most 2M
@@ -159,42 +169,47 @@ theorem softmax_row_ms_le {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (M c : ℝ)
     _ = Real.exp (4 * M) * c := by rw [hexp]; field_simp
     _ ≤ Real.exp (4 * M) * |c| := mul_le_mul_of_nonneg_left (le_abs_self c) (Real.exp_pos _).le
 
-/-- The softmax row's expected mean square with T = cT N^kx keys: E ms(p) (N^kx)² ≤ e^(4M) |c| / cT². -/
+/-- The softmax row's expected mean square with T ≥ cT N^kx keys: E ms(p) (N^kx)² ≤ e^(4M) |c| / cT². -/
 theorem EQ_softmax_row_le_c {kx : Exp} (T : ℝ → ℕ) (q : ∀ N, Fin (T N)) (s : ∀ N, Ω N → Fin (T N) → ℝ) (M c : ℝ)
     (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
     (hc : ∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) (cT : ℝ) (hcT : 0 < cT)
-    (hT : ∀ N : ℝ, 1 ≤ N → (T N : ℝ) = cT * N ^ val A r kx) (N : ℝ) (hN : 1 ≤ N) :
+    (hT : ∀ N : ℝ, 1 ≤ N → cT * N ^ val A r kx ≤ (T N : ℝ)) (N : ℝ) (hN : 1 ≤ N) :
     EQ Ω T (fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) N * (N ^ val A r kx) ^ 2
       ≤ Real.exp (4 * M) * |c| / cT ^ 2 := by
-  have hTpos : (0 : ℝ) < T N := count_pos_c hcT hT N hN
+  have hP : (0 : ℝ) < N ^ val A r kx := Real.rpow_pos_of_pos (by linarith) _
+  have hlow := hT N hN
+  have hTpos : (0 : ℝ) < T N := lt_of_lt_of_le (by positivity) hlow
   have := EQ_le_const (Ω := Ω) (m := T) (fun N ω => Ops.causalSoftmaxRow (q N) (s N ω))
     (Real.exp (4 * M) * |c| / (T N : ℝ) ^ 2) N (fun ω => by
       rw [le_div_iff₀ (by positivity)]
       exact softmax_row_ms_le (q N) (s N ω) M c (hM N ω) (hc N))
-  rw [hT N hN] at this
-  have hP : (0 : ℝ) < N ^ val A r kx := Real.rpow_pos_of_pos (by linarith) _
+  have hB : 0 ≤ Real.exp (4 * M) * |c| := by positivity
   calc EQ Ω T (fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) N * (N ^ val A r kx) ^ 2
-      ≤ Real.exp (4 * M) * |c| / (cT * N ^ val A r kx) ^ 2 * (N ^ val A r kx) ^ 2 :=
+      ≤ Real.exp (4 * M) * |c| / (T N : ℝ) ^ 2 * (N ^ val A r kx) ^ 2 :=
         mul_le_mul_of_nonneg_right this (by positivity)
+    _ ≤ Real.exp (4 * M) * |c| / (cT * N ^ val A r kx) ^ 2 * (N ^ val A r kx) ^ 2 :=
+        mul_le_mul_of_nonneg_right (div_le_div_of_nonneg_left hB (by positivity)
+          (pow_le_pow_left₀ (by positivity) hlow 2)) (by positivity)
     _ = Real.exp (4 * M) * |c| / cT ^ 2 := by field_simp
 
 /-- A causal softmax row, from claims.SOFTMAX_UNIFORM_INIT: if the attended scores differ by at most 2M for every
     draw (spread attention, M fixed along the ray) and the query attends at least a fraction 1/c of the
-    T = cT N^keys keys (cT > 0; T ≤ c (q + 1)), the row's expected mean square is at most e^(4M) |c| / T². These two
-    are the claim's hypotheses, not consequences of the rule's x ≤ 1 requirement. -/
+    T keys, T of order N^keys (`SizeTheta`; T ≤ c (q + 1)), the row's expected mean square is at most e^(4M) |c| / T².
+    These two are the claim's hypotheses, not consequences of the rule's x ≤ 1 requirement. -/
 theorem fwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : Exp} (hkeys : op.keys = some kx)
     {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (T : ℝ → ℕ) (q : ∀ N, Fin (T N))
     (s : ∀ N, Ω N → Fin (T N) → ℝ) (M c : ℝ) (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
-    (hc : ∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) (cT : ℝ) (hcT : 0 < cT)
-    (hT : ∀ N : ℝ, 1 ≤ N → (T N : ℝ) = cT * N ^ val A r kx) :
+    (hc : ∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) (hT : SizeTheta A r T kx) :
     FwdHyp A r op p ctx (qx :: rest) (EQ Ω T fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) := by
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hT
   refine FwdHyp.softmax hk hkeys (n := fun N => N ^ val A r kx) (fun N _ => rfl)
-    (Real.exp (4 * M) * |c| / cT ^ 2) (fun N hN => EQ_softmax_row_le_c T q s M c hM hc cT hcT hT N hN)
+    (Real.exp (4 * M) * |c| / c1 ^ 2)
+    (fun N hN => EQ_softmax_row_le_c T q s M c hM hc c1 hc1 (fun N hN => (hb N hN).1) N hN)
 
 /-- One output row of attention over values v_kc = m + ξ_kc (a common part m and, per feature c, uncorrelated
     mean-zero noise ξ_·c of second moment s²), from claims.ATTEND_MEAN_PLUS_NOISE applied to every feature c, with the
     weights p FIXED (not random: the claim's hypothesis; a softmax of random scores is not covered). The output's
-    expected mean square is at most T² ms(p) m² + T ms(p) (m² + s²) over the T = cT N^keys keys (cT > 0); the
+    expected mean square is at most T² ms(p) m² + T ms(p) (m² + s²) over the T keys, T of order N^keys (`SizeTheta`); the
     values' common part is read with the effective count `eff` (`hcommon`: m² N^eff ≤ Km (m² + s²), the value-independence assumption).
     The inputs' quantities: ms(p) and the values' second moment m² + s². -/
 theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff : Exp} (hkeys : op.keys = some kx)
@@ -204,14 +219,16 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
     (hξ2 : ∀ N k c, MemLp (ξ N k c) 2) (horth : ∀ N c k k', k ≠ k' → ∫ ω, ξ N k c ω * ξ N k' c ω = 0)
     (hξ0 : ∀ N k c, ∫ ω, ξ N k c ω = 0) (hξs : ∀ N k c, ∫ ω, (ξ N k c ω) ^ 2 = sv N ^ 2)
     (hout2 : ∀ N c, MemLp (fun ω => Ops.attend (pw N) fun k => mv N + ξ N k c ω) 2)
-    (cT : ℝ) (hcT : 0 < cT) (hT : ∀ N : ℝ, 1 ≤ N → (T N : ℝ) = cT * N ^ val A r kx) (Km : ℝ)
+    (hT : SizeTheta A r T kx) (Km : ℝ)
     (hcommon : ∀ N : ℝ, 1 ≤ N → mv N ^ 2 * N ^ val A r eff ≤ Km * (mv N ^ 2 + sv N ^ 2)) :
     FwdHyp A r op p ctx ((fun N => Ops.meanSquare (T N) (pw N)) :: (fun N => mv N ^ 2 + sv N ^ 2) :: rest)
       (EQ Ω d fun N ω c => Ops.attend (pw N) fun k => mv N + ξ N k c ω) := by
+  obtain ⟨c1, cT, hc1, hcT, hb⟩ := hT
   refine FwdHyp.attend hk hkeys heff (n := fun N => N ^ val A r kx) (qm := fun N => mv N ^ 2) (fun N _ => rfl)
     ⟨fun N _ => Ops.meanSquare_nonneg _ _, fun N _ => sq_nonneg _, fun N _ => by positivity⟩ Km hcommon
     (cT ^ 2 + cT) (fun N hN => ?_)
-  have hTpos : (0 : ℝ) < T N := count_pos_c hcT hT N hN
+  have hTpos : (0 : ℝ) < T N := lt_of_lt_of_le
+    (mul_pos hc1 (Real.rpow_pos_of_pos (by linarith) _)) (hb N hN).1
   have hdpos : (0 : ℝ) < d N := by exact_mod_cast hd N
   rw [EQ_eq_sum d _ N (hout2 N)]
   set P2 : ℝ := ∑ k, pw N k ^ 2
@@ -248,13 +265,16 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
   have hq : 0 ≤ P2 / T N := div_nonneg hP2 hTpos.le
   set Q := P2 / (T N : ℝ)
   set n := N ^ val A r kx
-  have hTn : (T N : ℝ) = cT * n := hT N hN
-  rw [hTn]
+  have hTn : (T N : ℝ) ≤ cT * n := (hb N hN).2
+  have hT0 : (0 : ℝ) ≤ T N := hTpos.le
   have a1 : 0 ≤ n ^ 2 * Q * mv N ^ 2 := by positivity
   have a2 : 0 ≤ n * Q * (mv N ^ 2 + sv N ^ 2) := by positivity
+  have b1 : (T N : ℝ) ^ 2 * Q * mv N ^ 2 ≤ (cT * n) ^ 2 * Q * mv N ^ 2 :=
+    mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ hT0 hTn 2) hq) (sq_nonneg _)
+  have b2 : (T N : ℝ) * Q * (mv N ^ 2 + sv N ^ 2) ≤ cT * n * Q * (mv N ^ 2 + sv N ^ 2) :=
+    mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_right hTn hq) (by positivity)
   have e : (cT * n) ^ 2 * Q * mv N ^ 2 + cT * n * Q * (mv N ^ 2 + sv N ^ 2)
       = cT ^ 2 * (n ^ 2 * Q * mv N ^ 2) + cT * (n * Q * (mv N ^ 2 + sv N ^ 2)) := by ring
-  rw [e]
   nlinarith [mul_nonneg hcT.le a1, mul_nonneg (sq_nonneg cT) a2, mul_nonneg hcT.le a2]
 
 /-- `concat_total` returns one of the parts' sizes. -/
@@ -273,30 +293,41 @@ theorem concatTotal_mem {op : OpInfo} {tot : Exp} (h : concatTotal op = pure tot
     · simp [concatTotal, maxOf, need, hm, hc] at h1
       cases h1
 
-/-- A concatenation of two parts of sizes m = N^sa and n = N^sb (`op.inputSizes = [sa, sb]`), from
-    claims.CONCAT_FORWARD: (m + n) ms(cat) = m ms a + n ms b, and N^total ≤ m + n (the total is a part's size). -/
+/-- A concatenation of two parts of sizes m, n of orders N^sa and N^sb (`op.inputSizes = [sa, sb]`, `SizeTheta`),
+    from claims.CONCAT_FORWARD: (m + n) ms(cat) = m ms a + n ms b, and N^total is at most a constant times m + n
+    (the total is a part's size). -/
 theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Option ParamScales} {ctx : Ctx}
     {sa sb tot : Exp} (hsz : op.inputSizes = [sa, sb]) (htot : concatTotal op = pure tot) (m n : ℝ → ℕ)
-    (hm : ∀ N : ℝ, 1 ≤ N → (m N : ℝ) = N ^ val A r sa) (hn : ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = N ^ val A r sb)
+    (hm : SizeTheta A r m sa) (hn : SizeTheta A r n sb)
     (X : ∀ N, Ω N → Fin (m N) → ℝ) (Y : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω m X) (hY : MsInt Ω n Y) :
     FwdHyp A r op p ctx [EQ Ω m X, EQ Ω n Y]
       (EQ Ω (fun N => m N + n N) fun N ω => Ops.concat2 (X N ω) (Y N ω)) := by
+  obtain ⟨a1, a2, ha1, ha2, ha⟩ := hm
+  obtain ⟨b1, b2, hb1, hb2, hb⟩ := hn
   have hns : List.Forall₂ (fun (nf : ℝ → ℝ) sz => ∀ N : ℝ, 1 ≤ N → nf N = N ^ val A r sz)
-      [fun N => (m N : ℝ), fun N => (n N : ℝ)] op.inputSizes := by
+      [fun N => N ^ val A r sa, fun N => N ^ val A r sb] op.inputSizes := by
     rw [hsz]
-    exact List.Forall₂.cons hm (List.Forall₂.cons hn List.Forall₂.nil)
-  refine FwdHyp.concat hk htot [fun N => (m N : ℝ), fun N => (n N : ℝ)] hns
-    (by simp only [List.mem_cons, List.mem_nil_iff, or_false]; rintro q (rfl | rfl) <;> exact EQ_nonneg _ _) 1
-    (fun N hN => ?_)
+    exact List.Forall₂.cons (fun _ _ => rfl) (List.Forall₂.cons (fun _ _ => rfl) List.Forall₂.nil)
+  refine FwdHyp.concat hk htot [fun N => N ^ val A r sa, fun N => N ^ val A r sb] hns
+    (by simp only [List.mem_cons, List.mem_nil_iff, or_false]; rintro q (rfl | rfl) <;> exact EQ_nonneg _ _)
+    (max a2 b2 / min a1 b1) (fun N hN => ?_)
   have hmem := concatTotal_mem htot
   rw [hsz] at hmem
+  have hN0 : (0 : ℝ) < N := by linarith
+  have hPa : 0 < N ^ val A r sa := Real.rpow_pos_of_pos hN0 _
+  have hPb : 0 < N ^ val A r sb := Real.rpow_pos_of_pos hN0 _
   have hm0 : (0 : ℝ) ≤ m N := Nat.cast_nonneg _
   have hn0 : (0 : ℝ) ≤ n N := Nat.cast_nonneg _
-  have htotle : N ^ val A r tot ≤ (m N : ℝ) + n N := by
+  obtain ⟨ma1, ma2⟩ := ha N hN
+  obtain ⟨mb1, mb2⟩ := hb N hN
+  have hmin : 0 < min a1 b1 := lt_min ha1 hb1
+  have htotle : min a1 b1 * N ^ val A r tot ≤ (m N : ℝ) + n N := by
     simp only [List.mem_cons, List.mem_nil_iff, or_false] at hmem
     rcases hmem with rfl | rfl
-    · rw [← hm N hN]; linarith
-    · rw [← hn N hN]; linarith
+    · have := mul_le_mul_of_nonneg_right (min_le_left a1 b1) hPa.le
+      linarith
+    · have := mul_le_mul_of_nonneg_right (min_le_right a1 b1) hPb.le
+      linarith
   -- the claim, integrated
   have hid : ((m N : ℝ) + n N) * EQ Ω (fun N => m N + n N) (fun N ω => Ops.concat2 (X N ω) (Y N ω)) N
       = m N * EQ Ω m X N + n N * EQ Ω n Y N := by
@@ -308,11 +339,24 @@ theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Opti
     push_cast at this ⊢
     exact this
   have hq0 := EQ_nonneg (Ω := Ω) (fun N => m N + n N) (fun N ω => Ops.concat2 (X N ω) (Y N ω)) N hN
+  have hq1 := EQ_nonneg (Ω := Ω) m X N hN
+  have hq2 := EQ_nonneg (Ω := Ω) n Y N hN
   simp only [List.zip_cons_cons, List.zip_nil_right, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
-    add_zero, one_mul]
-  calc EQ Ω (fun N => m N + n N) (fun N ω => Ops.concat2 (X N ω) (Y N ω)) N * N ^ val A r tot
-      ≤ EQ Ω (fun N => m N + n N) (fun N ω => Ops.concat2 (X N ω) (Y N ω)) N * ((m N : ℝ) + n N) :=
-        mul_le_mul_of_nonneg_left htotle hq0
-    _ = m N * EQ Ω m X N + n N * EQ Ω n Y N := by rw [mul_comm]; exact hid
+    add_zero]
+  set Q := EQ Ω (fun N => m N + n N) (fun N ω => Ops.concat2 (X N ω) (Y N ω)) N
+  have hUa : (m N : ℝ) ≤ max a2 b2 * N ^ val A r sa :=
+    ma2.trans (mul_le_mul_of_nonneg_right (le_max_left _ _) hPa.le)
+  have hUb : (n N : ℝ) ≤ max a2 b2 * N ^ val A r sb :=
+    mb2.trans (mul_le_mul_of_nonneg_right (le_max_right _ _) hPb.le)
+  have hU : (m N : ℝ) * EQ Ω m X N + n N * EQ Ω n Y N
+      ≤ max a2 b2 * (N ^ val A r sa * EQ Ω m X N + N ^ val A r sb * EQ Ω n Y N) := by
+    have e1 := mul_le_mul_of_nonneg_right hUa hq1
+    have e2 := mul_le_mul_of_nonneg_right hUb hq2
+    nlinarith
+  rw [div_mul_eq_mul_div, le_div_iff₀ hmin]
+  calc Q * N ^ val A r tot * min a1 b1 = Q * (min a1 b1 * N ^ val A r tot) := by ring
+    _ ≤ Q * ((m N : ℝ) + n N) := mul_le_mul_of_nonneg_left htotle hq0
+    _ = (m N : ℝ) * EQ Ω m X N + n N * EQ Ω n Y N := by rw [mul_comm]; exact hid
+    _ ≤ _ := hU
 
 end TensorEngine.Rules

@@ -238,18 +238,66 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   solve) and is checked at 200 (engine finding 3). Runs past a violated require_le: sound upstream of every violation
   (`evaluate_lax_sound_upto`), not a bound downstream in general (`residual_violated_not_bound`)
 - [x] Round 3, per-op hypotheses derived from the proven claims (Link3-9, LinkNorm, LinkActions, LinkContract,
-  LinkNode, LinkMlp2, LinkBundles: forward, delta, backward and lower for the executed ops; sizes c·N^e with any
-  constant c > 0, so fixed dimensions are allowed; concat parts still exact powers): `rule_model_mlp2_real`, a 2-layer
-  relu MLP + Adam with every per-op claim discharged except the update and grown parts' actions
+  LinkNode, LinkMlp2, LinkBundles: forward, delta, backward and lower for the executed ops): `rule_model_mlp2_real`, a
+  2-layer relu MLP + Adam with every per-op claim discharged except the update and grown parts' actions
   (`LinLayer.Claims.actions`, assumed). Quantities at a hybrid base point (linear layers at W0, zero-initialised biases at
   their grown value). Left as hypotheses: the claims' own (each row of W0 with orthogonal entries, independent of the
   layer's input and of each channel's change: gradient independence (GIA), which FAILS for a network trained by
-  backpropagation, so this is the GIA network, not the trained one), L² entries and integrability. Bundles derived for
-  every `Concrete*` bundle except `AttendClaims` (attention with random weights, its change) and `ResidualClaims` (the
-  residual over L blocks with its depth sums)
-- Open: the trained network (dropping GIA; the TP limits of AdamLimit / NonSmooth are the route); `AttendClaims` /
-  `ResidualClaims`; Adam's sign-like and grown-part actions from claims; nGPT's Σ c_l = O(1) and
-  the embedding path's change lower bound (checked separately / assumed, not engine checks); raising solve's cap to 200
+  backpropagation, so this is the GIA network, not the trained one), L² entries and integrability
+- [x] CORRECTION (round 4; docs/findings.md 2026-10-03): round 3 stated integer sizes n : ℝ → ℕ by an EXACT real power
+  law (n N : ℝ) = c·N^e for all real N ≥ 1, which is unsatisfiable for e ≠ 0 (`exact_size_law_unsat`), so
+  `rule_model_mlp2_real` and every Link-derived per-op hypothesis with a growing size were vacuous on the rays that
+  matter. Fixed: integer sizes are `SizeTheta` (c1 N^e ≤ n(N) ≤ c2 N^e, `Proofs/RuleCheck/Sizes.lean`); the abstract
+  per-op theorems keep the real power N^e (satisfiable) and the Link files absorb the ratio n/N^e in the direction each
+  claim needs (upper where a count multiplies, lower where it divides). Non-vacuity: `rule_model_mlp2_real_nonvacuous`
+  (Rademacher MLP, hidden widths ⌈N⌉+1, the engine's Adam scales; zero training history, so GIA and the actions are met
+  only trivially; the init-row independence, the Θ sizes and the scales non-trivially). The round-2 abstract corollaries
+  (`mlp2_relu_adam_bounds`, `attn_plain_adam_bounds`, `deep_adam_bounds`, ...) were not affected (real sizes); only their
+  instantiation for real networks was. Standing rule since: every theorem whose hypotheses mention growing sizes has a
+  Lean witness on a growing ray
+- [x] Round 4, the update and grown-part actions from the optimizers' claims, worst case, any input however it depends
+  on the weights (`claims/update_actions.py`): `ActionsField` = `LinLayer.Claims.actions`, concluded by
+  `actions_of_adam` / `_adam_cs` / `_adam_const` / `_lion` / `_muon` / `_sgd` / `_sign_coherent`; the executed
+  `Ops.orthogonalise` has operator norm ≤ 1.21 for every input (`muon_operator_norm`); Adam's direction bound
+  (`adam_direction_bound`, sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
+  (`sign_row_action`, `sign_gaussian_model`); `update_gains_cover`. Witnesses (one real Adam / Newton–Schulz step, sizes
+  ⌈N⌉) on a growing ray. Not covered: weight decay, retraction, per-group lr rescaling, duration-scaled betas; SGD needs
+  an a.s. gradient-scale bound; sign coherence for positions > 1 is a hypothesis (engine finding 6)
+- [x] Round 4, the TRAINED network without gradient independence (`claims/trained_rules.py`): an init matrix's action on
+  ANY vector (however it depends on W0) is bounded by its operator norm, ms(kWu) ≤ k²C(n + n²/m)ms(u)
+  (`trained_opnorm_gain`), which is the engine's 'spectral' propagation reading, an upper bound for every shape unless
+  delta_propagation = 'independent' (`trained_propagation_gain`); Gaussian W0 has that norm except with probability
+  ≤ (9e^−8)^(n+m) (`trained_gaussian_event`); conditioning and in-probability transfer (`trained_conditioning`,
+  `trained_in_probability`). `rule_model_mlp2_trained(_gaussian)`, `rule_model_mlp2_adam_trained(_gaussian)`,
+  `rule_model_mlp2_muon_trained(_gaussian)`: the engine's exponents for the 2-layer relu MLP (`Mlp2.vals`, kernel-computed)
+  bound E[1_E ms] of every tensor and channel change (not the unconditional E[ms]; in probability for the network,
+  `trained_output_in_probability`), for ANY training history whose steps are Adam's executed directions (or Muon's
+  orthogonalise) of ARBITRARY gradients (worst case; deterministic η, ε > 0), with no GIA and no assumed actions. Scope:
+  the MODEL's channel decomposition at the hybrid base point (layers at W0, grown biases), not the executed activations
+  (it drops ΔW·dx_L, ΔW·dx_P, G·x). Remaining hypotheses (`Mlp2TBase`): the forward claims at the base point incl. its
+  row independence (needed: a grown-bias base point breaks it at the readout, engine finding 7), sizes (Θ), scales, L²
+  entries, integrability. Witness: widths ⌈N⌉+1, Gaussian init, zero history (`trained_nonvacuous`). Not covered:
+  rank-capped Muon, attention and graphs beyond the MLP, a nonzero-history witness
+- [x] Round 4, the bundles (`claims/rule_bundles.py`): `AttendClaims` and `ResidualClaims` derived for a real attention
+  row / residual stack (`attend_claims_real`, `residual_claims_real`, worst-case `attend_coherent_bound`, value
+  independence as a token-Gram condition `attend_linear_values`, depth sums coherent L² / orthogonal L
+  `residual_depth_sums`), restated concrete theorems `attn_plain_adam_bounds_derived`, `deep_adam_bounds_derived(_orth)`.
+  Still assumed: probabilities independent of values (init), product bounds of GIA type, branch and propagated-change
+  orthogonality (engine finding 8), a representative query row. Sizes are `SizeTheta` counts (T keys, L blocks; the
+  ratio L/N^d absorbed into the multiplier). Witnesses on growing rays (Rademacher coins, zero history, so the
+  independence / orthogonality hypotheses of trained networks are not shown): `atWitness_claims` (T = ⌈N⌉+1 keys),
+  `rsWitness_claims` (L = ⌈N⌉+1 blocks), `attn_witness_bounds` (every hypothesis of `attn_plain_adam_bounds_derived` on
+  {width, seq}), `deep_witness_bounds` (`deep_adam_bounds_derived(_orth)` on {width, depth}). Weak by design: only the
+  key count and the block count grow (value / stream width 1), the deep witness has one key, the other tensors are
+  zero-change scalar quantities, attention weights deterministic, ρ = 0, depth sums zero: they show joint satisfiability
+  and exponent consistency, not that trained networks meet the independence / orthogonality hypotheses
+- [x] Round 4, dropout in the rule model (`Rules/Model.lean`: forward, delta incl. the noise channel, backward; the
+  differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
+  (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
+  finding 13 (dropout backward)
+- Open: graphs beyond the MLP without GIA (attention, residual, norms: their change channels need no independence, their
+  forward values at a grown base point do); a nonzero-history witness; nGPT's Σ c_l = O(1) and the embedding path's
+  change lower bound (checked separately / assumed, not engine checks)
 - Findings acted on (round 2, dump unchanged): norm delta no longer takes a componentwise min of power laws (it
   under-estimates on rays where both axes grow; now the saturated bound unless ordered); lerp backward to the start is
   max(g, g + σ) (was g); dead `gradient_sum_gain` removed
@@ -501,8 +549,10 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   the batch-mean gradient history, limit under nonzero transposed pivots (`adam_batch_limit`); forward pivots ⇒
   transposed pivots (`adam_batch_pivots`); tanh + logistic under the forward-pivot condition (`adam_batch_tanh_logistic`);
   DIAGONAL batches x_b = λ_b e_σ(b) (σ injective, so d ≥ B): every pivot proved, hypothesis-free limit
-  (`adam_batch_diag_pivots`, `adam_batch_tanh_diag`). Open: forward pivots for general (non-orthogonal) batches (hold
-  numerically, 0 for repeated inputs); U_t as a selectable quantity
+  (`adam_batch_diag_pivots`, `adam_batch_tanh_diag`); any batch with a NONSINGULAR input Gram (d ≥ B): every pivot proved
+  by a first-order argument (Adam's update has a positive derivative in its newest gradient entry), hypothesis-free limit
+  for tanh + logistic, witness on a growing B ray (`adam_batch_gram_pivots`, `adam_batch_tanh_gram`). Open: singular-Gram
+  batches (repeated or dependent inputs: forward pivots can be 0); U_t as a selectable quantity
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
 - Open: initial-weight law in network form; ε → 0; that the limit moves (checked numerically)
 
@@ -587,3 +637,36 @@ Recorded in `docs/findings.md`; listed here so each is traceable to the claim th
    instead of 0.135% (`confinement_null_spread`; findings 2026-10-02).
 5. SOAP's spread: theory for paired / fresh bases and the flat-spectrum count r² (`rotated_rank_one`); the measured
    (0.75, 0.2) stays a structural input.
+
+## Engine findings (round 4)
+Recorded in `docs/findings.md` where they concern the engine; each traceable to the claim that found it.
+6. Adam's 'sign' update gain on graphs whose positions grow (e.g. the dump's `deep_modern_tied_pos` with Adam) is not the
+   worst case: it needs `sign_coherent_actions`' coherence hypothesis, not derived for a backprop-trained network
+   (`adam_actions`, `sign_row_action`). On graphs with positions = 1 the worst case gives it.
+7. The default 'spectral' propagation reading is exactly the operator-norm bound and necessary: the opt-in
+   delta_propagation = 'independent' under-estimates layers with fan_in > fan_out (readouts, LM heads) in trained
+   networks, ms(W0_out Δh2)/(sd² n ms(Δh2)) ~ N^1.04 measured after real Adam steps (`trained_propagation_gain`). And a
+   forward value at the round-3 hybrid base point with GROWN biases is not the init value at the readout (ms ≈ 0.2 flat in
+   width vs the engine's −½): a mismatch of that convention, not a rule bug (forward exponents are init values; the O(1)
+   readout output is a change the engine tracks); the trained theorems keep the base point's independence as a hypothesis.
+8. The residual propagation channel is read as independent over blocks (L), which needs the blocks' propagated changes to
+   be orthogonal: true for independently initialised blocks (measured coherence ≈ 1/L), not for tied blocks (prop factor
+   ≈ 0.65 L, ~5× at L = 8). By hand arithmetic (not Lean) this leaves exponents unchanged at α = 1 and changes them at
+   α = ½ (`residual_depth_sums`, `residual_claims_real`). Depth-uniformity of one SGD step is proved only at α = 1
+   (`residual_step_alpha1_uniform`); for α ∈ [½, 1) it rests on that incoherence.
+9. Attention learning is delayed one step in the μP limit: dP_0 is a contraction of independent Gaussians, so the limit
+   scores are 0 after one SGD step and nonzero after two; W_Q / W_K reach the maximal-update envelope at step 2, W_V / W_O
+   at step 1 (numeric, torch n = 128..2048; `attention_t_steps_limit`). Not a rule bug (envelopes are upper bounds under
+   alignment); alignment is time-dependent.
+10. `adam_step_bound`'s constant grows like 2/√(1−β) under the duration scaling (β1, β2 → 1 together) although the true
+   sup is 1; that sup is proved t-uniformly only for β1 = β2 (`adam_direction_bound`).
+11. With imposed α < 1 and free init, a branch with a trained weight upstream of its stream-writer (a two-matrix MLP
+   branch, with or without a norm) gets an init factor L^(α−1) on the writer (effective branch scale L^−1 for every α);
+   a single-matrix branch gets none (its W is lazy). Explained, not a bug (docs/findings.md 2026-09-30, tests/test_depth.py).
+12. Statement bug, fixed: the round-3 rule-level size convention was unsatisfiable on growing rays (see the correction
+   under Rule-level verification).
+13. ENGINE BUG, fixed in round 4 (found by the Lean rule model's dropout case): `Dropout.backward` returned the two terms
+   of DROPOUT_FORWARD ([g, g + ratio]) for a one-input op, and `solve._backward` zips inputs with the returned list, so
+   the g + ratio term was dropped: the input-gradient exponent was under-reported whenever the dropout ratio grows (a
+   constant rate, ratio exponent 0, was unaffected; no dump graph has a growing ratio). Now one mono-max term, as linear
+   does; the Lean model and `backward_dropout_sound` take the max; regression test added.

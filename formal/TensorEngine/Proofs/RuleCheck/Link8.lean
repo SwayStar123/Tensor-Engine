@@ -33,13 +33,14 @@ theorem bwdHyp_linearInit_of_claim [∀ N, IsProbabilityMeasure (volume : Measur
     (Gy : ∀ N, Ω N → Fin (m N) → ℝ) (hW2 : ∀ N i j, MemLp (W N i j) 2) (hG2 : ∀ N i, MemLp (fun ω => Gy N ω i) 2)
     (horth : ∀ N j i i', i ≠ i' → ∫ ω, W N i j ω * W N i' j ω = 0) (hsd : ∀ N i j, ∫ ω, (W N i j ω) ^ 2 = sd N ^ 2)
     (hind : ∀ N j, IndepFun (fun ω i => W N i j ω) (fun ω i => Gy N ω i))
-    (cm : ℝ) (hcm : 0 < cm) (hn : ∀ N : ℝ, 1 ≤ N → (m N : ℝ) = cm * N ^ val A r (fans op).2)
+    (hn : SizeTheta A r m (fans op).2)
     (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k) :
     BwdHyp A r op xs (some ⟨some σ, μ, gr⟩) (some k) a (EQ Ω m Gy)
       [EQ Ω nn fun N ω => Ops.linearT (kf N) (fun i j => W N i j ω) (Gy N ω)] := by
+  obtain ⟨c2, hc2, hle⟩ := hn.le_rpow
   refine BwdHyp.linearInit hk hst hno hs hk2 (n := fun N => N ^ val A r (fans op).2) (fun N _ => rfl)
-    ⟨EQ_nonneg m Gy, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ cm (fun N hN => ?_)
-  have hmpos : (0 : ℝ) < m N := count_pos_c hcm hn N hN
+    ⟨EQ_nonneg m Gy, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _⟩ c2 (fun N hN => ?_)
+  have hmpos : (0 : ℝ) < m N := count_pos_c hn N hN
   have hnpos : (0 : ℝ) < nn N := by exact_mod_cast hnn N
   have hX2 : ∀ j, MemLp (fun ω => Ops.linearT (kf N) (fun i j => W N i j ω) (Gy N ω) j) 2 := by
     intro j
@@ -57,9 +58,19 @@ theorem bwdHyp_linearInit_of_claim [∀ N, IsProbabilityMeasure (volume : Measur
     linear_backward_random_identity_holds (m N) (nn N) (kf N) (sd N) (W N) (fun i ω => Gy N ω i) j
       (fun i => hW2 N i j) (hG2 N) (horth N j) (fun i => hsd N i j) (hind N j)
   simp only [hcol, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, one_mul]
-  apply le_of_eq
-  rw [hn N hN] at hmpos ⊢
-  field_simp
+  have hS : 0 ≤ ∑ i, ∫ ω, (Gy N ω i) ^ 2 := Finset.sum_nonneg fun i _ => integral_nonneg fun ω => sq_nonneg _
+  have hnn0 : (nn N : ℝ) ≠ 0 := hnpos.ne'
+  have hP : (0 : ℝ) < N ^ val A r (fans op).2 := Real.rpow_pos_of_pos (by linarith) _
+  rw [mul_div_cancel_left₀ _ hnn0]
+  have h1 : ∑ i, ∫ ω, (Gy N ω i) ^ 2 ≤ c2 * N ^ val A r (fans op).2 * ((∑ i, ∫ ω, (Gy N ω i) ^ 2) / m N) := by
+    rw [mul_div_assoc', le_div_iff₀ hmpos]
+    have := mul_le_mul_of_nonneg_left (hle N hN) hS
+    linarith
+  calc kf N ^ 2 * (sd N ^ 2 * ∑ i, ∫ ω, (Gy N ω i) ^ 2)
+      = kf N ^ 2 * sd N ^ 2 * ∑ i, ∫ ω, (Gy N ω i) ^ 2 := by ring
+    _ ≤ kf N ^ 2 * sd N ^ 2 * (c2 * N ^ val A r (fans op).2 * ((∑ i, ∫ ω, (Gy N ω i) ^ 2) / m N)) :=
+        mul_le_mul_of_nonneg_left h1 (by positivity)
+    _ = c2 * (kf N ^ 2 * sd N ^ 2 * N ^ val A r (fans op).2 * ((∑ i, ∫ ω, (Gy N ω i) ^ 2) / m N)) := by ring
 
 /-- An RMS norm with a gain (entries w_i² ≤ hi, hi with the gain's scale), from claims.RMS_NORM_BACKWARD:
     ms(dx) ≤ ms(dy ⊙ w) / (ms x + eps) ≤ hi ms(dy) / ms x. Its input's mean square is bounded below for every draw by
@@ -99,11 +110,12 @@ theorem bwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : E
     {a : Assumptions} {xs : List Exp} {p : Option ParamScales} {f : Option Exp} (T : ℝ → ℕ) (q : ∀ N, Fin (T N))
     (s Gy : ∀ N, Ω N → Fin (T N) → ℝ) (hGy : MsInt Ω T Gy) (M cc : ℝ)
     (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
-    (hc : ∀ N, (T N : ℝ) ≤ cc * (((q N : ℕ) : ℝ) + 1)) (cT : ℝ) (hcT : 0 < cT)
-    (hT : ∀ N : ℝ, 1 ≤ N → (T N : ℝ) = cT * N ^ val A r kx) :
-    BwdHyp A r op xs p f a (EQ Ω T Gy) [EQ Ω T fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (Gy N ω)] :=
-  BwdHyp.softmax hk hkeys (n := fun N => N ^ val A r kx) (fun N _ => rfl) (EQ_nonneg T Gy)
-    (Real.exp (4 * M) * cc ^ 2 / cT ^ 2) (fun N hN => EQ_softmaxBack_le_c T q s Gy hGy M cc hM hc cT hcT hT N hN)
+    (hc : ∀ N, (T N : ℝ) ≤ cc * (((q N : ℕ) : ℝ) + 1)) (hT : SizeTheta A r T kx) :
+    BwdHyp A r op xs p f a (EQ Ω T Gy) [EQ Ω T fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (Gy N ω)] := by
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hT
+  exact BwdHyp.softmax hk hkeys (n := fun N => N ^ val A r kx) (fun N _ => rfl) (EQ_nonneg T Gy)
+    (Real.exp (4 * M) * cc ^ 2 / c1 ^ 2)
+    (fun N hN => EQ_softmaxBack_le_c T q s Gy hGy M cc hM hc c1 hc1 (fun N hN => (hb N hN).1) N hN)
 
 /-- A learned gain (entries w_i² ≤ hi), from claims.GAIN_BACKWARD: ms(dy ⊙ w) ≤ hi ms dy. -/
 theorem bwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {a : Assumptions} {xs : List Exp} {σ : Exp}

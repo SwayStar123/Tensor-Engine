@@ -39,3 +39,6 @@ import TensorEngine.Axioms.StableDegree
 import TensorEngine.Axioms.TrainingNoAtom
 import TensorEngine.Axioms.RatesPair
 import TensorEngine.Axioms.ErfBridge
+import TensorEngine.Axioms.UpdateActions
+import TensorEngine.Axioms.TrainedRules
+import TensorEngine.Axioms.RuleBundles

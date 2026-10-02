@@ -20,8 +20,9 @@
    Python emulation of this algorithm (worst in the series branch near t ≈ 0.91, where the alternating terms cancel);
    the Float `gelu` / `geluVjp` agree with 40-digit x Φ(x) / Φ(x) + x φ(x) within ~4e-16
    (`test_gelu_against_high_precision`) and with torch within ~2e-16 (`test_gelu_dense`, both in
-   tests/test_lean_differential_elementwise.py). No theorem relates `floatErf` to the real erf: its
-   correctness is a numerical claim about Float, exactly as for every other op's Float rounding. -/
+   tests/test_lean_differential_elementwise.py). The same algorithm over ℝ is proved within 5e-17 of the real erf for
+   every x (`Proofs/ErfBridge`, claims `erf_bridge_*`: it is written once generically and is `floatErf` at Float by
+   `rfl`); what stays numerical is the Float rounding of its operations, exactly as for every other op. -/
 import TensorEngine.Ops
 
 namespace TensorEngine.Ops

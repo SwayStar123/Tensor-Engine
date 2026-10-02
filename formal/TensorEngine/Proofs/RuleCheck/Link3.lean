@@ -9,6 +9,7 @@
    integrability of the inputs' mean squares, and the scales of the parameters and sizes. Each theorem produces an
    `FwdHyp` constructor, so it plugs into the graph theorems directly. -/
 import TensorEngine.Proofs.RuleCheck.Link2
+import TensorEngine.Proofs.RuleCheck.Sizes
 import TensorEngine.Proofs.RuleCheck.Bridge
 import TensorEngine.Proofs.Attention
 
@@ -80,34 +81,10 @@ theorem EQ_le_const [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {m :
 
 end Semantics
 
-/-! Sizes: a count n(N) with n(N) = c N^e for a constant c > 0 (a size growing as a power of N, with any constant
-    prefactor, e.g. a fixed input dimension for e = 0); the per-op theorems read sizes as exact powers, and the
-    constant is absorbed into the multiplier's quantity or the claim's constant. -/
-
-theorem upper_cmul {q : ℝ → ℝ} {e : Exp} {c : ℝ} (hc : 0 ≤ c) (h : Upper A r q e) :
-    Upper A r (fun N => c * q N) e := by
-  obtain ⟨C, hC⟩ := h
-  exact ⟨c * C, fun N hN => by
-    calc c * q N ≤ c * (C * N ^ (2 * val A r e)) := mul_le_mul_of_nonneg_left (hC N hN) hc
-      _ = c * C * N ^ (2 * val A r e) := by ring⟩
-
-theorem lower_cmul {q : ℝ → ℝ} {e : Exp} {c : ℝ} (hc : 0 < c) (h : Lower A r q e) :
-    Lower A r (fun N => c * q N) e := by
-  obtain ⟨c0, hc0, hq⟩ := h
-  exact ⟨c * c0, mul_pos hc hc0, fun N hN => by
-    calc c * c0 * N ^ (2 * val A r e) = c * (c0 * N ^ (2 * val A r e)) := by ring
-      _ ≤ c * q N := mul_le_mul_of_nonneg_left (hq N hN) hc.le⟩
-
-theorem count_pos_c {n : ℝ → ℕ} {e : Exp} {c : ℝ} (hc : 0 < c) (hn : ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ val A r e) :
-    ∀ N : ℝ, 1 ≤ N → (0 : ℝ) < n N := fun N hN => by
-  rw [hn N hN]; exact mul_pos hc (Real.rpow_pos_of_pos (by linarith) _)
-
-/-- A count c N^e as a quantity of scale e/2 (its square root's exponent). -/
-theorem upper_count_c {n : ℝ → ℕ} {e : Exp} {c : ℝ} (hc : 0 ≤ c)
-    (hn : ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ val A r e) : Upper A r (fun N => (n N : ℝ)) (e.smul (1 / 2)) :=
-  ⟨c, fun N hN => by
-    show (n N : ℝ) ≤ _
-    rw [hn N hN, val_smul]; push_cast; rw [show 2 * (1 / 2 * val A r e) = val A r e by ring]⟩
+/-! Sizes: a count n : ℝ → ℕ is an integer for every N, so it is of order N^e only up to constants
+    (`SizeTheta`: c1 N^e ≤ n(N) ≤ c2 N^e), never an exact power. The per-op theorems read a size as the exact real
+    power N^e; the ratio ρ(N) = n(N) / N^e (between two positive constants, `sizeRatio`) is absorbed into the
+    quantity multiplying the count, or the bound that points the right way is used. -/
 
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 
@@ -257,46 +234,55 @@ theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Mea
     rw [he] at h
     simpa using h))
 
-/-- A unit-L2 norm with a uniform gain g over D = c N^o entries (c > 0), from claims.L2_NORM_OUTPUT: ms · D ≤ g². -/
+/-- A unit-L2 norm with a uniform gain g over D entries, D of order N^o (`SizeTheta`), from claims.L2_NORM_OUTPUT:
+    ms · D ≤ g². -/
 theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "norm") (hl : op.normKind = "l2") {o σ : Exp} (ho : op.over = some o) {μ g : Option Exp}
     {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
-    (heps : ∀ N, 0 ≤ eps N) (cn : ℝ) (hcn : 0 < cn) (hn : ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = cn * N ^ val A r o)
+    (heps : ∀ N, 0 ≤ eps N) (hn : SizeTheta A r n o)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
-      (EQ Ω n fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) :=
-  FwdHyp.normL2 hk hl ho hg (n := fun N => N ^ val A r o) (fun N _ => rfl) (fun N _ => sq_nonneg _) (1 / cn)
-    (fun N hN => by
-    have hpos : (0 : ℝ) < n N := count_pos_c hcn hn N hN
-    have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
-    have h1 : EQ Ω n (fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) N ≤ gv N ^ 2 / n N :=
-      EQ_le_const _ _ N (fun ω => by
-        obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)
-        rw [hms, ← heq]
-        exact div_le_div_of_nonneg_right hle hpos.le)
-    rw [hn N hN] at h1
-    rw [show 1 / cn * gv N ^ 2 = gv N ^ 2 / (cn * N ^ val A r o) * N ^ val A r o by field_simp]
-    exact mul_le_mul_of_nonneg_right h1 hP.le)
+      (EQ Ω n fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) := by
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn
+  refine FwdHyp.normL2 hk hl ho hg (n := fun N => N ^ val A r o) (fun N _ => rfl) (fun N _ => sq_nonneg _) (1 / c1)
+    (fun N hN => ?_)
+  have hpos : (0 : ℝ) < n N := (lt_of_lt_of_le (by have := Real.rpow_pos_of_pos (by linarith : (0:ℝ) < N) (val A r o); positivity)
+    (hb N hN).1)
+  have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
+  have h1 : EQ Ω n (fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) N ≤ gv N ^ 2 / n N :=
+    EQ_le_const _ _ N (fun ω => by
+      obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω) (heps N)
+      rw [hms, ← heq]
+      exact div_le_div_of_nonneg_right hle hpos.le)
+  have h2 : gv N ^ 2 / n N ≤ gv N ^ 2 / (c1 * N ^ val A r o) :=
+    div_le_div_of_nonneg_left (sq_nonneg _) (by positivity) (hb N hN).1
+  calc EQ Ω n (fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) N * N ^ val A r o
+      ≤ gv N ^ 2 / (c1 * N ^ val A r o) * N ^ val A r o :=
+        mul_le_mul_of_nonneg_right (h1.trans h2) hP.le
+    _ = 1 / c1 * gv N ^ 2 := by field_simp
 
 /-- A unit-L2 norm without a gain, from claims.L2_NORM_OUTPUT with g = 1. -/
 theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "norm") (hl : op.normKind = "l2") {o : Exp} (ho : op.over = some o) {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
-    (cn : ℝ) (hcn : 0 < cn) (hn : ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = cn * N ^ val A r o) :
-    FwdHyp A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.l2norm (eps N) (X N ω)) :=
-  FwdHyp.normL2NoGain hk hl ho (n := fun N => N ^ val A r o) (fun N _ => rfl) (1 / cn) (fun N hN => by
-    have hpos : (0 : ℝ) < n N := count_pos_c hcn hn N hN
-    have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
-    have h1 : EQ Ω n (fun N ω => Ops.l2norm (eps N) (X N ω)) N ≤ 1 / n N := EQ_le_const _ _ N (fun ω => by
-      obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)
-      have he : Ops.l2normGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.l2norm (eps N) (X N ω) := by
-        funext i; simp [Ops.l2normGain]
-      rw [he] at heq hle hms
-      rw [hms, ← heq]
-      simpa using div_le_div_of_nonneg_right hle hpos.le)
-    rw [hn N hN] at h1
-    rw [show 1 / cn = 1 / (cn * N ^ val A r o) * N ^ val A r o by field_simp]
-    exact mul_le_mul_of_nonneg_right h1 hP.le)
+    (hn : SizeTheta A r n o) :
+    FwdHyp A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.l2norm (eps N) (X N ω)) := by
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn
+  refine FwdHyp.normL2NoGain hk hl ho (n := fun N => N ^ val A r o) (fun N _ => rfl) (1 / c1) (fun N hN => ?_)
+  have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
+  have hpos : (0 : ℝ) < n N := lt_of_lt_of_le (by positivity) (hb N hN).1
+  have h1 : EQ Ω n (fun N ω => Ops.l2norm (eps N) (X N ω)) N ≤ 1 / n N := EQ_le_const _ _ N (fun ω => by
+    obtain ⟨heq, hle, hms⟩ := l2_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)
+    have he : Ops.l2normGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.l2norm (eps N) (X N ω) := by
+      funext i; simp [Ops.l2normGain]
+    rw [he] at heq hle hms
+    rw [hms, ← heq]
+    simpa using div_le_div_of_nonneg_right hle hpos.le)
+  have h2 : 1 / (n N : ℝ) ≤ 1 / (c1 * N ^ val A r o) :=
+    one_div_le_one_div_of_le (by positivity) (hb N hN).1
+  calc EQ Ω n (fun N ω => Ops.l2norm (eps N) (X N ω)) N * N ^ val A r o
+      ≤ 1 / (c1 * N ^ val A r o) * N ^ val A r o := mul_le_mul_of_nonneg_right (h1.trans h2) hP.le
+    _ = 1 / c1 := by field_simp
 
 /-- A reshape / permutation of the entries (a bijection σ), from claims.RESHAPE_FORWARD: the same mean square. -/
 theorem fwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : Option ParamScales} {ctx : Ctx}

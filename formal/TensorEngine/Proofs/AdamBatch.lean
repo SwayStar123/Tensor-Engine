@@ -11,6 +11,7 @@
 import TensorEngine.Generated.AdamBatch
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AdamBatch.DiagThm
+import TensorEngine.Proofs.AdamBatch.GramThm
 import TensorEngine.Proofs.AdamBatch.Grad
 
 open MeasureTheory ProbabilityTheory
@@ -66,6 +67,21 @@ theorem adam_batch_tanh_diag_identity_holds : adam_batch_tanh_diag_identity := b
   intro d B hB ys xs η β₁ β₂ e0 T hys hη hb0 hb1 hb2 hb2' he c hdiag
   have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
   have hp := Programs.AdamBatch.diag_pivots_tanhCfg T hys hb2 hb2' he hη hb0 hb1 hdiag
+  have hRS := Programs.AdamBatch.rankStable_of_pivots hreg T (Programs.AdamBatch.outerPL_star T hreg).1
+    (Programs.AdamBatch.outerPL_star T hreg).2 (fun t ht b hb => (hp t ht b hb).2)
+  exact ⟨hreg, fun t ht b hb => hp t ht b hb,
+    fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg hRS ht hb ε hε,
+    fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg hRS sel hsel hselB hf ε hε⟩
+
+theorem adam_batch_gram_pivots_identity_holds : adam_batch_gram_pivots_identity := by
+  intro d c T hc hK hact hd hdn hd2 hdl hb0 hb1 t ht b hb
+  exact Programs.AdamBatch.gram_pivots hc (Programs.AdamBatch.outerPL_star T hc).1
+    (Programs.AdamBatch.outerPL_star T hc).2 hK hact hd hdn hd2 hdl hb0 hb1 t ht b hb
+
+theorem adam_batch_tanh_gram_identity_holds : adam_batch_tanh_gram_identity := by
+  intro d B hB ys xs η β₁ β₂ e0 T hys hη hb0 hb1 hb2 hb2' he c hK
+  have hreg := Programs.AdamBatch.reg_tanhCfg (B := B) (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hb2 hb2' he
+  have hp := Programs.AdamBatch.gram_pivots_tanhCfg (hB := hB) (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hb2 hb2' he hη hb0 hb1 hK
   have hRS := Programs.AdamBatch.rankStable_of_pivots hreg T (Programs.AdamBatch.outerPL_star T hreg).1
     (Programs.AdamBatch.outerPL_star T hreg).2 (fun t ht b hb => (hp t ht b hb).2)
   exact ⟨hreg, fun t ht b hb => hp t ht b hb,

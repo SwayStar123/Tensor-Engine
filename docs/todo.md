@@ -84,6 +84,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
    dump. Both real engine bugs so far were rules applying correct facts wrongly.
+   Round 4 (docs/formalization.md): the trained 2-layer MLP (Adam, Muon) without gradient independence, the update
+   actions and the attention / residual bundles from claims, the size convention fixed. Open: trained theorems for
+   graphs beyond the MLP (attention, residual, norm; their forward values at a grown base point need independence);
+   a nonzero-history witness; rank-capped Muon; sign coherence for positions > 1 (engine finding 6); the residual
+   propagation reading for tied blocks at α = ½ (engine finding 8).
 3. **Nondegeneracy through primitives** (workstream F):
    - positivity lemmas that compose at init;
    - analyticity plus engine-generated interval certificates checked in Lean for training
@@ -93,7 +98,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    2. NETSOR in probability;
    3. NETSOR⊤;
    4. training (TP4).
-   Plus the remaining L2/L3 items in `docs/formalization.md`.
+   Plus the remaining L2/L3 items in `docs/formalization.md`. Round 4 added batches (SGD, Adam, Muon), Adam + relu,
+   norm, residual, attention programs, degree-p tests, no-atom, rates. Open: pre-norm residual and trained embeddings /
+   several heads / Adam in the attention and norm programs; singular-Gram batches; Adam relu no-atom for β1 > 0; TailUI
+   for non-rank-stable programs; the initial-weight law in network form; derive alignment timing (attention's W_Q / W_K
+   move one step late, engine finding 9).
 5. ~~TP limit calculator + derived alignment~~ (done: `tensor_engine/tp/`, `provenance.py`; findings
    2026-10-01). Open:
    - wire `provenance.init_coherence` into `rules.forward` (tied heads, shared QK: wrong rules under

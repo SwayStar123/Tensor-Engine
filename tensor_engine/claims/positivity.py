@@ -493,6 +493,9 @@ _PAIRING = ("the Pairing area proves the first step pairs with its gradient (fir
             "*_pairing claims: nonzero whenever G != 0) but gives no constant uniform in N for the update's action on "
             "the layer's input (that needs the step-k coefficient certificates), and no pairing at t >= 2 with "
             "momentum (momentum_late_step_no_pairing)")
+# dropout's backward reads claims.DROPOUT_FORWARD's identity with the output gradient for the input
+_MASK_GRADIENT = ("the identity needs the mask independent of the output gradient (an assumption: in a real backward "
+                  "pass g = dL/dy depends on the mask through the downstream computation)")
 _OWN = "a training statement (one step's update): " + _PAIRING
 _GROWN = "a training statement (the accumulated updates): " + _PAIRING
 
@@ -615,6 +618,29 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('upper_only: the mean term needs dS aligned with the queries (training alignment / '
          'value_independence)'),
     ('contract', 'backward', 'contract_backward_queries', 1, 'in1: factor+g+x0'): 'exact',
+    # ----- dropout -----
+    # forward: claims.DROPOUT_FORWARD, E[y^2] = (1 + r^2) E[x^2] = E[x^2] + r^2 E[x^2] exactly (mask independent of x,
+    # which holds at init: the mask is drawn independently of every input and weight), both summands nonnegative
+    ('dropout', 'forward', 'dropout_forward', 0, 'x0'): 'exact',
+    ('dropout', 'forward', 'dropout_forward', 1, 'factor+x0'): 'exact',
+    # delta, a change channel: the mean of the output's change is the input's change (a mask has mean 1), and
+    # E[dy^2] >= E[dx^2] with the part above it the mask's noise: for one shared mask exactly (1 + r^2) E[dx^2]
+    # (claims.DROPOUT_FORWARD on the change); for fresh masks E[dx^2] + r^2 (E[x^2] + E[x'^2]) (DROPOUT_FORWARD with
+    # claims.DROPOUT_FRESH_PAIR's coherent part). The term dx0 is a nonnegative summand
+    ('dropout', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    # delta, a noise channel: the input's noise is masked as the input is (the identity of claims.DROPOUT_FORWARD with
+    # the input noise for x: the mask is fresh, independent of the noise earlier masks made), and the op's own channel
+    # gets claims.DROPOUT_NOISE's r^2 E[x^2] at the input's trained scale, an exact identity in the input's second
+    # moment (attained when that scale is, as for every op's x0 term)
+    ('dropout', 'delta', 'dropout_forward', 0, 'dx0'): 'exact',
+    ('dropout', 'delta', 'dropout_forward', 1, 'dx0+factor'): 'exact',
+    ('dropout', 'delta', 'dropout_noise', 0, 'factor+x0'): 'exact',
+    # backward: m g / q, the identity of claims.DROPOUT_FORWARD with g for x, which needs the mask independent of the
+    # output gradient: an approximation in a real backward pass (primitives.dropout.MASK_INDEPENDENT_GRADIENT: g = dL/dy
+    # depends on the mask through the downstream computation; exact for a loss linear in y). The rule returns both of
+    # the claim's terms, as a max, for the one input
+    ('dropout', 'backward', 'dropout_forward', 0, 'in0: g'): 'upper_only: ' + _MASK_GRADIENT,
+    ('dropout', 'backward', 'dropout_forward', 1, 'in0: factor+g'): 'upper_only: ' + _MASK_GRADIENT,
     # ----- expand -----
     ('expand', 'forward', 'expand_forward', 0, 'x0'): 'exact',
     ('expand', 'delta', 'expand_forward', 0, 'dx0'): 'exact',

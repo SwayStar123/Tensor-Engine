@@ -22,7 +22,7 @@ import math
 from .. import rules
 from ..assumptions import Stated
 from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
-from ..exponents import ONE, Mono
+from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
 
@@ -85,7 +85,8 @@ class Dropout(Primitive):
         return rules._keep(dxs[0])
 
     def backward(self, op, xs, g, p, factor, a):
-        return DROPOUT_FORWARD.exponent(x=g, ratio=factor)               # m g / q: the same identity
+        # m g / q: the same identity; its terms are a max for the one input (a list entry per input)
+        return [mono_max(DROPOUT_FORWARD.exponent(x=g, ratio=factor))]
 
     def noise_channel(self, op):
         return rules.Channel.NOISE if op.attrs["per"] == "coordinate" else rules.Channel.EXAMPLE_NOISE

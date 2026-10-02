@@ -16,6 +16,7 @@
      is the stream's (Θ(1)) and the run records the violated check, but the real second moment, the stream's plus the
      L branches' (claims.RESIDUAL_FORWARD), grows like depth^1/2, so the computed value is not an upper bound. -/
 import TensorEngine.Proofs.RuleCheck.Lower
+import TensorEngine.Proofs.RuleCheck.Sizes
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -278,13 +279,14 @@ theorem violatedResidual_check : Exp.le [("depth", (1/4 : Rat))] Exp.one = false
   decide +kernel
 
 /-- **Downstream of a violated requirement the value is not a bound.** For the residual above, the real second moment
-    (claims.RESIDUAL_FORWARD's identity: the stream's plus the L = N^(r depth) blocks' through the multiplier
+    (claims.RESIDUAL_FORWARD's identity: the stream's plus the L blocks', L of order at least N^(r depth) (`SizeLower`, an
+    integer count), through the multiplier
     k² = N^(-r depth / 2), stream and branch at unit scale) is not O(1) along any ray on which depth grows
     (r depth > 0, depth ∈ A), while the rule's value is Θ(1) (`violatedResidual_forward`, `violatedResidual_check`). -/
 theorem residual_violated_forward_not_upper (hdA : "depth" ∈ A) (hd : 0 < r "depth")
-    (qz kk L : ℝ → ℝ) (hkk : ∀ N : ℝ, 1 ≤ N → kk N = N ^ (2 * val A r [("depth", -1/4)]))
-    (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r [("depth", 1)])
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = 1 + L N * kk N * 1) : ¬ Upper A r qz one := by
+    (qz kk : ℝ → ℝ) (L : ℝ → ℕ) (hkk : ∀ N : ℝ, 1 ≤ N → kk N = N ^ (2 * val A r [("depth", -1/4)]))
+    (hL : SizeLower A r L [("depth", 1)])
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N = 1 + (L N : ℝ) * kk N * 1) : ¬ Upper A r qz one := by
   have vd : ∀ q : Rat, val A r [("depth", q)] = (q : ℝ) * r "depth" := by
     intro q
     unfold val
@@ -300,27 +302,34 @@ theorem residual_violated_forward_not_upper (hdA : "depth" ∈ A) (hd : 0 < r "d
       simp
     · intro h; exact absurd hdA h
   rintro ⟨C, hC⟩
-  -- along the ray, qz N = 1 + N^(r/2) exceeds every constant
+  obtain ⟨c, hc, hLc⟩ := hL
+  -- along the ray, qz N ≥ 1 + c N^(r/2) exceeds every constant
   set e : ℝ := r "depth" / 2 with he
   have he0 : 0 < e := by rw [he]; linarith
-  obtain ⟨N, hN1, hNC⟩ : ∃ N : ℝ, 1 ≤ N ∧ C < N ^ e := by
-    refine ⟨max 1 ((|C| + 1) ^ (1 / e)), le_max_left _ _, ?_⟩
-    have hb : 0 < |C| + 1 := by positivity
+  obtain ⟨N, hN1, hNC⟩ : ∃ N : ℝ, 1 ≤ N ∧ C < c * N ^ e := by
+    refine ⟨max 1 (((|C| + 1) / c) ^ (1 / e)), le_max_left _ _, ?_⟩
+    have hb : 0 < (|C| + 1) / c := by positivity
     calc C < |C| + 1 := by linarith [le_abs_self C]
-      _ = ((|C| + 1) ^ (1 / e)) ^ e := by
+      _ = c * (((|C| + 1) / c) ^ (1 / e)) ^ e := by
           rw [← Real.rpow_mul hb.le, one_div, inv_mul_cancel₀ he0.ne', Real.rpow_one]
-      _ ≤ (max 1 ((|C| + 1) ^ (1 / e))) ^ e :=
-          Real.rpow_le_rpow (Real.rpow_nonneg hb.le _) (le_max_right _ _) he0.le
+          field_simp
+      _ ≤ c * (max 1 (((|C| + 1) / c) ^ (1 / e))) ^ e :=
+          mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (Real.rpow_nonneg hb.le _) (le_max_right _ _) he0.le) hc.le
   have h1 := hC N hN1
-  rw [hid N hN1, hL N hN1, hkk N hN1, vd, vd] at h1
+  have hLN := hLc N hN1
+  rw [hid N hN1, hkk N hN1, vd] at h1
+  rw [vd] at hLN
   simp only [val_one, mul_zero, Real.rpow_zero, mul_one] at h1
   have hN0 : 0 < N := by linarith
+  have hk0 : 0 ≤ N ^ (2 * (((-1/4 : Rat) : ℝ) * r "depth")) := Real.rpow_nonneg hN0.le _
   have : N ^ ((1 : Rat) * r "depth" : ℝ) * N ^ (2 * (((-1/4 : Rat) : ℝ) * r "depth")) = N ^ e := by
     rw [← Real.rpow_add hN0, he]
     congr 1
     push_cast
     ring
-  rw [this] at h1
+  have h2 := mul_le_mul_of_nonneg_right hLN hk0
+  have h3 : c * N ^ ((1 : Rat) * r "depth" : ℝ) * N ^ (2 * (((-1/4 : Rat) : ℝ) * r "depth")) = c * N ^ e := by
+    rw [mul_assoc, this]
   linarith
 
 /-- **Downstream of a violated requirement the model's value is not a bound** (the model's run and the real
@@ -329,9 +338,9 @@ theorem residual_violated_forward_not_upper (hdA : "depth" ∈ A) (hd : 0 < r "d
     Θ(1)) does not bound the real second moment of claims.RESIDUAL_FORWARD's identity along any ray on which depth
     grows. -/
 theorem residual_violated_not_bound (hdA : "depth" ∈ A) (hd : 0 < r "depth")
-    (qz kk L : ℝ → ℝ) (hkk : ∀ N : ℝ, 1 ≤ N → kk N = N ^ (2 * val A r [("depth", -1/4)]))
-    (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r [("depth", 1)])
-    (hid : ∀ N : ℝ, 1 ≤ N → qz N = 1 + L N * kk N * 1) :
+    (qz kk : ℝ → ℝ) (L : ℝ → ℕ) (hkk : ∀ N : ℝ, 1 ≤ N → kk N = N ^ (2 * val A r [("depth", -1/4)]))
+    (hL : SizeLower A r L [("depth", 1)])
+    (hid : ∀ N : ℝ, 1 ≤ N → qz N = 1 + (L N : ℝ) * kk N * 1) :
     ∃ ts eff, (forward violatedResidual [one, one] none violatedCtx).run {} = .ok (ts, eff) ∧
       eff.requires = [([("depth", 1/4)], one)] ∧ Exp.le [("depth", (1/4 : Rat))] Exp.one = false ∧
       ∀ m, maxList ts = some m → ¬ Upper A r qz m := by

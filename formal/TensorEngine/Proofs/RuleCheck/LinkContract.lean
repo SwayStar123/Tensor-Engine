@@ -1,6 +1,6 @@
 /- The score contraction's bundle (`ContractClaims`, ConcreteAttn.lean) for one query row of a real contraction:
    forward from claims.CONTRACT_INIT_FORWARD (the row at init), change from the product rule (claims.MUL_DELTA:
-   (a + da)(b + db) - a b = da b + a db + da db), the coherent sum over the d = c N^o (c > 0) features (Cauchy–Schwarz:
+   (a + da)(b + db) - a b = da b + a db + da db), the coherent sum over the d features, d of order N^o (`SizeTheta`) (Cauchy–Schwarz:
    (Σ_c y_c)² ≤ d Σ_c y_c², the aligned gain d²) and claims.MUL_FORWARD for each product of independent factors.
    Hypotheses: per entry, the factors of each product independent and in L², the entries' second moments constant
    (sa², sb² at init; δa_c, δb_c for the channel changes); the quantities of the inputs are these constants. -/
@@ -32,7 +32,7 @@ theorem mul_sq_integral {α : Type} [MeasureSpace α] [IsProbabilityMeasure (vol
 
 /-- **`ContractClaims` for one query row of a real contraction.** -/
 theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → ℕ) (hTk : ∀ N, 0 < Tk N) (hd : ∀ N, 0 < d N)
-    (cd : ℝ) (hcd : 0 < cd) (hn : ∀ N : ℝ, 1 ≤ N → (d N : ℝ) = cd * N ^ val A r o) (kf sa sb : ℝ → ℝ) (δa δb : Fin 3 → ℝ → ℝ)
+    (hn : SizeTheta A r d o) (kf sa sb : ℝ → ℝ) (δa δb : Fin 3 → ℝ → ℝ)
     (hk2 : Upper A r (fun N => kf N ^ 2) k)
     (a : ∀ N, Fin (Tq N) → Fin (d N) → Ω N → ℝ) (b : ∀ N, Fin (Tk N) → Fin (d N) → Ω N → ℝ)
     (da : Fin 3 → ∀ N, Fin (Tq N) → Fin (d N) → Ω N → ℝ) (db : Fin 3 → ∀ N, Fin (Tk N) → Fin (d N) → Ω N → ℝ)
@@ -63,14 +63,20 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
     | 0 => rfl
     | 1 => rfl
     | 2 => rfl
-  have hG : Upper A r (fun N => (d N : ℝ) ^ 2) ag := ⟨cd ^ 2, fun N hN => by
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
+  have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r d ag N := fun N hN => (hn.ratio_pos hN).le
+  obtain ⟨c2', hc2', hle⟩ := hn.le_rpow
+  have hG : Upper A r (fun N => (d N : ℝ) ^ 2) ag := ⟨c2' ^ 2, fun N hN => by
     show (d N : ℝ) ^ 2 ≤ _
-    rw [hn N hN, mul_pow, rpow_sq_eq (by linarith : (0 : ℝ) < N)]⟩
-  refine ⟨fun N => cd * kf N ^ 2, fun N => N ^ val A r ag, fun N => (d N : ℝ) ^ 2, 3 / cd, upper_cmul hcd.le hk2,
+    calc (d N : ℝ) ^ 2 ≤ (c2' * N ^ val A r ag) ^ 2 := pow_le_pow_left₀ (Nat.cast_nonneg _) (hle N hN) 2
+      _ = c2' ^ 2 * N ^ (2 * val A r ag) := by rw [mul_pow, rpow_sq_eq (by linarith : (0 : ℝ) < N)]⟩
+  refine ⟨fun N => sizeRatio A r d ag N * kf N ^ 2, fun N => N ^ val A r ag, fun N => (d N : ℝ) ^ 2, 3 / c1,
+    upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2,
     fun N _ => rfl, hG,
-    ⟨fun N _ => sq_nonneg _, fun N _ => by positivity, fun N _ => sq_nonneg _, fun N _ => sq_nonneg _,
+    ⟨fun N _ => sq_nonneg _, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _), fun N _ => sq_nonneg _,
+      fun N _ => sq_nonneg _,
       fun e => ⟨by rw [chqa]; exact fun N _ => nδa e N, by rw [chqa]; exact fun N _ => nδb e N⟩⟩,
-    ⟨EQ_nonneg _ _, EQ_nonneg _ _, EQ_nonneg _ _⟩, fun N hN => ?_, fun e N _ => ?_⟩
+    ⟨EQ_nonneg _ _, EQ_nonneg _ _, EQ_nonneg _ _⟩, fun N hN => ?_, fun e N hN => ?_⟩
   · -- the forward: claims.CONTRACT_INIT_FORWARD on every key
     simp only [CQ]
     rw [EQ_eq_sum Tk _ N (hS2 N)]
@@ -80,7 +86,7 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
         (ha2 N) (hb2 N kk) (horth N) (hind N kk) (hsa N) (hsb N kk)
     simp only [hrow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     have : (Tk N : ℝ) ≠ 0 := by exact_mod_cast (hTk N).ne'
-    rw [hn N hN]
+    rw [sizeRatio_mul (A := A) (r := r) d ag hN]
     field_simp
   · -- the change: the product rule, Cauchy–Schwarz over the features, MUL_FORWARD per product
     rw [chqa, chqa, chq_CQ]
@@ -142,7 +148,13 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
       have : (Tk N : ℝ) ≠ 0 := by exact_mod_cast (hTk N).ne'
       field_simp
     unfold EQ
-    refine hE.trans_eq (hBval.trans ?_)
-    field_simp
+    refine hE.trans (hBval.le.trans ?_)
+    have hX : 0 ≤ δa e N * sb N ^ 2 + sa N ^ 2 * δb e N + δa e N * δb e N := by
+      have := nδa e N; have := nδb e N; positivity
+    have hnn : 0 ≤ 3 * (((d N : ℝ) ^ 2 * kf N ^ 2) * (δa e N * sb N ^ 2 + sa N ^ 2 * δb e N
+        + δa e N * δb e N)) := by positivity
+    refine le_trans (le_mul_of_one_le_left hnn ((one_le_div hc1).2 (hb N hN).1)) (le_of_eq ?_)
+    beta_reduce
+    ring
 
 end TensorEngine.Rules

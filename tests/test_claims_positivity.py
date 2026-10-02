@@ -341,6 +341,10 @@ def _calls(op):
         out.append(("param_activation", None, 1, (True,) * n))
     # a negative change exercises the branches that compare the change with the input (the norm's relative change)
     out += [("delta", c, s, pr) for c in ("shared", "local", "prop") for s in (1, -1) for pr in _presence(n)]
+    # the noise channels (a fresh-per-step mask's noise, `rules.NOISE_CHANNELS`): the change rules under the channel's
+    # own assumptions (`rules.noise_assumptions`), with the parameters frozen
+    out += [("delta", c, s, pr) for c in (str(c) for c in rules.NOISE_CHANNELS) for s in (1, -1)
+            for pr in _presence(n)]
     return out
 
 
@@ -357,7 +361,8 @@ def rule_keys(ops) -> dict:
                     p = params
                     if p is not None and direction == "delta" and channel != "shared":
                         p = rules.ParamScales(p.sigma, None, p.grown)      # parameters are live in "shared" only
-                    ctx = _SymCtx(a, channel)
+                    ctx = _SymCtx(rules.noise_assumptions(a, rules.Channel(channel))
+                                  if channel in rules.NOISE_CHANNELS else a, channel)
                     inputs = xs + [d for d in dxs if d is not None] + [g, _sym("factor")]
                     inputs += [v for v in (p.sigma, p.mu, p.grown) if v is not None] if p is not None else []
                     with _instrument() as rec:
@@ -417,7 +422,9 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: M.deep_transformer(modern=True, tied=True, positions=Mono.of(positions=1),
                                      depth_dilution=Mono.of(positions=1)),
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
-          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained]
+          lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
+          # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
+          lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1)]
 
 
 @pytest.fixture(scope="module")

@@ -58,6 +58,7 @@ structure OpInfo where
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
   outputSize : Exp := Exp.one        -- op.output.size
   outputName : String := ""          -- op.output.name
+  per : String := "coordinate"       -- attrs["per"] (dropout: "coordinate" or "example")
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -232,6 +233,15 @@ def ctxFactor (ctx : Ctx) : RuleM Exp := need ctx.factor "attrs[factor]"
 
 def bounded (x : Exp) : RuleM Unit := requireLe x Exp.one
 
+/-- `rules.NOISE_CHANNELS`: the channels of a fresh-per-step perturbation (a dropout mask), as strings
+    (`Channel.NOISE`, `Channel.EXAMPLE_NOISE`). -/
+def noiseChannels : List String := ["noise", "example_noise"]
+
+/-- `Dropout.noise_channel`: the noise channel the op injects into (per coordinate: `noise`, per example:
+    `example_noise`). -/
+def dropoutNoiseChannel (op : OpInfo) : String :=
+  if op.per == "coordinate" then "noise" else "example_noise"
+
 /-- `rules.forward`: terms whose max is the output's scale at init. -/
 def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
   let x ← nth xs 0 "xs[0]"
@@ -305,6 +315,8 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
     | [gap] => requireLe gap Exp.one
     | _ => throw "residual depth bound: not one term"
     return [kept]
+  if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
+    return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
@@ -378,13 +390,26 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
       | "shared" => pure a.depthAlignment
       | "local" => pure a.localDepthAlignment
       | "prop" => pure "independent"
-      | c => throw s!"unknown channel {c}"
+      | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
     let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
     let k ← residualFactor op p (← ctxFactor ctx)
     let own := match mu with
       | none => []
       | some m => overDepth.flatMap fun gain => xs.map fun x' => sumOpt [some m, some gain, some x']
     return keep ([streamChange] ++ overDepth.map (fun gain => sumOpt [some k, some gain, branchChange]) ++ own)
+  if kind == "dropout" then
+    let r ← ctxFactor ctx
+    if noiseChannels.contains ctx.channel then
+      -- input noise is masked as the input is (claims.DROPOUT_FORWARD on its change), and the op's own channel gets
+      -- the fresh noise of the input at its trained scale (claims.DROPOUT_NOISE)
+      let passed ← match dx with
+        | none => pure []
+        | some d => DROPOUT_FORWARD.exponent [("x", d), ("ratio", r)]
+      let own ← if ctx.channel == dropoutNoiseChannel op then DROPOUT_NOISE.exponent [("x", x), ("ratio", r)]
+        else pure []
+      return passed ++ own
+    -- a change: its mean passes with factor exactly 1 (a fresh mask has mean 1); the masked part is noise
+    return keep [dx]
   throw s!"NotImplementedError {kind}"
 
 /-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,
@@ -488,6 +513,8 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     let dValues ← ATTEND_BACKWARD_VALUES.exponent [("weight", ← nth xs 0 "xs[0]"), ("count", keys),
                                                     ("mean", g.add gCommon), ("noise", g)]
     return [some (← maxOf dProbs), some (← maxOf dValues)]
+  if kind == "dropout" then    -- m g / q: the same identity as the forward
+    return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/

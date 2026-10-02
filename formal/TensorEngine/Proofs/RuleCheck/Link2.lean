@@ -79,7 +79,7 @@ theorem forward_mul_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     ⟨fun N _ => integral_nonneg fun ω => sq_nonneg _, fun N _ => integral_nonneg fun ω => sq_nonneg _⟩
     (fun N _ => mul_forward_identity_holds (X N) (Y N) (hX N) (hY N) (hind N))
 
-/-- The residual stack of L = N^depth blocks with uncorrelated mean-zero branches, from claims.RESIDUAL_FORWARD:
+/-- The residual stack of L blocks, L of order N^depth (`SizeTheta`), with uncorrelated mean-zero branches, from claims.RESIDUAL_FORWARD:
     E[out²] = x0² + a² Σ_l E[b_l²] (the branches' mean second moment has the branch's scale), under the depth
     requirement the rule records. -/
 theorem forward_residual_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
@@ -89,15 +89,21 @@ theorem forward_residual_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (L : ℝ → ℕ) (a x0 : ℝ → ℝ) (b : ∀ N, Fin (L N) → Ω N → ℝ) (hb2 : ∀ N l, MemLp (b N l) 2)
     (horth : ∀ N l l', l ≠ l' → ∫ ω, b N l ω * b N l' ω = 0) (hb0 : ∀ N l, ∫ ω, b N l ω = 0)
-    (hL : ∀ N : ℝ, 1 ≤ N → (L N : ℝ) = N ^ val A r d) (hx : Upper A r (fun N => x0 N ^ 2) x)
+    (hL : SizeTheta A r L d) (hx : Upper A r (fun N => x0 N ^ 2) x)
     (hy : Upper A r (fun N => (∑ l, ∫ ω, (b N l ω) ^ 2) / L N) y) (hk2 : Upper A r (fun N => a N ^ 2) k) :
     ∃ m, maxList ts = some m ∧
       Upper A r (fun N => ∫ ω, (Ops.residualStack (a N) (x0 N) (fun l => b N l ω)) ^ 2) m := by
-  refine forward_residual_sound hr op hk hn x y k d rest p ctx hf hd ts s' h hreq _ _ _ _ (fun N => (L N : ℝ)) hx hy
-    hk2 hL ⟨fun N _ => sq_nonneg _, fun N _ => div_nonneg (Finset.sum_nonneg fun l _ =>
-      integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _), fun N _ => sq_nonneg _⟩ (fun N hN => ?_)
-  have hLpos : (0 : ℝ) < L N := by rw [hL N hN]; exact Real.rpow_pos_of_pos (by linarith) _
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hL.ratio_bounds
+  have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r L d N := fun N hN => (hL.ratio_pos hN).le
+  refine forward_residual_sound hr op hk hn x y k d rest p ctx hf hd ts s' h hreq _ _ _ _ (fun N => N ^ val A r d) hx hy
+    (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2) (fun N _ => rfl)
+    ⟨fun N _ => sq_nonneg _, fun N _ => div_nonneg (Finset.sum_nonneg fun l _ =>
+      integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _),
+      fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩ (fun N hN => ?_)
+  have hLpos : (0 : ℝ) < L N := count_pos_c hL N hN
+  have hP : (0 : ℝ) < N ^ val A r d := Real.rpow_pos_of_pos (by linarith) _
   rw [residual_forward_identity_holds (L N) (a N) (x0 N) (b N) (hb2 N) (horth N) (hb0 N)]
+  unfold sizeRatio
   field_simp
 
 end TensorEngine.Rules

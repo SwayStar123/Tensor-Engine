@@ -52,7 +52,8 @@ noncomputable def chg (L : LinLayer Ω m nn) (X : ∀ N, Ω N → Fin (nn N) →
       gives the propagation gain P = fan_in: `propAction_of_claim`); the independence of the changes is the
       gradient-independence assumption (GIA), false for a network trained by backpropagation;
     * the entries of x and of each dx_c in L² (`hX2`, `hD2`);
-    * the scales: sd² ~ σ, kf² ~ k, fan_in = c N^fi for a constant c > 0;
+    * the scales: sd² ~ σ, kf² ~ k, fan_in of order N^fi (`SizeTheta`: between two positive multiples of N^fi, an
+      integer, never an exact power);
     * the update structure's actions (not derived here: the update structure's claim): for some qmu ~ μ (the step's
       entry scale), qG ~ gr (the grown part's), Gq ~ gs (the update gain) and Ka ≥ 1, the step on x and on dx_S and
       the grown part on each dx_c act at most Ka times their model value;
@@ -61,7 +62,7 @@ structure Claims (L : LinLayer Ω m nn) (A : Finset String) (r : String → ℝ)
     (DX : Fin 3 → ∀ N, Ω N → Fin (nn N) → ℝ) (σ μ gr k fi pg : Exp) (gs : List Exp) : Prop where
   hm : ∀ N, 0 < m N
   hnn : ∀ N, 0 < nn N
-  hn : ∃ cn : ℝ, 0 < cn ∧ ∀ N : ℝ, 1 ≤ N → (nn N : ℝ) = cn * N ^ val A r fi
+  hn : SizeTheta A r nn fi
   hW2 : ∀ N i j, MemLp (L.W0 N i j) 2
   hX2 : ∀ N j, MemLp (fun ω => X N ω j) 2
   hD2 : ∀ c N j, MemLp (fun ω => DX c N ω j) 2
@@ -98,11 +99,10 @@ theorem nodeHyp_linear_real {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [CQ Ω nn X DX]
       (CQ Ω m (L.out X) (L.chg X DX)) := by
   obtain ⟨qmu, qG, Gq, Ka, hmu, hG, hGq, hKa, ⟨nmu, nG, nGq⟩, iUA, iUA2, iGA, iPA, hUA, hUA2, hGA⟩ := hL.actions
-  obtain ⟨cn, hcn, hn⟩ := hL.hn
   have hP : Upper A r (fun N => (nn N : ℝ)) pg :=
-    upper_mono hr (upper_count_c hcn.le hn) ((Exp.le_true_iff _ _).1 hpg)
+    upper_mono hr (upper_count_c hL.hn) ((Exp.le_true_iff _ _).1 hpg)
   refine ⟨fwdHyp_linearInit_of_claim hk hf hcoh m nn hL.hm L.kf L.sd L.W0 X hL.hW2 hL.hX2 hL.horth hL.hsd hL.hind
-    cn hcn hn hL.hs hL.hk2, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2⟩
+    hL.hn hL.hs hL.hk2, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2⟩
   refine deltaHyp_linear_of_actions hk hst hrank hug hf hpgc m nn L.kf L.W0' L.G L.ΔW X DX qmu qG
     (fun N => L.sd N ^ 2) (fun N => (nn N : ℝ)) Gq hmu hG hL.hs hL.hk2 hP hGq
     ⟨nmu, nG, fun N _ => sq_nonneg _, nGq, fun N _ => Nat.cast_nonneg _⟩ iUA iUA2 iGA iPA Ka (by linarith)

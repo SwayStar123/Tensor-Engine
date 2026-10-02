@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms rule_model_forward_graph_from_claims_identity_holds
 #print axioms rule_model_evaluate_sound_identity_holds
 #print axioms rule_model_mlp2_real_identity_holds
+#print axioms rule_model_mlp2_real_nonvacuous_identity_holds
 #print axioms Rules.Exp.get_build
 #print axioms Rules.Exp.get_add
 #print axioms Rules.Exp.get_sub
@@ -294,10 +295,27 @@ namespace TensorEngine
 #print axioms Rules.contractClaims_of_real
 #print axioms Rules.upper_cmul
 #print axioms Rules.lower_cmul
+#print axioms Rules.upper_fmul
+#print axioms Rules.lower_fmul
 #print axioms Rules.count_pos_c
 #print axioms Rules.upper_count_c
 #print axioms Rules.EQ_softmax_row_le_c
 #print axioms Rules.EQ_softmaxBack_le_c
+#print axioms Rules.sizeTheta_of_exact
+#print axioms Rules.sizeTheta_ceil
+#print axioms Rules.sizeTheta_ceil_mul
+#print axioms Rules.sizeTheta_const
+#print axioms Rules.SizeTheta.mul
+#print axioms Rules.SizeTheta.upper
+#print axioms Rules.SizeTheta.lower
+#print axioms Rules.SizeTheta.ratio_bounds
+#print axioms Rules.sizeRatio_mul
+#print axioms Rules.exact_size_law_unsat
+#print axioms Rules.indep_of_dep
+#print axioms Rules.integral_coin_mul
+#print axioms Rules.radLayer_claims
+#print axioms Rules.sizeTheta_wn1
+#print axioms Rules.witnessNet_claims
 #print axioms Rules.mlp2_relu_muon_bounds
 #print axioms Rules.mlp2_relu_muon_rank_bounds
 #print axioms Rules.mlpMuon_net_bounds
@@ -314,5 +332,19 @@ namespace TensorEngine
 #print axioms Rules.gronwall_discrete
 #print axioms Rules.streamClaims_of_blocks
 #print axioms Rules.ngpt_sphere_bounds_blocks
+#print axioms Rules.dropout_forward_exponent_upper
+#print axioms Rules.dropoutNoiseChannel_mem
+#print axioms Rules.forward_dropout_sound
+#print axioms Rules.delta_dropout_change_sound
+#print axioms Rules.delta_dropout_noise_sound
+#print axioms Rules.delta_dropout_noise_other_sound
+#print axioms Rules.backward_dropout_sound
+#print axioms Rules.dropout_ratio_nonneg
+#print axioms Rules.forward_dropout_of_claim
+#print axioms Rules.backward_dropout_of_claim
+#print axioms Rules.delta_dropout_noise_of_claim
+#print axioms Rules.DropoutWitness.forward_dropout_of_claim_nonvacuous
+#print axioms Rules.DropoutWitness.backward_dropout_of_claim_nonvacuous
+#print axioms Rules.DropoutWitness.delta_dropout_noise_of_claim_nonvacuous
 
 end TensorEngine

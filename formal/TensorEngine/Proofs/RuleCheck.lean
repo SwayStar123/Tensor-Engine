@@ -11,6 +11,12 @@
    * `Proofs/RuleCheck/Sweep.lean`: `solve.evaluate`'s whole propagation, residual streams at their fixed point;
    * `Proofs/RuleCheck/Lower.lean`, `Lower2.lean`: the forward exponents attained (lower bounds), for the norms'
      deltas; a concatenation's scale and the flat update's rank from below;
+   * `Proofs/RuleCheck/Sizes.lean`: sizes are integers, so only of order N^e up to constants (`SizeTheta`; the exact
+     law is unsatisfiable, `exact_size_law_unsat`); `Witness.lean`, `WitnessNet.lean`: a random network (Rademacher
+     weights, hidden widths ⌈N⌉ + 1) meeting every hypothesis of the MLP corollary on a growing ray;
+   * `Proofs/RuleCheck/PerOpDropout.lean`, `LinkDropout.lean`, `WitnessDropout.lean`: the dropout op's forward,
+     delta (change and noise channels) and backward rules are sound, from the proven dropout claims, with a witness
+     of their hypotheses on a growing ray (noise ratio r² = N, ⌈N⌉ + 1 Bernoulli masks);
    * `Proofs/RuleCheck/Link3.lean` ... `Link9.lean`, `NormLip.lean`, `LinkNorm.lean`: the per-op hypotheses
      (FwdHyp, DeltaHyp, BwdHyp, LowHyp) derived from the proven claim identities for the executed ops (quantities:
      expected mean squares of random tensors); `LinkNode.lean`, `LinkMlp2.lean`: the MLP corollary with every
@@ -45,6 +51,11 @@ import TensorEngine.Proofs.RuleCheck.SweepSlow
 import TensorEngine.Proofs.RuleCheck.ConcreteCatNorm
 -- round 3, Half A: the per-op hypotheses derived from the proven claims, the MLP corollary with them
 import TensorEngine.Proofs.RuleCheck.LinkContract
+-- round 4: sizes are integers (two-sided convention) and the non-vacuity witness of the MLP corollary
+import TensorEngine.Proofs.RuleCheck.Sizes
+import TensorEngine.Proofs.RuleCheck.WitnessNet
+-- round 4: the dropout op in the model: per-op soundness, the link from the proven dropout claims, a witness
+import TensorEngine.Proofs.RuleCheck.WitnessDropout
 
 open MeasureTheory ProbabilityTheory
 
@@ -63,5 +74,10 @@ theorem rule_model_evaluate_sound_identity_holds : rule_model_evaluate_sound_ide
 
 theorem rule_model_mlp2_real_identity_holds : rule_model_mlp2_real_identity :=
   by intro _ _ hr _ _ _ _ _ _ _ M hM; exact Rules.mlp2_relu_adam_bounds_real hr M hM
+
+theorem rule_model_mlp2_real_nonvacuous_identity_holds : rule_model_mlp2_real_nonvacuous_identity :=
+  ⟨Rules.witnessNet_claims, Rules.sizeTheta_wn1, Rules.sizeTheta_wn1, Rules.wr_nonneg,
+    Rules.mlp2_relu_adam_bounds_real Rules.wr_nonneg Rules.witnessNet Rules.witnessNet_claims,
+    fun c v hc hv => Rules.exact_size_law_unsat c v hc hv⟩
 
 end TensorEngine

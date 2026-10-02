@@ -1,0 +1,279 @@
+"""Area TrainedRules (tensor_engine/claims/trained_rules.py): rule-level soundness for a network trained by backprop.
+
+Numerical validation (float64, CPU) of what the Lean theorems state, on a real 2-hidden-layer ReLU MLP trained by the
+shipped Adam (`EngineOptimizer`) with the parameterization the engine derives (`derive_for` / `parameterize`):
+  * the claims' scales are the engine's derived rules (init std / lr exponents of W_in, W_h1, W_out) and the spectral
+    propagation gain the Lean model returns is max(fan_in - fan_out/2, fan_in/2) = the operator-norm gain;
+  * `trained_opnorm_gain`: for a Gaussian init matrix, on EVERY input (random, the top singular direction, and the
+    changes the trained network actually produced) ms(k W u) <= 64 k^2 sd^2 (n + n^2/m) ms(u);
+  * the difference between the 'spectral' and the 'independent' readings: for the readout (fan_in > fan_out) the trained
+    network's change attains the spectral gain (ratio to the independent prediction grows ~ width), at init (an input
+    independent of W) it does not; for the square hidden layer both coincide;
+  * the base point's forward claim (rows of W0 independent of the layer's input) holds at init and FAILS at a grown
+    base point: the readout applied to the activations with the TRAINED biases is O(1) (width^0) while at init it is
+    width^-1/2 (the engine finding recorded in the report).
+"""
+from __future__ import annotations
+
+import functools
+import math
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import ADAM, MUON, derive_for, parameterize
+from tensor_engine.assumptions import Assumptions, Propagation
+from tensor_engine.claims import (RULE_MODEL_MLP2_ADAM_TRAINED, RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN,
+                                  RULE_MODEL_MLP2_MUON_TRAINED, RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN,
+                                  RULE_MODEL_MLP2_TRAINED, RULE_MODEL_MLP2_TRAINED_GAUSSIAN, TRAINED_CONDITIONING,
+                                  TRAINED_GAUSSIAN_EVENT, TRAINED_IN_PROBABILITY, TRAINED_NONVACUOUS,
+                                  TRAINED_OPNORM_GAIN, TRAINED_OUTPUT_IN_PROBABILITY, TRAINED_PROPAGATION_GAIN)
+from tensor_engine.exponents import Mono
+from tensor_engine.rules import propagation_gain
+from tensor_engine.torch_optim import EngineOptimizer
+
+from .models import mlp
+
+D = torch.float64
+ETA, EPS0, BETAS = 0.3, 0.1, (0.9, 0.99)
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _one_thread():
+    """Small matrices: one intra-op thread is faster on a loaded machine (restored afterwards)."""
+    old = torch.get_num_threads()
+    torch.set_num_threads(1)
+    yield
+    torch.set_num_threads(old)
+
+
+def _ms(x):
+    return float((x ** 2).mean())
+
+
+def test_claims_registered():
+    claims = (TRAINED_OPNORM_GAIN, TRAINED_GAUSSIAN_EVENT, TRAINED_PROPAGATION_GAIN, TRAINED_CONDITIONING,
+              TRAINED_IN_PROBABILITY, TRAINED_OUTPUT_IN_PROBABILITY, RULE_MODEL_MLP2_TRAINED,
+              RULE_MODEL_MLP2_TRAINED_GAUSSIAN, RULE_MODEL_MLP2_ADAM_TRAINED, RULE_MODEL_MLP2_MUON_TRAINED,
+              RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN, RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN, TRAINED_NONVACUOUS)
+    from tensor_engine.claims import trained_rules
+    assert set(claims) == set(trained_rules.CLAIMS)           # every registered claim is listed here
+    assert len({c.name for c in claims}) == len(claims)
+    for c in claims:
+        assert c.lean_identity.strip() and len(c.statement) > 200
+
+
+def test_spectral_gain_is_the_model_value():
+    """`propagation_gain` (the executed rule the Lean model transcribes) is max(fi - fo/2, fi/2) under every assumption
+    but 'independent' (Lean: `propagationGain_ge`), and fi/2 under 'independent'; they differ exactly where fi > fo."""
+    one, w = Mono.of(), Mono.of(width=1)
+    spectral, independent = Assumptions(), Assumptions(delta_propagation=Propagation.INDEPENDENT)
+    layers = {"W_in": (one, w), "W_h1": (w, w), "W_out": (w, one)}      # (fan_in, fan_out) of mlp(depth=2)
+    expect_spec = {"W_in": 0, "W_h1": 0.5, "W_out": 1}
+    expect_ind = {"W_in": 0, "W_h1": 0.5, "W_out": 0.5}
+    for name, (fi, fo) in layers.items():
+        got = propagation_gain(fi, fo, spectral)
+        ind = propagation_gain(fi, fo, independent)
+        assert float(got.get("width")) == expect_spec[name], name
+        assert float(ind.get("width")) == expect_ind[name], name
+        # the operator-norm reading: max(fi - fo/2, fi/2) on the width axis
+        fiw, fow = float(fi.get("width")), float(fo.get("width"))
+        assert float(got.get("width")) == max(fiw - fow / 2, fiw / 2)
+    # the readings differ only for the readout (fan_in > fan_out)
+    assert [n for n in layers if expect_spec[n] != expect_ind[n]] == ["W_out"]
+
+
+def test_claim_scales_are_the_derived_rules():
+    """The scales `Mlp2TClaims` is stated with (sigma, mu of W_in, W_h1, W_out) are the engine's derivation."""
+    rules = parameterize(derive_for(mlp(depth=2, act="relu", biases=True), ADAM), ADAM)
+    w = lambda r, n: r.value({"width": float(n)})            # noqa: E731
+    for name, init, lr in (("W_in", 0.0, 0.0), ("W_h1", -0.5, -1.0), ("W_out", -1.0, -1.0)):
+        r = rules[name]
+        assert math.isclose(w(r.init_std, 64), 64 ** init) and math.isclose(w(r.lr, 64), 64 ** lr), name
+
+
+def test_opnorm_event_and_gain_on_gaussian_matrices():
+    """`trained_gaussian_event` / `trained_opnorm_gain`: |Z v|^2 <= 64 (m + n) |v|^2 for all v (we test the top
+    singular direction, the worst case), and ms(k W u) <= 64 k^2 sd^2 (n + n^2/m) ms(u) for random u and the
+    adversarial u = W^T dy (backprop through W itself) and u = the top right singular vector."""
+    gen = torch.Generator().manual_seed(0)
+    for m, n in ((8, 256), (64, 64), (256, 8), (1, 512), (512, 1), (128, 128)):
+        for sd, k in ((1.0, 1.0), (0.3, 2.0)):
+            Z = torch.randn(m, n, generator=gen, dtype=D)
+            s_max = float(torch.linalg.matrix_norm(Z, 2))
+            assert s_max ** 2 <= 64 * (m + n)            # holds with room (typically (sqrt m + sqrt n)^2)
+            W = sd * Z
+            U, S, Vh = torch.linalg.svd(Z)
+            us = [torch.randn(n, generator=gen, dtype=D), W.T @ torch.randn(m, generator=gen, dtype=D), Vh[0]]
+            for u in us:
+                y = k * (W @ u)
+                bound = 64 * k ** 2 * sd ** 2 * (n + n ** 2 / m) * _ms(u)
+                assert _ms(y) <= bound
+            # tightness up to a constant for the adversarial direction: the bound is not vacuous
+            y = k * (W @ Vh[0])
+            assert _ms(y) >= bound_floor(k, sd, m, n) * _ms(Vh[0])
+
+
+def bound_floor(k, sd, m, n):
+    """ms(k W v1)/ms(v1) = k^2 sd^2 s_max^2 n/m >= k^2 sd^2 (n + n^2/m)/8 ... for Gaussian W (s_max^2 ~ (sqrt m + sqrt n)^2)."""
+    return k ** 2 * sd ** 2 * (n + n ** 2 / m) / 8
+
+
+@functools.lru_cache(maxsize=None)
+def _derived_rules(opt="adam"):
+    optimizer = ADAM if opt == "adam" else MUON
+    return parameterize(derive_for(mlp(depth=2, act="relu", biases=True), optimizer), optimizer)
+
+
+class _Net:
+    """The derived-gauge 2-hidden-layer ReLU MLP of `Mlp2.vals`: x (dim d0) -> W_in, b_in, relu -> W_h1, b_h1, relu -> W_out, b_out."""
+
+    def __init__(self, n, seed, d0=4, opt="adam"):
+        gen = torch.Generator().manual_seed(seed)
+        self.n, self.d0 = n, d0
+        self.opt = opt
+        rules = _derived_rules(opt)
+        val = lambda mono: 1.0 if mono is None else mono.value({"width": float(n)})  # noqa: E731
+        self.rules = {k: (val(r.init_std) if r.init_std is not None else 0.0, ETA * val(r.lr), EPS0 * val(r.eps))
+                      for k, r in rules.items()}
+        self.W0 = {"W_in": self.rules["W_in"][0] * torch.randn(n, d0, generator=gen, dtype=D),
+                   "W_h1": self.rules["W_h1"][0] * torch.randn(n, n, generator=gen, dtype=D),
+                   "W_out": self.rules["W_out"][0] * torch.randn(1, n, generator=gen, dtype=D)}
+        self.x = torch.randn(d0, generator=gen, dtype=D)
+        self.p = {k: v.clone().requires_grad_(True) for k, v in self.W0.items()}
+        for b, size in (("b_in", n), ("b_h1", n), ("b_out", 1)):
+            self.p[b] = torch.zeros(size, dtype=D, requires_grad=True)
+
+    def forward(self, p, W0=None):
+        W = p if W0 is None else {**p, **W0}
+        h1 = torch.relu(W["W_in"] @ self.x + p["b_in"])
+        h2 = torch.relu(W["W_h1"] @ h1 + p["b_h1"])
+        return W["W_out"] @ h2 + p["b_out"], h1, h2
+
+    def train(self, steps):
+        groups = [{"params": [self.p[k]], "lr": self.rules[k][1], "eps": self.rules[k][2],
+                   **({"direction": "muon"} if self.opt == "muon" and k.startswith("W_") else {})} for k in self.p]
+        opt = EngineOptimizer(groups, betas=BETAS)
+        snaps = [{k: v.detach().clone() for k, v in self.p.items()}]
+        for _ in range(steps):
+            opt.zero_grad()
+            f = self.forward(self.p)[0][0]
+            torch.log1p(torch.exp(-f)).backward()
+            opt.step()
+            snaps.append({k: v.detach().clone() for k, v in self.p.items()})
+        return snaps
+
+
+def _loglog_slope(widths, vals):
+    return float(np.polyfit(np.log(widths), np.log(vals), 1)[0])
+
+
+def test_trained_network_readout_attains_the_spectral_gain():
+    """After real Adam steps, the readout's init matrix acting on the hidden change dh2 (a vector built by backprop
+    through W_out itself) has gain ms(W0_out dh2)/ms(dh2) ~ sd^2 n^2 (spectral), bounded by 64 sd^2 (n + n^2) (Lean:
+    `trained_opnorm_gain`); the independent prediction sd^2 n is exceeded by a factor growing like the width, while at
+    init (dh2 replaced by a fresh random vector of the same size) the ratio is O(1). Square layer: both readings agree."""
+    widths = (32, 64, 128, 256)
+    ratio_readout, ratio_init, ratio_square = [], [], []
+    change_h1, change_h2, change_f = [], [], []
+    for n in widths:
+        rr, ri, rs, ch1, ch2, chf = [], [], [], [], [], []
+        for seed in range(3):
+            net = _Net(n, seed)
+            snaps = net.train(3)
+            with torch.no_grad():
+                _, h1_a, h2_a = net.forward(snaps[2])
+                _, h1_b, h2_b = net.forward(snaps[3])
+            dh2, dh1 = h2_b - h2_a, h1_b - h1_a
+            with torch.no_grad():
+                df = net.forward(snaps[3])[0] - net.forward(snaps[2])[0]
+            ch1.append(_ms(dh1))
+            ch2.append(_ms(dh2))
+            chf.append(_ms(df))
+            W_out, W_h1 = net.W0["W_out"], net.W0["W_h1"]
+            sd_out, sd_h1 = net.rules["W_out"][0], net.rules["W_h1"][0]
+            # the spectral bound holds on the trained change
+            assert _ms(W_out @ dh2) <= 64 * sd_out ** 2 * (n + n ** 2 / 1) * _ms(dh2)
+            assert _ms(W_h1 @ dh1) <= 64 * sd_h1 ** 2 * (n + n ** 2 / n) * _ms(dh1)
+            rr.append(_ms(W_out @ dh2) / (sd_out ** 2 * n * _ms(dh2)))
+            rs.append(_ms(W_h1 @ dh1) / (sd_h1 ** 2 * n * _ms(dh1)))
+            gen = torch.Generator().manual_seed(100 + seed)
+            for _ in range(20):                       # an input independent of W: the ratio's expectation is 1
+                fresh = torch.randn(n, generator=gen, dtype=D)
+                ri.append(_ms(W_out @ fresh) / (sd_out ** 2 * n * _ms(fresh)))
+        change_h1.append(np.mean(ch1))
+        change_h2.append(np.mean(ch2))
+        change_f.append(np.mean(chf))
+        ratio_readout.append(np.mean(rr))
+        ratio_init.append(np.mean(ri))
+        ratio_square.append(np.mean(rs))
+    # the engine's exponents (Mlp2.vals) for the per-step changes: hidden activations and the output change by
+    # Theta(1) per step (width^0), so ms(change) has slope 0 in the width (and the Lean upper bound is attained)
+    for name, vals in (("dh1", change_h1), ("dh2", change_h2), ("df", change_f)):
+        assert abs(_loglog_slope(widths, vals)) < 0.5, (name, vals)
+    # the readout's trained change correlates with its own init row: gain / independent grows with the width
+    assert _loglog_slope(widths, ratio_readout) > 0.5, ratio_readout
+    # an input independent of W: the ratio is O(1) (chi-square(1) noise, no growth)
+    assert abs(_loglog_slope(widths, ratio_init)) < 0.6, ratio_init
+    # the square hidden layer: no growth with the width (spectral = independent exponent); ratio stays bounded
+    assert _loglog_slope(widths, ratio_square) < 0.5, ratio_square
+
+
+def test_forward_at_a_grown_base_point_is_not_the_init_forward():
+    """The base point of `rule_model_mlp2_real` / `Mlp2TClaims` has biases at their grown value. The forward claim for the
+    readout (rows of W0_out independent of the layer's input) holds at init (B = 0): E ms(W0_out h2) ~ width^-1.
+    At the grown base point (the trained biases, built from W_out's rows by backprop) the same product is of order
+    width^0: the claim's hypothesis fails there, and the engine's forward exponent -1/2 is an INIT value (the O(1)
+    is the change)."""
+    widths = (32, 64, 128, 256)
+    at_init, grown = [], []
+    for n in widths:
+        a, g = [], []
+        for seed in range(3):
+            net = _Net(n, seed)
+            snaps = net.train(4)
+            with torch.no_grad():
+                trained_b = {**snaps[0], **{k: v for k, v in snaps[4].items() if k.startswith("b_")}}
+                _, _, h2_grown = net.forward(trained_b)
+                g.append(_ms(net.W0["W_out"] @ h2_grown))
+            for s2 in range(30):                      # E over fresh inits at B = 0 (one output entry: chi-square noise)
+                fresh = _Net(n, 1000 * seed + s2)
+                with torch.no_grad():
+                    _, _, h2_init = fresh.forward({k: v.detach() for k, v in fresh.p.items()})
+                    a.append(_ms(fresh.W0["W_out"] @ h2_init))
+        at_init.append(np.mean(a))
+        grown.append(np.mean(g))
+    assert -1.5 < _loglog_slope(widths, at_init) < -0.5, at_init          # width^-1 (the engine's forward exponent -1/2)
+    assert _loglog_slope(widths, grown) > -0.5, grown                       # width^0 or above
+    assert grown[-1] > 10 * at_init[-1]
+
+
+def test_muon_trained_network_readout_attains_the_spectral_gain():
+    """The same under Muon (`rule_model_mlp2_muon_trained`): the engine's Muon rules for mlp(depth=2), matrices updated by
+    the shipped orthogonalised direction. The readout's init matrix acting on the hidden change has the spectral gain
+    (ratio to the independent prediction grows ~ width) and respects the operator-norm bound; the per-step hidden and
+    output changes are O(1) in width (Mlp2.vals is the same for Muon)."""
+    widths = (32, 64, 128, 256)
+    ratio, ch2, chf = [], [], []
+    for n in widths:
+        rr, c2, cf = [], [], []
+        for seed in range(3):
+            net = _Net(n, seed, opt="muon")
+            snaps = net.train(3)
+            with torch.no_grad():
+                _, _, h2_a = net.forward(snaps[2])
+                f_a, _, h2_b0 = net.forward(snaps[3])
+                f_b = net.forward(snaps[2])[0]
+            dh2 = h2_b0 - h2_a
+            W_out, sd_out = net.W0["W_out"], net.rules["W_out"][0]
+            assert _ms(W_out @ dh2) <= 64 * sd_out ** 2 * (n + n ** 2) * _ms(dh2)
+            rr.append(_ms(W_out @ dh2) / (sd_out ** 2 * n * _ms(dh2)))
+            c2.append(_ms(dh2))
+            cf.append(_ms(f_a - f_b))
+        ratio.append(np.mean(rr))
+        ch2.append(np.mean(c2))
+        chf.append(np.mean(cf))
+    assert _loglog_slope(widths, ratio) > 0.5, ratio
+    assert abs(_loglog_slope(widths, ch2)) < 0.5, ch2
+    assert abs(_loglog_slope(widths, chf)) < 0.5, chf

@@ -115,22 +115,24 @@ theorem EQ_softmaxBack_le (T : ℝ → ℕ) (q : ∀ N, Fin (T N)) (s G : ∀ N,
     _ = Real.exp (4 * M) * cc ^ 2 * EQ Ω T G N / (T N : ℝ) ^ 2 := by ring
 
 
-/-- `EQ_softmaxBack_le` with T = cT N^kx keys (cT > 0), the power N^kx in place of T. -/
+/-- `EQ_softmaxBack_le` with T ≥ cT N^kx keys (cT > 0), the power N^kx in place of T. -/
 theorem EQ_softmaxBack_le_c (T : ℝ → ℕ) (q : ∀ N, Fin (T N)) (s G : ∀ N, Ω N → Fin (T N) → ℝ) (hG : MsInt Ω T G)
     (M cc : ℝ) (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
     (hc : ∀ N, (T N : ℝ) ≤ cc * (((q N : ℕ) : ℝ) + 1)) {kx : Exp} (cT : ℝ) (hcT : 0 < cT)
-    (hT : ∀ N : ℝ, 1 ≤ N → (T N : ℝ) = cT * N ^ val A r kx) (N : ℝ) (hN : 1 ≤ N) :
+    (hT : ∀ N : ℝ, 1 ≤ N → cT * N ^ val A r kx ≤ (T N : ℝ)) (N : ℝ) (hN : 1 ≤ N) :
     EQ Ω T (fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (G N ω)) N * (N ^ val A r kx) ^ 2
       ≤ Real.exp (4 * M) * cc ^ 2 / cT ^ 2 * EQ Ω T G N := by
-  have h := EQ_softmaxBack_le T q s G hG M cc hM hc N (count_pos_c hcT hT N hN)
-  rw [hT N hN] at h
   have hP : (0 : ℝ) < N ^ val A r kx := Real.rpow_pos_of_pos (by linarith) _
-  have e : EQ Ω T (fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (G N ω)) N * (N ^ val A r kx) ^ 2
-      = EQ Ω T (fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (G N ω)) N * (cT * N ^ val A r kx) ^ 2 / cT ^ 2 := by
-    field_simp
-  rw [e, div_le_iff₀ (by positivity)]
-  calc _ ≤ Real.exp (4 * M) * cc ^ 2 * EQ Ω T G N := h
-    _ = _ := by field_simp
+  have hlow := hT N hN
+  have hTpos : (0 : ℝ) < T N := lt_of_lt_of_le (by positivity) hlow
+  have h := EQ_softmaxBack_le T q s G hG M cc hM hc N hTpos
+  have h0 := EQ_nonneg T (fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (G N ω)) N hN
+  rw [div_mul_eq_mul_div, le_div_iff₀ (by positivity)]
+  calc EQ Ω T (fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (G N ω)) N * (N ^ val A r kx) ^ 2 * cT ^ 2
+      = EQ Ω T (fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (G N ω)) N * (cT * N ^ val A r kx) ^ 2 := by ring
+    _ ≤ EQ Ω T (fun N ω => Ops.causalSoftmaxBackRow (q N) (s N ω) (G N ω)) N * (T N : ℝ) ^ 2 :=
+        mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) hlow 2) h0
+    _ ≤ Real.exp (4 * M) * cc ^ 2 * EQ Ω T G N := h
 
 /-- A causal softmax row, its first-order change in each channel, from claims.SOFTMAX_DERIVATIVE (spread part): with
     the attended scores differing by at most 2M and T ≤ c (q + 1), ms(J dP) T² ≤ e^(4M) c² ms(dP). -/
@@ -138,13 +140,13 @@ theorem deltaHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx :
     {p : Option ParamScales} {ctx : Ctx} {rest : List ChangeQ} (T : ℝ → ℕ) (q : ∀ N, Fin (T N))
     (s : ∀ N, Ω N → Fin (T N) → ℝ) (DS : Fin 3 → ∀ N, Ω N → Fin (T N) → ℝ) (hDS : ∀ c, MsInt Ω T (DS c))
     (M cc : ℝ) (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
-    (hc : ∀ N, (T N : ℝ) ≤ cc * (((q N : ℕ) : ℝ) + 1)) (cT : ℝ) (hcT : 0 < cT)
-    (hT : ∀ N : ℝ, 1 ≤ N → (T N : ℝ) = cT * N ^ val A r kx) :
+    (hc : ∀ N, (T N : ℝ) ≤ cc * (((q N : ℕ) : ℝ) + 1)) (hT : SizeTheta A r T kx) :
     DeltaHyp A r op p ctx (CQ Ω T s DS :: rest)
       (CQ Ω T (fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) fun c N ω => softmaxJvp (q N) (s N ω) (DS c N ω)) := by
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hT
   refine DeltaHyp.softmax hk hkeys (n := fun N => N ^ val A r kx) (fun N _ => rfl) (fun c => CQ_nonneg T s DS c)
-    (Real.exp (4 * M) * cc ^ 2 / cT ^ 2) (fun c N hN => ?_)
+    (Real.exp (4 * M) * cc ^ 2 / c1 ^ 2) (fun c N hN => ?_)
   simp only [chq_CQ]
-  exact EQ_softmaxBack_le_c T q s (DS c) (hDS c) M cc hM hc cT hcT hT N hN
+  exact EQ_softmaxBack_le_c T q s (DS c) (hDS c) M cc hM hc c1 hc1 (fun N hN => (hb N hN).1) N hN
 
 end TensorEngine.Rules

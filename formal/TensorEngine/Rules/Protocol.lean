@@ -39,9 +39,10 @@
                                                   (`CatNorm.ops`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions (opt), norm_kind, over (opt), keys (opt), depth (opt), dilution (opt), normalized,
-     same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name).
+     same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
+     or `example`).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
-   Context keys: channel, factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
+   Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), dp (delta_propagation),
      aa (activation_alignment), gs (gradient_scale), da (depth_alignment), lda (local_depth_alignment),
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
@@ -128,7 +129,7 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
            normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
-           outputSize := ← mono f "outsize", outputName := str f "oname" }
+           outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none

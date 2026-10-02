@@ -28,14 +28,16 @@ theorem lowHyp_linearInit_of_claim {op : OpInfo} (hk : op.kind = "linear") {σ k
     (horth : ∀ N i j j', j ≠ j' → ∫ ω, W N i j ω * W N i j' ω = 0)
     (hsd : ∀ N i j, ∫ ω, (W N i j ω) ^ 2 = sd N ^ 2)
     (hind : ∀ N i, IndepFun (fun ω j => W N i j ω) (fun ω j => X N ω j))
-    (cn : ℝ) (hcn : 0 < cn) (hn : ∀ N : ℝ, 1 ≤ N → (nn N : ℝ) = cn * N ^ val A r (fans op).1)
+    (hn : SizeTheta A r nn (fans op).1)
     (hs : Lower A r (fun N => sd N ^ 2) σ) (hk2 : Lower A r (fun N => kf N ^ 2) k) :
     LowHyp A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω nn X :: rest)
-      (EQ Ω m fun N ω => Ops.linear (kf N) (fun i j => W N i j ω) (X N ω)) :=
-  LowHyp.linearInit hk hf hcoh hs (lower_cmul hcn hk2) (n := fun N => N ^ val A r (fans op).1) (fun N _ => rfl)
+      (EQ Ω m fun N ω => Ops.linear (kf N) (fun i j => W N i j ω) (X N ω)) := by
+  obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
+  exact LowHyp.linearInit hk hf hcoh hs (lower_fmul hc1 (fun N hN => (hb N hN).1) hk2)
+    (n := fun N => N ^ val A r (fans op).1) (fun N _ => rfl)
     (fun N hN => by
-      rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (count_pos_c hcn hn N hN) (hW2 N) (hX2 N)
-        (horth N) (hsd N) (hind N), hn N hN]
+      rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (count_pos_c hn N hN) (hW2 N) (hX2 N)
+        (horth N) (hsd N) (hind N), sizeRatio_mul (A := A) (r := r) nn (fans op).1 hN]
       ring)
 
 /-- E ms(X) = (Σ_j E X_j²) / n when every entry's square is integrable. -/

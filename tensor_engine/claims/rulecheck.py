@@ -14,7 +14,8 @@ from .core import F, Claim, PROBABILITY  # noqa: F401
 AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
-LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ConcreteDeep", "TensorEngine.Proofs.RuleCheck.LinkContract")
+LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ConcreteDeep", "TensorEngine.Proofs.RuleCheck.LinkContract",
+                "TensorEngine.Proofs.RuleCheck.WitnessNet")
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",
@@ -63,8 +64,17 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "LinkNorm.lean; each lemma produces the FwdHyp / DeltaHyp / BwdHyp / LowHyp constructor for the executed op, "
         "leaving only the claim's own hypotheses): semantics: for each N a probability space carries the network's "
         "randomness, a tensor is a random vector, its quantity its expected mean square (a deterministic claim is "
-        "applied for every draw and integrated, only the bound's integrability needed; sizes are c N^e with a constant "
-        "c > 0, except the concatenation's parts, whose sizes are exact powers N^e). Forward: bias, add (no "
+        "applied for every draw and integrated, only the bound's integrability needed). SIZES: a size (a width, a fan-in, "
+        "a number of keys or blocks, a concatenation's part) is an integer for every N, so it is of order N^e only up "
+        "to constants, `SizeTheta A r n e`: c1 N^val(e) <= n(N) <= c2 N^val(e) for all N >= 1, two positive constants "
+        "(a fixed dimension is e = 0). The exact law n(N) = c N^val(e) is unsatisfiable by an integer-valued size "
+        "whenever val(e) > 0 (`exact_size_law_unsat`: c N^v is continuous and strictly increasing, so it takes a "
+        "value strictly between two consecutive integers), so no theorem here asks for it; the abstract per-op "
+        "theorems (Forward / Delta / Backward / Bridge / Concrete*) read a size as the exact REAL power N^val(e) (a "
+        "real-valued function, satisfiable) and the links absorb the ratio n(N) / N^val(e), which lies between two "
+        "positive constants (`sizeRatio`), into the quantity multiplying the size or use the bound that points the "
+        "right way (lower bound of a size where the claim divides by it, upper bound where it multiplies). "
+        "Forward: bias, add (no "
         "orthogonality: ADD_BOUND), offset, scale, gain (entries bounded), relu / tanh / SiLU / GELU / sigmoid, RMS "
         "and L2 norm with and without a uniform gain, reshape (a bijection), expand, rope, normalized residual, lerp "
         "(weight entries bounded), mul (independent entries with equal second moments), linear at init "
@@ -214,7 +224,9 @@ RULE_MODEL_MLP2_REAL = Claim(
         "independent of the layer's input at init and of each channel's change, the latter being the GIA: "
         "independent propagation, giving the propagation gain fan_in, which the model's spectral gain dominates, "
         "checked by computation), the entries of the input and of each channel's change in L^2 (hX2, hD2), the "
-        "scales (sd^2, the multiplier, fan_in = c N^fi for a constant c > 0, so any fixed input dimension), and the update structure's actions as stated bounds (the step "
+        "scales (sd^2, the multiplier, fan_in of order N^fi in the two-sided sense `SizeTheta` — integers between two "
+        "positive multiples of N^fi, so the hidden fan-ins may grow with width and a fixed input dimension is fi = 0), "
+        "and the update structure's actions as stated bounds (the step "
         "on the input and on the shared change, the grown part on each change, each at most a constant times its "
         "model value with the update gain and the step's / grown part's scales: NOT derived, the sign-update "
         "structure's claim is not used); for each zero-initialised bias its grown value's and its step's expected "
@@ -224,7 +236,8 @@ RULE_MODEL_MLP2_REAL = Claim(
         "times width^(2e) for the engine's exponent e. Proof: each op's node hypotheses from the links (forward: "
         "LINEAR_INIT_FORWARD, ADD_BOUND, ACT_LIPSCHITZ at the base point 0; change: ADD_BOUND, ACT_LIPSCHITZ, the "
         "linear decomposition with LINEAR_INIT_FORWARD for the propagation), assembled by the evaluator's soundness "
-        "(rule_model_evaluate_sound) on the kernel-computed evaluation."),
+        "(rule_model_evaluate_sound) on the kernel-computed evaluation. The hypotheses are satisfiable on a growing ray: "
+        "rule_model_mlp2_real_nonvacuous."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
@@ -232,8 +245,40 @@ RULE_MODEL_MLP2_REAL = Claim(
   M.Claims A r → ∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR A r (M.q i) Rules.Mlp2.vals[i]""",
 )
 
+RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
+    name="rule_model_mlp2_real_nonvacuous",
+    used_by="rule_model_mlp2_real (its hypotheses, the integer size law included, are satisfiable on a growing ray)",
+    statement=(
+        "A concrete network meets every hypothesis of rule_model_mlp2_real (`Mlp2Net.Claims`) on the ray along which "
+        "the axis `width` grows as N (A = {width}, r = 1), with the engine's Adam scales, and the theorem's "
+        "conclusion then holds for it. Sizes: input 1, hidden widths n1 = n2 = ceil(N) + 1 (so the hidden fan-ins "
+        "GROW like N: `SizeTheta` with exponent width^1, constants 1 and 3, an integer-valued size), output 1. Law "
+        "(`WΩ N`): one fair coin per weight, the product measure over all weights of the three layers; layer l has "
+        "entries s_l(N) times a random sign with s_1 = 1, s_2 = N^(-1/2), s_3 = N^(-1) (the scales sd^2 ~ sigma the "
+        "claims ask for), multipliers 1, the input the constant vector 1, the zero-initialised biases at grown value 0. "
+        "The init rows are Rademacher: orthogonal entries (distinct coins are independent, so uncorrelated) of "
+        "second moment s_l^2, in L^2, and each row is independent of the activation it reads, because that "
+        "activation is a function of the earlier layers' coins only (`indep_of_dep`: functions of disjoint sets of "
+        "independent coins are independent). TRAINING HISTORY ZERO: the steps and grown parts of the weights and the "
+        "biases' steps are 0, so every change is identically 0 and the update-action hypotheses hold with the zero "
+        "quantities (the independence from the changes, hindD, and the actions are thus met only trivially; the "
+        "init rows' independence from the activations, the Θ sizes and the scales are exercised non-trivially); this shows that the hypotheses, in particular the integer size law, are jointly satisfiable "
+        "on a growing ray (and the hypotheses' independence is met by a genuine random network at init), NOT that a "
+        "trained network meets the independence hypotheses of the changes (GIA) or the actions with non-zero "
+        "quantities. Probability space finite (so every integrability hypothesis holds). Also stated: the exact "
+        "law n(N) = c N^v is unsatisfiable by an integer-valued size for v > 0 (`exact_size_law_unsat`), the reason "
+        "for the two-sided convention."),
+    terms=(),
+    lean_identity="""Rules.witnessNet.Claims Rules.wA Rules.wr ∧
+  Rules.SizeTheta Rules.wA Rules.wr Rules.wn1 (Rules.Mlp2.width 1) ∧
+  Rules.SizeTheta Rules.wA Rules.wr Rules.wn2 (Rules.Mlp2.width 1) ∧
+  (∀ a, 0 ≤ Rules.wr a) ∧
+  (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR Rules.wA Rules.wr (Rules.witnessNet.q i) Rules.Mlp2.vals[i]) ∧
+  (∀ (c v : ℝ), 0 < c → 0 < v → ¬ ∃ n : ℝ → ℕ, ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ v)""",
+)
+
 CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND,
-                             RULE_MODEL_MLP2_REAL)
+                             RULE_MODEL_MLP2_REAL, RULE_MODEL_MLP2_REAL_NONVACUOUS)
 
 # further Lean theorems (namespace TensorEngine) whose axioms the tests check: the semantics of the model's exponent
 # arithmetic, the generic soundness of a claim's reading, and the per-op soundness of the model's rules
@@ -327,7 +372,12 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "normClaims_of_real", "normLower_of_real", "softmaxClaims_of_real", "reshapeClaims_of_real",
     "addClaims_of_real", "streamClaims_of_real", "updateAction_independent", "updateAction_flat",
     "sq_sum_le_card_mul", "mul_sq_integral", "contractClaims_of_real",
-    "upper_cmul", "lower_cmul", "count_pos_c", "upper_count_c", "EQ_softmax_row_le_c", "EQ_softmaxBack_le_c",
+    "upper_cmul", "lower_cmul", "upper_fmul", "lower_fmul", "count_pos_c", "upper_count_c", "EQ_softmax_row_le_c",
+    "EQ_softmaxBack_le_c",
+    # round 4, sizes are integers: the two-sided convention (Sizes.lean), its witness (Witness.lean, WitnessNet.lean)
+    "sizeTheta_of_exact", "sizeTheta_ceil", "sizeTheta_ceil_mul", "sizeTheta_const", "SizeTheta.mul",
+    "SizeTheta.upper", "SizeTheta.lower", "SizeTheta.ratio_bounds", "sizeRatio_mul", "exact_size_law_unsat",
+    "indep_of_dep", "integral_coin_mul", "radLayer_claims", "sizeTheta_wn1", "witnessNet_claims",
     # round 3, Half B: Muon and nGPT corollaries, concatenations in the lower propagation, runs past a violated
     # requirement, the stream loop's convergence
     "mlp2_relu_muon_bounds", "mlp2_relu_muon_rank_bounds", "mlpMuon_net_bounds", "ngpt_sphere_bounds",
@@ -335,6 +385,13 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "evaluateStreams_converges_iff", "iterFrom_reaches_fixed", "slowStream_sweeps_40_80",
     "evaluateStreams_fuel_mono", "evaluate_sound_cap", "gronwall_discrete", "streamClaims_of_blocks",
     "ngpt_sphere_bounds_blocks",
+    # round 4, the dropout op: per-op soundness (PerOpDropout.lean), the link from the proven dropout claims
+    # (LinkDropout.lean), the witness of their hypotheses on a growing ray (WitnessDropout.lean)
+    "dropout_forward_exponent_upper", "dropoutNoiseChannel_mem", "forward_dropout_sound",
+    "delta_dropout_change_sound", "delta_dropout_noise_sound", "delta_dropout_noise_other_sound",
+    "backward_dropout_sound", "dropout_ratio_nonneg", "forward_dropout_of_claim", "backward_dropout_of_claim",
+    "delta_dropout_noise_of_claim", "DropoutWitness.forward_dropout_of_claim_nonvacuous",
+    "DropoutWitness.backward_dropout_of_claim_nonvacuous", "DropoutWitness.delta_dropout_noise_of_claim_nonvacuous",
 ))
 
 # the claims, exported by name from `tensor_engine.claims`

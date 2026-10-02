@@ -60,3 +60,52 @@ def test_coherent_sum():
         y = torch.randn(1000, d, dtype=torch.float64)
         y[:100] = 1.0                                               # equality: all equal
         assert torch.all(y.sum(-1).pow(2) <= d * y.pow(2).sum(-1) * (1 + 1e-12))
+
+
+def _ceil_size(n: float) -> int:
+    """The witness's hidden width (WitnessNet.lean, `wn1`): ceil(N) + 1, an integer, of order N."""
+    import math
+    return math.ceil(n) + 1
+
+
+def test_integer_size_law():
+    """Sizes are integers, so only of order N^e (Sizes.lean, `SizeTheta`): the witness's hidden width ceil(N) + 1
+    satisfies N <= n(N) <= 3 N for every N >= 1 (the constants `sizeTheta_wn1` proves), but no integer-valued size
+    equals c N exactly: along N the ratio n(N) / N is not constant."""
+    grid = [1.0, 1.3, 2.0, 2.01, 7.5, 16.0, 100.25, 1000.0]
+    ratios = []
+    for n in grid:
+        w = _ceil_size(n)
+        assert n <= w <= 3 * n
+        ratios.append(w / n)
+    assert max(ratios) - min(ratios) > 0.5
+
+
+def test_witness_network_scales():
+    """The witness network of WitnessNet.lean, executed (float64, CPU): Rademacher weights with entry scales s_1 = 1,
+    s_2 = N^(-1/2), s_3 = N^(-1), hidden widths ceil(N) + 1, input 1, output size 1, zero biases. At init the
+    forward second moments are width-independent up to the output's, as the engine derives: ms(y1) = 1,
+    ms(relu y1) ~ 1/2, ms(y2) ~ 1/2 (the sum over the N hidden units of s_2^2 relu(y1)^2 = 1/2), ms(relu y2) ~ 1/4,
+    and the scalar output's second moment N^-1 / 4 (the N^-1 of sigma_out = N^-1 against a fan-in N): the witness is
+    a genuine non-degenerate network, not the zero network."""
+    g = torch.Generator().manual_seed(0)
+    for n in (32, 128, 512):
+        h = _ceil_size(n)
+        s2, s3 = n ** -0.5, 1.0 / n
+        samples = 400
+        ms = {"y1": 0.0, "h1": 0.0, "y2": 0.0, "h2": 0.0, "y3": 0.0}
+        for _ in range(samples):
+            sign = lambda *shape: (torch.randint(0, 2, shape, generator=g, dtype=torch.int64) * 2 - 1).to(torch.float64)
+            x = torch.ones(1, dtype=torch.float64)
+            y1 = sign(h, 1) @ x
+            h1 = torch.relu(y1)
+            y2 = s2 * sign(h, h) @ h1
+            h2 = torch.relu(y2)
+            y3 = s3 * sign(1, h) @ h2
+            for key, v in (("y1", y1), ("h1", h1), ("y2", y2), ("h2", h2), ("y3", y3)):
+                ms[key] += v.pow(2).mean().item() / samples
+        assert abs(ms["y1"] - 1.0) < 1e-12
+        assert abs(ms["h1"] - 0.5) < 0.1
+        assert abs(ms["y2"] - 0.5) < 0.1
+        assert abs(ms["h2"] - 0.25) < 0.1
+        assert abs(ms["y3"] * n - 0.25) < 0.1

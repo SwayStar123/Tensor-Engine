@@ -211,3 +211,16 @@ def test_stack_depth_noise_conformance(alpha):
     for phase in runs:
         got = fitted(depths, runs[phase])
         assert abs(got - expected) < TOL, (alpha, phase, expected, got)
+
+
+def test_backward_includes_the_ratio_term_for_a_growing_ratio():
+    """The input gradient of a dropout is m g / q: the max of g and g + ratio (claims.DROPOUT_FORWARD with g for x).
+    A growing ratio must reach the input's gradient exponent (the rule once returned both terms as if they were two
+    inputs' gradients and `solve._backward` read only the first: width^-3/4 here instead of width^-1/2)."""
+    ratio = Mono.of(width=Fraction(1, 4))
+    d = derive_for(dropout_mlp(ratio=ratio), ADAM)
+    assert d.grad["h1"] == d.grad["drop1"] + ratio == Mono.of(width=-HALF)
+    assert d.grad["h0"] == d.grad["drop0"] + ratio
+    # a shrinking ratio changes nothing: the max is g itself
+    shrinking = derive_for(dropout_mlp(ratio=Mono.of(width=-Fraction(1, 4))), ADAM)
+    assert shrinking.grad["h1"] == shrinking.grad["drop1"]

@@ -79,6 +79,13 @@ GRAPHS = {
     "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
     "hdit": lambda: M.hdit_graph(),
     "structural": structural,
+    # dropout (a noise source: the noise channels' calls are recorded too)
+    "dropout_mlp": lambda: M.dropout_mlp(),
+    "dropout_mlp_example": lambda: M.dropout_mlp(per="example"),
+    "dropout_mlp_derived": lambda: M.dropout_mlp(ratio=None),
+    "dropout_stack": lambda: M.dropout_stack(1),
+    "dropout_stack_example_half": lambda: M.dropout_stack(Fraction(1, 2), per="example"),
+    "dropout_stack_derived": lambda: M.dropout_stack(1, ratio=None),
 }
 OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
         "ngpt": Sphere(ADAM, per="row", step="raw"),
@@ -90,7 +97,8 @@ ASSUME = {
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
     "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
 }
-FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural"}   # also run with every assumption set
+# also run with every assumption set
+FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu"}     # the graphs run with "muon_rank"
 
@@ -145,7 +153,7 @@ def _op_fields(op) -> dict:
          "normalized": "1" if at.get("normalized") else "0",
          "same": "1" if len(op.inputs) == 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
-         "oname": _name(op.output.name)}
+         "oname": _name(op.output.name), "per": at.get("per", "-")}
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
     return f
@@ -498,8 +506,17 @@ def test_lean_rule_model_equals_rules_py():
     # every op kind and every channel of every rule was exercised
     kinds = {q.split(" kind=", 1)[1].split(" ", 1)[0] for q in lines if " kind=" in q}
     assert kinds >= {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope",
-                     "stream", "reshape", "expand", "concat", "contract", "softmax", "attend", "residual"}, kinds
-    assert all(any(q.startswith("delta") and f" channel={c} " in q for q in lines) for c in ("shared", "local", "prop"))
+                     "stream", "reshape", "expand", "concat", "contract", "softmax", "attend", "residual",
+                     "dropout"}, kinds
+    assert all(any(q.startswith("delta ") and f" channel={c} " in q for q in lines)
+               for c in ("shared", "local", "prop", "noise", "example_noise"))
+    # dropout in every rule direction, per coordinate and per example, and the noise channels' rules of other ops
+    for fn in ("forward", "delta", "backward"):
+        for per in ("coordinate", "example"):
+            assert any(q.startswith(fn + " ") and " kind=dropout " in q and f" per={per} " in q
+                       for q in lines), (fn, per)
+    assert any(q.startswith("delta ") and " channel=noise " in q and " kind=linear " in q for q in lines)
+    assert any(q.startswith("delta ") and " channel=example_noise " in q and " kind=residual " in q for q in lines)
     # weight reuse (init-coherent ops) and capped Muon ranks occur among the queries
     assert any(" ic=" in q and " ic=_ " not in q and " ic=- " not in q for q in lines)
     assert any(" ur=" in q and " ur=- " not in q for q in lines)
@@ -545,6 +562,29 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     for gname in ("attn_norm_unit", "structural"):
         _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
     assert _mismatches(queries), bug
+
+
+def _dropout_queries() -> dict:
+    queries: dict = {}
+    for gname in ("dropout_mlp_example", "dropout_stack"):
+        _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
+    return queries
+
+
+def test_comparison_sees_a_dropout_wiring_bug(monkeypatch):
+    """The dropout cases are compared: with the real rules the dropout graphs agree, and a per-example mask injecting
+    into the per-coordinate channel (the channel its noise term goes to is a wiring choice), or the noise claim read
+    without the ratio (as a Python-side claim edit the model copies), is seen by the comparison where the model's
+    own reading differs."""
+    from tensor_engine.primitives.dropout import Dropout
+    assert not _mismatches(_dropout_queries())
+    with monkeypatch.context() as m:
+        m.setattr(Dropout, "noise_channel", lambda self, op: rules.Channel.NOISE)
+        assert _mismatches(_dropout_queries())
+    original = claims.DROPOUT_FORWARD       # the forward identity read as if the mask had no noise ratio
+    patch_everywhere(monkeypatch, "DROPOUT_FORWARD", original,
+                     replace(original, terms=original.terms[:1]))
+    assert _mismatches(_dropout_queries())
 
 
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
