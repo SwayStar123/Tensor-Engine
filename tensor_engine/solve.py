@@ -270,15 +270,20 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter (and its
-    structural role, `roles.structural_roles`)."""
+    structural role, `roles.structural_roles`). ``Derivation.stated`` gains the assumptions of the transforms the
+    trained parameters run (`calculus.Transform.assumes`)."""
     from dataclasses import replace
     roles = structural_roles(graph)
     structures = tuple((name, optimizer.structure_for(p, roles[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
                   if (rank := optimizer.rank_for(p, roles[name])) is not None)
-    return derive(graph, replace(assumptions, update_alignment=optimizer.update_structure, structures=structures,
-                                 update_ranks=ranks),
-                  init_independent_of, init)
+    d = derive(graph, replace(assumptions, update_alignment=optimizer.update_structure, structures=structures,
+                              update_ranks=ranks),
+               init_independent_of, init)
+    used = tuple(s for name, p in graph.params.items() if p.trainable
+                 for s in optimizer.transform_for(p, roles[name]).assumes)
+    d.stated = tuple(dict.fromkeys(d.stated + used))
+    return d
 
 
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),

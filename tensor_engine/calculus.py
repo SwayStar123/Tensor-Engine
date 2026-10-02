@@ -10,7 +10,8 @@ Exponents throughout; ||G||_F = g + (fan_in + fan_out)/2, and Shampoo's eigenval
 Momentum and EMAs change no exponents.
 
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass:
-its exponents (above), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
+its exponents (above), ``assumes`` (the `Stated` assumptions its rules rest on, reported with every derivation
+that uses it, `solve.derive_for`), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
 (display only), and its execution: ``executable``, ``execute`` (the update direction on torch tensors; the
 torch code is in `torch_precond`, imported only when executing), ``momentum_filter`` and ``correlation_map``
 (the two pieces of its derived pure-noise walk, `walk.py`).
@@ -28,7 +29,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import Structure
+from .assumptions import Stated, Structure
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
@@ -101,6 +102,7 @@ class Transform:
     """A gradient transform Q: one optimizer (see module docstring for what a subclass states)."""
     structure = Structure.ALIGNED
     executable = False      # whether `execute` runs this instance on torch tensors
+    assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
 
     @property
     def name(self) -> str:
@@ -221,6 +223,14 @@ class Elementwise(Transform):
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
 
 
+FLAT_SPECTRUM = Stated(
+    "orthogonal_flat_spectrum",
+    "An orthogonalised update (Muon) has a flat singular spectrum over its rank r = min(R, fan_in, fan_out): unit "
+    "singular values. The executed Newton-Schulz map gives them in [0.68, 1.21] only for normalised singular values "
+    ">= 0.0028; a decaying gradient spectrum leaves many far below 1, so the effective rank is set by the spectrum's "
+    "decay, not by min(R, fans) (findings 2026-10-02).")
+
+
 @dataclass(frozen=True)
 class Orthogonal(Transform):
     """Muon: Q(G) = U V^T (unit singular values), flat over r = min(R, fan_in, fan_out) directions, where R is
@@ -234,6 +244,7 @@ class Orthogonal(Transform):
     Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
     executable = True
+    assumes = (FLAT_SPECTRUM,)
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
@@ -415,6 +426,10 @@ class Rotated(Transform):
     rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
 
+    def __post_init__(self):
+        if not all(0 <= s <= 1 for s in self._spreads):
+            raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
+
     @property
     def name(self):
         return "soap"
@@ -495,6 +510,10 @@ class Grafted(Transform):
     @property
     def name(self):
         return f"{self.norm.name}#{self.direction.name}"
+
+    @property
+    def assumes(self):
+        return tuple(dict.fromkeys(self.norm.assumes + self.direction.assumes))
 
     @property
     def structure(self):

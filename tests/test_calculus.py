@@ -272,3 +272,22 @@ def test_executability_is_the_transforms_own_answer():
         with pytest.raises(NotImplementedError, match="no torch execution"):
             t.momentum_filter((0.9, 0.99), 0.95)
     assert Kronecker(0.5, 0.25).transposed() == Kronecker(0.25, 0.5)
+
+
+def test_transforms_state_their_assumptions_and_derive_for_reports_them():
+    """Orthogonal assumes a flat singular spectrum over its rank; derive_for reports the assumptions of the
+    transforms its trained parameters run (Adam's vectors under Muon add none), once each."""
+    from tensor_engine import Sphere
+    from tensor_engine.calculus import FLAT_SPECTRUM, Elementwise, Grafted, Kronecker
+    assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == ()
+    assert Grafted(Elementwise(), Orthogonal()).assumes == (FLAT_SPECTRUM,)
+    assert derive_for(mlp(), MUON).stated == (FLAT_SPECTRUM,)
+    assert derive_for(mlp(), Sphere(MUON, edge=ADAM)).stated == (FLAT_SPECTRUM,)
+    assert derive_for(mlp(), ADAM).stated == () and derive_for(mlp(), Chain(Kronecker())).stated == ()
+
+
+@pytest.mark.parametrize("spread", [Fraction(-1, 4), Fraction(5, 4), (Fraction(1, 2), Fraction(3, 2))])
+def test_rotated_spread_is_in_the_unit_interval(spread):
+    with pytest.raises(ValueError, match="spread"):
+        Rotated(True, True, spread=spread)
+    Rotated(True, True, spread=(Fraction(3, 4), Fraction(1, 5)))

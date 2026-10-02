@@ -102,6 +102,10 @@ behaviour dumps byte for byte.
     printed without an optimizer); the cross-architecture LoRA HyperP arms change (not rerun).
   - **A router-like d -> experts matrix** is HIDDEN (was an edge). No current model has one.
   No other parameter of the dumped or traced graphs (MLP, GPT, Llama, CNN, ViT, ResNet, HDiT, LoRA) changes role.
+- **Transforms state their assumptions** (`Transform.assumes`, `assumptions.Stated`): `Orthogonal` declares the
+  flat singular spectrum over its rank (`calculus.FLAT_SPECTRUM`, "Two unstated assumptions" below), a graft its
+  components'; `derive_for` adds those of the transforms the trained parameters run to `Derivation.stated`
+  (deduplicated). `Rotated` rejects a spread outside [0, 1] on either side. No exponent changes.
 - **Frozen rules re-frozen** (`tests/golden/execution_rules.json`): only Adafactor's vector eps (power 2, above) and
   `Sphere(LION)`'s vector eps (now none) change; in the execution dump the `sphere_lion_rows` vector groups lose
   their (unused) eps.

@@ -65,7 +65,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `rules.Channel`, `sde.Regime`. Strings are still accepted and validated; unknown values raise);
      - stated assumptions (`assumptions.Stated`, `Derivation.stated`): the softmax primitive (spread attention,
        K_eff ~ K) and the Orthogonal transform (flat singular spectrum over the update's rank) declare theirs
-       (findings 2026-10-02);
+       (findings 2026-10-02). Transform side done 2026-10-02: `Transform.assumes`, `calculus.FLAT_SPECTRUM` on
+       Orthogonal, `derive_for` fills `Derivation.stated`, Rotated checks spread in [0, 1]; softmax open;
      - per-op keys / positions replacing the global `Graph.seq` / `positions`;
      - claims `used_by` generated from the registry; the `solver_certificates` compatibility shims removed.
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
@@ -135,6 +136,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - position correlation beta;
     - gradient noise scale;
     - SOAP's spread;
+    - Muon's effective rank, set by the decay of the gradient's singular spectrum (`Orthogonal` assumes a
+      flat spectrum over min(R, fans), `calculus.FLAT_SPECTRUM`; findings 2026-10-02), like SOAP's spread;
     - gamma (item 7).
     These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
 13. **Parameter gradients summing over positions** (audit item 11): model it, and reconcile it with
