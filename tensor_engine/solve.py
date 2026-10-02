@@ -688,7 +688,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             break
         streams = updated
     else:
-        ctx.issues.append(f"residual stream change grows without bound over depth: {updated}")
+        # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
+        ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                          f"sweeps: {updated}")
 
     for t in graph.tensors.values():
         if t.producer is None or t.producer.kind in STREAM_OPS:
