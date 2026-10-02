@@ -202,7 +202,8 @@ def propagation_gain(fi: Mono, fo: Mono, a: Assumptions) -> Mono:
     if a.delta_propagation == Propagation.INDEPENDENT:             # claims.LINEAR_INIT_FORWARD (input independent of W)
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
     # claims.TRANSPOSE_REUSE_ACTION: attained by a change built by backprop through W itself, dx = W^T dy; applied to
-    # every input change of W (for other dx an operator-norm upper bound, not proved)
+    # every input change of W (for other dx an operator-norm upper bound, proved w.h.p. for Gaussian W:
+    # claims.TRANSPOSE_REUSE_SPECTRAL)
     return mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE))
 
 
