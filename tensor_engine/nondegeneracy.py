@@ -327,7 +327,7 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
             c = channel[1:]
             phases = [c] + [p for p in emitted.get((id(op), c), []) if p != c]
         elif channel == "S":
-            phases = ["shared", "local", "prop"]
+            phases = list(solve.CHANNELS)
         elif cls == "requirement":       # a rule's own `require_le(x, 1)`: x is the bounded quantity
             term, phases = expr, [phase]
         records = [rec for p in phases for rec in calls.get((id(op), p), [])] if op is not None else []

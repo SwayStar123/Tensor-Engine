@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
+from .assumptions import Structure
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
@@ -37,7 +38,7 @@ class Optimizer:
     """
     name = "optimizer"
     normalises_gradient = True     # update size independent of the gradient's scale (see sde.py)
-    update_structure = "aligned"   # spectral structure of matrix updates (Assumptions.update_alignment)
+    update_structure = Structure.ALIGNED   # spectral structure of matrix updates (Assumptions.update_alignment)
 
     def structure_for(self, param) -> str:
         """Update structure of this parameter's updates (see `rules.update_gains`)."""
@@ -64,7 +65,7 @@ class Optimizer:
 
 
 class Transform:
-    structure = "aligned"
+    structure = Structure.ALIGNED
 
     def entry(self, g: Mono, fi: Mono, fo: Mono) -> Mono:
         raise NotImplementedError
@@ -88,7 +89,7 @@ class Elementwise(Transform):
     Adafactor: v + eps1, power 2); ``damped=False`` for sign descent and Lion."""
     power: int = 1
     damped: bool = True
-    structure = "sign"
+    structure = Structure.SIGN
 
     def entry(self, g, fi, fo):
         (out,) = (ADAM_STEP_BOUND if self.damped else SIGN_STEP).exponent(grad=g)
@@ -127,7 +128,7 @@ class Orthogonal(Transform):
 
     @property
     def structure(self):
-        return "aligned" if self.rank == "one" else "flat"
+        return Structure.ALIGNED if self.rank == "one" else Structure.FLAT
 
     def entry(self, g, fi, fo):
         # claims.SPECTRAL_ENTRY_SCALE with r = min(R, fan_in, fan_out); R on an axis of its own (unordered with the
@@ -196,7 +197,7 @@ class Kronecker(Transform):
 
     @property
     def structure(self):
-        return "flat" if self.rank == "full" else "aligned"
+        return Structure.FLAT if self.rank == "full" else Structure.ALIGNED
 
     def _lam(self, g, fi, fo):
         """Eigenvalue of L and R: the squared singular value (claims.GRAM_EIGENVALUE); a rank-one block's
@@ -249,8 +250,8 @@ class Rotated(Transform):
     @property
     def structure(self):
         if self.left and self.right and self._spreads == (0, 0):
-            return "flat" if self.rank == "full" else "aligned"   # rank one: Q(G) = unit delta x^T
-        return "sign"
+            return Structure.FLAT if self.rank == "full" else Structure.ALIGNED   # rank one: Q(G) = unit delta x^T
+        return Structure.SIGN
 
     def _sides(self, fi, fo) -> dict:
         """Fans each rotated side collects into one coordinate (spread s: fan^(1-s), an assumption; unrotated: 1)."""
@@ -327,7 +328,7 @@ class Chain(Optimizer):
 
     def rank_for(self, param) -> Mono | None:
         transform = self._for(param)
-        return getattr(transform, "cap", None) if transform.structure == "flat" else None
+        return getattr(transform, "cap", None) if transform.structure == Structure.FLAT else None
 
     def noise_powers(self, param) -> tuple:
         transform, probe = self._for(param), Mono.of(gradient=1)

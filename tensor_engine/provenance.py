@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from .assumptions import Coherence, Propagation, Structure
 from .graph import Graph, Op, Param
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -291,9 +292,9 @@ class UpdateStructure:
         side is fixed (the rank is capped by it)."""
         if self.configured == self.derived:
             return True
-        if self.configured == "sign" and self.derived == "aligned":
+        if self.configured == Structure.SIGN and self.derived == Structure.ALIGNED:
             return True
-        return self.configured == "flat" and self.derived == "aligned" and self.kind != "nn"
+        return self.configured == Structure.FLAT and self.derived == Structure.ALIGNED and self.kind != "nn"
 
     def __str__(self) -> str:
         mark = "" if self.agrees else "   <-- differs"
@@ -404,13 +405,13 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
     for op in graph.ops:
         if op.kind == "linear" and kind_of(op.param) != "nn" and _grows(_summed_side(op)) and not op.param.zero_init:
             x = op.inputs[0].name
-            derived = "spectral" if dep[x] else "independent"
+            derived = Propagation.SPECTRAL if dep[x] else Propagation.INDEPENDENT
             out.append(ChangeCoherence(op.output.name, "delta_propagation", derived, a.delta_propagation,
                                        "input changes by updates whose gradient passed through W^T" if dep[x]
                                        else "input not trained"))
         if op.kind == "contract" and _grows(op.attrs["over"]):
             q, k = op.inputs
-            derived = "aligned" if (dep[q.name] or dep[k.name]) else "independent"
+            derived = Coherence.ALIGNED if (dep[q.name] or dep[k.name]) else Coherence.INDEPENDENT
             out.append(ChangeCoherence(op.output.name, "activation_alignment", derived, a.activation_alignment,
-                                       "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == "aligned" else "operands not trained"))
+                                       "dq ~ sum_k dS k, dk ~ sum_q dS q" if derived == Coherence.ALIGNED else "operands not trained"))
     return out

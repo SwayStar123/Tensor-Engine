@@ -1,0 +1,194 @@
+"""Modelling choices the derivation depends on, each from a fixed vocabulary.
+
+Every choice is an enum or a coherence exponent (`Beta`). The enums are `Choice`s (`StrEnum`s): a member
+equals, hashes, formats and reprs as its string value, so ``Structure.FLAT == "flat"``, ``f"{Structure.FLAT}"``
+is ``flat`` and every serialisation is unchanged from the strings they replace. Strings are accepted
+wherever a choice is expected and validated on the way in, so a typo raises ValueError instead of silently
+selecting another branch.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from enum import StrEnum
+from fractions import Fraction
+
+from .exponents import Mono
+
+
+class Choice(StrEnum):
+    """A modelling choice from a fixed vocabulary; its repr is its value's, as for the string it replaces."""
+
+    def __repr__(self) -> str:
+        return repr(self.value)
+
+
+class Structure(Choice):
+    """Spectral structure of a matrix update dW, which sets how it acts on the layer's input
+    (`rules.update_gains`). It belongs to the optimizer (`calculus`, `solve.derive_for`)."""
+    ALIGNED = "aligned"           # (close to) rank one, built from past inputs: acts coherently (LLN); muP
+    FLAT = "flat"                 # flat spectrum over min(fan_in, fan_out) directions (Muon, MuonH)
+    SIGN = "sign"                 # entrywise sign of a sum over positions (Adam, sign descent): diluted by them
+    INDEPENDENT = "independent"   # like a random matrix (CLT)
+
+
+class Coherence(Choice):
+    """How a sum of K terms of size 1 adds up (`rules.sum_gains`); a fraction beta (`Beta`) is the fourth kind."""
+    ALIGNED = "aligned"           # correlated terms (LLN): K
+    INDEPENDENT = "independent"   # independent terms (CLT): sqrt(K)
+    DILUTED = "diluted"           # a shared direction diluted by a given count K_eff: max(K / sqrt(K_eff), sqrt(K))
+
+
+class Propagation(Choice):
+    """How a fixed init weight W acts on a *change* of its input (`rules.propagation_gain`)."""
+    SPECTRAL = "spectral"         # bounded by W's operator norm (attained by changes backpropagated through W^T)
+    INDEPENDENT = "independent"   # CLT, as at init
+
+
+class GradientScale(Choice):
+    """Which gradient scales the derivation reports (they set SGD learning rates and Adam epsilon)."""
+    INIT = "init"                 # sums of independent terms cancel (CLT), as at init
+    TRAINING = "training"         # training correlates the terms of such sums (LLN): the larger, stability's
+
+
+class Beta(str):
+    """A coherence exponent beta: K terms add like K^beta independent ones (K_eff = K^beta, `rules.sum_gains`).
+
+    A str holding the fraction's canonical form ("1", "1/2", "13/20"), so it equals and serialises as the
+    strings it replaces; `fraction` is its value. Built from such a string, a Fraction or an int.
+    """
+
+    def __new__(cls, value: str | int | Fraction) -> Beta:
+        if isinstance(value, Beta):
+            return value
+        if isinstance(value, bool) or not isinstance(value, (str, int, Fraction)):
+            raise ValueError(f"not a fraction: {value!r}")
+        try:
+            return super().__new__(cls, str(Fraction(value)))
+        except (ValueError, ZeroDivisionError):
+            raise ValueError(f"not a fraction: {value!r}") from None
+
+    @property
+    def fraction(self) -> Fraction:
+        return Fraction(str(self))
+
+
+def _parse(value, vocabulary: type[Choice], fractions: bool, what: str):
+    """``value`` as a member of ``vocabulary`` (or, with ``fractions``, a `Beta`); ValueError if it is neither."""
+    if isinstance(value, vocabulary) or (fractions and isinstance(value, Beta)):
+        return value
+    if isinstance(value, str):
+        try:
+            return vocabulary(value)
+        except ValueError:
+            pass
+    if fractions:
+        try:
+            return Beta(value)
+        except ValueError:
+            pass
+    expected = ", ".join(repr(m.value) for m in vocabulary) + (" or a fraction" if fractions else "")
+    raise ValueError(f"unknown {what} {value!r}: expected {expected}")
+
+
+def coherence(value) -> Coherence | Beta:
+    """A sum's coherence: a `Coherence` or a fraction beta."""
+    return _parse(value, Coherence, True, "coherence")
+
+
+def structure(value) -> Structure | Beta:
+    """A matrix update's structure: a `Structure` or a fraction beta (its action on the input sums with
+    coherence beta, `rules.update_gains`)."""
+    return _parse(value, Structure, True, "update structure")
+
+
+@dataclass(frozen=True)
+class Stated:
+    """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
+    that makes it, and reported with the derivation that used it (e.g. a softmax derivative read for spread
+    attention, K_eff ~ K; an orthogonalised update with a flat singular spectrum over its rank)."""
+    name: str
+    statement: str
+
+
+@dataclass(frozen=True)
+class Assumptions:
+    """Modelling choices that the derivation depends on. They are config, not truths.
+
+    update_alignment: the `Structure` of matrix updates (or a coherence beta). It belongs to the optimizer
+        (see `solve.derive_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon, MuonH), whose
+        same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a random
+        matrix. ``structures``: per-parameter overrides.
+    delta_propagation: how a fixed initial W acts on a *change* of its input (`Propagation`).
+        SPECTRAL: worst case, bounded by W's operator norm. This covers the correlation created by backprop
+        through W^T (e.g. readout weights and feature updates), and is what the spectral condition for
+        feature learning uses. INDEPENDENT: CLT, as at initialisation.
+    activation_alignment: how the *change* of one activation contracts with another (e.g. dq . k in
+        attention), a `Coherence`: ALIGNED (training correlates them, LLN, which is why muP uses 1/d
+        attention) or INDEPENDENT (CLT).
+    gradient_scale: which gradient scales to report (`GradientScale`). INIT: sums of independent terms
+        cancel (CLT), as at init. TRAINING: training correlates the terms of sums such as sum_j g_j v_j or a
+        shared parameter's gradient across heads, so they add coherently (LLN), and the update dW
+        contributes to backprop through W^T. Training scales are the larger, so they are the ones
+        stability needs.
+    depth_alignment: how the parameter-driven changes of L repeated residual blocks add up (a `Coherence`
+        or a beta, see `rules.sum_gains`). DILUTED (default): the direction the blocks share (from
+        correlated backward signals) has relative size K^-1/2 with K = the graph's ``depth_dilution``, so
+        the sum is max(L / sqrt(K), sqrt(L)). With K fixed (the default) this is CompleteP's ALIGNED
+        (factor L) asymptotically. Measured K ~ 20-50 for a small transformer, roughly independent of
+        width and positions (docs/findings.md). Applies to the "shared" channel (changes set directly by
+        an update).
+    local_depth_alignment: the same for the "local" channel (update-driven change that passed through a
+        block's own random init matrix).
+    value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
+        T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
+        smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
+        then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
+    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`).
+    init_coherent: output names of the growing contractions (a linear use summing over a growing side, or
+        a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
+        carries the other's random source (weight reuse: a tied head reading its own embedding, shared
+        query / key projections). They sum like a law of large numbers instead of the CLT. None (default):
+        derived from the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
+
+    Strings are accepted for every choice ("aligned", "1/2", ...) and coerced; unknown values raise
+    ValueError. A beta given here must lie in [0, 1].
+    """
+
+    update_alignment: Structure | Beta = Structure.ALIGNED
+    structures: tuple[tuple[str, Structure | Beta], ...] = ()
+    delta_propagation: Propagation = Propagation.SPECTRAL
+    activation_alignment: Coherence = Coherence.ALIGNED
+    gradient_scale: GradientScale = GradientScale.TRAINING
+    depth_alignment: Coherence | Beta = Coherence.DILUTED
+    local_depth_alignment: Coherence | Beta = Coherence.DILUTED
+    value_independence: Beta = Beta("1")
+    update_ranks: tuple[tuple[str, Mono], ...] = ()
+    init_coherent: tuple[str, ...] | None = None
+
+    def __post_init__(self):
+        def put(name: str, value) -> None:
+            object.__setattr__(self, name, value)
+
+        put("update_alignment", _unit(structure(self.update_alignment), "update_alignment"))
+        put("structures", tuple((name, _unit(structure(how), f"structure of {name}"))
+                                for name, how in self.structures))
+        put("delta_propagation", _parse(self.delta_propagation, Propagation, False, "delta_propagation"))
+        activation = _parse(self.activation_alignment, Coherence, False, "activation_alignment")
+        if activation == Coherence.DILUTED:
+            raise ValueError("activation_alignment must be 'aligned' or 'independent'")
+        put("activation_alignment", activation)
+        put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
+        put("depth_alignment", _unit(coherence(self.depth_alignment), "depth_alignment"))
+        put("local_depth_alignment", _unit(coherence(self.local_depth_alignment), "local_depth_alignment"))
+        try:
+            beta = Beta(self.value_independence)
+        except ValueError:
+            raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
+        put("value_independence", _unit(beta, "value_independence"))
+
+
+def _unit(value, what: str):
+    """A beta must lie in [0, 1] (K_eff between 1 and K); enum members pass through."""
+    if isinstance(value, Beta) and not 0 <= value.fraction <= 1:
+        raise ValueError(f"{what} = {value} is outside [0, 1]")
+    return value

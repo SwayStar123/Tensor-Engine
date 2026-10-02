@@ -44,12 +44,13 @@ import numpy as np
 from scipy.optimize import linprog
 
 from . import rules
+from .assumptions import Beta, GradientScale, Stated, Structure
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
-from .rules import Assumptions, ParamScales
+from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = ("stream", "residual")
-CHANNELS = ("shared", "local", "prop")
+CHANNELS = tuple(Channel)   # equal to the strings "shared", "local", "prop"
 NO_CHANGE = {c: None for c in CHANNELS}
 
 
@@ -64,7 +65,7 @@ class ParamResult:
     mu: Mono | None      # effective weight entry change per step (None: frozen, `Param.trainable`)
     grad_out: Mono       # loss-gradient scale of the op's output
     activation: Mono     # activation multiplying the parameter in its gradient
-    structure: str = "aligned"   # matrix-update structure the derivation assumed
+    structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
 
     @property
     def grad(self) -> Mono:
@@ -84,6 +85,9 @@ class Derivation:
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
+    # the stated assumptions of the primitives and transforms the derivation used (filled by the primitive
+    # registry and by derive_for in later commits)
+    stated: tuple[Stated, ...] = ()
 
     def vanishing(self) -> dict[str, Mono]:
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
@@ -113,10 +117,10 @@ class Derivation:
 
 class _Channels:
     """Shared by both contexts: the current change channel and terms emitted to others."""
-    channel = "shared"
+    channel = Channel.SHARED
     emitted: dict[str, list]
 
-    def emit(self, channel: str, term) -> None:
+    def emit(self, channel: Channel, term) -> None:
         self.emitted[channel].append(term)
 
 
@@ -126,7 +130,7 @@ def _delta_terms(op: Op, xs: list, change: dict, live, frozen, ctx) -> dict[str,
     terms = {}
     for c in CHANNELS:
         ctx.channel = c
-        terms[c] = rules.delta(op, xs, [change[t][c] for t in op.inputs], live if c == "shared" else frozen, ctx)
+        terms[c] = rules.delta(op, xs, [change[t][c] for t in op.inputs], live if c == Channel.SHARED else frozen, ctx)
     return {c: terms[c] + ctx.emitted[c] for c in CHANNELS}
 
 
@@ -205,7 +209,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str])
             for term in (t for c in CHANNELS for t in terms[c]):
                 ctx.le(term - S, ONE, f"change of stream {stream}")
             ctx.le(S, ONE, f"stream {stream} changes by O(1) per step")
-            change[out] = {**NO_CHANGE, "prop": S}
+            change[out] = {**NO_CHANGE, Channel.PROP: S}
         else:
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
@@ -612,7 +616,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
     # gradients are products of output gradients and activations; at "training" scale an activation is
     # as large as it grows (its init scale or its change per step, whichever is larger)
-    if assumptions.gradient_scale == "training":
+    if assumptions.gradient_scale == GradientScale.TRAINING:
         acts = {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) if t in change else fwd[t]
                 for t in fwd}
     else:
@@ -642,7 +646,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     return Derivation(graph, assumptions, params,
                       forward={t.name: v for t, v in fwd.items()},
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
-                      own={t.name: combined(t, ("shared", "local")) for t in graph.tensors.values()},
+                      own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, factors=factors)
 
@@ -727,7 +731,7 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
             candidates = [t for c in CHANNELS for t in terms[c]]
             candidates += [v for v in (streams.get(stream), updated.get(stream)) if v is not None]
             updated[stream] = mono_max(candidates)
-            change[out] = {**NO_CHANGE, "prop": streams.get(stream, updated[stream])}
+            change[out] = {**NO_CHANGE, Channel.PROP: streams.get(stream, updated[stream])}
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
     return fwd, change, updated

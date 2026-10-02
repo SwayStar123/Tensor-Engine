@@ -22,7 +22,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      frontend.py and torch_precond.py;
    - optimizer execution dispatched on the calculus transform (a registry keyed by transform class),
      with no `direction == "muon"` branches;
-   - assumptions as typed enums, not strings;
+   - assumptions as typed enums, not strings (done: `assumptions.py`);
    - the nGPT residual-step init heuristic and the normalised-residual exemption in solve.py move into
      the primitive.
 
@@ -54,7 +54,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - `roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
        Assignment, with HyperP's assignment as preset data;
      - nGPT residual as norm∘lerp;
-     - typed Assumptions;
+     - typed Assumptions (done 2026-10-02: `tensor_engine/assumptions.py`, one `StrEnum` per vocabulary:
+       `Structure`, `Coherence`, `Propagation`, `GradientScale`, plus `Beta` for a fractional coherence;
+       `rules.Channel`, `sde.Regime`. Strings are still accepted and validated; unknown values raise);
+     - stated assumptions (`assumptions.Stated`, `Derivation.stated`): the softmax primitive (spread attention,
+       K_eff ~ K) and the Orthogonal transform (flat singular spectrum over the update's rank) declare theirs
+       (findings 2026-10-02);
      - per-op keys / positions replacing the global `Graph.seq` / `positions`;
      - claims `used_by` generated from the registry; the `solver_certificates` compatibility shims removed.
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's

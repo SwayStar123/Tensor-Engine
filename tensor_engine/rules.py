@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
+from .assumptions import Assumptions, Choice, Coherence, GradientScale, Propagation, Structure, coherence
 from .claims import (ACT_BACKWARD, ACT_BOUNDED_FORWARD, ACT_LIPSCHITZ, ACT_RELU_FORWARD, ACT_SIGMOID_FORWARD,
                      ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, ALIGNED_UPDATE_ACTION, ATTEND_BACKWARD_PROBS,
                      ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE, BROADCAST_BACKWARD_SUM, CONCAT_FORWARD,
@@ -38,70 +39,18 @@ from .exponents import ONE, Affine, Mono, frac, mono_max
 from .graph import BOUNDED_INPUT, Graph, Op, total_size
 
 
-@dataclass(frozen=True)
-class Assumptions:
-    """Modelling choices that the derivation depends on. They are config, not truths.
-
-    update_alignment: the spectral structure of a matrix update dW, which sets how it acts
-        on the layer's input. It belongs to the optimizer (see `derive_for`).
-        "aligned": dW is (close to) rank one and built from past inputs, which are
-        correlated with current inputs, so dW @ x sums coherently over fan_in (law of
-        large numbers). The muP assumption; fits SGD and Adam.
-        "flat": dW has a flat spectrum over min(fan_in, fan_out) directions (orthogonalised
-        updates: Muon, MuonH), so the same Frobenius size acts sqrt(min) more weakly.
-        "independent": dW acts like a random matrix (CLT).
-    delta_propagation: how a fixed initial W acts on a *change* of its input.
-        "spectral": worst case, bounded by W's operator norm. This covers the
-        correlation created by backprop through W^T (e.g. readout weights and
-        feature updates), and is what the spectral condition for feature learning
-        uses. "independent": CLT, as at initialisation.
-    activation_alignment: how the *change* of one activation contracts with another
-        (e.g. dq . k in attention). "aligned": training correlates them (LLN), which is
-        why muP uses 1/d attention. "independent": CLT.
-    gradient_scale: which gradient scales to report (they set SGD learning rates and
-        Adam epsilon). "init": sums of independent terms cancel (CLT), as at init.
-        "training": training correlates the terms of sums such as sum_j g_j v_j or a
-        shared parameter's gradient across heads, so they add coherently (LLN), and the
-        update dW contributes to backprop through W^T. Training scales are the larger,
-        so they are the ones stability needs.
-    depth_alignment: how the parameter-driven changes of L repeated residual blocks add
-        up (a coherence, see `sum_gains`). "diluted" (default): the direction the blocks share
-        (from correlated backward signals) has relative size K^-1/2 with K = the graph's
-        ``depth_dilution``, so the sum is max(L / sqrt(K), sqrt(L)). With K fixed (the default)
-        this is CompleteP's "aligned" (factor L) asymptotically. Measured K ~ 20-50 for a small
-        transformer, roughly independent of width and positions (docs/findings.md). Applies to
-        the "shared" channel (changes set directly by an update).
-    local_depth_alignment: the same for the "local" channel (update-driven change that
-        passed through a block's own random init matrix).
-    value_independence: beta in [0, 1]; the values attention averages over T key positions
-        behave like T^beta independent ones (the coherence "beta" in `sum_gains`). 1 =
-        independent positions; smaller = correlated (repeated tokens, shared context). At init
-        (uniform attention) the output is then ~ T^(-beta/2) of the value scale. See
-        docs/findings.md for measured values.
-    init_coherent: output names of the growing contractions (a linear use summing over a growing side, or a
-        ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand carries the
-        other's random source (weight reuse: a tied head reading its own embedding, shared query / key
-        projections). They sum like a law of large numbers instead of the CLT. None (default): derived from
-        the graph's structure by `derive` (`provenance.init_coherence`); a tuple overrides it.
-    """
-
-    update_alignment: str = "aligned"
-    structures: tuple[tuple[str, str], ...] = ()     # per-parameter update_alignment overrides
-    delta_propagation: str = "spectral"
-    activation_alignment: str = "aligned"
-    gradient_scale: str = "training"
-    depth_alignment: str = "diluted"
-    local_depth_alignment: str = "diluted"
-    value_independence: str = "1"
-    update_ranks: tuple[tuple[str, Mono], ...] = ()  # per-parameter cap R on a "flat" update's rank (see update_gains)
-    init_coherent: tuple[str, ...] | None = None
+class Channel(Choice):
+    """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`)."""
+    SHARED = "shared"   # set directly by a parameter update: blocks share its direction
+    LOCAL = "local"     # update-driven, then rotated by a random init matrix: a random sum over blocks
+    PROP = "prop"       # inherited from the residual stream: a random sum over blocks
 
 
 class Context(Protocol):
     assumptions: Assumptions
-    channel: str   # "shared", "local" or "prop", see `delta`
+    channel: Channel   # see `delta`
 
-    def emit(self, channel: str, term: Any) -> None: ...
+    def emit(self, channel: Channel, term: Any) -> None: ...
 
     def require_le(self, expr: Any, bound: Mono, why: str) -> None: ...
 
@@ -133,7 +82,7 @@ def init_gain(size: Mono) -> Mono:
     return size * SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
 
 
-def sum_gains(size: Mono, how: str, diluted_by: Mono = ONE) -> list[Mono]:
+def sum_gains(size: Mono, how: Coherence | str, diluted_by: Mono = ONE) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 
     Every sum in the engine is modelled the same way: each term is a common (coherent) direction
@@ -151,13 +100,14 @@ def sum_gains(size: Mono, how: str, diluted_by: Mono = ONE) -> list[Mono]:
     return _prune(EQUICORRELATED_SUM.exponent(size=size, effective=_effective_count(size, how, diluted_by)))
 
 
-def _effective_count(size: Mono, how: str, diluted_by: Mono = ONE) -> Mono:
-    """K_eff of a sum of K = `size` terms (see `sum_gains`)."""
-    if how == "aligned":        # c = 1 = K^-aligned_fraction (claims.EQUICORRELATED_SUM)
+def _effective_count(size: Mono, how: Coherence | str, diluted_by: Mono = ONE) -> Mono:
+    """K_eff of a sum of K = `size` terms (see `sum_gains`); ``how`` a `Coherence` or a fraction beta."""
+    how = coherence(how)
+    if how == Coherence.ALIGNED:        # c = 1 = K^-aligned_fraction (claims.EQUICORRELATED_SUM)
         return size * EQUICORRELATED_SUM.value("aligned_fraction")
-    if how == "independent":    # c = 0, read as K_eff = K^independent_fraction
+    if how == Coherence.INDEPENDENT:    # c = 0, read as K_eff = K^independent_fraction
         return size * EQUICORRELATED_SUM.value("independent_fraction")
-    effective = diluted_by if how == "diluted" else size * frac(how)
+    effective = diluted_by if how == Coherence.DILUTED else size * frac(how)
     # claims.EQUICORRELATED_SUM's reading needs K_eff >= 1 (a correlation c = 1/K_eff <= 1)
     if isinstance(effective, Mono) and not ONE.le(effective):
         raise ValueError(f"effective count K_eff = {effective} < 1 ({how})")
@@ -185,13 +135,13 @@ def _prune(terms: list) -> list:
     return kept
 
 
-def aligned_gain(size: Mono, how: str) -> Mono:
+def aligned_gain(size: Mono, how: Coherence | str) -> Mono:
     """Single-term `sum_gains` ("aligned" or "independent")."""
     (gain,) = sum_gains(size, how)
     return gain
 
 
-def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
+def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE, rank: Mono | None = None) -> list[Mono]:
     """RMS-to-RMS gain of an update dW with entries of size 1 on the layer's input (terms of a max).
 
     "flat" (flat spectrum over r = min(rank, fi, fo) directions; Muon, whose rank is that of the gradient it
@@ -205,18 +155,18 @@ def update_gains(fi: Mono, fo: Mono, how: str, positions: Mono = ONE, rank: Mono
         checks: docs/findings.md.
     "independent": fi/2 (CLT).
     """
-    if how == "flat":                    # claims.FLAT_UPDATE_ACTION: rank min(rank cap, fi, fo), one term per cap
+    if how == Structure.FLAT:            # claims.FLAT_UPDATE_ACTION: rank min(rank cap, fi, fo), one term per cap
         return _prune(_present(FLAT_UPDATE_ACTION, update=ONE, fan_in=fi, rank=fi.min(fo), cap=rank, x=ONE))
-    if how == "aligned":                 # claims.ALIGNED_UPDATE_ACTION
+    if how == Structure.ALIGNED:         # claims.ALIGNED_UPDATE_ACTION
         return [fi * ALIGNED_UPDATE_ACTION.coef(0, "fan_in")]
-    if how == "sign":                    # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
+    if how == Structure.SIGN:            # claims.SIGN_UPDATE_COHERENCE (Stein's lemma)
         return _prune(SIGN_UPDATE_COHERENCE.exponent(fan_in=fi, positions=positions))
-    if how == "independent":             # claims.INDEPENDENT_UPDATE_ACTION
+    if how == Structure.INDEPENDENT:     # claims.INDEPENDENT_UPDATE_ACTION
         return [fi * INDEPENDENT_UPDATE_ACTION.coef(0, "fan_in")]
-    return sum_gains(fi, how, positions)   # fractional coherences ("1/2", ...)
+    return sum_gains(fi, how, positions)   # fractional coherences ("1/2", ...); validates ``how``
 
 
-def _structure(op: Op, a: Assumptions) -> str:
+def _structure(op: Op, a: Assumptions) -> Structure:
     """Update structure of op's parameter: optimizers can differ per parameter (e.g. HyperP: Muon for
     hidden matrices, Adam for the head)."""
     return dict(a.structures).get(op.param.name, a.update_alignment)
@@ -236,7 +186,7 @@ def propagation_gain(fi: Mono, fo: Mono, a: Assumptions) -> Mono:
 
     Spectral: ||W||_op ~ sqrt(fi) + sqrt(fo), and RMS gain = ||W||_op * sqrt(fi / fo).
     """
-    if a.delta_propagation == "independent":             # claims.LINEAR_INIT_FORWARD (input independent of W)
+    if a.delta_propagation == Propagation.INDEPENDENT:             # claims.LINEAR_INIT_FORWARD (input independent of W)
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
     # claims.TRANSPOSE_REUSE_ACTION: attained by a change built by backprop through W itself, dx = W^T dy; applied to
     # every input change of W (for other dx an operator-norm upper bound, not proved)
@@ -309,7 +259,7 @@ def _present(claim, **inputs) -> list:
 
 def _pick(terms: list, a: "Assumptions"):
     """Of a sum's coherent (training) and independent (CLT) terms, the one the assumptions select."""
-    return terms[0] if a.gradient_scale == "training" else terms[1]
+    return terms[0] if a.gradient_scale == GradientScale.TRAINING else terms[1]
 
 
 def _product_delta(a, da, b, db, gain: Mono) -> list:
@@ -434,8 +384,8 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         k = ctx.factor(op)                                                # fused multiplier of this use
         updates = [gain + k for gain in update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
         random = _sum(p.sigma, propagation_gain(fi, fo, a), dx, k)       # random part of W @ dx
-        if ctx.channel == "shared" and random is not None:
-            ctx.emit("local", random)       # a random W rotates a shared change into a local one
+        if ctx.channel == Channel.SHARED and random is not None:
+            ctx.emit(Channel.LOCAL, random)       # a random W rotates a shared change into a local one
             random = None
         return _keep(*(_sum(mu, u, x) for u in updates),                  # dW @ x
                      random,
@@ -508,7 +458,8 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
         # A normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its
         # relative change; its learned step a adds its own update times (branch - stream).
         stream_change, branch_change = dxs
-        how = {"shared": a.depth_alignment, "local": a.local_depth_alignment, "prop": "independent"}[ctx.channel]
+        how = {Channel.SHARED: a.depth_alignment, Channel.LOCAL: a.local_depth_alignment,
+               Channel.PROP: Coherence.INDEPENDENT}[ctx.channel]
         over_depth = sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
         k = _residual_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [_sum(mu, gain, x_) for gain in over_depth for x_ in xs]
@@ -526,9 +477,9 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         terms = []
         if p.sigma is not None:                     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
             terms += LINEAR_BACKWARD_RANDOM.exponent(sigma=p.sigma, fan_out=fo, g=g, factor=factor)
-        if p.grown is not None and (a.gradient_scale == "training" or p.sigma is None):
+        if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
             # grown part: acts on g like an update acts on x, with the fans swapped
-            if structure == "aligned":              # claims.LINEAR_BACKWARD_ALIGNED
+            if structure == Structure.ALIGNED:      # claims.LINEAR_BACKWARD_ALIGNED
                 terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
             else:
                 terms += [g + factor + p.grown + gain
@@ -548,7 +499,7 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         # fixes only the slices' weighted mean. In training a downstream grown weight adds a part of g proportional to
         # the forward activation cat(xs), whose slice i has relative scale x_i - x_cat (claims.CONCAT_FORWARD).
         slices = [mono_max(RESHAPE_FORWARD.exponent(x=g)) for _ in op.inputs]
-        if a.gradient_scale != "training":
+        if a.gradient_scale != GradientScale.TRAINING:
             return slices
         cat = mono_max(_concat(op, xs))
         return [s.max(s + x - cat) for s, x in zip(slices, xs)]
@@ -590,21 +541,22 @@ def backward(op: Op, xs: list[Mono], g: Mono, p: ParamScales | None, factor: Mon
         # (claims.CONTRACT_BACKWARD_KEYS / _QUERIES). The other operand's part aligned with dS: all of it once
         # training correlates dS with it, else a common part of relative size T^-beta/2 (value_independence).
         keys = op.attrs.get("keys", ONE)
-        common = -_effective_count(keys, "aligned" if a.gradient_scale == "training" else a.value_independence) / 2
+        training = a.gradient_scale == GradientScale.TRAINING
+        common = -_effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
         return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
                 for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
     if kind == "attend":
         probs, v = op.inputs
-        training = a.gradient_scale == "training"
+        training = a.gradient_scale == GradientScale.TRAINING
         # d(probs) sums g * v over v's trailing dims (claims.ATTEND_BACKWARD_PROBS): aligned in training, else
         # independent terms
         summed = v.size - probs.size
-        v_common = -_effective_count(summed, "aligned" if training else "independent") / 2
+        v_common = -_effective_count(summed, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
         d_probs = ATTEND_BACKWARD_PROBS.exponent(grad=g, count=summed, mean=xs[1] + v_common, noise=xs[1])
         # d(v) sums weight * g over the queries attending to it (claims.ATTEND_BACKWARD_VALUES): aligned in
         # training, else a common part of relative size T^-beta/2 (value_independence)
         keys = op.attrs["keys"]
-        g_common = -_effective_count(keys, "aligned" if training else a.value_independence) / 2
+        g_common = -_effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
         d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
     raise NotImplementedError(kind)

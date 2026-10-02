@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .assumptions import Choice
 from .claims import (ANYTIME_RULE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
                      SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS, SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
 from .exponents import Mono
@@ -36,13 +37,21 @@ B = Mono.of(batch=1)
 D = Mono.of(tokens=1)
 
 
+class Regime(Choice):
+    """Which part of the batch-size range training is in (a measured input, not derivable here)."""
+    NOISE = "noise"     # B << gradient noise scale
+    SIGNAL = "signal"   # B >> it
+
+
 @dataclass(frozen=True)
 class TrainingScale:
-    regime: str = "noise"   # "noise" (B << gradient noise scale) or "signal" (B >> it)
+    regime: Regime = Regime.NOISE   # strings "noise" / "signal" are accepted
 
     def __post_init__(self):
-        if self.regime not in ("noise", "signal"):
-            raise ValueError(f"unknown regime {self.regime!r}")
+        try:
+            object.__setattr__(self, "regime", Regime(self.regime))
+        except ValueError:
+            raise ValueError(f"unknown regime {self.regime!r}") from None
 
 
 @dataclass(frozen=True)
@@ -65,10 +74,10 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
     # every step below is a claim (tensor_engine/claims/schedules.py), proved in formal/
     steps = SDE_STEPS.exponent(tokens=D, batch=B)[0]
     sigma = SDE_GRADIENT_NOISE.exponent(batch=B)[0]
-    noise = sigma if scale.regime == "noise" else Mono()   # the gradient scale per step; |g| ~ B^0 in the signal regime
+    noise = sigma if scale.regime == Regime.NOISE else Mono()   # the gradient scale per step; |g| ~ B^0 in the signal regime
     s = SDE_NORMALISER.exponent(gradient=noise, update_gain=noise * e)[0]   # update ~ g / s = g^e
 
-    if scale.regime == "signal":
+    if scale.regime == Regime.SIGNAL:
         # Deterministic regime: the learning rate sits at its stability limit and all
         # timescales are per step; nothing depends on B or D except the step count.
         one = Mono()
