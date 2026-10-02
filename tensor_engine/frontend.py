@@ -175,7 +175,8 @@ class Traced:
 
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
           layouts: Mapping[str, str], free: Mapping[str, tuple[str, ...]] | None = None,
-          stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None) -> Traced:
+          stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
+          pretrained: object = None) -> Traced:
     """Trace ``build(width)`` at two widths into an engine graph.
 
     Several independent width-like axes: pass ``axes={"width_outer": (32, 64), "width_mid": (64, 128)}``
@@ -193,6 +194,9 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     (e.g. ``axes={"width": (32, 64), "depth": (1, 2)}`` with ``build(width, depth)``) adds blocks;
     `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
     ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced.
+
+    Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
+    declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
     """
     if axes is None:
         axes = {"width": tuple(widths)}
@@ -218,7 +222,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         with torch.no_grad():
             rec.run(*example(m))
         records.append(rec.values)
-    builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}))
+    builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.run()
     return builder.result
 
@@ -255,8 +259,9 @@ def _matches(old: set[str], parts: list[str], i: int) -> bool:
 
 
 class _Builder:
-    def __init__(self, axes, models, gms, records, layouts, free, stacks):
+    def __init__(self, axes, models, gms, records, layouts, free, stacks, pretrained=None):
         self.axes, self.models, self.gms, self.records = axes, models, gms, records
+        self.pretrained = pretrained
         self.axis_ratios = [v[1] / v[0] for v in axes.values()]
         self.layouts, self.free, self.stacks = layouts, free, stacks
         self.stream_input: dict[str, str] = {}     # stack prefix -> name of the node that enters it
@@ -401,12 +406,16 @@ class _Builder:
             self.groups[n1.name] = group
             self.values[n1.name] = self.visit(n1)
         self.current_stack = None
-        self.g.freeze(*(name for name in self.g.params if self.frozen(name)))
+        self.g.freeze(*(name for name in self.g.params if self.frozen(name)), pretrained=self.pretrained)
 
     def frozen(self, name: str) -> bool:
         """A torch parameter that is not trained (requires_grad=False)."""
         p = self.params[0].get(name)
         return p is not None and not p.requires_grad
+
+    def dropped(self, name: str) -> bool:
+        """A frozen bias that is exactly zero adds nothing (pretrained, it carries what training added)."""
+        return self.is_zero(name) and self.frozen(name) and not self.pretrained
 
     def visit(self, n1):
         op = n1.op
@@ -544,7 +553,7 @@ class _Builder:
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, node: str) -> Tensor:
         self.record_param(name, bias)
-        if self.is_zero(name) and self.frozen(name):
+        if self.dropped(name):
             return y                                    # identically zero: adds nothing
         return self.g.bias(y, name, zero_init=self.is_zero(name))
 
@@ -709,7 +718,7 @@ class _Builder:
         if not dims or self.feat_dims(x.axes)[len(self.feat_dims(x.axes)) - len(dims):] != dims:
             raise FrontendError(f"{n.name}: parameter {p.param} added as a bias must vary along trailing features")
         self.record_param(p.param, self.params[0][p.param])
-        if self.is_zero(p.param) and self.frozen(p.param):
+        if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
         return Value(self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param)), x.axes)
 

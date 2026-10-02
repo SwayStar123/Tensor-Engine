@@ -221,9 +221,9 @@ class Onset:
 
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     """Structural onset analysis. Zero-initialised parameters: the graph's ``zero_init`` ones plus ``zero``
-    (as ``derive(init={name: "zero"})``). ``strict``: raise `DegenerateInit` on an exact saddle (else it is
-    listed in ``Onset.never``)."""
-    zero = frozenset(zero) | {p for p, prm in graph.params.items() if prm.zero_init}
+    (as ``derive(init={name: "zero"})``); a pretrained one (`Param.pretrained`) is not zero, it carries what training
+    added. ``strict``: raise `DegenerateInit` on an exact saddle (else it is listed in ``Onset.never``)."""
+    zero = frozenset(zero) | {p for p, prm in graph.params.items() if prm.zero_init and not prm.pretrained}
     unknown = zero - set(graph.params)
     if unknown:
         raise ValueError(f"unknown parameters {sorted(unknown)}")

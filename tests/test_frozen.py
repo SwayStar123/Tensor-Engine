@@ -130,3 +130,97 @@ def test_frozen_zero_init_is_an_error():
     g = lora(frozen=("W_in", "B"))
     with pytest.raises(DerivationError, match="identically zero"):
         derive_for(g, ADAM)
+
+
+# ----- pretrained frozen parameters: `Graph.freeze(pretrained=...)` ------------------------------------------------
+
+def adapter_stack(pretrained) -> Graph:
+    """A residual stack (one representative block) of tanh(W_up + B_up A_up) -> W_down + B_down A_down between a frozen
+    embedding and a frozen unembedding; the base frozen as ``pretrained`` (`Graph.freeze`)."""
+    g = Graph()
+    vocab, d, rank = g.dim("vocab"), g.dim("d_model", width=1), g.dim("rank")
+
+    def adapted(x, name):
+        a = g.linear(x, rank, name + "_A")
+        return g.add(g.linear(x, d, name), g.linear(a, d, name + "_B", zero_init=True), name + "_sum")
+
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    u = g.act(adapted(g.norm(h, "ln", gain=False), "W_up"), "tanh", name="u")
+    h = g.residual(h, adapted(u, "W_down"), "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "unembed"))
+    g.freeze("embed", "W_up", "W_down", "unembed", pretrained=pretrained)
+    return g
+
+
+def test_freeze_records_pretraining():
+    g = two_layer()
+    g.freeze("W_out", pretrained=True)
+    g.freeze("W_in", pretrained=False)            # False: a fresh frozen init, as no argument
+    assert (g.params["W_out"].trainable, g.params["W_out"].pretrained) == (False, True)
+    assert (g.params["W_in"].trainable, g.params["W_in"].pretrained) == (False, None)
+
+
+def test_pretrained_parameters_take_their_trained_init_and_grown_part():
+    """sigma and grown = mu are read off the graph with the pretrained parameters trained; the rest is re-derived."""
+    trained = derive_for(lora(frozen=()), ADAM)
+    g = lora(frozen=())
+    g.freeze("W_in", "W", "W_out", pretrained=True)
+    d = derive_for(g, ADAM)
+    assert d.issues == []
+    for name in ("W_in", "W", "W_out"):
+        assert d.pretraining[name] == (trained.params[name].sigma, trained.params[name].mu)
+        assert (d.params[name].sigma, d.params[name].mu) == (trained.params[name].sigma, None)
+    assert parameterize(d, ADAM)["W"].lr is None
+
+
+def test_a_pretrained_zero_init_readout_acts_through_its_grown_part():
+    g = two_layer()
+    g.params["W_out"].zero_init = True
+    g.freeze("W_out", pretrained=True)
+    d = derive_for(g, ADAM)
+    assert d.issues == [] and d.pretraining["W_out"] == (None, n(width=-1))
+    logits = d.graph.loss_inputs[0].name
+    assert d.forward[logits] == Mono()            # grown n^-1, aligned over n: O(1) logits
+    assert d.delta[logits] == Mono()              # the grown part on the hidden change, aligned
+    assert d.grad["h"] == n(width=-1)             # the backward signal passes through the grown part only
+    fresh = two_layer()
+    fresh.params["W_out"].zero_init = True
+    fresh.freeze("W_out")
+    with pytest.raises(DerivationError, match="identically zero"):
+        derive_for(fresh, ADAM)
+
+
+def test_pretrained_with_another_optimizer():
+    """``pretrained=<optimizer>``: the grown part is the update scale under the optimizer it was trained with."""
+    from tensor_engine import MUON
+    for how, opt in ((True, MUON), (ADAM, ADAM)):
+        g = lora(frozen=())
+        g.freeze("W_in", "W", "W_out", pretrained=how)
+        d = derive_for(g, MUON)
+        assert d.pretraining["W"][1] == derive_for(lora(frozen=()), opt).params["W"].mu
+    assert derive_for(lora(frozen=()), MUON).params["W"].mu != derive_for(lora(frozen=()), ADAM).params["W"].mu
+
+
+def test_pretrained_head_pinned_makes_the_stack_lazy():
+    """Regression pin of a finding (docs/findings.md 2026-10-02, pretrained frozen base): upstream-first gives the
+    adapters' A its CLT init n^-1/2 (its first block's input does not move), which caps the stream's change at
+    n^-1/2 (the next block's A acts on it with spectral gain n^1/2). A fresh frozen head then takes its CLT init and
+    the logits still change by O(1); a pretrained head keeps its n^-1 and the logits change by n^-1/2 only."""
+    fresh, pre = derive_for(adapter_stack(pretrained=None), ADAM), derive_for(adapter_stack(pretrained=True), ADAM)
+    assert fresh.issues == pre.issues == []
+    assert fresh.params["unembed"].sigma == n(width="-1/2") and pre.params["unembed"].sigma == n(width=-1)
+    assert (pre.params["W_up_A"].sigma, pre.params["W_up_B"].mu) == (n(width="-1/2"), n(width="-1/2"))
+    assert fresh.delta["unembed"] == Mono() and pre.delta["unembed"] == n(width="-1/2")
+    # the same graph with A's init pinned at n^-1 changes the logits by O(1) and nothing is lazy
+    pinned = derive_for(adapter_stack(pretrained=True), ADAM, init={"W_up_A": n(width=-1), "W_down_A": n(width=-1)})
+    assert pinned.issues == [] and pinned.delta["unembed"] == Mono() and pinned.lazy() == {}
+
+
+def test_frontend_declares_pretrained_frozen_parameters():
+    t = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
+    params = {name: (p.trainable, p.pretrained, p.zero_init) for name, p in t.graph.params.items()}
+    # the frozen zero bias is kept: pretrained, it carries what training added
+    assert params == {"fc1.weight": (False, True, False), "fc1.bias": (False, True, False),
+                      "fc2.weight": (True, None, False), "fc2.bias": (False, True, True)}
+    d = derive_for(t.graph, ADAM)
+    assert d.issues == [] and set(d.pretraining) == {"fc1.weight", "fc1.bias", "fc2.bias"}

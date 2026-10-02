@@ -55,6 +55,8 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Cross-architecture (2026-10-02, 3 seeds): anytime beats Prodigy / AdamG everywhere; within 0.01-0.04 of the best
   tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA (frozen base derived as trained is the suspect; frozen
   parameters are now derived as such, rerun pending).
+- Solver order inside representative residual blocks: upstream-first makes a LoRA stack on a pretrained base lazy
+  (logits n^-1/2, measured); an unrolled order would not (2026-10-02, "Pretrained frozen parameters"; needs sign-off).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
@@ -109,6 +111,109 @@ behaviour dumps byte for byte.
 - **Frozen rules re-frozen** (`tests/golden/execution_rules.json`): only Adafactor's vector eps (power 2, above) and
   `Sphere(LION)`'s vector eps (now none) change; in the execution dump the `sphere_lion_rows` vector groups lose
   their (unused) eps.
+
+## 2026-10-02 — Pretrained frozen parameters; upstream-first order inside a representative block
+
+**Change.** `Graph.freeze(*names, pretrained=True)` (or `pretrained=<optimizer>`, the optimizer it was trained
+with); the frontend takes `trace(..., pretrained=...)` for its requires_grad=False parameters. A pretrained frozen
+parameter has scales (sigma, no update, grown): sigma and grown = mu are read off a copy of the graph in which it is
+trainable (`solve._pretraining`, under the declared optimizer if given), sigma pinned (it is the pretraining init),
+grown acting like an update (aligned), as for any trained parameter (`ParamScales`; training lasts O(1) steps on the
+derivation's axes). `Derivation.pretraining` records them. A pretrained zero-init parameter is allowed (its grown
+part): onset does not count it as a structural zero, and the frontend keeps a frozen zero bias when pretrained.
+rules.py unchanged. Check: on the traced LoRA GPT the pretraining derivation reproduces the plain GPT's (sigma, mu)
+for all 17 base parameters (the adapters' presence changes none of them). Tests: `tests/test_frozen.py`.
+
+**LoRA adapter rules** (traced `lora_gpt`, width n, depth L; `experiments/lora_pretrained_rules.py`). Adam, muP gauge,
+sigma / lr / eps:
+
+| adapter | fresh-frozen base | pretrained-frozen base | fully trained |
+|---|---|---|---|
+| c_attn.A, c_fc.A | n^-1/2, n^-1, L^-1 | n^-1/2, n^-1, L^-1 n^-1/2 | n^-1, n^-1, L^-1 |
+| c_proj.A, c_out.A | n^-1, n^-1, L^-1 | n^-1/2, n^-1, L^-1 n^-1/2 | n^-1, n^-1, L^-1 |
+| c_attn.B, c_fc.B | 0, 1, L^-1 n^-1 | 0, n^-1/2, L^-1 n^-1 | 0, 1, L^-1 n^-1 |
+| c_proj.B, c_out.B | 0, L^-1 n^-1/2, n^-1/2 | 0, L^-1 n^-1/2, n^-1 | 0, L^-1, n^-1 |
+| lm_head (sigma) | n^-1/2 (frozen) | n^-1, grown n^-1 (frozen) | n^-1 (lr n^-1) |
+| logits' change | 1 | **n^-1/2** | 1 |
+
+HyperP (`Sphere(MUON, edge=ADAM, exclude_input=True)`): the same sigmas and B rules; A's lr (an angle): fresh
+n^-1/2 (c_attn, c_fc) and 1 (c_proj, c_out); pretrained n^-1/2 for all four; fully trained 1. A base pretrained with
+Adam and fine-tuned with HyperP (`pretrained=ADAM`, the xarch setting) gives the same rules as `pretrained=True`.
+
+**Why the pretrained base is lazy, and whether upstream-first is the right order.** Nothing upstream of the first
+block moves (frozen embeddings), so upstream-first gives A (ordered before B in the representative block) its CLT
+init n^-1/2. The same rule then holds in blocks 2..L, whose A reads the stream's change with spectral gain n^1/2, so
+the stream's change is capped at n^-1/2. A fresh frozen head can then take its CLT init n^-1/2 and the logits still
+change by O(1); a pretrained head keeps its n^-1 and they change by n^-1/2 (the engine's `lazy()` lists the whole
+stack). Settled by experiment (validation only):
+
+1. *Frozen readout MLP, TP limit* (`experiments/tp_frozen_order.py`: 3 tanh layers, W_out frozen fresh; Adam and SGD,
+   3 Monte Carlo seeds, 3 steps). Upstream-first (W_out sigma n^-1, every hidden change O(1), logits O(1)) and the
+   alternative "readout first" (W_out pinned at its CLT n^-1/2; the solver then shrinks W_h2 to sigma n^-1, mu n^-3/2:
+   h2 is n^-1/2 at init and changes by n^-1/2) both agree with the limit on all 58 orders in all 12 runs. So with a
+   fixed readout and an unrolled graph, upstream-first is the maximal choice; readout-first sacrifices the last hidden
+   layer. The frozen readout acting on the hidden change it drove (Delta h ∝ W_out^T g) is the transpose-reuse case:
+   the limit gives W_out Delta h ~ n^0 with sigma n^-1, the spectral gain (`claims.TRANSPOSE_REUSE_ACTION`,
+   `propagation_gain` "spectral"), not CLT (n^-1/2). Also unrolled: two sequential adapters in a plain MLP get
+   A1 n^-1/2, B1 lr 1, A2 n^-1, everything O(1).
+2. *Adapter stack, TP limit: not representable.* LoRA's A at its CLT init makes A x an O(1) Gaussian fluctuation whose
+   LLN limit is 0, so in the limit B's first gradient and A's are exactly zero and no adapter ever moves (Adam and SGD,
+   3 seeds); at finite width Adam turns the n^-1/2 gradient into an O(1) step. (Frozen Gaussian matrices also show
+   ~N^-1/2 Z-dot regression noise on a repeated input.)
+3. *Adapter stack, finite width* (`experiments/frozen_adapter_widths.py`: residual stack, 3 blocks, of
+   tanh(W_up + B A) -> W_down + B A between a frozen embedding and unembedding; base pretrained 20 steps, then 12 adapter
+   steps; GraphModel + EngineOptimizer, Adam; widths 64-1024; 3 seeds; slope of log RMS change per step vs log width,
+   mean ± sd over seeds):
+
+   | parameterization | logits s1 / s4 / s12 | stream (block 3) s12 | later blocks' A out s12 | engine |
+   |---|---|---|---|---|
+   | engine, upstream-first (A n^-1/2, B lr n^-1/2) | -0.53±.08 / -0.54±.08 / -0.45±.05 | -0.48±.04 | -0.08 .. -0.15 | -1/2, -1/2, 0: all match |
+   | A pinned n^-1 (solver gives B lr 1) | -0.53±.08 / -0.21±.09 / -0.01±.03 | -0.03±.05 | -0.06 .. +0.00 | 0, 0, 0 |
+   | engine sigmas, B lr raised to 1 (LoRA+ rates) | -0.03 / +0.07 / +0.18±.12 | +0.35±.07 | +0.46 .. +0.64 | violations: +1/2 on A |
+   | fresh-frozen rules on the pretrained base | -0.12 / -0.13 / +0.02 | +0.01±.05 | +0.26 .. +0.31 | violations |
+   | null: everything trained (muP) | -0.11 / -0.06 / -0.08±.01 | -0.03±.01 | -0.13 .. -0.25 | 0 |
+
+   Every exponent the engine claims for its own (lazy) derivation is measured. Pinning A at n^-1 gives exactly the
+   fully trained adapter rules, and after one degenerate step (B = 0 gives A no gradient, and A x is n^-1/2) every
+   slope converges to the null's: the logits change by Theta(1), every layer is maximal, nothing blows up. Raising B's
+   lr with A at its CLT init blows the later blocks' A outputs up like n^1/2, as the spectral bound says: Adam's sign
+   aligns Delta h with the next block's A^T u, so the spectral gain is attained.
+4. *Traced LoRA GPT* (`experiments/lora_coord_check.py`: the muP-pretrained xarch bases, widths 128-1024, depth 4,
+   Python-source batches of 8 x 128, AdamW at base lr 2^-8, 10 steps, 3 seeds; per-step change on a fixed probe batch;
+   slopes vs log width, engine's exponent in brackets):
+
+   | rules (base) | logits s1 / s2 / s5 / s10 | ln_f (the stream) s10 |
+   |---|---|---|
+   | pretrained-frozen (pretrained) | -0.66 / -0.66 / -0.68 / -0.53±.02 [-1/2] | -0.70±.02 [-1/2] |
+   | pretrained-frozen, A pinned n^-1 (pretrained) | -0.66 / -0.42 / -0.24 / -0.06±.04 [0] | -0.13±.01 [0] |
+   | fresh-frozen (pretrained: the xarch setting) | -0.25 / -0.29 / -0.35 / -0.19±.01 [0] | -0.25±.02 [-1/2] |
+   | fresh-frozen (fresh base) | -0.35 / -0.29 / -0.27 / -0.22±.03 [0] | -0.50±.01 [-1/2] |
+   | null: everything trained, muP (pretrained) | -0.17 / -0.13 / -0.12 / +0.10±.07 [0] | +0.02±.05 [0] |
+
+   The same picture on the real model and data: with the engine's pretrained rules the logits' change per step
+   shrinks like n^-1/2 (lazy, as derived); with A at n^-1 it converges to the null's slope within 10 steps. Adapter
+   outputs are noisier (the null's own slopes reach -0.5 .. -0.9 for the last block's c_out adapter); no arm blows up
+   within 10 steps at these widths (the fresh rules' A growth seen in 3 only appears after ~8 steps there).
+
+**Conclusion (established for the graphs above, 3 seeds).** Upstream-first is right on the unrolled network (TP).
+Inside a representative residual block it is not: the block stands for blocks 2..L, whose stream-reading inits act on
+the change earlier blocks' updates made, but upstream-first fixes them at the value only the first block can afford.
+With a frozen embedding (any LoRA) that makes the derivation self-consistent but lazy (logits n^-1/2); the order of
+the unrolled network (block l's B before block l+1's A) gives the non-lazy rules, which equal the fully trained
+adapter rules. **Proposed solver change (not implemented; a derivation behaviour change for the lead):** maximise in
+the unrolled order for representative blocks: a stream's per-step change is maximised (as a lower bound, attained by
+its own-update terms) before the init scales of the ops that read it; equivalently, rank "no lazy tensor" above init
+maximality. It changes nothing where the derivation is not lazy (every trained graph). For the traced LoRA it gives
+the "A n^-1" column (sigma n^-1 for every A, B lr 1 / L^-1) on a pretrained base, and on a fresh-frozen base too,
+whose current rules keep the logits' change O(1) only through the head's CLT init while the stack is lazy (stream
+n^-1/2, measured -0.50±.01 above). Until then, `derive(init={A: n^-1})` gives those rules.
+
+**Not established.** HyperP was not coordinate-checked; the xarch LoRA lr-free and transfer runs still use the
+fresh-frozen rules (`xarch_common.engine` traces without `pretrained`); free multipliers would be re-derived for a
+fine-tuning graph although for a pretrained network they are part of its function (none occur in the traced models);
+`rules.forward` ignores a pretrained random-init weight's grown part, so the pretrained head's init logits are reported
+n^-1/2 (they are O(1)).
+
 
 ## 2026-10-02 — Frozen parameters
 

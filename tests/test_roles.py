@@ -76,6 +76,20 @@ def test_hyperp_uses_the_roles():
     assert HYPERP.transform_for(b, roles["B"]) == MUON.transform and HYPERP.manifold_for(b, roles["B"]) is None
 
 
+@pytest.mark.parametrize("pretrained", [HYPERP, Sphere(MUON, edge=ADAM, exclude_input=True)], ids=["preset", "sphere"])
+def test_a_base_pretrained_under_an_assignment(pretrained):
+    """`Graph.freeze(pretrained=<assignment>)`: the pretraining copy is derived under the assignment, by role (the
+    preset and its `Sphere(...)` agree), and fine-tuning with Adam derives."""
+    g = _lora()
+    g.freeze("embed", "W", pretrained=pretrained)
+    d = derive_for(g, ADAM)
+    assert set(d.pretraining) == {"embed", "W"}
+    reference = _lora()
+    reference.freeze("embed", "W", pretrained=HYPERP)
+    assert derive_for(reference, ADAM).pretraining == d.pretraining
+    assert parameterize(d, ADAM)["A"].lr is not None
+
+
 def test_assignment_needs_every_role():
     with pytest.raises(ValueError, match="no update for roles"):
         Assignment({HIDDEN: (MUON, Manifold())}, "partial")
