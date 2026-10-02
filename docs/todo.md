@@ -164,17 +164,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay)
     are superseded by the anytime recipe. Revisit only if the anytime recipe fails somewhere.
-11a. **Confinement detector follow-ups** (findings 2026-10-02, exact null):
-    - **First (P1): the detector must localise the onset.** With the default window 100 the first possible check
-      (step 175) comes after the real task's onset (~120-140), so the switch again fires at its first opportunity and
-      localises nothing (protocol: detectors must be shown able to fire at different times). Derive the first check /
-      window instead of fixing it (e.g. from the settling time 3 / (1 - beta) and the walk's own variance, so the
-      earliest check is as early as the null allows); then show on the shipped path that the switch fires at
-      different steps across conditions (fixed batch, lr-scale perturbation, task), 3 seeds; rerun the anytime eval at
-      width 128 to see whether the earlier switch changes the long-horizon gap.
-    - The settle delay (3 / (1 - r) steps) is no longer needed by the null (the truncated filter is
-      exact from step 0); dropping it would allow checks from step ``window``. Decide, then re-measure
-      firing times.
+11a. **Confinement detector follow-ups** (findings 2026-10-02 exact null; 2026-10-03 derived schedule):
+    - Done 2026-10-03: window 3 filter memories, a check per memory, first window after one memory
+      (`walk.confinement_schedule`); it fires at different steps (70-320) across tasks, widths, batch modes and
+      start angles, never at its first check except with a start angle 10x the default (findings). Settling delay removed.
+    - **Adam's early-step preconditioner** (the null takes the preconditioner statistics as constant; its first ~10 steps
+      are sign-like): the window from step 0 moves 1.75% less than the null for the Adam head. Model it in the
+      transform's rule (the calculus), then the first window may start at step 0 (first check 3 m = 60, not 80).
+    - **The earliest measurable confinement is not the best switch** (anytime eval, d_model 128, 3 seeds, findings
+      2026-10-03): forced switch at 100 / 140 (the derived detector) / 175 / 250 gives gaps to tuned cosine at 8000 of
+      +0.020 / +0.016 / +0.013 / +0.013. After the switch eta = eta0 sqrt(t0 / t): a later switch is a higher lr level.
+      The long-horizon gap is the level / decay-exponent question (gamma measurement, item 7), not detection timing.
+      Decide whether the detector should wait (a derived "settled" criterion: statistic at its null-implied floor, not
+      its first 3-sd crossing) or whether the level should be set another way; cheap test: the same eval across r_eps.
+    - Cadence m (20 steps) vs 5: a check every 5 localises the onset to 5 steps (text stream width 1: 125-130 vs 140);
+      the eval says finer localisation is not what matters; keep m unless the settled criterion needs it.
+    - DoG's onset depends on the start angle r_eps (t0 70 to 320 for r_eps 10x to 0.1x): the earlier "insensitive over
+      10x" refers to the final loss; check that with the derived switch (anytime eval across r_eps).
     - DoG's walk (`walk.noise_walk`) still uses the shape-independent orthogonalisation table (off by
       up to ~2% at 32-64 wide matrices); move it to the per-shape map if DoG's ~1% matters.
     - Claim `confinement_null_spread` (sqrt(2 / D)) no longer describes the detector's spread; the
@@ -253,6 +259,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - embedding-constant fix;
   - batch rules from the calculus.
 - Honest confinement detector; derived noise walk; one param-group builder.
+- Confinement detector's schedule derived from the walk (2026-10-03; findings): window, cadence, first check; fires at
+  different steps across conditions; validated on the shipped path.
 - Confinement detector's null derived exactly (2026-10-02): the executed walk on each matrix's sphere,
   per-matrix ratios with inverse-variance weights, the null sd from each matrix's own spread, Muon's
   correlation map measured at the matrix's shape (findings).

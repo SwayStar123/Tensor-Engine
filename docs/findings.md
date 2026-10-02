@@ -23,7 +23,8 @@ The dated log below is the record; this section is what is currently believed, a
 - **Duration-free lr-free training** (`EngineOptimizer(lr_free=True, anytime=True)`; hardened eval:
   shipped optimizer, honest detector, cosine tuned per length to 10% and to 0, r on validation):
   - it matches per-length tuned cosine up to 2000 steps (gaps -0.004 to +0.006, 2 seeds at 512);
-  - it **trails by ~0.008-0.015 at 8000 steps**, and the gap grows with length.
+  - it **trails by ~0.008-0.015 at 8000 steps**, and the gap grows with length (2026-10-03, 3 seeds at 128: +0.016 +- 0.005
+    with the derived switch at step 140, +0.013 with the switch at 175; the switch time is not what sets the gap).
   - Theory (noisy quadratic, power-law spectrum): the gap stays bounded only if the decay exponent
     equals gamma, the horizon exponent of the tuned peak lr. gamma is a landscape quantity
     (~0.36 estimated vs the engine's 1/2). **Tested and falsified for alpha = 1/3** (alpha = 1/2 is near-best;
@@ -57,6 +58,119 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
   parameters are now derived as such, rerun pending).
 - Rerun of the key pre-fix results with 3 seeds.
 
+
+## 2026-10-03 — The confinement detector's schedule, derived: it now localises the onset (steps 70-320)
+
+Follows "The confinement detector's null, derived exactly" (2026-10-02): with that null, the real task was confined
+before the old detector's first possible check (step 175), so it fired at its first opportunity and localised
+nothing. Theory only, nothing fitted: `walk.confinement_schedule`, used by `EngineOptimizer(anytime=True)` when
+``window`` / ``check_every`` are not given.
+
+**Derivation.**
+- The statistic is the matrices' moved angle^2 over their exact null (`walk.window_null`), and fires 3 sd below 1.
+  Its sd is a few 1e-3 here (sqrt(2/D)-ish, nearly independent of the window), so the threshold is a ~1% deficit.
+- *Window.* What a window can test is set by the momentum filter's memory m = 1 / (1 - r), r the slowest tail ratio
+  (`lag_correlation`: Muon's Nesterov 0.95 gives m = 20). Within m steps the filter makes the steps one coherent push
+  whatever the gradient's signal does, so the moved angle says nothing about restoring forces (a fully coherent path
+  has no spread). The filter's correlation has decayed to e^-3 after 3 m steps (the old settling criterion), so the
+  window is 3 m, the shortest that tests confinement rather than the filter: 60 here (Adam alone: 30).
+- *Cadence.* A check every m: successive windows share 2/3 of their steps, a later check adds steps decorrelated from
+  the earlier ones by e^-1, and the onset is localised to within m. The 3-sd threshold applies per check.
+- *First check.* The null follows the momentum filter exactly from step 0, so a window from the init is allowed in
+  principle (the statistic is then DoG's own displacement over its noise walk, first check at 3 m). But the null takes
+  the preconditioner's statistics as constant, which fails in the first steps (Adam's second moment averages t squared
+  gradients; step 0 is a sign). Measured on pure noise (window 40, 24 seeds, a check every 10, so windows starting at
+  0, 10, ...): the window from step 0 moves 1.75% less than its null for the Adam head (0.1% for Muon matrices), the
+  statistic -0.36% = -1.1 sd (a ~2% false-trigger rate at that one check instead of 0.135%). Window start 10:
+  head -0.19%, statistic -0.11%; start 20: -0.05%, -0.07%; start 30 and later: within +-0.04%. So the first window
+  starts after one memory (step m): first check at 4 m = 80. The error per step is a sampling error of an average of
+  t terms, O(1/t), which is the argument for one memory; the measured decay is faster. Not yet derived per transform
+  (todo).
+- Result: Muon momentum 0.95: window 60, a check every 20 steps from step 80. The old fixed 100 / 25 with a settling
+  delay first checked at 175.
+- DoG's own walk keeps its calibration at 100 steps (``calibration``; ``window`` if given), so the angle schedule is
+  the same as before and only the switch moves (the scale moves 0.4% between 60 and 100 steps).
+- Removed: the settling delay (`settle`), and the snapshot of the init is not needed.
+
+**(a) Pure noise** (`experiments/confinement_null.py`, shipped optimizer, HyperP, derived schedule, re-armed after each
+firing; `results/confinement_null_v3`):
+
+| setting | checks | mean statistic | sd measured / derived | firings |
+|---|---:|---:|---|---:|
+| width 1, 6 seeds x 10,000 steps | 2982 | 0.99959 +- 0.00005 | 0.00289 / 0.00293 | 6 (0.20%; 5 independent: 5220 and 5240 are one episode) |
+| width 2, 3 seeds x 5000 | 741 | 0.99980 +- 0.00006 | 0.00164 / 0.00154 | 0 |
+| first checks, 24 seeds x 140 steps | 96 | 0.99930 +- 0.00031 | 0.00307 / 0.00294 | 0 |
+
+- Pooled: 6 firings in 3819 checks (0.16%; nominal Phi(-3) = 0.135%, so 5.2 expected). The same seeds at width 1
+  gave 5, 7 and 6 firings across three code revisions (first window from step 0 / after one memory; DoG calibrated at
+  60 / 100): the null's Muon map is sampled, so checks near z = -3 flip.
+- The first check (t = 80), 24 seeds: statistic 0.99903 +- 0.00074, z = -0.33 +- 0.25; Adam head moved / null 0.9996
+  (0.9874 with a window from step 0 at t = 60: 0.99698 +- 0.00069).
+
+**(b) The switch fires at different steps** (`experiments/confinement_fire.py`, shipped optimizer, HyperP, CPU, 3
+seeds each, derived schedule: first possible check 80, a check every 20; `results/confinement_fire_v3`). t0 per seed:
+
+| condition | t0 |
+|---|---|
+| text stream, width 1 (d_model 64) | 140, 140, 140 |
+| text stream, width 2 | 140, 160, 140 |
+| text stream, width 1, r_eps 1e-3 / 3e-2 / 1e-1 (start angle x0.1 / x3 / x10) | 320 x3 / 100 x3 / **80 x3 (the first possible check)** |
+| text, one fixed batch of 16, width 1 / width 2 | 140 x3 / 140, 140, 220 |
+| text, one fixed batch of 4, width 1 / width 2 | 140, 140, 220 / 140 x3 |
+| markov (random sparse order-1 byte chain; another task), stream, width 1 / width 2 | 120 x3 / 120 x3 |
+| markov, fixed batch 16, width 1 | 120 x3 |
+
+- Never at the first check except with a start angle 10x the default, where the weights are confined within the first
+  window (a legitimate firing at the earliest calibrated check).
+- Range 80-320 across conditions (the old fixed schedule: 175 in every stream run). Larger start angle: earlier; task:
+  markov earlier than text; width 2 later than width 1 by 0 to 20 steps.
+- The onset is nearly deterministic across seeds (the DoG ramp sets it), so the seed spread is at the cadence: with a
+  check every 5 (window 60, first check 65): text stream width 1 125, 125, 130; width 2 140, 145, 145; markov 115 x3;
+  text fixed batch 16 130, 140, 135; r_eps 1e-3 305, 305, 320; r_eps 1e-1 **70 x3** (not at the first check, 65).
+- The statistic trails show a detector, not a threshold crossing at a fixed time: e.g. text stream width 1, seed 0:
+  1.72, 1.29, 1.005, 0.905 at steps 80, 100, 120, 140 (null sd 0.003).
+- Windows shorter than a memory fire earlier (window 15, cadence 5: 80-105 on text stream) but test the filter, not
+  confinement; not used, false-trigger rate not measured.
+
+**Tests** (`tests/test_lr_free.py`): the schedule values and the grid check; pure noise on 6 seeds (first check at
+window + check_every, no statistic below -3 sd, mean z within 0.5); three conditions on the small model fire at three
+different steps, none at the first check (fixed batch 140, stream 180, start angle x3 100). `tests/test_walk.py`,
+`tests/test_claims_schedules.py` (two lines: no settling delay), `tests/test_confinement_null.py` and the behaviour dump
+pass (the execution golden changed in five text lines: `settle=` became `window= check_every=`).
+
+**Anytime eval at d_model 128** (`experiments/anytime_eval.py --width 2 --seeds 0,1,2 --checkpoints 2000,4000,8000
+--arms detector,175` and `--arms 100,250`, GPU; test loss, r chosen on validation, cosine tuned per length to 10% and
+to 0 with the peak on validation, baselines cached in `results/anytime_eval_cache.json`). The shipped detector fired at
+step 140 in all three seeds (angle 2^-6.05; the old fixed schedule: 175). Gap = anytime minus the better tuned cosine
+(cosine to 0 in every cell), mean +- sd over 3 seeds, per-seed values x1e4 in brackets. Forced arms switch at the given
+step with the same code, seeds and DoG phase (they differ only in t0):
+
+| switch | 2000 | 4000 | 8000 |
+|---|---|---|---|
+| t0 = 100 (forced) | +0.0084 +- 0.0041 | +0.0146 +- 0.0063 | +0.0200 +- 0.0082 |
+| **t0 = 140 (derived detector)** | +0.0043 +- 0.0039 (15, 27, 87) | +0.0107 +- 0.0064 (77, 64, 181) | +0.0163 +- 0.0054 (136, 128, 225) |
+| t0 = 175 (old detector's step, forced) | +0.0035 +- 0.0020 (28, 19, 57) | +0.0086 +- 0.0056 (61, 46, 150) | +0.0127 +- 0.0059 (116, 74, 190) |
+| t0 = 250 (forced) | +0.0045 +- 0.0042 | +0.0089 +- 0.0076 | +0.0131 +- 0.0068 |
+
+- **The earlier, derived switch does not close the long-horizon gap; it widens it slightly.** Against the forced 175
+  arm (paired by seed): +0.0008, +0.0021, +0.0036 at 2000 / 4000 / 8000 (worse in 3/3 seeds at 4000 and 8000; at
+  2000, 1/3 better). The gap grows with T for every switch (about +0.004 at 2000 to +0.013-0.020 at 8000).
+- The gap falls monotonically as t0 rises from 100 to 175 (0.020 to 0.013 at 8000) and is flat from 175 to 250. After
+  the switch eta = eta0 sqrt(t0 / t), so a later switch is a higher lr level at every later step (x1.12 from 140 to
+  175): the long-horizon loss is set by that level, not by how early the weights are declared confined. The detector
+  reports the earliest measurable confinement (140), which is not what the long-horizon gap wants: the best switch
+  here is at or after the old 175, and the detector has no derived reason to wait. The remaining gap to tuned cosine
+  is the lr level / decay exponent question (the gamma measurement; todo), not the switch time.
+- Caveats: one task and width; seed 2 is the outlier in every arm (its tuned cosine-to-0 is 0.003-0.008 stronger at 4000 and 8000 while the anytime losses are not better);
+  3 seeds, sd 0.002-0.008, so differences below ~0.003 are not resolved (the 100 vs 175 gap is; 140 vs 175 is
+  consistent in sign but small). The old eval (`results/eval_128.txt`, old code, same seeds) gave +0.006 / +0.015 at
+  2000 / 8000 for seed 0 with t0 = 175 (now +0.003 / +0.012: DoG calibration and the retuned cosine peaks differ).
+
+**Open.**
+- The preconditioner's early-step error (Adam: sign-like first steps) is not modelled; with it, windows from step 0 would
+  be calibrated and the first check could be 3 m. It belongs to the transform's rule.
+- The onset is a landscape quantity, undetermined by the theory; the detector measures it to within one cadence. A finer
+  cadence costs O(n^2) per check (n ~ 330 steps of history); the cadence m is a resolution choice, not an optimum.
 
 ## 2026-10-03 — Dropout scaling derived: a constant rate is maximal; its effect fades in muP logits and alpha=1 streams
 
