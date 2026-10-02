@@ -202,6 +202,30 @@ changing only by n^-1/2 (lazy): the A inits still take precedence over the head.
 depend on modelling its grown part (`ParamScales(sigma, None, grown)`) and on whether upstream-first is the right
 order when the readout is fixed (todo).
 
+## 2026-10-02 — The confinement detector's null is miscalibrated by ~0.4%: false triggers ~6.5x too often
+
+Found by a round-3 formalization claim (`confinement_null_spread`, now with proved tail bounds) and a
+reviewer's simulation of the shipped path: pure-noise gradients through
+`EngineOptimizer(lr_free=True, anytime=True)`, HyperP width 1, D = 115,200, 3 seeds x 3000 steps (342
+checks). No code changed yet.
+- moved / noise-walk has mean 0.9957 +- 0.0004: the reference walk is biased by -0.44% (per matrix
+  -0.6 to -0.9% for attention, -0.2% MLP, -0.1% head).
+- The null's sd is 0.0034, below the code's sqrt(2/D) = 0.0042 (orthogonalised steps fluctuate less than
+  iid Gaussian ones).
+- Net: the 3-sigma threshold is only 2.4 measured sd below the null mean; false-trigger rate 0.9% per
+  check (6.5x the intended 0.135%); first null firing expected after ~100 checks (~2500 steps). Without
+  the bias the margin would be ~3.7 sd.
+- Cause: the reference's calibration, not noise. The proved second-order error of the exp(-Theta^2/2)
+  reference at this Theta is ~2%, larger than the 1.25% margin 3 sqrt(2/D).
+- Secondary: the statistic sums unnormalised whole-matrix angles^2, so its effective dimension is
+  D_eff = (sum theta_m^2)^2 / sum(theta_m^4 / D_m), 0.82-0.86 D here.
+- Bearing on results: real runs confine at steps 175-275, far earlier than the null's ~2500 (about 7
+  checks by step 275, so a false firing by then has ~6% probability). So the recorded firings are most
+  likely real, but the detector's null must be fixed before longer or noisier runs rely on it.
+- Fix (in progress): derive the reference walk exactly per matrix for the executed step (beyond the
+  second-order geodesic correction), normalise each matrix by its own walk, and take the spread from the
+  per-matrix D_m; validate on the shipped path with pure noise.
+
 ## 2026-10-02 — Two unstated assumptions found by formalization: spread attention and a flat update spectrum
 
 Both are found and proved in round 3 of the formalization (independently reviewed). Neither is a bug at
