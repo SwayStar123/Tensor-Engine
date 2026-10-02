@@ -39,9 +39,9 @@ def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
     # momentum (0.95), its head with Adam's EMA (0.9); schedule-free z steps have no first moment
     rates = {r for _, _, r in opt.walk_filters}
     assert rates == ({0.0} if schedule_free else {0.95, 0.9})
-    # the walk at the calibration window (the confinement window) is the RMS of the matrices' derived walks;
+    # the walk at the calibration window is the RMS of the matrices' derived walks;
     # Muon's is below the EMA formula (orthogonalisation); schedule-free z (no momentum): ~sqrt(t)
-    assert opt.walk(opt.window) == pytest.approx(math.sqrt(sum(w * w for w in opt.walk_window) / len(opt.walk_window)))
+    assert opt.walk(opt.calibration) == pytest.approx(math.sqrt(sum(w * w for w in opt.walk_window) / len(opt.walk_window)))
     ratio = opt.walk(100) / momentum_walk(100, 0.0 if schedule_free else 0.95)
     assert (0.7 < ratio < 0.9) if not schedule_free else (ratio == pytest.approx(1.0, rel=0.03))
     assert opt.angle == pytest.approx(1e-2 / opt.walk(1))         # starts at r_eps over one step's walk

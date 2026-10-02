@@ -155,11 +155,13 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             # below the EMA formula, and it depends on the matrix's aspect ratio). The anytime confinement
             # test compares each matrix with its own walk over ``window`` steps; DoG divides by their RMS at
             # every step (`walk`): each matrix's filter gives the time dependence (`walk.filter_walk`, its
-            # momentum filter's lag correlation), scaled to its derived walk at ``window`` (the direction's
-            # correlation map, assumed constant over time).
+            # momentum filter's lag correlation), scaled to its derived walk at ``calibration`` steps (the
+            # direction's correlation map, assumed constant over time): 100, or ``window`` if given. It is not
+            # tied to the derived confinement window (the scale moves by 0.4% between 60 and 100 steps).
             slowest = max((lag_correlation(*momentum_filter(g["transform"], g["betas"], schedule_free))[1]
                            for g in self.param_groups if g["sphere"]), default=0.0)
             check_every = confinement_schedule(slowest)[1] if check_every is None else check_every
+            self.calibration = 100 if window is None else window
             window = 3 * check_every if window is None else window
             if window % check_every:
                 raise ValueError(f"window {window} must be a multiple of check_every {check_every}")
@@ -175,11 +177,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                               if k in ("transform", "sphere", "per", "step", "side")}
                     key = (rows, p.numel() // rows, repr(sorted(config.items())), g["betas"])
                     if key not in walks:
-                        walks[key] = derived_walk(*key[:2], config, (window,), betas=g["betas"],
-                                                  schedule_free=schedule_free)[window]
+                        walks[key] = derived_walk(*key[:2], config, (self.calibration,), betas=g["betas"],
+                                                  schedule_free=schedule_free)[self.calibration]
                     self.walk_window.append(walks[key])
                     kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"], schedule_free))
-                    self.walk_filters.append((walks[key] / filter_walk(window, kappa, r), kappa, r))
+                    self.walk_filters.append((walks[key] / filter_walk(self.calibration, kappa, r), kappa, r))
             # the anytime confinement test's exact null (`walk.window_null`), per sphere matrix: its step's
             # momentum filter and correlation map, its sphere's dimension, its size, its lr ratio
             self.null_models = []
