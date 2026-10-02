@@ -130,6 +130,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - The TP limit cannot represent LoRA's adapters: A's CLT init makes A x an O(1) Gaussian fluctuation (LLN limit 0),
     so in the limit the adapters never move. Representing fixed-dim CLT outputs as random variables would close it.
 
+- **Dropout** (done 2026-10-03: `primitives/dropout.py`, noise channels via `rules.noise_assumptions`,
+  `Derivation.noise_ratio` / `noise_target`; findings 2026-10-03 "Dropout scaling derived"). Open:
+  - frontend: trace `nn.Dropout` / `F.dropout` (p > 0) and drop-path as dropout ops instead of the identity (traced
+    graphs then gain noise reporting; their rules do not change at a constant rate);
+  - the TP limit (`Primitive.limit`) and nondegeneracy rows for dropout graphs;
+  - A1 vs A2 at alpha = 1: harden the transfer sweep (finer grid around p*, lr retuned per depth, a task where a
+    moderate p is optimal, a transformer); if A2 holds, decide whether the engine's default desideratum should be
+    the stream's ratio;
+  - attention-probability dropout (mask on the softmax output: its noise averages over keys) and its seq-length
+    rule.
 - `constants.gaussian_mean` / `act_rms` (120-node Gauss–Hermite) are inaccurate for input_rms ≳ 4: kinks at scale 1/r
   fall between nodes (r = 10: act_rms('tanh')² = 0.954 above the proved bound 0.930, true 0.921; E tanh'² 0.0095 below
   the proved bound 0.0499). Unit scaling calls them at rms ≈ 1 (error ~1e-10), so nothing current is affected; use a

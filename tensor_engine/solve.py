@@ -19,6 +19,12 @@ variable per stream that appears on both sides of its constraints (the stream fe
 its own blocks); the LP handles that directly, and evaluation iterates to the fixed
 point.
 
+A fresh-per-step perturbation (a dropout mask, `Primitive.noise_channel`) is tracked in its own noise channels
+(`rules.NOISE_CHANNELS`): the change rules read under `rules.noise_assumptions` (independent through every sum for a
+per-coordinate mask), applied to every tensor at its trained scale (init or change, whichever is larger), with
+parameters frozen. They only add "noise <= 1" constraints and the `Derivation.noise` report, and are swept only for
+graphs with a noise source: other graphs are untouched.
+
 A frozen parameter (`Param.trainable` False) has no update variable: its scales are (sigma, no update, no grown
 part) in every channel, so the existing rules give its effect on a change through its init part only. A pretrained
 one (`Param.pretrained`) also carries the grown part training gave it: (sigma, no update, grown), with sigma and
@@ -55,7 +61,7 @@ from .param_geometry import ParamGeometry, param_geometry
 from .rules import Assumptions, Channel, ParamScales
 
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
-CHANNELS = tuple(Channel)   # equal to the strings "shared", "local", "prop"
+CHANNELS = rules.CHANGE_CHANNELS   # equal to the strings "shared", "local", "prop"
 NO_CHANGE = {c: None for c in CHANNELS}
 
 
@@ -95,6 +101,30 @@ class Derivation:
     # transforms' are filled by derive_for in a later commit)
     stated: tuple[Stated, ...] = ()
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
+    # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it), and per
+    # channel; empty for a graph without a noise source
+    noise: dict[str, Mono | None] = field(default_factory=dict)
+    noise_by_channel: dict[str, dict[str, Mono | None]] = field(default_factory=dict)
+
+    def trained(self, name: str) -> Mono:
+        """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
+        return mono_max([self.forward[name]] + [v for v in (self.delta[name],) if v is not None])
+
+    def noise_ratio(self) -> dict[str, Mono]:
+        """Noise-to-signal exponent of every tensor the noise reaches: its noise minus its trained scale. 0: the
+        noise is a Theta(1) part of the tensor (its effect does not vanish); negative: it fades with scale."""
+        return {t: n - self.trained(t) for t, n in self.noise.items() if n is not None}
+
+    def noise_target(self, name: str) -> Mono:
+        """An alternative desideratum, stated: keep the noise ratio of tensor ``name`` (e.g. a residual stream) Theta(1)
+        rather than the noise at its source. Returns the factor by which every noise source's ratio must scale
+        (`Graph.dropout(ratio=...)`) relative to this derivation's ratios. The noise is linear in the ratio, so this
+        is minus the tensor's noise ratio. Re-derive with it: a source whose own output then exceeds O(1) (e.g. a
+        dropout before a residual multiplier that shrinks it) makes the derivation infeasible."""
+        ratio = self.noise_ratio().get(name)
+        if ratio is None:
+            raise KeyError(f"no noise reaches {name}")
+        return -ratio
 
     def vanishing(self) -> dict[str, Mono]:
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
@@ -186,9 +216,13 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     fwd: dict[Tensor, object] = {}
     exact: dict[Tensor, object] = {}   # exact affine forward scale where every rule on the path is single-term
     change: dict[Tensor, dict] = {}
+    noisy = _noise_channels(graph)
+    noise: dict[Tensor, dict] = {}     # per noise channel
+    trained: dict[Tensor, object] = {}  # upper bound on the trained scale (forward or change), for the noise rules
     for t in graph.tensors.values():
         if t.producer is None:
             fwd[t], exact[t], change[t] = ONE, ONE, NO_CHANGE
+            noise[t], trained[t] = {c: None for c in noisy}, ONE
 
     for op in graph.ops:
         out = op.output
@@ -221,7 +255,42 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         else:
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
+        if noisy:
+            scales = [fwd[out]] + [change[out][c] for c in CHANNELS if change[out][c] is not None]
+            trained[out] = _bound_var(ctx, scales, Var("T", out.name), f"{out.name} is O(1) in training")
+            noise[out] = {}
+            for c in noisy:
+                noise_terms = _noise_terms(op, [trained[t] for t in op.inputs], [noise[t][c] for t in op.inputs],
+                                           frozen.get(name), ctx, c)
+                if _in_stream(op):
+                    stream = graph.stream_of(out).name
+                    N = Affine.var(Var("N" + c, stream))
+                    for term in noise_terms:
+                        ctx.le(term - N, ONE, f"{c} of stream {stream}")
+                    ctx.le(N, ONE, f"stream {stream}'s {c} is O(1)")
+                    noise[out][c] = N
+                else:
+                    noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
     return ctx.rows
+
+
+def _noise_channels(graph: Graph) -> tuple:
+    """The noise channels some op of the graph injects into (`Primitive.noise_channel`), in `rules.NOISE_CHANNELS`
+    order; empty for most graphs, which then never meet a noise rule."""
+    sources = {primitives.of(op).noise_channel(op) for op in graph.ops}
+    return tuple(c for c in rules.NOISE_CHANNELS if c in sources)
+
+
+def _noise_terms(op: Op, xs: list, dxs: list, frozen, ctx, channel) -> list:
+    """Terms of op's output noise in a noise channel: its delta rule called in that channel under the channel's
+    assumptions (`rules.noise_assumptions`), with the inputs at their trained scales ``xs`` and parameters frozen."""
+    saved = ctx.assumptions
+    ctx.assumptions, ctx.channel = rules.noise_assumptions(saved, channel), channel
+    ctx.emitted = {c: [] for c in Channel}
+    try:
+        return rules.delta(op, xs, dxs, frozen, ctx) + ctx.emitted[channel]
+    finally:
+        ctx.assumptions, ctx.channel = saved, Channel.SHARED
 
 
 def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[Var]:
@@ -712,6 +781,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         for channel, value in change[t].items():
             if value is not None:
                 ctx.require_le(value, ONE, f"{t.name} changes by O(1) per step ({channel})")
+    noise = _propagate_noise(graph, scales, ctx, fwd, change) if _noise_channels(graph) else {}
     for name, value in streams.items():
         if value is not None:                    # None: nothing changes the stream (e.g. all of it frozen)
             ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
@@ -752,7 +822,10 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, factors=factors, stated=_stated(graph))
+                      issues=ctx.issues, factors=factors, stated=_stated(graph),
+                      noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
+                             for t in graph.tensors.values()} if noise else {},
+                      noise_by_channel={c: {t.name: v for t, v in by.items()} for c, by in noise.items()})
 
 
 def _stated(graph: Graph) -> tuple:
@@ -828,6 +901,42 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         else:
             change[out] = {c: mono_max(terms[c]) for c in CHANNELS}
     return fwd, change, updated
+
+
+def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, fwd: dict,
+                     change: dict) -> dict:
+    """Every tensor's noise in each noise channel the graph injects into (`_noise_terms`), the residual streams'
+    noise iterated to its fixed point as their changes are; "noise <= 1" checks go to ``ctx.issues``."""
+    frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
+    trained = {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) for t in fwd}
+    result = {}
+    for c in _noise_channels(graph):
+        streams: dict[str, Mono | None] = {}
+        for _ in range(MAX_STREAM_ITERATIONS):
+            noise = {t: None for t in graph.tensors.values() if t.producer is None}
+            updated = dict(streams)
+            for op in graph.ops:
+                name = op.param.name if op.param else None
+                terms = _noise_terms(op, [trained[t] for t in op.inputs], [noise[t] for t in op.inputs],
+                                     frozen.get(name), ctx, c)
+                if _in_stream(op):
+                    stream = graph.stream_of(op.output).name
+                    updated[stream] = mono_max(terms + [v for v in (streams.get(stream), updated.get(stream))
+                                                        if v is not None])
+                    noise[op.output] = streams.get(stream, updated[stream])
+                else:
+                    noise[op.output] = mono_max(terms)
+            if updated == streams:
+                break
+            streams = updated
+        else:
+            ctx.issues.append(f"residual streams' {c} did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
+                              f"sweeps: {updated}")
+        for t, value in noise.items():
+            if value is not None:
+                ctx.require_le(value, ONE, f"{t.name}'s {c} is O(1) per step")
+        result[c] = noise
+    return result
 
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

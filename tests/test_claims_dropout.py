@@ -5,7 +5,7 @@
     finite, correlated data law) and by Monte Carlo (fixed seeds, tolerances of a few standard errors);
 (c) the Lean templates fill without a missing placeholder.
 
-The module is not registered in the claims package yet, so everything imports from `tensor_engine.claims.dropout`.
+Everything imports from `tensor_engine.claims.dropout` (the area is registered in `tensor_engine.claims`).
 """
 import itertools
 import math
@@ -329,7 +329,7 @@ def test_lean_templates_fill(claim):
 
 @pytest.mark.parametrize("claim", CLAIMS, ids=lambda c: c.name)
 def test_lean_renders(claim):
-    text = claim.lean()                                             # works unregistered: no readers yet
+    text = claim.lean()                                             # renders with its generated readers
     assert f"def {claim.name}_identity : Prop" in text
     assert (f"def {claim.name}_scaling : Prop" in text) == (claim.lean_scaling is not None)
     assert len(claim.theorems()) == (2 if claim.lean_scaling is not None else 1)

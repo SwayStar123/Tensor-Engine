@@ -79,6 +79,11 @@ class Primitive:
     # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
     # infinite-width limit when both its sides grow
     applies_matrix: bool = False
+    def noise_channel(self, op: Op):
+        """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
+        mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise
+        channels only for graphs with such a source, so other graphs are untouched."""
+        return None
 
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a

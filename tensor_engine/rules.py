@@ -43,6 +43,35 @@ class Channel(Choice):
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: a random sum over blocks
     PROP = "prop"       # inherited from the residual stream: a random sum over blocks
+    # Noise channels: not a change made by training but a random perturbation drawn fresh every step (a dropout
+    # mask) at fixed parameters. Their rules are the change rules read under `noise_assumptions`; they never mix with
+    # the change channels (`solve` sweeps them only for graphs with a noise source, `Primitive.noise_source`).
+    NOISE = "noise"                     # a mask per coordinate: independent through every sum
+    EXAMPLE_NOISE = "example_noise"     # a mask per example, shared over its positions and features (drop-path)
+
+
+CHANGE_CHANNELS = (Channel.SHARED, Channel.LOCAL, Channel.PROP)
+NOISE_CHANNELS = (Channel.NOISE, Channel.EXAMPLE_NOISE)
+
+
+def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
+    """The assumptions a noise channel's rules run under: a perturbation of an input moves the output as a change
+    does, so the noise channels use the change rules, read with the noise's own coherence; no primitive needs a rule
+    of its own for it.
+
+    A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight
+    (CLT, `Propagation.INDEPENDENT`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises of different blocks are
+    independent (depth sums are random sums). A per-coordinate mask (``NOISE``) is also independent of every grown
+    part and every other activation, so every update structure and activation contraction is read as independent:
+    even a sum aligned with the signal adds the noise incoherently (claims.DROPOUT_NOISE_SUM). A per-example mask
+    (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so within a block it sums exactly as the signal
+    does (the assumptions' own update structures and activation alignment)."""
+    independent = dict(delta_propagation=Propagation.INDEPENDENT, depth_alignment=Coherence.INDEPENDENT,
+                       local_depth_alignment=Coherence.INDEPENDENT)
+    if channel == Channel.NOISE:
+        independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
+                           structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures))
+    return replace(a, **independent)
 
 
 class Context(Protocol):

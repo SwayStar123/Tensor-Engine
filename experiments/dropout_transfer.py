@@ -1,0 +1,279 @@
+"""Does the best dropout rate transfer across depth, and does the stream's noise-to-signal ratio explain it? (validation)
+
+Engine theory (primitives/dropout.py, `Derivation.noise_ratio`): with the residual branch multiplier L^-alpha, a
+constant-rate dropout on the branch keeps a Theta(1) noise-to-signal ratio in the residual stream at alpha = 1/2 but
+the ratio fades as L^-1/2 at alpha = 1 (CompleteP). Hypothesis: in an overfitting regime the best base rate p*
+transfers across depth at alpha = 1/2, drifts upward with depth at alpha = 1, and the parameterisation "A2" (dropout
+placed after the L^-1 multiplier, noise ratio r ~ L^1/2, so the stream's ratio is Theta(1) again) makes p* (the rate at
+the base depth) transfer at alpha = 1.
+
+Families:  half  alpha = 1/2, constant p        (dropout on the branch output, then the multiplier)
+           one   alpha = 1,   constant p
+           a2    alpha = 1,   dropout after g.scale(branch, L^-1), ratio = Mono.of(depth=1/2): r^2 = p0/(1-p0) L/L0
+
+Task: x in R^32 Gaussian, labels = argmax of a fixed random 2-layer tanh teacher (10 classes); train set N = 1024 with
+20% of the labels replaced by uniform random classes; validation (2048) and test (4096) have clean labels, disjoint
+draws, fixed seeds. Model: engine graph (dense input, linear embed into the stream, L blocks [norm, up, relu, down,
+dropout], final norm, 10-class readout), d = 128, ff = 256, base depth L0 = 2. Rules derived by `derive_for(graph,
+ADAM, init_independent_of=("depth",))`, rendered by `parameterize`, executed by `GraphModel` + `EngineOptimizer`
+(Adam transform, no weight decay): the shipped path. Each run keeps the checkpoint with the best validation loss and
+reports its test loss (selection on held-out data). p* = argmin of the mean validation loss over seeds.
+
+    python -m experiments.dropout_transfer lr        # base lr per family at L0, p0 = 0.1 (validation)
+    python -m experiments.dropout_transfer grid      # families x depths x p0 x seeds
+    python -m experiments.dropout_transfer report
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import time
+from fractions import Fraction
+from multiprocessing import Pool
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+from tensor_engine import ADAM, Graph, Mono, parameterize
+from tensor_engine.solve import derive_for
+from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+from tensor_engine.torch_optim import EngineOptimizer
+
+OUT = Path("results/dropout_transfer")
+D_IN, D_OUT, WIDTH, FF, L0 = 32, 10, 128, 256, 2
+BASE = {"in": D_IN, "d": WIDTH, "ff": FF, "out": D_OUT}
+FAMILIES = {"half": (Fraction(1, 2), False), "one": (Fraction(1), False), "a2": (Fraction(1), True)}
+DEPTHS = (2, 8, 32)
+RATES = (0.0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 0.85, 0.95)   # the first six alone did not bracket p* (it was 0.5, the edge)
+LRS = tuple(2.0 ** e for e in range(-12, -6))        # 2^-12 .. 2^-7
+N_TRAIN, N_VAL, N_TEST, NOISE, BATCH = 1024, 2048, 4096, 0.2, 64
+EVAL_EVERY, BASE_EPS, WARMUP = 2, 1e-12, 50
+
+
+# ----- graph, data ---------------------------------------------------------------------------------------------------
+
+def stack(alpha: Fraction, a2: bool, p0: float) -> Graph:
+    g = Graph()
+    d, f = g.dim("d", width=1), g.dim("ff", width=1)
+    h = g.stream(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "embed"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.act(g.linear(g.norm(h, "ln"), f, "W_up"), "relu", name="u"), d, "W_down")
+    if a2:
+        b = g.dropout(g.scale(b, Mono.of(depth=-alpha), name="scaled"), p0, name="drop",
+                      ratio=Mono.of(depth=Fraction(1, 2)))
+        h = g.residual(h, b, "res", scale=Mono())
+    else:
+        b = g.dropout(b, p0, name="drop", ratio=Mono())
+        h = g.residual(h, b, "res", scale=Mono.of(depth=-alpha))
+    g.loss(g.linear(g.norm(h, "ln_f"), g.dim("out"), "readout"))
+    return g
+
+
+_DATA = None
+
+
+def data():
+    """Fixed task: teacher, noisy train set, clean validation and test sets (cached per process)."""
+    global _DATA
+    if _DATA is None:
+        gen = torch.Generator().manual_seed(2024)
+        w1 = torch.randn(D_IN, 64, generator=gen) / math.sqrt(D_IN)
+        w2 = torch.randn(64, D_OUT, generator=gen) / 8
+        teacher = lambda x: torch.tanh(x @ w1 * 1.5) @ w2          # noqa: E731
+
+        def draw(n):
+            x = torch.randn(n, D_IN, generator=gen)
+            return x, teacher(x).argmax(1)
+
+        (xt, yt), (xv, yv), (xs, ys) = draw(N_TRAIN), draw(N_VAL), draw(N_TEST)
+        flip = torch.rand(N_TRAIN, generator=gen) < NOISE
+        yt = torch.where(flip, torch.randint(0, D_OUT, (N_TRAIN,), generator=gen), yt)
+        _DATA = {"train": (xt, yt), "val": (xv, yv), "test": (xs, ys)}
+    return _DATA
+
+
+# ----- one run -------------------------------------------------------------------------------------------------------
+
+_GRAPHS = {}
+
+
+def build(family: str, depth: int, p0: float, seed: int):
+    alpha, a2 = FAMILIES[family]
+    graph = stack(alpha, a2, p0)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    assert not d.issues, d.issues
+    rules = parameterize(d, ADAM)
+    torch.manual_seed(seed)
+    ratios = {"width": 1.0, "depth": depth / L0}
+    model = GraphModel(graph, d, rules, Shape(BASE, ratios, {"stream": L0}))
+    return graph, d, model
+
+
+def executed_rate(model: GraphModel) -> float:
+    from tensor_engine.primitives.dropout import rate
+    (op,) = [o for o in model.graph.ops if o.kind == "dropout"]
+    return rate(op, model.ctx)
+
+
+@torch.no_grad()
+def evaluate(model, split):
+    x, y = data()[split]
+    model.eval()
+    logits = model(None, inputs={"x": x[:, None, :]})[0][0][:, 0]
+    model.train()
+    return F.cross_entropy(logits, y).item(), (logits.argmax(1) == y).float().mean().item()
+
+
+def run(family: str, depth: int, p0: float, lr: float, seed: int, epochs: int) -> dict:
+    t0 = time.time()
+    graph, d, model = build(family, depth, p0, seed)
+    groups = param_groups(model, lr, BASE_EPS, optimizer=ADAM)
+    base = [g["lr"] for g in groups]
+    opt = EngineOptimizer(groups)
+    xt, yt = data()["train"]
+    gen = torch.Generator().manual_seed(1000 + seed)
+    best = {"val_loss": float("inf")}
+    curve, step = [], 0
+    for epoch in range(1, epochs + 1):
+        perm = torch.randperm(N_TRAIN, generator=gen)
+        for i in range(0, N_TRAIN, BATCH):
+            idx = perm[i:i + BATCH]
+            for g, b in zip(opt.param_groups, base):
+                g["lr"] = b * min(1.0, (step + 1) / WARMUP)
+            loss = loss_fn(model(None, inputs={"x": xt[idx][:, None, :]})[0], yt[idx])
+            if not torch.isfinite(loss):
+                return {"family": family, "depth": depth, "p0": p0, "lr": lr, "seed": seed, "diverged": True,
+                        "val_loss": float("inf"), "test_loss": float("inf"), "val_acc": 0.0, "test_acc": 0.0,
+                        "p": executed_rate(model), "curve": curve, "seconds": time.time() - t0}
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            step += 1
+        if epoch % EVAL_EVERY == 0 or epoch == epochs:
+            vl, va = evaluate(model, "val")
+            curve.append((epoch, vl, va))
+            if vl < best["val_loss"]:
+                tl, ta = evaluate(model, "test")
+                best = {"val_loss": vl, "val_acc": va, "test_loss": tl, "test_acc": ta, "epoch": epoch}
+    return {"family": family, "depth": depth, "p0": p0, "lr": lr, "seed": seed, "p": executed_rate(model),
+            "final_val_loss": curve[-1][1], "curve": curve, "seconds": time.time() - t0, **best}
+
+
+def _job(args):
+    torch.set_num_threads(1)
+    return run(*args)
+
+
+def execute(jobs, path: Path, workers: int):
+    """Run jobs not yet in ``path`` (jsonl; resumable), appending results as they finish."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    done = set()
+    if path.exists():
+        for line in path.read_text().splitlines():
+            r = json.loads(line)
+            done.add((r["family"], r["depth"], r["p0"], r["lr"], r["seed"]))
+    todo = [j for j in jobs if (j[0], j[1], j[2], j[3], j[4]) not in done]
+    print(f"{len(todo)} runs to do ({len(done)} done) -> {path}", flush=True)
+    t0 = time.time()
+    with Pool(workers) as pool, path.open("a") as f:
+        for n, r in enumerate(pool.imap_unordered(_job, todo), 1):
+            f.write(json.dumps(r) + "\n")
+            f.flush()
+            if n % 10 == 0 or n == len(todo):
+                print(f"  {n}/{len(todo)}  {time.time() - t0:.0f}s", flush=True)
+
+
+def load(path: Path):
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+# ----- stages --------------------------------------------------------------------------------------------------------
+
+def stage_lr(args):
+    jobs = [(fam, L0, 0.1, lr, seed, args.epochs) for fam in FAMILIES for lr in LRS for seed in range(args.lr_seeds)]
+    execute(jobs, OUT / "lr.jsonl", args.workers)
+    chosen = {}
+    rs = load(OUT / "lr.jsonl")
+    for fam in FAMILIES:
+        row = []
+        for lr in LRS:
+            v = [r["val_loss"] for r in rs if r["family"] == fam and r["lr"] == lr]
+            row.append((float(np.mean(v)) if v else float("nan"), lr))
+        print(f"{fam}: " + "  ".join(f"2^{math.log2(lr):.0f}: {m:.4f}" for m, lr in row))
+        chosen[fam] = min(row, key=lambda t: t[0] if t[0] == t[0] else 1e9)[1]
+    (OUT / "lr_chosen.json").write_text(json.dumps(chosen))
+    print("chosen base lr:", {k: f"2^{math.log2(v):.0f}" for k, v in chosen.items()})
+
+
+def stage_grid(args):
+    chosen = json.loads((OUT / "lr_chosen.json").read_text())
+    depths = [int(x) for x in args.depths.split(",")]
+    jobs = [(fam, L, p0, chosen[fam], seed, args.epochs) for L in reversed(depths) for fam in FAMILIES for p0 in RATES
+            for seed in range(args.seeds)]
+    execute(jobs, OUT / "grid.jsonl", args.workers)
+
+
+def ms(v):
+    return f"{np.mean(v):.4f}+-{np.std(v, ddof=1) if len(v) > 1 else 0:.4f}"
+
+
+def stage_report(args):
+    rs = [r for r in load(OUT / "grid.jsonl")]
+    depths = sorted({r["depth"] for r in rs})
+    print(f"runs: {len(rs)}, diverged: {sum(bool(r.get('diverged')) for r in rs)}, "
+          f"total run seconds {sum(r['seconds'] for r in rs):.0f}")
+    for fam in FAMILIES:
+        print(f"\n=== family {fam} (alpha = {FAMILIES[fam][0]}{', A2' if FAMILIES[fam][1] else ''}) ===")
+        for L in depths:
+            sub = [r for r in rs if r["family"] == fam and r["depth"] == L]
+            if not sub:
+                continue
+            print(f"L = {L}")
+            print("  p0    exec p   val loss          test loss         test acc   best ep   per-seed p* votes")
+            table = {}
+            for p0 in RATES:
+                runs = [r for r in sub if r["p0"] == p0]
+                if not runs:
+                    continue
+                table[p0] = runs
+                print(f"  {p0:<5} {runs[0]['p']:.3f}   {ms([r['val_loss'] for r in runs])}  "
+                      f"{ms([r['test_loss'] for r in runs])}  {np.mean([r['test_acc'] for r in runs]):.3f}     "
+                      f"{np.mean([r.get('epoch', 0) for r in runs]):5.1f}")
+            means = {p0: np.mean([r["val_loss"] for r in runs]) for p0, runs in table.items()}
+            best = min(means, key=means.get)
+            seeds = sorted({r["seed"] for r in sub})
+            per_seed = []
+            for s in seeds:
+                m = {p0: [r["val_loss"] for r in runs if r["seed"] == s][0] for p0, runs in table.items()
+                     if any(r["seed"] == s for r in runs)}
+                per_seed.append(min(m, key=m.get))
+            gain_val = means[0.0] - means[best]
+            gain_test = np.mean([r["test_loss"] for r in table[0.0]]) - np.mean([r["test_loss"] for r in table[best]])
+            seed_gain = [[r["val_loss"] for r in table[0.0] if r["seed"] == s][0]
+                         - [r["val_loss"] for r in table[best] if r["seed"] == s][0] for s in seeds]
+            print(f"  -> p* = {best} (executed {table[best][0]['p']:.3f}); per-seed argmin {per_seed}; "
+                  f"val gain over p=0 {gain_val:.4f} (per seed {np.round(seed_gain, 4).tolist()}); "
+                  f"test gain {gain_test:.4f}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("stage", choices=["lr", "grid", "report", "time"])
+    ap.add_argument("--epochs", type=int, default=100)
+    ap.add_argument("--seeds", type=int, default=3)
+    ap.add_argument("--lr-seeds", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=10)
+    ap.add_argument("--depths", default="2,8,32")
+    args = ap.parse_args()
+    if args.stage == "time":
+        for L in (2, 8, 32):
+            r = run("a2", L, 0.1, 2.0 ** -10, 0, args.epochs)
+            print(L, f"{r['seconds']:.1f}s", {k: r[k] for k in ("p", "val_loss", "test_loss", "test_acc", "epoch", "final_val_loss")})
+        return
+    {"lr": stage_lr, "grid": stage_grid, "report": stage_report}[args.stage](args)
+
+
+if __name__ == "__main__":
+    main()

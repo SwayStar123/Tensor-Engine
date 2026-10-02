@@ -107,6 +107,16 @@ def normalized_residual(x: torch.Tensor, branch: torch.Tensor, step: torch.Tenso
     return h * torch.rsqrt(h.pow(2).mean(tuple(range(-n_over, 0)), keepdim=True) + eps)
 
 
+def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tensor:
+    """Inverted dropout m x / (1 - p) with a fresh mask: per coordinate, or one value per example (dim 0) shared over
+    its positions and features (drop-path)."""
+    if p == 0:
+        return x
+    shape = (x.shape[0],) + (1,) * (x.dim() - 1) if per_example else x.shape
+    keep = (torch.rand(shape, device=x.device) >= p).to(x.dtype)
+    return x * keep / (1 - p)
+
+
 def rope(x: torch.Tensor, lead: int, base: float = 10000.0) -> torch.Tensor:
     """Rotate-half RoPE over the last dim of x (B, T, *heads, d); ``lead`` = number of dims between
     T and the last."""
@@ -141,6 +151,7 @@ class Context:
     seq_len: int | None = None                    # positions (init-RMS prediction)
     notes: dict = field(default_factory=dict)     # what an op hands its consumers in one prediction pass
     init_op: Callable[[Op], Op] | None = None     # the use a parameter is initialised at (None: the op itself)
+    training: bool = True                         # training mode (random ops such as dropout draw their masks)
 
     def numel(self, dims) -> int:
         return math.prod(self.size(d) for d in dims)

@@ -58,6 +58,126 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-03 — Dropout scaling derived: a constant rate is maximal; its effect fades in muP logits and alpha=1 streams
+
+**Question.** Can the engine derive how a dropout rate p (and where it sits) should scale with width, depth,
+batch and duration, from primitive rules, as it derives lr / init / multiplier rules?
+
+**Theory.** Inverted dropout is y = x (1 + r xi), with xi fresh every step, mean 0, variance 1, independent across
+coordinates; r = sqrt(p / (1 - p)) is the noise ratio.
+- **Single layer** (claims `dropout_forward`, `dropout_noise`, exact, proved in Lean):
+  - E[y] = x and E[y^2] = (1 + r^2) x^2: exponents pass unchanged, only constants change.
+  - The backward is the same map, under the stated assumption that the output gradient is independent of the mask
+    (`MASK_INDEPENDENT_GRADIENT`, approximate).
+- **Update alignment** (`dropout_fresh_pair`, exact):
+  - An aligned (LLN) sum's coherent part survives a fresh mask with common factor exactly 1, not (1 - p): inverted
+    dropout renormalises. The masked remainder is a CLT fluctuation of relative size ~ r / sqrt(n).
+  - The same-step self term is inflated by 1 + r^2: a constant on per-example curvature and Adam's v / eps. No
+    exponent changes.
+- **Noise channel** (`dropout_noise_sum`, exact). A fresh mask is independent of every weight, including grown
+  (aligned) parts and past updates, so mask noise adds incoherently (CLT) through every sum, even one aligned with
+  the signal. Through each layer type:
+  - linear: sigma + fi/2 and grown + fi/2, never grown + fi;
+  - residual: independent over depth;
+  - contraction and attention: independent.
+  - Drop-path (one mask per example, shared over positions and features) multiplies the signal by a random scalar,
+    so within a block it sums like the signal, and independently over blocks.
+- **Consequences:**
+  - **Width (muP).** The noise-to-signal ratio is Theta(r) at every hidden tensor and r n^-1/2 at the logits (the
+    readout is an LLN sum, the noise CLT). So muP removes dropout's explicit regulariser (the logits' mask
+    variance) at rate n^-1/2, and what remains is a feature-level smoothing (Theta(1) in the infinite-width limit).
+    Drop-path, and an SP init of the hidden and readout layers, keep the logit ratio Theta(1).
+  - **Depth.** The stream's ratio is L^(1/2 - alpha) r: flat at alpha = 1/2 (and in pre-LN SP), L^-1/2 at
+    alpha = 1 (CompleteP), for both mask kinds. The block's own features keep Theta(r) for every alpha.
+  - **Batch and duration.** Per-example masks are independent, so the mask noise in a mean gradient goes as
+    B^-1/2, like data noise (`sum_of_mean_plus_noise`). It is a constant share of the SDE's sigma: the `sde.py`
+    rules are unchanged and p has no batch exponent. The best regularisation strength against data repetition
+    (D vs the dataset size) is statistical, so the engine reports it as undetermined.
+
+**Desideratum A1 (stated; the engine's default).** At each dropout's own output, the mask's noise is at most its
+signal (r = O(1)), and maximal.
+- A derived ratio (`g.dropout(..., ratio=None)`) is maximised by the LP subject to this and to "noise <= 1" at every
+  tensor. It derives to r = Theta(1): **a constant p in width, depth (any alpha), batch and duration**.
+- `Derivation.noise_ratio()` reports where the effect then fades: muP logits by n^-1/2, the alpha = 1 stream by
+  L^-1/2.
+
+**Alternative A2 (optional stated objective, `Derivation.noise_target(name)`).** Keep a chosen tensor's ratio Theta(1),
+e.g. the stream.
+- This needs r^2 ∝ L^(2 alpha - 1). At alpha = 1 that is p / (1 - p) ∝ L: keep probability ~1/L, a jump-process
+  limit.
+- It is feasible only with the dropout placed after the L^-alpha multiplier, where it violates A1 at the site.
+  Placed before the multiplier, the derivation is infeasible.
+- Under muP no ratio makes the logits' mask variance Theta(1) without breaking stability.
+
+**Implementation.**
+- Primitive `primitives/dropout.py`, one class. Its factor is r (a fixed Mono, or None to derive), with
+  `per="coordinate" | "example"`. Executed by `GraphModel` via `torch_ops.dropout` and `Context.training`.
+- Noise channels `rules.Channel.NOISE` / `EXAMPLE_NOISE`: the change rules read under `rules.noise_assumptions`
+  (every sum independent for per-coordinate masks; depth and init weights independent for per-example ones).
+  - No primitive has noise-specific code except the source and a generic `.get(channel, INDEPENDENT)` fallback in
+    residual.
+  - `solve` sweeps the noise channels (LP rows and evaluation, streams iterated to their fixed point) only for graphs
+    with a source.
+- Graphs without dropout are untouched: both behaviour dumps are byte-identical, and the Lean rule-model differential
+  passes.
+- With a constant rate, every graph's (sigma, mu) and factors equal those of the graph without the dropout ops
+  (tests).
+- Not done:
+  - the frontend still maps `nn.Dropout` to the identity;
+  - the TP limit and the nondegeneracy analysis do not handle dropout ops.
+
+**Validation on the shipped path** (`experiments/dropout_noise.py`): 3 seeds, seed spread < 0.02, log-log slopes of the
+noise / signal ratio.
+- Width (muP MLP, hidden 64-2048, p = 0.2, Adam, 100 steps):
+  - Hidden, after training: -0.09 / -0.09 / -0.03 (engine 0). This is a step-size transient: -0.02 to -0.05 at lr
+    1e-3, and -0.04 over the largest widths.
+  - Logits, per-coordinate: -0.47 [-0.48, -0.47] (tail -0.49; engine -1/2).
+  - Drop-path: 0.00 at hidden and logits.
+  - SP init (W_h1 and W_out at n^-1/2): logits -0.10 (tail -0.03; engine 0).
+  - Pinning only W_out to n^-1/2 still gives n^-1/2 at the logits, because the engine then shrinks W_h1; the
+    measurement agrees with the engine.
+  - Null (p = 0): noise exactly 0.
+- Depth (width 128, L = 2-64):
+  - alpha = 1, final stream: -0.43 at init, -0.42 trained (tails -0.48 / -0.48; engine -1/2). The gap is the
+    embedding's 1 + c/L share (c ~ 1.5 predicts -0.42). Logits -0.38 to -0.44.
+  - The block's own dropout output: -0.02 at both alphas (engine 0).
+  - alpha = 1/2 at init: 0.02 (engine 0).
+  - alpha = 1/2 after training: -0.21 (tail -0.12). This is a finite-step transient: the branch's change falls as
+    L^-1/2, so small L is change-dominated. At lr 3e-4: -0.03 / 0.00 / +0.01 (res / ln_f / logits).
+- Conformance tests in `tests/test_dropout.py` (tolerance 0.2) pin these.
+
+**Transfer of the best rate across depth** (`experiments/dropout_transfer.py`).
+- Setup:
+  - 1024 teacher-labelled examples with 20% label noise; width 128; L = 2 / 8 / 32;
+  - 9 base rates, 3 seeds; Adam with engine rules;
+  - selection on validation, test reported.
+- **alpha = 1, constant p.** p* drifts 0.7 → 0.85 → ≥0.95 (grid edge; 3/3 seeds each). The test gain at a modest
+  p = 0.1 vanishes: 0.016 → 0.011 → 0.0006.
+- **alpha = 1, A2** (ratio L^1/2 after the multiplier). The base rate transfers: 0.7 / 0.7 / 0.5, flat within a grid
+  step (executed p 0.7 / 0.90 / 0.94).
+  - The gain at p0 = 0.1 grows: 0.016 / 0.034 / 0.057.
+  - Best tuned test loss at L = 32: 1.040, vs 1.043 for constant p at its grid edge.
+- **alpha = 1/2, constant p.** Near-transfer, one grid step up (0.7 → 0.85 → 0.85). The gain at p = 0.1 grows mildly:
+  0.016 / 0.021 / 0.033.
+- Caveats:
+  - the task favours very high p, partly a slow-fit / early-stopping effect;
+  - the grid is coarse (odds 2-4x per step);
+  - the base lr was tuned only at L0 with p0 = 0.1;
+  - the p = 0 baseline itself changes with depth (it improves at alpha = 1);
+  - high-p runs hit the 100-epoch cap.
+
+**Status.**
+- **Established** (proved claims, conformance, 3 seeds): the noise-ratio exponents above in width and depth; the
+  constant rate as the maximal stable (A1) rule; muP removing dropout's logit-variance regulariser at rate n^-1/2.
+- **Supported, not established** (one task, coarse grid):
+  - Under CompleteP (alpha = 1) a constant rate does not transfer across depth: the stream-level effect fades as the
+    theory says, and p* drifts.
+  - The A2 rule (r^2 ∝ L, after the multiplier) transfers the base rate.
+  - So whether regularisation acts through the stream (A2) or at the site (A1) matters at alpha = 1; at alpha = 1/2
+    the two agree.
+- **Undetermined by the theory:** the O(1) base rate, and its dependence on data repetition.
+
+
 ## 2026-10-03 — Correction: the rule-level theorems with growing sizes were vacuous (size convention)
 
 Found by a round-4 reviewer and machine-checked (`size_unsat`): the rule-level Lean layer (round 3's

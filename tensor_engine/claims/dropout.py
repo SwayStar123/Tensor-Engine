@@ -10,8 +10,9 @@ contraction, including a contraction aligned with the signal (where sum_i w_i x_
 numbers sum, ~ n): this is `dropout_noise_sum`, the reason fresh-per-step noise needs no alignment
 assumption.
 
-Lean: statements generated into `formal/TensorEngine/Generated/Dropout.lean` (once this module is registered);
-self-contained Mathlib statements, no `Ops.*` (there is no dropout op in the Lean model)."""
+Lean: statements generated into `formal/TensorEngine/Generated/Dropout.lean`, proofs in
+`formal/TensorEngine/Proofs/Dropout.lean`; self-contained Mathlib statements, no `Ops.*` (there is no dropout
+op in the Lean model)."""
 from __future__ import annotations
 
 from .core import F, Claim, PROBABILITY
@@ -33,9 +34,12 @@ DROPOUT_FORWARD = Claim(
     statement=("Inverted dropout y = m x / q, mask m in {0, 1} with P(m = 1) = q in (0, 1], m independent of x, "
                "x in L^2. Exactly: E[y] = E[x] (unbiased) and E[y^2] = E[x^2] / q = (1 + r^2) E[x^2] with "
                "r^2 = (1 - q) / q (m^2 = m, E[m] = q, and E[m x^2] = q E[x^2] by independence). The backward of "
-               "the op is the same map: the gradient w.r.t. the input is m g / q, so the identity (with g for x, "
-               "m independent of g) covers both passes. Exponent reading with x = N^x and r = N^ratio: the "
-               "output's scale is max(x, x + ratio): the noise adds a factor 1 + r^2 to the second moment, "
+               "the op is the same map: the gradient w.r.t. the input is m g / q, so the identity with g for x "
+               "covers the backward pass only under an assumption: in a real backward pass g = dL/dy depends on "
+               "the mask through the downstream computation, so independence of m and g is approximate (stated by "
+               "the dropout primitive, `primitives.dropout.MASK_INDEPENDENT_GRADIENT`). Exponent reading with "
+               "x = N^x and r = N^ratio: the output's scale is max(x, x + ratio): the noise adds a factor "
+               "1 + r^2 to the second moment, "
                "which matters exactly when ratio >= 0 (a fixed keep probability has ratio = 0 and changes only "
                "a constant)."),
     terms=((("x", F(1)),), (("x", F(1)), ("ratio", F(1)))),
@@ -104,8 +108,10 @@ DROPOUT_NOISE_SUM = Claim(
                "is aligned with the signal, where the signal part sum_i w_i x_i is a law of large numbers sum "
                "(~ n^2 in square). This is why fresh-per-step noise is independent through every contraction, "
                "including a weight's grown (aligned) part: the mask is new at every step, so it is independent "
-               "of everything that produced the weights. Exponent reading with n = N^size terms, w_i x_i of "
-               "scale N^(w + x), r = N^ratio: size / 2 + w + x + ratio (the square root of n r^2 (w x)^2)."),
+               "of everything that produced the weights. Caveat: the weights must be independent of the current "
+               "mask, true for weights from earlier steps, not for the same step's gradient or update (which saw "
+               "this mask). Exponent reading with n = N^size terms, w_i x_i of scale N^(w + x), r = N^ratio: "
+               "size / 2 + w + x + ratio (the square root of n r^2 (w x)^2)."),
     terms=((("size", F(1, 2)), ("w", F(1)), ("x", F(1)), ("ratio", F(1))),),
     lean_identity=PROBABILITY + """
   (n : ℕ) (q : ℝ) (m w x : Fin n → Ω → ℝ),

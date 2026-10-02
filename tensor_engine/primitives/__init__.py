@@ -13,6 +13,7 @@ from .base import Primitive
 from .bias import Bias
 from .concat import Concat
 from .contract import Contract
+from .dropout import Dropout
 from .expand import Expand
 from .gain import Gain
 from .lerp import Lerp
@@ -29,7 +30,7 @@ from .stream import Stream
 
 PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
-    Expand(), Concat(), Contract(), Softmax(), Attend(), Residual())}
+    Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()

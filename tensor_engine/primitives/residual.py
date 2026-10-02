@@ -79,8 +79,9 @@ class Residual(Primitive):
         a = ctx.assumptions
         mu = p.mu if p else None
         stream_change, branch_change = dxs
+        # any other channel (a noise channel, drawn independently per block) is a random sum over blocks
         how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.INDEPENDENT}[ctx.channel]
+               rules.Channel.PROP: Coherence.INDEPENDENT}.get(ctx.channel, Coherence.INDEPENDENT)
         over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
         k = _branch_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]

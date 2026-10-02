@@ -1,5 +1,6 @@
 """Small reference architectures used across tests."""
 from tensor_engine import Graph
+from tensor_engine.exponents import ONE
 
 
 def mlp(depth: int = 2, act: str = "relu", biases: bool = True, zero_bias: bool = True) -> Graph:
@@ -224,4 +225,38 @@ def cat_norm() -> Graph:
     n, x = g.dim("hidden", width=1), g.input("x", g.dim("in"))
     cat = g.concat([g.linear(x, n, "W_1"), g.linear(x, n, "W_2")], (g.dim("cat", width=1),), "cat")
     g.loss(g.linear(g.norm(cat, "ln", gain=False), g.dim("out"), "W_out"))
+    return g
+
+
+def dropout_mlp(depth: int = 2, p: float = 0.1, ratio=ONE, per: str = "coordinate", dropout: bool = True) -> Graph:
+    """A bias-free relu MLP with dropout after each hidden activation (``dropout=False``: the same graph without the
+    dropout ops). ``ratio``: how the mask's noise ratio scales (default: a constant rate; None: derived), see `Graph.dropout`."""
+    from tensor_engine import Mono
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.input("x", d_in, encoding="dense")
+    for i in range(depth):
+        h = g.act(g.linear(h, n, "W_in" if i == 0 else f"W_h{i}"), "relu", name=f"h{i}")
+        if dropout:
+            h = g.dropout(h, p, name=f"drop{i}", ratio=ratio, per=per)
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+def dropout_stack(alpha, p: float = 0.1, ratio=ONE, per: str = "coordinate", dropout: bool = True,
+                  dense: bool = False) -> Graph:
+    """A residual stack of relu MLP blocks with depth multiplier L^-alpha on the branch, dropout on the branch output
+    before it is added (``dropout=False``: the same graph without it). Token input over a vocabulary (``dense``: a
+    dense input embedded by a linear layer instead)."""
+    from tensor_engine import Mono
+    g = Graph()
+    vocab, d, f = g.dim("vocab"), g.dim("d", width=1), g.dim("ff", width=1)
+    x = g.input("x", g.dim("in"), encoding="dense") if dense else g.input("tokens", vocab)
+    h = g.stream(g.linear(x, d, "embed"), "stream", depth=Mono.of(depth=1))
+    u = g.act(g.linear(g.norm(h, "ln"), f, "W_up"), "relu", name="u")
+    b = g.linear(u, d, "W_down")
+    if dropout:
+        b = g.dropout(b, p, name="drop", ratio=ratio, per=per)
+    h = g.residual(h, b, "res", scale=Mono.of(depth=-alpha))
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g

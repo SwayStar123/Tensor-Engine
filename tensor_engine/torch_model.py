@@ -102,7 +102,7 @@ class GraphModel(torch.nn.Module):
         return ops.Context(size=self._dim_size, base_size=self._base_dim_size, factor=self.factor,
                            init_scale=self._init_scale, multiplier=self.use_multiplier,
                            base_residuals=self._base_residuals, base_std=self.base_std, unit=self.unit,
-                           init_op=self._init_op)
+                           init_op=self._init_op, training=self.training)
 
     def _init_op(self, op: Op) -> Op:
         return self.first_use[op.param.name]

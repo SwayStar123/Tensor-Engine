@@ -192,3 +192,48 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
                                   [math.log(m.value(_ratios(graph, axis, r, all_axes=True))) for r in ratios], 1)[0])
         checks.append(Check(quantity, name, engine, slope))
     return checks
+
+
+def measure_noise_layers(model: GraphModel, inputs: dict, names=None, pairs: int = 2) -> dict[str, list[tuple[float, float]]]:
+    """Mask noise and signal of every recorded tensor, per layer (a block's tensors have one entry per layer, any other
+    tensor one): ``{name: [(noise_rms, signal_rms), ...]}``.
+
+    Signal: the RMS of the eval-mode (no dropout) forward at the model's current parameters. Noise: the RMS of the
+    difference of two training-mode forwards (independent fresh masks) at the same parameters and inputs, divided by
+    sqrt(2) (so it is the RMS of one forward's deviation from the other's mean if the two deviate independently),
+    over ``pairs`` independent pairs (mean squares averaged). No gradients, no training; the model's training flag is
+    restored. ``names``: restrict to these tensors. With no dropout op the noise is exactly 0 (the null)."""
+    was_training = model.training
+    try:
+        with torch.no_grad():
+            model.eval()
+            _, rec = model(None, record=True, inputs=inputs)
+            names = list(rec) if names is None else list(names)
+            signal = {n: [x.double().pow(2).mean().item() for x in rec[n]] for n in names}
+            model.train()
+            noise = {n: [0.0] * len(rec[n]) for n in names}
+            for _ in range(pairs):
+                _, a = model(None, record=True, inputs=inputs)
+                _, b = model(None, record=True, inputs=inputs)
+                for n in names:
+                    for layer, (x, y) in enumerate(zip(a[n], b[n])):
+                        noise[n][layer] += (x - y).double().pow(2).mean().item() / 2 / pairs
+    finally:
+        model.train(was_training)
+    return {n: [(math.sqrt(v), math.sqrt(s)) for v, s in zip(noise[n], signal[n])] for n in names}
+
+
+def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
+                  layers: str = "mean") -> dict[str, tuple[float, float]]:
+    """`measure_noise_layers` reduced to one ``(noise_rms, signal_rms)`` per tensor. ``layers``: "mean" (the RMS over
+    a block tensor's layers, as `measure` averages them) or "last" (the last layer's: for a residual stream, the final
+    stream)."""
+    out = {}
+    for name, per_layer in measure_noise_layers(model, inputs, names, pairs).items():
+        if layers == "last":
+            out[name] = per_layer[-1]
+        elif layers == "mean":
+            out[name] = tuple(math.sqrt(np.mean([v[i] ** 2 for v in per_layer])) for i in (0, 1))
+        else:
+            raise ValueError(f"layers must be 'mean' or 'last', not {layers!r}")
+    return out
