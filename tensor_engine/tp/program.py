@@ -36,17 +36,18 @@ import torch
 import torch.nn.functional as F
 
 from .. import roles
+from ..param_geometry import param_geometry
 from .. import torch_ops as ops
-from ..calculus import Chain, Elementwise, Identity, Orthogonal
+from ..calculus import Transform, with_settings
 from ..exponents import Envelope, Mono
 from ..graph import Graph, Op, Tensor
 from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
-from .series import Scalar, Series, par_generic, par_merge, source
+from .series import Scalar, Series, par_generic, source
 from .tape import Layout, Node, Tape
-from .updates import AdamPairs, FiniteRank, Hyper, adam_direction, leading_common, muon_core
+from .updates import Hyper
 
 
 class _Ones(dict):
@@ -69,18 +70,15 @@ def to_scalar(m, ratios: dict) -> Scalar:
     raise TypeError(m)
 
 
-def direction_of(optimizer, param) -> str:
-    """How `EngineOptimizer` updates this parameter under the engine descriptor (Chain optimizers)."""
-    if not isinstance(optimizer, Chain):
-        raise NotImplementedError(f"limit of {optimizer.name}: only SGD / Adam / Muon chains")
-    transform = optimizer.transform if param.is_matrix else optimizer.vectors
-    if isinstance(transform, Identity):
-        return "sgd"
-    if isinstance(transform, Elementwise) and transform.damped and transform.power == 1:
-        return "adam"
-    if isinstance(transform, Orthogonal):
-        return "muon"
-    raise NotImplementedError(f"limit of transform {transform}")
+def transform_of(optimizer, param, geometry, momentum: float | None = None) -> Transform:
+    """The transform `EngineOptimizer` runs on this parameter (its ``geometry``) under the engine descriptor
+    (unconstrained: the limit has no manifolds; ``momentum`` overrides its own, as `EngineOptimizer`'s), checked to
+    have an update rule in the limit (`Transform.limit_rule`)."""
+    if optimizer.manifold_for(param, geometry) is not None:
+        raise NotImplementedError(f"limit of {optimizer.name}: {param.name} is on a manifold")
+    transform = with_settings(optimizer.transform_for(param, geometry), momentum=momentum)
+    transform.limit_rule()
+    return transform
 
 
 def mark_init(value: Series, init: Series | None) -> None:
@@ -125,7 +123,7 @@ class GrownMatrix:
 
     def __init__(self, key: str, layout: Layout, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
                  gen: torch.Generator, dtype, sample: int):
-        self.key, self.hyper = key, hyper
+        self.key, self.hyper, self.gen, self.sample = key, hyper, gen, sample
         self.c_out, self.base_out, _ = layout.space(out_dims)
         self.c_in, self.base_in, _ = layout.space(in_dims)
         self.scale = scale
@@ -135,10 +133,11 @@ class GrownMatrix:
         self.step_updates: list[list] = []        # per update: the FiniteRank terms it added
         self.pairs: list = []                     # this step's (D, X) gradient factors, column series
         self.history: list = []                   # per step: its list of (D, X)
-        self.adam = AdamPairs(self.c_in, self.c_out, self.base_in, self.base_out, hyper, sample, gen) \
-            if hyper.direction == "adam" else None
-        if self.adam is not None:
-            self.updates.append(self.adam)
+        # the transform's update in the limit (`tp.limits`) and its own state term, if any (Adam's)
+        self.rule = None if hyper.transform is None else hyper.transform.limit_rule()
+        self.own = None if self.rule is None else self.rule.grown_state(self)
+        if self.own is not None:
+            self.updates.append(self.own)
 
     def act(self, x: Series, transpose: bool) -> Series:
         """W x (or W^T x) for x a series of (coords, columns) arrays."""
@@ -153,74 +152,16 @@ class GrownMatrix:
 
     def step(self, t: int) -> list:
         """Apply update t (1-based) from the gradient factors recorded since the last step."""
-        h = self.hyper
         self.history.append(self.pairs)
         self.pairs = []
-        added = []
-        if h.direction == "sgd":
-            b1 = h.betas[0]
-            for s, pairs in enumerate(self.history, start=1):
-                c = -h.lr.coef * h.mult.coef ** 2 * b1 ** (t - s)
-                for d, x in pairs:
-                    k = torch.eye(d.terms[d.lead].coef.shape[1], dtype=d.terms[d.lead].coef.dtype) * c \
-                        if not d.is_zero else None
-                    if k is not None and not x.is_zero:
-                        added.append(FiniteRank(d, x, k, h.lr.exp + 2 * h.mult.exp, self.base_in, self.base_out))
-        elif h.direction == "muon":
-            per_step = [leading_common(p) for p in self.history]
-            live = [(s, f) for s, f in enumerate(per_step, start=1) if f is not None]
-            if live:
-                top = max(f[2] + f[3] for _, f in live)
-                live = [(s, f) for s, f in live if f[2] + f[3] == top]
-                ds = torch.cat([f[0] for _, f in live], 1)
-                xs = torch.cat([f[1] for _, f in live], 1)
-                coefs = torch.cat([torch.full((f[0].shape[1],), (1.0 if s == t else 0.0) + h.momentum ** (t - s + 1),
-                                              dtype=ds.dtype) for s, f in live])
-                e_d, e_x = live[0][1][2], live[0][1][3]
-                pd, px = live[0][1][4], live[0][1][5]
-                eps = None if h.eps is None else Scalar(h.eps.coef / h.mult.coef, h.eps.exp - h.mult.exp)
-                k, k_exp = muon_core(ds, xs, e_d, e_x, coefs, self.base_in, self.base_out, 1, 1, eps)
-                added.append(FiniteRank(Series.of(ds, e_d, pd), Series.of(xs, e_x, px), -h.lr.coef * h.mult.coef * k,
-                                        h.lr.exp + h.mult.exp + k_exp, self.base_in, self.base_out))
-        else:
-            self.adam.add_step(leading_common(self.history[-1]))
+        added = self.rule.grown_step(self, t)
         self.updates.extend(added)
         self.step_updates.append(added)
         return added
 
     def step_rms(self, t: int):
         """(exponent, RMS coefficient) of the effective weight's change at update t."""
-        if self.hyper.direction == "adam":
-            psi = self._adam_step(t)
-            return psi
-        terms = [u.entry_rms() for u in self.step_updates[t - 1]]
-        terms = [x for x in terms if x is not None]
-        if not terms:
-            return None
-        top = max(e for e, _ in terms)
-        # SGD with momentum: one term per earlier gradient; their sum's RMS from the combined Gram
-        us = [u for u in self.step_updates[t - 1] if u.entry_rms() is not None and u.entry_rms()[0] == top]
-        d = torch.cat([u.d.terms[u.d.lead].coef for u in us], 1)
-        x = torch.cat([u.x.terms[u.x.lead].coef for u in us], 1)
-        k = torch.block_diag(*[u.k for u in us])
-        a, b = d.T @ d / d.shape[0], x.T @ x / x.shape[0]
-        return top, torch.trace(k.T @ a @ k @ b).clamp_min(0).item() ** 0.5
-
-    def _adam_step(self, t: int):
-        ad = self.adam
-        rows, cols = ad.rows[:256], ad.cols[:256]
-        gs, exps = [], []
-        for h in ad.hist[:t]:
-            if h is None:
-                gs.append(None)
-                exps.append(None)
-            else:
-                gs.append(h[0][rows] @ h[1][cols].T)
-                exps.append(h[2])
-        psi = adam_direction(gs, exps, self.hyper.betas, ad._stored_eps())[t - 1]
-        if psi is None:
-            return None
-        return ad.exp, abs(self.hyper.lr.coef * self.hyper.mult.coef) * psi.pow(2).mean().sqrt().item()
+        return self.rule.grown_rms(self, t)
 
 
 class LimitModel:
@@ -233,7 +174,7 @@ class LimitModel:
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
-                 betas=(0.9, 0.99), momentum: float = 0.95, virtual: int = 64, sample: int = 1024, seed: int = 0,
+                 betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
                  dtype=torch.float64):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
@@ -241,22 +182,23 @@ class LimitModel:
         self.base_depth = dict(base_depth or {})
         self.dtype, self.sample = dtype, sample
         self.gen = torch.Generator().manual_seed(seed)
-        self.betas, self.momentum = betas, momentum
+        self.betas = betas
         self.shape = Shape(self.layout.base, _Ones({**self.ratios, "width": 1.0}), self.base_depth)
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
         self.factors = {name: to_scalar(m, self.ratios) for name, m in derivation.factors.items()}
         self.hyper = {}
+        geometry = param_geometry(graph)
         self.init: dict[str, Scalar | None] = {}     # effective weight's init scale (multiplier folded in)
         for name, p in graph.params.items():
             r = rules[name]
             if not p.trainable:             # frozen: kept at its init, never stepped (`step`)
-                self.hyper[name] = Hyper("frozen", None, None, to_scalar(r.multiplier, self.ratios), betas, momentum)
+                self.hyper[name] = Hyper(None, None, None, to_scalar(r.multiplier, self.ratios), betas)
             else:
                 lr = Scalar(base_lr) * to_scalar(r.lr, self.ratios)
                 eps = None if (base_eps is None or r.eps is None) else Scalar(base_eps) * to_scalar(r.eps, self.ratios)
-                self.hyper[name] = Hyper(direction_of(optimizer, p), lr, eps, to_scalar(r.multiplier, self.ratios),
-                                         betas, momentum)
+                self.hyper[name] = Hyper(transform_of(optimizer, p, geometry[name], momentum), lr, eps,
+                                         to_scalar(r.multiplier, self.ratios), betas)
             self.init[name] = None if r.init_std is None else to_scalar(r.init_std, self.ratios) * self.hyper[name].mult
         # the executor's context at the base shape (growing dims at their virtual size); factors and multipliers
         # are 1 there because the limit applies them as series scalars (their exponents in r)
@@ -273,7 +215,8 @@ class LimitModel:
                 key = f"{op.param.name}__{layer}"
                 if key not in self.params:
                     self.params[key] = self._init(op, key)
-                    self.state[key] = {"t": 0, "m": None, "hist": [], "exps": [], "par": None}
+                    transform = self.hyper[op.param.name].transform
+                    self.state[key] = {} if transform is None else transform.limit_rule().new_state()
         self.tape = Tape(self.layout, dtype)
         self.fluctuations: dict = {}
         self._fluct_step = 0
@@ -491,7 +434,7 @@ class LimitModel:
         """Apply update t to every parameter; returns {key: (exponent, RMS coefficient) of the change}."""
         sizes = {}
         for key, p in self.params.items():
-            if self.hyper[key.rsplit("__", 1)[0]].direction == "frozen":
+            if self.hyper[key.rsplit("__", 1)[0]].transform is None:
                 if isinstance(p, GrownMatrix):
                     p.pairs = []
                 else:
@@ -509,62 +452,12 @@ class LimitModel:
         h, st = self.hyper[name], self.state[key]
         g = node.grad if node.grad is not None else Series()
         node.grad = None
-        if h.direction == "sgd":
-            m = g if st["m"] is None else st["m"].scale(h.betas[0]) + g
-            st["m"] = m
-            delta = m.scale(-h.lr.coef * h.mult.coef ** 2, h.lr.exp + 2 * h.mult.exp)
-        elif h.direction == "adam":
-            lead = g.lead
-            st["hist"].append(None if lead is None else g.terms[lead].coef)
-            st["exps"].append(lead)
-            if lead is not None:
-                par = g.terms[lead].parity
-                st["par"] = par if st["par"] is None else par_merge(st["par"], par)
-            eps = None if h.eps is None else Scalar(h.eps.coef / h.mult.coef, h.eps.exp - h.mult.exp)
-            psi = adam_direction(st["hist"], st["exps"], h.betas, eps)[-1]
-            delta = Series() if psi is None else Series.of(psi * (-h.lr.coef * h.mult.coef), h.lr.exp + h.mult.exp,
-                                                           st["par"] or {})
-        else:
-            delta = self._muon_explicit(key, node, g, t, h, st)
+        delta = h.transform.limit_rule().explicit_step(self, key, node, g, t, h, st)
         node.value = (node.value + delta).prune()
         mark_init(node.value, self.param_init.get(key))
         if delta.is_zero:
             return None
         return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()
-
-    def _muon_explicit(self, key, node: Node, g: Series, t: int, h: Hyper, st: dict) -> Series:
-        """Muon on a weight with at most one growing side: Nesterov momentum, then the quintic iteration
-        through the Gram matrix of the fixed side (a moment over the growing side)."""
-        m = g if st["m"] is None else st["m"].scale(h.momentum) + g
-        st["m"] = m
-        u = (g + m.scale(h.momentum)).prune()
-        if u.is_zero:
-            return Series()
-        e = u.lead
-        term = u.terms[e]
-        p = self.graph.params[key.rsplit("__", 1)[0]]
-        rows = math.prod(self.layout.vsize(d) for d in p.out_dims)
-        mat = term.coef.reshape(rows, -1)
-        eps = None if h.eps is None else Scalar(h.eps.coef / h.mult.coef, h.eps.exp - h.mult.exp)
-        grows_out = any(self.layout.grows(d) for d in p.out_dims)
-        grows_in = any(self.layout.grows(d) for d in p.in_dims)
-        if grows_out:
-            _, base_out, _ = self.layout.space(p.out_dims)
-            eye = torch.eye(mat.shape[1], dtype=mat.dtype)
-            k, k_exp = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype), 1.0, base_out,
-                                 0, 1, eps)
-            orth = mat @ k
-        elif grows_in:
-            _, base_in, _ = self.layout.space(p.in_dims)
-            eye = torch.eye(mat.shape[0], dtype=mat.dtype)
-            k, k_exp = muon_core(eye, mat.T, Fraction(0), e, torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0,
-                                 1, 0, eps)
-            orth = k @ mat
-        else:
-            from ..torch_optim import orthogonalise
-            orth, k_exp = orthogonalise(mat, eps=0.0 if eps is None else eps.coef), -e
-        return Series.of(orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef), h.lr.exp + h.mult.exp + e + k_exp,
-                         term.parity)
 
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:

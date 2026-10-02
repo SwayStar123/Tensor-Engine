@@ -2,7 +2,7 @@
 
 Roles are derived from the graph's structure (declared streams and residual ops, which inputs an op's output
 carries the coordinates of: `Primitive.carried`), never from names. `GraphModel` repeats each stream's block;
-`torch_bridge` uses the stream sides for per-row spheres.
+`torch_bridge` uses the stream sides for per-row spheres. Importing it does not import torch.
 """
 from __future__ import annotations
 

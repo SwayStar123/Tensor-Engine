@@ -102,6 +102,73 @@ each with a test:
   (`positions=` for a growing sequence), so dense-input graphs can be measured; the existing callers draw
   the same random numbers as before.
 
+## 2026-10-02 — Generality refactor: transforms own their semantics; roles from structure
+
+Steps 7 and 8 of the refactor (todo P0.1). Behaviour changes, each deliberate; everything else reproduces the
+behaviour dumps byte for byte.
+
+- **Each transform states its vector rule; Adafactor's vectors keep power 2.** `Chain` chose the vector rule by
+  `isinstance` and rebuilt `Elementwise(damped=...)`, dropping `power`, so Adafactor's biases and gains got Adam's
+  eps (~ g) instead of Adafactor's (damping added to v ~ g^2: eps ~ g^2, twice the exponent). Now
+  `Transform.vectors()`: SGD -> SGD, the elementwise family -> itself, Muon / Shampoo / SOAP -> Adam, a graft -> its
+  norm's. Adafactor is not executed, so no run changes; its derived vector eps does (no dump covers it).
+- **Sphere vectors follow the inner optimizer's vector rule, not Adam's.** `Sphere` hard-coded `ADAM` for vectors
+  (lr, eps, noise powers, execution). Now they run `direction`'s vector rule, unconstrained: unchanged for every
+  preset (HyperP / nGPT / synthesis use Muon or Adam, whose vector rule is Adam). `Sphere(LION)` vectors now take
+  sign steps (no eps), `Sphere(SGD)` vectors SGD's lr (mu - grad) instead of Adam's. Execution dump: the
+  `sphere_lion_rows` cases' vector groups run Lion (their training losses and parameters change); no other case.
+- **Param groups carry the transform.** `torch_bridge.param_groups` / `torch_optim.update_config` put the
+  transform itself in each group (`transform`, a frozen dataclass; a stored-transposed matrix gets
+  `Transform.transposed()`, e.g. Shampoo's swapped exponents) instead of an executor name plus `transform_args`;
+  `EngineOptimizer` / `ChainOptimizer` / `walk` call the transform's own `execute` / `momentum_filter` /
+  `correlation_map`. A parameter off any manifold now reports `per="matrix", step="raw"` (it reported its Sphere's
+  settings, which `EngineOptimizer` ignores when `sphere=False`). Execution dump: every group line changes in
+  presentation only (checked mechanically: same lr / eps / sphere / side / out_ndim, the transform is the old
+  executor with its arguments, per / step differ only for groups with `sphere=False`).
+- **Hand-built groups that name no transform still run Adam** (`torch_precond.LEGACY_DIRECTION`): protected tests
+  (`test_claims_schedules`, `test_programs_training`) build such groups. The engine's own groups always carry their
+  transform.
+- **Assignment by geometry, not by role.** `calculus._is_hidden` and `Sphere`'s input test are replaced by
+  `param_geometry`: each parameter's operator geometry (the input's norm, "ℓ1" for a one-hot / position-index lookup
+  else "RMS", and which scaling axes its fans grow along; a tied matrix has its stored fans). No role labels: a
+  `calculus.Assignment` is an ordered list of (predicate on geometry, optimizer, manifold or None), first match
+  wins, and the HyperP / nGPT / synthesis presets in `geometry.py` are such lists; `Sphere(direction, edge, per, step,
+  exclude_input)` builds the same predicates (vectors -> direction's vector rule; a fixed fan-in -> edge, off the
+  sphere if `exclude_input`; both fans growing -> direction; any other matrix -> edge). This reproduces the
+  pre-refactor treatment exactly (derivation dump identical to before the branch): LoRA's A (d -> r) is treated like a
+  head (AdamH on the sphere under HyperP), B (r -> d, zero init) like a stem, a router (d -> experts) like a head,
+  HDiT's `time_in` (dense input of growing width) like a hidden matrix, and ViT's patch projection, ResNet's stem and
+  one-hot embeddings (fixed fan-in) stay off HyperP's sphere. (An intermediate commit on this branch derived
+  input / hidden / readout roles from data flow; replaced, by design: treatment follows the operator's geometry.)
+- **Transforms state their assumptions** (`Transform.assumes`, `assumptions.Stated`): `Orthogonal` declares the
+  flat singular spectrum over its rank (`calculus.FLAT_SPECTRUM`, "Two unstated assumptions" below), a graft its
+  components'; `derive_for` adds those of the transforms the trained parameters run to `Derivation.stated`
+  (deduplicated). `Rotated` rejects a spread outside [0, 1] on either side. No exponent changes.
+- **Review fixes (no rule changes; execution unchanged).**
+  - Execution settings are the transform's fields: Muon's `momentum`, Shampoo's / SOAP's `stat_beta` and `every`
+    (defaults as before). `EngineOptimizer(momentum=...)` (default 0.95 as before; None keeps the transform's own)
+    or a group's `momentum`, `ChainOptimizer`'s keywords and `chain_direction` set them where a transform has them
+    (`calculus.with_settings`). Execution dump: the group lines' transform reprs gain these fields (presentation
+    only).
+  - Executed transforms come from one registry (`Transform.variants`, `calculus.executed_transforms`): the by-name
+    entry points (torch-free, in `calculus`), the behaviour dump and the conformance test read it.
+  - `EngineOptimizer.state_dict()` is plain data again (the transforms are kept out and re-attached on load; it had
+    become unloadable with `torch.load(weights_only=True)`); same for `ChainOptimizer`.
+  - The TP limit's updates are per-transform rules (`Transform.limit_rule`, `tp/limits.py`), with momentum taken
+    from the transform's own filter; no type table.
+  - A group naming a direction that contradicts its transform, or carrying a ChainOptimizer `kind`, is refused; one
+    naming nothing still runs Adam, now with a DeprecationWarning.
+  - `Grafted` keeps its direction's rank cap and transposes both parts; Orthogonal(rank="one") states no flat-spectrum
+    assumption, full-rank Shampoo / SOAP state the flat gradient spectrum they rely on (`FLAT_GRADIENT_SPECTRUM`).
+- **SOAP fails conformance at a rank-one gradient** (found by running the MLP width conformance check on every
+  executed transform): at batch 1 x 1 position every per-step change grows like width^1.5-2.1 in the executed
+  SOAP, where the engine predicts width^0; SGD, Adam, Lion, Muon and Shampoo pass. Not investigated (suspect:
+  Adam on rotated coordinates whose gradient is numerically zero, divided by the tiny eps 1e-12 used there).
+  `tests/test_conformance.py` marks it as an expected failure.
+- **Frozen rules re-frozen** (`tests/golden/execution_rules.json`): only Adafactor's vector eps (power 2, above) and
+  `Sphere(LION)`'s vector eps (now none) change; in the execution dump the `sphere_lion_rows` vector groups lose
+  their (unused) eps.
+
 ## 2026-10-02 — Unrolled maximality order: a stream's change before the block that reads it
 
 **Change** (supersedes the open question of the entry below). Maximality stays lexicographic and upstream-first, but

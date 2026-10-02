@@ -30,7 +30,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    Violations:
    - one primitive in ~9 files and ~150 `kind` dispatch sites;
    - optimizer semantics in 4 places, already drifted;
-   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers;
+   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers (resolved 2026-10-02: treatment
+     follows the operator's geometry by design, so a LoRA A or a router is treated by its fans, like a head);
    - Sphere vectors hardcoded to Adam;
    - causal attention, one-hot inputs and the residual-stream structure hardwired in execution;
    - frontend pass-throughs with wrong semantics (cos / sin / log, BatchNorm, pooling);
@@ -54,17 +55,24 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        Tensor Programs limit and its `Graph` builders; `rules.py` keeps the shared helpers and dispatches;
        findings 2026-10-02 "Generality refactor: fixes (registry)"). Left outside the primitives: see the
        registry findings entry;
-     - Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
-       execution);
-     - `roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
-       Assignment, with HyperP's assignment as preset data;
+     - ~~Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
+       execution)~~ (done 2026-10-02: param groups carry the transform; Muon's execution knowledge in
+       `newton_schulz.py`; the TP limit's update rules are a registry keyed by transform class);
+     - ~~`roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
+       Assignment, with HyperP's assignment as preset data~~ (done 2026-10-02, by design differently: no role
+       labels; `param_geometry` describes each operator (input norm, fans' growth), `calculus.Assignment` is
+       predicates on it, presets in `geometry.py`; findings 2026-10-02). Open: `claims/coefficient_certificates.
+       _transform` still maps optimizer names to "sgd"/"adam"/"muon" (formalization team's module: read
+       `Chain.transform_for` instead);
      - nGPT residual as norm∘lerp;
      - typed Assumptions (done 2026-10-02: `tensor_engine/assumptions.py`, one `StrEnum` per vocabulary:
        `Structure`, `Coherence`, `Propagation`, `GradientScale`, plus `Beta` for a fractional coherence;
        `rules.Channel`, `sde.Regime`. Strings are still accepted and validated; unknown values raise);
      - stated assumptions (`assumptions.Stated`, `Derivation.stated`): the softmax primitive (spread attention,
        K_eff ~ K) and the Orthogonal transform (flat singular spectrum over the update's rank) declare theirs
-       (findings 2026-10-02);
+       (findings 2026-10-02). Transform side done 2026-10-02: `Transform.assumes`, `calculus.FLAT_SPECTRUM` on
+       Orthogonal, `derive_for` fills `Derivation.stated`, Rotated checks spread in [0, 1]. Primitive side done
+       2026-10-02: `Primitive.assumes` (softmax / attend: spread attention; norm; contract);
      - ~~per-op keys / positions replacing the global `Graph.seq` / `positions`~~ (done 2026-10-02: builders take
        ``keys=`` / ``positions=`` / ``dilution=``; the graph's values are only their defaults; `validate` draws
        inputs from their encodings and needs no tokens or "seq" axis);
@@ -151,9 +159,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - position correlation beta;
     - gradient noise scale;
     - SOAP's spread;
+    - Muon's effective rank, set by the decay of the gradient's singular spectrum (`Orthogonal` assumes a
+      flat spectrum over min(R, fans), `calculus.FLAT_SPECTRUM`; findings 2026-10-02), like SOAP's spread;
     - gamma (item 7);
     - attention's effective number of keys K_eff = 1 / sum_k p_k^2: the softmax / attend rules assume spread
-      attention (K_eff ~ keys, `primitives.softmax.SPREAD_ATTENTION`); sharp heads and attention sinks at long
+      attention (K_eff ~ keys, `assumptions.SPREAD_ATTENTION`); sharp heads and attention sinks at long
       context have K_eff ~ O(1), where the rules under-estimate (findings 2026-10-02, spread attention).
     These are inputs to the theory, like shapes, never fitted rules. Goal: predict HDiT's drift.
 13. **Parameter gradients summing over positions** (audit item 11): model it, and reconcile it with
@@ -192,6 +202,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 19. **Codegen**: emit a patched `nn.Module` + param groups directly.
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread from theory (the gradient covariance spectrum) or from the probe (item 12).
+22. SOAP fails the MLP width conformance check at a rank-one gradient (per-step changes ~ width^1.5-2, engine 0;
+    findings 2026-10-02, `tests/test_conformance.py` xfail): find out whether it is the tiny eps on numerically zero
+    rotated coordinates or a rule error.
 
 ## Done (recent)
 

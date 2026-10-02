@@ -70,7 +70,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         alpha = gauge.multiplier(r)
         extra = None
         if training:
-            e, p = optimizer.noise_powers(r.param)
+            e, p = optimizer.noise_powers(r.param, r.geometry)
             extra = schedule(scale=training, update_power=e, eps_power=p)
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha

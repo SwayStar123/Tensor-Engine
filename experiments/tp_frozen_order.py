@@ -123,10 +123,10 @@ def limit_model(d, rules, opt, base, base_depth, seed, lr, tokens, targets, pre_
     model = LimitModel(pre, d_pre, merged, opt, base, base_depth, base_lr=lr, seed=seed)
     held = {name: model.hyper[name] for name in d.graph.params if name not in pretrained}
     for name in held:
-        model.hyper[name] = replace(model.hyper[name], direction="frozen")
+        model.hyper[name] = replace(model.hyper[name], transform=None)          # held: no update
     model.train(tokens, targets, pre_steps)
     for name in pretrained:
-        model.hyper[name] = replace(model.hyper[name], direction="frozen", lr=None, eps=None)
+        model.hyper[name] = replace(model.hyper[name], transform=None, lr=None, eps=None)
     model.hyper.update(held)
     return model
 

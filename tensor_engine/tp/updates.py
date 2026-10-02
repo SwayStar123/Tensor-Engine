@@ -24,22 +24,20 @@ from fractions import Fraction
 
 import torch
 
+from ..calculus import Transform
+from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
 from .series import Scalar, Series, odd_product, par_merge
-
-NEWTON_SCHULZ = (3.4445, -4.7750, 2.0315)      # Muon's quintic, as executed by `torch_optim.orthogonalise`
-NEWTON_SCHULZ_STEPS = 5
 
 
 @dataclass
 class Hyper:
-    """How one parameter is updated: direction ("sgd", "adam", "muon", or "frozen": never, no lr), its scaled
+    """How one parameter is updated: its transform (None: frozen, never updated, no lr), its scaled
     hyperparameters, and the multiplier between stored and effective weights."""
-    direction: str
+    transform: Transform | None
     lr: Scalar | None
     eps: Scalar | None
     mult: Scalar
-    betas: tuple = (0.9, 0.99)
-    momentum: float = 0.95
+    betas: tuple = (0.9, 0.99)       # momentum and other execution settings are the transform's own
 
 
 def leading_common(pairs: list[tuple[Series, Series]]):

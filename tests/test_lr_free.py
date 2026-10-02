@@ -90,7 +90,7 @@ def test_lr_free_rejects_raw_sphere_steps():
         EngineOptimizer(groups, lr_free=True)
     EngineOptimizer(groups)                                   # with a learning rate they are fine
     w = torch.nn.Parameter(torch.randn(8, 8))
-    opt = EngineOptimizer([{"params": [w], "lr": 1.0, "sphere": True}], lr_free=True)
+    opt = EngineOptimizer([{"params": [w], "lr": 1.0, "sphere": True, "direction": "adam"}], lr_free=True)
     assert opt.param_groups[0]["step"] == "normalized"
 
 
