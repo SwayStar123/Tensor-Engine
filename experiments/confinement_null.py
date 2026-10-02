@@ -7,10 +7,16 @@ logged and the detector re-armed (t0 reset before the next step), so one run yie
 Also logs, per sphere matrix, moved / exact null and moved / the old arccos(exp(-Theta^2 / 2)) reference.
 
     python -m experiments.confinement_null --width 1 --steps 3000 --seeds 0,1,2
+    python -m experiments.confinement_null --pool results/confinement_null_derived   # summarise stored runs
+
+The window and the check cadence default to the derived schedule (`walk.confinement_schedule`: the first window
+starts after one filter memory); ``summarise`` also reports the statistics of the first checks alone (run many
+short seeds for those).
 """
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import math
 import os
@@ -79,7 +85,11 @@ def summarise(results: list[dict]) -> None:
           f"sd {stats.std():.5f} (derived {np.sqrt(np.mean(sds ** 2)):.5f}; iid sqrt(2/D) "
           f"{math.sqrt(2 / results[0]['D']):.5f}), z = (s - 1) / sd: min {((stats - 1) / sds).min():.2f}")
     print(f"firings {fired} / {len(stats)} = {fired / len(stats):.4%} per check (nominal 0.135%)")
-    for r in results:
+    first = np.array([[s, sd] for r in results for t, s, sd in r["checks"][:1]])
+    print(f"first check (t = {results[0]['checks'][0][0]}): {len(first)} runs, mean {first[:, 0].mean():.5f} "
+          f"+- {first[:, 0].std() / math.sqrt(len(first)):.5f}, sd {first[:, 0].std():.5f} "
+          f"(derived {first[:, 1].mean():.5f})")
+    for r in results[:12]:
         s = np.array([x for _, x, _ in r["checks"]])
         print(f"  seed {r['seed']}: mean {s.mean():.5f} sd {s.std():.5f}, firings at {r['firings']}")
     by_name = defaultdict(lambda: ([], []))
@@ -98,10 +108,14 @@ def main():
     ap.add_argument("--depth", type=float, default=1.0)
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--seeds", default="0,1,2")
-    ap.add_argument("--window", type=int, default=100)
-    ap.add_argument("--check-every", type=int, default=25)
+    ap.add_argument("--window", type=int, default=None, help="default: derived")
+    ap.add_argument("--check-every", type=int, default=None, help="default: derived")
     ap.add_argument("--out", default="results/confinement_null")
+    ap.add_argument("--pool", default=None, help="summarise the runs stored in this directory and exit")
     args = ap.parse_args()
+    if args.pool:
+        summarise([json.load(open(f)) for f in sorted(glob.glob(os.path.join(args.pool, "*.json")))])
+        return
     torch.set_num_threads(1)                  # small matrices: faster single-threaded (run seeds in parallel)
     os.makedirs(args.out, exist_ok=True)
     results = []
@@ -110,7 +124,7 @@ def main():
         r = run(args.width, args.depth, seed, args.steps, window=args.window, check_every=args.check_every)
         print(f"seed {seed}: {time.time() - start:.0f}s", flush=True)
         results.append(r)
-        tag = f"w{args.width:g}_d{args.depth:g}_W{args.window}_s{seed}_T{args.steps}"
+        tag = f"w{args.width:g}_d{args.depth:g}_s{seed}_T{args.steps}"
         with open(os.path.join(args.out, tag + ".json"), "w") as fh:
             json.dump(r, fh)
     summarise(results)

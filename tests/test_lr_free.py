@@ -39,9 +39,9 @@ def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
     # momentum (0.95), its head with Adam's EMA (0.9); schedule-free z steps have no first moment
     rates = {r for _, _, r in opt.walk_filters}
     assert rates == ({0.0} if schedule_free else {0.95, 0.9})
-    # the walk at the calibration window is the RMS of the matrices' derived walks; Muon's is below
-    # the EMA formula (orthogonalisation); schedule-free z (no momentum): ~sqrt(t)
-    assert opt.walk(100) == pytest.approx(math.sqrt(sum(w * w for w in opt.walk_window) / len(opt.walk_window)))
+    # the walk at the calibration window (the confinement window) is the RMS of the matrices' derived walks;
+    # Muon's is below the EMA formula (orthogonalisation); schedule-free z (no momentum): ~sqrt(t)
+    assert opt.walk(opt.window) == pytest.approx(math.sqrt(sum(w * w for w in opt.walk_window) / len(opt.walk_window)))
     ratio = opt.walk(100) / momentum_walk(100, 0.0 if schedule_free else 0.95)
     assert (0.7 < ratio < 0.9) if not schedule_free else (ratio == pytest.approx(1.0, rel=0.03))
     assert opt.angle == pytest.approx(1e-2 / opt.walk(1))         # starts at r_eps over one step's walk
@@ -159,3 +159,56 @@ def test_anytime_does_not_fire_on_a_random_walk():
             p.grad = torch.randn_like(p)
         opt.step()
     assert opt.t0 is None
+
+
+def test_anytime_schedule_is_derived_from_the_slowest_filter():
+    """HyperP's slowest filter is Muon's Nesterov momentum 0.95: memory 20 steps, window 3 memories, a check every
+    memory, the first window starting after one memory (first check at 80). Explicit settings must stay on the grid."""
+    from tensor_engine.walk import confinement_schedule
+
+    assert confinement_schedule(0.95) == (60, 20) and confinement_schedule(0.9) == (30, 10)
+    assert confinement_schedule(0.0) == (3, 1)
+    model, groups = _anytime_model()
+    opt = EngineOptimizer(groups, lr_free=True, anytime=True)
+    assert (opt.window, opt.check_every) == (60, 20)
+    with pytest.raises(ValueError, match="multiple"):
+        EngineOptimizer(_anytime_model()[1], lr_free=True, anytime=True, window=50, check_every=20)
+
+
+def test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise():
+    """Pure noise: the first check is at window + check_every (its window starts after one filter memory), and
+    every statistic (early ones included) is within its null sd of 1 on 6 seeds, without a firing."""
+    z = []
+    for seed in range(6):
+        model, groups = _anytime_model()
+        opt = EngineOptimizer(groups, lr_free=True, anytime=True)
+        gen = torch.Generator().manual_seed(seed)
+        for _ in range(3 * opt.window):
+            for p in opt.params:
+                p.grad = torch.randn(p.shape, generator=gen)
+            opt.step()
+        assert opt.t0 is None and opt.checks[0][0] == opt.window + opt.check_every
+        z += [(s - 1) / sd for _, s, sd in opt.checks]
+    assert min(z) > -3 and abs(sum(z) / len(z)) < 0.5, z
+
+
+def test_anytime_fires_at_different_steps_across_conditions():
+    """The detector localises the onset: fixed batch vs fresh batches, and a 3x larger starting angle, fire at
+    different steps, none at the first possible check (cf. experiments/confinement_fire.py)."""
+    fired = {}
+    for mode, r_eps in (("fixed", 1e-2), ("stream", 1e-2), ("fixed", 3e-2)):
+        model, groups = _anytime_model()
+        opt = EngineOptimizer(groups, lr_free=True, anytime=True, r_eps=r_eps)
+        gen = torch.Generator().manual_seed(0)
+        fixed = torch.randint(0, 32, (4, 16), generator=gen)
+        for _ in range(300):
+            tokens = fixed if mode == "fixed" else torch.randint(0, 32, (4, 16), generator=gen)
+            (logits,), _ = model(tokens)
+            opt.zero_grad()
+            loss_fn([logits], tokens).backward()
+            opt.step()
+            if opt.t0 is not None:
+                break
+        fired[mode, r_eps] = opt.t0
+    assert all(t is not None and t > opt.window + opt.check_every for t in fired.values()), fired
+    assert len(set(fired.values())) == 3, fired

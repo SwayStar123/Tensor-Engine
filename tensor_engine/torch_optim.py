@@ -27,7 +27,7 @@ from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # 
 from .calculus import group_transform, with_settings
 from .torch_precond import TransformGroups
 from .sampled_map import null_correlation_map
-from .walk import filter_walk, lag_correlation, momentum_filter, sphere_dim, window_null
+from .walk import confinement_schedule, filter_walk, lag_correlation, momentum_filter, sphere_dim, window_null
 from .walk import noise_walk as derived_walk
 
 
@@ -105,14 +105,16 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       momentum filter and direction (`walk.noise_walk`; Muon's walk is ~1.29x below the EMA formula).
     * The noise regime starts when the sphere matrices are confined: their angles over the last
       ``window`` steps are below what pure noise would move them (checked every ``check_every`` steps).
+      Both default to the walk's derived schedule (`walk.confinement_schedule`: window = 3 filter memories,
+      a check every memory, the first window starting after one memory).
       Each matrix's angle^2 is divided by its own exact pure-noise expectation at the executed step angles
       (`walk.window_null`: the walk on its sphere followed exactly, not the flat walk bent by
       arccos(exp(-Theta^2 / 2)), whose fourth-order error biased the old null by -0.4%), and the ratios
       are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). It fires 3
       null standard deviations below 1, the sd derived from each matrix's own spread (normalised,
       momentum-coherent steps fluctuate less than sqrt(2 / D)). Without the sphere's curvature a pure
-      random walk reads as confined at real angles (audit). Measured onset: steps ~120-250, varying
-      with width, batch and window (findings).
+      random walk reads as confined at real angles (audit). Measured onset: steps ~100-250, varying
+      with width, batch and task (findings).
     * From then (step t0, angle eta0) the engine's duration rules rendered anytime (`sde.anytime`):
       eta = eta0 (t / t0)^-1/2.
     * Polynomial averages of the parameters (weights ~ t^r; the window, ~t / (r + 1), grows with t),
@@ -126,7 +128,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
                  sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
-                 anytime: bool = False, average_power=8.0, window: int = 100, check_every: int = 25):
+                 anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None):
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in")
         super().__init__(groups, defaults)
@@ -155,6 +157,13 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             # every step (`walk`): each matrix's filter gives the time dependence (`walk.filter_walk`, its
             # momentum filter's lag correlation), scaled to its derived walk at ``window`` (the direction's
             # correlation map, assumed constant over time).
+            slowest = max((lag_correlation(*momentum_filter(g["transform"], g["betas"], schedule_free))[1]
+                           for g in self.param_groups if g["sphere"]), default=0.0)
+            check_every = confinement_schedule(slowest)[1] if check_every is None else check_every
+            window = 3 * check_every if window is None else window
+            if window % check_every:
+                raise ValueError(f"window {window} must be a multiple of check_every {check_every}")
+            self.window, self.check_every = window, check_every
             walks, self.walk_window, self.sphere_ratio, self.walk_filters = {}, [], [], []
             for g, ratio in zip(self.param_groups, self.ratios):
                 if not g["sphere"]:
@@ -186,8 +195,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             # (a lower bound when the matrices' step sizes differ). Not the detector's spread any more: exactly
             # normalised, momentum-coherent steps fluctuate less (`confinement_null`)
             self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
-            # the slowest filter must have settled (r^t < e^-3) before the anytime window starts
-            self.settle = max(math.ceil(3 / (1 - r)) if r > 0 else 0 for _, _, r in self.walk_filters)
         self.anytime = anytime
         if anytime:
             if not lr_free or schedule_free:
@@ -195,7 +202,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             from .sde import schedule
             self.duration_rules = schedule(normalises_gradient=True)
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
-            self.average_powers, self.window, self.check_every = powers, window, check_every
+            self.average_powers = powers
             self.t0, self.eta0, self.etas = None, None, []
             self.checks: list[tuple[int, float, float]] = []     # (step, statistic, its null sd)
             self.snapshots: deque = deque(maxlen=window // check_every + 1)
@@ -270,9 +277,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         sphere = [p for p, _ in self.anchors]
         if self.t % self.check_every == 0:
             self.snapshots.append((self.t, [p.detach().clone() for p in sphere]))
-        # the window must start after the momentum filter has settled (beta^t < e^-3): before that the
-        # walk is not the stationary one the noise reference was calibrated on
-        if self.t % self.check_every == 0 and self.t >= self.window + self.settle:
+        # the first window starts after one filter memory (`walk.confinement_schedule`): the null's constant-
+        # preconditioner approximation fails in the first steps
+        if self.t % self.check_every == 0 and self.t >= self.window + self.check_every:
             past = next((snap for s, snap in self.snapshots if s == self.t - self.window), None)
             if past is None:
                 return

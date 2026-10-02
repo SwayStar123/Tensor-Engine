@@ -497,12 +497,12 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     assert D_eff <= D * (1 + 1e-12)
     gen = torch.Generator().manual_seed(3)
     ratios = []
-    for _ in range(opt.window + opt.settle + 15 * opt.check_every):
+    for _ in range(opt.window + 15 * opt.check_every):
         for p in opt.params:
             p.grad = torch.randn(p.shape, generator=gen, dtype=p.dtype)
         opt.step()
         opt.t0, opt.eta0 = None, None                        # keep measuring after a (spurious) trigger
-        if opt.t % opt.check_every == 0 and opt.t >= opt.window + opt.settle:
+        if opt.t % opt.check_every == 0 and opt.t >= opt.window:
             past = next((snap for s, snap in opt.snapshots if s == opt.t - opt.window), None)
             if past is None:
                 continue

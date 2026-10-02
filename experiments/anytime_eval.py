@@ -12,11 +12,18 @@ Prints, per seed and checkpoint T: test loss of the anytime arm (r chosen on val
 that seed's checkpoints) and of each tuned cosine.
 
     python -m experiments.anytime_eval --width 2 --seeds 0,1,2 --checkpoints 1000,2000,8000
+
+``--arms detector,175``: besides the shipped detector's switch (derived window and check cadence, `walk.confinement_schedule`),
+force the switch (t0) at given steps on the same code and seeds, to see how much the switch time matters (175:
+where the previous fixed 100 / 25 window with its settling delay fired on this task). The tuned cosine baselines do
+not depend on the arm and are cached in ``results/anytime_eval_cache.json``.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import os
 
 import numpy as np
 import torch
@@ -52,9 +59,11 @@ def evaluate(model, split, which):
         return float(np.mean([loss_fn(model(x)[0], y).item() for x, y in (batch(split, rng, True) for _ in range(8))]))
 
 
-def anytime_arm(width, depth, seed, checkpoints, split):
+def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
     model, groups = setup(width, depth, seed)
     opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=POWERS)
+    if force_t0 is not None:
+        opt.window = 10 ** 9                      # the detector never fires: the switch is forced below
     rng = np.random.default_rng(seed)
     out = {}
     for t in range(max(checkpoints)):
@@ -62,6 +71,8 @@ def anytime_arm(width, depth, seed, checkpoints, split):
         opt.zero_grad()
         loss_fn(model(tokens)[0], targets).backward()
         opt.step()
+        if opt.t == force_t0:
+            opt.t0, opt.eta0 = opt.t, opt.etas[-1]
         if t + 1 in checkpoints:
             row = {("last", w): evaluate(model, split, w) for w in ("val", "test")}
             for r in POWERS:
@@ -92,7 +103,17 @@ def cosine(width, depth, seed, steps, log2_peak, floor, split):
     return {w: evaluate(model, split, w) for w in ("val", "test")}
 
 
-def tuned_cosine(width, depth, seed, steps, floor, split):
+def tuned_cosine(width, depth, seed, steps, floor, split, cache="results/anytime_eval_cache.json"):
+    key = f"{width}_{depth}_{seed}_{steps}_{floor}"
+    stored = json.load(open(cache)) if os.path.exists(cache) else {}
+    if key not in stored:
+        stored = json.load(open(cache)) if os.path.exists(cache) else {}
+        stored[key] = _tuned_cosine(width, depth, seed, steps, floor, split)
+        json.dump(stored, open(cache, "w"))
+    return tuple(stored[key])
+
+
+def _tuned_cosine(width, depth, seed, steps, floor, split):
     """Sweep the peak in half-octave steps around the engine's T^-1/2 extrapolation, extending while the
     best (on validation) is at an edge; returns (log2 peak, val, test)."""
     centre = CENTRE[width] - 0.5 * math.log2(steps / 2000)
@@ -113,21 +134,26 @@ def main():
     ap.add_argument("--depth", type=float, default=1.0)
     ap.add_argument("--seeds", default="0,1,2")
     ap.add_argument("--checkpoints", default="1000,2000,8000")
+    ap.add_argument("--arms", default="detector", help="detector and/or steps at which to force the switch")
     args = ap.parse_args()
     split = data()
     checkpoints = [int(x) for x in args.checkpoints.split(",")]
     for seed in (int(s) for s in args.seeds.split(",")):
-        arm, t0, eta0 = anytime_arm(args.width, args.depth, seed, checkpoints, split)
-        # r chosen on validation, pooled over this seed's checkpoints
-        r = min(POWERS, key=lambda p: np.mean([arm[T][(p, "val")] for T in checkpoints]))
-        print(f"\nseed {seed} d_model {int(BASE['d_model'] * args.width)} depth x{args.depth:g}: confined at step {t0}, "
-              f"angle 2^{math.log2(eta0):.2f}; r chosen on validation: {r:g}", flush=True)
-        print("    T   anytime test (r)   last-iterate   cosine->10% test (peak)   cosine->0 test (peak)")
-        for T in checkpoints:
-            c10 = tuned_cosine(args.width, args.depth, seed, T, 0.1, split)
-            c0 = tuned_cosine(args.width, args.depth, seed, T, 0.0, split)
-            print(f"{T:5d}   {arm[T][(r, 'test')]:.4f}             {arm[T][('last', 'test')]:.4f}         "
-                  f"{c10[2]:.4f} (2^{c10[0]:.1f})          {c0[2]:.4f} (2^{c0[0]:.1f})", flush=True)
+        cosines = {T: (tuned_cosine(args.width, args.depth, seed, T, 0.1, split),
+                       tuned_cosine(args.width, args.depth, seed, T, 0.0, split)) for T in checkpoints}
+        for arm_name in args.arms.split(","):
+            arm, t0, eta0 = anytime_arm(args.width, args.depth, seed, checkpoints, split,
+                                        None if arm_name == "detector" else int(arm_name))
+            # r chosen on validation, pooled over this seed's checkpoints
+            r = min(POWERS, key=lambda p: np.mean([arm[T][(p, "val")] for T in checkpoints]))
+            print(f"\nseed {seed} d_model {int(BASE['d_model'] * args.width)} depth x{args.depth:g} arm {arm_name}: "
+                  f"confined at step {t0}, angle 2^{math.log2(eta0):.2f}; r chosen on validation: {r:g}", flush=True)
+            print("    T   anytime test (r)   last-iterate   cosine->10% test (peak)   cosine->0 test (peak)   gap")
+            for T in checkpoints:
+                c10, c0 = cosines[T]
+                gap = arm[T][(r, 'test')] - min(c10[2], c0[2])
+                print(f"{T:5d}   {arm[T][(r, 'test')]:.4f}             {arm[T][('last', 'test')]:.4f}         "
+                      f"{c10[2]:.4f} (2^{c10[0]:.1f})          {c0[2]:.4f} (2^{c0[0]:.1f})       {gap:+.4f}", flush=True)
 
 
 if __name__ == "__main__":

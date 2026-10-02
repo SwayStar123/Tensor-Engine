@@ -209,6 +209,35 @@ def sphere_walk_null(gram: np.ndarray, angles, window: int, dim: int, numel: int
     return theta * theta, var / theta ** 4, sensitivity
 
 
+def confinement_schedule(r: float) -> tuple[int, int]:
+    """(window, check_every) of the confinement test for momentum filters whose slowest tail ratio is ``r``
+    (`lag_correlation`); the first window starts at step ``check_every``, so the first check is at
+    ``window + check_every``. Derived from the walk, not chosen:
+
+    * The statistic is the moved angle^2 over its exact null (`window_null`), whose sd is a few 1e-3 here
+      (sqrt(2 / D)-ish, independent of the window), and it fires 3 sd below 1. What a window can test is set
+      by the filter's memory m = 1 / (1 - r). Within m steps the momentum makes the steps one coherent push
+      whatever the gradient's signal does, so the moved angle says nothing about restoring forces (a fully
+      coherent path has no spread: the Wishart model of `sphere_walk_null` bounds it from above). The filter's
+      correlation has decayed to e^-3 (the settling criterion) after 3 m steps: window = 3 m is the shortest
+      that tests confinement rather than the filter.
+    * A check every m steps: successive statistics share 2/3 of their steps and a later check adds steps
+      decorrelated from the earlier ones by e^-1, so the onset is localised to within m, and the 3-sigma
+      threshold applies per check (nominal false-trigger rate per check).
+    * The first window starts at step m, not 0. The null follows the momentum filter exactly from step 0
+      (`filter_gram`), but takes the preconditioner's statistics as constant, and in the first steps they are
+      not (Adam's second moment averages t squared gradients; step 0 is a sign): measured on pure noise, a
+      window from 0 moves 1.7% less than its null for the Adam head and 0.1% for Muon matrices (statistic -0.36%,
+      about -1 sd: a 2% false-trigger rate at that one check instead of 0.135%); from step 10, 0.2% and 0.03%;
+      from 20, 0.05% (findings, 2026-10-02). The error per step falls as 1 / t, so after one memory it is
+      below the statistic's sd.
+
+    Hence with Muon momentum 0.95 (m = 20): window 60, a check every 20 steps, the first at t = 80, where the
+    fixed 100 / 25 with a settling delay first checked at 175."""
+    memory = math.ceil(1 / (1 - r) - 1e-9) if r > 0 else 1                # (1 / (1 - 0.9) is 10.000000000000002)
+    return 3 * memory, memory
+
+
 def window_null(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], angles, window: int,
                 dim: int, numel: int) -> tuple[float, float, float]:
     """`sphere_walk_null` for the last ``window`` of the steps taken so far, ``angles`` (one per step since
