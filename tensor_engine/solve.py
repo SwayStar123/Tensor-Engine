@@ -234,7 +234,7 @@ def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[
     whose change is ordered (`derive` leaves them out where graph order already attains it: the same optimum)."""
     order, seen = [], set()
     for op in graph.ops:
-        if op.kind == "stream" and op.output.name in streams:
+        if primitives.of(op).stream_role == "start" and op.output.name in streams:
             order.append(Var("S", op.output.name))
         p = op.param
         if p is not None and p.name not in seen:           # a shared parameter is ordered at its first use
@@ -332,7 +332,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     fixed.update({name: m for name, m in init.items() if isinstance(m, Mono)})
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
-    streams = frozenset(op.output.name for op in graph.ops if op.kind == "stream")
+    streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams)
         if derivation.forward == known:
@@ -436,7 +436,8 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                     or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
         # init_independent_of fixes init scales, not multipliers: a parameter acting as a multiplier (e.g. a
         # normalised residual's learned step, `Primitive.param_is_multiplier`) stays free
-        steps = {op.param.name for op in graph.ops if op.param is not None and primitives.of(op).param_is_multiplier(op)}
+        steps = {op.param.name for op in graph.ops
+                 if op.param is not None and primitives.of(op).param_is_multiplier(op)}
         pinned = {v: Fraction(0) for v in order
                   if v.kind == "sigma" and axis in init_independent_of and v.owner not in steps}
         pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
@@ -751,8 +752,8 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
     row (from an earlier use of the same parameter, e.g. the embedding a tied head reads) at the input's full scale.
     Propagate that own component's scale from the earlier use's output to the input (`Primitive.own_through`:
     linear passes, norms dividing by their input's scale, multipliers and gains; activations taken at their slope at
-    0, an approximation; other random matrices, contractions and attention drop it) and report when it is smaller than the input's scale (the coherent
-    reading then overestimates the output)."""
+    0, an approximation; other random matrices, contractions and attention drop it) and report when it is smaller
+    than the input's scale (the coherent reading then overestimates the output)."""
     issues = []
     coherent = set(ctx.assumptions.init_coherent or ())
     for target in graph.ops:
