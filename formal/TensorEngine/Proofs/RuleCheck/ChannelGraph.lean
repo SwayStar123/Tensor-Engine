@@ -8,12 +8,12 @@
    each channel's change is `mono_max` of that channel's `_delta_terms` (`none` when empty). Differences:
    (1) stream ops: `_propagate` replaces a stream op's change by the stream's accumulated change S (one variable per
    stream, every channel's terms of every op of that stream maxed into it, in the "prop" channel), and `evaluate`
-   iterates the sweep until S stops changing (at most 20 times); this model has no such variable, so a graph with
-   residual streams is covered only through the stream's fixed point taken as an input (its value at the fixed
-   point is a hypothesis, not computed here); (2) `_propagate` continues after a violated `require_le` (recording an
+   iterates the sweep until S stops changing (at most 20 times); that is modelled in `Rules/Sweep.lean` and its
+   soundness at the computed fixed point proved in `Proofs/RuleCheck/Sweep.lean`; (2) `_propagate` continues after a violated `require_le` (recording an
    issue), a node here fails instead, so the theorem is about evaluations without issues; (3) the training-scale
    activations the backward pass reads (max of the forward scale and the changes) are not modelled here. -/
 import TensorEngine.Proofs.RuleCheck.Bridge3
+import TensorEngine.Rules.Sweep
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -104,8 +104,7 @@ theorem graph_soundV {V Q : Type} (R : Q → V → Prop) (q : Nat → Q) :
 
 /-! ### the forward scale and the three change channels -/
 
-/-- A tensor's propagated forward scale and its change in the shared, local and prop channels. -/
-abbrev ChangeVal := Exp × Option Exp × Option Exp × Option Exp
+/- `ChangeVal` (a tensor's forward scale and its change per channel) is `Rules/Sweep.lean`'s. -/
 
 /-- Its real quantities: the second moment and the change's mean square per channel. -/
 abbrev ChangeQ := (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ) × (ℝ → ℝ)

@@ -105,6 +105,12 @@ theorem chParam_some (σ mu gr : Option Exp) (c : Fin 3) :
   | 1 => rfl
   | 2 => rfl
 
+theorem chParam_none (c : Fin 3) : chParam none c = none := by
+  match c with
+  | 0 => rfl
+  | 1 => rfl
+  | 2 => rfl
+
 theorem muQ_scale' {qmu : ℝ → ℝ} {mu : Option Exp} (h : OptScale A r qmu mu) (c : Fin 3) :
     OptScale A r (muQ qmu c) (if c = 0 then mu else none) := by
   match c with
@@ -236,6 +242,207 @@ theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (x : Exp) (xr :
     (delta op (x :: xr) (d :: dr) p ctx).run s = (concat op (d :: dr)).run s := by
   simp [delta, hk, nth, need]
 
+/-- The depth coherence each channel sums its blocks with (`rules.delta` for `residual`). -/
+def chHow (a : Assumptions) : Fin 3 → String
+  | 0 => a.depthAlignment
+  | 1 => a.localDepthAlignment
+  | 2 => "independent"
+
+theorem chHow_spec (ctx : Ctx) (c : Fin 3) :
+    (({ ctx with channel := chName c } : Ctx).channel = "shared" ∧
+        chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.depthAlignment) ∨
+      (({ ctx with channel := chName c } : Ctx).channel = "local" ∧
+        chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.localDepthAlignment) ∨
+      (({ ctx with channel := chName c } : Ctx).channel = "prop" ∧ chHow ctx.assumptions c = "independent") := by
+  match c with
+  | 0 => exact Or.inl ⟨rfl, rfl⟩
+  | 1 => exact Or.inr (Or.inl ⟨rfl, rfl⟩)
+  | 2 => exact Or.inr (Or.inr ⟨rfl, rfl⟩)
+
+/-- `delta` of a norm whose input has no change in this channel: only the gain's step. -/
+theorem delta_norm_none_terms (op : OpInfo) (hk : op.kind = "norm") (x : Exp) (xr : List Exp)
+    (dr : List (Option Exp)) (σ : Exp) (mu gr : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (none :: dr) (some ⟨some σ, mu, gr⟩) ctx).run s = .ok (ts, s')) : ts = mu.toList := by
+  cases hxe : ctx.exact with
+  | none =>
+    simp [delta, hk, hxe, nth, need] at h
+    cases h
+  | some xe =>
+    simp [delta, hk, hxe, nth, need] at h
+    cases hn : (normOutput op (some { sigma := some σ, mu := mu, grown := gr })).run s with
+    | error e => rw [hn] at h; cases h
+    | ok v =>
+      rw [hn] at h
+      simp at h
+      rw [← h.1]
+      cases mu <;> simp [keep]
+
+/-- The norm's node: per channel, the relative change of its input (bounded below at `ctx.exact`) through the gain,
+    or the saturated bound, plus the gain's own step. -/
+theorem deltaHyp_normRms_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx}
+    {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ} {xe : Exp} {qg qmu : ℝ → ℝ} {qrel : Fin 3 → ℝ → ℝ}
+    (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe) (hx : Lower A r q1.1 xe)
+    (hg : Upper A r qg σ) (hmu : OptScale A r qmu mu)
+    (h0 : Nonneg qg ∧ Nonneg qmu ∧ ∀ c, Nonneg (qrel c) ∧ Nonneg (chq q1 c))
+    (K1 K2 : ℝ) (hrel1 : ∀ c (N : ℝ), 1 ≤ N → qrel c N * q1.1 N ≤ K1 * (qg N * chq q1 c N))
+    (hrel2 : ∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2 * qg N)
+    (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ qrel c N + muQ qmu c N) :
+    DeltaChannelsSound A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz := by
+  refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+  cases hvs with
+  | @cons _ v1 _ vs' h1 _ =>
+    simp only [List.map_cons] at h
+    rw [chParam_some] at h
+    have hch := h1.ch c
+    revert h hch
+    generalize chv v1 c = d
+    intro h hch
+    cases d with
+    | some d =>
+      exact delta_norm_rms_sound hr op hk hl _ _ d _ σ _ gr { ctx with channel := chName c } xe hxe s ts s' h
+        (chq qz c) (qrel c) (muQ qmu c) qg (chq q1 c) q1.1 hg hch hx (muQ_scale' hmu c)
+        ⟨h0.1, (h0.2.2 c).2, (h0.2.2 c).1, muQ_nonneg h0.2.1 c⟩ K1 K2 (hrel1 c) (hrel2 c) (hid c)
+    | none =>
+      rw [delta_norm_none_terms op hk _ _ _ σ _ gr _ s ts s' h]
+      -- no input change: the relative part vanishes (the input is bounded below)
+      have hrel0 : ∀ N : ℝ, 1 ≤ N → qrel c N ≤ 0 := fun N hN => by
+        obtain ⟨cx, hcx, hCx⟩ := hx
+        have hpos : 0 < q1.1 N := lt_of_lt_of_le (mul_pos hcx (Real.rpow_pos_of_pos (by linarith) _)) (hCx N hN)
+        have h1 := hrel1 c N hN
+        rw [(hch : ∀ N : ℝ, 1 ≤ N → chq q1 c N = 0) N hN, mul_zero, mul_zero] at h1
+        nlinarith [(h0.2.2 c).1 N hN]
+      have hmu' := muQ_scale' hmu c
+      revert hmu'
+      generalize (if c = 0 then mu else none) = m
+      intro hmu'
+      cases m with
+      | none =>
+        refine upperSum_nil fun N hN => ?_
+        have := hid c N hN
+        have := hrel0 N hN
+        have := (hmu' : ∀ N : ℝ, 1 ≤ N → muQ qmu c N = 0) N hN
+        linarith
+      | some m =>
+        simp only [Option.toList_some]
+        refine upperSum_single (upper_of_single hmu' 1 (fun N hN => ?_) (muQ_nonneg h0.2.1 c))
+        have := hid c N hN
+        have := hrel0 N hN
+        linarith
+
+/-- `delta` of any norm (rms or l2, with or without a gain): the relative change gain + dx - x of the output scale
+    `g` the rule computes (`normOutput`), or the saturated bound g, plus the gain's own step. -/
+theorem delta_norm_gen_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "norm") (p : Option ParamScales)
+    (g : Exp) (hno : normOutput op p = pure g) (x : Exp) (xr : List Exp) (dx : Option Exp) (dr : List (Option Exp))
+    (ctx : Ctx) (xe : Exp) (hxe : ctx.exact = some xe) (s : Effects) (ts : List Exp) (s' : Effects)
+    (h : (delta op (x :: xr) (dx :: dr) p ctx).run s = .ok (ts, s'))
+    (qdy qrel qmu qg qdx qx : ℝ → ℝ) (hg : Upper A r qg g) (hdx : OptScale A r qdx dx) (hx : Lower A r qx xe)
+    (hmu : OptScale A r qmu (p.bind (·.mu))) (h0 : Nonneg qg ∧ Nonneg qdx ∧ Nonneg qrel ∧ Nonneg qmu) (K1 K2 : ℝ)
+    (hrel1 : ∀ N : ℝ, 1 ≤ N → qrel N * qx N ≤ K1 * (qg N * qdx N)) (hrel2 : ∀ N : ℝ, 1 ≤ N → qrel N ≤ K2 * qg N)
+    (hid : ∀ N : ℝ, 1 ≤ N → qdy N ≤ qrel N + qmu N) : UpperSum A r qdy ts := by
+  have hts : ts = keep [dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g),
+      p.bind (·.mu)] := by
+    simp [delta, hk, hxe, nth, need, hno] at h
+    exact (Prod.mk.inj (ok_pure_inj h)).1.symm
+  subst hts
+  -- the change part: present iff the input changes
+  have hpart : ∀ N : ℝ, 1 ≤ N → qdx N = 0 → qrel N ≤ 0 := fun N hN hz => by
+    obtain ⟨cx, hcx, hCx⟩ := hx
+    have hpos : 0 < qx N := lt_of_lt_of_le (mul_pos hcx (Real.rpow_pos_of_pos (by linarith) _)) (hCx N hN)
+    have h1 := hrel1 N hN
+    rw [hz, mul_zero, mul_zero] at h1
+    nlinarith [h0.2.2.1 N hN]
+  have hch : OptScale A r qrel (dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g)) ∨
+      ((dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g) = none) ∧
+        ∀ N : ℝ, 1 ≤ N → qrel N ≤ 0) := by
+    cases dx with
+    | none => exact Or.inr ⟨rfl, fun N hN => hpart N hN ((hdx : ∀ N : ℝ, 1 ≤ N → qdx N = 0) N hN)⟩
+    | some d =>
+      left
+      show Upper A r qrel (if ((g.add d).sub xe).le g = true then (g.add d).sub xe else g)
+      split_ifs
+      · exact upper_of_val_eq (upper_relative hg hdx hx ⟨h0.1, h0.2.1, h0.2.2.1⟩ K1 hrel1) (by simp)
+      · exact upper_of_single hg K2 hrel2 h0.1
+  generalize p.bind (·.mu) = m at hmu
+  generalize dx.map (fun d => if ((g.add d).sub xe).le g then (g.add d).sub xe else g) = ch at hch
+  rcases hch with hch | ⟨rfl, hle⟩
+  · cases ch with
+    | none =>
+      have hz : ∀ N : ℝ, 1 ≤ N → qrel N = 0 := hch
+      cases m with
+      | none =>
+        refine upperSum_nil fun N hN => ?_
+        have := hid N hN; have := hz N hN; have := (hmu : ∀ N : ℝ, 1 ≤ N → qmu N = 0) N hN
+        linarith
+      | some m =>
+        simp only [keep, List.filterMap_cons, id, List.filterMap_nil]
+        refine upperSum_single (upper_of_single (hmu : Upper A r qmu m) 1 (fun N hN => ?_) h0.2.2.2)
+        have := hid N hN; have := hz N hN
+        linarith
+    | some c =>
+      have hc : Upper A r qrel c := hch
+      cases m with
+      | none =>
+        simp only [keep, List.filterMap_cons, id, List.filterMap_nil]
+        refine upperSum_single (upper_of_single hc 1 (fun N hN => ?_) h0.2.2.1)
+        have := hid N hN; have := (hmu : ∀ N : ℝ, 1 ≤ N → qmu N = 0) N hN
+        linarith
+      | some m =>
+        simp only [keep, List.filterMap_cons, id, List.filterMap_nil]
+        have hm : Upper A r qmu m := hmu
+        obtain ⟨C1, hC10, hC1⟩ := upper_nonneg_const hc
+        obtain ⟨C2, hC20, hC2⟩ := upper_nonneg_const hm
+        refine ⟨C1 + C2, fun N hN => ?_⟩
+        have hN0 : 0 < N := by linarith
+        have p1 := Real.rpow_nonneg hN0.le (2 * val A r c)
+        have p2 := Real.rpow_nonneg hN0.le (2 * val A r m)
+        simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, add_zero]
+        nlinarith [hid N hN, hC1 N hN, hC2 N hN]
+  · cases m with
+    | none =>
+      refine upperSum_nil fun N hN => ?_
+      have := hid N hN; have := hle N hN; have := (hmu : ∀ N : ℝ, 1 ≤ N → qmu N = 0) N hN
+      linarith
+    | some m =>
+      simp only [keep, List.filterMap_cons, id, List.filterMap_nil]
+      refine upperSum_single (upper_of_single (hmu : Upper A r qmu m) 1 (fun N hN => ?_) h0.2.2.2)
+      have := hid N hN; have := hle N hN
+      linarith
+
+theorem normOutput_chParam (op : OpInfo) (p : Option ParamScales) (c : Fin 3) :
+    normOutput op (chParam p c) = normOutput op p := by
+  match c with
+  | 0 => rfl
+  | 1 => cases p <;> rfl
+  | 2 => cases p <;> rfl
+
+theorem chParam_mu (p : Option ParamScales) (c : Fin 3) :
+    (chParam p c).bind (·.mu) = if c = 0 then p.bind (·.mu) else none := by
+  match c with
+  | 0 => rfl
+  | 1 => cases p <;> rfl
+  | 2 => cases p <;> rfl
+
+/-- Any norm's node: per channel, the relative change of its input (bounded below at `ctx.exact`) through the
+    output scale g the rule computes, or the saturated bound, plus the gain's own step (shared channel). -/
+theorem deltaHyp_norm_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx}
+    {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ} {xe g : Exp} {qg qmu : ℝ → ℝ} {qrel : Fin 3 → ℝ → ℝ}
+    (hk : op.kind = "norm") (hno : normOutput op p = pure g) (hxe : ctx.exact = some xe) (hx : Lower A r q1.1 xe)
+    (hg : Upper A r qg g) (hmu : OptScale A r qmu (p.bind (·.mu)))
+    (h0 : Nonneg qg ∧ Nonneg qmu ∧ ∀ c, Nonneg (qrel c) ∧ Nonneg (chq q1 c))
+    (K1 K2 : ℝ) (hrel1 : ∀ c (N : ℝ), 1 ≤ N → qrel c N * q1.1 N ≤ K1 * (qg N * chq q1 c N))
+    (hrel2 : ∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2 * qg N)
+    (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ qrel c N + muQ qmu c N) :
+    DeltaChannelsSound A r op p ctx (q1 :: rest) qz := by
+  refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+  cases hvs with
+  | @cons _ v1 _ vs' h1 _ =>
+    simp only [List.map_cons] at h
+    have hmu' : OptScale A r (muQ qmu c) ((chParam p c).bind (·.mu)) := by
+      rw [chParam_mu]; exact muQ_scale' hmu c
+    exact delta_norm_gen_sound hr op hk (chParam p c) g (by rw [normOutput_chParam]; exact hno) _ _ _ _
+      { ctx with channel := chName c } xe hxe s ts s' h (chq qz c) (qrel c) (muQ qmu c) qg (chq q1 c) q1.1 hg
+      (h1.ch c) hx hmu' ⟨h0.1, (h0.2.2 c).2, (h0.2.2 c).1, muQ_nonneg h0.2.1 c⟩ K1 K2 (hrel1 c) (hrel2 c) (hid c)
+
 /-- What a (non-stream, non-norm) op's change node needs per channel: the hypotheses of its per-op delta theorem,
     with `hid c` the claim on channel c's quantities. Change quantities are nonnegative (`hn`). -/
 inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option ParamScales → Ctx → List ChangeQ →
@@ -318,6 +525,46 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
         K * ((((q1 :: rest).map (chq · c)).zip ns).map fun qn => qn.2 N * qn.1 N).sum) :
       DeltaHyp A r op p ctx (q1 :: rest) qz
 
+  | stream {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
+      (hk : op.kind = "stream") (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ chq q1 c N) :
+      DeltaHyp A r op p ctx (q1 :: rest) qz
+  | residual {op : OpInfo} {ctx : Ctx} {q1 q2 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ} {k d : Exp}
+      {ods : Fin 3 → List Exp} {kk : ℝ → ℝ} {D : Fin 3 → ℝ → ℝ} (hk : op.kind = "residual")
+      (hn : op.normalized = false) (hf : ctx.factor = some k) (hd : op.depth = some d)
+      (hsg : ∀ c, sumGains d (chHow ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+      (hkk : Upper A r kk k) (hD : ∀ c, UpperSum A r (D c) (ods c))
+      (h0 : Nonneg kk ∧ ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
+      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (chq q1 c N + kk N * D c N * chq q2 c N)) :
+      DeltaHyp A r op none ctx (q1 :: q2 :: rest) qz
+  | residualNormalized {op : OpInfo} {σs : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 q2 : ChangeQ} {qz : ChangeQ}
+      {k d : Exp} {ods : Fin 3 → List Exp} {kk qa qmu : ℝ → ℝ} {D : Fin 3 → ℝ → ℝ} (hk : op.kind = "residual")
+      (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
+      (hsg : ∀ c, sumGains d (chHow ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+      (hmu : OptScale A r qmu mu) (hkk : Upper A r kk k) (hqa : Upper A r qa σs) (hD : ∀ c, UpperSum A r (D c) (ods c))
+      (h0 : Nonneg kk ∧ Nonneg qa ∧ Nonneg qmu ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧
+        ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
+      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (chq q1 c N + kk N * qa N * D c N * chq q2 c N +
+        muQ qmu c N * D c N * (q1.1 N + q2.1 N))) :
+      DeltaHyp A r op (some ⟨some σs, mu, gr⟩) ctx [q1, q2] qz
+
+  | normRms {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ}
+      {qz : ChangeQ} {xe : Exp} {qg qmu : ℝ → ℝ} {qrel : Fin 3 → ℝ → ℝ} (hk : op.kind = "norm")
+      (hl : op.normKind ≠ "l2") (hxe : ctx.exact = some xe) (hx : Lower A r q1.1 xe) (hg : Upper A r qg σ)
+      (hmu : OptScale A r qmu mu) (h0 : Nonneg qg ∧ Nonneg qmu ∧ ∀ c, Nonneg (qrel c) ∧ Nonneg (chq q1 c))
+      (K1 K2 : ℝ) (hrel1 : ∀ c (N : ℝ), 1 ≤ N → qrel c N * q1.1 N ≤ K1 * (qg N * chq q1 c N))
+      (hrel2 : ∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2 * qg N)
+      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ qrel c N + muQ qmu c N) :
+      DeltaHyp A r op (some ⟨some σ, mu, gr⟩) ctx (q1 :: rest) qz
+
+  | norm {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {q1 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ}
+      {xe g : Exp} {qg qmu : ℝ → ℝ} {qrel : Fin 3 → ℝ → ℝ} (hk : op.kind = "norm") (hno : normOutput op p = pure g)
+      (hxe : ctx.exact = some xe) (hx : Lower A r q1.1 xe) (hg : Upper A r qg g)
+      (hmu : OptScale A r qmu (p.bind (·.mu))) (h0 : Nonneg qg ∧ Nonneg qmu ∧ ∀ c, Nonneg (qrel c) ∧ Nonneg (chq q1 c))
+      (K1 K2 : ℝ) (hrel1 : ∀ c (N : ℝ), 1 ≤ N → qrel c N * q1.1 N ≤ K1 * (qg N * chq q1 c N))
+      (hrel2 : ∀ c (N : ℝ), 1 ≤ N → qrel c N ≤ K2 * qg N)
+      (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ qrel c N + muQ qmu c N) :
+      DeltaHyp A r op p ctx (q1 :: rest) qz
+
 /-- **Channel soundness of a change node from its per-op delta theorems.** -/
 theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : List ChangeQ}
     {qOut : ChangeQ} (hyp : DeltaHyp A r op p ctx qIn qOut) : DeltaChannelsSound A r op p ctx qIn qOut := by
@@ -333,6 +580,34 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     have hparts := forall₂_zip_concat_ch c hvs' hns (fun q hq => hn q hq c)
     simp only [List.map_cons] at hparts
     exact concat_sound hr op _ _ htot s ts s' h _ _ hparts K (by simpa using hid c)
+  | stream hk hid =>
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    cases hvs with | cons h1 _ =>
+    simp only [List.map_cons] at h
+    exact delta_stream_sound op hk _ _ _ _ _ _ s ts s' h _ _ (h1.ch c) (hid c)
+  | residual hk hn hf hd hsg hkk hD h0 K hid =>
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
+    simp only [List.map_cons] at h
+    rw [chParam_none] at h
+    exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _ (chHow_spec ctx c) _
+      (hsg c) _ _ _ _ _ _ s ts s' h _ _ _ _ _ (h1.ch c) (h2.ch c) hkk (hD c)
+      ⟨(h0.2 c).2.1, (h0.2 c).2.2, h0.1, (h0.2 c).1⟩ K (hid c)
+  | residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 K hid =>
+    refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
+    cases hvs with | cons h1 hvs => cases hvs with | cons h2 hvs =>
+    cases hvs
+    simp only [List.map_cons, List.map_nil] at h
+    rw [chParam_some] at h
+    obtain ⟨n1, n2, n3, n4, n5, n6⟩ := h0
+    exact delta_residual_normalized_sound op hk hn { ctx with channel := chName c } _ _ _ hf hd _ (chHow_spec ctx c) _
+      (hsg c) _ _ _ _ _ _ _ s ts s' h _ _ _ _ _ (muQ _ c) _ _ _ (h1.ch c) (h2.ch c) h1.fwd h2.fwd
+      (muQ_scale' hmu c) hkk hqa (hD c)
+      ⟨(n6 c).2.1, (n6 c).2.2, n4, n5, muQ_nonneg n3 c, n1, n2, (n6 c).1⟩ K (hid c)
+  | normRms hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid =>
+    exact deltaHyp_normRms_sound hr hk hl hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid
+  | norm hk hno hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid =>
+    exact deltaHyp_norm_sound hr hk hno hxe hx hg hmu h0 K1 K2 hrel1 hrel2 hid
   | add hk hn K hid =>
     refine deltaChannelsSound_of_channels (by rw [hk]; decide) fun c vs hvs s ts s' h => ?_
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>

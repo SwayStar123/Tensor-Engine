@@ -138,4 +138,46 @@ def thetaHatG (K : ℕ) : (k : ℕ) → (Fin n → Fin k → ℝ) → ParG k
   | k + 1 => fun E => growP (thetaHatG K k (fun i => Fin.init (E i)))
       (newRowHat mat tr σ φ ψ K k (thetaHatG K k (fun i => Fin.init (E i))) E)
 
+/-- The limit Gram-Schmidt residual of the input of instruction k, as a function of the Gaussian row ξ at stage k:
+    res_k = x̃^k(Z) − Σ_(u<k, same class) L*_ku dir_u. -/
+def resStar (K k : ℕ) (ξ : Fin k → ℝ) : ℝ :=
+  inpM σ φ (thetaStarG mat tr σ φ ψ K k) k k (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ)
+    - ∑ u : Fin k, if cls mat tr u = cls mat tr k then
+        cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k u
+          * sg (stG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k) ξ) 1 u else 0
+
+/-! ### Yang's form of the Ż coefficients (definitions; statements in `MYang.lean`) -/
+
+/-- The limit Ż coefficient of instruction k on an earlier use t of the opposite class. -/
+def zdotC (K k t : ℕ) : ℝ := pg (thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t
+
+/-- The limit Cholesky factor of the stage-k Gram matrix of the inputs. -/
+def cholK (K k : ℕ) : ℕ → ℕ → ℝ := cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k))
+
+/-- Yang's coefficients a_j (j an earlier use of the class opposite to k) by back substitution:
+    c_t = Σ_(j ≥ t, opposite class) a_j L_jt. -/
+def yangA (K k j : ℕ) : ℝ :=
+  if j < k ∧ cls mat tr j = oppClass mat tr k then
+    (zdotC mat tr σ φ ψ K k j - ∑ i : Fin k, if h : j < (i : ℕ) ∧ cls mat tr i = oppClass mat tr k then
+        yangA K k i * cholK mat tr σ φ ψ K k i j else 0) / cholK mat tr σ φ ψ K k j j
+  else 0
+termination_by k - j
+decreasing_by
+  have := h.1
+  have := i.isLt
+  omega
+
+/-- The row-space direction of Ẑ_j (forward substitution): Σ_(s, opposite class) L_is w_j(s) = δ_ij, i.e. moving along
+    w_j changes the Gaussian part Ẑ_j = Σ_s L_js ξ_s of use j by 1 and those of the other uses of its class not at all. -/
+def yangW (K k j t : ℕ) : ℝ :=
+  if t < k ∧ cls mat tr t = oppClass mat tr k then
+    ((if t = j then 1 else 0) - ∑ s : Fin t, if cls mat tr s = oppClass mat tr k then
+        cholK mat tr σ φ ψ K k t s * yangW K k j s else 0) / cholK mat tr σ φ ψ K k t t
+  else 0
+termination_by t
+decreasing_by exact s.isLt
+
+/-- The direction w_j as a vector of the Gaussian row. -/
+def yangDir (K k j : ℕ) : Fin k → ℝ := fun t => yangW mat tr σ φ ψ K k j t
+
 end TensorEngine.Programs.GenX

@@ -22,8 +22,22 @@ def get (e : Exp) (a : String) : Rat :=
 
 def axes (e : Exp) : List String := e.map (·.1)
 
+/-- Insert into a sorted list (structural recursion, so the kernel evaluates it). -/
+def insertSorted (a : String) : List String → List String
+  | [] => [a]
+  | b :: bs => if decide (b < a) then b :: insertSorted a bs else a :: b :: bs
+
+/-- Insertion sort by `<` (structural recursion: `decide` / `rfl` evaluate exponent vectors in proofs). -/
+def isort : List String → List String
+  | [] => []
+  | a :: as => insertSorted a (isort as)
+
 /-- Sorted, duplicate-free axis list. -/
-def sortAxes (axes : List String) : List String :=
+def sortAxes (axes : List String) : List String := isort axes.eraseDups
+
+/-- The previous definition (merge sort, well-founded recursion, which the kernel does not unfold); equal to
+    `sortAxes` (`Proofs/RuleCheck/Exp.lean`, `sortAxes_eq_merge`). -/
+def sortAxesMerge (axes : List String) : List String :=
   (axes.eraseDups).mergeSort (fun a b => !decide (b < a))
 
 /-- The canonical vector with coordinates `f` on `axes` (zero coordinates dropped). -/

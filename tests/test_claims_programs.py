@@ -25,7 +25,14 @@ on a program that reuses matrices in both ways the theorem allows:
   * general NETSOR⊤ (a training-step program: W1 forward, transposed, forward again; W0 forward, transposed,
     forward on its own transposed output): `netsor_general_resample_law` (exact finite-n resampling; dropping the
     finite-n Ż term is rejected) and `netsor_general_master_theorem` (convergence to the limit row map; agreement
-    with the stage-3 limit on the FwdThenBwd prefix, `netsor_general_special_cases`).
+    with the stage-3 limit on the FwdThenBwd prefix, `netsor_general_special_cases`); the limit pivots that
+    `NonDegenerateG` requires are positive, also for a matrix used forward twice, then transposed, then forward again
+    (a later-use pivot);
+  * NETSOR⊤+ (scalar moments as coefficients; `netsor_moment_master_theorem`, `netsor_mlp_sgd_step_limit`): the
+    program of one μP SGD step of an MLP with an n x n hidden matrix equals torch autograd's step at finite width,
+    and its moments (output before and after the step, ⟨x, x̄'⟩_n) and G-var averages (feature changes) approach the
+    Monte Carlo limit row map with moments, errors shrinking like n^-1/2; the Ż coefficients equal
+    E[∂res_k/∂ξ_t] (Stein form, `netsor_moment_zdot_stein`), also after two correlated uses, and match Yang's form.
 """
 import math
 
@@ -33,7 +40,10 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
-from tensor_engine.claims import (NETSOR_GENERAL_MASTER_THEOREM, NETSOR_GENERAL_RESAMPLE_LAW,
+from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_THEOREM, NETSOR_GENERAL_RESAMPLE_LAW,
+                                  NETSOR_MLP_SGD_STEP_EXECUTED, NETSOR_MLP_SGD_STEP_LIMIT, NETSOR_MLP_TANH_LOGISTIC,
+                                  NETSOR_MOMENT_MASTER_THEOREM, NETSOR_MOMENT_ZDOT_STEIN, NETSOR_LATER_USE_PIVOT,
+                                  NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT,
                                   NETSOR_GENERAL_SPECIAL_CASES, NETSOR_HYPOTHESES_SATISFIABLE, NETSOR_RESAMPLE_LAW, NETSOR_REUSE_LIMIT_KERNEL,
                                   NETSOR_REUSE_MASTER_THEOREM, NETSOR_TRANSPOSE_MASTER_THEOREM,
                                   NETSOR_TRANSPOSE_RESAMPLE_LAW)
@@ -629,6 +639,10 @@ def test_general_master_theorem_numeric():
     _, z3 = _limit_t("reuse", samples=1_000_000, seed=0)
     assert np.allclose(_stats_t("reuse", z[:4], np), _stats_t("reuse", z3, np), atol=5e-3)
     assert abs(c[2, 1] - 0.9 * L[1, 1]) < 5e-3
+    mat_g = _prog_g()[0]
+    for k in range(len(mat_g)):                                          # the pivots NonDegenerateG requires
+        if any(mat_g[j] == mat_g[k] for j in range(k + 1, len(mat_g))):
+            assert L[k, k] > 0.1, (k, L[k, k])
     assert abs(c[3, 0]) > 0.05 and abs(c[5, 3]) > 0.05                  # Ż terms of W0ᵀ and of W0 again
     assert abs(targets[0]) > 0.3 and abs(targets[1]) > 0.1
     widths, seeds = (256, 1024, 4096), 8
@@ -642,3 +656,486 @@ def test_general_master_theorem_numeric():
     assert np.all(errors[-1] < errors[0] / 2), errors
     slope = np.polyfit(np.log(widths), np.log(errors.mean(axis=1)), 1)[0]
     assert -0.8 < slope < -0.3, (slope, errors)
+
+
+# ----- NETSOR⊤+ (scalar moments as coefficients): one μP SGD step of an MLP with an n x n hidden matrix -------------
+#
+# A program spec is (mat, tr, sig, inputs, moments): inputs(g, m, k, n, lib) is x^k (unscaled) from the G-vars
+# g[0..k-1] and the moments m[0..k-1]; moments(g, m, b, lib) is the row function psi_b of the moment m_b (None: no
+# moment, read as 0). `_run_m` executes the program (`Programs.GenX.gvarsT` with the input map `xM`:
+# g^k = linear(sig_k x^k, W_(mat k), factor 1/sqrt n, transposed when tr k)); `_limit_m` evaluates the limit row map
+# `Programs.GenX.zG K θ*` (limit parameters `thetaStarG`, whose fifth slot holds the limit moments
+# m*_b = E psi_b(m*_<b; Z)) by Monte Carlo over ξ.
+
+ETA, RHO_M, S_M = 0.5, 0.6, 0.8
+
+
+def _lib_fns(lib):
+    """act = tanh, act' = 1 - tanh², and the logistic loss derivative ℓ'(f) = -1/(1 + e^f) (label +1)."""
+    tanh = torch.tanh if lib is torch else np.tanh
+    return tanh, (lambda v: 1 - tanh(v) ** 2), (lambda f: -1.0 / (1.0 + math.exp(f)))
+
+
+def _hbar(g, lib):
+    """h̄1' = ρ g0 + s g1 - η ρ g5 act'(g0): the first-layer pre-activation on ξ̄ after the step."""
+    _, dact, _ = _lib_fns(lib)
+    return RHO_M * g[0] + S_M * g[1] - ETA * RHO_M * g[5] * dact(g[0])
+
+
+def _ones(n, lib):
+    return torch.ones(n, dtype=D) if lib is torch else np.ones(n)
+
+
+def _prog_mlp():
+    """`Programs.GenX.mlpMat`, `mlpTr`, σ ≡ 1, `mlpPhi`, `mlpPsi` with act = tanh: g0 = h1, g1 (h̄1 = ρ g0 + s g1),
+    g2 = v, g3 = h2 = W tanh(g0)/√n, g4 a placeholder, g5 = Wᵀ δh2/√n (δh2 = ℓ'(m4) v act'(h2)),
+    g6 = W tanh(h̄1')/√n; m4 = f, m5 = ms(δh2), m6 = ⟨tanh(h1), tanh(h̄1')⟩_n, m7 = f'."""
+    mat, tr, sig = (0, 1, 2, 3, 4, 3, 3), (False,) * 5 + (True, False), (1.0,) * 7
+
+    def inputs(g, m, k, n, lib):
+        act, dact, dl = _lib_fns(lib)
+        if k == 3:
+            return act(g[0])
+        if k == 5:
+            return dl(m[4]) * g[2] * dact(g[3])
+        if k == 6:
+            return act(_hbar(g, lib))
+        return _ones(n, lib)
+
+    def moments(g, m, b, lib):
+        act, dact, dl = _lib_fns(lib)
+        if b == 4:
+            return g[2] * act(g[3])
+        if b == 5:
+            return (dl(m[4]) * g[2] * dact(g[3])) ** 2
+        if b == 6:
+            return act(g[0]) * act(_hbar(g, lib))
+        if b == 7:
+            return (g[2] - ETA * dl(m[4]) * act(g[3])) * act(g[6] - ETA * m[6] * dl(m[4]) * g[2] * dact(g[3]))
+        return None
+    return mat, tr, sig, inputs, moments
+
+
+def _prog_w3():
+    """General NETSOR⊤ (no moments) with one matrix W used forward TWICE, then transposed, then forward again:
+    g0 = A 1, g1 = B 1, g2 = W tanh(g0), g3 = W tanh(0.6 g0 + 0.8 g1), g4 = Wᵀ (tanh(g2) + g2 g3),
+    g5 = W tanh(g2 + g3 + g4). NonDegenerateG needs the pivot of the SECOND forward use (the residual of tanh(h̄)
+    against tanh(h): a later-use pivot, not covered by `netsor_first_use_pivot`)."""
+    mat, tr, sig = (0, 1, 2, 2, 2, 2), (False, False, False, False, True, False), (1.0, 1.0, 1.1, 1.1, 0.9, 1.0)
+
+    def inputs(g, m, k, n, lib):
+        tanh = torch.tanh if lib is torch else np.tanh
+        if k == 2:
+            return tanh(g[0])
+        if k == 3:
+            return tanh(0.6 * g[0] + 0.8 * g[1])
+        if k == 4:
+            return tanh(g[2]) + g[2] * g[3]
+        if k == 5:
+            return tanh(g[2] + g[3] + g[4])
+        return _ones(n, lib)
+    return mat, tr, sig, inputs, (lambda g, m, b, lib: None)
+
+
+def _moment(prog, g, m, b, lib):
+    val = prog[4](g, m, b, lib)
+    return 0.0 if val is None else float(val.mean())
+
+
+def _run_m(prog, n, gen, keep=False):
+    """The executed NETSOR⊤+ program; returns (G-vars, moments m_0..m_K[, matrices])."""
+    mat, tr, sig, inputs, _ = prog
+    K = len(mat)
+    w, g, m = {}, [], []
+    for k in range(K):
+        m.append(_moment(prog, g, m, k, torch))
+        if mat[k] not in w:
+            w[mat[k]] = torch.randn(n, n, generator=gen, dtype=D)
+        x = sig[k] * inputs(g, m, k, n, torch)
+        g.append(torch_ops.linear(x, w[mat[k]], 1, 1, factor=1 / math.sqrt(n), transpose=tr[k]))
+        if not keep and not any(mat[j] == mat[k] for j in range(k + 1, K)):
+            del w[mat[k]]
+    m.append(_moment(prog, g, m, K, torch))
+    return (g, m, w) if keep else (g, m)
+
+
+def _limit_m(prog, samples=1_000_000, seed=0):
+    """The limit row map with moments (`Programs.GenX.zG K θ*`, `thetaStarG`), by Monte Carlo over ξ ~ N(0, I_K):
+    as `_limit_g`, and at stage b the limit moment m*_b = E psi_b(m*_<b; Z_<b) (`Programs.GenX.momStar_eq`)."""
+    mat, tr, sig, inputs, _ = prog
+    K = len(mat)
+    cl = [_cls_g(mat, tr, s) for s in range(K)]
+    xi = np.random.default_rng(seed).standard_normal((K, samples))
+    z, dirs, L, lam, c, m = [], [], {}, {}, {}, []
+    for k in range(K):
+        m.append(_moment(prog, z, m, k, np))
+        # only the inputs of k's class enter the Cholesky row of k (other Gram entries are never read)
+        xs = {b: sig[b] * inputs(z, m, b, samples, np) for b in range(k + 1) if cl[b] == cl[k]}
+        gram = [[float(np.mean(xs[a_] * xs[b])) if (a_ in xs and b in xs) else 0.0 for b in range(k + 1)]
+                for a_ in range(k + 1)]
+        memo = {}
+        for t in range(k + 1):
+            L[k, t] = _chol_rec_c(gram, cl, k, t, memo)
+        same = [s for s in range(k) if cl[s] == cl[k]]
+        opp = [t for t in range(k) if cl[t] == _opp_g(mat, tr, k)]
+        for t in opp:
+            c[k, t] = float(np.mean(xi[t] * xs[k])) - sum(L[k, u] * float(np.mean(xi[t] * dirs[u])) for u in same)
+        used_later = any(mat[j] == mat[k] for j in range(k + 1, K))
+        lam[k] = 1.0 / L[k, k] if used_later and L[k, k] != 0 else 0.0
+
+        def gam(s):
+            return lam[s] * (L[s, s] * xi[s] + sum(c[s, t] * dirs[t] for t in range(s)
+                                                  if cl[t] == _opp_g(mat, tr, s)))
+        z.append(L[k, k] * xi[k] + sum(L[k, s] * gam(s) for s in same) + sum(c[k, t] * dirs[t] for t in opp))
+        dirs.append(lam[k] * (xs[k] - sum(L[k, u] * dirs[u] for u in same)))
+    m.append(_moment(prog, z, m, K, np))
+    return c, L, z, m
+
+
+def _rowmap_m(prog, L, c, m, xi):
+    """The limit row map with FIXED limit parameters (L*, c*, moments m*) on given Gaussian rows xi (K x samples):
+    returns the G-var coordinates Z and the Gram-Schmidt residuals res_k = x~^k(Z) - Σ_(u<k, same) L*_ku dir_u
+    (`Programs.GenX.resStar`)."""
+    mat, tr, sig, inputs, _ = prog
+    K, samples = len(mat), xi.shape[1]
+    cl = [_cls_g(mat, tr, s) for s in range(K)]
+    lam = {k: (1.0 / L[k, k] if any(mat[j] == mat[k] for j in range(k + 1, K)) and L[k, k] != 0 else 0.0)
+           for k in range(K)}
+    z, dirs, res = [], [], []
+    for k in range(K):
+        same = [s for s in range(k) if cl[s] == cl[k]]
+        opp = [t for t in range(k) if cl[t] == _opp_g(mat, tr, k)]
+
+        def gam(s):
+            return lam[s] * (L[s, s] * xi[s] + sum(c[s, t] * dirs[t] for t in range(s)
+                                                  if cl[t] == _opp_g(mat, tr, s)))
+        r = sig[k] * inputs(z, m, k, samples, np) - sum(L[k, u] * dirs[u] for u in same)
+        z.append(L[k, k] * xi[k] + sum(L[k, s] * gam(s) for s in same) + sum(c[k, t] * dirs[t] for t in opp))
+        res.append(r)
+        dirs.append(lam[k] * r)
+    return z, res
+
+
+def _stats_mlp(g, m, lib):
+    _, dact, _ = _lib_fns(lib)
+    dh1 = ETA * RHO_M * g[5] * dact(g[0])                       # first-layer feature change on ξ̄ (up to sign)
+    return [m[4], m[5], m[6], m[7], float((dh1 ** 2).mean()), float((g[5] ** 2).mean()),
+            float((g[6] * g[3]).mean()), float((g[6] ** 2).mean()), float((g[5] * g[0]).mean())]
+
+
+def _stats_w3(g, lib):
+    tanh = torch.tanh if lib is torch else np.tanh
+    return [float((g[2] * g[3]).mean()), float((g[3] ** 2).mean()), float((g[4] * tanh(g[0])).mean()),
+            float((g[4] ** 2).mean()), float((g[5] * g[2] * tanh(g[3])).mean()),
+            float((g[5] ** 2).mean())]
+
+
+def test_moment_claims_statements():
+    for claim in (NETSOR_MOMENT_MASTER_THEOREM, NETSOR_FIRST_USE_PIVOT, NETSOR_MLP_SGD_STEP_LIMIT,
+                  NETSOR_MOMENT_ZDOT_STEIN, NETSOR_MLP_SGD_STEP_EXECUTED, NETSOR_MLP_TANH_LOGISTIC,
+                  NETSOR_LATER_USE_PIVOT, NETSOR_MLP_T_STEPS, NETSOR_MLP_T_STEPS_EXECUTED, NETSOR_YANG_ZDOT):
+        assert claim.terms == () and claim.lean_scaling is None and claim.constants == ()
+    ident = NETSOR_MOMENT_MASTER_THEOREM.lean_identity
+    assert "Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ" in ident and "∀ b ≤ K" in ident
+    assert "↔ 0 < Programs.stdPi u (Function.support" in NETSOR_FIRST_USE_PIVOT.lean_identity
+    assert "fderiv ℝ (Programs.GenX.resStar" in NETSOR_MOMENT_ZDOT_STEIN.lean_identity
+    # the instance's nondegeneracy is a conclusion, not a hypothesis
+    hyps, concl = NETSOR_MLP_SGD_STEP_LIMIT.lean_identity.split("dl 0 ≠ 0 →")
+    assert "NonDegenerateG" not in hyps and "NonDegenerateG" in concl
+    assert "(∃ y, dact y ≠ 0)" in hyps                                   # the weakened hypotheses
+    # the program is the executed SGD step: gradients of ℓ ∘ netOut, and the stepped network's output is m7
+    ex = NETSOR_MLP_SGD_STEP_EXECUTED.lean_identity
+    assert "HasDerivAt act (dact x) x" in ex and "netGradU" in ex and "Programs.GenX.netStepV" in ex
+    assert "Programs.GenX.mlpG act dact dl ρ s η Ws) 7)" in ex
+    # the concrete network discharges every hypothesis; the executed output converges
+    assert "Real.tanh" in NETSOR_MLP_TANH_LOGISTIC.lean_identity
+    assert "Programs.GenX.netOut Real.tanh" in NETSOR_MLP_TANH_LOGISTIC.lean_identity
+    # later-use pivots: L²-Gram-Schmidt identity and the dependence criterion; T steps: nondegeneracy is a conclusion
+    assert "Programs.GenX.resStar" in NETSOR_LATER_USE_PIVOT.lean_identity
+    assert "Function.update ξ ⟨j, hju⟩ x" in NETSOR_LATER_USE_PIVOT.lean_identity
+    hyps_t, concl_t = NETSOR_MLP_T_STEPS.lean_identity.split("(∀ f, dl f ≠ 0) →")
+    assert "NonDegenerateG" not in hyps_t and "NonDegenerateG" in concl_t
+    assert "(∃ B, ∀ x, |act x| ≤ B)" in NETSOR_MLP_T_STEPS.lean_identity           # v trained: act bounded
+    # Yang form: dual directions, back substitution, the pointwise identity, covariance and derivative forms
+    ident_y = NETSOR_YANG_ZDOT.lean_identity
+    assert "Programs.GenX.yangW" in ident_y and "fderiv ℝ (Programs.GenX.resStar" in ident_y
+    # the T-step program is T executed steps; the executed outputs converge
+    ex_t = NETSOR_MLP_T_STEPS_EXECUTED.lean_identity
+    assert "Programs.GenX.tState act dact dl η T Ws t" in ex_t and "Filter.Tendsto" in ex_t
+
+
+def test_mlp_program_is_the_sgd_step():
+    """The NETSOR⊤+ program of `netsor_mlp_sgd_step_limit` IS one μP SGD step (lr η n on U, W, v; loss
+    log(1 + e^-f), f = ⟨v, tanh(W tanh(U ξ)/√n)⟩_n): with the same weights, torch autograd's step gives the
+    program's output after the step (m7), first-layer change on ξ̄ (−η ρ g5 act'(g0)) and second-layer
+    pre-activation on ξ̄ (g6 − η m6 δh2), up to rounding."""
+    n = 300
+    prog = _prog_mlp()
+    g, m, w = _run_m(prog, n, torch.Generator().manual_seed(5), keep=True)
+    W = w[3].clone().requires_grad_(True)
+    U = torch.stack([g[0], g[1]], dim=1).clone().requires_grad_(True)       # h1 = U ξ, h̄1 = U ξ̄
+    v = g[2].clone().requires_grad_(True)
+    xi, xib = torch.tensor([1.0, 0.0], dtype=D), torch.tensor([RHO_M, S_M], dtype=D)
+
+    def forward(U_, W_, v_, x):
+        h1 = U_ @ x
+        h2 = torch_ops.linear(torch.tanh(h1), W_, 1, 1, factor=1 / math.sqrt(n))
+        return h1, h2, (v_ * torch.tanh(h2)).sum() / n
+    _, _, f = forward(U, W, v, xi)
+    torch.nn.functional.softplus(-f).backward()
+    with torch.no_grad():
+        U2, W2, v2 = U - ETA * n * U.grad, W - ETA * n * W.grad, v - ETA * n * v.grad
+        hb1, _, _ = forward(U, W, v, xib)
+        hb1_new, hb2_new, f_new = forward(U2, W2, v2, xib)
+    _, dact, dl = _lib_fns(torch)
+    assert abs(float(f.detach()) - m[4]) < 1e-12
+    assert abs(float(f_new) - m[7]) < 1e-10, (float(f_new), m[7])
+    assert torch.allclose(hb1_new - hb1, -ETA * RHO_M * g[5] * dact(g[0]), atol=1e-10)
+    assert torch.allclose(hb2_new, g[6] - ETA * m[6] * dl(m[4]) * g[2] * dact(g[3]), atol=1e-10)
+    assert float((hb1_new - hb1).abs().mean()) > 0.01                       # the step moves the features
+
+
+def test_mlp_sgd_step_limit_numeric():
+    """netsor_moment_master_theorem / netsor_mlp_sgd_step_limit: the moments (f, ms(δh2), ⟨x1, x̄1'⟩_n, the output
+    after the step f') and averages of the G-vars (first-layer feature change, W's outputs) approach the limit row
+    map with moments, errors shrinking like n^-1/2. The pivots the theorem needs (first forward and first transposed
+    use of W) are positive; the Ż term of Wᵀ vanishes (v is independent of h2 with mean 0: GIA) while the second
+    forward use of W has a nonzero Ż term (its input depends on Wᵀ's output)."""
+    prog = _prog_mlp()
+    c, L, z, m = _limit_m(prog)
+    targets = np.array(_stats_mlp(z, m, np))
+    assert L[3, 3] > 0.3 and L[5, 5] > 0.1                                # the needed (first-of-class) pivots
+    assert abs(c[5, 3]) < 5e-3                                            # GIA at Wᵀ
+    assert abs(c[6, 5]) > 0.02                                            # Ż term at the second forward use of W
+    assert targets[2] > 0.1 and targets[4] > 1e-3                         # feature learning: ⟨x1, x̄1'⟩, Δh̄1
+    widths, seeds = (256, 1024, 4096), 6
+    errors = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(300 + width)
+        sims = np.array([_stats_mlp(*_run_m(prog, width, gen), torch) for _ in range(seeds)])
+        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 0.1))
+    errors = np.array(errors)
+    assert np.all(errors[-1] < 0.12), errors
+    assert np.all(errors[-1] < errors[0] / 2), errors
+    slope = np.polyfit(np.log(widths), np.log(errors.mean(axis=1)), 1)[0]
+    assert -0.8 < slope < -0.3, (slope, errors)
+
+
+def test_matrix_used_forward_twice_then_again_numeric():
+    """netsor_general_master_theorem on a program whose matrix W is used forward twice, then transposed, then forward
+    again: the pivots NonDegenerateG requires (uses 2, 3, 4 of W, incl. the second forward use, a residual pivot)
+    are positive, and the averages approach the limit row map (errors shrinking like n^-1/2)."""
+    prog = _prog_w3()
+    c, L, z, _ = _limit_m(prog)
+    assert L[2, 2] > 0.3 and L[3, 3] > 0.3 and L[4, 4] > 0.1              # needed pivots (3: a later-use pivot)
+    assert abs(c[5, 4]) > 0.02                                            # Ż term of W's last forward use
+    targets = np.array(_stats_w3(z, np))
+    widths, seeds = (256, 1024, 4096), 6
+    errors = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(500 + width)
+        sims = np.array([_stats_w3(_run_m(prog, width, gen)[0], torch) for _ in range(seeds)])
+        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 0.1))
+    errors = np.array(errors)
+    assert np.all(errors[-1] < 0.12), errors
+    assert np.all(errors[-1] < errors[0] / 2), errors
+
+
+def test_zdot_stein_numeric():
+    """netsor_moment_zdot_stein: the limit Ż coefficient c*_tk = E[ξ_t res_k(ξ)] equals E[∂res_k/∂ξ_t] (total
+    derivative of the row map with fixed limit parameters, by central differences on fresh Gaussian rows), for the
+    transposed use of W after TWO correlated forward uses (program `_prog_w3`: c*_42, c*_43), for W's last forward use
+    (c*_54) and for the SGD-step program (c*_65). Yang's form (not formalized): Σ_t c*_4t dir_t = Σ_j x~^j
+    E[∂x~^4/∂Ẑ_j], with x~^4 = 0.9 (tanh(g2) + g2 g3): c*_42 = 0.9 E[sech²(Z_2)] L*_22, c*_43 = 0."""
+    h = 1e-4
+    for prog, pairs in ((_prog_w3(), ((4, 2), (4, 3), (5, 4))), (_prog_mlp(), ((6, 5),))):
+        c, L, z, m = _limit_m(prog)
+        xi = np.random.default_rng(1).standard_normal((len(prog[0]), 400_000))
+        for k, t in pairs:
+            xp, xm = xi.copy(), xi.copy()
+            xp[t] += h
+            xm[t] -= h
+            deriv = float(np.mean((_rowmap_m(prog, L, c, m, xp)[1][k] - _rowmap_m(prog, L, c, m, xm)[1][k]) / (2 * h)))
+            assert abs(deriv - c[k, t]) < 6e-3, (k, t, deriv, c[k, t])
+    c, L, z, m = _limit_m(_prog_w3())
+    yang = 0.9 * float(np.mean(1 - np.tanh(z[2]) ** 2)) * L[2, 2]
+    assert abs(c[4, 2] - yang) < 5e-3 and abs(c[4, 2]) > 0.2, (c[4, 2], yang)
+    assert abs(c[4, 3]) < 5e-3
+
+
+def test_yang_form_numeric():
+    """netsor_yang_zdot on the transposed use g4 = Wᵀ(tanh(g2) + g2 g3) after TWO correlated forward uses of W
+    (`_prog_w3`): Yang's coefficients a (back substitution in the class Cholesky factor, c*_t = Σ_j a_j L_jt) equal
+    the expected derivatives of the residual along the dual directions w_j (Σ_s L_is w_j(s) = δ_ij, forward
+    substitution), by central differences on fresh rows, and match Yang's E[∂x~^4/∂Ẑ_j]: 0.9 E[sech²(Z_2) + Z_3]
+    for j = 2 and 0.9 E[Z_2] = 0 for j = 3."""
+    prog = _prog_w3()
+    c, L, z, m = _limit_m(prog)
+    S, k = (2, 3), 4
+    a = {}
+    for j in reversed(S):
+        a[j] = (c[k, j] - sum(a[i] * L[i, j] for i in S if i > j)) / L[j, j]
+    for t in S:                                                    # c*_t = Σ_j a_j L_jt
+        assert abs(c[k, t] - sum(a[j] * L[j, t] for j in S if j >= t)) < 1e-12
+    xi = np.random.default_rng(3).standard_normal((len(prog[0]), 400_000))
+    h = 1e-4
+    for j in S:
+        w = {}
+        for t in S:
+            w[t] = ((1.0 if t == j else 0.0) - sum(L[t, s] * w[s] for s in S if s < t)) / L[t, t]
+        for i in S:                                                # dual: Σ_s L_is w_j(s) = δ_ij
+            assert abs(sum(L[i, s] * w[s] for s in S if s <= i) - (1.0 if i == j else 0.0)) < 1e-12
+        xp, xm = xi.copy(), xi.copy()
+        for t in S:
+            xp[t] += h * w[t]
+            xm[t] -= h * w[t]
+        deriv = float(np.mean((_rowmap_m(prog, L, c, m, xp)[1][k] - _rowmap_m(prog, L, c, m, xm)[1][k]) / (2 * h)))
+        assert abs(deriv - a[j]) < 6e-3, (j, deriv, a[j])
+    assert abs(a[2] - 0.9 * float(np.mean(1 - np.tanh(z[2]) ** 2 + z[3]))) < 5e-3
+    assert abs(a[3]) < 5e-3
+
+
+# ----- T SGD steps of the MLP (`netsor_mlp_t_steps`): U, W and v trained, one training input -------------------
+
+T_STEPS, ETA_T = 2, 0.5
+
+
+def _tsteps_layout(T):
+    """The instruction layout of `Programs.GenX.tMat` / `tTr` / `tPhi` / `tPsi` (MlpTDefs.lean)."""
+    bsz = 2 * T + 3
+    K = 2 + bsz * (T + 1)
+    lay = dict(bsz=bsz, K=K, f=lambda t: 2 + T + bsz * t, b=lambda t: 2 + 2 * T + 2 + bsz * t,
+               out=lambda t: 2 + T + 1 + bsz * t, p=lambda r, t: 2 + r + bsz * t,
+               q=lambda r, t: 2 + T + 2 + r + bsz * t,
+               pos=lambda k: (k - 2) % bsz, step=lambda k: (k - 2) // bsz)
+    return lay
+
+
+def _prog_tsteps(T=T_STEPS):
+    """The T-step program: x1_t = act(h1_t) through W (forward, t <= T), δh2_t through Wᵀ (t < T); h1, h2, δh2 as in
+    `Programs.GenX.h1F`, `h2F`, `d2F`; moments ⟨x1_r, x1_t⟩, f_t, ⟨δh2_r, δh2_t⟩ on placeholder instructions."""
+    lay = _tsteps_layout(T)
+    K, pos, step = lay["K"], lay["pos"], lay["step"]
+    is_w = [k >= 2 and (pos(k) == T or (pos(k) == 2 * T + 2 and step(k) < T)) for k in range(K)]
+    mat = tuple(0 if is_w[k] else k + 1 for k in range(K))
+    tr = tuple(k >= 2 and pos(k) == 2 * T + 2 and step(k) < T for k in range(K))
+
+    def fns(lib):
+        return _lib_fns(lib)
+
+    def h1(g, m, t, lib):
+        act, dact, _ = fns(lib)
+        if t == 0:
+            return g[0]
+        s = t - 1
+        prev = h1(g, m, s, lib)
+        dx1 = g[lay["b"](s)] - ETA_T * sum((m[lay["q"](r, s)] * act(h1(g, m, r, lib)) for r in range(s)),
+                                          0 * g[0])
+        return prev - ETA_T * dx1 * dact(prev)
+
+    def h2(g, m, t, lib):
+        return g[lay["f"](t)] - ETA_T * sum((m[lay["p"](r, t)] * d2(g, m, r, lib) for r in range(t)), 0 * g[0])
+
+    def vt(g, m, t, lib):
+        act, _, dl = fns(lib)
+        return g[1] - ETA_T * sum((dl(m[lay["out"](s)]) * act(h2(g, m, s, lib)) for s in range(t)), 0 * g[0])
+
+    def d2(g, m, t, lib):
+        _, dact, dl = fns(lib)
+        return dl(m[lay["out"](t)]) * vt(g, m, t, lib) * dact(h2(g, m, t, lib))
+
+    def inputs(g, m, k, n, lib):
+        act, _, _ = fns(lib)
+        if k >= 2 and pos(k) == T:
+            return act(h1(g, m, step(k), lib))
+        if k >= 2 and pos(k) == 2 * T + 2 and step(k) < T:
+            return d2(g, m, step(k), lib)
+        return _ones(n, lib)
+
+    def moments(g, m, b, lib):
+        act, _, _ = fns(lib)
+        if b < 2:
+            return None
+        p, t = pos(b), step(b)
+        if p < T and p < t:
+            return act(h1(g, m, p, lib)) * act(h1(g, m, t, lib))
+        if p == T + 1:
+            return vt(g, m, t, lib) * act(h2(g, m, t, lib))
+        if T + 2 <= p < 2 * T + 2 and p - (T + 2) < t:
+            return d2(g, m, p - (T + 2), lib) * d2(g, m, t, lib)
+        return None
+    return mat, tr, (1.0,) * K, inputs, moments
+
+
+def _run_tsteps(T, n, gen, keep=False):
+    """The executed T-step program at width n: W (one n x n matrix) and the initial vectors g0 = A1/√n, g1 = C1/√n by
+    the executed op; the placeholder G-vars (fresh matrices, constant input) are never read by an input or a moment,
+    so they are left at 0 (their law does not enter any statistic)."""
+    mat, tr, sig, inputs, _ = prog = _prog_tsteps(T)
+    K = len(mat)
+    w = torch.randn(n, n, generator=gen, dtype=D)
+    g, m = [], []
+    for k in range(K):
+        m.append(_moment(prog, g, m, k, torch))
+        if k < 2:
+            a = torch.randn(n, n, generator=gen, dtype=D)
+            g.append(torch_ops.linear(_ones(n, torch), a, 1, 1, factor=1 / math.sqrt(n)))
+        elif mat[k] == 0:
+            g.append(torch_ops.linear(sig[k] * inputs(g, m, k, n, torch), w, 1, 1, factor=1 / math.sqrt(n),
+                                      transpose=tr[k]))
+        else:
+            g.append(torch.zeros(n, dtype=D))
+    m.append(_moment(prog, g, m, K, torch))
+    return (g, m, w) if keep else (g, m)
+
+
+def _stats_tsteps(T, g, m):
+    lay = _tsteps_layout(T)
+    return [m[lay["out"](t)] for t in range(T + 1)] + [m[lay["p"](0, 1)], m[lay["q"](0, 1)],
+                                                       float((g[lay["f"](1)] ** 2).mean()),
+                                                       float((g[lay["b"](1)] ** 2).mean()),
+                                                       float((g[lay["f"](T)] * g[lay["f"](0)]).mean())]
+
+
+def test_tsteps_program_is_sgd():
+    """The program of `netsor_mlp_t_steps` IS T μP SGD steps (lr η n on U, W and v, logistic loss; proved in Lean, `netsor_mlp_t_steps_executed`): with the
+    program's arrays as weights (U = g0, v = g1, W), torch autograd's training gives the outputs f_t = m[out(t)] at
+    every step t <= T, up to rounding (W_t is never formed in the program: W_t = W_0 − η Σ δh2_s x1_sᵀ/√n)."""
+    T, n = 3, 200
+    lay = _tsteps_layout(T)
+    g, m, w = _run_tsteps(T, n, torch.Generator().manual_seed(9), keep=True)
+    U, W, v = g[0].clone().requires_grad_(True), w.clone().requires_grad_(True), g[1].clone().requires_grad_(True)
+    for t in range(T + 1):
+        h2 = torch_ops.linear(torch.tanh(U), W, 1, 1, factor=1 / math.sqrt(n))
+        f = (v * torch.tanh(h2)).sum() / n
+        assert abs(float(f.detach()) - m[lay["out"](t)]) < 1e-9, (t, float(f.detach()), m[lay["out"](t)])
+        if t < T:
+            gU, gW, gv = torch.autograd.grad(torch.nn.functional.softplus(-f), (U, W, v))
+            with torch.no_grad():
+                U = (U - ETA_T * n * gU).requires_grad_(True)
+                W = (W - ETA_T * n * gW).requires_grad_(True)
+                v = (v - ETA_T * n * gv).requires_grad_(True)
+    assert abs(m[lay["out"](T)] - m[lay["out"](0)]) > 1e-3                 # training moved the output
+
+
+def test_tsteps_limit_numeric():
+    """netsor_mlp_t_steps (T = 2): the outputs f_0, f_1, f_2, the update inner products ⟨x1_0, x1_1⟩, ⟨δh2_0, δh2_1⟩
+    and averages of W's outputs approach the limit row map (errors shrinking like n^-1/2); every pivot NonDegenerateG
+    needs (the forward and transposed uses of W at steps 0 and 1: later-use pivots from step 1 on) is positive."""
+    T = T_STEPS
+    lay = _tsteps_layout(T)
+    prog = _prog_tsteps(T)
+    c, L, z, m = _limit_m(prog, samples=400_000)
+    for k in (lay["f"](0), lay["b"](0), lay["f"](1), lay["b"](1)):
+        assert L[k, k] > 0.05, (k, L[k, k])
+    targets = np.array(_stats_tsteps(T, z, m))
+    assert abs(targets[2] - targets[0]) > 0.02                              # the output moves along training
+    widths, seeds = (256, 1024, 4096), 6
+    errors = []
+    for width in widths:
+        gen = torch.Generator().manual_seed(700 + width)
+        sims = np.array([_stats_tsteps(T, *_run_tsteps(T, width, gen)) for _ in range(seeds)])
+        errors.append(np.sqrt(np.mean((sims - targets) ** 2, axis=0)) / np.maximum(np.abs(targets), 0.1))
+    errors = np.array(errors)
+    assert np.all(errors[-1] < 0.12), errors
+    assert np.all(errors[-1] < errors[0] / 2), errors

@@ -379,6 +379,10 @@ def MUL_FORWARD : Claim :=
 def MUL_LOWER_GLU : Claim :=
   { name := "mul_lower_glu", terms := [[("a", (1 : Rat)), ("b", (1 : Rat))]], constants := [] }
 
+/-- `netsor_first_use_pivot` -/
+def NETSOR_FIRST_USE_PIVOT : Claim :=
+  { name := "netsor_first_use_pivot", terms := [], constants := [] }
+
 /-- `netsor_general_master_theorem` -/
 def NETSOR_GENERAL_MASTER_THEOREM : Claim :=
   { name := "netsor_general_master_theorem", terms := [], constants := [] }
@@ -395,9 +399,41 @@ def NETSOR_GENERAL_SPECIAL_CASES : Claim :=
 def NETSOR_HYPOTHESES_SATISFIABLE : Claim :=
   { name := "netsor_hypotheses_satisfiable", terms := [], constants := [] }
 
+/-- `netsor_later_use_pivot` -/
+def NETSOR_LATER_USE_PIVOT : Claim :=
+  { name := "netsor_later_use_pivot", terms := [], constants := [] }
+
 /-- `netsor_master_theorem` -/
 def NETSOR_MASTER_THEOREM : Claim :=
   { name := "netsor_master_theorem", terms := [], constants := [] }
+
+/-- `netsor_mlp_sgd_step_executed` -/
+def NETSOR_MLP_SGD_STEP_EXECUTED : Claim :=
+  { name := "netsor_mlp_sgd_step_executed", terms := [], constants := [] }
+
+/-- `netsor_mlp_sgd_step_limit` -/
+def NETSOR_MLP_SGD_STEP_LIMIT : Claim :=
+  { name := "netsor_mlp_sgd_step_limit", terms := [], constants := [] }
+
+/-- `netsor_mlp_tanh_logistic` -/
+def NETSOR_MLP_TANH_LOGISTIC : Claim :=
+  { name := "netsor_mlp_tanh_logistic", terms := [], constants := [] }
+
+/-- `netsor_mlp_t_steps` -/
+def NETSOR_MLP_T_STEPS : Claim :=
+  { name := "netsor_mlp_t_steps", terms := [], constants := [] }
+
+/-- `netsor_mlp_t_steps_executed` -/
+def NETSOR_MLP_T_STEPS_EXECUTED : Claim :=
+  { name := "netsor_mlp_t_steps_executed", terms := [], constants := [] }
+
+/-- `netsor_moment_master_theorem` -/
+def NETSOR_MOMENT_MASTER_THEOREM : Claim :=
+  { name := "netsor_moment_master_theorem", terms := [], constants := [] }
+
+/-- `netsor_moment_zdot_stein` -/
+def NETSOR_MOMENT_ZDOT_STEIN : Claim :=
+  { name := "netsor_moment_zdot_stein", terms := [], constants := [] }
 
 /-- `netsor_resample_law` -/
 def NETSOR_RESAMPLE_LAW : Claim :=
@@ -426,6 +462,10 @@ def NETSOR_TRANSPOSE_ZDOT : Claim :=
 /-- `netsor_used_once_from_reuse` -/
 def NETSOR_USED_ONCE_FROM_REUSE : Claim :=
   { name := "netsor_used_once_from_reuse", terms := [], constants := [] }
+
+/-- `netsor_yang_zdot` -/
+def NETSOR_YANG_ZDOT : Claim :=
+  { name := "netsor_yang_zdot", terms := [], constants := [] }
 
 /-- `newton_schulz_band` -/
 def NEWTON_SCHULZ_BAND : Claim :=
@@ -539,6 +579,10 @@ def ROTATED_PAIRING : Claim :=
 def ROTATED_RANK_ONE : Claim :=
   { name := "rotated_rank_one", terms := [], constants := [] }
 
+/-- `rule_model_evaluate_sound` -/
+def RULE_MODEL_EVALUATE_SOUND : Claim :=
+  { name := "rule_model_evaluate_sound", terms := [], constants := [] }
+
 /-- `rule_model_forward_graph_from_claims` -/
 def RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS : Claim :=
   { name := "rule_model_forward_graph_from_claims", terms := [], constants := [] }
@@ -650,6 +694,22 @@ def SPHERE_WALK_COSINE : Claim :=
 /-- `sum_of_mean_plus_noise` -/
 def SUM_OF_MEAN_PLUS_NOISE : Claim :=
   { name := "sum_of_mean_plus_noise", terms := [[("size", (1 : Rat)), ("mean", (1 : Rat))], [("size", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
+
+/-- `training_adam_multistep_limit` -/
+def TRAINING_ADAM_MULTISTEP_LIMIT : Claim :=
+  { name := "training_adam_multistep_limit", terms := [], constants := [] }
+
+/-- `training_adam_step_limit` -/
+def TRAINING_ADAM_STEP_LIMIT : Claim :=
+  { name := "training_adam_step_limit", terms := [], constants := [] }
+
+/-- `training_batch_sgd_limit` -/
+def TRAINING_BATCH_SGD_LIMIT : Claim :=
+  { name := "training_batch_sgd_limit", terms := [], constants := [] }
+
+/-- `training_multistep_mup_limit` -/
+def TRAINING_MULTISTEP_MUP_LIMIT : Claim :=
+  { name := "training_multistep_mup_limit", terms := [], constants := [] }
 
 /-- `training_step_exact` -/
 def TRAINING_STEP_EXACT : Claim :=

@@ -18,7 +18,16 @@
    `Umat` (the unrevealed part Π_Y W Π_X), `LawG` (exact resampling), `RowBasic` / `RowAlg` (the resampled
    program is the row map with empirical parameters), `RowLoc` (the row map is locally uniformly
    pseudo-Lipschitz), `RowCvp` (convergence of the parameters, the master theorem), `Special` (stages 2 and 3
-   as special cases), `Example` (the hypotheses are satisfiable; GIA fails under them)). -/
+   as special cases), `Example` (the hypotheses are satisfiable; GIA fails under them); `General/X/` (NETSOR⊤+,
+   scalar moments as coefficients: `Base`..`LawG` (exact resampling for an abstract measurable input map),
+   `MDefs`, `MMom` (moments), `MRowBasic` / `MRowAlg` (row map with stored moments), `MRowLoc`, `MRowCvp` (the
+   NETSOR⊤+ master theorem and moment convergence), `MlpDefs` / `MlpStep` (first-of-class pivots; one μP SGD step
+   of an MLP with an n x n hidden matrix; the hypotheses are weakened to act' ≢ 0, ℓ'(0) ≠ 0), `MlpNet` (the program IS
+   the executed SGD step: gradients by HasDerivAt, forward and backward through `Ops.linear` / `Ops.linearT`),
+   `MlpTanh` (tanh with the logistic or squared loss discharges every hypothesis; the executed output converges),
+   `MStein` (Stein form of the Ż coefficients, any number of uses), `MPivot` (causality of the row map, Gram-Schmidt
+   in L², the later-use pivot lemma), `MlpTDefs` / `MlpT` (T SGD steps of the MLP, U, W and v trained: nondegeneracy by
+   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MlpTExec` (the T-step program is T executed SGD steps))). -/
 import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Programs.Examples
@@ -26,6 +35,12 @@ import TensorEngine.Proofs.Programs.Transpose.MasterT
 import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.Programs.K4
 import TensorEngine.Proofs.Programs.General.Example
+import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Programs.General.X.MStein
+import TensorEngine.Proofs.Programs.General.X.MlpTanh
+import TensorEngine.Proofs.Programs.General.X.MlpT
+import TensorEngine.Proofs.Programs.General.X.MYang
+import TensorEngine.Proofs.Programs.General.X.MlpTExec
 import TensorEngine.Proofs.Programs.Training.Claims
 
 open MeasureTheory ProbabilityTheory
@@ -94,6 +109,58 @@ theorem netsor_hypotheses_satisfiable_identity_holds : netsor_hypotheses_satisfi
   ⟨fun σ φ h0 h1 hσ0 hσ1 => Programs.nonDegenerateG_example σ φ h0 h1 hσ0 hσ1,
     fun σ φ h0 h1 h2 hσ0 hσ1 => Programs.gia_fails_example σ φ h0 h1 h2 hσ0 hσ1⟩
 
+theorem netsor_moment_master_theorem_identity_holds : netsor_moment_master_theorem_identity := by
+  intro M mat tr σ φ ψ hφ hψ K hND
+  exact ⟨fun f L p hf ε hε => Programs.GenX.netsorGenM_master mat tr σ hφ hψ K hND f L p hf ε hε,
+    fun b hb ε hε => Programs.GenX.netsorGenM_moments mat tr σ hφ hψ K hND hb ε hε⟩
+
+theorem netsor_first_use_pivot_identity_holds : netsor_first_use_pivot_identity := by
+  intro M mat tr σ φ ψ hφ K u hfirst
+  exact Programs.GenX.pivot_first_ne_iff mat tr σ φ ψ hφ hfirst
+
+theorem netsor_moment_zdot_stein_identity_holds : netsor_moment_zdot_stein_identity := by
+  intro M mat tr σ φ ψ hφ K k t htk hc
+  exact ⟨Programs.GenX.zdotStar_eq_cov mat tr σ ψ hφ htk hc,
+    fun hφd => Programs.GenX.zdotGM_stein mat tr σ ψ hφ hφd htk hc⟩
+
+theorem netsor_mlp_sgd_step_limit_identity_holds : netsor_mlp_sgd_step_limit_identity := by
+  intro act dact dl ρ s η ha hd hl hact hdact hdl
+  exact Programs.GenX.mlp_step_limit ρ s η ha hd hl hact hdact hdl
+
+theorem netsor_mlp_sgd_step_executed_identity_holds : netsor_mlp_sgd_step_executed_identity := by
+  intro act dact dl ℓ ρ s η hact hℓ
+  exact ⟨fun W U v x => ⟨fun i => Programs.GenX.netGradV_hasDerivAt hℓ W U v x i,
+      fun i j => Programs.GenX.netGradW_hasDerivAt hact hℓ W U v x i j,
+      fun i j => Programs.GenX.netGradU_hasDerivAt hact hℓ W U v x i j⟩,
+    fun Ws => Programs.GenX.net_step_eq_program act dact dl ρ s η Ws⟩
+
+theorem netsor_later_use_pivot_identity_holds : netsor_later_use_pivot_identity := by
+  intro M mat tr σ φ ψ hφ K u hu hprev
+  exact ⟨Programs.GenX.pivot_sq_eq mat tr σ ψ hφ hu hprev,
+    fun hju hj hdep => Programs.GenX.pivot_ne_of_dep mat tr σ ψ hφ hu hju hprev hj hdep⟩
+
+theorem netsor_mlp_t_steps_identity_holds : netsor_mlp_t_steps_identity :=
+  ⟨fun act dact dl η T ha hd hl hη hinj hdact hdact2 hdl hbd =>
+    Programs.GenX.mlpT_limit ha hd hl hη hinj hdact hdact2 hdl hbd, Programs.GenX.tanh_logistic_T_hyps⟩
+
+theorem netsor_yang_zdot_identity_holds : netsor_yang_zdot_identity := by
+  intro M mat tr σ φ ψ hφ K k hK hpiv
+  exact ⟨fun i hi hic j => Programs.GenX.yangW_dual hpiv hi hic j,
+    fun t ht htc => Programs.GenX.zdotC_eq_sum hpiv ht htc,
+    fun ξ => Programs.GenX.yang_form hφ hK hpiv ξ,
+    fun j hj hjc => Programs.GenX.yangA_eq_cov hφ hpiv hj hjc,
+    fun hφd j hj hjc => Programs.GenX.yangA_eq_deriv hφ hφd hpiv hj hjc⟩
+
+theorem netsor_mlp_t_steps_executed_identity_holds : netsor_mlp_t_steps_executed_identity := by
+  intro act dact dl η T
+  exact ⟨fun Ws t ht => Programs.GenX.tState_out ht,
+    fun ha hd hl hη hinj hdact hdact2 hdl hbd t ht ε hε =>
+      Programs.GenX.tExec_out_limit ha hd hl hη hinj hdact hdact2 hdl hbd ht ε hε⟩
+
+theorem netsor_mlp_tanh_logistic_identity_holds : netsor_mlp_tanh_logistic_identity :=
+  ⟨Programs.GenX.tanh_logistic_hyps, fun y hy => Programs.GenX.squared_loss_hyps y hy,
+    fun ρ s η ε hε => Programs.GenX.tanh_logistic_out_after_limit ρ s η ε hε⟩
+
 theorem training_step_exact_identity_holds : training_step_exact_identity :=
   Programs.Training.training_step_exact
 
@@ -102,5 +169,17 @@ theorem training_step_mup_limit_identity_holds : training_step_mup_limit_identit
 
 theorem training_step_ntk_contrast_identity_holds : training_step_ntk_contrast_identity :=
   Programs.Training.training_step_ntk_contrast
+
+theorem training_multistep_mup_limit_identity_holds : training_multistep_mup_limit_identity :=
+  Programs.Training.training_multistep_mup_limit
+
+theorem training_adam_step_limit_identity_holds : training_adam_step_limit_identity :=
+  Programs.Training.training_adam_step_limit
+
+theorem training_batch_sgd_limit_identity_holds : training_batch_sgd_limit_identity :=
+  Programs.Training.training_batch_sgd_limit
+
+theorem training_adam_multistep_limit_identity_holds : training_adam_multistep_limit_identity :=
+  Programs.Training.training_adam_multistep_limit
 
 end TensorEngine

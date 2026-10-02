@@ -27,6 +27,10 @@
                                                   `strict=1`: fail on a violated `require_le`.
                                                   Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p;...>
                                                   streams=<name>opt|...|->` or `error <message>`.
+     sweep_builtin      name strict            -> the same for a graph defined in Lean (`Rules/Examples.lean`):
+                                                  name `mlp2_relu_adam` (`Mlp2.ops`, one input) or
+                                                  `attn_plain_adam` (`Attn.ops`, one input) or `deep_adam`
+                                                  (`Deep.ops`, one input)
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions (opt), norm_kind, over (opt), keys (opt), depth (opt), dilution (opt), normalized,
      same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name).
@@ -38,7 +42,7 @@
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
-import TensorEngine.Rules.Sweep
+import TensorEngine.Rules.Examples
 
 namespace TensorEngine.Rules.Protocol
 
@@ -190,11 +194,16 @@ def showStreams (S : Streams) : String :=
   if S.isEmpty then "-" else "|".intercalate (S.map fun (k, v) => s!"{k}>{showOpt v}")
 
 def answerSweep (f : Fields) : Except String String := do
-  let enc := str f "ops" "-"
-  let ops ← if enc == "-" then pure [] else (enc.splitOn ",").mapM parseGOp
-  let nIn ← match (str f "n_in" "0").toNat? with
-    | some n => pure n
-    | none => throw "bad n_in"
+  let name := str f "name" "-"
+  let (ops, nIn) ← if name == "mlp2_relu_adam" then pure (Mlp2.ops, 1)
+    else if name == "attn_plain_adam" then pure (Attn.ops, 1)
+    else if name == "deep_adam" then pure (Deep.ops, 1) else do
+    let enc := str f "ops" "-"
+    let ops ← if enc == "-" then pure [] else (enc.splitOn ",").mapM parseGOp
+    let nIn ← match (str f "n_in" "0").toNat? with
+      | some n => pure n
+      | none => throw "bad n_in"
+    pure (ops, nIn)
   match evaluateStreams (bool f "strict") ops (inputVals nIn) MAX_STREAM_ITERATIONS [] 0 with
   | some (vals, S, conv, k) =>
     let vs := if vals.isEmpty then "-" else ";".intercalate (vals.map showVal)
@@ -233,7 +242,7 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
   if fn == "init_gain" then
     return runRule (pure [some (initGain (← mono f "size"))])
-  if fn == "sweep" then
+  if fn == "sweep" || fn == "sweep_builtin" then
     return ← answerSweep f
   if fn == "prune" then
     return runRule (pure ((prune (← list f "terms")).map some))

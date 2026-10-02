@@ -36,9 +36,62 @@ theorem get_filterMap (L : List String) (v : String → Rat) (x : String) :
       · subst hx; simp
       · simp [hx, Ne.symm hx]
 
+theorem perm_insertSorted (a : String) : ∀ l : List String, (insertSorted a l).Perm (a :: l)
+  | [] => List.Perm.refl _
+  | b :: bs => by
+    unfold insertSorted
+    split
+    · exact ((perm_insertSorted a bs).cons b).trans (List.Perm.swap a b bs)
+    · exact List.Perm.refl _
+
+theorem perm_isort : ∀ l : List String, (isort l).Perm l
+  | [] => List.Perm.refl _
+  | a :: as => (perm_insertSorted a (isort as)).trans ((perm_isort as).cons a)
+
+theorem sorted_insertSorted (a : String) :
+    ∀ l : List String, l.Pairwise (· ≤ ·) → (insertSorted a l).Pairwise (· ≤ ·)
+  | [] => fun _ => List.pairwise_singleton _ a
+  | b :: bs => fun h => by
+    unfold insertSorted
+    split
+    · rename_i hba
+      have hba' : b < a := by simpa using hba
+      refine List.pairwise_cons.2 ⟨?_, sorted_insertSorted a bs h.of_cons⟩
+      intro c hc
+      rcases List.mem_cons.mp ((perm_insertSorted a bs).subset hc) with rfl | hc
+      · exact le_of_lt hba'
+      · exact (List.pairwise_cons.1 h).1 c hc
+    · rename_i hba
+      have hab : a ≤ b := not_lt.1 (fun h' => hba (decide_eq_true h'))
+      refine List.pairwise_cons.2 ⟨?_, h⟩
+      intro c hc
+      rcases List.mem_cons.mp hc with rfl | hc
+      · exact hab
+      · exact le_trans hab ((List.pairwise_cons.1 h).1 c hc)
+
+theorem sorted_isort : ∀ l : List String, (isort l).Pairwise (· ≤ ·)
+  | [] => List.Pairwise.nil
+  | a :: as => sorted_insertSorted a _ (sorted_isort as)
+
+/-- The kernel-reducible sort equals the previous merge sort (both sort the same duplicate-free list by `≤`). -/
+theorem sortAxes_eq_merge (L : List String) : sortAxes L = sortAxesMerge L := by
+  unfold sortAxes sortAxesMerge
+  have hm := List.pairwise_mergeSort (le := fun a b : String => !decide (b < a))
+    (fun a b c hab hbc => by
+      simp only [Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_false_iff_not, not_lt] at *
+      exact le_trans hab hbc)
+    (fun a b => by
+      by_cases h : b < a
+      · simp [h, le_of_lt h, not_lt.2 (le_of_lt h)]
+      · simp [h])
+    L.eraseDups
+  refine List.Perm.eq_of_pairwise' (r := (· ≤ ·)) (sorted_isort _) ?_
+    ((perm_isort _).trans (List.mergeSort_perm _ _).symm)
+  exact hm.imp fun {a b} h => not_lt.1 fun h' => by rw [decide_eq_true h'] at h; exact absurd h (by decide)
+
 theorem mem_sortAxes (L : List String) (x : String) : x ∈ sortAxes L ↔ x ∈ L := by
   unfold sortAxes
-  rw [List.mem_mergeSort, List.mem_eraseDups]
+  rw [(perm_isort _).mem_iff, List.mem_eraseDups]
 
 theorem get_build (L : List String) (f : String → Rat) (x : String) :
     get (build L f) x = if x ∈ L then f x else 0 := by

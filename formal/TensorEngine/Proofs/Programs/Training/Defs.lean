@@ -180,4 +180,145 @@ def adamFeat {d : ℕ} (φ' : ℝ → ℝ) (η ε χ : ℝ) (ξ ξ' : Fin d → 
   -(η * ((∑ j, adamDir ε (χ * (vrow r * φ' (hrow ξ r)) * (ξ j * (1 / Real.sqrt d))) * ξ' j)
         * (1 / Real.sqrt d)))
 
+/-! ### Row programs and batch SGD -/
+
+/-- The limit of a row program (`Training/RowProg.lean`): θ*_p = g_p(E F_p(θ*_0, ..., θ*_(p-1))),
+    the expectation under the row law N(0, I_k). -/
+def progStar {k : ℕ} (g : ℕ → ℝ → ℝ) (F : ℕ → (ℕ → ℝ) → (Fin k → ℝ) → ℝ) (p : ℕ) : ℝ :=
+  g p (∫ r, F p (fun s => if _h : s < p then progStar g F s else 0) r ∂(stdPi k))
+termination_by p
+
+/-- The pre-activation of an input-weight row u on input x: (Σ_j u_j x_j)/√d. -/
+def hu {d : ℕ} (u x : Fin d → ℝ) : ℝ := (∑ j, u j * x j) * (1 / Real.sqrt d)
+
+/-- Input weights after one μP SGD step on the batch ξ_0, ..., ξ_(B-1) (gradient of the mean loss
+    (1/B) Σ_b ℓ_b(f(ξ_b)), per-sample loss derivatives `dloss b`). -/
+def stepUB {n d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (m lr : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) : Fin n → Fin d → ℝ :=
+  fun i j => U i j - lr * ((∑ b ∈ Finset.range B, gradU φ' m (dloss b (out φ m U v (ξs b))) U v (ξs b) i j) / B)
+
+/-- Readout after one μP SGD step on the batch. -/
+def stepVB {n d : ℕ} (φ : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (m lr : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) : Fin n → ℝ :=
+  fun i => v i - lr * ((∑ b ∈ Finset.range B, gradV φ m (dloss b (out φ m U v (ξs b))) U (ξs b) i) / B)
+
+/-- The network after t μP SGD steps on the batch (m = 1/n, lr = η n). -/
+def trajB {n d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (η : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (E : Fin n → Fin (d + 1) → ℝ) : ℕ → (Fin n → Fin d → ℝ) × (Fin n → ℝ)
+  | 0 => (Ue E, ve E)
+  | t + 1 =>
+    (stepUB φ φ' dloss (1 / n) (η * n) B ξs (trajB φ φ' dloss η B ξs E t).1 (trajB φ φ' dloss η B ξs E t).2,
+     stepVB φ dloss (1 / n) (η * n) B ξs (trajB φ φ' dloss η B ξs E t).1 (trajB φ φ' dloss η B ξs E t).2)
+
+/-- The realised loss gradients, one per (step, sample): index p = t B + b. -/
+def chiHatB {n d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (η : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (E : Fin n → Fin (d + 1) → ℝ) (p : ℕ) : ℝ :=
+  dloss (p % B) (out φ (1 / n) (trajB φ φ' dloss η B ξs E (p / B)).1 (trajB φ φ' dloss η B ξs E (p / B)).2
+    (ξs (p % B)))
+
+/-- The per-row state (input-weight row, readout) after t batch SGD steps given the loss gradients θ. -/
+def rsB {d : ℕ} (φ φ' : ℝ → ℝ) (η : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) :
+    ℕ → (ℕ → ℝ) → (Fin (d + 1) → ℝ) → (Fin d → ℝ) × ℝ
+  | 0, _, r => (Fin.init r, vrow r)
+  | t + 1, θ, r =>
+    (fun j => (rsB φ φ' η B ξs t θ r).1 j - η * ((∑ b ∈ Finset.range B, θ (t * B + b)
+        * ((rsB φ φ' η B ξs t θ r).2 * φ' (hu (rsB φ φ' η B ξs t θ r).1 (ξs b))) * (ξs b j * (1 / Real.sqrt d))) / B),
+     (rsB φ φ' η B ξs t θ r).2 - η * ((∑ b ∈ Finset.range B, θ (t * B + b)
+        * φ (hu (rsB φ φ' η B ξs t θ r).1 (ξs b))) / B))
+
+/-- The summand of the training output on sample p % B at step p / B. -/
+def fRowB {d : ℕ} (φ φ' : ℝ → ℝ) (η : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) (p : ℕ) (θ : ℕ → ℝ)
+    (r : Fin (d + 1) → ℝ) : ℝ :=
+  (rsB φ φ' η B ξs (p / B) θ r).2 * φ (hu (rsB φ φ' η B ξs (p / B) θ r).1 (ξs (p % B)))
+
+/-- The limit loss gradients of batch SGD: χ̊_p = ℓ'_(p % B)(E fRowB p χ̊). -/
+def thetaStarB {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (η : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) : ℕ → ℝ :=
+  progStar (fun p => dloss (p % B)) (fRowB φ φ' η B ξs)
+
+/-! ### Adam, T steps, batch -/
+
+/-- The shipped Adam update (`torch_precond._adam`) at step count t from the moments m, w:
+    (m / (1 − β₁^t)) / (√(w / (1 − β₂^t)) + ε). -/
+def adamUpd (β₁ β₂ ε : ℝ) (t : ℕ) (m w : ℝ) : ℝ := (m / (1 - β₁ ^ t)) / (Real.sqrt (w / (1 - β₂ ^ t)) + ε)
+
+/-- The executed network with its Adam moments (entrywise). -/
+structure AdamNet (n d : ℕ) where
+  U : Fin n → Fin d → ℝ
+  mU : Fin n → Fin d → ℝ
+  wU : Fin n → Fin d → ℝ
+  v : Fin n → ℝ
+  mv : Fin n → ℝ
+  wv : Fin n → ℝ
+
+/-- Batch gradient of the input weights (gradient of the mean loss). -/
+def gradUB {n d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (m : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) : Fin n → Fin d → ℝ :=
+  fun i j => (∑ b ∈ Finset.range B, gradU φ' m (dloss b (out φ m U v (ξs b))) U v (ξs b) i j) / B
+
+/-- Batch gradient of the readout. -/
+def gradVB {n d : ℕ} (φ : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (m : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (U : Fin n → Fin d → ℝ) (v : Fin n → ℝ) : Fin n → ℝ :=
+  fun i => (∑ b ∈ Finset.range B, gradV φ m (dloss b (out φ m U v (ξs b))) U (ξs b) i) / B
+
+/-- t μP Adam steps on the batch (readout multiplier 1/n, lr η, eps ε/n on both tensors, moments from 0). -/
+def trajA {n d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (E : Fin n → Fin (d + 1) → ℝ) : ℕ → AdamNet n d
+  | 0 => ⟨Ue E, fun _ _ => 0, fun _ _ => 0, ve E, fun _ => 0, fun _ => 0⟩
+  | t + 1 =>
+    let S := trajA φ φ' dloss η ε β₁ β₂ B ξs E t
+    let gU := gradUB φ φ' dloss (1 / n) B ξs S.U S.v
+    let gv := gradVB φ dloss (1 / n) B ξs S.U S.v
+    let mU := fun i j => β₁ * S.mU i j + (1 - β₁) * gU i j
+    let wU := fun i j => β₂ * S.wU i j + (1 - β₂) * (gU i j * gU i j)
+    let mv := fun i => β₁ * S.mv i + (1 - β₁) * gv i
+    let wv := fun i => β₂ * S.wv i + (1 - β₂) * (gv i * gv i)
+    ⟨fun i j => S.U i j - η * adamUpd β₁ β₂ (ε / n) (t + 1) (mU i j) (wU i j), mU, wU,
+     fun i => S.v i - η * adamUpd β₁ β₂ (ε / n) (t + 1) (mv i) (wv i), mv, wv⟩
+
+/-- The realised loss gradients of the Adam run, index p = t B + b. -/
+def chiHatA {n d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ)
+    (E : Fin n → Fin (d + 1) → ℝ) (p : ℕ) : ℝ :=
+  dloss (p % B) (out φ (1 / n) (trajA φ φ' dloss η ε β₁ β₂ B ξs E (p / B)).U
+    (trajA φ φ' dloss η ε β₁ β₂ B ξs E (p / B)).v (ξs (p % B)))
+
+/-- The per-row Adam state, moments rescaled to Θ(1): m = n m_exec, N = n √w_exec. -/
+structure AdamRow (d : ℕ) where
+  u : Fin d → ℝ
+  m : Fin d → ℝ
+  N : Fin d → ℝ
+  v : ℝ
+  mv : ℝ
+  Nv : ℝ
+
+/-- The per-row Adam recursion given the loss gradients θ (index t B + b). -/
+def rsA {d : ℕ} (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) :
+    ℕ → (ℕ → ℝ) → (Fin (d + 1) → ℝ) → AdamRow d
+  | 0, _, r => ⟨Fin.init r, fun _ => 0, fun _ => 0, vrow r, 0, 0⟩
+  | t + 1, θ, r =>
+    let S := rsA φ φ' η ε β₁ β₂ B ξs t θ r
+    let gu := fun j => (∑ b ∈ Finset.range B, θ (t * B + b) * (S.v * φ' (hu S.u (ξs b)))
+        * (ξs b j * (1 / Real.sqrt d))) / B
+    let gv := (∑ b ∈ Finset.range B, θ (t * B + b) * φ (hu S.u (ξs b))) / B
+    let m := fun j => β₁ * S.m j + (1 - β₁) * gu j
+    let N := fun j => Real.sqrt (β₂ * S.N j ^ 2 + (1 - β₂) * gu j ^ 2)
+    let mv := β₁ * S.mv + (1 - β₁) * gv
+    let Nv := Real.sqrt (β₂ * S.Nv ^ 2 + (1 - β₂) * gv ^ 2)
+    ⟨fun j => S.u j - η * ((m j / (1 - β₁ ^ (t + 1))) / (N j / Real.sqrt (1 - β₂ ^ (t + 1)) + ε)), m, N,
+     S.v - η * ((mv / (1 - β₁ ^ (t + 1))) / (Nv / Real.sqrt (1 - β₂ ^ (t + 1)) + ε)), mv, Nv⟩
+
+/-- The summand of the training output on sample p % B at step p / B (Adam run). -/
+def fRowA {d : ℕ} (φ φ' : ℝ → ℝ) (η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) (p : ℕ) (θ : ℕ → ℝ)
+    (r : Fin (d + 1) → ℝ) : ℝ :=
+  (rsA φ φ' η ε β₁ β₂ B ξs (p / B) θ r).v * φ (hu (rsA φ φ' η ε β₁ β₂ B ξs (p / B) θ r).u (ξs (p % B)))
+
+/-- The limit loss gradients of the Adam run. -/
+def thetaStarA {d : ℕ} (φ φ' : ℝ → ℝ) (dloss : ℕ → ℝ → ℝ) (η ε β₁ β₂ : ℝ) (B : ℕ) (ξs : ℕ → Fin d → ℝ) :
+    ℕ → ℝ :=
+  progStar (fun p => dloss (p % B)) (fRowA φ φ' η ε β₁ β₂ B ξs)
+
+/-- The bound |m| ≤ K_t N of Adam's moments: K_0 = 0, K_(t+1) = β₁ K_t / √β₂ + (1 − β₁)/√(1 − β₂). -/
+def momK (β₁ β₂ : ℝ) : ℕ → ℝ
+  | 0 => 0
+  | t + 1 => β₁ * momK β₁ β₂ t / Real.sqrt β₂ + (1 - β₁) / Real.sqrt (1 - β₂)
+
 end TensorEngine.Programs.Training

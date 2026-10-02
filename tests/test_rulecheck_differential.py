@@ -448,6 +448,14 @@ def collect() -> tuple[dict, list[str]]:
                 _record(args, queries)
                 q, expected = _sweep_query(args)
                 assert queries.setdefault(q, expected) == expected, q
+    # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
+    # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
+    _, expected = _sweep_query(_final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
+    queries[_query("sweep_builtin", {"name": "mlp2_relu_adam", "strict": "0"})] = expected
+    _, expected = _sweep_query(_final_evaluation(GRAPHS["attn_plain"](), ADAM, Assumptions()))
+    queries[_query("sweep_builtin", {"name": "attn_plain_adam", "strict": "0"})] = expected
+    _, expected = _sweep_query(_final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
+    queries[_query("sweep_builtin", {"name": "deep_adam", "strict": "0"})] = expected
     _helper_queries(queries)
     return queries, failed
 

@@ -11,7 +11,11 @@ squared loss ½(f - y)², so χ = ℓ'(f) = f - y; one SGD step with lr = η n o
     χ̊ = ℓ'(0) = -y, (Z^h, Z^h̄) ~ N(0, Gram/d), Z^v ~ N(0, 1) independent (quadrature / Monte Carlo), with error
     ~ n^(-1/2); ms(h̄' - h̄) → (η χ̊ ⟨ξ,ξ̄⟩/d)² E φ'(Z^h)² > 0 (Θ(1) feature change); relu included (φ' bounded,
     measurable).
-  * `training_step_ntk_contrast`: readout 1/√n, lr η: ms(h̄' - h̄) ~ 1/n.
+  * `training_step_ntk_contrast`: readout 1/√n, lr η, squared loss (continuous ℓ'): ms(h̄' - h̄) ~ 1/n.
+  * `training_multistep_mup_limit`: T = 3 μP SGD steps; exactly the per-row recursion `rs` at the realised χ_t;
+    χ_t, the test output and ms(h̄^T - h̄^0) converge to the TP4 limit recursion (3-D quadrature) ~ n^(-1/2).
+  * `training_adam_step_limit`: one Adam step through the shipped `EngineOptimizer` (lr η, eps ε/n): exactly
+    the row map `adamMap`; converges to its expectation; the engine's Adam rules run the same step.
   * The engine: derive_for(mlp(depth=1), SGD) predicts width exponent 0 for the feature change and the output
     change and n^(-1/2) for the output at init; its rendered rules (init/lr exponents, μP gauge) run the same
     network as the Lean gauge (abc symmetry) step for step.
@@ -23,7 +27,8 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
+from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, torch_ops
+from tensor_engine.torch_optim import EngineOptimizer
 
 from .models import mlp
 
@@ -255,3 +260,444 @@ def test_engine_rules_run_the_same_network(act):
             f1 = torch_ops.linear(torch_ops.act(hb1, act), w_out1, 1, 1, factor=m_out)[0]
         assert abs(float(f1 - ref["f1"])) < 1e-10
         assert torch.allclose(hb1, ref["hb1"], rtol=1e-10, atol=1e-12)
+
+
+# ----- training_multistep_mup_limit --------------------------------------------------------------------------
+
+T_STEPS = 3
+ETA_T = 0.5
+
+
+def _forward(U, v, act, m, x):
+    h = torch_ops.linear(x, U, 1, 1, factor=1 / math.sqrt(D_IN))
+    return h, torch_ops.linear(torch_ops.act(h, act), v.reshape(1, -1), 1, 1, factor=m)[0]
+
+
+def _train_sgd(U, v, act, steps, eta=ETA_T):
+    """`Programs.Training.traj`: `steps` μP SGD steps (m = 1/n, lr = η n, autograd through torch_ops)."""
+    n = v.shape[0]
+    chis = []
+    for _ in range(steps):
+        U = U.clone().requires_grad_(True)
+        v = v.clone().requires_grad_(True)
+        _, f = _forward(U, v, act, 1 / n, XI)
+        chis.append(float(f.detach() - Y))
+        gU, gv = torch.autograd.grad(0.5 * (f - Y) ** 2, (U, v))
+        with torch.no_grad():
+            U, v = U - eta * n * gU, v - eta * n * gv
+    with torch.no_grad():
+        h_bar, f_bar = _forward(U, v, act, 1 / n, XI_BAR)
+    return {"chis": chis, "U": U.detach(), "v": v.detach(), "hb": h_bar, "f_bar": float(f_bar)}
+
+
+def _rs(h, hb, v, thetas, act, eta=ETA_T):
+    """`Programs.Training.rs`: the per-row recursion at given loss gradients."""
+    phi = {"tanh": torch.tanh, "relu": torch.relu}[act]
+    c_tt, c_tb = _gram(XI, XI), _gram(XI, XI_BAR)
+    for th in thetas:
+        dp = _dphi(act, h)
+        h, hb, v = h - eta * th * c_tt * v * dp, hb - eta * th * c_tb * v * dp, v - eta * th * phi(h)
+    return h, hb, v
+
+
+def _quad3(n_quad=48):
+    x, w = np.polynomial.hermite_e.hermegauss(n_quad)
+    x, w = torch.tensor(x, dtype=D), torch.tensor(w / w.sum(), dtype=D)
+    a, b, z = (t.flatten() for t in torch.meshgrid(x, x, x, indexing="ij"))
+    weight = (w[:, None, None] * w[None, :, None] * w[None, None, :]).flatten()
+    cov = torch.tensor([[_gram(XI, XI), _gram(XI, XI_BAR)], [_gram(XI_BAR, XI), _gram(XI_BAR, XI_BAR)]], dtype=D)
+    L = torch.linalg.cholesky(cov)
+    return L[0, 0] * a, L[1, 0] * a + L[1, 1] * b, z, weight
+
+
+def _multistep_limit(act="tanh", steps=T_STEPS):
+    """The TP4 limit recursion (`thetaStar`): χ̊_t = ℓ'(E[Z^(v_t) φ(Z^(h_t))]), rows updated with χ̊_t."""
+    zh, zhb, zv, w = _quad3()
+    phi = {"tanh": torch.tanh, "relu": torch.relu}[act]
+    h, hb, v, thetas = zh, zhb, zv, []
+    for _ in range(steps):
+        thetas.append(float((w * v * phi(h)).sum()) - Y)
+        h, hb, v = _rs(h, hb, v, thetas[-1:], act)
+    return {"chis": thetas, "f_bar": float((w * v * phi(hb)).sum()), "feat": float((w * (hb - zhb) ** 2).sum())}
+
+
+def test_multistep_is_the_row_recursion():
+    """`traj_rows`: after t steps, h, h̄ and v are `rs t` of the initial row at the realised χ_0..χ_(t-1)."""
+    n = 300
+    U, v = _draw(n, 11)
+    r = _train_sgd(U, v, "tanh", T_STEPS)
+    h0 = torch_ops.linear(XI, U, 1, 1, factor=1 / math.sqrt(D_IN))
+    hb0 = torch_ops.linear(XI_BAR, U, 1, 1, factor=1 / math.sqrt(D_IN))
+    h, hb, vt = _rs(h0, hb0, v, r["chis"], "tanh")
+    assert torch.allclose(hb, r["hb"], rtol=1e-10, atol=1e-12)
+    assert torch.allclose(vt, r["v"], rtol=1e-10, atol=1e-12)
+    assert torch.allclose(h, torch_ops.linear(XI, r["U"], 1, 1, factor=1 / math.sqrt(D_IN)), rtol=1e-10, atol=1e-12)
+    # `chiHat_eq`: χ_t is ℓ' of the row average of fRow_t at the earlier χ's
+    for t in range(T_STEPS):
+        ht, _, vt_ = _rs(h0, hb0, v, r["chis"][:t], "tanh")
+        assert abs(float((vt_ * torch.tanh(ht)).mean()) - Y - r["chis"][t]) < 1e-12
+
+
+def test_multistep_converges_to_tp4_recursion():
+    """χ_t → χ̊_t (t < 3), the test output and ms(h̄^3 - h̄^0) after 3 steps → the limit recursion, ~ n^(-1/2)."""
+    lim = _multistep_limit()
+    assert lim["feat"] > 0.05 and abs(lim["chis"][-1] - lim["chis"][0]) > 0.05      # features and χ move
+    errs = {k: [] for k in ("chi", "f_bar", "feat")}
+    for n in WIDTHS:
+        runs = []
+        for s in range(40):
+            U, v = _draw(n, 3000 * n + s)
+            r = _train_sgd(U, v, "tanh", T_STEPS)
+            hb0 = torch_ops.linear(XI_BAR, U, 1, 1, factor=1 / math.sqrt(D_IN))
+            r["feat"] = float(((r["hb"] - hb0) ** 2).mean())
+            runs.append(r)
+        errs["chi"].append(math.sqrt(np.mean([max(abs(a - b) for a, b in zip(r["chis"], lim["chis"])) ** 2
+                                              for r in runs])))
+        errs["f_bar"].append(math.sqrt(np.mean([(r["f_bar"] - lim["f_bar"]) ** 2 for r in runs])))
+        errs["feat"].append(math.sqrt(np.mean([(r["feat"] - lim["feat"]) ** 2 for r in runs])))
+    ns = np.array(WIDTHS, dtype=float)
+    for k, err in errs.items():
+        assert err[-1] < 4.0 / math.sqrt(WIDTHS[-1]), (k, err)
+        assert -0.8 < _slope(ns, err) < -0.3, (k, err, _slope(ns, err))
+
+
+def test_multistep_limit_at_one_step_is_outlimit():
+    """`out_one_step_limit_eq`: the recursion at T = 1 gives the one-step `outLimit` with χ̊_0 = ℓ'(0) = -y."""
+    lim = _multistep_limit(steps=1)
+    assert abs(lim["chis"][0] + Y) < 1e-12                       # `thetaStar_zero`
+    zh, zhb, zv, w = _quad3()
+    chi0, c = -Y, _gram(XI, XI_BAR)
+    direct = (w * (zv - ETA_T * chi0 * torch.tanh(zh))
+              * torch.tanh(zhb - ETA_T * chi0 * c * zv * _dphi("tanh", zh))).sum()
+    assert abs(float(direct) - lim["f_bar"]) < 1e-12
+
+
+def test_engine_multistep_rules_run_the_same_network():
+    """The engine's SGD μP rules (rendered as in `test_engine_rules_run_the_same_network`) iterated 3 steps."""
+    _, rules = _engine("tanh")
+    n = 1024
+    U, v = _draw(n, 21)
+    ref = _train_sgd(U, v, "tanh", T_STEPS)
+    val = lambda mono: mono.value({"width": float(n)})
+    w_in = U / math.sqrt(D_IN) * val(rules["W_in"].init_std)
+    w_out = (v * val(rules["W_out"].init_std)).reshape(1, n)
+    for _ in range(T_STEPS):
+        w_in, w_out = w_in.clone().requires_grad_(True), w_out.clone().requires_grad_(True)
+        f = torch_ops.linear(torch.tanh(torch_ops.linear(XI, w_in, 1, 1)), w_out, 1, 1)[0]
+        g_in, g_out = torch.autograd.grad(0.5 * (f - Y) ** 2, (w_in, w_out))
+        with torch.no_grad():
+            w_in = w_in - ETA_T / D_IN * val(rules["W_in"].lr) * g_in
+            w_out = w_out - ETA_T * val(rules["W_out"].lr) * g_out
+    with torch.no_grad():
+        hb = torch_ops.linear(XI_BAR, w_in, 1, 1)
+    assert torch.allclose(hb, ref["hb"], rtol=1e-9, atol=1e-11)
+
+
+# ----- training_adam_step_limit -------------------------------------------------------------------------------
+
+EPS0, BETAS = 0.3, (0.9, 0.99)
+
+
+def _adam_step(U, v, act, eps0=EPS0):
+    """One μP Adam step through the shipped `EngineOptimizer` (lr η, eps ε/n on both tensors)."""
+    n = v.shape[0]
+    U = U.clone().requires_grad_(True)
+    v = v.clone().requires_grad_(True)
+    opt = EngineOptimizer([{"params": [U], "lr": ETA, "eps": eps0 / n}, {"params": [v], "lr": ETA, "eps": eps0 / n}],
+                          betas=BETAS)
+    h, f = _forward(U, v, act, 1 / n, XI)
+    chi = float(f.detach() - Y)
+    (0.5 * (f - Y) ** 2).backward()
+    opt.step()
+    with torch.no_grad():
+        hb1, f1 = _forward(U, v, act, 1 / n, XI_BAR)
+    return {"h": h.detach(), "chi": chi, "hb1": hb1, "f1": float(f1)}
+
+
+def _adam_map(h, hb, v, chi, act, eps0=EPS0):
+    """`Programs.Training.adamMap` / `adamFeat`: (v - η ψ(χ φ(h))) φ(h̄ + feat), feat = -η/√d Σ_j ξ̄_j ψ(χ v φ'(h) ξ_j/√d)."""
+    phi = {"tanh": torch.tanh, "relu": torch.relu}[act]
+    psi = lambda x: x / (x.abs() + eps0)
+    s = sum(psi(chi * v * _dphi(act, h) * XI[j] / math.sqrt(D_IN)) * XI_BAR[j] for j in range(D_IN))
+    feat = -ETA * s / math.sqrt(D_IN)
+    return (v - ETA * psi(chi * phi(h))) * phi(hb + feat), feat
+
+
+@pytest.mark.parametrize("act", ["tanh", "relu"])
+def test_adam_step_is_the_row_map(act):
+    """`adam_out_eq`, `adamU_hid`: the shipped optimizer's first step is u = g/(|g| + ε) and the stepped network
+    is the row map at the realised χ."""
+    n = 300
+    U, v = _draw(n, 31)
+    r = _adam_step(U, v, act)
+    hb0 = torch_ops.linear(XI_BAR, U, 1, 1, factor=1 / math.sqrt(D_IN))
+    out, feat = _adam_map(r["h"], hb0, v, r["chi"], act)
+    assert torch.allclose(r["hb1"] - hb0, feat, rtol=1e-9, atol=1e-12)
+    assert abs(r["f1"] - float(out.mean())) < 1e-12
+
+
+@pytest.mark.parametrize("act", ["tanh", "relu"])
+def test_adam_step_converges_to_its_limit(act):
+    """f' → E adamMap(χ̊, Z) and ms(h̄' - h̄) → E adamFeat(χ̊, Z)² > 0, error ~ n^(-1/2)."""
+    zh, zhb, zv, w = _quad3(64 if act == "tanh" else 96)
+    out, feat = _adam_map(zh, zhb, zv, -Y, act)
+    f_lim, feat_lim = float((w * out).sum()), float((w * feat ** 2).sum())
+    assert feat_lim > 0.05
+    f_err, feat_err = [], []
+    for n in WIDTHS:
+        runs = []
+        for s in range(40):
+            U, v = _draw(n, 5000 * n + s)
+            r = _adam_step(U, v, act)
+            r["feat"] = float(((r["hb1"] - torch_ops.linear(XI_BAR, U, 1, 1, factor=1 / math.sqrt(D_IN))) ** 2).mean())
+            runs.append(r)
+        f_err.append(math.sqrt(np.mean([(r["f1"] - f_lim) ** 2 for r in runs])))
+        feat_err.append(math.sqrt(np.mean([(r["feat"] - feat_lim) ** 2 for r in runs])))
+    ns = np.array(WIDTHS, dtype=float)
+    for err in (f_err, feat_err):
+        assert err[-1] < 4.0 / math.sqrt(WIDTHS[-1]) + 2e-3, (err, f_lim, feat_lim)
+        assert -0.8 < _slope(ns, err) < -0.25, (err, _slope(ns, err))
+
+
+def test_engine_adam_rules_run_the_same_step():
+    """derive_for(mlp(depth=1), ADAM): feature/output change Θ(1), lr(W_in) Θ(1), eps(W_in) ∝ 1/n,
+    lr(W_out) ∝ 1/n, eps(W_out) Θ(1); rendered in its gauge (base constants lr_in = η/√d, eps_in = √d ε / n,
+    lr_out = η, eps_out = ε) the shipped optimizer takes the Lean gauge's step."""
+    d = derive_for(mlp(depth=1, act="tanh", biases=False), ADAM)
+    rules = parameterize(d, ADAM)
+    assert d.delta["W_in"] == Mono.of() and d.delta["W_out"] == Mono.of()
+    assert rules["W_in"].lr == Mono.of() and rules["W_in"].eps == Mono.of(width=-1)
+    assert rules["W_out"].lr == Mono.of(width=-1) and rules["W_out"].eps == Mono.of()
+    n = 1024
+    U, v = _draw(n, 41)
+    ref = _adam_step(U, v, "tanh")
+    val = lambda mono: mono.value({"width": float(n)})
+    w_in = (U / math.sqrt(D_IN) * val(rules["W_in"].init_std)).requires_grad_(True)
+    w_out = (v * val(rules["W_out"].init_std)).reshape(1, n).requires_grad_(True)
+    opt = EngineOptimizer([
+        {"params": [w_in], "lr": ETA / math.sqrt(D_IN) * val(rules["W_in"].lr),
+         "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps)},
+        {"params": [w_out], "lr": ETA * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps)}],
+        betas=BETAS)
+    f = torch_ops.linear(torch.tanh(torch_ops.linear(XI, w_in, 1, 1)), w_out, 1, 1)[0]
+    (0.5 * (f - Y) ** 2).backward()
+    opt.step()
+    with torch.no_grad():
+        hb = torch_ops.linear(XI_BAR, w_in, 1, 1)
+        f1 = torch_ops.linear(torch.tanh(hb), w_out, 1, 1)[0]
+    assert torch.allclose(hb, ref["hb1"], rtol=1e-9, atol=1e-11)
+    assert abs(float(f1) - ref["f1"]) < 1e-10
+
+
+# ----- training_batch_sgd_limit / training_adam_multistep_limit (row programs) -----------------------------------
+
+XIS = [XI, torch.tensor([-0.4, 1.1, 0.3], dtype=D)]
+YS = [1.0, -0.5]
+PHI = {"tanh": torch.tanh, "relu": torch.relu}
+
+
+def _rows_quad(n_quad=20):
+    """Gauss-Hermite nodes for a row r ~ N(0, I_(d+1)): (u (K, d), v (K,), weights)."""
+    x, w = np.polynomial.hermite_e.hermegauss(n_quad)
+    x, w = torch.tensor(x, dtype=D), torch.tensor(w / w.sum(), dtype=D)
+    grids = torch.meshgrid(*([x] * (D_IN + 1)), indexing="ij")
+    pts = torch.stack([g.flatten() for g in grids], dim=1)
+    wts = torch.ones(pts.shape[0], dtype=D)
+    for k in range(D_IN + 1):
+        wts = wts * w[torch.meshgrid(*([torch.arange(n_quad)] * (D_IN + 1)), indexing="ij")[k].flatten()]
+    return pts[:, :D_IN], pts[:, D_IN], wts
+
+
+def _rows_mc(k=2_000_000, seed=777):
+    g = torch.Generator().manual_seed(seed)
+    r = torch.randn(k, D_IN + 1, generator=g, dtype=D)
+    return r[:, :D_IN], r[:, D_IN], torch.full((k,), 1.0 / k, dtype=D)
+
+
+def _hu(u, x):
+    return u @ x / math.sqrt(D_IN)
+
+
+def _batch_grads(u, v, thetas, act):
+    """Per-row batch gradients (rescaled by n): g_u = (1/B) Σ_b θ_b v φ'(h_b) ξ_b/√d, g_v = (1/B) Σ_b θ_b φ(h_b)."""
+    B = len(XIS)
+    gu = sum(th * (v * _dphi(act, _hu(u, xi)))[:, None] * xi[None, :] / math.sqrt(D_IN)
+             for th, xi in zip(thetas, XIS)) / B
+    gv = sum(th * PHI[act](_hu(u, xi)) for th, xi in zip(thetas, XIS)) / B
+    return gu, gv
+
+
+def _sgd_rows(u, v, act, steps, eta, w=None, thetas_given=None):
+    """`rsB`: the per-row recursion. Limit mode (w given): θ_(t,b) = E[v φ(h_b)] - y_b (`thetaStarB`)."""
+    thetas_all = []
+    for t in range(steps):
+        if thetas_given is None:
+            thetas = [float((w * v * PHI[act](_hu(u, xi))).sum()) - y for xi, y in zip(XIS, YS)]
+        else:
+            thetas = thetas_given[t]
+        thetas_all.append(thetas)
+        gu, gv = _batch_grads(u, v, thetas, act)
+        u, v = u - eta * gu, v - eta * gv
+    return u, v, thetas_all
+
+
+def _adam_rows(u, v, act, steps, eta, eps0, betas, w=None, thetas_given=None):
+    """`rsA`: per-row Adam with rescaled moments m (= n m_exec) and N (= n √w_exec)."""
+    b1, b2 = betas
+    m, N = torch.zeros_like(u), torch.zeros_like(u)
+    mv, Nv = torch.zeros_like(v), torch.zeros_like(v)
+    thetas_all = []
+    for t in range(steps):
+        if thetas_given is None:
+            thetas = [float((w * v * PHI[act](_hu(u, xi))).sum()) - y for xi, y in zip(XIS, YS)]
+        else:
+            thetas = thetas_given[t]
+        thetas_all.append(thetas)
+        gu, gv = _batch_grads(u, v, thetas, act)
+        m, mv = b1 * m + (1 - b1) * gu, b1 * mv + (1 - b1) * gv
+        N, Nv = torch.sqrt(b2 * N ** 2 + (1 - b2) * gu ** 2), torch.sqrt(b2 * Nv ** 2 + (1 - b2) * gv ** 2)
+        c1, c2 = 1 - b1 ** (t + 1), 1 - b2 ** (t + 1)
+        u = u - eta * (m / c1) / (N / math.sqrt(c2) + eps0)
+        v = v - eta * (mv / c1) / (Nv / math.sqrt(c2) + eps0)
+    return u, v, thetas_all, (m, N)
+
+
+def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS):
+    """Executed run: mean loss over the batch, autograd through torch_ops; SGD (lr η n) or the shipped
+    `EngineOptimizer` Adam (lr η, eps ε/n)."""
+    n = v.shape[0]
+    U = U.clone().requires_grad_(True)
+    v = v.clone().requires_grad_(True)
+    optim = None
+    if opt == "adam":
+        optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n},
+                                 {"params": [v], "lr": eta, "eps": eps0 / n}], betas=betas)
+    chis = []
+    for _ in range(steps):
+        fs = [_forward(U, v, act, 1 / n, xi)[1] for xi in XIS]
+        chis.append([float(f.detach()) - y for f, y in zip(fs, YS)])
+        loss = sum(0.5 * (f - y) ** 2 for f, y in zip(fs, YS)) / len(XIS)
+        if optim is None:
+            gU, gv = torch.autograd.grad(loss, (U, v))
+            with torch.no_grad():
+                U = (U - eta * n * gU).requires_grad_(True)
+                v = (v - eta * n * gv).requires_grad_(True)
+        else:
+            optim.zero_grad()
+            loss.backward()
+            optim.step()
+    with torch.no_grad():
+        hb, fb = _forward(U, v, act, 1 / n, XI_BAR)
+    state = optim.state[U] if optim is not None else None
+    return {"chis": chis, "U": U.detach(), "v": v.detach(), "hb": hb, "f_bar": float(fb), "state": state}
+
+
+@pytest.mark.parametrize("opt", ["sgd", "adam"])
+@pytest.mark.parametrize("act", ["tanh", "relu"])
+def test_batch_run_is_the_row_recursion(opt, act):
+    """`trajB_rows` / `trajA_rows`: the executed batch run is the per-row recursion at the realised χ_(t,b);
+    Adam's moments are m/n and N²/n²."""
+    n, steps = 200, T_STEPS
+    U, v = _draw(n, 51)
+    r = _train_batch(U, v, act, steps, opt)
+    if opt == "sgd":
+        u_t, v_t, _ = _sgd_rows(U, v, act, steps, ETA_T, thetas_given=r["chis"])
+    else:
+        u_t, v_t, _, (m, N) = _adam_rows(U, v, act, steps, ETA_T, EPS0, BETAS, thetas_given=r["chis"])
+        assert torch.allclose(r["state"]["m"], m / n, rtol=1e-8, atol=1e-14)
+        assert torch.allclose(r["state"]["v"], N ** 2 / n ** 2, rtol=1e-8, atol=1e-16)
+    assert torch.allclose(u_t, r["U"], rtol=1e-9, atol=1e-11)
+    assert torch.allclose(v_t, r["v"], rtol=1e-9, atol=1e-11)
+
+
+@pytest.mark.parametrize("opt", ["sgd", "adam"])
+@pytest.mark.parametrize("act", ["tanh", "relu"])
+def test_batch_run_converges_to_row_program_limit(opt, act):
+    """χ_(t,b) → χ̊_(t,b), the test output and ms(h̄^T - h̄^0) after T = 3 steps → the limit recursion
+    (`thetaStarB` / `thetaStarA`; quadrature for tanh, Monte Carlo for relu), ~ n^(-1/2)."""
+    u0, v0, w = _rows_quad() if act == "tanh" else _rows_mc()
+    if opt == "sgd":
+        u, v, th = _sgd_rows(u0, v0, act, T_STEPS, ETA_T, w=w)
+    else:
+        u, v, th, _ = _adam_rows(u0, v0, act, T_STEPS, ETA_T, EPS0, BETAS, w=w)
+    lim_f = float((w * v * PHI[act](_hu(u, XI_BAR))).sum())
+    lim_feat = float((w * (_hu(u, XI_BAR) - _hu(u0, XI_BAR)) ** 2).sum())
+    assert lim_feat > 0.02 and max(abs(a - b) for a, b in zip(th[-1], th[0])) > 0.02
+    errs = {"chi": [], "f": [], "feat": []}
+    for n in WIDTHS:
+        runs = []
+        for s in range(30):
+            U, vv = _draw(n, 9000 * n + s)
+            r = _train_batch(U, vv, act, T_STEPS, opt)
+            r["feat"] = float(((r["hb"] - torch_ops.linear(XI_BAR, U, 1, 1, factor=1 / math.sqrt(D_IN))) ** 2).mean())
+            runs.append(r)
+        errs["chi"].append(math.sqrt(np.mean([max(abs(a - b) for ca, cb in zip(r["chis"], th)
+                                                  for a, b in zip(ca, cb)) ** 2 for r in runs])))
+        errs["f"].append(math.sqrt(np.mean([(r["f_bar"] - lim_f) ** 2 for r in runs])))
+        errs["feat"].append(math.sqrt(np.mean([(r["feat"] - lim_feat) ** 2 for r in runs])))
+    ns = np.array(WIDTHS, dtype=float)
+    tol = 5.0 if act == "tanh" else 8.0
+    for k, err in errs.items():
+        assert err[-1] < tol / math.sqrt(WIDTHS[-1]), (k, err)
+        assert -0.85 < _slope(ns, err) < -0.25, (k, err, _slope(ns, err))
+
+
+def test_adam_moment_bound():
+    """`rsA_moment_bound`: |m| ≤ K_t N with K_0 = 0, K_(t+1) = β₁ K_t/√β₂ + (1-β₁)/√(1-β₂)."""
+    u0, v0, w = _rows_mc(200_000, 3)
+    b1, b2 = BETAS
+    K = 0.0
+    for t in range(1, 6):
+        _, _, _, (m, N) = _adam_rows(u0, v0, "tanh", t, ETA_T, EPS0, BETAS, w=w)
+        K = b1 * K / math.sqrt(b2) + (1 - b1) / math.sqrt(1 - b2)
+        assert bool((m.abs() <= K * N + 1e-12).all())
+
+
+def test_engine_adam_rules_run_the_same_multistep_run():
+    """The engine's Adam rules (rendered as in `test_engine_adam_rules_run_the_same_step`) for 3 batch steps."""
+    d = derive_for(mlp(depth=1, act="tanh", biases=False), ADAM)
+    rules = parameterize(d, ADAM)
+    n = 1024
+    U, v = _draw(n, 61)
+    ref = _train_batch(U, v, "tanh", T_STEPS, "adam")
+    val = lambda mono: mono.value({"width": float(n)})
+    w_in = (U / math.sqrt(D_IN) * val(rules["W_in"].init_std)).requires_grad_(True)
+    w_out = (v * val(rules["W_out"].init_std)).reshape(1, n).requires_grad_(True)
+    opt = EngineOptimizer([
+        {"params": [w_in], "lr": ETA_T / math.sqrt(D_IN) * val(rules["W_in"].lr),
+         "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps)},
+        {"params": [w_out], "lr": ETA_T * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps)}],
+        betas=BETAS)
+    for _ in range(T_STEPS):
+        fs = [torch_ops.linear(torch.tanh(torch_ops.linear(xi, w_in, 1, 1)), w_out, 1, 1)[0] for xi in XIS]
+        loss = sum(0.5 * (f - y) ** 2 for f, y in zip(fs, YS)) / len(XIS)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    with torch.no_grad():
+        hb = torch_ops.linear(XI_BAR, w_in, 1, 1)
+        f_bar = torch_ops.linear(torch.tanh(hb), w_out, 1, 1)[0]
+    assert torch.allclose(hb, ref["hb"], rtol=1e-8, atol=1e-10)
+    assert abs(float(f_bar) - ref["f_bar"]) < 1e-9
+
+
+@pytest.mark.parametrize("opt", ["sgd", "adam"])
+def test_relu_limit_preactivation_has_no_atom(opt):
+    """The NO-ATOM hypothesis of the relu branch, measured: for the limit recursion (relu, Monte Carlo rows)
+    P(|h_b^s| < δ) / (2δ) stays bounded as δ shrinks at steps s = 1, 2 (a bounded density near 0, so no atom),
+    and P(|h_b^s| < δ) → 0."""
+    u0, v0, w = _rows_mc(4_000_000, 99)
+    for s in (1, 2):
+        if opt == "sgd":
+            u, _, _ = _sgd_rows(u0, v0, "relu", s, ETA_T, w=w)
+        else:
+            u, _, _, _ = _adam_rows(u0, v0, "relu", s, ETA_T, EPS0, BETAS, w=w)
+        for xi in XIS:
+            h = _hu(u, xi)
+            ratios = []
+            for delta in (0.1, 0.03, 0.01, 0.003):
+                p = float((h.abs() < delta).double().mean())
+                ratios.append(p / (2 * delta))
+            assert max(ratios) < 3.0, ratios                     # density near 0 bounded (N(0,1) has 0.4)
+            assert ratios[-1] < 2 * ratios[0] + 0.1, ratios      # no growth as δ → 0: no atom
+            assert ratios[-1] > 0.0                               # non-degenerate (mass near 0 exists)

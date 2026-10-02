@@ -37,7 +37,6 @@ lemma momF_snoc {k : ℕ} (G : Fin n → Fin k → ℝ) (z : Fin n → ℝ) :
     have : (Fin.castLE (hb.trans (Nat.le_succ k)) c : Fin (k + 1)) = Fin.castSucc (Fin.castLE hb c) := rfl
     rw [this]
     exact Fin.snoc_castSucc (α := fun _ => ℝ) _ _ _
-  beta_reduce
   rw [h1, h2]
 
 lemma momF_restrict {k a : ℕ} (G : Fin n → Fin k → ℝ) (ha : a ≤ k) :
@@ -51,7 +50,6 @@ lemma momF_restrict {k a : ℕ} (G : Fin n → Fin k → ℝ) (ha : a ≤ k) :
   refine sum_congr rfl fun i _ => ?_
   have h1 : (fun c : Fin b => momF ψ (fun i (c : Fin a) => G i (Fin.castLE ha c)) c)
       = fun c : Fin b => momF ψ G c := funext fun c => ih c c.isLt (c.isLt.le.trans hb)
-  beta_reduce
   rw [h1]
   rfl
 

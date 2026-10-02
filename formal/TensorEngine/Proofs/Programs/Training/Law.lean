@@ -133,6 +133,7 @@ theorem gaussian_ext_fin {k : ℕ} (μ ν : Measure (Fin k → ℝ)) [IsGaussian
       covariance_fun_sum_fun_sum (fun a => (hmem ρ a).const_mul _) (fun b => (hmem ρ b).const_mul _)]
     refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => ?_
     rw [covariance_const_mul_left, covariance_const_mul_right]
+    simp only [Pi.single_apply, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
     ring
   refine IsGaussian.ext_covarianceBilinDual ?_ ?_
   · funext a
@@ -149,7 +150,7 @@ theorem outLimit_eq_gaussian {φ φ' : ℝ → ℝ} (hφ : Continuous φ) (hφ' 
     (hc : ∀ a b, cov[fun z => z a, fun z => z b; ν] = zCov ξ ξ' a b) :
     outLimit φ φ' η χ ξ ξ' = ∫ z, limF φ φ' η χ (gram ξ ξ') z ∂ν := by
   have hZ : Measurable (rowZ ξ ξ') := (LinearMap.continuous_of_finiteDimensional _).measurable
-  haveI : IsGaussian ((stdPi (d + 1)).map (rowZ ξ ξ')) := (rowZ_hasGaussianLaw ξ ξ').isGaussian_map
+  have : IsGaussian ((stdPi (d + 1)).map (rowZ ξ ξ')) := (rowZ_hasGaussianLaw ξ ξ').isGaussian_map
   have hcoord : ∀ a, Measurable fun z : Fin 3 → ℝ => z a := fun a => measurable_pi_apply a
   have heq : (stdPi (d + 1)).map (rowZ ξ ξ') = ν := by
     refine gaussian_ext_fin _ _ (fun a => ?_) (fun a b => ?_)
@@ -158,5 +159,37 @@ theorem outLimit_eq_gaussian {φ φ' : ℝ → ℝ} (hφ : Continuous φ) (hφ' 
     · rw [covariance_map (hcoord a).aestronglyMeasurable (hcoord b).aestronglyMeasurable hZ.aemeasurable, hc]
       exact rowZ_cov ξ ξ' a b
   rw [outLimit_eq_map hφ hφ' η χ ξ ξ', heq]
+
+/-! ### No atom at the kink at initialisation -/
+
+lemma gram_self_pos {x : Fin d → ℝ} (hx : x ≠ 0) : 0 < gram x x := by
+  obtain ⟨j, hj⟩ := Function.ne_iff.1 hx
+  have hd : (0 : ℝ) < d := Nat.cast_pos.2 (Fin.pos j)
+  unfold gram
+  refine div_pos ?_ hd
+  exact lt_of_lt_of_le (mul_self_pos.2 hj)
+    (Finset.single_le_sum (f := fun j => x j * x j) (fun j _ => mul_self_nonneg (x j)) (Finset.mem_univ j))
+
+/-- At initialisation the pre-activation of a nonzero input has no atom (it is N(0, |x|²/d)). -/
+theorem noAtom_zero (x : Fin d → ℝ) (hx : x ≠ 0) : stdPi (d + 1) {r | hu (Fin.init r) x = 0} = 0 := by
+  have hG := (rowZ_hasGaussianLaw x x).eval 0
+  have hm : Measurable fun r : Fin (d + 1) → ℝ => rowZ x x r 0 :=
+    ((continuous_apply 0).comp (LinearMap.continuous_of_finiteDimensional (rowZ x x))).measurable
+  have hmap := hG.map_eq_gaussianReal
+  have hmean : (stdPi (d + 1))[fun r => rowZ x x r 0] = 0 := rowZ_integral x x 0
+  have hvar : Var[fun r => rowZ x x r 0; stdPi (d + 1)] = gram x x := by
+    rw [← covariance_self hm.aemeasurable, rowZ_cov]
+    simp [zCov]
+  rw [hmean, hvar] at hmap
+  have hset : {r : Fin (d + 1) → ℝ | hu (Fin.init r) x = 0} = (fun r => rowZ x x r 0) ⁻¹' {0} := by
+    ext r
+    simp only [Set.mem_setOf_eq, Set.mem_preimage, Set.mem_singleton_iff, (rowZ_apply x x r).1]
+    rfl
+  rw [hset, ← Measure.map_apply hm (measurableSet_singleton 0), hmap]
+  have hv : (gram x x).toNNReal ≠ 0 := by
+    rw [Ne, Real.toNNReal_eq_zero, not_le]
+    exact gram_self_pos hx
+  have := nullSingletonClass_gaussianReal (μ := 0) hv
+  exact measure_singleton 0
 
 end TensorEngine.Programs.Training

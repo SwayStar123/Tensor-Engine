@@ -14,7 +14,7 @@ from .core import F, Claim, PROBABILITY  # noqa: F401
 AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
-LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ChannelGraph",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ConcreteDeep",)
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",
@@ -32,30 +32,33 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "forward op kind with a per-op theorem (linear: init, init-coherent, zero-init with aligned updates; bias, "
         "add, offset, gain, scale, mul, act relu / tanh / silu / gelu / sigmoid, norm rms with or without gain and l2 "
         "with gain, reshape, expand, rope, stream, residual pre-norm and normalized, contract init / self / "
-        "coherent, softmax, attend, lerp, concat; NOT the identity activation fall-through, an l2 norm without "
-        "gain, a zero-initialised linear op with non-aligned updates); `backward_graph_sound_of_claims` likewise "
+        "coherent, softmax, attend, lerp, concat, the identity activation fall-through, an l2 norm without "
+        "gain, a zero-initialised linear op with any update structure); `backward_graph_sound_of_claims` likewise "
         "for the reverse pass (`BwdHyp`: linear aligned / init-scale / non-aligned, norm rms and l2, softmax, mul, "
         "residual pre-norm and normalized, contract, attend, expand, gain, lerp, bias / act / offset / reshape / "
-        "rope / stream, add; NOT concat), with the chain rule (a gradient bounded by the sum of the contributions "
+        "rope / stream, add, concat at init and training scale), with the chain rule (a gradient bounded by the sum of the contributions "
         "of the ops reading it) and every rule's success as hypotheses. The change channels: `deltaChannels` "
         "models solve._delta_terms (shared, local, prop; a channel's own terms followed by those emitted to it; "
         "compared with solve by the differential test) and `change_graph_sound` propagates the forward scale and "
         "the three channels' changes together (`changeNode`: one step of solve._propagate for a non-stream op), "
-        "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness; "
-        "for the linear op, the one that emits, `deltaChannels_linear_sound`). Where `propagate` / `propagateV` "
-        "differ from solve.evaluate: the residual stream's accumulated change S, iterated to a fixed point over "
-        "sweeps, is not modelled (a graph with streams is covered only with the stream's fixed-point value given); "
-        "solve continues past a violated require_le (recording an issue) while a node here fails; the "
+        "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness, "
+        "itself derived per op from `DeltaHyp`, ChannelBridge.lean: every op kind; the linear op, the one that "
+        "emits, with or without a shared input change; every norm (rms or l2, with or without a gain) given a "
+        "lower bound on its input's exact scale, which Lower.lean provides). The residual streams: see rule_model_evaluate_sound (Sweep.lean). Where the model "
+        "differs from solve.evaluate: solve continues past a violated require_le (recording an issue) while a node here fails; the "
         "training-scale activations the backward pass reads are inputs here. Per-op soundness (each about the Lean "
         "model, with the op's claim as a hypothesis `hid`; for linear, norm rms, relu, gain, add, mul and the "
         "residual stack also derived from the proven claim identities themselves, Link*.lean): forward as listed; "
         "delta: every op kind (linear in every channel and for every update structure via update_gains, whose "
         "aligned / independent / sign / flat / fractional readings are each proved), normalized residual and "
         "softmax included; backward as listed plus concat at init and training scale; param_activation: linear, "
-        "bias, gain, norm, lerp / normalized-residual step. Only upper bounds propagate: rules reading an input "
-        "with a negative coefficient (a norm's input RMS, a concatenation's total, the flat update's rank) need a "
-        "lower bound on it, a hypothesis of those theorems that upper-bound propagation does not provide (the "
-        "engine treats forward scales as exact). For sigmoid, the norm without gain, the normalized residual and "
+        "bias, gain, norm, lerp / normalized-residual step. Rules reading an input with a negative coefficient (a "
+        "norm's input RMS, a concatenation's total, the flat update's rank) need a lower bound on it (the engine "
+        "treats forward scales as exact): for the norm's input, Lower.lean propagates lower bounds through the "
+        "forward pass (linear init, bias, relu, rms norm, stream, residual, gain, add); the concatenation's total is "
+        "derived from a dominating part's lower bound and claims.CONCAT_FORWARD (`concat_total_lower`, "
+        "`bwdHyp_concatTraining_of_parts`) and the flat update's rank from the sizes, which are counts "
+        "(`updateGains_flat_sound_sizes`). For sigmoid, the norm without gain, the normalized residual and "
         "softmax (forward, delta, backward) the claim hypothesis is essentially the conclusion; softmax's "
         "spread-attention hypothesis does not follow from the x <= 1 requirement the rule records."),
     terms=(),
@@ -88,7 +91,51 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
   ∀ i (hi : i < final.length), Rules.Upper A r (q i) final[i]""",
 )
 
-CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS)
+RULE_MODEL_EVALUATE_SOUND = Claim(
+    name="rule_model_evaluate_sound",
+    used_by="solve.evaluate (the whole propagation: forward scales, changes per channel, residual streams' fixed point)",
+    statement=(
+        "solve.evaluate's propagation, residual streams included (Rules/Sweep.lean: `sweep` models solve._propagate, "
+        "`evaluateStreams` its loop; equal to solve on every derivation of the differential test): run from the "
+        "graph's inputs (scale 1, no change), when the stream iteration converges within MAX_STREAM_ITERATIONS = 20 "
+        "sweeps and every rule's require_le checks hold, every tensor's computed forward exponent and change "
+        "exponent per channel (shared, local, prop; a stream op's change is its stream's accumulated change S, in "
+        "prop) bound the real quantities (second moment at init, mean-square change per step), given each op's "
+        "per-op claims (`NodeHyp`: `FwdHyp`; `DeltaHyp` for an ordinary op; for a stream op `StreamHyp`: its own "
+        "channels by `DeltaHyp` and the stream's real change at most a constant times their sum) and the inputs'. "
+        "The streams' values are computed, not assumed: the returned S is a fixed point of the sweep (also "
+        "concluded), so it dominates every term of every op of its stream; the induction runs over the ops in "
+        "order. Also proved (Sweep.lean): a sweep only grows the streams (`sweep_grows`), so the loop's sequence "
+        "is monotone (`evaluateStreams_grows`); convergence itself is not proved (solve reports a non-converged "
+        "stream as an issue). The norms' deltas read their input's forward scale as exact: `evaluate_sound_lower` "
+        "(Lower.lean) also proves the forward exponents attained (c N^(2e) <= q) on the norms' inputs, from "
+        "per-op lower claims (`LowHyp`: the linear init identity, rms_norm_output_lower, a ReLU's half second "
+        "moment, a sum's non-cancellation, with the dominance a max-of-two rule needs checked on the computed "
+        "exponents), and feeds them to the norm's delta bridge. Concrete networks (Rules/Examples.lean, whose Lean "
+        "evaluation the differential test checks equal to solve's): `mlp2_relu_adam_bounds` (the dump's mlp2_relu, "
+        "Adam), `attn_plain_adam_bounds` (the dump's attn_plain attention block, Adam: embedding, RMS norm, "
+        "q/k/v, scores, softmax, attention, output projection, residual add, final norm, unembedding) and "
+        "`deep_adam_bounds` (the dump's deep transformer, Adam: one representative layer for L = N^depth layers on "
+        "a residual stream, QK-norm, GELU MLP, branch multiplier depth^-1; the stream's change computed at its fixed "
+        "point after two sweeps, the stream ops covered by StreamHyp) state the "
+        "engine's derived exponents for every tensor (computed by the kernel: the exponent arithmetic is "
+        "structurally recursive, `Exp.sortAxes_eq_merge` proves the insertion sort equal to the previous merge "
+        "sort) as upper bounds, with every model side condition (update gains, propagation gains, aligned gains, "
+        "effective counts, coherence, dominance) discharged by computation, given only the claims on the real "
+        "quantities at each op (and, for the norms' inputs, the lower claims). Not covered: violated require_le "
+        "checks (solve records an issue and continues)."),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (q : Nat → Rules.ChangeQ) (ops : List Rules.GOp) (nIn : Nat) (vals : List Rules.ChangeVal)
+    (S : Rules.Streams) (k : Nat),
+  Rules.evaluateStreams true ops (Rules.inputVals nIn) Rules.MAX_STREAM_ITERATIONS [] 0 = some (vals, S, true, k) →
+  (∀ i, i < nIn → Rules.ChangeR A r (q i) (Rules.Exp.one, none, none, none)) →
+  (∀ j (hj : j < ops.length), Rules.NodeHyp A r ops[j] (ops[j].inputs.map q) (q (nIn + j))) →
+  (∀ i (hi : i < vals.length), Rules.ChangeR A r (q i) vals[i]) ∧
+    Rules.sweep true ops (Rules.inputVals nIn) S = some (vals, S) ∧ k ≤ Rules.MAX_STREAM_ITERATIONS""",
+)
+
+CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND)
 
 # further Lean theorems (namespace TensorEngine) whose axioms the tests check: the semantics of the model's exponent
 # arithmetic, the generic soundness of a claim's reading, and the per-op soundness of the model's rules
@@ -135,6 +182,26 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "forward_mul_of_claim", "forward_residual_of_claim",
     # graph level
     "graph_sound", "localSound_linear_init", "backward_graph_sound",
+    # round 5: uncovered forward / backward cases, which ops emit, channel bridges, the stream sweep
+    "forward_act_identity_sound", "forward_norm_l2_nogain_sound", "forward_linear_zero_init_sound",
+    "concat_slot_upper", "concat_training_slots", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
+    "deltaChannels_linear_sound_none", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",
+    "change_graph_sound_of_claims", "find_set", "sweep_grows", "evaluateStreams_grows", "evaluateStreams_fixed",
+    "nodeRun_sound", "upper_of_upperSum_le", "fold_sound", "sweep_fixed_point_sound", "evaluate_sound",
+    "mlp2_relu_adam_sound",
+    # round 6: kernel-reducible exponents, lower bounds and the norm's delta, concrete networks
+    "Exp.sortAxes_eq_merge", "Exp.mem_sortAxes", "eq_pure_of_run", "pureLike_updateGains", "pureLike_propagationGain",
+    "pureLike_alignedGain", "pureLike_effectiveCount", "Mlp2.evaluate_eq", "mlp2_relu_adam_bounds",
+    "nodeHyp_linearInit", "nodeHyp_biasZero", "nodeHyp_relu", "delta_norm_none_terms", "deltaHyp_normRms_sound",
+    "lower_mul", "forward_linear_init_lower", "forward_bias_zero_lower", "forward_act_relu_lower",
+    "forward_norm_rms_lower", "forward_stream_lower", "forward_residual_lower", "forward_gain_lower",
+    "forward_add_lower", "lowHyp_sound", "fold_lower", "evaluate_sound_lower", "Attn.evaluate_eq",
+    "attn_plain_adam_bounds",
+    # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer
+    "delta_norm_gen_sound", "normOutput_chParam", "deltaHyp_norm_sound", "forward_norm_lower", "get_maxList_le",
+    "val_maxList_of_dom", "concat_lower", "concat_total_lower", "bwdHyp_concatTraining_of_parts", "rank_min_lower",
+    "updateGains_flat_sound_sizes", "nodeHyp_stream", "nodeHyp_residual", "nodeHyp_actBounded", "Deep.evaluate_eq",
+    "deep_adam_bounds",
 ))
 
 # the claims, exported by name from `tensor_engine.claims`

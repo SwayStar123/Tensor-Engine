@@ -172,10 +172,21 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`rule_model_forward_graph_from_claims`, via an inductive of per-op hypotheses), backward (reverse order, ops reading a
   tensor in several slots), change channels (`change_graph_sound`; linear's emitted local term). The model's
   `deltaChannels` equals `solve._delta_terms` (differential test, 45,517 queries)
-- [ ] Open: the residual stream's change S and its sweep to a fixed point are not modelled (a supplied hypothesis);
-  per-channel delta bridges exist only for linear; identity-activation fall-through, l2 norm without gain, zero-init
-  linear with non-aligned updates, backward concat not in the graph inductives; solve continues past a violated
-  requirement (an issue) where the model fails; inputs read with a negative coefficient need lower bounds (Positivity)
+- [x] The whole evaluation: `Rules/Sweep.lean` models `solve._propagate` and `evaluate`'s stream loop (≤ 20 sweeps);
+  the differential test compares every derivation's whole propagation (forward + three channels, final streams,
+  convergence, sweep count) with solve: 131 sweeps, 45,649 queries, all equal. Proved: sweeps only grow the streams;
+  a converged loop is a fixed point; with the streams computed (not assumed) every value bounds the real quantities
+  given per-op hypotheses (`rule_model_evaluate_sound`); per-channel delta bridges for every op except norm;
+  the rms-norm delta bridge via lower-bound propagation (per-op attainment for linear init, zero-init bias, relu, rms
+  norm, stream, residual, gain, add; `evaluate_sound_lower`). Exponents are kernel-computable (structural sort, proved
+  equal to the old one), so concrete corollaries state the engine's actual derived exponents as upper bounds with every
+  model side condition discharged by computation and only the per-op claims about the real network as hypotheses:
+  `mlp2_relu_adam_bounds` (2-layer relu MLP + Adam), `attn_plain_adam_bounds` (attention block + Adam),
+  `deep_adam_bounds` (the dump's `deep` transformer + Adam: residual stream at its computed fixed point, QK-norm,
+  GELU MLP, depth^-1 branches; all 22 tensors). Delta bridges for every norm (rms / l2, with or without gain); concat
+  totals and the flat update's rank derived. Open: concat in the graph-wide lower propagation; concrete corollaries for
+  normalized (nGPT) streams and Muon; convergence of the loop (solve reports non-convergence); runs past a violated
+  requirement
 - Findings acted on (round 2, dump unchanged): norm delta no longer takes a componentwise min of power laws (it
   under-estimates on rays where both axes grow; now the saturated bound unless ordered); lerp backward to the start is
   max(g, g + σ) (was g); dead `gradient_sum_gain` removed
@@ -277,11 +288,37 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   stage 2 is a special case (tr ≡ false, proved) and the FwdThenBwd limit agrees (`netsor_general_special_cases`);
   satisfiability witnesses incl. a formal GIA failure (`netsor_hypotheses_satisfiable`). The Stein form of c* for
   several correlated uses is not formalized
-- [x] Stage 4, minimal: one μP SGD step of a one-hidden-layer network (fixed input dimension d, single sample): exact
-  finite-n step on the executed ops (`training_step_exact`: h̄' = h̄ − η χ ⟨ξ, ξ̄⟩/d v ⊙ φ'(h)), the output after the step
-  and the feature change converge in probability to the TP4 limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v
-  independent; ms(h̄' − h̄) → (η χ̊ ⟨ξ,ξ̄⟩/d)² E φ'(Z^h)² > 0: feature learning) (`training_step_mup_limit`), while under
-  NTK scaling the feature change vanishes (`training_step_ntk_contrast`, bounded ℓ'). φ Lipschitz (relu included);
-  the engine's μP SGD rules are this network in another gauge (test). Open: several steps (vector of random scalar
-  parameters; φ' Lipschitz from step 2), deeper nets (need the general NETSOR⊤ theorem with Moment instructions),
-  Adam / Muon steps
+- [x] NETSOR⊤+ (Moment instructions: scalar averages as coefficients of later instructions): master theorem for
+  averages and every moment (`netsor_moment_master_theorem`; φ, ψ jointly pseudo-Lipschitz, so no division by a
+  moment without ε); first-of-class pivots are nonzero iff the limit input is not a.e. 0 (`netsor_first_use_pivot`);
+  Stein form c*_tk = E[∂res_k/∂ξ_t] for any number of correlated uses (`netsor_moment_zdot_stein`; the rewriting into
+  Yang's Σ_j x̃^j E[∂/∂Ẑ_j] is numeric only)
+- [x] One μP SGD step of an MLP with an n×n hidden matrix (forward, Wᵀ, forward again after the update): the program's
+  limit and moments in probability with `NonDegenerateG` proved (`netsor_mlp_sgd_step_limit`; act, act', ℓ' Lipschitz,
+  so relu excluded; ∃ y, act' y ≠ 0 and ℓ'(0) ≠ 0; the Ż term at the second forward use is nonzero); the program IS the
+  executed SGD step on `Ops.linear` / `Ops.linearT` (gradients by HasDerivAt; `netsor_mlp_sgd_step_executed`); tanh with
+  the logistic (or squared, y ≠ 0) loss satisfies every hypothesis and the executed output after the step converges
+  (`netsor_mlp_tanh_logistic`; the Gaussian law of the weight arrays is not restated for the network form)
+- [x] Later-use pivots: Gram–Schmidt in L², a use depending on a later Gaussian coordinate has a nonzero pivot
+  (`netsor_later_use_pivot`); T μP SGD steps of the deep MLP (U, W and v trained; act Lipschitz, bounded, injective):
+  nondegeneracy proved, every output f_0..f_T converges (`netsor_mlp_t_steps`); the T-step program is T executed SGD
+  steps by induction, so the executed outputs converge (`netsor_mlp_t_steps_executed`; the Gaussian law of the initial
+  arrays in network form is not restated)
+- [x] Yang form of the Ż coefficients for any number of correlated uses: dual directions, back substitution,
+  Σ_t c*_tk dir_t = Σ_j a_j x̃^j(Z) pointwise, a_j = E[∂res_k/∂Ẑ_j] (`netsor_yang_zdot`)
+- [ ] Open: relu in deep nets (needs a no-atom / sandwich argument in the general theorem); Adam on n×n matrices
+  (TP IVb outer nonlinearities); removing the proof's nondegeneracy hypotheses (Yang needs none); almost-sure
+  convergence and rates
+- [x] Stage 4 (training), one-hidden-layer network, fixed input dimension d (`claims/programs.py` training_*): exact
+  finite-n steps on the executed ops; one μP SGD step: output and feature change converge in probability to the TP4
+  limit (Gaussian (Z^h, Z^h̄) with the input Gram, Z^v independent; also for any Gaussian law with that mean and
+  covariance), ms(h̄' − h̄) → (ηχ̊⟨ξ,ξ̄⟩/d)² E φ'(Z^h)² > 0 when ∫ φ'² > 0 (feature learning; φ Lipschitz, relu
+  included) (`training_step_mup_limit`); under NTK scaling the feature change vanishes (continuous ℓ', e.g. squared loss)
+  (`training_step_ntk_contrast`); T SGD steps by a vector-parameter LLN: χ_t → χ̊_t, output and feature change converge
+  to the TP4 recursion (φ, φ' Lipschitz, so relu excluded from step 2) (`training_multistep_mup_limit`); Adam's first
+  step (the shipped formula, ε > 0) in μP (`training_adam_step_limit`); a fixed batch of B inputs over T SGD steps
+  (`training_batch_sgd_limit`) and T Adam steps (the shipped `_adam` with EMA moments and bias correction,
+  `training_adam_multistep_limit`), relu included via a sandwich argument under a no-atom hypothesis at the kink
+  (proved at step 0, assumed later), all from one row-program theorem (`rowProg_limit`). The engine's μP SGD / Adam
+  rules are these networks in another gauge (tests). Open: no-atom beyond step 0, Adam on an n×n matrix (TP IVb outer
+  nonlinearities), deeper nets beyond one SGD step
