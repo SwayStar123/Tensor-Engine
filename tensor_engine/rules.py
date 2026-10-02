@@ -26,7 +26,6 @@ here).
 """
 from __future__ import annotations
 
-import importlib
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
@@ -269,9 +268,6 @@ HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_AC
                  "MUL_DELTA")
 
 # names of the rules' own helpers that moved into a primitive's module, still readable from here
-_MOVED = {"_l2_shift": ("norm", "l2_shift")}
-
-
 def bind_claims(names) -> None:
     """Make every claim the rules read an attribute of this module, the claims package's object: the registry
     calls this once it knows the primitives' claims (`primitives.CLAIMS_USED`). Tests patch a claim by identity in
@@ -281,13 +277,9 @@ def bind_claims(names) -> None:
 
 def __getattr__(name: str):
     """Names read from the primitive registry on first use (it imports this module, so they cannot be bound at
-    import): ``KINDS`` / ``PARAM_KINDS`` / ``CLAIMS_USED`` (`primitives`), and the helpers that moved into a
-    primitive (``_MOVED``)."""
+    import): ``KINDS`` / ``PARAM_KINDS`` / ``CLAIMS_USED`` (`primitives`)."""
     if name in ("KINDS", "PARAM_KINDS", "CLAIMS_USED"):
         return getattr(primitives, name)
-    if name in _MOVED:
-        module, attr = _MOVED[name]
-        return getattr(importlib.import_module(f"{__package__}.primitives.{module}"), attr)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

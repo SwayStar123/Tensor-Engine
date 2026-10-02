@@ -24,17 +24,19 @@ def slow_stream() -> tuple[Graph, dict]:
                "head": scales(-1, -1)}
 
 
-def test_a_slow_stream_is_reported_unconverged_not_divergent():
-    g, scales = slow_stream()
-    d = solve.evaluate(g, scales)
-    message = [i for i in d.issues if "fixed point" in i]
-    assert message and f"within {solve.MAX_STREAM_ITERATIONS} sweeps" in message[0]
-    assert not any("without bound" in i for i in d.issues)
-
-
-def test_the_slow_stream_converges_with_more_sweeps(monkeypatch):
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 200)
+def test_the_slow_stream_converges_within_the_cap():
+    """It needs ~40 sweeps, which the default cap allows."""
     g, scales = slow_stream()
     d = solve.evaluate(g, scales)
     assert d.issues == []
     assert d.delta["stream"] == n(width="-1/8")
+
+
+def test_a_slow_stream_is_reported_unconverged_not_divergent(monkeypatch):
+    """Below the sweeps it needs, evaluate reports no fixed point within the cap, not divergence."""
+    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 20)
+    g, scales = slow_stream()
+    d = solve.evaluate(g, scales)
+    message = [i for i in d.issues if "fixed point" in i]
+    assert message and "within 20 sweeps" in message[0]
+    assert not any("without bound" in i for i in d.issues)

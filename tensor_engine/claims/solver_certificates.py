@@ -413,36 +413,7 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
             f"end TensorEngine.Solver.{name}\n")
 
 
-# ----- compatibility shims ------------------------------------------------------------------------------
 # The certified derivations need the reference models of tests/, so they live in tools/solver_certificates.py.
-# These lazy delegates keep the old names importable here (tests/test_claims_solver.py uses CERTIFIED,
-# certificates and lean_file; claims/coefficient_certificates.py uses _derivations). New code imports tools.
-
-def __getattr__(name: str):
-    if name == "CERTIFIED":
-        from tools.solver_certificates import CERTIFIED
-        return CERTIFIED
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def _derivations():
-    """Compatibility shim: `tools.solver_certificates.derivations`."""
-    from tools.solver_certificates import derivations
-    return derivations()
-
-
-def certificates(name: str):
-    """Compatibility shim: `tools.solver_certificates.certificates`."""
-    from tools.solver_certificates import certificates
-    return certificates(name)
-
-
-def lean_file(name: str) -> str:
-    """Compatibility shim: `tools.solver_certificates.lean_file`."""
-    from tools.solver_certificates import lean_file
-    return lean_file(name)
-
-
 if __name__ == "__main__":   # CLI convenience (the command named in the generated files): runs the tool
     from tools.solver_certificates import main
     main()

@@ -71,7 +71,10 @@ class Claim:
         return _PLACEHOLDER.sub(sub, template)
 
     def lean(self) -> str:
-        out = (f"/-- {self.statement}\n    Used by: {self.used_by}. -/\n"
+        from ..claim_readers import readers         # generated from the engine's registries (imports the engine)
+        read_by = readers().get(self.name)
+        read = f"\n    Read by (generated): {', '.join(read_by)}." if read_by else ""
+        out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine). -/\n"

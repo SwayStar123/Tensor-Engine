@@ -1154,41 +1154,7 @@ def format_report(name: str, tgts: list[Target], cert: Certificate) -> str:
     return "\n".join(lines)
 
 
-# ----- compatibility shims ------------------------------------------------------------------------------
 # The certified derivations need the reference models of tests/, so they live in tools/coefficient_certificates.py.
-# These lazy delegates keep the old names importable here. New code imports tools.
-
-def __getattr__(name: str):
-    if name in ("CERTIFIED", "ACTIVATION_MLPS"):
-        import tools.coefficient_certificates as tool
-        return getattr(tool, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def _optimizers():
-    """Compatibility shim: `tools.coefficient_certificates.optimizers`."""
-    from tools.coefficient_certificates import optimizers
-    return optimizers()
-
-
-def certify(name: str, run=None, optimizer=None):
-    """Compatibility shim: `tools.coefficient_certificates.certify`."""
-    from tools.coefficient_certificates import certify
-    return certify(name, run, optimizer)
-
-
-def lean_file(name: str) -> str:
-    """Compatibility shim: `tools.coefficient_certificates.lean_file`."""
-    from tools.coefficient_certificates import lean_file
-    return lean_file(name)
-
-
-def files() -> dict[Path, str]:
-    """Compatibility shim: `tools.coefficient_certificates.files`."""
-    from tools.coefficient_certificates import files
-    return files()
-
-
 if __name__ == "__main__":   # CLI convenience (the command named in the generated files): runs the tool
     from tools.coefficient_certificates import main
     main()

@@ -9,7 +9,8 @@ open MeasureTheory ProbabilityTheory
 namespace TensorEngine
 
 /-- An update aligned with the input, dW_ij = a_i x_j, acts on x through the executed linear map (`Ops.linear`, fused factor k) as y_i = k a_i sum_j x_j^2 (exactly). With n = N^f inputs of RMS N^x and update entries of scale N^u (u = exponent of a plus x), the output's exponent is u + f + x (plus the factor's exponent, which the rule adds as for every use of the map).
-    Used by: rules.update_gains ('aligned': an update built from the input acts with gain fan_in). -/
+    Used by: rules.update_gains ('aligned': an update built from the input acts with gain fan_in).
+    Read by (generated): rules.update_gains. -/
 def aligned_update_action_identity : Prop :=
   ∀ (m n : ℕ) (k : ℝ) (a : Fin m → ℝ) (x : Fin n → ℝ) (i : Fin m),
     Ops.linear k (fun i' j => a i' * x j) x i = k * (a i * ∑ j, x j ^ 2)
@@ -20,7 +21,8 @@ def aligned_update_action_scaling : Prop :=
     N ^ α * (N ^ f * (N ^ ξ) ^ 2) = N ^ ((1 : ℝ) * (α + ξ) + (1 : ℝ) * f + (1 : ℝ) * ξ)
 
 /-- An update independent of the input acts like a random matrix (CLT), through the executed linear map (`Ops.linear`, fused factor k): row i's entries D_ij independent (over j), mean zero, second moment s^2, in L^2; the input X_j random, in L^2, and the row (D_ij)_j independent of the input vector (X_j)_j: E[y_i^2] = k^2 s^2 sum_j E[X_j^2] (exact; x need not be independent across j or mean zero). With n = N^f inputs of RMS N^x and update entries of scale N^u, the output's exponent is u + f/2 + x (plus the factor's exponent, which the rule adds). Same mathematics as `linear_init_forward` (there x is fixed), stated for a random input independent of the update.
-    Used by: rules.update_gains ('independent': an update independent of the input acts with gain fan_in/2). -/
+    Used by: rules.update_gains ('independent': an update independent of the input acts with gain fan_in/2).
+    Read by (generated): rules.update_gains. -/
 def independent_update_action_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (D : Fin m → Fin n → Ω → ℝ) (X : Fin n → Ω → ℝ) (i : Fin m),
@@ -39,7 +41,8 @@ def independent_update_action_scaling : Prop :=
     (N ^ α) ^ 2 * (N ^ f * (N ^ ξ) ^ 2) = (N ^ ((1 : ℝ) * α + ((1 : ℝ) / 2) * f + (1 : ℝ) * ξ)) ^ 2
 
 /-- Sign (Adam-like) update dW_ij = sign(c_i x_j + R_ij) acting on x through the executed linear map (`Ops.linear`, fused factor k; sign(0) = 0 as torch.sign). Model (approximations, from docs/findings.md 'Theory of Adam's update coherence'): G_ij = c_i x_j + R_ij is the summed gradient with the input x's own contribution c_i x_j split off (c_i normalised); x_j ~ N(0, 1) i.i.d. (features independent across j), R_ij ~ N(0, v) Gaussian (CLT over the other positions), v > 0, and the pairs (x_j, R_ij) independent across j with x_j independent of R_ij (positions independent of x; correlated positions enter through c). Then, exactly: E[(sum_j x_j sign(c x_j + R_j))^2] = n^2 mu^2 + n (1 - mu^2) with mu = E[x sign(c x + R)] = sqrt(2/pi) c / sqrt(c^2 + v) (Stein-type identity, Lean `sign_stein_identity`), times k^2. With c^2 / (c^2 + v) = 1/P_eff (the definition of P_eff) the sum is diluted: within constant factors (1 - 2/pi and 1) it is n^2/P_eff + n, so the RMS gain exponent is max(f - p/2, f/2) for n = N^f, P_eff = N^p, P_eff >= 1. The rule uses only this exponent reading; the constant sqrt(2/pi) is in the Lean statement (Python cannot hold pi exactly). Beyond step 1 (round 3): for the executed Adam EMAs (zero-initialised, bias-corrected) and a gradient whose direction is fixed across steps, g_t,ij = alpha_t G_ij (one scalar schedule alpha_t for all entries, e.g. a repeated example or a persistent direction with a varying loss scale), exactly m_t = G m^alpha_t, v_t = G^2 v^alpha_t, the step is m^^alpha G / (|G| sqrt(v^^alpha) + eps), and at eps = 0 it is rho_t sign(G) with rho_t = m^^alpha / sqrt(v^^alpha) the same for every entry (m^^, v^^ bias-corrected). So Adam's update is the step-1 sign update scaled by rho_t, and through the linear map (linear in the update) the identity above holds with the extra factor rho_t^2: rho = 1 for constant alpha, rho in [alpha_min/alpha_max, alpha_max/alpha_min] for 0 < alpha_min <= alpha_t <= alpha_max (`adam_step_bound`, (c)). Not covered: gradients whose direction changes between steps (different examples), where the EMAs mix directions; that this acts like a larger P_eff (positions over time) is a hypothesis, not proved.
-    Used by: rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions). -/
+    Used by: rules.update_gains ('sign': Adam / sign descent, coherent part diluted by P_eff positions).
+    Read by (generated): rules.update_gains. -/
 def sign_update_coherence_identity : Prop :=
   (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k : ℝ) (c : Fin m → ℝ) (v : NNReal) (X : Fin n → Ω → ℝ) (R : Fin m → Fin n → Ω → ℝ)
@@ -73,7 +76,8 @@ def sign_update_coherence_scaling : Prop :=
         ≤ (N ^ ((1 : ℝ) * f + ((-1 : ℝ) / 2) * p)) ^ 2 + (N ^ (((1 : ℝ) / 2) * f)) ^ 2
 
 /-- A flat-spectrum update dW = sigma Q acts on x through the executed linear map (`Ops.linear`, fused factor k). Full rank r = min(m, n) (Q semi-orthogonal: rows orthonormal if m <= n, columns orthonormal if m >= n): rows orthonormal: sum_i y_i^2 = k^2 (||x||^2 - ||x - Q^T Q x||^2) <= k^2 ||x||^2, with equality iff x lies in the row space; columns orthonormal: sum_i y_i^2 = k^2 ||x||^2; ||Q||_F^2 = r. Any rank r (Muon's U V^T of a gradient of rank r, e.g. r ~ the positions per step when they are fewer than the fans): Q_ij = sum_c U_ic V_jc with r orthonormal columns in U (m x r) and in V (n x r): sum_i y_i^2 = k^2 (||x||^2 - ||x - V V^T x||^2) and ||Q||_F^2 = r (exact). So update entries of RMS u have sigma^2 = u^2 m n / r, and an input of RMS x in the row space (the maximal-update case: the update is built from inputs) gives an output of RMS u n x / sqrt(r): exponent u + f - rank/2 + x for n = N^f, r = N^rank. The rule's rank is r = min(R, fan_in, fan_out): rank = min(fan_in, fan_out) (componentwise) and cap = R (absent: R >= every fan, the 'full' default), and N^(-min(rank, cap)/2) = max(N^(-rank/2), N^(-cap/2)) for N >= 1, hence two terms (plus the factor's exponent, which the rule adds). R = 1 gives the aligned gain f. An input outside the row space acts more weakly (the rule's gain is the maximum).
-    Used by: rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2). -/
+    Used by: rules.update_gains ('flat': orthogonalised update, Muon, of rank r = min(R, fan_in, fan_out) with R the rank of the orthogonalised gradient (`calculus.Orthogonal.rank`); gain fan_in - r/2).
+    Read by (generated): rules.update_gains. -/
 def flat_update_action_identity : Prop :=
   ∀ (m n : ℕ) (k : ℝ) (Q : Fin m → Fin n → ℝ) (x : Fin n → ℝ),
     ((∀ i i', ∑ j, Q i j * Q i' j = if i = i' then 1 else 0) →

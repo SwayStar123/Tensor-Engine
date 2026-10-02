@@ -35,9 +35,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Sphere vectors hardcoded to Adam;
    - causal attention, one-hot inputs and the residual-stream structure hardwired in execution;
    - frontend pass-throughs with wrong semantics (cos / sin / log, BatchNorm, pooling);
-   - test fixtures imported by `claims/coefficient_certificates.py` (`solver_certificates`: done, its
-     certified graphs and CLI are in tools/; lazy shims `_derivations`, `CERTIFIED`, `certificates`,
-     `lean_file` remain until callers import tools/);
+   - ~~test fixtures imported by the claims' certificate modules~~ (done: the certified graphs and CLIs are in
+     tools/solver_certificates.py and tools/coefficient_certificates.py; the compatibility shims are gone, only the
+     `python -m` CLI entries remain, delegating to tools/);
    - bug: `Shape.blocks` ignores the stream's depth Mono.
 
    Refactor plan:
@@ -76,7 +76,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - ~~per-op keys / positions replacing the global `Graph.seq` / `positions`~~ (done 2026-10-02: builders take
        ``keys=`` / ``positions=`` / ``dilution=``; the graph's values are only their defaults; `validate` draws
        inputs from their encodings and needs no tokens or "seq" axis);
-     - claims `used_by` generated from the registry; the `solver_certificates` compatibility shims removed.
+     - ~~claims `used_by` generated from the registry~~ (done 2026-10-02: `tensor_engine/claim_readers.py` finds the
+       functions of the primitives, the rule helpers and the transforms that name each claim; the generated Lean
+       prints them as "Read by (generated)" under the hand-written "Used by", which still names `rules.forward` etc.,
+       now dispatchers); compatibility shims removed (`rules._l2_shift`, the certificate modules').
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -117,8 +120,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     with `pretrained=` the pretraining preset's optimizer (Adam) and derives the unrolled-order rules.
   - The last block's c_out adapter (A and B) changes ~n^-1 slower than predicted in every LoRA arm, including the
     fully trained muP null (coordinate checks, findings 2026-10-02): unexplained.
-  - `solve.MAX_STREAM_ITERATIONS` = 20 can stop a slowly converging stream early (a contrived graph needs ~40 sweeps,
-    `tests/test_stream_sweeps.py`); raise it together with `Rules.MAX_STREAM_ITERATIONS` in formal/Rules/Sweep.lean.
+  - ~~`solve.MAX_STREAM_ITERATIONS` = 20 can stop a slowly converging stream early~~ (done: 200; the Lean sweep reads
+    the cap from the test; a contrived graph needs ~40 sweeps, `tests/test_stream_sweeps.py`).
   - Free multipliers (`graph.scale(x)` without a factor) are re-derived for a fine-tuning graph although, for a
     pretrained network, they are part of its function: pin them to the pretraining derivation's (none occur in the
     traced models yet).

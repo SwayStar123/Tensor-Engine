@@ -673,7 +673,9 @@ class _EvalContext(_Channels):
         return fixed if fixed is not None else self.factors[op.output.name]
 
 
-MAX_STREAM_ITERATIONS = 20
+# Sweeps of the residual streams' fixed point before evaluate reports it unconverged (not a proof of divergence).
+# Real models need at most 2; sweeps are cheap, and contrived scales can need ~40 (tests/test_stream_sweeps.py).
+MAX_STREAM_ITERATIONS = 200
 
 
 def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions = Assumptions(),
