@@ -126,6 +126,6 @@ def test_a_derivation_through_an_activation_at_an_exact_zero_needs_no_torch():
             "h = g.act(g.linear(g.input('x', g.dim('i')), g.dim('h', width=1), 'W1', zero_init=True), 'gelu'); "
             "g.loss(g.linear(h, g.dim('o'), 'W2')); derive_for(g, ADAM); print('torch' in sys.modules)")
     from pathlib import Path
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=Path(__file__).resolve().parents[1])
-    assert out.stdout.strip() == "False"
+    assert (out.returncode, out.stdout.strip()) == (0, "False"), out.stderr

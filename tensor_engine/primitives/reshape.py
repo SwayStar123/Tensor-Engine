@@ -11,7 +11,6 @@ from .base import Primitive
 
 class Reshape(Primitive):
     kind = "reshape"
-    keeps_entries = True
 
     claims = ("RESHAPE_FORWARD",)
 
@@ -39,6 +38,9 @@ class Reshape(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         return RESHAPE_FORWARD.exponent(x=g)
+
+    def keeps_entries(self, op):
+        return not op.attrs.get("slice")    # a slice may fold positions into features
 
     def carried(self, op):
         return op.inputs

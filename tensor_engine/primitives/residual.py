@@ -42,6 +42,7 @@ class Residual(Primitive):
         ``dilution``: K, where K^-1/2 is the relative size of the direction the blocks' updates share
         (default: the graph's ``depth_dilution``).
         """
+        from . import of
         graph._same(stream, branch)
         start = graph.stream_of(stream)
         param = None
@@ -49,7 +50,7 @@ class Residual(Primitive):
             param = graph.params.get(normalized) or graph._param(normalized, stream.dims)
             scale = ONE if scale is None else scale
         return graph._op(Residual.kind, (stream, branch), stream.dims, name, param=param, factor=scale,
-                         free_axes=free_axes, stream=start.name, depth=start.producer.attrs["depth"],
+                         free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          dilution=graph.depth_dilution if dilution is None else dilution,
                          normalized=normalized is not None)
 

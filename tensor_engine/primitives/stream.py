@@ -35,6 +35,9 @@ class Stream(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         return [g]
 
+    def stream_depth(self, op):
+        return op.attrs["depth"]
+
     def carried(self, op):
         return op.inputs
 

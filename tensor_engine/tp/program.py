@@ -301,7 +301,7 @@ class LimitModel:
         axes = tuple(p.shape)
         grows_out = any(self.layout.grows(d) for d in p.out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
-        if p.is_matrix and grows_out and grows_in:
+        if of(op).applies_matrix and grows_out and grows_in:
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)

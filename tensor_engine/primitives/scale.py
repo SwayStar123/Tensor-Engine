@@ -11,7 +11,6 @@ from .base import Primitive
 class Scale(Primitive):
     kind = "scale"
     output_factor = True
-    keeps_entries = True
 
     claims = ("GAIN_FORWARD", "GAIN_BACKWARD")
 
@@ -34,6 +33,9 @@ class Scale(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         return GAIN_BACKWARD.exponent(g=g, sigma=factor)
+
+    def keeps_entries(self, op):
+        return True
 
     def carried(self, op):
         return op.inputs

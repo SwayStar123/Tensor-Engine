@@ -110,6 +110,15 @@ class Stated:
     statement: str
 
 
+# stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
+# formalization")
+SPREAD_ATTENTION = Stated(
+    "spread attention",
+    "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys) (a "
+    "score range O(1), as at init), so the weights are ~1/keys and the softmax derivative's exponent is v - keys; "
+    "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
+
+
 @dataclass(frozen=True)
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.

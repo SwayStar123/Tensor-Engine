@@ -226,9 +226,11 @@ class Graph:
 
     @staticmethod
     def fans(op: Op) -> tuple[Mono, Mono]:
-        """(fan_in, fan_out) of a linear op as used, i.e. accounting for a transposed shared weight."""
+        """(fan_in, fan_out) of an op's matrix parameter as used, i.e. accounting for a transposed shared weight
+        (`Primitive.param_transposed`)."""
+        from .primitives import of
         p = op.param
-        return (p.fan_out, p.fan_in) if op.attrs.get("transpose") else (p.fan_in, p.fan_out)
+        return (p.fan_out, p.fan_in) if of(op).param_transposed(op) else (p.fan_in, p.fan_out)
 
     def along(self, rates: dict[str, Fraction], axis: str = "t") -> "Graph":
         """A copy in which the given axes grow together at these rates (log-sizes proportional to

@@ -11,7 +11,6 @@ from .base import Primitive
 
 class Offset(Primitive):
     kind = "offset"
-    keeps_entries = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
 
@@ -36,6 +35,12 @@ class Offset(Primitive):
 
     def backward(self, op, xs, g, p, factor, a):
         return ADD_BACKWARD.exponent(g=g)
+
+    def keeps_entries(self, op):
+        return True
+
+    def added_table(self, op):
+        return op.attrs.get("table")
 
     def carried(self, op):
         return op.inputs

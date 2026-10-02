@@ -11,8 +11,8 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, total_size
 from .base import Primitive
 
-
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
+
 
 class Norm(Primitive):
     kind = "norm"

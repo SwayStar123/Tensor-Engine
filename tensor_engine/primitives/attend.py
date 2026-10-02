@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import Coherence, GradientScale
+from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
 from .base import Primitive
-from .softmax import SPREAD_ATTENTION
 
 
 class Attend(Primitive):

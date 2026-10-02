@@ -53,7 +53,8 @@ class Shape:
     def blocks(self, graph: Graph, stream: str) -> int:
         """Number of blocks of a stream: its base depth scaled by the stream's own depth (`Graph.stream`'s
         ``depth``, e.g. ``Mono.of(depth_outer=1)``)."""
-        depth = graph.tensors[stream].producer.attrs["depth"]
+        start = graph.tensors[stream].producer
+        depth = of(start).stream_depth(start)
         return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
 
 

@@ -21,6 +21,7 @@ def summed_side(op) -> tuple:
 class Linear(Primitive):
     kind = "linear"
     output_factor = True
+    applies_matrix = True
 
     claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_BACKWARD_RANDOM",
               "LINEAR_BACKWARD_ALIGNED")
@@ -114,6 +115,9 @@ class Linear(Primitive):
         return xs[0] + factor                       # a fused multiplier scales this use's gradient contribution
 
     # ----- structure -----------------------------------------------------------------------------------------------
+    def param_transposed(self, op):
+        return bool(op.attrs.get("transpose"))
+
     def carried(self, op):
         return ()                           # a new coordinate space
 

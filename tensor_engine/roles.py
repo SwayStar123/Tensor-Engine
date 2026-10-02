@@ -114,7 +114,7 @@ def stream_sides(graph: Graph) -> dict[str, str]:
         if op.param is None or not op.param.is_matrix:
             continue
         sides = found.setdefault(op.param.name, set())
-        swap = bool(op.attrs.get("transpose"))
+        swap = of(op).param_transposed(op)
         if reaches_stream(op.inputs[0], upstream):
             sides.add("out" if swap else "in")
         if reaches_stream(op.output, downstream):

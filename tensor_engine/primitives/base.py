@@ -32,6 +32,7 @@ import math
 from typing import TYPE_CHECKING, Any
 
 from ..assumptions import Stated
+from ..exponents import ONE
 
 if TYPE_CHECKING:
     from ..graph import Op
@@ -61,7 +62,7 @@ class Primitive:
         without one) and the `Assumptions` ``a``."""
         raise NotImplementedError(self.kind)
 
-    def param_activation(self, op: Op, xs: list, a, factor=None):
+    def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
         ops with a parameter define it."""
         raise NotImplementedError(f"{self.kind} has no parameter")
@@ -73,8 +74,34 @@ class Primitive:
     stream_role: str | None = None
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
-    keeps_entries: bool = False             # each output entry is the input entry at the same place, up to constants
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
+    # its parameter is a weight matrix applied to its input (W x): a random source at init unless zero-initialised,
+    # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
+    # infinite-width limit when both its sides grow
+    applies_matrix: bool = False
+
+    def param_transposed(self, op: Op) -> bool:
+        """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
+        tied head): `Graph.fans`, the stream sides of weights (`roles`)."""
+        return False
+
+    def stream_depth(self, op: Op):
+        """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
+        raise NotImplementedError(f"{self.kind} does not start a stream")
+
+    def keeps_entries(self, op: Op) -> bool:
+        """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
+        a fixed table added upstream)."""
+        return False
+
+    def added_table(self, op: Op) -> str | None:
+        """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
+        return None
+
+    def variant(self, op: Op) -> str | None:
+        """Which of the primitive's variants the op is, where its claims differ by variant (an activation's
+        ``fn``); `nondegeneracy` matches it against `claims.positivity.ATTAINS`."""
+        return None
 
     def carried(self, op: Op) -> tuple:
         """The inputs whose feature coordinates the output carries (elementwise, per-coordinate and regrouping ops,
@@ -132,7 +159,9 @@ class Primitive:
         raise NotImplementedError(self.kind)
 
     def predict(self, op: Op, xs: list[Moments], ctx) -> Moments:
-        """The output's `Moments` at init from the inputs'."""
+        """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
+        consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
+        records its scores' RMS and mask for the attend that averages with its probabilities."""
         raise NotImplementedError(self.kind)
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):

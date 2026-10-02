@@ -758,7 +758,7 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
     coherent = set(ctx.assumptions.init_coherent or ())
     for target in graph.ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
-        if target.param is None or not target.param.is_matrix or target.output.name not in coherent:
+        if not primitives.of(target).applies_matrix or target.output.name not in coherent:
             continue
         own: dict[Tensor, Mono] = {}
         for op in graph.ops:

@@ -738,12 +738,12 @@ class _Builder:
 
     @staticmethod
     def added_table(t: Tensor) -> str | None:
-        """The fixed table added on the way to ``t`` through ops that keep each entry where it is
-        (`Primitive.keeps_entries`: scales, reshapes, offsets), if any."""
+        """The fixed table added (`Primitive.added_table`) on the way to ``t`` through ops that keep each entry where
+        it is (`Primitive.keeps_entries`: scales, reshapes, offsets), if any."""
         op = t.producer
-        while op is not None and of(op).keeps_entries:
-            if "table" in op.attrs:
-                return op.attrs["table"]
+        while op is not None and of(op).keeps_entries(op):
+            if of(op).added_table(op) is not None:
+                return of(op).added_table(op)
             op = op.inputs[0].producer
         return None
 

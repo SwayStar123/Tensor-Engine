@@ -105,8 +105,10 @@ def kind_of(p: Param) -> str:
 
 
 def random_init(op: Op) -> bool:
-    """Whether the op's parameter is a random source at init (matrices, unless zero-initialised)."""
-    return op.param is not None and op.param.is_matrix and not op.param.zero_init
+    """Whether the op's parameter is a random source at init (a weight matrix, `Primitive.applies_matrix`, unless
+    zero-initialised)."""
+    from .primitives import of
+    return of(op).applies_matrix and not op.param.zero_init
 
 
 # ----- init parities and coherence --------------------------------------------------------------
@@ -263,6 +265,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
     coherently on it from the first step at which that use's gradient is nonzero, whatever the
     optimizer's entrywise or orthogonalising map: aligned. Uses whose inputs are independent of each
     other (odd product at init) only get coherence from their own factors."""
+    from .primitives import of
     prov = init_provenance(graph)
     first = first or first_steps(graph)
     out = []
@@ -273,7 +276,7 @@ def update_structures(graph: Graph, optimizer, first: dict | None = None) -> lis
         notes = []
         for op in uses:
             x = prov.parity[op.inputs[0].name]
-            others = [o for o in uses if o is not op and o.attrs.get("transpose") == op.attrs.get("transpose")]
+            others = [o for o in uses if o is not op and of(o).param_transposed(o) == of(op).param_transposed(op)]
             cross = [o.output.name for o in others if odd_product(prov.parity[o.inputs[0].name], x)]
             step = first["grad"].get(op.output.name)
             note = f"{op.output.name}: own inputs" + (f" from step {step}" if step and step > 1 else "")

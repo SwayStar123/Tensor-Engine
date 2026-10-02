@@ -2,22 +2,14 @@
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import Stated
+from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from .base import Primitive
 
+MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
-# docs/findings.md 2026-10-02 "Two unstated assumptions found by formalization"
-SPREAD_ATTENTION = Stated(
-    "spread attention",
-    "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys) (a "
-    "score range O(1), as at init), so the weights are ~1/keys and the softmax derivative's exponent is v - keys; "
-    "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
-
-
-MASKS = ("causal", "none")      # `Graph.softmax`
 
 class Softmax(Primitive):
     kind = "softmax"

@@ -45,6 +45,9 @@ class Act(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         return ACT_BACKWARD.exponent(g=g)
 
+    def variant(self, op):
+        return op.attrs["fn"]
+
     def carried(self, op):
         return op.inputs
 
