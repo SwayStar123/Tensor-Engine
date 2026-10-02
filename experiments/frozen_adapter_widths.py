@@ -1,7 +1,7 @@
 """Pretrained frozen base + zero-init adapters at finite width: per-step changes against width (validation).
 
-The adapter graph and the candidate parameterizations of `experiments.tp_frozen_order` (engine upstream-first,
-A n^-1, B O(1), fresh rules), plus the engine's rules for a *fresh* frozen base on a fresh base. Each run goes
+The adapter graph and the candidate parameterizations of `experiments.tp_frozen_order` (engine, upstream-first,
+LoRA+ rates), plus the engine's rules for a *fresh* frozen base on a fresh base and the all-trained null. Each run goes
 through the shipped path (`GraphModel` + `EngineOptimizer`, Adam): for a pretrained base, a GraphModel of the
 pretraining graph trains the base (its pretraining derivation's rules) for ``--pre-steps`` steps on a pretraining
 batch; its base weights are copied into a GraphModel of the fine-tuning graph, whose adapters are then trained on a
