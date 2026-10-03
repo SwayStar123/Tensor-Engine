@@ -19,26 +19,30 @@ from .expand import Expand
 from .gain import Gain
 from .grouped import Grouped
 from .hyper_residual import HyperResidual
+from .keymask import Keymask
 from .lerp import Lerp
 from .linear import Linear
 from .mix import Mix
 from .mul import Mul
 from .norm import Norm
 from .offset import Offset
+from .pool import Pool
 from .reshape import Reshape
 from .residual import Residual
 from .rope import Rope
 from .route import Route
 from .scale import Scale
 from .shortconv import ShortConv
+from .sink_softmax import SinkSoftmax
 from .sinkhorn import Sinkhorn
 from .softmax import Softmax
+from .stop_gradient import StopGradient
 from .stream import Stream
 
 PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
     Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
-    Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route())}
+    Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()

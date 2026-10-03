@@ -1,5 +1,6 @@
-"""concat: concatenate tensors along features, or along the implicit positions (``along="positions"``). Not
-executed (yet)."""
+"""concat: concatenate tensors along features, or along the implicit positions (``along="positions"``). Executed
+along positions only: an activation's positions, or a pairwise (query, key) tensor's keys (e.g. attention scores over
+two key sets, softmax-normalised jointly)."""
 from __future__ import annotations
 
 from .. import provenance, rules
@@ -7,7 +8,7 @@ from ..assumptions import GradientScale
 from ..claims import CONCAT_FORWARD, RESHAPE_FORWARD
 from ..exponents import Mono, mono_max
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import Primitive, visible_keys
 
 
 class Concat(Primitive):
@@ -50,6 +51,14 @@ class Concat(Primitive):
         cat = mono_max(_scale(op, xs))
         return [s.max(s + x - cat) for s, x in zip(slices, xs)]
 
+    def visible_keys(self, op):
+        """Along positions, parts restricted to fewer keys (`Primitive.visible_keys`) show a query the sum of their
+        visible keys: the largest part's count to leading order. None if some part says nothing about it."""
+        if op.attrs.get("along") != "positions":
+            return None
+        parts = [visible_keys(x) for x in op.inputs]
+        return None if any(k is None for k in parts) else mono_max(parts)
+
     def carried(self, op):
         return op.inputs
 
@@ -71,6 +80,24 @@ class Concat(Primitive):
             out = provenance.par_merge(out, p)
         return out
 
+    # ----- execution: along positions only ---------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        import torch
+        if op.attrs.get("along") != "positions":
+            raise NotImplementedError(f"concat {op.output.name} along features is not executed")
+        # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
+        return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
+
+    def predict(self, op, xs, ctx):
+        # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
+        notes = [ctx.notes.get(x) for x in op.inputs]
+        if notes and all(hasattr(n, "join") for n in notes):
+            ctx.notes[op.output] = type(notes[0]).join(notes)
+        # parts weighted alike (the executed position counts are not in the moments)
+        power = sum(r * r for r, _ in xs) / len(xs)
+        rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
+        return power ** 0.5, rho
+
 
 def _scale(op, parts: list) -> list:
     """Scale of a concatenation (or of its change): the size-weighted mean square, ms = sum_i size_i ms_i / total
@@ -78,6 +105,11 @@ def _scale(op, parts: list) -> list:
     (None) contributes nothing."""
     return [term for part, x in zip(parts, op.inputs) if part is not None
             for term in rules._present(CONCAT_FORWARD, a=part, size_a=x.size, total=total(op))]
+
+
+def _pairwise(op, x) -> bool:
+    """Whether an executed tensor is pairwise (batch, queries, keys, *dims) rather than (batch, positions, *dims)."""
+    return x.dim() == 3 + len(op.output.dims)
 
 
 def total(op) -> Mono:

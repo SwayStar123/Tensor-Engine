@@ -46,6 +46,7 @@ from . import streammix
 from .act_lower import *       # noqa: F401,F403
 from . import routing
 from . import update_norms
+from . import compression
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
 from .calculus import *           # noqa: F401,F403
@@ -88,6 +89,7 @@ from .update_actions import *  # noqa: F401,F403
 from .streammix import *  # noqa: F401,F403
 from .routing import *  # noqa: F401,F403
 from .update_norms import *  # noqa: F401,F403
+from .compression import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -96,7 +98,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit,
                              attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
                              update_actions, trained_rules, rule_bundles, recurrence,
-                             streammix, routing, update_norms)}
+                             streammix, routing, update_norms, compression)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

@@ -488,9 +488,12 @@ def _rule_kinds(direction: str) -> set[str]:
 
 
 @pytest.mark.parametrize("direction", ["forward", "delta", "backward", "param_activation"])
-def test_attains_has_every_op_kind(direction):
+def test_attains_has_every_op_kind(direction, returned):
     kinds = _rule_kinds(direction)
     assert kinds, direction
+    # a kind on the instrumented graphs whose rule returns no term in this direction (a stop-gradient's backward) has
+    # nothing to classify
+    kinds -= {k[0] for k in returned} - {k[0] for k in returned if k[1] == direction}
     classified = {k[0] for k in ATTAINS if k[1] == direction}
     assert kinds <= classified, f"{direction}: op kinds without an ATTAINS entry: {sorted(kinds - classified)}"
 

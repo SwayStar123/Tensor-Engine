@@ -1,0 +1,280 @@
+"""Compression: softmax pooling over blocks of positions, key restriction (window / block-causal / top-k) and the
+softmax with a learned sink slot (DeepSeek-V4's compressed attention, StreamingLLM / GPT-OSS sinks).
+
+Every claim here is about a softmax over a finite set of slots and what it is applied to:
+
+* a block softmax over n entries (``block_softmax_weights``, ``block_softmax_derivative``): the per-channel weights of
+  a learned pooling (`primitives.pool`), and, with one more slot whose weight is discarded, the softmax with a sink
+  (`primitives.sink_softmax`);
+* a convex combination's second moment (``convex_mean_plus_noise``): what a pooling of r values does at init (a common
+  part is kept exactly, independent parts average down by sqrt(sum w^2) in [n^-1/2, 1]);
+* the sink normalisation (``sink_softmax_normalisation``): the key weights sum to 1 - p_sink, so attention can shrink
+  its output (to 0 as p_sink -> 1);
+* masking (``keymask_restriction``): setting invisible scores to -inf keeps the visible ones exactly and makes the
+  softmax the softmax over the visible keys (its limit as the invisible scores go to -inf), whatever selected them;
+* the visible counts (``keymask_visible_counts``): a window of w keys sees min(t + 1, w), block causality (entry i
+  visible to query t iff floor(t / r) > i) sees floor(t / r) entries, ~ T / r.
+
+Lean: statements generated into `formal/TensorEngine/Generated/Compression.lean`, proofs in
+`formal/TensorEngine/Proofs/Compression.lean`; self-contained Mathlib statements (no `Ops.*`: the executable pool /
+mask / sink ops are torch functions of their primitive modules)."""
+from __future__ import annotations
+
+from .core import F, Claim, PROBABILITY
+
+AREA = "Compression"
+LEAN_IMPORTS = ()
+
+# the softmax weight of slot k over n slots, and its derivative's value (Lean fragments used below)
+_P = "Real.exp (z k) / (∑ i, Real.exp (z i))"
+_D = "(v k - ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * v j)"
+
+BLOCK_SOFTMAX_WEIGHTS = Claim(
+    name="block_softmax_weights",
+    used_by=("the pool primitive (its per-channel weights over a block of r, or 2r with overlap, entries) and the "
+             "sink_softmax primitive (a softmax over the keys plus one sink slot): each weight is ~ 1/size"),
+    statement=("A softmax over n slots p_k = exp(z_k) / sum_j exp(z_j): every weight is in (0, 1]; for n >= 1 they sum "
+               "to 1; at constant logits each is exactly 1/n; and logits whose range is at most 2M (z_j - z_k <= 2M "
+               "for all j, k) give every weight in [e^{-2M}/n, e^{2M}/n]. Exponent reading with n = N^size: each "
+               "weight is N^-size, two-sided with constants e^{+-2M} when M is bounded independently of the scaling "
+               "axes (spread weights, the rules' assumption; a sharp softmax concentrates on O(1) slots)."),
+    terms=((("size", F(-1)),),),
+    lean_identity=f"""
+(∀ (n : ℕ) (z : Fin n → ℝ) (k : Fin n), 0 < {_P} ∧ {_P} ≤ 1) ∧
+  (∀ (n : ℕ) (z : Fin n → ℝ), 0 < n → ∑ k, {_P} = 1) ∧
+  (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / ∑ _j : Fin n, Real.exp c = 1 / (n : ℝ)) ∧
+  ∀ (n : ℕ) (z : Fin n → ℝ) (M : ℝ), (∀ j k, z j - z k ≤ 2 * M) → ∀ k,
+    Real.exp (-(2 * M)) / (n : ℝ) ≤ {_P} ∧ {_P} ≤ Real.exp (2 * M) / (n : ℝ)
+""",
+    lean_scaling="""
+∀ (N t : ℝ), 0 < N →
+  (N ^ t)⁻¹ = N ^ ({c0_size} * t)
+""",
+)
+
+BLOCK_SOFTMAX_DERIVATIVE = Claim(
+    name="block_softmax_derivative",
+    used_by=("the pool primitive (the logits' gradient dz_k = p_k (v_k - out) g, the weights' change from a logit or "
+             "positional-bias change) and the sink_softmax primitive (the scores' gradient and the weights' change "
+             "from a score change: the same map over the keys and the sink slot)"),
+    statement=("For the softmax weights p over n slots and any values v, the weighted sum f(z) = sum_j p_j(z) v_j has "
+               "derivative p_k (v_k - sum_j p_j v_j) in z_k (a softmax-weighted sum's logit gradient; with v = e_m "
+               "this is the weights' Jacobian p_k (delta_km - p_m), so the same map sends a logit change to the "
+               "weights' change) and derivative p_k in v_k (the values' gradient is the weight times the output "
+               "gradient). The logit gradient sums to 0 over k; at constant logits it is (v_k - mean v)/n; and if "
+               "every weight is at most pmax, sum_k (p_k (v_k - sum_j p_j v_j))^2 <= pmax^2 sum_k v_k^2 (weighted "
+               "variance <= weighted second moment). Exponent reading with n = N^size slots, v = N^v and spread "
+               "weights (pmax = e^{2M}/n, `block_softmax_weights`): v - size (an upper bound; attained at constant "
+               "logits for v not concentrated on its mean)."),
+    terms=((("v", F(1)), ("size", F(-1))),),
+    lean_identity=f"""
+(∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
+    HasDerivAt (fun t => ∑ j, Real.exp (z j + if j = k then t else 0)
+        / (∑ i, Real.exp (z i + if i = k then t else 0)) * v j)
+      ({_P} * {_D}) 0) ∧
+  (∀ (n : ℕ) (z v : Fin n → ℝ) (k : Fin n),
+    HasDerivAt (fun t => ∑ j, Real.exp (z j) / (∑ i, Real.exp (z i)) * (v j + if j = k then t else 0))
+      ({_P}) 0) ∧
+  (∀ (n : ℕ) (z v : Fin n → ℝ), ∑ k, {_P} * {_D} = 0) ∧
+  (∀ (n : ℕ) (c : ℝ) (v : Fin n → ℝ) (k : Fin n),
+    Real.exp c / (∑ _i : Fin n, Real.exp c) * (v k - ∑ j, Real.exp c / (∑ _i : Fin n, Real.exp c) * v j)
+      = (v k - (∑ j, v j) / n) / n) ∧
+  ∀ (n : ℕ) (z v : Fin n → ℝ) (pmax : ℝ), (∀ k, {_P} ≤ pmax) →
+    ∑ k, ({_P} * {_D}) ^ 2 ≤ pmax ^ 2 * ∑ k, v k ^ 2
+""",
+    lean_scaling="""
+∀ (N γ t : ℝ), 0 < N →
+  N ^ γ / N ^ t = N ^ ({c0_v} * γ + {c0_size} * t)
+""",
+)
+
+CONVEX_MEAN_PLUS_NOISE = Claim(
+    name="convex_mean_plus_noise",
+    used_by=("the pool primitive's forward (a softmax pooling is a convex combination of the block's values, per "
+             "channel) and the sink_softmax primitive's parameter gradient (the sink logit's gradient is -p_sink "
+             "times the weighted mean of the weights' gradient over the keys)"),
+    statement=("Weights w over n slots applied to values m + xi_j (xi_j pairwise uncorrelated, mean zero, second "
+               "moment s^2, in L^2): exactly E[(sum_j w_j (m + xi_j))^2] = (sum_j w_j)^2 m^2 + (sum_j w_j^2) s^2. "
+               "For a convex combination (w >= 0, sum w = 1) the common part m is kept exactly, the output lies "
+               "between the smallest and the largest value (no growth), and 1/n <= sum w^2 <= 1 (uniform weights "
+               "give exactly 1/n). Exponent reading with n = N^size, m = N^mean, s = N^noise and spread weights "
+               "(sum w^2 ~ 1/n): max(mean, noise - size/2): independent values average down by n^-1/2, a common "
+               "part does not; sharp weights (sum w^2 ~ 1) would keep the noise (an assumption of the rule)."),
+    terms=((("mean", F(1)),), (("noise", F(1)), ("size", F(-1, 2)))),
+    lean_identity="(" + PROBABILITY + """
+  (n : ℕ) (w : Fin n → ℝ) (m s : ℝ) (ξ : Fin n → Ω → ℝ),
+  (∀ j, MemLp (ξ j) 2) →
+  (∀ j j', j ≠ j' → ∫ ω, ξ j ω * ξ j' ω = 0) →
+  (∀ j, ∫ ω, ξ j ω = 0) →
+  (∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) →
+  ∫ ω, (∑ j, w j * (m + ξ j ω)) ^ 2 = (∑ j, w j) ^ 2 * m ^ 2 + (∑ j, w j ^ 2) * s ^ 2) ∧
+  (∀ (n : ℕ) (w v : Fin n → ℝ) (lo hi : ℝ), (∀ j, 0 ≤ w j) → ∑ j, w j = 1 →
+    (∀ j, lo ≤ v j ∧ v j ≤ hi) → lo ≤ ∑ j, w j * v j ∧ ∑ j, w j * v j ≤ hi) ∧
+  (∀ (n : ℕ) (w : Fin n → ℝ), (∀ j, 0 ≤ w j) → ∑ j, w j = 1 →
+    ∑ j, w j ^ 2 ≤ 1 ∧ 1 ≤ (n : ℝ) * ∑ j, w j ^ 2) ∧
+  ∀ (n : ℕ), 0 < n → ∑ _j : Fin n, (1 / (n : ℝ)) ^ 2 = 1 / (n : ℝ)
+""",
+    lean_scaling="""
+∀ (N k μ σ : ℝ), 0 < N →
+  (N ^ μ) ^ 2 + (N ^ σ) ^ 2 / N ^ k
+    = (N ^ ({c0_mean} * μ)) ^ 2 + (N ^ ({c1_noise} * σ + {c1_size} * k)) ^ 2
+""",
+)
+
+_S = "(∑ j, Real.exp (s j) + Real.exp b)"
+SINK_SOFTMAX_NORMALISATION = Claim(
+    name="sink_softmax_normalisation",
+    used_by=("the sink_softmax primitive: forward (each key weight ~ 1/keys), the weights' change from the sink "
+             "logit (-p_k p_sink db) and the sink's parameter gradient (-p_sink times a weighted mean)"),
+    statement=("A softmax over n keys with a learned sink logit b in the denominator, p_k = exp(s_k) / (sum_j "
+               "exp(s_j) + exp(b)), p_sink = exp(b) / (sum_j exp(s_j) + exp(b)): the key weights sum to 1 - p_sink "
+               "with p_sink in (0, 1] (so an attention output sum_k p_k v_k is at most (1 - p_sink) max |v_k|: it "
+               "can shrink to 0); the derivative of p_k in b is -p_k p_sink; the derivative in the scores is "
+               "p_k (v_k - sum_j p_j v_j) for the weighted sum of any v (the block softmax derivative over the n "
+               "keys and the sink slot, whose weight is discarded); at constant scores and b equal to them every "
+               "weight is 1/(n + 1); scores and sink within a range 2M of each other give every key weight in "
+               "[e^{-2M}/(n+1), e^{2M}/(n+1)]. Exponent reading with n = N^keys and a bounded sink logit: each "
+               "weight (and p_sink) is N^-keys (spread attention; a dominant sink, p_sink -> 1, is the regime the "
+               "rule does not cover)."),
+    terms=((("keys", F(-1)),),),
+    lean_identity=f"""
+(∀ (n : ℕ) (s : Fin n → ℝ) (b : ℝ), ∑ k, Real.exp (s k) / {_S} = 1 - Real.exp b / {_S}) ∧
+  (∀ (n : ℕ) (s : Fin n → ℝ) (b : ℝ), 0 < Real.exp b / {_S} ∧ Real.exp b / {_S} ≤ 1) ∧
+  (∀ (n : ℕ) (s v : Fin n → ℝ) (b B : ℝ), (∀ k, |v k| ≤ B) →
+    |∑ k, Real.exp (s k) / {_S} * v k| ≤ (1 - Real.exp b / {_S}) * B) ∧
+  (∀ (n : ℕ) (s : Fin n → ℝ) (b : ℝ) (k : Fin n),
+    HasDerivAt (fun t => Real.exp (s k) / (∑ j, Real.exp (s j) + Real.exp (b + t)))
+      (-(Real.exp (s k) / {_S}) * (Real.exp b / {_S})) 0) ∧
+  (∀ (n : ℕ) (s v : Fin n → ℝ) (b : ℝ) (k : Fin n),
+    HasDerivAt (fun t => ∑ j, Real.exp (s j + if j = k then t else 0)
+        / (∑ i, Real.exp (s i + if i = k then t else 0) + Real.exp b) * v j)
+      (Real.exp (s k) / {_S} * (v k - ∑ j, Real.exp (s j) / {_S} * v j)) 0) ∧
+  (∀ (n : ℕ) (c : ℝ) (_k : Fin n), Real.exp c / (∑ _j : Fin n, Real.exp c + Real.exp c) = 1 / ((n : ℝ) + 1)) ∧
+  ∀ (n : ℕ) (s : Fin n → ℝ) (b M : ℝ), (∀ j k, s j - s k ≤ 2 * M) → (∀ k, s k - b ≤ 2 * M ∧ b - s k ≤ 2 * M) →
+    ∀ k, Real.exp (-(2 * M)) / ((n : ℝ) + 1) ≤ Real.exp (s k) / {_S} ∧
+      Real.exp (s k) / {_S} ≤ Real.exp (2 * M) / ((n : ℝ) + 1)
+""",
+    lean_scaling="""
+∀ (N t : ℝ), 0 < N →
+  (N ^ t)⁻¹ = N ^ ({c0_keys} * t)
+""",
+)
+
+# the restricted softmax over a visible set V, and the full softmax with every invisible score set to -L
+_R = "(if k ∈ V then Real.exp (s k) / ∑ j ∈ V, Real.exp (s j) else 0)"
+KEYMASK_RESTRICTION = Claim(
+    name="keymask_restriction",
+    used_by=("the keymask primitive: forward / change / backward are the identity on the visible scores (x, dx, g), "
+             "nothing reaches the invisible ones or the selector, and a following softmax normalises over the "
+             "visible keys"),
+    statement=("Masking with a visible set V (any set: a window, block causality, or the top-k of a separate "
+               "selector score) maps scores s to m_k = s_k for k in V and -inf otherwise (an extended real): it keeps "
+               "every visible score exactly and depends on s only through its visible entries (so its derivative "
+               "is the identity on them and zero elsewhere, and a selector that only chooses V gets no gradient "
+               "through the mask). The softmax of the masked scores is the softmax over V: for every k the full "
+               "softmax with the invisible scores set to -L tends, as L -> infinity, to exp(s_k) / sum_{j in V} "
+               "exp(s_j) on V and 0 off V; those weights sum to 1 for a nonempty V. Exponent reading: the visible "
+               "scores (and their changes and gradients) keep their scale, x."),
+    terms=((("x", F(1)),),),
+    lean_identity=f"""
+(∀ (n : ℕ) (V : Finset (Fin n)) (s : Fin n → ℝ) (k : Fin n), k ∈ V →
+    (if k ∈ V then ((s k : ℝ) : EReal) else ⊥) = ((s k : ℝ) : EReal)) ∧
+  (∀ (n : ℕ) (V : Finset (Fin n)) (s : Fin n → ℝ) (k : Fin n), k ∉ V →
+    (if k ∈ V then ((s k : ℝ) : EReal) else ⊥) = ⊥) ∧
+  (∀ (n : ℕ) (V : Finset (Fin n)) (s s' : Fin n → ℝ), (∀ j ∈ V, s j = s' j) → ∀ k,
+    (if k ∈ V then ((s k : ℝ) : EReal) else ⊥) = (if k ∈ V then ((s' k : ℝ) : EReal) else ⊥)) ∧
+  (∀ (n : ℕ) (V : Finset (Fin n)) (s : Fin n → ℝ) (k : Fin n), V.Nonempty →
+    Filter.Tendsto (fun L : ℝ => Real.exp (if k ∈ V then s k else -L)
+        / ∑ j, Real.exp (if j ∈ V then s j else -L)) Filter.atTop (nhds {_R})) ∧
+  ∀ (n : ℕ) (V : Finset (Fin n)) (s : Fin n → ℝ), V.Nonempty → ∑ k, {_R} = 1
+""",
+    lean_scaling="""
+∀ (N ξ : ℝ), 0 < N →
+  N ^ ξ = N ^ ({c0_x} * ξ)
+""",
+)
+
+KEYMASK_VISIBLE_COUNTS = Claim(
+    name="keymask_visible_counts",
+    used_by=("the keymask primitive's builder: the number of keys a query sees, which the downstream softmax / attend "
+             "rules read (block causality: T / r, i.e. seq - ratio in exponents)"),
+    statement=("A causal window of w keys (key s visible to query t iff s <= t < s + w) shows query t exactly min(t + "
+               "1, w) keys. Block causality over T // r compressed entries (entry i visible to query t iff floor(t / "
+               "r) > i, the entries of complete earlier blocks) shows query t < T exactly floor(t / r) entries: "
+               "between 0 and T / r, about T / (2 r) for a typical query. Exponent reading with T = N^seq, r = "
+               "N^ratio: seq - ratio (the window's count is its own size)."),
+    terms=((("seq", F(1)), ("ratio", F(-1))),),
+    lean_identity="""
+(∀ (t w : ℕ), ((Finset.range (t + 1)).filter (fun s => t < s + w)).card = min (t + 1) w) ∧
+  ∀ (T r t : ℕ), 0 < r → t < T → ((Finset.range (T / r)).filter (fun i => i < t / r)).card = t / r
+""",
+    lean_scaling="""
+∀ (N a b : ℝ), 0 < N →
+  N ^ a / N ^ b = N ^ ({c0_seq} * a + {c0_ratio} * b)
+""",
+)
+
+CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION,
+          KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS)
+
+# ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
+
+_TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
+_SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
+           "concentrated on their mean, smaller for a sharp softmax")
+_ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
+_POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
+                "weights, larger for a sharp pooling")
+
+ATTAINS_ENTRIES = {
+    # ----- pool -----
+    ('pool', 'forward', 'convex_mean_plus_noise', 0, 'x0'):
+        'upper_only: the common part rests on value_independence beta (an assumption)',
+    ('pool', 'forward', 'convex_mean_plus_noise', 1, 'x0'): 'lower: convex_mean_plus_noise',   # sum w^2 >= 1/n
+    ('pool', 'backward', 'block_softmax_weights', 0, 'in0: g'): 'lower: block_softmax_weights',
+    ('pool', 'backward', 'block_softmax_derivative', 0, 'in0: g'): 'upper_only: ' + _POOL_VALUES,
+    ('pool', 'backward', 'passthrough', 0, 'in0: g'): 'upper_only: ' + _POOL_VALUES,
+    ('pool', 'backward', 'block_softmax_derivative', 0, 'in1: g+x0'): "upper_only: the logits' gradient " + _SPREAD,
+    ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
+        "upper_only: the bias gradient is the logits' " + _SPREAD,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+mu'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx1+gain+x0'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'gain+mu+x0'): 'exact',
+    ('pool', 'delta', 'mul_delta', 0, 'dx1+gain+x0'): 'upper_only: aligned pooling changes; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 0, 'gain+mu+x0'): 'upper_only: aligned pooling changes; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 1, 'dx0+gain'): 'upper_only: aligned pooling changes; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): 'upper_only: second-order term; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 2, 'dx0+gain+mu'): 'upper_only: second-order term; ' + _TIES,
+    # ----- keymask: the identity on the visible scores -----
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'exact',
+    ('keymask', 'delta', 'keymask_restriction', 0, 'dx0'):
+        'upper_only: exact on the visible scores while a top-k selection is held fixed (SELECTION_FIXED)',
+    ('keymask', 'backward', 'keymask_restriction', 0, 'in0: g'): 'exact',
+    # ----- sink_softmax -----
+    ('sink_softmax', 'forward', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
+    ('sink_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'): "upper_only: the weights' change " + _SPREAD,
+    ('sink_softmax', 'delta', 'passthrough', 0, 'mu'):
+        ("upper_only: the sink's own update moves each weight by -p_k p_sink db, read with spread weights; a training "
+         "statement (one step's update)"),
+    ('sink_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'): "upper_only: the scores' gradient " + _SPREAD,
+    ('sink_softmax', 'param_activation', 'convex_mean_plus_noise', 0, '1'):
+        "upper_only: the weighted mean of the weights' gradient is coherent only once training aligns it",
+    ('sink_softmax', 'param_activation', 'convex_mean_plus_noise', 1, '1'): 'lower: convex_mean_plus_noise',
+    ('sink_softmax', 'param_activation', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
+    # ----- stop_gradient: the identity forward -----
+    ('stop_gradient', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('stop_gradient', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+}
+
+# further Lean theorems whose axioms the tests check
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+# the claims, exported by name from `tensor_engine.claims`
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

@@ -1,0 +1,228 @@
+"""pool: learned softmax pooling over blocks of r consecutive positions, per channel:
+
+    out_i[c] = sum_{j in block i} softmax_j(z_j[c] + B_{j mod r}[c]) v_j[c]
+
+with values v and logits z (two activations of the same dims, e.g. two linear maps of the stream) and an optional
+learned positional bias B (dims (block, *channels), the block a Dim of size r). With ``overlap`` each output pools 2r
+entries: the current block from the second half of the last channel dim of v / z and the previous block from the first
+half (DeepSeek-V4's CSA compressor; the first block's previous entries are empty), so the output's last dim is half the
+input's. Executed (batch, T, *d) -> (batch, T // r, *d): causal at block granularity (output i reads blocks i and
+i - 1 only; a consumer sees it once the block is complete, `keymask` mode "blocks").
+
+General: DeepSeek-V4's compressed KV (CSA r = 4 overlapped, HCA r = 128) and V4.1's CSA2 (r = 2, 1, no overlap, no
+bias); attention pooling over fixed windows of tokens, patches or frames (learned per-channel pooling, Set-Transformer
+style pooling at a fixed group size, token merging by learned weights); r = 1 is the identity.
+
+Theory, per channel a convex combination of n = r (2r) entries (claims.CONVEX_MEAN_PLUS_NOISE): at init (spread
+weights, claims.BLOCK_SOFTMAX_WEIGHTS) independent positions average down by n^-1/2 and a common part is kept (the
+values' independence across positions is `Assumptions.value_independence`, as for attention); the logits' gradient and
+the weights' change are the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE): g + x - size and dz - size; the
+values' gradient is the weight times g (g - size, exact per entry: every value entry feeds one output entry); the
+weights' change acts on the values coherently over the block in training (activation alignment, as attention's). The
+bias B is a vector parameter (no fan-in): a logit, O(1) at init and O(1) per step at most; its gradient per position
+is the logits'. The number of the pooled tensor's positions is T / r: the per-op ``positions`` of a linear reading it
+(the P_eff its weight gradient sums over) is the graph's over the ratio, which the builder of that linear must pass.
+"""
+from __future__ import annotations
+
+import math
+
+from .. import provenance, rules
+from ..assumptions import Stated
+from ..claims import BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CONVEX_MEAN_PLUS_NOISE
+from ..exponents import ONE, Mono
+from ..graph import Dim, Graph, Tensor, as_dims
+from .base import Primitive
+
+SPREAD_POOLING = Stated(
+    "spread pooling",
+    "a softmax pooling's weights are spread over its block (logits whose range is O(1), as at init: each weight "
+    "~ 1/n, sum w^2 ~ 1/n); sharp pooling (weights on O(1) of the n entries) keeps the values' independent part (an "
+    "output up to n^1/2 larger) and its derivatives O(1) instead of ~1/n: the rules then under-estimate. Only a growing "
+    "block size makes this an exponent; at a fixed r it is a constant")
+
+
+class Pool(Primitive):
+    kind = "pool"
+
+    claims = ("BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
+    assumes = (SPREAD_POOLING,)
+
+    builders = ("pool",)
+
+    @staticmethod
+    def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
+             bias: bool | str = True, out: Dim | tuple[Dim, ...] | None = None, zero_init: bool = True) -> Tensor:
+        """Softmax pooling of ``values`` with ``logits`` (same dims) over blocks of r positions, r the size of the
+        ``block`` dim (fixed, or growing along a compression axis: its size is the ratio). ``overlap``: each output
+        also pools the previous block (the current one from the second half of the last channel dim, the previous
+        from the first), so ``out`` (the output dims) must halve that dim. ``bias``: a learned positional bias of dims
+        (block, *channels) added to the logits (True: named ``{name}_bias``; a str: that name; False: none), zero at
+        init by default (uniform pooling)."""
+        graph._same(values, logits)
+        if out is None:
+            if overlap:
+                raise ValueError(f"pool {name}: with overlap the output halves the last channel dim; give out")
+            out = values.dims
+        out = as_dims(out)
+        if len(out) != len(values.dims) or out[:-1] != values.dims[:-1] or (not overlap and out != values.dims):
+            raise ValueError(f"pool {name}: output dims {out} do not fit the values' {values.dims}")
+        param = None
+        if bias:
+            param = graph._param(bias if isinstance(bias, str) else f"{name}_bias", (block,) + values.dims,
+                                 zero_init=zero_init)
+        return graph._op(Pool.kind, (values, logits), out, name, param=param, block=block, overlap=overlap)
+
+    # ----- theory ----------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        x, z = xs
+        rules._bounded(ctx, op, z, "logits")
+        if p is not None:
+            rules._bounded(ctx, op, p.grown if p.sigma is None else p.sigma, "positional bias")
+        size = _size(op)
+        # a convex combination of the block's values: their common part (relative size n^-beta/2,
+        # value_independence) is kept, the rest averages down by n^-1/2 (claims.CONVEX_MEAN_PLUS_NOISE)
+        common = -rules._effective_count(size, ctx.assumptions.value_independence) / 2
+        return rules._prune(CONVEX_MEAN_PLUS_NOISE.exponent(size=size, mean=x + common, noise=x))
+
+    def delta(self, op, xs, dxs, p, ctx):
+        x, z = xs
+        dx, dz = dxs
+        db = p.mu if p is not None else None
+        for change, what in ((dz, "logits' change"), (db, "positional bias's change")):
+            if change is not None:
+                rules._bounded(ctx, op, change, what)
+        size = _size(op)
+        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
+        # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
+        # weights' change and the values' change act over the block like attention's, coherently once aligned
+        gain = rules.aligned_gain(size, ctx.assumptions.activation_alignment)
+        moved = [t for change in (dz, db) if change is not None
+                 for t in BLOCK_SOFTMAX_DERIVATIVE.exponent(v=change, size=size)]
+        return [t for dw in (moved or [None]) for t in rules._product_delta(weight, dw, x, dx, gain)]
+
+    def backward(self, op, xs, g, p, factor, a):
+        size = _size(op)
+        # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
+        # the values times g (claims.BLOCK_SOFTMAX_DERIVATIVE)
+        (weight,) = BLOCK_SOFTMAX_WEIGHTS.exponent(size=size)
+        (d_logits,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=g + xs[0], size=size)
+        return [g + weight, d_logits]
+
+    def param_activation(self, op, xs, a, factor=ONE):
+        # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
+        (d_bias,) = BLOCK_SOFTMAX_DERIVATIVE.exponent(v=xs[0], size=_size(op))
+        return d_bias
+
+    def carried(self, op):
+        return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
+
+    # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0]
+
+    def backward_zero(self, op, z, pz):
+        return [False, z[0]], (z[0] if op.param is not None else None)
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
+
+    def init_parity(self, op, xs, sweep):
+        return provenance.par_mul(xs[0], provenance.par_generic(xs[1]))
+
+    # ----- execution -------------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        return pool(xs[0], xs[1], ctx.size(op.attrs["block"]), w, op.attrs["overlap"])
+
+    def predict(self, op, xs, ctx):
+        from ..constants import _mean_sum_p2
+        (x, rho), (z_rms, _) = xs
+        n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
+        # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
+        share = (1 - rho) * _mean_sum_p2(n, round(z_rms, 3)) + rho
+        return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
+
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        base = {"feats": 16, "d": 32, "d2": 64, "block": 2, "classes": 8}
+        per_position = ("the engine's parameter gradients are per position (`rules.param_activation`); measured, they "
+                        "sum over positions: over the T / r pooled positions (W_out) or blocks (the biases: one term "
+                        "per block), which the compression axis shrinks, or over T positions whose logit gradients "
+                        "sum to zero within each block (W_z)")
+        return ConformanceCase(conformance_graph, axes=("width", "compression"),
+                               kwargs=(("base", base), ("seq", 32), ("batch", 8)),
+                               expected=tuple(((("param", name), per_position)) for name in (
+                                   "W_out", "pooled_bias", "pooled_overlap_bias", "W_z", "W_z2")))
+
+    # ----- frontend --------------------------------------------------------------------------------------------------
+    def traced(self):
+        return (pool,)
+
+    def trace(self, builder, node, args):
+        from ..frontend import Axis, FrontendError, Value
+        from .keymask import _argument
+        values, logits = args[0], args[1]
+        if values.axes[1].role != "pos" or values.axes[-1].role != "feat":
+            raise FrontendError(f"{node.name}: pool needs (batch, positions, ..., channels)")
+        block = builder.dim(*(int(r) for r in builder.literal(node, 2, "ratio")))
+        overlap = bool(builder.literal(node, 4, "overlap", False)[0])
+        axes = list(values.axes)
+        if overlap:
+            axes[-1] = Axis("feat", builder.dim(*builder.sizes(node, -1)))
+        bias = _argument(builder, node, args, 3, "bias")
+        name = False
+        if bias is not None:
+            if bias.kind != "param":
+                raise FrontendError(f"{node.name}: the pool's bias must be a parameter used directly")
+            name = bias.param
+            weight = builder.params[0][name]
+            expected = (int(builder.literal(node, 2, "ratio")[0]),) + tuple(builder.shapes(node.args[0])[0][2:])
+            if tuple(weight.shape) != expected:
+                raise FrontendError(f"{node.name}: bias shape {tuple(weight.shape)} is not (ratio, *channels) "
+                                    f"{expected}")
+            builder.record_param(name, weight)
+        out = builder.g.pool(values.tensor, logits.tensor, block, node.name, overlap=overlap, bias=name,
+                             out=builder.feat_dims(axes), zero_init=bool(name) and builder.is_zero(name))
+        return Value(out, axes)
+
+
+def conformance_graph() -> Graph:
+    """A pooling of two linear maps of a dense input over blocks of r positions, plain and overlapped (CSA-style:
+    2r entries from the two halves of a doubled channel dim), summed and read out at the T / r pooled positions; the
+    block size grows along a ``compression`` axis. The logits' maps start at zero (uniform pooling at init: the spread
+    weights the rules assume, exactly; random O(1) logits over a few entries are sharper, see SPREAD_POOLING)."""
+    g = Graph()
+    feats, d, d2 = g.dim("feats"), g.dim("d", width=1), g.dim("d2", width=1)
+    block = g.dim("block", compression=1)
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    plain = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), block, "pooled")
+    overlapped = g.pool(g.linear(h, d2, "W_v2"), g.linear(h, d2, "W_z2", zero_init=True), block, "pooled_overlap",
+                        overlap=True, out=(d,))
+    g.loss(g.linear(g.add(plain, overlapped, "pooled_sum"), g.dim("classes"), "W_out"))
+    return g
+
+
+def _size(op) -> Mono:
+    """How the number of entries pooled per output grows: the block size (2r with overlap: the same exponent)."""
+    return op.attrs["block"].size
+
+
+def pool(values, logits, ratio: int, bias=None, overlap: bool = False):
+    """Softmax pooling over blocks of ``ratio`` positions, per channel (`Pool`): values, logits (batch, T, *d) ->
+    (batch, T // ratio, *d) (the last dim halved with ``overlap``); ``bias``: (ratio, *d) added to the logits. Trailing
+    positions of an incomplete block are dropped."""
+    import torch
+    B, T = values.shape[:2]
+    blocks = T // ratio
+    shape = (B, blocks, ratio) + tuple(values.shape[2:])
+    v = values[:, :blocks * ratio].reshape(shape)
+    z = logits[:, :blocks * ratio].reshape(shape)
+    if bias is not None:
+        z = z + bias
+    if overlap:
+        half = v.shape[-1] // 2
+        prev_v = torch.cat([torch.zeros_like(v[:, :1, ..., :half]), v[:, :-1, ..., :half]], dim=1)
+        prev_z = torch.cat([torch.full_like(z[:, :1, ..., :half], float("-inf")), z[:, :-1, ..., :half]], dim=1)
+        v = torch.cat([prev_v, v[..., half:]], dim=2)
+        z = torch.cat([prev_z, z[..., half:]], dim=2)
+    return (torch.softmax(z, dim=2) * v).sum(dim=2)

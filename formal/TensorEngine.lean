@@ -46,3 +46,4 @@ import TensorEngine.Axioms.Recurrence
 import TensorEngine.Axioms.StreamMix
 import TensorEngine.Axioms.Routing
 import TensorEngine.Axioms.UpdateNorms
+import TensorEngine.Axioms.Compression
