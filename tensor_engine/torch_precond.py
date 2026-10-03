@@ -14,16 +14,15 @@ L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius). Matrices ar
 * Muon: Nesterov momentum, then Newton-Schulz orthogonalisation (`newton_schulz.orthogonalise`).
 * Balanced (DeepSeek-V4.1-Flash's Sinkhorn-balanced update): Nesterov EMA momentum, then `balance`.
 
-Also the by-name entry points kept for compatibility (``KINDS``, `chain_direction`, re-exported
-`calculus.transform_named` / `group_transform`), and `TransformGroups`, which keeps the transforms in param groups
-out of `state_dict` (plain data, loadable with ``torch.load(weights_only=True)``).
+Also the by-name entry points (``KINDS``, `chain_direction`, re-exported `calculus.transform_named`) and
+`TransformGroups`, which keeps the transforms in param groups out of `state_dict` (plain data, loadable with
+``torch.load(weights_only=True)``).
 """
 from __future__ import annotations
 
 import torch
 
-from .calculus import (LEGACY_DIRECTION, executed_transforms, group_transform,  # noqa: F401  (re-exported)
-                       transform_named)
+from .calculus import executed_transforms, transform_named
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
 
 KINDS = tuple(t.name for t in executed_transforms())

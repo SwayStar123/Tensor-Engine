@@ -117,7 +117,7 @@ def derivation() -> str:
                   "shblock": Kronecker(0.25, 0.25, block=(Mono.of(block=1), Mono.of(block=1))),
                   "soap": Rotated(True, True), "soapL": Rotated(True, False),
                   "soapfull": Rotated(True, True, rank="full"),
-                  "soapspread": Rotated(True, True, spread=(rules.frac("3/4") if hasattr(rules, "frac") else 0, 0)),
+                  "soapspread": Rotated(True, True, spread=(rules.frac("3/4"), 0)),
                   "graft": Grafted(Elementwise(), Kronecker(0.25, 0.25))}
     for n, t in transforms.items():
         buf.append(f"calc {n}: entry={t.entry(g, fi, fo)} eps={t.eps(g, fi, fo)} struct={t.structure}")

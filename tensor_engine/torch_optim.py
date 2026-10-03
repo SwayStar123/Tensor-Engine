@@ -22,9 +22,8 @@ from collections import deque
 import torch
 
 from .claims import CONFINEMENT_NULL_SPREAD
-from .calculus import Optimizer
-from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
-from .calculus import group_transform, with_settings
+from .calculus import Optimizer, group_transform, with_settings
+from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
 from .sampled_map import null_correlation_map
 from .walk import confinement_schedule, filter_walk, lag_correlation, momentum_filter, sphere_dim, window_null
@@ -53,7 +52,7 @@ def update_config(optimizer: Optimizer, param, geometry, side: str = "in") -> di
     `param_geometry.ParamGeometry`; ``side``: which of its vectors run along the residual stream, the unit vectors of a
     per-row sphere, "in" or "out": `torch_bridge.stream_sides`): the transform it runs (read from the descriptor,
     so the executed update is the one the rules were derived for) and its manifold, if any. ``direction``: the
-    transform's name, for display and older scripts only (`EngineOptimizer` runs ``transform``)."""
+    transform's name, by which experiments pick out groups (`EngineOptimizer` runs ``transform``)."""
     transform = optimizer.transform_for(param, geometry)
     if not transform.executable:
         raise ValueError(f"no torch execution for {optimizer.name} (transform {transform})")
@@ -92,8 +91,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       Both default to the walk's derived schedule (`walk.confinement_schedule`: window = 3 filter memories,
       a check every memory, the first window starting after one memory).
       Each matrix's angle^2 is divided by its own exact pure-noise expectation at the executed step angles
-      (`walk.window_null`: the walk on its sphere followed exactly, not the flat walk bent by
-      arccos(exp(-Theta^2 / 2)), whose fourth-order error biased the old null by -0.4%), and the ratios
+      (`walk.window_null`: the walk on its sphere followed exactly; the flat walk bent by
+      arccos(exp(-Theta^2 / 2)) has a fourth-order error of -0.4%), and the ratios
       are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). It fires 3
       null standard deviations below 1, the sd derived from each matrix's own spread (normalised,
       momentum-coherent steps fluctuate less than sqrt(2 / D)). Without the sphere's curvature a pure
@@ -106,7 +105,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       tuple of them (kept in parallel, e.g. to choose r on held-out data); the first is the default.
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
-    momentum; `calculus.with_settings`); default 0.95 as before; None keeps each transform's setting.
+    momentum; `calculus.with_settings`); default 0.95; None keeps each transform's setting.
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
@@ -179,8 +178,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     self.null_models.append((filt, (g["transform"], rows, cols), dim, p.numel(), ratio))
             self.null_device = self.anchors[0][0].device
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
-            # (a lower bound when the matrices' step sizes differ). Not the detector's spread any more: exactly
-            # normalised, momentum-coherent steps fluctuate less (`confinement_null`)
+            # (a lower bound when the matrices' step sizes differ). The detector uses each matrix's own spread
+            # (`confinement_null`) instead: exactly normalised, momentum-coherent steps fluctuate less
             self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
         self.anytime = anytime
         if anytime:
