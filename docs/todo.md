@@ -417,7 +417,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - GPU prediction P3 (untested): the best r drifts up with T when α > γ.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay) are superseded
-    by the anytime recipe. Their code is being removed (P0.9); restore from git if the anytime recipe fails somewhere.
+    by the anytime recipe. Their code was removed in the maintenance pass (2026-10-04); the findings entries carry the
+    restore pointers (`git show <hash>^:<path>`) if the anytime recipe fails somewhere.
 11a. **Confinement detector follow-ups** (findings 2026-10-02 exact null; 2026-10-03 derived schedule; 2026-10-03 T7):
     - Done 2026-10-03 (T7, `docs/done.md`): Adam's early-step preconditioner is modelled (`adam_noise`,
       `Transform.early_steps`) and the first window starts at step 0 (`walk.first_window_start`,
