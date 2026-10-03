@@ -42,13 +42,7 @@ D = torch.float64
 ETA, EPS0, BETAS = 0.3, 0.1, (0.9, 0.99)
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _one_thread():
-    """Small matrices: one intra-op thread is faster on a loaded machine (restored afterwards)."""
-    old = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(old)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def _ms(x):

@@ -36,13 +36,7 @@ D = torch.float64
 ROOT = Path(__file__).resolve().parent.parent
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _few_threads():
-    """Small tensors: one thread avoids oversubscription on a loaded machine (restored afterwards)."""
-    old = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(old)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def ms(x: torch.Tensor) -> torch.Tensor:

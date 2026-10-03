@@ -14,13 +14,7 @@ from .walk_simulation import noise_walk as simulate
 WINDOWS = (10, 50, 200)
 
 
-@pytest.fixture(autouse=True)
-def one_thread():
-    """Small matmuls are much faster single-threaded (and the simulation is serial anyway)."""
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    yield
-    torch.set_num_threads(threads)
+pytestmark = pytest.mark.usefixtures("one_thread")
 
 
 def group(direction, per="matrix", side="in"):
