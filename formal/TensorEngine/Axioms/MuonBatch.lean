@@ -10,6 +10,7 @@ namespace TensorEngine
 #print axioms muon_batch_limit_identity_holds
 #print axioms muon_batch_witness_identity_holds
 #print axioms muon_rank_cap_identity_holds
+#print axioms muon_batch_repeated_identity_holds
 #print axioms Rules.Actions.RankCap.nsIter_frobenius_eq
 #print axioms Rules.Actions.RankCap.card_nonzero_le_rank
 

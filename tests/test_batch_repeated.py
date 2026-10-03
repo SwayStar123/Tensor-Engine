@@ -105,3 +105,47 @@ def test_gram_of_a_repeated_batch_is_singular_and_the_distinct_one_is_not():
 def test_claims_registered():
     assert ADAM_BATCH_DEDUP in AREAS["AdamBatch"].CLAIMS and ADAM_BATCH_TANH_REPEATED in AREAS["AdamBatch"].CLAIMS
     assert ADAM_BATCH_DEDUP.terms == () and ADAM_BATCH_TANH_REPEATED.lean_scaling is None
+
+
+# ----- Muon (`claims.muon_batch.MUON_BATCH_REPEATED`) ---------------------------------------------------------------
+
+MU, ETA_M, LAM, EPS0_M = 0.5, 0.5, 0.5, 0.05
+XM = ((1.0, 0.3, -0.2), (-0.4, 0.9, 0.5), (0.3, -0.7, 1.1))        # distinct inputs, nonsingular Gram (d = 3 = B')
+
+
+def _train_muon(inputs, init, n, steps=3):
+    """Shipped EngineOptimizer: Muon on W (lr lam sqrt(n), eps eps0/sqrt(n), Nesterov mu), SGD on U and v (lr eta n), on the
+    batch-mean loss mean_b softplus(-f(x_b)); returns the outputs, h1 and weights after each step."""
+    U, W, v = (p.clone().requires_grad_(True) for p in init)
+    opt = EngineOptimizer([dict(params=[W], lr=LAM * math.sqrt(n), direction="muon", eps=EPS0_M / math.sqrt(n),
+                                momentum=MU),
+                           dict(params=[U, v], lr=ETA_M * n, direction="sgd", betas=(0.0, 0.0))])
+    record = []
+    for t in range(steps + 1):
+        outs = [_net(U, W, v, x) for x in inputs]
+        record.append(([float(f.detach()) for _, f in outs], [p.detach().clone() for p in (U, W, v)]))
+        if t == steps:
+            break
+        opt.zero_grad()
+        (sum(torch.nn.functional.softplus(-f) for _, f in outs) / len(outs)).backward()
+        opt.step()
+    return record
+
+
+@pytest.mark.parametrize("n", [16, 48])
+@pytest.mark.parametrize("m", [2, 3])
+def test_muon_repeated_batch_equals_the_distinct_batch(n, m):
+    inputs = [x for x in XM for _ in range(m)]
+    for seed in (0, 1, 2):
+        init = _init(n, seed)
+        rep = _train_muon(inputs, init, n)
+        dist = _train_muon(XM, init, n)
+        for (f_r, w_r), (f_d, w_d) in zip(rep, dist):
+            assert all(abs(f_r[u * m + j] - f_d[u]) < 1e-9 for u in range(len(XM)) for j in range(m))
+            for a, b in zip(w_r, w_d):
+                assert torch.allclose(a, b, atol=1e-9, rtol=1e-8)
+
+
+def test_muon_claim_registered():
+    from tensor_engine.claims import MUON_BATCH_REPEATED, MUON_RANK_CAP
+    assert MUON_BATCH_REPEATED in AREAS["MuonBatch"].CLAIMS and MUON_RANK_CAP in AREAS["MuonBatch"].CLAIMS

@@ -18,6 +18,7 @@ import TensorEngine.Proofs.MuonBatch.ExecFinal
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.Witness
 import TensorEngine.Proofs.MuonBatch.RankCap
+import TensorEngine.Proofs.MuonBatch.DedupThm
 
 set_option linter.deprecated false
 
@@ -52,5 +53,14 @@ theorem muon_rank_cap_identity_holds : muon_rank_cap_identity := by
     fun hmn hk V d hV hB => Rules.Actions.RankCap.orthogonalise_frobenius_ge_wide hmn steps hk eps heps g d hV hB,
     fun hmn hk V d hV hB => Rules.Actions.RankCap.orthogonalise_frobenius_ge_tall hmn steps hk eps heps g d hV hB⟩
   exact Rules.Actions.exists_orth_diag _ (by simp)
+
+theorem muon_batch_repeated_identity_holds : muon_batch_repeated_identity := by
+  refine ⟨fun {m} hm C μ ks act dact dl η lam ε0 {n} Ws t =>
+    Programs.GenX.MuonBatch.muState_rep hm C act dact dl μ ks η lam ε0 Ws t, ?_, ?_⟩
+  · intro C μ ks act dact dl η lam ε0 m hm hB hK ha hd hl hε hη hinj hdact hdact2 hdl hbd hμ t ht b hb ε hε'
+    exact Programs.GenX.MuonBatch.muon_rep_output_limit ha hd hl hε hB hK hη hinj hdact hdact2 hdl hbd hμ hm ht hb ε hε'
+  · intro T B' m hB' hm
+    exact ⟨Programs.GenX.MuonBatch.witness_gram_det,
+      Programs.GenX.MuonBatch.rep_gram_singular hm _ hB'⟩
 
 end TensorEngine

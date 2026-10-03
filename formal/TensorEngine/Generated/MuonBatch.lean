@@ -7,6 +7,7 @@ import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.ExecFinal
 import TensorEngine.Proofs.MuonBatch.Witness
 import TensorEngine.Proofs.MuonBatch.RankCap
+import TensorEngine.Proofs.MuonBatch.DedupThm
 
 open MeasureTheory ProbabilityTheory
 
@@ -102,5 +103,28 @@ def muon_rank_cap_identity : Prop :=
       Rules.Actions.RankCap.normalised eps g * Matrix.transpose (Rules.Actions.RankCap.normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
       (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
         ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
+
+/-- The m-fold repetition of every sample of a batch (`MuonBatch.repCfg m C`: the same T, d and ℓ, B_rep = m B samples, sample b has the input x_(b/m)). (1) Exact, every width n, T, μ, ks, λ, η, ε0, activation and loss: the batch-mean gradient (1/B_rep) Σ_b g(x_(b/m)) = (1/B) Σ_u g(x_u) is the distinct batch's (`mean_rep`), so the executed state (SGD on U and v, Muon on W: they see the gradients only) after t steps from the initial arrays is the same (`muState_rep`; the repeated batch's program has more instructions, its initial arrays are those of the smaller program because the first d + 1 columns are row sums of the matrices 1..d + 1: `muRw_init`). (2) Hence, under every hypothesis of `muon_batch_limit` for the DISTINCT batch C (nonsingular Gram matrix, so d ≥ B, act / act' / ℓ' conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1), the executed output of the repeated batch on the input of sample b after t ≤ T steps converges in probability to the limit moment of the distinct batch at the class b/m, for every m ≥ 1 (`muon_rep_output_limit`; the smaller family of Gaussian matrices is a marginal of the larger one: `matsLaw_restrict_le`). (3) For m ≥ 2 the repeated batch has a SINGULAR Gram matrix (two samples with the same input: `rep_gram_singular`), so this is a case `muon_batch_limit` does not cover; the witness family (standard basis, any T and B ≥ 1, any m ≥ 2) has the distinct batch's Gram matrix nonsingular and the repeated one's singular. Not covered: dependent but distinct inputs, and B > d with distinct inputs (the nonsingular-Gram argument for the pivots is the open point); unequal multiplicities (the aggregated gradient weights the samples unequally; this config has one loss and uniform weights). The statement is about the output; the other trained quantities of the distinct batch transfer the same way (not formalized).
+    Used by: repeated inputs in a batch (a singular input Gram matrix): `muon_batch_limit` assumes a nonsingular Gram matrix and does not cover a batch in which a sample is repeated. -/
+def muon_batch_repeated_identity : Prop :=
+  (∀ {m : ℕ} (hm : 0 < m) (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+     (Ws : Programs.Idx ((Programs.GenX.MuonBatch.repCfg m C).lay.tK + 1) n → ℝ) (t : ℕ),
+     Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.repCfg m C) μ ks act dact dl η lam Ws ε0 t
+       = Programs.GenX.MuonBatch.muState C μ ks act dact dl η lam (Programs.resWs (Programs.GenX.MuonBatch.tK_mono hm C) Ws) ε0 t) ∧
+  (∀ (C : Programs.GenX.MuonBatch.Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
+    0 < C.B → (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 →
+    Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
+    Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
+    (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
+    ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun n => Programs.matsLaw ((Programs.GenX.MuonBatch.repCfg m C).lay.tK + 1) n {Ws | ε ≤
+          |Programs.GenX.MuonBatch.nOut act (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.1
+              (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.repCfg m C) μ ks act dact dl η lam Ws ε0 t).1
+              (Programs.GenX.MuonBatch.muState (Programs.GenX.MuonBatch.repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((Programs.GenX.MuonBatch.repCfg m C).x b)
+            - Programs.GenX.MuonBatch.muMomStar C μ ks (Programs.GenX.Muon.nzExec ε0) act dact dl η lam (C.lay.outIdx (t * C.B + b / m))|})
+        Filter.atTop (nhds 0)) ∧
+  (∀ T B' m : ℕ, 0 < B' → 2 ≤ m →
+    (Matrix.of fun a b : Fin (Programs.GenX.MuonBatch.witnessCfg T B').B => (Programs.GenX.MuonBatch.witnessCfg T B').ker a b).det ≠ 0 ∧
+    (Matrix.of fun a b : Fin (Programs.GenX.MuonBatch.repCfg m (Programs.GenX.MuonBatch.witnessCfg T B')).B => (Programs.GenX.MuonBatch.repCfg m (Programs.GenX.MuonBatch.witnessCfg T B')).ker a b).det = 0)
 
 end TensorEngine
