@@ -113,7 +113,7 @@ theorem preInit_limit (hε : 0 < ε) (ha : Lip act) {f : ℝ → ℝ} {Lf : ℝ}
   ext Ws
   simp only [Set.mem_setOf_eq]
   have hS := scaleOK_sN (act := act) (dact := Z) (dl := Z) c 0 0 0 γ s0 σv ε L 0 Ws
-  have hX := (rState_exec hS hε (Nat.zero_le 0)).2.1 l hl
+  have hX := (rState_exec hS (scalePos_of_eps hε) (Nat.zero_le 0)).2.1 l hl
   have hrow : ∀ i : Fin n, netX act ε γ c (rState act Z Z (NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).2.1
       (rState act Z Z (NormNet.sN ε) ε c 0 0 0 γ s0 σv L 0 Ws 0).1 l i
       = x0Row c L 0 l (rG act Z Z (NormNet.sN ε) c 0 0 0 γ s0 σv L 0 Ws i) := fun i => by
