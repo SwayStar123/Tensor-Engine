@@ -49,7 +49,8 @@ W_out  out x hidden     1           n^-1      n^-1  1     n   1
 ```
 
 This is μP for Adam, derived rather than looked up, including where ε must sit. Swap `ADAM` for `MUON`,
-`SGD`, `SOAP`, … and the table changes the way the theory says it should.
+`SGD` or `LION` (all exported by `tensor_engine`), or for any other optimizer of `tensor_engine.calculus`
+(`SOAP`, `SHAMPOO`, `ADAFACTOR`, …), and the table changes the way the theory says it should.
 
 `evaluate(graph, scales)` audits a hand-written parameterization, such as a paper's table, against the same
 stability and maximal-update checks.
@@ -151,7 +152,7 @@ Prodigy is known to fail:
 |---|---|
 | ViT | +0.01 to +0.04 |
 | ResNet / CIFAR-10 | +0.04 |
-| LoRA | +0.21 (being rerun with the frozen-parameter fix) |
+| LoRA | +0.21 (rerun with the frozen-parameter fix: +0.21 to +0.22, so the frozen base is not the cause; open) |
 
 Most of the win comes from the geometry: tuned HyperP beats tuned AdamW by 0.2–0.3. Full tables, caveats and
 open questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/findings.md).
@@ -173,7 +174,11 @@ Checklist and gaps: [`docs/formalization.md`](docs/formalization.md).
 | Path | Contents |
 |---|---|
 | `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `torch_model` / `torch_optim` (execution, lr-free), `claims/` (the formal claims). |
-| `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. |
+| `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks). |
+| `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
+| `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `walk` (how far steps move a parameter under pure-noise gradients, for DoG and the confinement detector), `adam_noise`, `sampled_map` and `gradient_spectrum` (the pieces the walk and SOAP's spread use). |
+| `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
+| `tools/` | Scripts: the behaviour dump, and the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps, lr-free comparisons. Each module's docstring says what it tests. |
 | `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
 | `docs/` | `findings.md` (dated log of results), `todo.md` (priorities), `formalization.md`, `research/` (per-paper technical notes). |
@@ -181,19 +186,33 @@ Checklist and gaps: [`docs/formalization.md`](docs/formalization.md).
 ## Running
 
 ```bash
-pip install -e ".[torch,dev]"
+pip install -e ".[dev,torch]"          # pytest, pytest-xdist, mpmath, prodigyopt (reference Prodigy); torch
+pip install -e ".[experiments]"        # also matplotlib, for the experiments that plot
 ```
 
-```bash
-python -m pytest
-```
+`highspy` (the LP solver of the derivation) is a runtime dependency and comes with the base install.
 
 ```bash
 python -m experiments.coord_check --axis depth
 ```
 
+### Running the tests
+
+```bash
+python -m pytest -n 8 --dist loadfile --basetemp=<dir>   # default: parallel, one worker per file
+python -m pytest                                         # serial
+python -m pytest -m "not lean"                           # without the Lean toolchain
+python -m pytest -m "not slow and not lean"              # the quick loop
+python -m pytest -m "not reference"                      # skip tests that need prodigyopt / references/
+```
+
+`-n 8 --dist loadfile` is the documented default: module fixtures are computed once per file, and it needs
+pytest-xdist (in the `dev` extra). `--basetemp` avoids a stale per-user temp directory. The markers only select
+tests; an unmarked run executes everything (`tests/conftest.py` lists them): `lean` runs `lake`, `slow` takes more
+than about 10 s, `reference` compares with a reference implementation.
+
 The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
-tests are skipped when `lake` isn't on PATH. After editing a claim, run
+tests run when `lake` is on PATH and are skipped otherwise. After editing a claim, run
 `python -m tensor_engine.claims --write` to regenerate the Lean statements.
 
 Design principles and the full project brief: [`CLAUDE.md`](CLAUDE.md).
