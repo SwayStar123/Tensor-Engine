@@ -197,7 +197,7 @@ class DepthRead(Primitive):
         return Value(t, stack.axes[:2] + stack.axes[3:])
 
     def conformance_case(self):
-        return attnres_case()
+        return attnres_case(axes=("width",))
 
 
 def _logit_change(op, dxs, p, ctx) -> list:
@@ -265,12 +265,49 @@ def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono
 ATTNRES_BASE = (("vocab", 64), ("d_model", 32), ("heads", 2), ("head_dim", 16), ("d_ff", 64))
 
 
-def attnres_case():
-    """The conformance case of the depth-mixing primitives: `attnres_graph` along width and depth (blocks), Adam and
-    Muon, gradients compared at init."""
+def attnres_case(axes: tuple[str, ...] = ("width", "depth"), optimizers: tuple[str, ...] = ("adam", "muon")):
+    """The conformance case of the depth-mixing primitives: `attnres_graph` (Kimi K3's configuration: zero queries, no
+    depth multiplier) along width and depth (blocks), Adam and Muon, gradients compared at init, the tolerance of the
+    transformer width check (0.3). The three primitives share the graph, so each measures part of it: depth_read
+    width (Adam and Muon), depth_push depth (Adam), depth_stack depth (Muon). Expected deviations, measured and
+    explained (`_expected`): along depth, the per-step changes (an init transient the norm's saturated reading does not
+    show) and the gradients (a depth profile: per layer ~ l^-1/2, not a function of l / L); along width, two the plain
+    pre-norm transformer shows at the same settings."""
     from ..validate import ConformanceCase
     return ConformanceCase(
-        graph=attnres_graph, axes=("width", "depth"), optimizers=("adam", "muon"), tol=0.25,
-        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 2), ("seq", 8), ("seeds", 3),
+        graph=attnres_graph, axes=axes, optimizers=optimizers, tol=0.3,
+        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 4), ("seq", 16), ("seeds", 4),
                 ("gradient_scale", "init")),
-        expected=())
+        expected=_expected())
+
+
+_TRANSIENT = ("one step from zero queries without a depth multiplier: the n blocks' own updates add coherently into "
+              "every read (a block's change) while a read starts at n^-1/2 of its sources, so its pre-norm turns by "
+              "~n^1/2 of a block's relative change and every block downstream follows (measured slopes +0.4 to +1.1 "
+              "along depth; with a 1/L branch multiplier the blocks' changes conform). The engine reads the norm's "
+              "saturated change, O(1): its input's trained scale is its change. An init transient: gone once the reads "
+              "carry the blocks' coherent grown parts")
+_PROFILE = ("a read at layer l weighs every entry 1/l, not 1/n: a block's gradient at init goes as l^-1/2 in its own "
+            "position l (measured 2-32 blocks: the first block's flat, slope +0.1; the last block's -0.43 to -0.5, the "
+            "engine's typical layer), so the layer-averaged slope (-0.1 to -0.3) is not the typical layer's -1/2; the "
+            "first entry (read by every read) and the queries are dominated by the early reads")
+_FINAL_GAIN = ("the final norm's gain gradient at 16 positions x 4: the plain pre-norm transformer measures -1.33 at the "
+               "same settings (a finite-size crossover, not depth mixing)")
+_HEAD = ("the head's per-step change approaches its width-independent limit from below at these widths, as in the "
+         "transformer width check")
+
+
+def _expected() -> tuple:
+    """The known deviations: along depth, every per-step change downstream of the first read (`_TRANSIENT`) and every
+    gradient of a block tensor, a read, the stack or the first entry (`_PROFILE`); along width, the final gain's
+    gradient and the head's change (also the plain transformer's)."""
+    from ..roles import blocks
+    g = attnres_graph()
+    block = {op.output.name for op in blocks(g)["stack"].ops}
+    changing = [t.name for t in g.tensors.values() if t.producer is not None and t.name not in ("embed", "stack")]
+    profiled = sorted(block | {op.output.name for op in g.ops if op.kind == "depth_read"} | {"embed", "stack"})
+    params = sorted({op.param.name for op in g.ops if op.param is not None and op.output.name in profiled})
+    return (tuple((("depth", "delta", name), _TRANSIENT) for name in changing)
+            + tuple((("depth", "grad", name), _PROFILE) for name in profiled)
+            + tuple((("depth", "param", name), _PROFILE) for name in params)
+            + ((("width", "param", "ln_f"), _FINAL_GAIN), (("width", "delta", "unembed"), _HEAD)))

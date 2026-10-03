@@ -106,7 +106,7 @@ class DepthPush(Primitive):
 
     def conformance_case(self):
         from .depth_read import attnres_case
-        return attnres_case()
+        return attnres_case(axes=("depth",), optimizers=("adam",))      # the shared graph, measured once per setting
 
 
 def depth_push(stack, entry):

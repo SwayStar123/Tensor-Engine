@@ -119,7 +119,7 @@ class DepthStack(Primitive):
 
     def conformance_case(self):
         from .depth_read import attnres_case
-        return attnres_case()
+        return attnres_case(axes=("depth",), optimizers=("muon",))      # the shared graph, measured once per setting
 
 
 def _count_key(t: Tensor) -> tuple:

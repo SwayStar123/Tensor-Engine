@@ -7,8 +7,7 @@ are exactly uniform (`depthmix_uniform_weights`), so a read at init is the mean 
 pairwise-uncorrelated sources is n^-1/2 of their scale (`depthmix_mean`). Bounded logits keep the weights within
 e^{+-2M} / n of uniform, and a logit change of size M moves each weight by at most alpha_s 2 M e^{2M}
 (`depthmix_spread_weights`). A convex combination is never larger than its largest part (`depthmix_convex_bound`):
-the change of a read through its sources' changes is bounded by their largest change whatever their coherence over
-depth.
+a read whose weights depend on its sources is bounded by them.
 
 Lean: statements generated into `formal/TensorEngine/Generated/DepthMix.lean`, proofs in
 `formal/TensorEngine/Proofs/DepthMix.lean`; self-contained Mathlib statements (no `Ops.*`)."""
@@ -20,8 +19,9 @@ AREA = "DepthMix"
 
 DEPTHMIX_UNIFORM_WEIGHTS = Claim(
     name="depthmix_uniform_weights",
-    used_by=("the depth_read primitive (its weights at a zero pseudo-query: the forward mean, the gradient each read "
-             "sends to each source, the weight of the in-block partial sum)"),
+    used_by=("the depth_read primitive (its weights at a zero pseudo-query: the gradient each read sends to each source, "
+             "the weight of the in-block partial sum) and the depth stack's change, that of its uniform mixture over its "
+             "entries (depth_stack, depth_push: each entry's change counts 1/n)"),
     statement=("A softmax mixture over n >= 1 sources with logits w . u_s and a zero pseudo-query w = 0 has, exactly, "
                "weights alpha_s = 1 / n for every source s (exp(0) / (n exp(0))), whatever the keys u_s, so the read "
                "sum_s alpha_s v_s is the mean (1 / n) sum_s v_s of its sources. Exponent reading with n = N^sources: "
@@ -92,8 +92,8 @@ DEPTHMIX_SPREAD_WEIGHTS = Claim(
 
 DEPTHMIX_CONVEX_BOUND = Claim(
     name="depthmix_convex_bound",
-    used_by=("the depth_read primitive: its change through its sources' changes (bounded by the largest, whatever "
-             "their coherence over depth), and its forward with weights that depend on the sources"),
+    used_by=("the depth_read primitive's forward with a random (non-zero) pseudo-query, whose weights depend on the "
+             "sources: the read is no larger than its largest source"),
     statement=("For weights alpha_s >= 0 with sum_s alpha_s <= 1 and vectors x_s in R^d (pathwise, any weights and "
                "vectors): ||sum_s alpha_s x_s||^2 <= sum_s alpha_s ||x_s||^2 (Cauchy-Schwarz with the weights), so "
                "if every ||x_s||^2 <= D then ||sum_s alpha_s x_s||^2 <= D: a convex combination is no larger than "
@@ -119,6 +119,48 @@ CLAIMS = (DEPTHMIX_UNIFORM_WEIGHTS, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPT
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 LEAN_IMPORTS: tuple[str, ...] = ()
+
+# The attainment bookkeeping of the depth-mixing primitives' terms (`positivity.ATTAINS`, merged by the registry).
+_QUERY = ("upper_only: the pseudo-query's update moves the weights coherently with the sources (its action on the unit "
+          "keys as a readout's, the weights' change summed over the n sources with the activation alignment; "
+          "depth_read.QUERY_UPDATE): an assumption, and a training statement (one step's update)")
+_UPDATE_CLAIMS = ("aligned_update_action", "sign_update_coherence", "flat_update_action", "independent_update_action")
+ATTAINS_ENTRIES = {
+    ('depth_stack', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('depth_stack', 'delta', 'depthmix_uniform_weights', 0, 'dx0'): 'exact',
+    ('depth_stack', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    ('depth_push', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('depth_push', 'delta', 'passthrough', 0, 'dx0'):
+        "upper_only: the stack's own change plus the new entries' changes: ties with them can cancel",
+    ('depth_push', 'delta', 'equicorrelated_sum', 0, 'dx1+gain'):
+        "upper_only: coherent depth sum of the blocks' changes into the stack's mixture (depth_alignment / dilution "
+        "assumption)",
+    ('depth_push', 'delta', 'equicorrelated_sum', 1, 'dx1+gain'):
+        ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (the 'prop' / 'local' "
+         "channels at the first step), not proved for later steps"),
+    ('depth_push', 'backward', 'passthrough', 0, 'in0: g'): 'exact',
+    ('depth_push', 'backward', 'passthrough', 0, 'in1: g'): 'exact',
+    ('depth_read', 'forward', 'depthmix_convex_bound', 0, 'x0'):
+        ("upper_only: a read with a random query is at most its largest source; attained when the sources agree, "
+         "n^-1/2 smaller for uncorrelated sources at weights independent of them"),
+    ('depth_read', 'forward', 'depthmix_convex_bound', 0, 'x1'):
+        ("upper_only: a read with a random query is at most its largest source; attained when the sources agree, "
+         "n^-1/2 smaller for uncorrelated sources at weights independent of them"),
+    ('depth_read', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+    ('depth_read', 'delta', 'depthmix_uniform_weights', 0, 'dx1'): 'exact',
+    **{('depth_read', 'delta', claim, 0, role): _QUERY for claim in _UPDATE_CLAIMS + ("equicorrelated_sum",)
+       for role in ('gain+gain+mu+x0', 'gain+gain+grown+x0', 'gain+mu+x1', 'gain+grown+x1')},
+    ('depth_read', 'delta', 'equicorrelated_sum', 1, 'gain+gain+mu+x0'): _QUERY,
+    ('depth_read', 'delta', 'equicorrelated_sum', 1, 'gain+gain+grown+x0'): _QUERY,
+    ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in0: g'): 'exact',
+    ('depth_read', 'backward', 'depthmix_uniform_weights', 0, 'in1: g'): 'exact',
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0'):
+        "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 0, 'gain+gain+x0+x1'):
+        "upper_only: coherent sums over the features and the sources need the query's gradient terms not to cancel",
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0'): 'exact',
+    ('depth_read', 'param_activation', 'equicorrelated_sum', 1, 'gain+gain+x0+x1'): 'exact',
+}
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
