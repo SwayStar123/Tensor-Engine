@@ -181,6 +181,29 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   participation ratio (HyperP D_eff/D ≈ 0.82–0.86); Chebyshev upper tail for misses. These assume an unbiased reference;
   the measured −0.44% calibration bias dominates (engine finding 4)
 
+## L2 — frontier primitives (2026-10-03, branch `frontier-arch`; areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms)
+
+Every claim the new primitives and transforms read is proved, with no sorry; the axioms are only the standard
+three. By area:
+- **Routing:** normalised top-k weights; the second moment of a weighted sum of uncorrelated selected members; the
+  sparse-RMS and sparse aligned sums (Cauchy-Schwarz over the support); the softplus / sqrt(softplus) router scores.
+- **StreamMix:** coherent / orthogonal weighted sums and their VJPs. Sinkhorn: unit column sums, entries in [0, 1],
+  cross-ratio bounds, one step's derivative. Doubly-stochastic matrices: l2 contraction (Schur test), closure under
+  products, mean preservation. The hyper-stream forward bound and the deviation identity; the depth bound.
+- **Recurrence:** the scan's exact unrolling; the erasure's contraction (0 <= e beta, e beta |k|^2 <= 2); the state
+  bound; the readout's moment; the VJPs in q, v, k, beta, decay; short-conv window moments; the bounded decay gate.
+- **Compression:** block softmax weights and derivative; the convex mean plus noise; the sink normalisation; key
+  restriction and visible counts.
+- **DepthMix:** uniform weights at a zero query; the mean of uncorrelated sources; the spread of weights; the convex
+  bound.
+- **UpdateNorms:** the RMS of a full-rank orthogonal matrix; the Sinkhorn-balanced update's unit rows, diagonal
+  form and rank-one sign; QK-Clip's exact bound.
+
+Not done:
+- executable `Ops` / `OpsReal` for the new kinds, and Lean-vs-torch differential tests;
+- rule-model constructors in `Rules/`, so the rulecheck differential covers the new kinds;
+- the new kinds' Tensor Programs limits.
+
 ## L1 — solver
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)

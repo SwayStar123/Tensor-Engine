@@ -149,6 +149,53 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     the stream's ratio;
   - attention-probability dropout (mask on the softmax output: its noise averages over keys) and its seq-length
     rule.
+- **Frontier architectures** (done 2026-10-03, branch `frontier-arch`; findings 2026-10-03 "Frontier architectures").
+  Added claim areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms. Replicas of DeepSeek-V4,
+  V4.1-Flash and Kimi K3 are in `experiments/models/`.
+  - **Open, MoE:**
+    - per-expert P_eff (k/N of the positions) for Adam's sign coherence; it must stay ≥ 1, so it is kept at the
+      graph's positions for now;
+    - hash routing (selection by a frozen token table);
+    - Quantile Balancing / aux-free bias updates in the executor;
+    - the granularity axis in the replicas.
+  - **Open, mHC:**
+    - track the streams' deviation scale in the IR (it tightens dM·dX and the read / mixing gradients, now measured
+      0.3-1.9 below the bound);
+    - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
+    - `frontend.multiplier` along depth axes;
+    - measure the predicted L^1/2 growth of the mixing's updates under DeepSeek's constant alpha_res.
+  - **Open, delta rule:**
+    - mixers report diluted transpose-reuse coherence to downstream weights. A readout after a read along the head
+      dim is measured n^-0.6 against Θ(1);
+    - derive the effective memory from the decay's and erasure's scales;
+    - the KV correlation for long memories (scores' coherent part, slope 0.76 for memory = T);
+    - Lean executable ops and a differential test for the scan.
+  - **Open, compression:**
+    - the indexer's auxiliary objective is an O(1)-sensitivity loss input (stated). V4 does not publish its loss;
+      V3.2 used a KL;
+    - RoPE (and V4's inverse RoPE on the output) is not in the replicas.
+  - **Open, AttnRes (DepthMix):**
+    - depth conformance at init does not conform in the K3 configuration. Per-step changes measure L^+0.5..+1.1 after
+      one step and 55 of 152 checks are whitelisted. Verify the "init transient" by measuring at later steps;
+    - derive the gradients' layer profile (~l^-1/2);
+    - per-source-group scales in a depth read (with a 1/L branch multiplier the embedding entry dominates);
+    - a conformance case for tensors read by every block, as a primitive-independent regression.
+  - **Open, calculus:**
+    - K3's per-head UnitRMS constant (block vs full-matrix max fan, a factor 1.31 in K3);
+    - a `geometry` preset for K3 (Muon on every matrix incl. per-head blocks, by an assignment predicate on
+      `Param.group_dims`);
+    - QK-Clip's rule for MLA's decoupled rope parts in the replicas (K3 is NoPE).
+  - **Open, all new primitives:**
+    - Tensor Programs limits;
+    - Lean rule-model constructors and the rulecheck differential for the new kinds;
+    - the pre-existing kinds without a conformance case of their own (`tests/test_conformance.py`
+      `WITHOUT_OWN_CASE`).
+  - **Validation:**
+    - coordinate checks along width / depth / experts are done (findings);
+    - lr transfer along width on the DeepSeek-V4 replica (engine vs one global lr, the published optimizer
+      assignment) — see findings for its state;
+    - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) should be rechecked with the
+      positions as an axis (P_eff ∝ width).
 - `constants.gaussian_mean` / `act_rms` (120-node Gauss–Hermite) are inaccurate for input_rms ≳ 4: kinks at scale 1/r
   fall between nodes (r = 10: act_rms('tanh')² = 0.954 above the proved bound 0.930, true 0.921; E tanh'² 0.0095 below
   the proved bound 0.0499). Unit scaling calls them at rms ≈ 1 (error ~1e-10), so nothing current is affected; use a

@@ -59,6 +59,162 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-03 — Frontier architectures (DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3): general primitives, derived rules vs published, coordinate checks
+
+Branch `frontier-arch`. Research notes with citations: `docs/research/frontier_deepseek_v4.md`,
+`frontier_deepseek_v41_flash.md`, `frontier_kimi_k3.md`. Before this, CSA/HCA and the lightning indexer were checked
+against the papers. They are trained during pretraining, not added in post-training:
+- V4 §4.2.2: dense warm-up for 1T tokens, then sparse attention for the rest of the 32-33T;
+- V4.1 §4: "Sparse attention is trained from scratch ... without any dense attention warmup".
+
+**What was added (each mechanism a general primitive or transform; no architecture, role or optimizer named outside
+its own module; 6 new claim areas, every claim proved in Lean, no sorry):**
+
+| area | primitives / transforms | covers |
+|---|---|---|
+| Routing | `grouped` (stacked independent matrices: `Param.group_dims`, per-member Muon / sphere), `route` (top-k routing, normalised weights, scale, non-gradient selection bias), router activations `softplus`, `sqrt_softplus` | MoE (DeepSeekMoE, LatentMoE), grouped output projections, per-head Muon |
+| StreamMix | `mix` (data-dependent weighted sum over a dim, also over score pairs), `sinkhorn`, `hyper_residual` (multi-stream residual update); `expand` executed; frontend copies | mHC / hyper-connections, the indexer's head sum, stream collapse |
+| Recurrence | `delta_rule` (gated delta-rule scan; erase off = gated linear attention), `shortconv`, activation `bounded_decay` | KDA, DeltaNet, Gated DeltaNet, GLA, RetNet, Mamba-2-style gates |
+| Compression | `pool` (block softmax pooling, overlap, positional bias), `keymask` (window / block causality / top-k by a selector, plus an `objective` for the selector), `sink_softmax`, `stop_gradient`; keys inherited by softmax / attend (`Primitive.visible_keys`); concatenation along keys | CSA, HCA, CSA2, DSA's indexer, sliding windows, attention sinks |
+| DepthMix | `depth_stack`, `depth_push`, `depth_read` (`Primitive.keeps_history`); gradients of a tensor read by every block summed over blocks (`solve._repeated_reads`) | Block Attention Residuals; cross-layer KV reuse (V4.1's decoder), DiT conditioning |
+| UpdateNorms | `UnitRMS(inner, gamma)` (update-RMS matching), `Balanced` (Sinkhorn-balanced update), `ScoreClip` (QK-Clip; scores and their scaling parameters found from graph structure via `Primitive.bilinear_score` / `homogeneous`); presets `MOONLIGHT`, `DEEPSEEK_V41` as data | Moonlight / Kimi / DeepSeek Muon, V4.1's embedding / head update, MuonClip |
+
+General extension points added:
+- `Primitive.traced` / `trace`: the frontend autowraps torch-level functions, so plain `nn.Module`s that call them
+  trace.
+- `Primitive.conformance_case`: `tests/test_conformance.py` measures every new primitive automatically.
+- Attainment entries supplied by each area.
+- `Primitive.copy_axes`, `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `homogeneous`.
+
+Replicas (`experiments/models/deepseek.py`, `kimi.py`; registry `frontier.py`):
+- The kept and omitted features are listed in each module docstring. Omitted: RoPE, the SwiGLU clamp, hash routing,
+  MTP, Engram and single-pass mHC.
+- All four replicas (K3 with AttnRes, and with a plain residual for comparison) trace along width, depth and experts.
+  They derive with no issues under Adam, Muon, HyperP and the published optimizer assignments
+  (`tests/test_frontier_replicas.py`; tables from `python -m experiments.frontier_rules`).
+
+**Engine fix found while deriving the replicas:** under Muon the stream gradients and every ε grew ∝ N (number of
+experts).
+- Cause: a linear map's grown-part backward over a routed output kept the whole-matrix spectral bound for Muon's flat
+  structure.
+- A k-of-N sparse gradient overlaps the spread singular directions only by (k/N)^1/2, so that bound overcounts by
+  (N/k)^1/2. It now sums the active blocks, as for the other structures (`primitives/linear.py`).
+- Adam and Muon now agree along experts. Regression test: `test_muon_gradients_do_not_grow_with_the_experts`.
+
+**Derived rules vs the published ones** (references; mismatches explained, nothing tuned). n = width, L = depth,
+N = experts:
+- **Update-RMS-matched Muon does not transfer across width on its own** (calculus finding).
+  - γ·sqrt(max(n,m))·NS(M), as in Moonlight / Kimi K2-K3 (γ = 0.2) and DeepSeek-V4 / V4.1 (γ = 0.18), is Muon's lr
+    rescaled per shape. The engine's maximal-update lr is therefore Muon's × max(fan)^-1/2: hidden matrices
+    n^-1/2, readouts n^-1, inputs 1.
+  - The published recipes use one width-independent lr shared with AdamW.
+  - DeepSeek's two sizes give a check: their lr ratio Pro/Flash (2.0e-4 / 2.7e-4 = 0.741) matches
+    sqrt(4096/7168) = 0.756. This is confounded with depth (61 vs 43 layers) and batch, so it is suggestive only.
+- **mHC carries no depth factor in DeepSeek; the engine derives one.**
+  - With the code's plain adds, the engine moves L^-1 into the branch out-projections (init and lr), as CompleteP's
+    α = 1.
+  - L^-1/2 goes into the Sinkhorn mixing's gate α_res and its static bias (init and lr). Reason: the mixing's change
+    acts only on the streams' deviation from their mean, which is summed over depth (exact claim
+    `hyper_stream_deviation`).
+  - The coefficient projection `hc_fn` (n·d → 24) is readout-like: init and lr ∝ 1/n.
+  - DeepSeek uses a constant α = 0.01 and one lr. The engine predicts mixing updates growing like L^1/2 there. This is
+    not measured beyond 8 blocks.
+- **MoE.**
+  - Each expert's data exposure k/N enters through the route's sparse values gradient, with no rule of its own. Expert
+    Adam ε ∝ (k/N)^1/2 along experts; the shared expert's ε does not depend on N.
+  - Expert lr and init do not depend on N; the router is readout-like (n^-1).
+  - Normalised top-k routing shrinks the routed output as k^-1/2 at init (claim `route_forward`).
+    - HyperP's √k SqrtGate fixes this.
+    - DeepSeek's route_scale (1.5 Flash, 2.5 Pro) is a constant of comparable size at k = 6 (√6 = 2.45).
+    - K3's RMSNorm on the routed sum removes it.
+- **Compressed attention.**
+  - The KV, compressor and indexer projections map the width into a fixed head size (512 / 128 in the real models).
+    They are readout-like: init n^-1, lr n^-1 (Adam) or n^-1/2 (Muon).
+  - The indexer's head-sum scale with a free multiplier comes out as 1/H (aligned in training); DeepSeek uses
+    (H·hd)^-1/2.
+  - The sink and the positional bias are vectors.
+- **KDA** gets softmax attention's rules for its projections. The engine derives the keys' normalisation:
+  β‖k‖² = O(1) is needed for the erasure to contract, and a free key multiplier comes out as dk^-1/2, the
+  L2-normalisation scale.
+- **Block AttnRes.**
+  - No depth factor in any lr or init under either depth-alignment assumption, because reads are convex combinations
+    (claim `depthmix_convex_bound`). This agrees with K3, which has no depth multiplier.
+  - The only depth dependence is ε ∝ L^-1 at block parameters and pseudo-queries.
+  - The plain-residual K3 variant gets the usual L^-1 out-projections.
+- **Cross-layer reuse (V4.1 decoder KV, DiT conditioning).** A tensor read by every block now gets its gradient summed
+  over the blocks: L^-1/2 at init, L^0 at α = 1 under coherence.
+  - Measured along depth: -0.36 to -0.46, against the old engine value of -1.0 and the new -0.5.
+  - Measured values sit 0.1-0.15 above the engine: a finite-L approach. The engine value is the conservative bound.
+- **QK-Clip.** Under engine-derived rules it binds by at most a constant (no exponent changes). Under SP with Muon at
+  a fixed lr, scores grow as n^1/2 and the clip becomes the score multiplier n^-1/2, i.e. muP's 1/head_dim
+  (`test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier_otherwise`).
+- **DeepSeek-V4.1's Sinkhorn-balanced update.** Entries O(1), no ε, a sign outer product on a rank-one gradient
+  (claim). With positions ~ width it is diluted like Adam's sign on hidden matrices, but not on a matrix with a fixed
+  fan: there the readout keeps n^-1 where Adam drops to n^-1/2. The `DEEPSEEK_V41` assignment conforms within 0.3 on
+  the reference transformer along width.
+
+**Primitive conformance** (`tests/test_conformance.py::test_primitive_case`; every case passes, with its explained
+deviations listed in the primitive):
+- Recurrence: within 0.25 except the readout after a delta-rule read along the head dim, -0.6 vs 0. Cause: a change
+  confined to the span of the memory's values overlaps the readout's rows by (memory/dv)^1/2. Absent in the K3 regime
+  (heads grow, head dim fixed).
+- StreamMix: max |error| ≤ 0.21 for mix and sinkhorn. hyper_residual forward and stream deltas conform. The read and
+  mixing weights' gradients measure below the engine's upper bound (near-copy streams feed scale-invariant norms;
+  Sinkhorn's backward removes the column-constant part).
+- Routing, Compression: pass with listed deviations: discrete re-selection over a step, P_eff-diluted readout updates,
+  per-position parameter gradients.
+- DepthMix:
+  - Width: mean |error| 0.035 (Adam) / 0.06 (Muon).
+  - Depth **does not conform at init** in the K3 configuration. Per-step changes measure L^+0.5 to +1.1 against 0
+    after one step, and gradients follow a layer profile ~l^-1/2. 55 of 152 checks are whitelisted as an unverified
+    init transient / profile.
+  - With a 1/L multiplier the read is dominated by the embedding entry; heterogeneous source scales are not modelled.
+
+**Coordinate checks of the replicas** (`experiments/frontier_check.py`; the shipped path: `Traced.init_`,
+`Traced.param_groups`, `EngineOptimizer` / AdamW).
+- Setup: real nn.Modules, 5 steps on byte-level TinyStories, batch 8 × 64 positions, 3 seeds. Every module's output
+  RMS at init and per-step change, with the log-log slope compared with the engine's exponent of that tensor.
+  Sweeps: width 64/128/256, depth 2/4/8 blocks, experts 4/8/16 (k = 2). Summary in `results/frontier_coord_summary.txt`
+  (gitignored).
+- **Init: every forward slope conforms** within 0.3, on all 4 replicas, 3 axes and 3 arms (Adam, Muon, HyperP;
+  160-282 modules each).
+- **Experts axis: 0 deviations** in all 12 runs (forward and change).
+- **Width:** 12-24 of 160-282 changes are off by > 0.3, all of the same kind.
+  - Every one is a fixed-fan-out (readout-like) projection or its direct consumer: routers, indexer projections,
+    compressor gates, KDA's decay down/up-projection, the MLA KV latent down-projection, mHC's `hc_fn`, the head.
+  - Their first-steps change measures n^-0.35 to n^-0.6 against the engine's Θ(1).
+  - This is the known small-width signature of μP readouts: the existing transformer's `("delta", "unembed")`
+    expected deviation. Two contributing explanations:
+    - 512 positions per step exceed the widths, so Adam's sign update is P_eff-diluted. With positions ∝ width the
+      engine prescribes lr n^-1/2 for these, where the fixed-P rules give n^-1.
+    - After 5 steps the updates are not yet aligned with the probe inputs.
+  - Hidden matrices, experts and token mixers conform.
+- **Depth:** deviations are confined to the first block.
+  - DeepSeek-V4 (mHC): 8-13 of 160, first-block sublayer norms and their consumers at L^-0.3..-0.8.
+  - V4.1: 1-2 of 164.
+  - K3 with a plain residual: 25-41 of 282, all in the first block, up to L^-0.87.
+  - K3 with AttnRes: 1-5 of 282, mostly last-block shared experts at +0.32..+0.36 against 0 (one first-block norm at
+    +0.30, HyperP).
+  - Cause: the engine gives every stream op the stream's accumulated change (a typical-to-late-layer reading), while
+    a first block sees only its own and the embedding's change. The convention is known (CompleteP: a block's own
+    change ~L^-1).
+  - AttnRes is the exception that conforms at the first block too: every read is a uniform mean that includes the
+    block's own partial sum.
+
+**Not established / open:**
+- LR transfer: see below.
+- The mHC mixing's predicted L^1/2 growth under DeepSeek's constant α.
+- The DepthMix init-depth discrepancy.
+- Heterogeneous source scales in a depth read.
+- Single-pass mHC (not expressible; A is a bounded gate either way).
+- Hash routing and Engram (not modelled).
+- P_eff per expert (k/N of the positions: kept at the graph's positions, since it must stay ≥ 1).
+- TP limits for all new primitives.
+- No Lean rule model for the new kinds: the rulecheck differential covers the old kinds only.
+
+TRANSFER_PLACEHOLDER
+
+
 ## 2026-10-03 — Formalization round 4: trained-network rule soundness, and what it found about the engine
 
 Round 4 (commits 142a477, 8c4d03e; details and every hypothesis in docs/formalization.md) proved that the
