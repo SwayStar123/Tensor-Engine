@@ -1,0 +1,468 @@
+"""The recurrence primitives: the gated delta-rule scan (`primitives.delta_rule`), the short causal convolution
+(`primitives.shortconv`) and the bounded decay gate (`activations.bounded_decay`).
+
+* executors against independent references: a per-step matrix recurrence and the unrolled sum over positions (the
+  claims' closed form) for the scan; a loop over taps for the convolution; the one-step gradients against autograd;
+* rules on small graphs: the read's scale, the memory as an axis, the stability requirement on beta ||k||^2;
+* the frontend: a Kimi-Delta-Attention block traced along width and depth, derived with Adam, Muon and HyperP;
+* conformance in the K3 regime (heads grow, head dim fixed) and along the sequence length.
+"""
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+import torch.nn.functional as F
+from torch import nn
+
+from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, parameterize
+from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR, bounded_decay
+from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.geometry import HYPERP
+from tensor_engine.primitives.delta_rule import delta_rule
+from tensor_engine.primitives.shortconv import short_conv
+from tensor_engine.validate import conformance
+
+DT = torch.float64
+n = lambda p: Mono.of(width=p)  # noqa: E731
+
+
+# ===== the scan's executor ==========================================================================================
+
+def _inputs(B=2, T=7, H=3, dk=5, dv=4, decay="channel", beta=True, seed=0):
+    g = torch.Generator().manual_seed(seed)
+    q = F.normalize(torch.randn(B, T, H, dk, generator=g), dim=-1)
+    k = F.normalize(torch.randn(B, T, H, dk, generator=g), dim=-1)
+    v = torch.randn(B, T, H, dv, generator=g)
+    a = None
+    if decay == "channel":
+        a = torch.exp(DECAY_LOG_FLOOR * torch.sigmoid(torch.randn(B, T, H, dk, generator=g)))
+    elif decay == "head":
+        a = torch.rand(B, T, H, generator=g)
+    b = torch.sigmoid(torch.randn(B, T, H, generator=g)) if beta else None
+    return q, k, v, a, b
+
+
+def _transition(a, b, k, erase):
+    """A_t = (I - e beta k k^T) Diag(alpha) as a matrix (float64)."""
+    dk = k.shape[0]
+    alpha = torch.ones(dk, dtype=DT) if a is None else (a.double() if a.dim() else a.double() * torch.ones(dk, dtype=DT))
+    beta = 1.0 if b is None else float(b)
+    erase_term = beta * torch.outer(k.double(), k.double()) if erase else torch.zeros(dk, dk, dtype=DT)
+    return (torch.eye(dk, dtype=DT) - erase_term) @ torch.diag(alpha)
+
+
+def _reference_scan(q, k, v, a, b, erase):
+    """The per-step recurrence with explicit matrices, one (batch, head) at a time."""
+    B, T, H, _ = q.shape
+    out = torch.zeros(B, T, H, v.shape[-1], dtype=DT)
+    for bi in range(B):
+        for h in range(H):
+            S = torch.zeros(q.shape[-1], v.shape[-1], dtype=DT)
+            for t in range(T):
+                at = None if a is None else a[bi, t, h]
+                bt = None if b is None else b[bi, t, h]
+                beta = 1.0 if bt is None else float(bt)
+                S = _transition(at, bt, k[bi, t, h], erase) @ S + beta * torch.outer(k[bi, t, h].double(),
+                                                                                       v[bi, t, h].double())
+                out[bi, t, h] = S.T @ q[bi, t, h].double()
+    return out
+
+
+def _unrolled(q, k, v, a, b, erase):
+    """o_t = sum_{s <= t} beta_s (q_t . Phi(t, s) k_s) v_s, Phi(t, s) = A_t ... A_{s+1} (claims.DELTA_RULE_UNROLL)."""
+    B, T, H, _ = q.shape
+    out = torch.zeros(B, T, H, v.shape[-1], dtype=DT)
+    for bi in range(B):
+        for h in range(H):
+            A = [_transition(None if a is None else a[bi, t, h], None if b is None else b[bi, t, h], k[bi, t, h], erase)
+                 for t in range(T)]
+            for t in range(T):
+                for s in range(t + 1):
+                    phi = torch.eye(q.shape[-1], dtype=DT)
+                    for r in range(s + 1, t + 1):
+                        phi = A[r] @ phi
+                    beta = 1.0 if b is None else float(b[bi, s, h])
+                    score = beta * (q[bi, t, h].double() @ phi @ k[bi, s, h].double())
+                    out[bi, t, h] += score * v[bi, s, h].double()
+    return out
+
+
+@pytest.mark.parametrize("decay", ["channel", "head", None])
+@pytest.mark.parametrize("erase", [True, False])
+@pytest.mark.parametrize("beta", [True, False])
+def test_scan_matches_the_reference_recurrence_and_the_unrolled_sum(decay, erase, beta):
+    q, k, v, a, b = _inputs(decay=decay, beta=beta)
+    got = delta_rule(q, k, v, a, b, erase=erase).double()
+    ref = _reference_scan(q, k, v, a, b, erase)
+    assert torch.allclose(got, ref, atol=1e-5, rtol=1e-5)
+    assert torch.allclose(ref, _unrolled(q, k, v, a, b, erase), atol=1e-10)
+
+
+def test_scan_without_decay_or_erasure_is_causal_linear_attention():
+    q, k, v, _, _ = _inputs(decay=None, beta=False)
+    scores = torch.einsum("bthd,bshd->bhts", q, k).tril()
+    want = torch.einsum("bhts,bshv->bthv", scores, v)
+    assert torch.allclose(delta_rule(q, k, v, erase=False), want, atol=1e-5)
+
+
+def test_scan_takes_several_lead_dims_and_keeps_dtype():
+    g = torch.Generator().manual_seed(1)
+    q, k = (F.normalize(torch.randn(2, 5, 2, 3, 4, generator=g), dim=-1) for _ in range(2))
+    v = torch.randn(2, 5, 2, 3, 6, generator=g)
+    flat = delta_rule(q.flatten(2, 3), k.flatten(2, 3), v.flatten(2, 3))
+    assert torch.allclose(delta_rule(q, k, v).flatten(2, 3), flat, atol=1e-6)
+    assert delta_rule(q.double(), k.double(), v.double()).dtype == DT
+
+
+def test_state_is_contracted_and_bounded():
+    """With ||k|| = 1, beta in [0, 1] and alpha <= amax < 1 the transition and its transpose contract by amax
+    (claims.DELTA_RULE_CONTRACTION) and the state stays below max_t ||beta_t k_t v_t[j]|| / (1 - amax) per column
+    (claims.DELTA_RULE_STATE_BOUND)."""
+    g = torch.Generator().manual_seed(2)
+    dk, dv, T, amax = 6, 3, 200, 0.9
+    S = torch.zeros(dk, dv, dtype=DT)
+    write = 0.0
+    for _ in range(T):
+        k = F.normalize(torch.randn(dk, generator=g, dtype=DT), dim=0)
+        v = torch.randn(dv, generator=g, dtype=DT)
+        beta = float(torch.rand(1, generator=g))
+        alpha = amax * torch.rand(dk, generator=g, dtype=DT)
+        A = (torch.eye(dk, dtype=DT) - beta * torch.outer(k, k)) @ torch.diag(alpha)
+        x = torch.randn(dk, generator=g, dtype=DT)
+        assert (A @ x).norm() <= amax * x.norm() + 1e-12 and (A.T @ x).norm() <= amax * x.norm() + 1e-12
+        S = A @ S + beta * torch.outer(k, v)
+        write = max(write, float((beta * v.abs()).max()))
+        assert (S.norm(dim=0) <= write / (1 - amax) + 1e-9).all()
+    # an erasure with beta ||k||^2 > 2 is not a contraction: the factor along k exceeds 1 in magnitude
+    k = F.normalize(torch.randn(dk, generator=g, dtype=DT), dim=0)
+    assert ((torch.eye(dk, dtype=DT) - 2.5 * torch.outer(k, k)) @ k).norm() > 1
+
+
+def test_one_step_gradients_match_autograd():
+    """The vector-Jacobian products of one step of the scan (claims.DELTA_RULE_BACKWARD_KEY / _BETA / _DECAY) and of
+    the read (_QUERY)."""
+    g = torch.Generator().manual_seed(3)
+    dk, dv = 5, 4
+    for e in (1.0, 0.0):
+        S, G = (torch.randn(dk, dv, generator=g, dtype=DT) for _ in range(2))
+        k = torch.randn(dk, generator=g, dtype=DT, requires_grad=True)
+        v = torch.randn(dv, generator=g, dtype=DT)
+        alpha = torch.rand(dk, generator=g, dtype=DT, requires_grad=True)
+        beta = torch.tensor(0.7, dtype=DT, requires_grad=True)
+        X = alpha[:, None] * S
+        step = X - e * beta * torch.outer(k, k @ X) + beta * torch.outer(k, v)
+        (G * step).sum().backward()
+        with torch.no_grad():
+            Xd, kd = alpha[:, None] * S, k
+            dk_ = beta * (G @ v) - e * beta * (G @ (Xd.T @ kd) + alpha * (S @ (G.T @ kd)))
+            dbeta = kd @ G @ v - e * kd @ G @ (Xd.T @ kd)
+            dalpha = (S * (G - e * beta * torch.outer(kd, G.T @ kd))).sum(1)
+        assert torch.allclose(k.grad, dk_) and torch.allclose(beta.grad, dbeta) and torch.allclose(alpha.grad, dalpha)
+    q = torch.randn(dk, generator=g, dtype=DT, requires_grad=True)
+    dout = torch.randn(dv, generator=g, dtype=DT)
+    ((S.T @ q) @ dout).backward()
+    assert torch.allclose(q.grad, S @ dout)
+
+
+# ===== rules ========================================================================================================
+
+def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_scale=False):
+    g = Graph(seq=Mono.of(seq=1))
+    d_in, d = g.dim("in"), g.dim("d", width=1)
+    heads = g.dim("heads", **({} if head_dim_grows else {"width": 1}))
+    dk, dv = (g.dim(name, **({"width": 1} if head_dim_grows else {})) for name in ("dk", "dv"))
+    hv, out = g.dim("hv", width=1), g.dim("out")
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+    q, k = g.linear(h, (heads, dk), "W_q"), g.linear(h, (heads, dk), "W_k")
+    if l2:
+        q, k = (g.norm(t, f"{t.name}_l2", gain=False, over=(dk,), kind="l2") for t in (q, k))
+    if free_key_scale:
+        k = g.scale(k, None, name="k_scale")
+    v = g.linear(h, (heads, dv), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, v, decay, beta, "o", memory=memory, erase=erase)
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    return g
+
+
+def test_read_scale_with_a_growing_head_dim():
+    """L2-normalised q, k over dk: the read is a CLT sum at init, beta + q + k + v + dk/2 = -dk/2 (|q . k| ~ dk^-1/2),
+    but changes by Theta(1) in training (aligned dq . k)."""
+    d = derive_for(_kda_graph(), ADAM)
+    assert d.issues == []
+    assert d.forward["o"] == n(Fraction(-1, 2)) and d.delta["o"] == Mono()
+
+
+def test_heads_scaling_gives_the_attention_projection_rules():
+    """Head dim fixed, heads grow (Kimi K3): the read is O(1) and the projections are hidden matrices."""
+    d = derive_for(_kda_graph(head_dim_grows=False), ADAM)
+    r = parameterize(d, ADAM)
+    assert d.issues == [] and d.forward["o"] == Mono()
+    for name in ("W_q", "W_k", "W_v", "W_decay", "W_beta"):
+        assert (r[name].init_std, r[name].lr) == (n("-1/2"), n(-1)), name
+
+
+def test_memory_is_an_axis():
+    """A memory growing with the sequence length (linear attention without decay): the read is a CLT sum over the
+    memory at init (+ seq/2) and an aligned one in training (+ seq), which the engine compensates in the values."""
+    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM)
+    fixed = derive_for(_kda_graph(erase=False), ADAM)
+    assert d.issues == []
+    assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=Fraction(1, 2))
+    assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
+
+
+def test_erasure_requires_beta_k_squared_bounded():
+    """Without the key's L2 norm the erasing delta rule needs beta ||k||^2 = O(1) (claims.DELTA_RULE_CONTRACTION): the
+    engine shrinks the key projection to keys of entries dk^-1/2, and a free key multiplier is derived as dk^-1/2,
+    the L2-normalisation scale; plain linear attention (no erasure) has no such requirement."""
+    r = parameterize(derive_for(_kda_graph(l2=False), ADAM), ADAM)
+    assert r["W_k"].init_std == n(-1) and r["W_q"].init_std == n("-1/2")
+    assert derive_for(_kda_graph(l2=False, free_key_scale=True), ADAM).factors["k_scale"] == n("-1/2")
+    assert parameterize(derive_for(_kda_graph(l2=False, erase=False), ADAM), ADAM)["W_k"].init_std == n("-1/2")
+
+
+def test_derivation_reports_the_stated_assumptions():
+    stated = {s.name for s in derive_for(_kda_graph(), ADAM).stated}
+    assert {"uncorrelated scores", "effective memory", "first-order change", "scan gradient independence"} <= stated
+
+
+def test_builder_validates_dims():
+    g = Graph()
+    heads, dk, dv = g.dim("heads"), g.dim("dk"), g.dim("dv")
+    q = g.input("q", (heads, dk))
+    v = g.input("v", (heads, dv))
+    with pytest.raises(ValueError):
+        g.delta_rule(q, v, v, None, None, "bad_k")
+    with pytest.raises(ValueError):
+        g.delta_rule(q, q, v, g.input("a", (dv,)), None, "bad_decay")
+    with pytest.raises(ValueError):
+        g.delta_rule(q, q, v, None, g.input("b", (dk,)), "bad_beta")
+    o = g.delta_rule(q, q, v, g.input("a2", (heads,)), None, "ok")
+    assert o.dims == (heads, dv) and o.producer.attrs["slots"] == ("q", "k", "v", "decay")
+
+
+# ===== conformance beyond the primitive's own case ==================================================================
+
+@pytest.mark.parametrize("opt", [ADAM, MUON], ids=lambda o: o.name)
+def test_heads_regime_conforms(opt):
+    """Kimi K3's regime (heads grow with width, head dim fixed): every forward / gradient / parameter-gradient /
+    per-step-change slope within 0.2 of the engine (measured with no exceptions)."""
+    checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", ratios=(1, 4, 16),
+                         base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
+                         batch=1, seq=16, seeds=3, gradient_scale="init")
+    assert len(checks) >= 40
+    assert [str(c) for c in checks if abs(c.error) > 0.2] == []
+
+
+def _sequence_checks(memory, erase, decay=True):
+    g = Graph(seq=Mono.of(seq=1))
+    d_in, d, heads, dk, dv, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
+    h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+    q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+    v = g.linear(h, (heads, dv), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    a = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
+    o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+    kwargs = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
+                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
+    return {(c.quantity, c.name): c for c in conformance(g, ADAM, "seq", **kwargs)}
+
+
+def test_fixed_memory_is_length_independent():
+    """A bounded decay (Kimi K3) keeps the memory fixed: forward scales and gradients do not depend on the sequence
+    length (the parameter gradients sum over positions, +1/2, the engine's per-position convention)."""
+    checks = _sequence_checks(None, True)
+    for key, c in checks.items():
+        if key[0] in ("forward", "grad"):
+            assert abs(c.error) < 0.15, str(c)
+        if key[0] == "param":
+            assert abs(c.measured - c.engine - 0.5) < 0.15, str(c)
+
+
+def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():
+    """Linear attention without decay (memory = T): at init the read grows at least like the CLT reading T^1/2 and at
+    most like the aligned T^1. Measured ~T^0.76: q, k and v are computed from the same input, so the scores' sum over
+    the memory has a coherent part of relative size ~ d^-1/2 that dominates once T exceeds ~ d (the stated
+    'uncorrelated scores' approximation; the same input-correlation as softmax attention's backward)."""
+    checks = _sequence_checks(Mono.of(seq=1), False, decay=False)
+    c, v = checks[("forward", "o")], checks[("forward", "W_v")]
+    memory_slope = c.measured - v.measured
+    assert 0.5 - 0.1 <= memory_slope <= 1.0 + 0.1, memory_slope
+    assert c.engine - v.engine == pytest.approx(0.5)
+
+
+# ===== the short convolution ========================================================================================
+
+def test_short_conv_matches_a_loop_over_taps():
+    g = torch.Generator().manual_seed(4)
+    x = torch.randn(2, 9, 3, 5, generator=g, dtype=DT)
+    w = torch.randn(3, 5, 4, generator=g, dtype=DT)
+    want = torch.zeros_like(x)
+    for t in range(x.shape[1]):
+        for j in range(w.shape[-1]):
+            if t - j >= 0:
+                want[:, t] += w[..., j] * x[:, t - j]
+    assert torch.allclose(short_conv(x, w), want)
+
+
+def test_short_conv_gradients_are_the_transposed_window_sums():
+    """The input gradient is the window sum of the next K output gradients (claims.SHORTCONV_WINDOW's backward
+    reading), the taps' gradient sums g_t x_{t-j} over positions."""
+    g = torch.Generator().manual_seed(5)
+    T, C, K = 8, 3, 4
+    x = torch.randn(1, T, C, generator=g, dtype=DT, requires_grad=True)
+    w = torch.randn(C, K, generator=g, dtype=DT, requires_grad=True)
+    gy = torch.randn(1, T, C, generator=g, dtype=DT)
+    (short_conv(x, w) * gy).sum().backward()
+    dx = torch.zeros(T, C, dtype=DT)
+    dw = torch.zeros(C, K, dtype=DT)
+    for t in range(T):
+        for j in range(K):
+            if t + j < T:
+                dx[t] += w[:, j].detach() * gy[0, t + j]
+            if t - j >= 0:
+                dw[:, j] += gy[0, t] * x[0, t - j].detach()
+    assert torch.allclose(x.grad[0], dx) and torch.allclose(w.grad, dw)
+
+
+def test_shortconv_rules_pass_the_input_scale():
+    g = Graph()
+    d, kernel = g.dim("d", width=1), g.dim("kernel")
+    h = g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in")
+    g.loss(g.linear(g.act(g.shortconv(h, kernel, "conv"), "silu"), g.dim("out"), "W_out"))
+    d_ = derive_for(g, ADAM)
+    r = parameterize(d_, ADAM)
+    assert d_.issues == [] and d_.forward["conv"] == Mono()
+    assert (r["conv"].init_std, r["conv"].lr) == (Mono(), Mono())      # a vector: Theta(1) init and lr
+    assert g.params["conv"].shape == (d, kernel) and not g.params["conv"].is_matrix
+
+
+# ===== the decay gate ===============================================================================================
+
+def test_bounded_decay_range_slope_and_numpy_twin():
+    x = torch.linspace(-30, 30, 2001, dtype=DT, requires_grad=True)
+    y = bounded_decay(x)
+    (dy,) = torch.autograd.grad(y.sum(), x)
+    assert (y >= math.exp(DECAY_LOG_FLOOR) - 1e-12).all() and (y <= 1).all()
+    assert dy.abs().max() <= abs(DECAY_LOG_FLOOR) / 4 + 1e-12          # claims.BOUNDED_DECAY_FORWARD
+    a = ACTIVATIONS["bounded_decay"]
+    assert torch.allclose(torch.as_tensor(a.numpy(x.detach().numpy())), y.detach())
+    assert a.forward_claim == "BOUNDED_DECAY_FORWARD" and not a.zero_at_zero
+
+
+# ===== the frontend: a Kimi Delta Attention block ===================================================================
+
+class KDA(nn.Module):
+    """Kimi Delta Attention (Kimi K3 Eq. 1-6): short-conv + SiLU projections, L2-normalised q / k, a sigmoid write
+    strength, a low-rank bounded per-channel decay with a per-head bias and scale, the delta-rule scan, a head-wise
+    RMSNorm and a sigmoid output gate."""
+
+    def __init__(self, d, heads, dk, rank, kernel=4):
+        super().__init__()
+        self.heads, self.dk = heads, dk
+        inner = heads * dk
+        self.q_proj, self.k_proj, self.v_proj = (nn.Linear(d, inner, bias=False) for _ in range(3))
+        self.q_conv, self.k_conv, self.v_conv = (nn.Parameter(torch.randn(inner, kernel) / kernel ** 0.5)
+                                                 for _ in range(3))
+        self.b_proj = nn.Linear(d, heads, bias=False)
+        self.f_down, self.f_up = nn.Linear(d, rank, bias=False), nn.Linear(rank, inner, bias=False)
+        self.f_bias = nn.Parameter(torch.randn(heads, dk))
+        self.A = nn.Parameter(torch.ones(heads, 1))                  # e^A at A = 0
+        self.g_proj = nn.Linear(d, inner, bias=False)
+        self.o_proj = nn.Linear(inner, d, bias=False)
+
+    def forward(self, x):
+        B, T, _ = x.shape
+        shape = (B, T, self.heads, self.dk)
+        q = F.normalize(F.silu(short_conv(self.q_proj(x), self.q_conv)).view(shape), dim=-1)
+        k = F.normalize(F.silu(short_conv(self.k_proj(x), self.k_conv)).view(shape), dim=-1)
+        v = F.silu(short_conv(self.v_proj(x), self.v_conv)).view(shape)
+        beta = torch.sigmoid(self.b_proj(x))
+        decay = bounded_decay((self.f_up(self.f_down(x)).view(shape) + self.f_bias) * self.A)
+        o = F.rms_norm(delta_rule(q, k, v, decay, beta), (self.dk,))
+        gate = torch.sigmoid(self.g_proj(x)).view(shape)
+        return self.o_proj((gate * o).reshape(B, T, self.heads * self.dk))
+
+
+class KDABlock(nn.Module):
+    def __init__(self, d, heads, dk, rank):
+        super().__init__()
+        self.norm1, self.norm2 = nn.RMSNorm(d), nn.RMSNorm(d)
+        self.mix = KDA(d, heads, dk, rank)
+        self.up, self.down = nn.Linear(d, 4 * d, bias=False), nn.Linear(4 * d, d, bias=False)
+
+    def forward(self, x):
+        x = x + self.mix(self.norm1(x))
+        return x + self.down(F.gelu(self.up(self.norm2(x))))
+
+
+class KDAModel(nn.Module):
+    def __init__(self, width, depth=1, vocab=64, dk=8, rank=8):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, width)
+        self.h = nn.ModuleList(KDABlock(width, width // dk, dk, rank) for _ in range(depth))
+        self.norm = nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        for block in self.h:
+            x = block(x)
+        return self.head(self.norm(x))
+
+
+TOKENS = lambda m: (torch.randint(0, 64, (2, 8)),)  # noqa: E731
+
+
+@pytest.fixture(scope="module")
+def kda_traced():
+    return trace(lambda width, depth: KDAModel(width, depth), TOKENS, None, {"idx": "BT"},
+                 axes={"width": (32, 64), "depth": (1, 2)})
+
+
+def test_kda_traces_to_the_recurrence_primitives(kda_traced):
+    kinds = [op.kind for op in kda_traced.graph.ops]
+    assert kinds.count("delta_rule") == 1 and kinds.count("shortconv") == 3
+    assert kda_traced.stacks == {"h": "depth"}
+    (op,) = [op for op in kda_traced.graph.ops if op.kind == "delta_rule"]
+    assert op.attrs["slots"] == ("q", "k", "v", "beta", "decay") and op.attrs["erase"]
+    assert {o.attrs["fn"] for o in kda_traced.graph.ops if o.kind == "act"} >= {"silu", "sigmoid", "bounded_decay"}
+
+
+@pytest.mark.parametrize("opt", [ADAM, MUON, HYPERP], ids=lambda o: o.name)
+def test_kda_block_derives(kda_traced, opt):
+    """The KDA block derives with no issue; its projections get softmax attention's rules (hidden matrices, the output
+    projection with CompleteP's 1/L), the short-conv taps, decay bias and scale are vectors, the decay's low-rank
+    down-projection (fixed rank) is readout-like and its up-projection input-like."""
+    d = derive_for(kda_traced.graph, opt)
+    r = parameterize(d, opt)
+    assert d.issues == [] and d.lazy() == {}
+    L = Mono.of(depth=1)
+    for name in ("q_proj", "k_proj", "v_proj", "b_proj", "g_proj"):
+        assert r[f"h.0.mix.{name}.weight"].init_std == n("-1/2"), name
+    assert r["h.0.mix.o_proj.weight"].init_std == n("-1/2") - L
+    assert r["h.0.mix.f_down.weight"].init_std == n(-1) and r["h.0.mix.f_up.weight"].init_std == Mono()
+    for name in ("q_conv", "k_conv", "v_conv", "f_bias", "A"):
+        assert r[f"h.0.mix.{name}"].init_std == Mono(), name
+    if opt is ADAM:
+        for name in ("q_proj", "k_proj", "v_proj", "b_proj", "g_proj"):
+            assert r[f"h.0.mix.{name}.weight"].lr == n(-1), name
+        assert r["h.0.mix.q_conv"].lr == Mono()
+
+
+def test_frontend_refuses_a_short_conv_weight_that_is_not_a_parameter():
+    class Bad(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.embed, self.head = nn.Embedding(64, width), nn.Linear(width, 64)
+            self.register_buffer("taps", torch.randn(width, 4))
+
+        def forward(self, idx):
+            return self.head(short_conv(self.embed(idx), self.taps))
+
+    with pytest.raises(FrontendError, match="parameter"):
+        trace(Bad, TOKENS, (32, 64), {"idx": "BT"})

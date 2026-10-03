@@ -1,0 +1,171 @@
+"""shortconv: a short causal depthwise convolution over positions, y_t[c] = sum_{j<K} w[c, j] x_{t-j}[c] (zero padding).
+
+Each channel mixes its own last K positions with its own K taps (Kimi Delta Attention's ShortConv on q, k, v with
+K = 4; Mamba / Hyena / H3 short convolutions; RWKV's token shift is K = 2 with fixed taps). The parameter has dims
+(*x.dims, kernel): a vector-like parameter (no input side) with a fixed fan-in K, so optimizers treat it as a vector.
+
+Theory (claims.SHORTCONV_WINDOW): a window sum over K taps. Random taps at init make it a CLT sum (sigma + K/2 + x,
+whatever the inputs' correlation across positions); grown (aligned) taps a coherent one (sigma + K + x,
+Cauchy-Schwarz). K is fixed, so both read sigma + x: the op passes its input's scale times its taps'. The input
+gradient is the transposed convolution, the same window sum over the next K output gradients. The taps' gradient
+sums g_t x_{t-j} over positions; per position (the engine's convention, `rules.param_activation`) its entries are
+g + x, like a gain's.
+"""
+from __future__ import annotations
+
+import math
+
+from .. import provenance
+from ..assumptions import Coherence, GradientScale, Propagation, Stated
+from ..claims import SHORTCONV_WINDOW
+from ..exponents import ONE, mono_max
+from ..graph import Dim, Graph, Tensor
+from .base import Primitive, weight_std
+
+TAP_INDEPENDENCE = Stated(
+    "tap independence",
+    "a short convolution's random taps are independent of the windows they sum at init: exact for its input (the "
+    "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
+    "for the output gradients its backward sums (computed from a forward pass that used the taps)")
+
+
+class ShortConv(Primitive):
+    kind = "shortconv"
+    assumes = (TAP_INDEPENDENCE,)
+
+    claims = ("SHORTCONV_WINDOW",)
+
+    builders = ("shortconv",)
+
+    @staticmethod
+    def shortconv(graph: Graph, x: Tensor, kernel: Dim, name: str, zero_init: bool = False) -> Tensor:
+        """Causal depthwise convolution of every channel of x over its last ``kernel`` positions (zero padding), with
+        a parameter of dims (*x.dims, kernel)."""
+        p = graph._param(name, x.dims + (kernel,), zero_init=zero_init)
+        return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel)
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        taps = op.attrs["kernel"].size
+        if p.sigma is None:     # zero init: the grown taps are built from past windows, aligned with the current one
+            return SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=xs[0])[:1]
+        return SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=xs[0])[1:]        # random taps: CLT
+
+    def delta(self, op, xs, dxs, p, ctx):
+        a = ctx.assumptions
+        taps, dx = op.attrs["kernel"].size, dxs[0]
+        aligned = 0 if a.activation_alignment == Coherence.ALIGNED else 1
+        terms = []
+        if dx is not None and p.sigma is not None:
+            # random taps on a change of the window: CLT if the change is independent of the taps, else (a change
+            # backpropagated through these taps) bounded by Cauchy-Schwarz, as a matrix by its operator norm
+            spread = 1 if a.delta_propagation == Propagation.INDEPENDENT else 0
+            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx)[spread])
+        if p.mu is not None:       # the taps' update on the window it was built from
+            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.mu, taps=taps, x=xs[0])[aligned])
+        if dx is not None and p.grown is not None:
+            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=dx)[aligned])
+        return terms
+
+    def backward(self, op, xs, g, p, factor, a):
+        taps = op.attrs["kernel"].size
+        terms = []
+        if p.sigma is not None:    # the transposed convolution with the random taps: CLT (tap independence)
+            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=g)[1])
+        if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
+            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.grown, taps=taps, x=g)[0])
+        return [mono_max(terms)]
+
+    def param_activation(self, op, xs, a, factor=ONE):
+        return xs[0]               # dw[c, j] = g_t[c] x_{t-j}[c] per position
+
+    def carried(self, op):
+        return op.inputs           # per channel
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        sigma = scales[op.param.name].sigma
+        return None if sigma is None else ins[0] + sigma     # the current position's tap carries its own component
+
+    # ----- structural zeros: sum_j w_j x_{t-j} ---------------------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0] or bool(pz)
+
+    def backward_zero(self, op, z, pz):
+        return [bool(pz)], z[0]
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (dp and not z1[0]) or (not pz0 and d[0])        # dw x1 + w0 dx
+
+    def init_parity(self, op, xs, sweep):
+        if op.param.zero_init:
+            return xs[0]
+        return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
+
+    # ----- execution -----------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        return short_conv(xs[0], w)
+
+    def predict(self, op, xs, ctx):
+        """Random taps: E[y_t^2] = std^2 sum_{j <= min(t, K - 1)} E[x^2], averaged over positions; the correlation
+        across positions is the input's (the same taps at every position)."""
+        x, rho = xs[0]
+        K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len or 1
+        taps = sum(min(t + 1, K) for t in range(T)) / T
+        return weight_std(op, ctx) * x * math.sqrt(taps), rho
+
+    def base_gain(self, op, ctx):
+        """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""
+        return 1 / math.sqrt(ctx.base_size(op.attrs["kernel"]))
+
+    # ----- the torch frontend --------------------------------------------------------------------------------------
+    def traced(self):
+        return (short_conv,)
+
+    def trace(self, builder, node, args):
+        from ..frontend import FrontendError, Value
+        x, w = args[0], args[1]
+        if not isinstance(w, Value) or w.kind != "param":
+            raise FrontendError(f"{node.name}: short_conv's weight must be a parameter used directly")
+        if [a.role for a in x.axes[:2]] != ["batch", "pos"] or any(a.role != "feat" for a in x.axes[2:]):
+            raise FrontendError(f"{node.name}: short_conv's input is a (batch, positions, *features) tensor")
+        shapes = [tuple(params[w.param].shape) for params in builder.params]
+        features = [tuple(r[node.args[0].name].shape[2:]) for r in builder.records]
+        if any(s[:-1] != f for s, f in zip(shapes, features)):
+            raise FrontendError(f"{node.name}: short_conv's weight {shapes[0]} is not (*features, kernel)")
+        kernel = builder.dim(*(s[-1] for s in shapes))
+        builder.record_param(w.param, builder.params[0][w.param])
+        y = builder.g.shortconv(x.tensor, kernel, w.param, zero_init=builder.is_zero(w.param))
+        return Value(y, list(x.axes))
+
+    # ----- validation ----------------------------------------------------------------------------------------------
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        return ConformanceCase(
+            conformance_graph, axes=("width",), optimizers=("adam", "muon"), tol=0.25,
+            kwargs=(("base", {"in": 16, "d": 64, "kernel": 4, "out": 16}), ("ratios", (1, 4, 16)), ("seq", 16),
+                    ("batch", 1), ("seeds", 3)))
+
+
+def conformance_graph() -> Graph:
+    """A short convolution between two linear maps along width, as on KDA's q / k / v projections."""
+    g = Graph()
+    d_in, d, kernel, out = g.dim("in"), g.dim("d", width=1), g.dim("kernel"), g.dim("out")
+    h = g.linear(g.input("x", d_in, encoding="dense"), d, "W_in")
+    y = g.act(g.shortconv(h, kernel, "conv"), "silu", "act")
+    g.loss(g.linear(y, out, "W_out"))
+    return g
+
+
+# ----- the torch-level function (frontend: autowrapped where a model calls it; executor: `ShortConv.run`) ------------
+
+def short_conv(x, weight):
+    """y_t[c] = sum_{j<K} weight[c, j] x_{t-j}[c] with zero padding before the first position: x (B, T, *C), weight
+    (*C, K) (tap j multiplies the input j positions back). Returns (B, T, *C)."""
+    import torch.nn.functional as F
+    B, T = x.shape[:2]
+    channels, K = tuple(weight.shape[:-1]), weight.shape[-1]
+    C = math.prod(channels)
+    xf = x.reshape(B, T, C).transpose(1, 2)                                     # (B, C, T)
+    # conv1d is a cross-correlation over the left-padded input: its tap i reads x_{t - (K - 1 - i)}
+    y = F.conv1d(F.pad(xf, (K - 1, 0)), weight.reshape(C, 1, K).flip(-1), groups=C)
+    return y.transpose(1, 2).reshape(B, T, *channels)

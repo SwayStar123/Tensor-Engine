@@ -37,6 +37,7 @@ from . import (act_lower, adam_limit, attention, calculus, coefficients, composi
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
 from . import dropout
+from . import recurrence
 # round 4
 from . import (adam_batch, adam_relu, attention_limit, batch_limit, erf_bridge, muon_batch, norm_limit,
                rates_pair, residual_limit, stable_degree, training_noatom)
@@ -66,6 +67,7 @@ from .steps import *              # noqa: F401,F403
 from .sums import *               # noqa: F401,F403
 from .updates import *            # noqa: F401,F403
 from .dropout import *  # noqa: F401,F403
+from .recurrence import *  # noqa: F401,F403
 from .adam_batch import *  # noqa: F401,F403
 from .adam_relu import *  # noqa: F401,F403
 from .attention_limit import *  # noqa: F401,F403
@@ -87,7 +89,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
                              batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit,
                              attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
-                             update_actions, trained_rules, rule_bundles)}
+                             update_actions, trained_rules, rule_bundles, recurrence)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():

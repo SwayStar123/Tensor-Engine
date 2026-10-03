@@ -1,0 +1,285 @@
+"""Area Recurrence: the claims in tensor_engine/claims/recurrence.py (the gated delta rule, the short convolution, the
+bounded decay gate).
+
+(a) the claims' exponent readings (and how the erasure paths relate to the write paths);
+(b) the rules compute from the claims: patch a claim, the delta_rule / shortconv / act rules change;
+(c) the identities numerically (exact for the deterministic ones, Monte Carlo for the moments);
+(d) the Lean templates fill and render.
+"""
+import math
+import random
+from dataclasses import replace
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, Assumptions, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine.claims.recurrence import (AREA, BOUNDED_DECAY_FORWARD, CLAIMS, DELTA_RULE_BACKWARD_BETA,
+                                             DELTA_RULE_BACKWARD_DECAY, DELTA_RULE_BACKWARD_KEY,
+                                             DELTA_RULE_BACKWARD_QUERY, DELTA_RULE_BACKWARD_VALUE,
+                                             DELTA_RULE_CONTRACTION, DELTA_RULE_READOUT_MOMENT,
+                                             DELTA_RULE_STATE_BOUND, DELTA_RULE_UNROLL, SHORTCONV_WINDOW)
+from tests.patching import patch_claim
+
+F = Fraction
+DT = torch.float64
+W = lambda p: Mono.of(width=F(p))  # noqa: E731
+
+
+# ---------------------------------------------------------------- (a) exponent readings
+
+def test_area_and_claim_names():
+    assert AREA == "Recurrence"
+    assert [c.name for c in CLAIMS] == [
+        "delta_rule_unroll", "delta_rule_contraction", "delta_rule_state_bound", "delta_rule_readout_moment",
+        "delta_rule_backward_query", "delta_rule_backward_value", "delta_rule_backward_key", "delta_rule_backward_beta",
+        "delta_rule_backward_decay", "shortconv_window", "bounded_decay_forward"]
+
+
+def test_forward_reading_is_a_contraction_then_a_sum_over_the_memory():
+    b, q, k, v, gk, gm = (W(x) for x in ("0", "-1/2", "-1/2", "0", "1/2", "1/3"))
+    assert DELTA_RULE_UNROLL.exponent(beta=b, q=q, k=k, v=v, key_sum=gk, memory_sum=gm) == [b + q + k + v + gk + gm]
+
+
+def test_contraction_reads_beta_times_the_squared_key_norm():
+    # L2-normalised keys (entries dk^-1/2) and a Theta(1) beta: beta ||k||^2 = Theta(1)
+    assert DELTA_RULE_CONTRACTION.exponent(beta=Mono(), k=W("-1/2"), size=W(1)) == [Mono()]
+    assert DELTA_RULE_CONTRACTION.exponent(beta=Mono(), k=Mono(), size=W(1)) == [W(1)]      # raw keys: dk
+
+
+def test_readout_moment_is_aligned_or_clt():
+    t, w, x = Mono.of(seq=1), W("-1/2"), Mono()
+    assert DELTA_RULE_READOUT_MOMENT.exponent(size=t, weight=w, value=x) == [t + w + x, t / 2 + w + x]
+    assert DELTA_RULE_STATE_BOUND.exponent(memory=t, write=w) == [t + w]
+    assert SHORTCONV_WINDOW.exponent(sigma=w, taps=Mono(), x=x) == [w, w]                  # fixed K: one reading
+
+
+def test_erasure_paths_are_the_write_paths_times_beta_k_squared():
+    """The key's and beta's erasure path = write path + (beta + 2 k + key_sum + memory_sum): beta ||k||^2 read with the
+    key-channel sum, summed over the memory once more; the decay's (same step) without the memory sum."""
+    inputs = dict(beta=Mono.of(a=1), q=Mono.of(b=1), k=Mono.of(c=1), v=Mono.of(d=1), g=Mono.of(e=1),
+                  key_sum=Mono.of(f=1), value_sum=Mono.of(h=1), memory_sum=Mono.of(m=1), channel_sum=Mono.of(z=1))
+    erase = inputs["beta"] + inputs["k"] * 2 + inputs["key_sum"]
+    for claim in (DELTA_RULE_BACKWARD_KEY, DELTA_RULE_BACKWARD_BETA):
+        write, erasure = claim.exponent(**inputs)
+        assert erasure - write == erase + inputs["memory_sum"], claim.name
+    write, erasure = DELTA_RULE_BACKWARD_DECAY.exponent(**inputs)
+    assert erasure - write == erase
+    # query and value gradients: the read with the gradient in place of q (resp. v), the sum over the other side
+    (dq,) = DELTA_RULE_BACKWARD_QUERY.exponent(**inputs)
+    (dv,) = DELTA_RULE_BACKWARD_VALUE.exponent(**inputs)
+    assert dq == inputs["beta"] + inputs["k"] + inputs["v"] + inputs["g"] + inputs["value_sum"] + inputs["memory_sum"]
+    assert dv == inputs["beta"] + inputs["q"] + inputs["k"] + inputs["g"] + inputs["key_sum"] + inputs["memory_sum"]
+
+
+# ---------------------------------------------------------------- (b) the rules compute from the claims
+
+def _with_terms(claim, terms):
+    return replace(claim, terms=terms)
+
+
+def _graph(memory=None, l2=True, erase=True):
+    g = Graph(seq=Mono.of(seq=1))
+    d, heads, dk, dv, hv = g.dim("d", width=1), g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1), \
+        g.dim("hv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), d, "W_in"), "h")
+    q, k = g.linear(h, (heads, dk), "W_q"), g.linear(h, (heads, dk), "W_k")
+    if l2:
+        q, k = (g.norm(t, f"{t.name}_l2", gain=False, over=(dk,), kind="l2") for t in (q, k))
+    v = g.linear(h, (heads, dv), "W_v")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
+    o = g.delta_rule(q, k, v, decay, beta, "o", memory=memory, erase=erase)
+    g.loss(g.linear(g.reshape(o, (hv,), "merge"), g.dim("out"), "W_out"))
+    return g
+
+
+class _Ctx:
+    assumptions = Assumptions()
+    channel = "shared"
+
+    def factor(self, op):
+        return Mono()
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, *args):
+        pass
+
+
+def _op(g, kind):
+    (op,) = [op for op in g.ops if op.kind == kind]
+    return op
+
+
+def test_memory_sum_reads_the_readout_claim(monkeypatch):
+    op = _op(_graph(memory=Mono.of(seq=1)), "delta_rule")
+    xs = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()]
+    (before,) = rules.forward(op, xs, None, _Ctx())
+    third = _with_terms(DELTA_RULE_READOUT_MOMENT, (DELTA_RULE_READOUT_MOMENT.terms[0],
+                                                     (("size", F(1, 3)), ("weight", F(1)), ("value", F(1)))))
+    patch_claim(monkeypatch, rules, "DELTA_RULE_READOUT_MOMENT", third)
+    (after,) = rules.forward(op, xs, None, _Ctx())
+    assert before - after == Mono.of(seq=F(1, 2) - F(1, 3))
+
+
+def test_forward_reads_the_unroll_claim(monkeypatch):
+    op = _op(_graph(), "delta_rule")
+    xs = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()]
+    doubled = _with_terms(DELTA_RULE_UNROLL, (tuple((name, c * 2 if name == "v" else c)
+                                                    for name, c in DELTA_RULE_UNROLL.terms[0]),))
+    (before,) = rules.forward(op, [*xs[:2], W(1), *xs[3:]], None, _Ctx())
+    patch_claim(monkeypatch, rules, "DELTA_RULE_UNROLL", doubled)
+    (after,) = rules.forward(op, [*xs[:2], W(1), *xs[3:]], None, _Ctx())
+    assert after - before == W(1)
+
+
+def test_stability_requirement_reads_the_contraction_claim(monkeypatch):
+    """With raw keys the engine sizes them by beta ||k||^2 = O(1) (W_k init n^-1); with the requirement read as
+    beta ||k||^2 / sqrt(dk) the keys may grow to dk^-1/4 (init n^-3/4), and without the key the requirement leaves the
+    key projection at its usual init."""
+    assert parameterize(derive_for(_graph(l2=False), ADAM), ADAM)["W_k"].init_std == W(-1)
+    half = _with_terms(DELTA_RULE_CONTRACTION, ((("beta", F(1)), ("k", F(2)), ("size", F(1, 2))),))
+    patch_claim(monkeypatch, rules, "DELTA_RULE_CONTRACTION", half)
+    assert parameterize(derive_for(_graph(l2=False), ADAM), ADAM)["W_k"].init_std == W("-3/4")
+    patch_claim(monkeypatch, rules, "DELTA_RULE_CONTRACTION", _with_terms(DELTA_RULE_CONTRACTION, ((("beta", F(1)),),)))
+    assert parameterize(derive_for(_graph(l2=False), ADAM), ADAM)["W_k"].init_std == W("-1/2")
+
+
+@pytest.mark.parametrize("claim,slot", [(DELTA_RULE_BACKWARD_QUERY, 0), (DELTA_RULE_BACKWARD_KEY, 1),
+                                        (DELTA_RULE_BACKWARD_VALUE, 2), (DELTA_RULE_BACKWARD_BETA, 3),
+                                        (DELTA_RULE_BACKWARD_DECAY, 4)], ids=lambda v: getattr(v, "name", str(v)))
+def test_backward_reads_its_claims(monkeypatch, claim, slot):
+    op = _op(_graph(), "delta_rule")
+    xs, g = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()], W(-1)
+    before = rules.backward(op, xs, g, None, None, Assumptions())
+    shifted = _with_terms(claim, tuple(term + (("g", F(1)),) for term in claim.terms))      # g counted twice
+    patch_claim(monkeypatch, rules, claim.name.upper(), shifted)
+    after = rules.backward(op, xs, g, None, None, Assumptions())
+    assert after[slot] - before[slot] == g
+    assert all(a == b for i, (a, b) in enumerate(zip(after, before)) if i != slot)
+
+
+def test_decay_change_reads_the_state_bound(monkeypatch):
+    op = _op(_graph(), "delta_rule")
+    xs = [W("-1/2"), W("-1/2"), Mono(), Mono(), Mono()]
+    dxs = [None, None, None, None, W(1)]
+    before = rules.delta(op, xs, dxs, None, _Ctx())
+    doubled = _with_terms(DELTA_RULE_STATE_BOUND, ((("memory", F(1)), ("write", F(2))),))
+    patch_claim(monkeypatch, rules, "DELTA_RULE_STATE_BOUND", doubled)
+    after = rules.delta(op, xs, dxs, None, _Ctx())
+    # the decay's term reads the state's scale once: write = beta + k + v counted twice adds beta + k + v = k
+    assert len(before) == len(after) == 1 and after[0] - before[0] == W("-1/2")
+
+
+def test_shortconv_and_decay_gate_read_their_claims(monkeypatch):
+    g = Graph()
+    d, kernel = g.dim("d", width=1), g.dim("kernel", width=1)
+    conv = g.shortconv(g.input("x", d), kernel, "conv")
+    gate = g.act(conv, "bounded_decay", "gate")
+    p = rules.ParamScales(W("-1/3"), W(-1))
+    (before,) = rules.forward(conv.producer, [Mono()], p, _Ctx())
+    assert before == W("-1/3") + W("1/2")                       # random taps: CLT over a (growing) kernel
+    patch_claim(monkeypatch, rules, "SHORTCONV_WINDOW", _with_terms(SHORTCONV_WINDOW, (
+        SHORTCONV_WINDOW.terms[0], (("sigma", F(1)), ("taps", F(1, 4)), ("x", F(1))))))
+    assert rules.forward(conv.producer, [Mono()], p, _Ctx()) == [W("-1/3") + W("1/4")]
+    assert rules.forward(gate.producer, [W(1)], None, _Ctx()) == [Mono()]      # O(1) whatever its input
+    patch_claim(monkeypatch, rules, "BOUNDED_DECAY_FORWARD", _with_terms(BOUNDED_DECAY_FORWARD, ((("x", F(1)),),)))
+    assert rules.forward(gate.producer, [W(1)], None, _Ctx()) == [W(1)]
+
+
+# ---------------------------------------------------------------- (c) the identities numerically
+
+def test_contraction_identity_exact():
+    rng = random.Random(0)
+    for _ in range(50):
+        n = rng.randint(1, 6)
+        e, beta = rng.choice([0.0, 1.0]), rng.uniform(-1, 2)
+        a, k, x = ([rng.uniform(-1, 1) for _ in range(n)] for _ in range(3))
+        y = [ai * xi for ai, xi in zip(a, x)]
+        dot = sum(ki * yi for ki, yi in zip(k, y))
+        lhs = sum((yi - e * beta * ki * dot) ** 2 for yi, ki in zip(y, k))
+        rhs = sum(yi * yi for yi in y) - e * beta * (2 - e * beta * sum(ki * ki for ki in k)) * dot ** 2
+        assert math.isclose(lhs, rhs, rel_tol=1e-9, abs_tol=1e-12)
+
+
+def test_readout_moment_monte_carlo_ignores_the_values_correlation():
+    """Random-sign, pairwise uncorrelated weights: E[(sum_s a_s v_s)^2] = sum_s v_s^2 E[a_s^2] even for values with a
+    large common part (all equal), where positive (softmax-like) weights would give (sum_s v_s)^2-sized sums."""
+    g = torch.Generator().manual_seed(0)
+    T, N = 12, 400_000
+    v = torch.full((T,), 2.0, dtype=DT) + 0.1 * torch.randn(T, generator=g, dtype=DT)
+    scale = torch.linspace(0.5, 1.5, T, dtype=DT)
+    a = torch.randn(N, T, generator=g, dtype=DT) * scale
+    got = (a @ v).pow(2).mean()
+    want = (v.pow(2) * scale.pow(2)).sum()
+    assert abs(got / want - 1) < 0.02
+    assert ((a @ v).pow(2) <= T * (a * v).pow(2).sum(1) + 1e-9).all()        # Cauchy-Schwarz, every draw
+
+
+def test_window_moment_monte_carlo():
+    """Random taps independent of a correlated window: E[(sum_j w_j u_j)^2] = s^2 sum_j E[u_j^2]."""
+    g = torch.Generator().manual_seed(1)
+    K, N, s = 4, 400_000, 0.7
+    w = s * torch.randn(N, K, generator=g, dtype=DT)
+    common = torch.randn(N, 1, generator=g, dtype=DT)
+    u = common + 0.3 * torch.randn(N, K, generator=g, dtype=DT)               # strongly correlated taps' inputs
+    got = (w * u).sum(1).pow(2).mean()
+    want = s * s * u.pow(2).mean(0).sum()
+    assert abs(got / want - 1) < 0.02
+
+
+def test_state_bound_on_random_recurrences():
+    rng = random.Random(2)
+    for a in (0.0, 0.5, 0.9, 1.0):
+        S, b = [0.0, 0.0, 0.0], 1.3
+        for t in range(1, 60):
+            M = [[rng.uniform(-1, 1) for _ in range(3)] for _ in range(3)]
+            norm = math.sqrt(sum(x * x for row in M for x in row))         # Frobenius >= operator norm
+            M = [[a * x / norm for x in row] for row in M]
+            w = [rng.uniform(-1, 1) for _ in range(3)]
+            wn = math.sqrt(sum(x * x for x in w))
+            w = [b * x / wn * rng.random() for x in w]
+            S = [sum(M[i][j] * S[j] for j in range(3)) + w[i] for i in range(3)]
+            bound = b * sum(a ** i for i in range(t))
+            assert math.sqrt(sum(x * x for x in S)) <= bound + 1e-9
+            if a < 1:
+                assert bound <= b / (1 - a) + 1e-9
+
+
+def test_bounded_decay_identity():
+    for gmin in (-5.0, -0.5, 0.0):
+        for x in (-40.0, -3.0, 0.0, 2.0, 40.0):
+            s = 1 / (1 + math.exp(-x))
+            f = math.exp(gmin * s)
+            assert math.exp(gmin) - 1e-15 <= f <= 1
+            h = 1e-6
+            fd = (math.exp(gmin / (1 + math.exp(-(x + h)))) - math.exp(gmin / (1 + math.exp(-(x - h))))) / (2 * h)
+            assert math.isclose(fd, gmin * s * (1 - s) * f, abs_tol=1e-8)
+            assert abs(gmin * s * (1 - s) * f) <= abs(gmin) / 4 + 1e-15
+
+
+# ---------------------------------------------------------------- (d) Lean templates
+
+@pytest.mark.parametrize("claim", CLAIMS, ids=lambda c: c.name)
+def test_lean_templates_fill(claim):
+    templates = [claim.lean_identity] + ([claim.lean_scaling] if claim.lean_scaling is not None else [])
+    for template in templates:
+        filled = claim._fill(template)
+        assert "{c" not in filled and "{k_" not in filled
+        assert filled.count("(") == filled.count(")")
+    assert "Ops." not in claim.lean_identity                        # self-contained Mathlib statements
+    if claim.lean_scaling is not None:
+        for i, term in enumerate(claim.terms):
+            for name, _ in term:
+                assert f"{{c{i}_{name}}}" in claim.lean_scaling
+
+
+@pytest.mark.parametrize("claim", CLAIMS, ids=lambda c: c.name)
+def test_lean_renders(claim):
+    text = claim.lean()
+    assert f"def {claim.name}_identity : Prop" in text
+    assert (f"def {claim.name}_scaling : Prop" in text) == (claim.lean_scaling is not None)
+    assert len(claim.theorems()) == (2 if claim.lean_scaling is not None else 1)
