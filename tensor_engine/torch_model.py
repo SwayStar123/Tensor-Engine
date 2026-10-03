@@ -36,11 +36,6 @@ from .solve import Derivation
 from .torch_bridge import param_groups as bridge_param_groups
 
 
-def block_ops(graph: Graph) -> dict[str, list[Op]]:
-    """For each stream, the ops of its representative block (`roles.blocks`; kept for importers)."""
-    return {name: block.ops for name, block in roles.blocks(graph).items()}
-
-
 @dataclass
 class Shape:
     base: Mapping[str, int]          # base size per dim name

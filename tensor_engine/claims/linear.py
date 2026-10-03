@@ -90,7 +90,7 @@ LINEAR_INIT_COHERENT = Claim(
 
 LINEAR_LOOKUP = Claim(
     name="linear_lookup",
-    used_by=("primitives.linear.read_fans (linear whose input is a one-hot graph input, `torch_ops.selects_column`: a "
+    used_by=("primitives.linear.read_fans (linear whose input is a one-hot graph input, `param_geometry.is_lookup_input`: a "
              "column lookup, e.g. an embedding or a position table): its sum over fan-in has ONE nonzero term, so every "
              "rule that sums over the fan-in (init, update, grown part) reads it at fan-in 1"),
     statement=("A one-hot input x = e_J (x_j = 1 at the selected index J, else 0; token ids, position indices) "

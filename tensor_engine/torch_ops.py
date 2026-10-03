@@ -220,8 +220,3 @@ ENCODINGS: dict[str, Encoding] = {
     # assumed unit RMS, independent and zero-mean across positions
     "dense": Encoding(None, lambda size, input_rho: (1.0, 0.0), False),
 }
-
-
-def selects_column(x) -> bool:
-    """Whether a linear map of ``x`` selects one weight column: x is a one-hot graph input."""
-    return x.producer is None and ENCODINGS[x.encoding].selects

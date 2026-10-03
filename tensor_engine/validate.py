@@ -76,7 +76,7 @@ class _Ones(dict):
         return 1.0
 
 
-def _ratios(graph, axis: str, ratio: float, all_axes: bool = False) -> dict:
+def _ratios(axis: str, ratio: float) -> dict:
     """Every scaling axis at 1 except ``axis``."""
     return _Ones({axis: float(ratio)})
 
@@ -166,7 +166,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     rules = parameterize(d, optimizer)
     out = {}
     for ratio in ratios:
-        shape = Shape(base, _ratios(graph, axis, ratio), base_depth)
+        shape = Shape(base, _ratios(axis, ratio), base_depth)
         T = _positions(seq, positions, shape.ratios)
         acc: dict[tuple[str, str], list[float]] = {}
         for seed in range(seeds):
@@ -217,7 +217,7 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     x = np.log(np.array(ratios, dtype=float))
     positions = kwargs.get("positions", ONE)
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
-        x = np.log(np.array([_positions(kwargs.get("seq", 16), positions, _ratios(graph, axis, r)) for r in ratios],
+        x = np.log(np.array([_positions(kwargs.get("seq", 16), positions, _ratios(axis, r)) for r in ratios],
                             dtype=float)) / float(positions.get(axis))
     checks = []
     for key in data[ratios[0]]:
@@ -242,7 +242,7 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
             continue
         # the engine's slope over the same range (an envelope's slope can vary along the axis)
         engine = float(np.polyfit(np.log(np.array(ratios, dtype=float)),
-                                  [math.log(m.value(_ratios(graph, axis, r, all_axes=True))) for r in ratios], 1)[0])
+                                  [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
         checks.append(Check(quantity, name, engine, slope))
     return checks
 

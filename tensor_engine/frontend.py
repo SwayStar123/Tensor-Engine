@@ -520,7 +520,7 @@ class _Builder:
             out = self.dim(*self.sizes(n, -1))
             y = self.param_linear(x.tensor, out, f"{path}.weight", mod.weight, n.name)
             if mod.bias is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias, n.name)
+                y = self.param_bias(y, f"{path}.bias", mod.bias)
             return Value(y, x.axes[:-1] + [Axis("feat", out)])
         if isinstance(mod, nn.Conv2d):
             if mod.groups != 1:
@@ -532,7 +532,7 @@ class _Builder:
             self.record_param(name, mod.weight)
             y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
             if mod.bias is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias, n.name)
+                y = self.param_bias(y, f"{path}.bias", mod.bias)
             axes = [x.axes[0], Axis("feat", out)] + [Axis("pos") for _ in s1[2:]]
             return Value(y, axes)
         if isinstance(mod, (nn.LayerNorm, nn.RMSNorm, nn.BatchNorm2d)):
@@ -556,7 +556,7 @@ class _Builder:
                 self.record_param(name, mod.weight)
             y = self.g.norm(x.tensor, name if affine else n.name, gain=affine, over=over, stats=stats)
             if getattr(mod, "bias", None) is not None:
-                y = self.param_bias(y, f"{path}.bias", mod.bias, n.name)
+                y = self.param_bias(y, f"{path}.bias", mod.bias)
             return Value(y, x.axes)
         if type(mod) in ACTIVATION_MODULES:
             return Value(self.g.act(x.tensor, ACTIVATION_MODULES[type(mod)], n.name), x.axes)
@@ -591,7 +591,7 @@ class _Builder:
         self.traced.aliases[name] = owner
         return self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE, free_axes=free)
 
-    def param_bias(self, y: Tensor, name: str, bias: torch.Tensor, node: str) -> Tensor:
+    def param_bias(self, y: Tensor, name: str, bias: torch.Tensor) -> Tensor:
         self.record_param(name, bias)
         if self.dropped(name):
             return y                                    # identically zero: adds nothing
@@ -1018,16 +1018,6 @@ class _Builder:
         if len(sizes) > 1:
             raise FrontendError(f"{what}: pools over positions whose number differs between builds {sorted(sizes)}; "
                                 "a pooled count that grows with a scaling axis is not modelled")
-
-    def feature_slice(self, n, x: Value) -> Value:
-        axes = list(x.axes)
-        for k, a in enumerate(axes):
-            if self.sizes(n.args[0], k) != self.sizes(n, k) and a.role == "feat":
-                axes[k] = Axis("feat", self.dim(*self.sizes(n, k)))
-        new = self.feat_dims(axes)
-        if new == self.feat_dims(x.axes):
-            return replace(x, axes=axes)
-        return Value(self.g.slice(x.tensor, new, n.name), axes)
 
     def concat(self, n, nodes, dim: int) -> Value:
         """torch.cat. Along features: a concat op over new feature dims. Along positions (implicit): every part

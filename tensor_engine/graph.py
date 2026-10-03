@@ -100,7 +100,6 @@ class Op:
 
 # Elementwise nonlinearities by scale class (`activations.ACTIVATIONS`). Homogeneous ones pass any scale
 # through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
-HOMOGENEOUS = of_scale("homogeneous")
 BOUNDED_INPUT = of_scale("bounded_input")
 
 INPUT_ENCODINGS = ("one_hot", "position_index", "dense")    # `Graph.input`

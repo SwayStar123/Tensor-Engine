@@ -35,7 +35,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from .assumptions import Structure
-from .graph import Graph, Op, Param
+from .graph import Graph, Param
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
@@ -100,13 +100,6 @@ def kind_of(p: Param) -> str:
     if not p.is_matrix:
         return "vector"
     return ("n" if grows(p.out_dims) else "f") + ("n" if grows(p.in_dims) else "f")
-
-
-def random_init(op: Op) -> bool:
-    """Whether the op's parameter is a random source at init (a weight matrix, `Primitive.applies_matrix`, unless
-    zero-initialised)."""
-    from .primitives import of
-    return of(op).applies_matrix and not op.param.zero_init
 
 
 # ----- init parities and coherence --------------------------------------------------------------
