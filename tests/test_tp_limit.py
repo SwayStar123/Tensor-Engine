@@ -106,12 +106,24 @@ def test_limit_runs_the_executors_network():
 
 
 def test_logits_at_init_are_a_fluctuation():
+    """A muP head's logits have LLN limit exactly zero (parity); their CLT fluctuation, a fixed-dimension Gaussian, is
+    r^-1/2. By default it is a term of the series; ``fluctuations=False`` is the LLN-only limit, which reports it
+    in `Trace.fluctuations` instead."""
     g = mlp(depth=2)
     d = derive_for(g, ADAM)
-    trace = LimitModel(g, d, parameterize(d, ADAM), ADAM, MLP_BASE, virtual=256).train(TOKENS, TARGETS, 0)
-    assert trace.values[0][("W_out", 0)].is_zero                      # LLN limit exactly zero (parity)
-    e, c = trace.fluctuations["W_out@0"]
+    rules = parameterize(d, ADAM)
+    lln = LimitModel(g, d, rules, ADAM, MLP_BASE, virtual=256, fluctuations=False).train(TOKENS, TARGETS, 0)
+    assert lln.values[0][("W_out", 0)].is_zero
+    e, c = lln.fluctuations["W_out@0"]
     assert e == Fraction(-1, 2) and 0.3 < c < 0.8
+    # a sampled Gaussian: its mean square over seeds is the analytic one (calibrated against its null)
+    squares = []
+    for seed in range(24):
+        series = LimitModel(g, d, rules, ADAM, MLP_BASE, virtual=256, seed=seed).train(TOKENS, TARGETS, 0).values[0][("W_out", 0)]
+        assert series.lead == Fraction(-1, 2)
+        squares.append(series.rms()[series.lead] ** 2)
+    mean, sem = sum(squares) / len(squares), torch.tensor(squares).std().item() / len(squares) ** 0.5
+    assert abs(mean - c ** 2) < 4 * sem + 0.02 * c ** 2
 
 
 def _verdicts(graph, opt, base, base_depth=None, tokens=TOKENS, targets=TARGETS, steps=2, lr=0.02):
@@ -202,8 +214,8 @@ def test_standard_parameterization_blows_up():
 def test_tied_head_through_a_projection_is_clt_at_init():
     """A tied head reading its embedding only through a square projection and gelu: the init logits are a CLT sum,
     n^-1/2. Both the engine (provenance) and the limit (tp.gaussian) reset x's own-values parity at a Gaussian
-    product W x, so the limit's moment is an exact zero and its r^-1/2 fluctuation is what is compared; the head's
-    free multiplier is applied to it once (the forward pass runs at every step)."""
+    product W x, so the limit's moment is an exact zero and its r^-1/2 fluctuation (a series term) is what is
+    compared; the head's free multiplier is applied to it once."""
     from tensor_engine import Mono
     from .tp_models import tied_through_projection
     tokens, targets = _tf_data()
@@ -213,5 +225,10 @@ def test_tied_head_through_a_projection_is_clt_at_init():
     rows = compare(g, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
                    base_lr=0.02, virtual=64, sample=256)
     assert [str(r) for r in rows if r.verdict != "agree"] == []
-    (logits,) = [r for r in rows if r.name == "unembed" and r.quantity == "forward*"]
+    (logits,) = [r for r in rows if r.name == "unembed" and r.quantity.startswith("forward")]
     assert logits.tp == Fraction(-1, 2)
+    lln = compare(g, d, parameterize(d, ADAM), ADAM, {"vocab": 16, "d_model": 16}, tokens, targets, 2,
+                  base_lr=0.02, virtual=64, sample=256, fluctuations=False)
+    assert [str(r) for r in lln if r.verdict != "agree"] == []
+    (logits,) = [r for r in lln if r.name == "unembed" and r.quantity.startswith("forward")]
+    assert logits.quantity == "forward*" and logits.tp == Fraction(-1, 2)      # from `Trace.fluctuations`

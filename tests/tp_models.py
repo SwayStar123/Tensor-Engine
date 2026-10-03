@@ -103,3 +103,35 @@ def tied_through_projection() -> Graph:
     h = g.act(g.linear(e, d, "W_proj"), "gelu", name="h")
     g.loss(g.linear(h, vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
     return g
+
+
+def lora_block(rank_dim: str = "rank") -> Graph:
+    """LoRA on one frozen base matrix: a frozen input matrix, a frozen square base W plus a zero-init adapter B A of
+    fixed rank, a frozen readout. A's fan-out is the rank (fixed), so A x is a fixed-dimension CLT output."""
+    g = Graph()
+    d_in, hidden, rank, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim(rank_dim), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), hidden, "W_in"), "relu", name="h")
+    adapter = g.linear(g.linear(h, rank, "A"), hidden, "B", zero_init=True)
+    y = g.act(g.add(g.linear(h, hidden, "W"), adapter, "sum"), "relu", name="y")
+    g.loss(g.linear(y, d_out, "W_out"))
+    g.freeze("W_in", "W", "W_out")
+    return g
+
+
+def lora_stack(pretrained=None) -> Graph:
+    """A residual stack (one representative block) of tanh(W_up + B_up A_up) -> W_down + B_down A_down between a frozen
+    embedding and a frozen unembedding, the base frozen as ``pretrained`` (`Graph.freeze`): the later blocks' A read
+    a stream the earlier adapters changed."""
+    g = Graph()
+    vocab, d, rank = g.dim("vocab"), g.dim("d_model", width=1), g.dim("rank")
+
+    def adapted(x, name):
+        a = g.linear(x, rank, name + "_A")
+        return g.add(g.linear(x, d, name), g.linear(a, d, name + "_B", zero_init=True), name + "_sum")
+
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    u = g.act(adapted(g.norm(h, "ln", gain=False), "W_up"), "tanh", name="u")
+    h = g.residual(h, adapted(u, "W_down"), "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "unembed"))
+    g.freeze("embed", "W_up", "W_down", "unembed", pretrained=pretrained)
+    return g

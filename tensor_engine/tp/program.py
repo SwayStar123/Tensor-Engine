@@ -175,7 +175,7 @@ class LimitModel:
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
-                 dtype=torch.float64):
+                 dtype=torch.float64, fluctuations: bool = True):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
@@ -217,7 +217,7 @@ class LimitModel:
                     self.params[key] = self._init(op, key)
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
-        self.tape = Tape(self.layout, dtype)
+        self.tape = Tape(self.layout, dtype, fluctuations)
         self.fluctuations: dict = {}
         self._fluct_step = 0
         self.init_values: dict = {}
