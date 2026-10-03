@@ -21,7 +21,10 @@ concatenation, concatenation along positions, and repeat_interleave of heads (gr
 parameters used directly as broadcast gains (e.g. a per-head temperature, a lerp factor), added biases or
 position tables, or CLS tokens; offsets (``1 + x``, an eps, a fixed table); F.rms_norm and F.normalize
 (unit-L2); reshapes that fold positions into features and back (token merge / split, patching); matmul with
-a fixed buffer (Fourier features). Anything else raises an error naming the op.
+a fixed buffer (Fourier features); copies along a new feature axis (unsqueeze + expand / repeat /
+repeat_interleave: a stream copied into n streams, one key shared by every head); the plain functions primitives
+trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
+traced stream update's first argument is the stream). Anything else raises an error naming the op.
 
 Depth: a residual stack is a module prefix whose blocks repeat, with the depth axis it grows along,
 e.g. {"h": "depth"} or HDiT's {"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}. Found by
@@ -369,10 +372,18 @@ class _Builder:
 
     def find_stream_inputs(self, nodes) -> None:
         """For each stack, the node whose value enters it as the residual stream: the operand of
-        the stack's first residual add that is computed outside the stack."""
+        the stack's first residual add that is computed outside the stack, or the stream argument (the first) of
+        the stack's first call of a traced stream update (`Primitive.stream_role` "update", e.g. a multi-stream
+        residual)."""
         for n in nodes:
             prefix = self.stack_of(n)
             if prefix is None or prefix in self.stream_input:
+                continue
+            primitive = _leaf_functions().get(n.target) if n.op == "call_function" else None
+            if primitive is not None and primitive.stream_role == "update":
+                stream = n.args[0] if n.args else None
+                if isinstance(stream, fx.Node) and self.stack_of(stream) != prefix:
+                    self.stream_input[prefix] = stream.name
                 continue
             if n.op == "call_function" and n.target in (operator.add, torch.add, operator.iadd):
                 outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
@@ -656,6 +667,8 @@ class _Builder:
             axes = list(args[0].axes)
             axes.insert(dim % (len(axes) + 1), Axis("pos"))       # a size-1 axis, as indexing with None
             return replace(args[0], axes=axes)
+        if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "float":
+            return self.copies(n1, args[0])
         if n1.op == "call_method" and t == "expand" and args[0].kind == "ids":
             # ids repeated along new leading (batch) axes or size-1 axes: still the same ids per position
             new = len(self.shapes(n1)[0]) - len(args[0].axes)
@@ -1021,8 +1034,40 @@ class _Builder:
         return Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
 
     def repeat(self, n, x: Value) -> Value:
-        axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat" else a for k, a in enumerate(x.axes)]
+        """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
+        key / value heads); a size-1 axis repeated is a new axis of copies (`copy_axis`)."""
+        axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
+                else self.copy_axis(n, x, k) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
+                for k, a in enumerate(x.axes)]
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), n.name), axes)
+
+    def copies(self, n, x: Value) -> Value:
+        """Tensor.expand / Tensor.repeat of a float tensor: size-1 axes (from unsqueeze or None indexing) copied to
+        more entries become new feature axes of copies (`Graph.expand`), e.g. a residual stream copied into n
+        streams, or one key per position shared by every head; other axes must keep their sizes."""
+        if len(self.shapes(n.args[0])[0]) != len(self.shapes(n)[0]):
+            raise FrontendError(f"{n.name}: expand / repeat that adds leading axes to a float tensor is not supported")
+        axes = list(x.axes)
+        for k, a in enumerate(x.axes):
+            if self.sizes(n.args[0], k) != self.sizes(n, k):
+                if a.role == "feat":
+                    raise FrontendError(f"{n.name}: Tensor.repeat tiles a feature axis (not each feature's copies); "
+                                        "use repeat_interleave")
+                axes[k] = self.copy_axis(n, x, k)
+        new = self.feat_dims(axes)
+        if new == self.feat_dims(x.axes):
+            return replace(x, axes=axes)
+        return Value(self.g.expand(x.tensor, new, n.name), axes)
+
+    def copy_axis(self, n, x: Value, k: int) -> Axis:
+        """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries becomes. A position axis must
+        precede it and only feature axes follow it (else it could be copies over positions, which are implicit)."""
+        if any(s != 1 for s in self.sizes(n.args[0], k)):
+            raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
+        if not any(a.role == "pos" for a in x.axes[:k]) or any(a.role != "feat" for a in x.axes[k + 1:]):
+            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?); copy along "
+                                "a size-1 axis placed after the position axes, among the features")
+        return Axis("feat", self.dim(*self.sizes(n, k)))
 
     def index(self, n, x: Value, index) -> Value:
         """Tensor indexing: None inserts a (size-1, position) axis, an int drops a position axis,

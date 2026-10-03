@@ -330,10 +330,12 @@ def _param_variants(op):
 
 
 def _presence(n):
-    """Which of an op's n input changes are present: all of them, and each one alone (n = 2: both, either)."""
+    """Which of an op's n input changes are present: all of them, each one alone, and each one alone absent (n = 1:
+    present, absent; n = 2: both, either)."""
     if n == 1:
         return [(True,), (False,)]
-    return [(True,) * n] + [tuple(i == j for i in range(n)) for j in range(n)]
+    patterns = [(True,) * n] + [tuple(i == j for i in range(n)) for j in range(n)] +         [tuple(i != j for i in range(n)) for j in range(n)]
+    return list(dict.fromkeys(patterns))
 
 
 def _calls(op):

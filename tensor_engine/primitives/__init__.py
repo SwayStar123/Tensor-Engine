@@ -17,8 +17,10 @@ from .delta_rule import DeltaRule
 from .dropout import Dropout
 from .expand import Expand
 from .gain import Gain
+from .hyper_residual import HyperResidual
 from .lerp import Lerp
 from .linear import Linear
+from .mix import Mix
 from .mul import Mul
 from .norm import Norm
 from .offset import Offset
@@ -27,12 +29,14 @@ from .residual import Residual
 from .rope import Rope
 from .scale import Scale
 from .shortconv import ShortConv
+from .sinkhorn import Sinkhorn
 from .softmax import Softmax
 from .stream import Stream
 
 PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
-    Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv())}
+    Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
+    Mix(), Sinkhorn(), HyperResidual())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()

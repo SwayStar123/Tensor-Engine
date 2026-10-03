@@ -43,3 +43,4 @@ import TensorEngine.Axioms.UpdateActions
 import TensorEngine.Axioms.TrainedRules
 import TensorEngine.Axioms.RuleBundles
 import TensorEngine.Axioms.Recurrence
+import TensorEngine.Axioms.StreamMix

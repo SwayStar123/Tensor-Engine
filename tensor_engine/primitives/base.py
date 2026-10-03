@@ -90,6 +90,12 @@ class Primitive:
         tied head): `Graph.fans`, the stream sides of weights (`roles`)."""
         return False
 
+    def deferred_inputs(self, op: Op) -> tuple[int, ...]:
+        """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
+        into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
+        unrolled network orders them. E.g. a multi-stream residual's mixing and write vector."""
+        return ()
+
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
         raise NotImplementedError(f"{self.kind} does not start a stream")
@@ -98,6 +104,12 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream)."""
         return False
+
+    def copy_axes(self, op: Op) -> tuple[int, ...]:
+        """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
+        e.g. a residual stream copied into n streams, which then deviate from their mean only through what the
+        blocks write (`primitives.hyper_residual`)."""
+        return ()
 
     def added_table(self, op: Op) -> str | None:
         """The fixed table (a buffer's name) the op adds to its input, if any (`frontend`)."""
