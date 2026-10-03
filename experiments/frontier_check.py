@@ -104,7 +104,7 @@ def measure(model: str, arm: str, sizes: dict, steps: int, seed: int, data, batc
     net, opt = make(model, arm, sizes, seed, lr)
     outputs = {}
     hooks = [m.register_forward_hook(lambda mod, inp, out, name=name: outputs.__setitem__(name, out.detach()))
-             for name, m in net.named_modules() if name and not list(m.children())]
+             for name, m in net.named_modules() if name]
     (probe,), _ = data.batch(torch.Generator().manual_seed(7), batch)
     with torch.no_grad():
         net(probe)
@@ -123,6 +123,19 @@ def measure(model: str, arm: str, sizes: dict, steps: int, seed: int, data, batc
     rms = lambda t: t.float().pow(2).mean().sqrt().item()  # noqa: E731
     return {k: (rms(before[k]), rms(outputs[k] - before[k]), loss.item())
             for k in before if torch.is_tensor(before[k]) and before[k].is_floating_point()}
+
+
+def _predicted(traced, derivation, module: str, axis: str) -> dict:
+    """The engine's exponents along ``axis`` of a leaf module's output (the tensor its weight's op produces, named after
+    the weight; a block index maps to the representative block): {"init": forward, "delta": change per step}."""
+    block = re.sub(r"\.(first|last)\.", ".0.", module)
+    name = traced.engine_name(re.sub(r"^(\w+)\.(\d+)\.", lambda m: f"{m.group(1)}.0.", block) + ".weight")
+    out = {}
+    for what, table in (("init", derivation.forward), ("delta", derivation.delta)):
+        m = table.get(name)
+        if m is not None:
+            out[what] = float(m.get(axis))
+    return out
 
 
 def canonical(name: str, depth: int, axis: str) -> str | None:
@@ -153,19 +166,25 @@ def run(model: str, axis: str, values: list[int], arm: str, steps: int, seeds: i
                     table.setdefault(key, {}).setdefault(v, []).append((r0, dr))
             print(f"{model} {arm} {axis}={v} seed {seed}: loss {loss:.3f} ({time.time() - t0:.1f}s)", flush=True)
     x = np.log(np.array(values, dtype=float))
+    traced, _, derivation = engine(model, arm)
     rows = []
     for name, per in table.items():
         if len(per) != len(values):
             continue
         slopes = {}
+        predicted = _predicted(traced, derivation, name, axis)
         for i, what in ((0, "init"), (1, "delta")):
             ys = np.array([[per[v][s][i] for v in values] for s in range(seeds)])
             if (ys <= 0).any():
                 continue
             fits = [float(np.polyfit(x, np.log(y), 1)[0]) for y in ys]
             slopes[what] = (float(np.mean(fits)), float(np.std(fits)))
-        rows.append((name, slopes))
-        print(f"  {name:48s} " + "  ".join(f"{w} {m:+.2f}±{s:.2f}" for w, (m, s) in slopes.items()), flush=True)
+        rows.append((name, {"measured": slopes, "engine": predicted}))
+        cells = []
+        for w, (m, s) in slopes.items():
+            e = predicted.get(w)
+            cells.append(f"{w} {m:+.2f}+-{s:.2f}" + ("" if e is None else f" (engine {e:+.2f})"))
+        print(f"  {name:48s} " + "  ".join(cells), flush=True)
     if out:
         with open(out, "a", encoding="utf-8") as f:
             f.write(json.dumps({"model": model, "arm": arm, "axis": axis, "values": values, "steps": steps,

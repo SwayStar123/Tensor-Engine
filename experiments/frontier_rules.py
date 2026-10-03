@@ -1,0 +1,55 @@
+"""The rules the engine derives for the frontier replicas (no training), per optimizer: Adam (muP gauge), Muon, HyperP,
+and the models' own published optimizer assignments rendered as engine optimizers (`geometry.MOONLIGHT`: RMS-matched
+Muon + AdamW as Moonlight / Kimi K2-K3; `geometry.DEEPSEEK_V41`: RMS-matched Muon + the Sinkhorn-balanced update +
+AdamW). The published *hyperparameters* (one global lr, no width / depth / expert exponents, init std 0.006 or
+unknown) are references compared in docs/findings.md, never inputs.
+
+    python -m experiments.frontier_rules [--model kimi_k3] [--out results/frontier_rules.txt]
+"""
+from __future__ import annotations
+
+import argparse
+
+import torch
+
+from tensor_engine import ADAM, MUON, derive_for
+from tensor_engine.frontend import trace
+from tensor_engine.geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, PRESETS
+from tensor_engine.parameterize import format_table, parameterize
+
+OPTIMIZERS = {"adam": ADAM, "muon": MUON, "hyperp": HYPERP, "moonlight": MOONLIGHT, "deepseek_v41": DEEPSEEK_V41}
+
+
+def derive(model: str, optimizer: str):
+    from experiments.models.frontier import REPLICAS
+    rep = REPLICAS[model]
+    traced = trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None,
+                   {"idx": "BT"}, axes=rep.trace_axes)
+    opt = OPTIMIZERS[optimizer]
+    d = derive_for(traced.graph, opt)
+    gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
+    return traced, d, parameterize(d, opt, gauge)
+
+
+def main():
+    from experiments.models.frontier import REPLICAS
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", action="append")
+    ap.add_argument("--optimizer", action="append")
+    ap.add_argument("--out")
+    args = ap.parse_args()
+    lines = []
+    for model in args.model or sorted(REPLICAS):
+        for name in args.optimizer or OPTIMIZERS:
+            _, d, rules = derive(model, name)
+            lines += [f"== {model} / {name}: issues {d.issues}; stated: {', '.join(s.name for s in d.stated)}",
+                      format_table(rules), ""]
+    text = "\n".join(lines)
+    print(text)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+if __name__ == "__main__":
+    main()
