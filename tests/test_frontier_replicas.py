@@ -1,0 +1,101 @@
+"""The frontier replicas (DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3; `experiments/models/`) trace through the frontend
+along width, depth and experts and derive with no issues under every optimizer, and the rules the findings quote
+(docs/findings.md, 2026-10-03 "Frontier architectures") hold."""
+import functools
+
+import pytest
+import torch
+
+from tensor_engine import Mono, derive_for
+from tensor_engine.frontend import trace
+from tensor_engine.geometry import PRESETS
+from tensor_engine.parameterize import parameterize
+
+from experiments.frontier_rules import OPTIMIZERS
+from experiments.models.frontier import REPLICAS
+
+F = Mono.of
+
+
+@functools.cache
+def traced(model):
+    rep = REPLICAS[model]
+    torch.manual_seed(0)
+    return trace(lambda **kw: rep.build(**kw), lambda m: (torch.randint(0, 256, (2, rep.seq)),), None, {"idx": "BT"},
+                 axes=rep.trace_axes)
+
+
+@functools.cache
+def rules(model, optimizer):
+    opt = OPTIMIZERS[optimizer]
+    d = derive_for(traced(model).graph, opt)
+    gauge = PRESETS["hyperp"].gauge if optimizer == "hyperp" else PRESETS["mup"].gauge
+    return d, parameterize(d, opt, gauge)
+
+
+@pytest.mark.parametrize("model", sorted(REPLICAS))
+def test_replica_runs_and_traces_along_width_depth_and_experts(model):
+    rep = REPLICAS[model]
+    net = rep.build(**rep.defaults)
+    y = net(torch.randint(0, 256, (2, rep.seq)))
+    assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
+    t = traced(model)
+    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
+
+
+# every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
+# combinations: `python -m experiments.frontier_rules`)
+CASES = [(m, o) for m in sorted(REPLICAS) for o in ("adam", "muon")] + [
+    ("deepseek_v4", "hyperp"), ("kimi_k3", "hyperp"), ("kimi_k3", "moonlight"), ("deepseek_v41", "deepseek_v41")]
+
+
+@pytest.mark.parametrize("model,optimizer", CASES)
+def test_replica_derives_without_issues(model, optimizer):
+    d, r = rules(model, optimizer)
+    assert d.issues == []
+    names = {t_name for t_name in (traced(model).engine_name(n) for n, _ in REPLICAS[model].build(
+        **REPLICAS[model].defaults).named_parameters())}
+    assert set(r) == names
+
+
+def test_expert_eps_carries_the_exposure():
+    """Each expert sees k / N of the tokens: Adam's eps for the expert stacks goes as (k / N)^1/2 along experts, the
+    shared expert's does not (no special case: the route primitive's sparse values gradient)."""
+    _, r = rules("deepseek_v4", "adam")
+    assert r["blocks.0.moe1.body.w_down"].eps.get("experts") == F(experts="-1/2").get("experts")
+    assert r["blocks.0.moe1.body.shared_down.weight"].eps.get("experts") == 0
+
+
+def test_muon_gradients_do_not_grow_with_the_experts():
+    """The router's grown backward over a routed output sums the active rows only (also for Muon's flat structure):
+    the stream's gradient is the same along experts under Adam and Muon."""
+    da, _ = rules("deepseek_v4", "adam")
+    dm, _ = rules("deepseek_v4", "muon")
+    for name, g in da.grad.items():
+        assert dm.grad[name].get("experts") == g.get("experts"), name
+
+
+def test_mhc_mixing_gate_and_out_projections_carry_depth():
+    """DeepSeek's mHC has no depth multiplier; the engine moves L^-1 into the branch out-projections and L^-1/2 into
+    the Sinkhorn mixing's gate and static bias."""
+    _, r = rules("deepseek_v4", "adam")
+    assert r["blocks.0.csa.body.out.wo_b.weight"].init_std.get("depth") == -1
+    assert r["blocks.0.csa.hc.alpha_res"].init_std.get("depth") == F(depth="-1/2").get("depth")
+    assert r["blocks.0.csa.hc.base_res"].lr.get("depth") == F(depth="-1/2").get("depth")
+
+
+def test_rms_matched_muon_does_not_transfer_across_width_on_its_own():
+    """Moonlight / Kimi / DeepSeek's update-RMS matching (gamma sqrt(max(n, m)) NS(M)) pins the update's entries, so
+    the engine's maximal-update lr for a hidden matrix goes as n^-1/2 (published: one width-independent lr)."""
+    _, r = rules("kimi_k3", "moonlight")
+    assert r["blocks.0.layers.0.moe.shared.0.w1.weight"].lr.get("width") == F(width="-1/2").get("width")
+    _, r = rules("deepseek_v41", "deepseek_v41")
+    assert r["enc.0.attn.body.wq_a.weight"].lr.get("width") == F(width="-1/2").get("width")
+
+
+def test_attnres_rules_carry_no_depth_factor_in_lr():
+    _, r = rules("kimi_k3", "muon")
+    assert all(rule.lr is None or rule.lr.get("depth") == 0 for rule in r.values())
+    _, r = rules("kimi_k3_residual", "muon")
+    assert r["blocks.0.layers.0.mixer.o_proj.weight"].lr.get("depth") == -1

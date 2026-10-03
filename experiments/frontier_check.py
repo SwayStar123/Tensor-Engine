@@ -100,10 +100,16 @@ def text(seq: int):
     return data
 
 
+def _keep(outputs: dict, name: str, out) -> None:
+    """Record a module's output if it is a tensor (modules returning tuples, e.g. mHC coefficients, are skipped)."""
+    if torch.is_tensor(out):
+        outputs[name] = out.detach()
+
+
 def measure(model: str, arm: str, sizes: dict, steps: int, seed: int, data, batch: int, lr: float) -> dict:
     net, opt = make(model, arm, sizes, seed, lr)
     outputs = {}
-    hooks = [m.register_forward_hook(lambda mod, inp, out, name=name: outputs.__setitem__(name, out.detach()))
+    hooks = [m.register_forward_hook(lambda mod, inp, out, name=name: _keep(outputs, name, out))
              for name, m in net.named_modules() if name]
     (probe,), _ = data.batch(torch.Generator().manual_seed(7), batch)
     with torch.no_grad():
