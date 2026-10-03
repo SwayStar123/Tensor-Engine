@@ -145,9 +145,9 @@ Presets: mup, unit, hyperp, ngpt, synthesis. Update structure can differ per par
 - `torch` frontend — trace a real `nn.Module` into the IR and emit a param-group /
   initialization / multiplier config usable directly in training.
 - `parameter_free` — built as `EngineOptimizer(lr_free=True)` (angle-space DoG on the hypersphere,
-  momentum-aware), `schedule_free=True` (averaging, also on the sphere), `CurvatureFeedback`
-  (angle = c t* / (1 - beta) from one Hessian-vector product per ~100 steps), and the current best,
-  `anytime=True`: no lr and no planned training length. DoG until the weights are confined (windowed
+  momentum-aware) and the current best, `anytime=True`: no lr and no planned training length. The older
+  schedule-free (averaging on the sphere) and `CurvatureFeedback` variants were removed in the maintenance
+  pass (findings has the restore pointers). `anytime=True` runs DoG until the weights are confined (windowed
   angle below the calibrated noise walk), then the duration rules rendered anytime (`sde.anytime`,
   eta ~ t^-1/2) and a polynomial weight average (r ~ 8) for evaluation. Matches cosine tuned for each
   length in one seed. The audit (findings) qualifies this: the switch fired at its first possible check,
@@ -211,10 +211,10 @@ standard modern-transformer parameterizations. So:
   so ε should be ∝ 1/n. CompleteP's fixed reference code also uses 1/n for it. See
   `tests/references.py`.
 - Batch and duration exponents in HyperP are empirical, not derived.
-- Averaging (schedule-free) on a hypersphere: implemented as the extrinsic mean (renormalise z, x, y);
-  works, but its best angle is set by stability (curvature feedback), and on the sphere cosine decay
-  gains 0.04-0.06 while schedule-free gains ~0 (Euclidean scale-invariant training decays the angle
-  implicitly as ||W|| grows). Why averaging cannot replace that annealing is open (findings).
+- Why averaging cannot replace annealing on a hypersphere: cosine decay gains 0.04-0.06 there while
+  schedule-free averaging gains ~0 (Euclidean scale-invariant training decays the angle implicitly as ||W||
+  grows). Open (findings); the schedule-free code was removed in the maintenance pass (restore pointers in
+  findings).
 - SOAP's lr drift is the rotated gradient's spread, a structural input (`Rotated(spread=...)`),
   measured ~(0.75, 0.2). Theory (cloud task T7): spread = clip(2(1 − a), 0, 1) from the rotated gradient energy's
   decay exponent a (`Rotated(decay=a)`); a itself is still a structural input, so (0.75, 0.2) is not yet predicted.
@@ -246,6 +246,13 @@ standard modern-transformer parameterizations. So:
   `LEAN_NUM_THREADS=6`). Too many parallel Lean builds froze the PC on 2026-10-03, so never call
   `/d/Lean/elan/bin/lake` directly.
 
+- Generators (they write Lean files that tests check for staleness; the three `claims` ones print without `--write`):
+  `python -m tensor_engine.claims --write` (Generated/Axioms Lean), `python -m tensor_engine.claims.solver_certificates
+  --write` (also `tools/solver_certificates.py`), `python -m tensor_engine.claims.coefficient_certificates --write`
+  (also `tools/coefficient_certificates.py`), `python -m tests.gen_rulecheck_claims` (Rules/Claims.lean). Tests:
+  `python -m pytest -n 8 --dist loadfile --basetemp=<dir>` (parallel, one worker per file; plain `python -m pytest`
+  is serial); markers `lean` (runs `lake`), `slow` (> ~10 s), `reference` (needs `prodigyopt` or `references/`)
+  select with `-m "not lean"` etc. (README "Running the tests").
 - `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/formalization.md` — formalization checklist (what is proved in Lean, what is next); keep it current.
 - `docs/findings.md` — dated log of engine findings and validation results (what is
