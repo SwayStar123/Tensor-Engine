@@ -15,6 +15,7 @@ open TensorEngine.Coefficients
     init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A
     readout_mean_lower_bound: ms(T) >= (E T)^2 (Jensen), E T_i = n E[W_ij G_j] by exchangeability over the n units in the width limit; equality when the incoherent part n s^2 E G^2 vanishes
     readout_term_noncancellation: the certified term is the source-only change (the bias / gain update alone) rotated through W(0), not the total change of the readout's input; its non-cancellation against the other changes (Dshared[h1], weight updates) is NOT certified
+    qk_independence: the query row and the key row of a score are independent (independent W_q, W_k given the block's input) and each has pairwise uncorrelated coordinates (sign symmetry of the Gaussian projections): the hypotheses of `contract_init_forward`
 -/
 /-- Not certified (reason), recorded for the report:
     mu[embed]: gradient of embed: gradient of stream: a sum over 2 uses (no reading): gradient of ln_attn: a sum over 3 uses (no reading): backward through attn: attention backward is not read: the attention weights are a softmax of Theta(1) scores (not uniform), whose joint law with the values and the output gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)
@@ -24,7 +25,6 @@ open TensorEngine.Coefficients
     mu[W_v]: gradient of W_v: backward through attn: attention backward is not read: the attention weights are a softmax of Theta(1) scores (not uniform), whose joint law with the values and the output gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)
     mu[q_norm]: gradient of q_norm: backward through attn: attention backward is not read: the attention weights are a softmax of Theta(1) scores (not uniform), whose joint law with the values and the output gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)
     mu[k_norm]: gradient of k_norm: backward through attn: attention backward is not read: the attention weights are a softmax of Theta(1) scores (not uniform), whose joint law with the values and the output gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)
-    alpha[scores]: multiplier: binds through requirement row 'input of softmax probs must be O(1)'
     alpha[res_attn]: multiplier: binds through requirement row 'branches of res_attn summed over depth stay within the stream's scale at init'; stream row 'change of stream stream' (depth_alignment)
     alpha[res_mlp]: multiplier: binds through requirement row 'branches of res_mlp summed over depth stay within the stream's scale at init'; stream row 'change of stream stream' (depth_alignment)
 -/
@@ -169,7 +169,12 @@ def certificate : Certificate where
       ⟨(367957/100000000000000000000000000), 22280200000000⟩⟩,
     ⟨"sigma[unembed] side: k E|u| E|x| - eps > 0 (Adam step 1 sign-like on the gradient entries)",
       (.mul (.mul (.add (.lit 1) (.mul (.mul (.mul (.lit (-1)) (.inv (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩))) (.inv (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 9))))) (.inv .pi)) (.inv (.theta 11))) (.mul (.theta 12) (.theta 12))) ⟨(1101/1000000), (797879/500000)⟩))) (.theta 14))) (.atom .sqrt (.mul (.mul (.mul (.lit 2) (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1)))) (.inv .pi)) (.mul (.theta 0) (.theta 0))) ⟨(199471/1000000), (3191539/1000000)⟩)) (.atom .sqrt (.mul (.mul (.mul (.mul (.lit 2) (.add (.lit 1) (.neg (.inv (.theta 9))))) (.inv .pi)) (.inv (.theta 11))) (.mul (.theta 12) (.theta 12))) ⟨(1101/1000000), (797879/500000)⟩)),
-      ⟨(219607/1000000000), (509293/100000)⟩⟩
+      ⟨(219607/1000000000), (509293/100000)⟩⟩,
+    -- alpha[scores]: Theta(1) from step 0; witness rows 77: input of softmax probs must be O(1)
+    --   claims: linear_init_forward, residual_forward, rms_norm_output, rms_norm_output_lower, fixed_norm_output_lower, contract_init_forward; assumptions: gp_limit, qk_independence
+    ⟨"alpha[scores]: ms(scores) at init, lower bound",
+      (.mul (.mul (.mul (.mul (.lit (81/100)) (.add (.lit 1) (.neg (.atom .sqrt (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.lit 18) (.inv (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1))))) (.inv .pi)) (.theta 1)) (.inv (.mul (.theta 2) (.theta 2)))) (.theta 6)) (.inv (.mul (.theta 4) (.theta 4)))) (.inv (.mul (.theta 0) (.theta 0)))) ⟨0, (1961/200000)⟩)))) (.add (.lit 1) (.neg (.atom .sqrt (.mul (.mul (.mul (.mul (.mul (.mul (.mul (.lit 18) (.inv (.inv (.add (.mul (.theta 0) (.theta 0)) (.theta 1))))) (.inv .pi)) (.theta 1)) (.inv (.mul (.theta 2) (.theta 2)))) (.theta 6)) (.inv (.mul (.theta 3) (.theta 3)))) (.inv (.mul (.theta 0) (.theta 0)))) ⟨0, (1961/200000)⟩)))) (.mul (.theta 8) (.theta 8))) (.mul (.theta 7) (.theta 7))),
+      ⟨(496371/10000000), (324/25)⟩⟩
   ]
 
 /-- Kernel evaluation of the exact interval checker on the certificate. -/

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -40,6 +41,13 @@ def optimizers():
             "MlpSiluSgd": SGD, "MlpSigmoidMuon": muon, "MlpGeluAdam": ADAM}
 
 
+# boxes narrower than the default, where the derivation needs it: the readout through a non-monotone activation bounds the
+# shifted layer's change by its first-order term minus a Taylor remainder, which is positive only for a small step
+# (silu / gelu: base lr <= 1/4; the default box goes to 10)
+BOX_OVERRIDES = {"MlpSiluSgd": {"eta": (Fraction(1, 10 ** 4), Fraction(1, 4))},
+                 "MlpGeluAdam": {"eta": (Fraction(1, 10 ** 4), Fraction(1, 4))}}
+
+
 def certify(name: str, run=None, optimizer=None):
     """(description, derivation, targets, certificate) for one derivation. ``run`` / ``optimizer`` default to the
     solver certificates' derivation of that name (`tools.solver_certificates.derivations`), re-derived with this
@@ -60,7 +68,7 @@ def certify(name: str, run=None, optimizer=None):
             graph = run().graph
             description = "derive_for(mlp(), Chain(Orthogonal(rank='one'), 'muon'))"
             run = lambda: derive_for(graph, optimizer)    # noqa: E731
-    return (description, *certify_derivation(run, optimizer))
+    return (description, *certify_derivation(run, optimizer, BOX_OVERRIDES.get(name)))
 
 
 def lean_file(name: str) -> str:

@@ -274,10 +274,37 @@ FIXED_NORM_OUTPUT_LOWER = Claim(
 """,
 )
 
+SMOOTH_SHIFT_LOWER = Claim(
+    name="smooth_shift_lower",
+    used_by=(f"{_USED_BY}: a readout through a smooth activation F (silu, gelu; tanh, sigmoid under SGD) whose input a bias "
+             "step shifts: first order minus a Taylor remainder (coefficient_certificates: _readout_coefficient)"),
+    statement=("For F differentiable with an S2-Lipschitz derivative (|F''| <= S2 for a twice differentiable F; S2 >= 0 "
+               "follows): (1) Taylor, |F(s + d) - F(s) - F'(s) d| <= S2 d^2 / 2 (monotonicity of F(s + t) - F(s) - F'(s) t "
+               "-+ S2 t^2 / 2 on each side of 0). (2) For the shifted layer of an SGD step on a bias, G = F(s - c F'(s) u) "
+               "- F(s) (c = eta k^2 the product of the lr and the squared multiplier, u the gradient of the layer's output at "
+               "the unit): -u G >= c F'(s)^2 u^2 - (S2 / 2) c^2 F'(s)^2 |u|^3. (3) For Adam's first step on a bias, "
+               "d = -k eta psi(g), g = k F'(s) u, psi(g) = g / (|g| + eps) (Lean's 0/0 = 0), eta, eps >= 0: -u (F(s + d) - "
+               "F(s)) >= eta (|g| - eps) - |u| S2 (k eta)^2 / 2 (first order -u F'(s) d = eta g psi(g) >= eta (|g| - eps) "
+               "by `adam_step_lower`; remainder |u| S2 d^2 / 2 with |psi| <= 1). Pointwise, exact, in (s, u). The "
+               "certificate takes expectations over independent s ~ N(0, v) and u ~ N(0, tau^2) (E u^2 = tau^2, E|u|^3 = 2 "
+               "sqrt(2/pi) tau^3, E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup |F'|): assumption `smooth_shift_taylor`. "
+               "Satisfiable (not vacuous): F = id, F' = 1, S2 = 0: (1) is 0 <= 0, (2) and (3) hold with equality up to the "
+               "Adam remainder."),
+    terms=(),
+    lean_identity="""
+∀ (F F' : ℝ → ℝ) (S2 : ℝ), (∀ x, HasDerivAt F (F' x) x) → (∀ x y, |F' x - F' y| ≤ S2 * |x - y|) →
+  (∀ s d : ℝ, |F (s + d) - F s - F' s * d| ≤ S2 * d ^ 2 / 2) ∧
+  (∀ s u c : ℝ, c * F' s ^ 2 * u ^ 2 - S2 / 2 * c ^ 2 * F' s ^ 2 * |u| ^ 3 ≤ -u * (F (s - c * F' s * u) - F s)) ∧
+  (∀ s u k η ε : ℝ, 0 ≤ η → 0 ≤ ε →
+    η * (|k * F' s * u| - ε) - |u| * (S2 * (k * η) ^ 2 / 2) ≤
+      -u * (F (s - k * η * ((k * F' s * u) / (|k * F' s * u| + ε))) - F s))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (COEFFICIENT_CERTIFICATE, ATOM_SQRT_ENCLOSURE, ATOM_PI_ENCLOSURE, ATOM_GAUSS_ENCLOSURE,
                              ATOM_CDF_ENCLOSURE, ATOM_ARCTAN_ENCLOSURE, COEF_ALGEBRAIC_ANALYTIC,
                              CROSS_ENTROPY_UNIFORM_GRADIENT, RELU_SHIFT_TAIL_LOWER, GAUSSIAN_REGRESSION,
-                             ADAM_STEP_LOWER, ADAM_STEP_HALF, FIXED_NORM_OUTPUT_LOWER)
+                             ADAM_STEP_LOWER, ADAM_STEP_HALF, FIXED_NORM_OUTPUT_LOWER, SMOOTH_SHIFT_LOWER)
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.coefficient_certificates.CERTIFIED; `Coefficients.<Name>.nonzero` applies `coefficient_certificate` to its

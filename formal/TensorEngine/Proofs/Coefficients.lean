@@ -11,6 +11,7 @@ import TensorEngine.Generated.Coefficients
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Coefficients.Readout
 import TensorEngine.Proofs.Coefficients.FixedNorm
+import TensorEngine.Proofs.Coefficients.SmoothShift
 import TensorEngine.Proofs.Coefficients.MlpSgd
 import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpMuon
@@ -303,6 +304,13 @@ theorem gaussian_regression_identity_holds : gaussian_regression_identity :=
 theorem adam_step_lower_identity_holds : adam_step_lower_identity := Coefficients.adam_step_lower
 
 theorem adam_step_half_identity_holds : adam_step_half_identity := Coefficients.adam_step_half
+
+/-! ### The smooth-shift lemma (Proofs/Coefficients/SmoothShift.lean) -/
+
+theorem smooth_shift_lower_identity_holds : smooth_shift_lower_identity :=
+  fun F F' S2 hF hL =>
+    ⟨Coefficients.taylor_second_order F F' S2 hF hL, Coefficients.sgd_shift_lower hF hL,
+      fun s u k η ε hη hε => Coefficients.adam_shift_lower hF hL s u k η ε hη hε⟩
 
 /-! ### The fixed-dimension norm lemma (Proofs/Coefficients/FixedNorm.lean) -/
 

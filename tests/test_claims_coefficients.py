@@ -11,6 +11,7 @@ import math
 import random
 from fractions import Fraction
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -29,7 +30,7 @@ def test_area_and_claims_registered():
     for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "atom_cdf_enclosure",
                  "atom_arctan_enclosure", "coef_algebraic_analytic", "cross_entropy_uniform_gradient",
                  "relu_shift_tail_lower", "gaussian_regression", "adam_step_lower", "adam_step_half",
-                 "fixed_norm_output_lower"):
+                 "fixed_norm_output_lower", "smooth_shift_lower"):
         assert name in CLAIMS
     assert coefficients.EXTRA_THEOREMS == tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
 
@@ -205,9 +206,10 @@ def test_lean_atoms_and_proofs_are_registered():
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients.lean").read_text(encoding="utf-8")
     atoms = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients" / "Atoms.lean").read_text(encoding="utf-8")
     check = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients" / "Check.lean").read_text(encoding="utf-8")
-    for name in ("atom_cdf_enclosure", "atom_arctan_enclosure", "fixed_norm_output_lower"):
+    for name in ("atom_cdf_enclosure", "atom_arctan_enclosure", "fixed_norm_output_lower", "smooth_shift_lower"):
         assert f"theorem {name}_identity_holds" in proofs
     assert "import TensorEngine.Proofs.Coefficients.FixedNorm" in proofs
+    assert "import TensorEngine.Proofs.Coefficients.SmoothShift" in proofs
     assert "| cdf (m : Nat)" in check and "| arctan" in check and "ActLower.cdfOk m arg.lo arg.hi" in check
     assert "ActLower.cdfOk_sound" in atoms and "theorem arctan_lower" in atoms
 
@@ -215,7 +217,8 @@ def test_lean_atoms_and_proofs_are_registered():
 # ----- the readout certificates: a readout's init constant through its input's shifted layer ----------------------
 
 READOUT = {"MlpSgd": "sigma[W_out]", "MlpAdam": "sigma[W_out]", "MlpMuon": "sigma[W_out]",
-           "MlpTanhAdam": "sigma[W_out]", "MlpSigmoidMuon": "sigma[W_out]", "DeepTransformerAdam": "sigma[unembed]"}
+           "MlpTanhAdam": "sigma[W_out]", "MlpSigmoidMuon": "sigma[W_out]", "DeepTransformerAdam": "sigma[unembed]",
+           "MlpSiluSgd": "sigma[W_out]", "MlpGeluAdam": "sigma[W_out]"}
 _CERTS = {}
 
 
@@ -235,7 +238,7 @@ def test_readout_targets_are_certified(name):
     assert t.certified and t.step == 1 and t.entries
     assert {"init_independence", "readout_mean_lower_bound", "one_sample_one_position"} <= set(t.assumptions)
     assert "gaussian_regression" in t.cites
-    assert ("adam_step_lower" in t.cites) == (name == "DeepTransformerAdam")
+    assert ("adam_step_lower" in t.cites) == (name in ("DeepTransformerAdam", "MlpGeluAdam"))
     assert ("adam_step_half" in t.cites) == (name in ("MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSigmoidMuon"))
     cert = _cert(name)[3]
     assert cc.verify(cert) == []
@@ -277,16 +280,30 @@ def test_readout_atoms_by_case():
 
 
 @pytest.mark.parametrize("name,act", [("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")])
-def test_readout_through_a_non_monotone_activation_is_not_certified(name, act):
+def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base_lr(name, act):
+    """silu (SGD) and gelu (Adam): first order minus a Taylor remainder (`smooth_shift_taylor`), positive only for a small
+    step, so the certificate's box has base lr <= 1/4 (the default goes to 10). Over the default box the interval of the
+    side condition contains 0 and the target is reported undetermined, never forced."""
+    from tools.coefficient_certificates import BOX_OVERRIDES
     t = _target(name, "sigma[W_out]")
-    assert not t.certified
-    assert f"through {act}" in t.reason and "two-variable Gaussian integral" in t.reason
+    assert t.certified and t.step == 1 and not t.exact
+    assert {"smooth_shift_taylor", "elementary_sup_bounds", "init_independence"} <= set(t.assumptions)
+    assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
+    assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam") and "smooth_shift_lower" in t.cites
+    assert _cert(name)[3].box["eta"] == (Q(1, 10 ** 4), Q(1, 4)) and BOX_OVERRIDES[name]["eta"][1] == Q(1, 4)
+    from tensor_engine.solve import derive_for
+    from tests.models import mlp
+    graph = mlp(act=act)
+    _, tgts, _ = cc.certify_derivation(lambda: derive_for(graph, optimizers()[name]), optimizers()[name])   # default boxes
+    wide = next(x for x in tgts if x.target == "sigma[W_out]")
+    assert not wide.certified and "undetermined" in wide.reason
 
 
 def test_certified_target_count():
     certified = sum(1 for n in CERTIFIED for t in _cert(n)[2] if t.certified)
-    assert certified == 80           # 68 before the readout rows (round 3), 74 after them, 80 with the fixed-dim norms and the
-    #                                  final block's MLP and W_o (fixed_norm_output_lower, norm / residual backward)
+    assert certified == 83           # 68 before the readout rows (round 3), 74 after them, 80 with the fixed-dim norms and the
+    #                                  final block's MLP and W_o (fixed_norm_output_lower, norm / residual backward), 82 with the
+    #                                  silu / gelu readouts (first order and a Taylor remainder), 83 with alpha[scores]
 
 
 # --- the formulas the readout certificates compose (Gaussian regression, the orthant probability, the Adam bound) ---
@@ -418,6 +435,79 @@ def test_adam_readout_coefficient_lower_bounds_the_executed_mlp(name):
     predicted, measured, exact = _readout_change(name, {"width": 8.0}, 3, {"in": 64, "hidden": 64, "out": 10}, 64, 1,
                                                  False)
     assert not exact and measured >= predicted * 0.95 and predicted > 0
+
+
+@pytest.mark.parametrize("name", ["MlpSiluSgd", "MlpGeluAdam"])
+def test_taylor_readout_coefficient_lower_bounds_the_executed_mlp(name):
+    """silu under SGD, gelu under Adam (first order minus a Taylor remainder): the certificate's value at the typical point
+    (base lr 1e-2, inside the certified box) lower-bounds the measured mean square of W_out(0) (F(s + k ds) - F(s)) in the
+    executed MLP (width ratio 8): silu / SGD nearly tight (measured / predicted 1.0 +- 0.04 over 24 seeds, ratios 2 / 8 / 32),
+    gelu / Adam loose (about 2.8: Adam's sign step is bounded by g psi(g) >= |g| - eps, the pairing bound)."""
+    seeds = 24 if name == "MlpSiluSgd" else 3       # SGD's bound is nearly tight: one input column sets the hidden scale, 3 seeds scatter by 25%
+    predicted, measured, exact = _readout_change(name, {"width": 8.0}, seeds, {"in": 64, "hidden": 64, "out": 10}, 64, 1,
+                                                 False)
+    assert not exact and predicted > 0 and measured >= predicted * 0.92
+
+
+# --- the smooth-activation readout bounds (first order minus a Taylor remainder) against Monte Carlo ----------------------
+
+SECOND_DERIVATIVES = {
+    "tanh": lambda x: -2 * np.tanh(x) / np.cosh(x) ** 2,
+    "sigmoid": lambda x: (1 - 2 / (1 + np.exp(-x))) / (np.exp(x / 2) + np.exp(-x / 2)) ** 2,
+    "silu": lambda x: (lambda s: s * (1 - s) * (2 + x * (1 - 2 * s)))(1 / (1 + np.exp(-x))),
+    "gelu": lambda x: np.exp(-x * x / 2) / np.sqrt(2 * np.pi) * (2 - x * x),
+}
+FIRST_DERIVATIVES = {
+    "tanh": lambda x: 1 - np.tanh(x) ** 2, "sigmoid": lambda x: (lambda s: s * (1 - s))(1 / (1 + np.exp(-x))),
+    "silu": lambda x: (lambda s: s * (1 + x * (1 - s)))(1 / (1 + np.exp(-x))),
+    "gelu": lambda x: 0.5 * (1 + np.vectorize(math.erf)(x / math.sqrt(2))) + x * np.exp(-x * x / 2) / np.sqrt(2 * np.pi),
+}
+FUNCTIONS = {"tanh": np.tanh, "sigmoid": lambda x: 1 / (1 + np.exp(-x)), "silu": lambda x: x / (1 + np.exp(-x)),
+             "gelu": lambda x: 0.5 * x * (1 + np.vectorize(math.erf)(x / math.sqrt(2)))}
+
+
+@pytest.mark.parametrize("fn", list(FUNCTIONS))
+def test_elementary_suprema_of_the_derivatives(fn):
+    """`elementary_sup_bounds`: sup |F'| and sup |F''| of every activation the readout derivations use, on a grid."""
+    x = np.linspace(-40, 40, 400001)
+    assert np.abs(FIRST_DERIVATIVES[fn](x)).max() <= float(cc.SUP_DERIVATIVE[fn])
+    assert np.abs(SECOND_DERIVATIVES[fn](x)).max() <= float(cc.TAYLOR_OR_SUP[fn])
+
+
+@pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
+@pytest.mark.parametrize("rho", [0.05, 0.3, 1.0])
+def test_sgd_taylor_readout_bound_formula(fn, rho):
+    """SGD: -E[u G] >= c E[F'(s)^2] (E u^2 - S2 sqrt(2/pi) c (E u^2)^(3/2)) for G = F(s - c F'(s) u) - F(s), s ~ N(0, v) and
+    u ~ N(0, tau^2) independent (rho = c tau); and the bound is below the exact value (Stein: -E[u G] = c tau^2 E[F'(s)
+    F'(s - c F'(s) u)])."""
+    v, tau = 1.3, 0.8
+    c = rho / tau
+    n = 3_000_000
+    s, u = _gauss(n, 11, v ** 0.5).numpy(), _gauss(n, 12, tau).numpy()
+    d1 = FIRST_DERIVATIVES[fn](s)
+    measured = -(u * (FUNCTIONS[fn](s - c * d1 * u) - FUNCTIONS[fn](s))).mean()
+    stein = c * tau ** 2 * (d1 * FIRST_DERIVATIVES[fn](s - c * d1 * u)).mean()
+    assert measured == pytest.approx(stein, rel=0.02, abs=2e-4)
+    moment = (d1 ** 2).mean()
+    bound = c * moment * (tau ** 2 - float(cc.TAYLOR_OR_SUP[fn]) * math.sqrt(2 / math.pi) * c * tau ** 3)
+    assert bound <= measured * (1 + 0.01) + 2e-4
+
+
+@pytest.mark.parametrize("fn", ["silu", "gelu"])
+@pytest.mark.parametrize("eta", [0.01, 0.1, 0.25])
+def test_adam_taylor_readout_bound_formula(fn, eta):
+    """Adam: -E[u G] >= eta (k E|u| (E F'(s)^2 / sup |F'| - S2 k eta / 2) - eps) for G = F(s - k eta psi(g)) - F(s), g = k F'(s) u
+    (k = 1), s ~ N(0, v), u ~ N(0, tau^2) independent."""
+    v, tau, eps = 1.3, 0.8, 1e-8
+    n = 3_000_000
+    s, u = _gauss(n, 13, v ** 0.5).numpy(), _gauss(n, 14, tau).numpy()
+    d1 = FIRST_DERIVATIVES[fn](s)
+    g = d1 * u
+    step = eta * g / (np.abs(g) + eps)
+    measured = -(u * (FUNCTIONS[fn](s - step) - FUNCTIONS[fn](s))).mean()
+    bound = eta * (np.abs(u).mean() * ((d1 ** 2).mean() / float(cc.SUP_DERIVATIVE[fn])
+                                       - float(cc.TAYLOR_OR_SUP[fn]) * eta / 2) - eps)
+    assert 0 < bound <= measured * (1 + 0.01)
 
 
 def test_unembed_readout_coefficient_through_the_final_norm_gain():

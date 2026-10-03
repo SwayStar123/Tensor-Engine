@@ -30,7 +30,7 @@ def test_certificate_files_are_current(name):
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean"} | {f"{name}.lean" for name in CERTIFIED}
+    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in cc.CERT_DIR.glob("*.lean")} == expected
 
 
@@ -44,7 +44,7 @@ def test_certificates_verify_exactly(name):
         for (lo, hi), e in zip(t.intervals, t.entries):
             assert lo > 0, (t.target, e.label)          # mean squares and side conditions: positive
         readout = t.target in READOUT          # a readout's init constant binds through the step-1 change of its input
-        assert t.step == (0 if t.target.startswith("sigma") and not readout else 1)
+        assert t.step == (0 if t.target.startswith(("sigma", "alpha")) and not readout else 1)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -146,15 +146,16 @@ EXPECTED = {
     "MlpAdam": MLP_ALL | {"sigma[W_out]"},
     "MlpMuon": MLP_ALL | {"sigma[W_out]"},
     "MlpTanhAdam": MLP_ALL | {"sigma[W_out]"},
-    "MlpSiluSgd": MLP_ALL,
+    "MlpSiluSgd": MLP_ALL | {"sigma[W_out]"},
     "MlpSigmoidMuon": MLP_ALL | {"sigma[W_out]"},
-    "MlpGeluAdam": MLP_ALL,
+    "MlpGeluAdam": MLP_ALL | {"sigma[W_out]"},
     # the final block's MLP and W_o (gradient through the final norm and the residual stream), the fixed-dim qk-norms' init
-    # scale; not the parameters upstream of attention (attention backward, 7), nor the multipliers (3)
+    # scale, the scores' multiplier (the scores reach Theta(1)); not the parameters upstream of attention (attention backward,
+    # 7), nor the depth multipliers (2: they bind through the depth-alignment assumption)
     "DeepTransformerAdam": {"sigma[embed]", "sigma[ln_attn]", "sigma[W_q]", "sigma[W_k]", "sigma[W_v]", "sigma[W_o]",
                             "sigma[ln_mlp]", "sigma[W_up]", "sigma[W_down]", "sigma[ln_f]", "mu[ln_f]", "mu[unembed]",
                             "sigma[unembed]", "sigma[q_norm]", "sigma[k_norm]", "mu[W_o]", "mu[ln_mlp]", "mu[W_up]",
-                            "mu[W_down]"},
+                            "mu[W_down]", "alpha[scores]"},
 }
 
 
@@ -166,16 +167,15 @@ def test_certified_targets(name):
 
 def test_reasons_for_what_is_not_certified():
     reasons = {(name, t.target): t.reason for name in CERTIFIED for t in CERTS[name][2] if not t.certified}
-    # the muP readout init binds through the change of a non-monotone layer: a two-variable Gaussian integral
-    # (relu's is a CDF / orthant probability, tanh / sigmoid under Adam are monotone: both certified)
-    for name, act in (("MlpSiluSgd", "silu"), ("MlpGeluAdam", "gelu")):
-        assert f"readout W_out through {act}" in reasons[(name, "sigma[W_out]")]
     dt = {t: r for (n, t), r in reasons.items() if n == "DeepTransformerAdam"}
     assert "depth_alignment" in dt["alpha[res_attn]"] and "depth_alignment" in dt["alpha[res_mlp]"]
-    assert "requirement row" in dt["alpha[scores]"]
     for target in ("mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]"):
         assert "attention backward is not read" in dt[target], target
     assert "a sum over 2 uses" in dt["mu[embed]"] and "a sum over 3 uses" in dt["mu[ln_attn]"]
+    # everything else is certified: the 9 uncertified targets of the 92 are the deep transformer's
+    assert set(dt) == {"mu[W_q]", "mu[W_k]", "mu[W_v]", "mu[q_norm]", "mu[k_norm]", "mu[ln_attn]", "mu[embed]",
+                       "alpha[res_attn]", "alpha[res_mlp]"}
+    assert {n for n, _ in reasons} == {"DeepTransformerAdam"}
 
 
 def test_report_lists_every_target():
@@ -237,6 +237,8 @@ def _run(name, base, ratios, base_depth, tokens, loss_at_last):
         if not t.certified:
             continue
         kind, p = t.target[:-1].split("[")
+        if kind == "alpha":                     # a multiplier: the scores' scale, checked in test_scores_reach_a_nonzero_theta_one_scale
+            continue
         op = cc._op_of(d.graph, p)
         if kind == "sigma" and t.step == 1:      # a readout's step-1 change (test_claims_coefficients.py)
             continue
@@ -274,7 +276,7 @@ def _predicted(name, keys=16):
     point = cc.point_of(cert.names)
     point.update({"keys": float(keys), "size[head_dim]": 1.0})
     return {t.target: (cc.value(t.entries[0].expr, point), t.exact) for t in tgts
-            if t.certified and not (t.target.startswith("sigma") and t.step == 1)}
+            if t.certified and not (t.target.startswith("sigma") and t.step == 1) and not t.target.startswith("alpha")}
 
 
 @pytest.mark.parametrize("name", ["MlpSgd", "MlpAdam", "MlpMuon", "MlpTanhAdam", "MlpSiluSgd", "MlpSigmoidMuon",
@@ -297,11 +299,14 @@ def test_mlp_coefficients_match_the_executed_first_step(name):
             assert ratio >= 0.95, (target, ratio)
 
 
-def test_transformer_coefficients_lower_bound_the_executed_model():
+@pytest.mark.parametrize("depth", [1.0, 8.0])
+def test_transformer_coefficients_lower_bound_the_executed_model(depth):
     """Deep transformer (Adam): 16 positions, loss at the last one, base width 64 (heads of size 1), 10 tokens, width
-    ratio 4. Every certified coefficient is a lower bound (or exact) on the measured mean square."""
+    ratio 4, depth ratio 1 (2 layers) and 8 (16 layers: the residual factor 1/8, the depth limit the stream's upper bound
+    and the summed gradient are read in). Every certified coefficient is a lower bound (or exact) on the measured mean
+    square of the LAST layer's step-1 change (its gradient is rank one)."""
     base = {"vocab": 10, "d_model": 64, "heads": 64, "head_dim": 1, "d_ff": 64}
-    measured = _measure("DeepTransformerAdam", seeds=4, base=base, ratios={"width": 4.0, "depth": 1.0},
+    measured = _measure("DeepTransformerAdam", seeds=4, base=base, ratios={"width": 4.0, "depth": depth},
                         base_depth={"stream": 2}, loss_at_last=True, vocab_in=10, positions=16)
     for target, (pred, exact) in _predicted("DeepTransformerAdam").items():
         assert measured[target] / pred >= 0.95, (target, measured[target], pred)
@@ -310,7 +315,8 @@ def test_transformer_coefficients_lower_bound_the_executed_model():
 def test_lower_bounds_and_exact_flags():
     for name in ("MlpSgd", "MlpSiluSgd"):
         _, _, tgts, _ = CERTS[name]
-        assert all(t.exact for t in tgts if t.certified)
+        # SGD's coefficients are exact, except a readout through silu (first order minus a Taylor remainder: a lower bound)
+        assert all(t.exact for t in tgts if t.certified and not (name == "MlpSiluSgd" and t.target == "sigma[W_out]"))
     for name in ("MlpAdam", "DeepTransformerAdam", "MlpTanhAdam", "MlpGeluAdam"):
         _, _, tgts, _ = CERTS[name]
         assert all(not t.exact for t in tgts if t.certified and t.target.startswith("mu"))
@@ -346,7 +352,9 @@ def test_gelu_mlp_uses_the_mean_abs_reading():
     assert "act_abs_mean" in by["mu[W_out]"].cites
     assert "act_abs_mean" not in by["sigma[W_h1]"].cites
     assert "act_gelu_exact" in by["mu[W_in]"].cites
-    assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified)
+    # only the readout's Taylor remainder (sup |gelu''| <= 4/5, elementary) uses an elementary bound
+    assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified and t.target != "sigma[W_out]")
+    assert "elementary_sup_bounds" in by["sigma[W_out]"].assumptions
 
 
 def _reading(ms, law="gaussian", x=None):
@@ -527,3 +535,25 @@ def test_the_deep_transformers_summed_stream_gradient_is_the_identity_path():
     a, b = bwd["res_attn"], bwd["res_mlp"]
     assert isinstance(a, cc.Reading) and (a.ms, a.ms_hi, a.law) == (b.ms, b.ms_hi, b.law)
     assert isinstance(bwd["stream"], cc.Unavailable)               # the attention path: no reading
+
+
+@pytest.mark.parametrize("head_dim", [1, 4, 16])
+def test_scores_reach_a_nonzero_theta_one_scale(head_dim):
+    """alpha[scores] binds through the requirement 'input of softmax must be O(1)': attained iff the scores really are
+    Theta(1) with a nonzero coefficient. The certified lower bound (the qk-norms' lower bounds multiplied, `contract_init_forward`,
+    0.81) is below the executed model's mean square of the scores at init (about 1: unit-norm rows, factor 1 / sqrt(d))."""
+    from tensor_engine.torch_model import GraphModel, Shape
+    _, d, tgts, cert = CERTS["DeepTransformerAdam"]
+    t = next(t for t in tgts if t.target == "alpha[scores]")
+    assert t.certified and t.step == 0 and "contract_init_forward" in t.cites and "qk_independence" in t.assumptions
+    point = cc.point_of(cert.names)
+    point["size[head_dim]"] = float(head_dim)
+    predicted = cc.value(t.entries[0].expr, point)
+    base = {"vocab": 10, "d_model": 64, "heads": 64 // head_dim, "head_dim": head_dim, "d_ff": 64}
+    torch.manual_seed(0)
+    model = GraphModel(d.graph, d, parameterize(d, optimizers()["DeepTransformerAdam"]),
+                       Shape(base, {"width": 1.0, "depth": 1.0}, {"stream": 2}))
+    with torch.no_grad():
+        _, rec = model(torch.randint(0, 10, (8, 32)), record=True)
+    measured = rec["scores"][0].pow(2).mean().item()
+    assert 0.8 < predicted < 0.82 and predicted <= measured <= 1.15
