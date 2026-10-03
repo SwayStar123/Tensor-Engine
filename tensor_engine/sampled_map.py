@@ -63,6 +63,16 @@ class SampledMap:
         self.shift = np.concatenate([[0.0], correction, [0.0]])
         self.standard_error = float(self.values.std(axis=0, ddof=1).max() / math.sqrt(len(self.values)))
 
+    @property
+    def interpolation_error(self) -> float:
+        """An estimate of the error of interpolating the measured correction linearly between grid points: the
+        correction's deviation from the chord through its neighbours is (2 h)^2 / 8 |c''| = 4 times the error over one
+        interval (h^2 / 8 |c''|); the sampling noise of the deviation (standard error x 1.22) is taken off at 2 sigma. An
+        estimate (the correction is smooth, convex at small rho), not a bound."""
+        c = self.shift
+        deviation = np.abs(c[1:-1] - 0.5 * (c[:-2] + c[2:]))
+        return float(np.max(np.maximum(deviation - 2.45 * self.standard_error, 0.0)) / 4)
+
     def refine(self, error: float, max_samples: int = 50_000) -> "SampledMap":
         spread = self.values.std(axis=0, ddof=1).max()
         more = min(max_samples, math.ceil((spread / error) ** 2)) - len(self.values)
@@ -82,17 +92,46 @@ def sampled_correlation_map(direction: Callable, rows: int, cols: int, base: Cal
     return SampledMap(direction, rows, cols, base, seed, device).refine(error)
 
 
+class EarlyMap:
+    """A transform's stated map plus its first steps' Gram (`calculus.Transform.early_steps`): ``f(rho)`` is the
+    stationary map (the steps' correlation once the preconditioner has settled), ``gram(inputs, start)`` the
+    correlations of the unit steps taken at steps start .. start + len(inputs) - 1, from the executed
+    bias-corrected moments (`walk.step_gram` calls it). ``error`` is what the model leaves."""
+
+    def __init__(self, base, gram, error: float):
+        self.base, self._gram, self.error = base, gram, error
+
+    def __call__(self, rho):
+        return self.base(rho)
+
+    def gram(self, inputs: np.ndarray, start: int) -> np.ndarray:
+        return self._gram(start, start + len(inputs))
+
+
 _NULL_MAPS: dict = {}
 
 
-def null_correlation_map(transform, rows: int, cols: int, device="cpu") -> Callable[[np.ndarray], np.ndarray]:
+def null_correlation_map(transform, rows: int, cols: int, betas=None, device="cpu") -> Callable[[np.ndarray], np.ndarray]:
     """The correlation map the confinement null uses for ``transform`` at (rows x cols): its stated map, or,
     where it names a stateless direction to measure (`calculus.Transform.null_map_sampler`), the map measured
-    at this shape (`SampledMap`, on ``device``; the caller refines it to the precision it needs). Cached per
-    (transform, shape)."""
-    key = (transform, rows, cols)
+    at this shape (`SampledMap`, on ``device``; the caller refines it to the precision it needs), or, with the
+    group's ``betas``, the stated map with the transform's early-step Gram (`EarlyMap`). Cached per
+    (transform, shape, betas)."""
+    key = (transform, rows, cols, None if betas is None else tuple(betas))
     if key not in _NULL_MAPS:
         base = transform.correlation_map(rows, cols)
         sampler = transform.null_map_sampler()
-        _NULL_MAPS[key] = base if sampler is None else SampledMap(sampler, rows, cols, base, device=device)
+        early = None if betas is None else transform.early_steps(betas)
+        if sampler is not None:
+            _NULL_MAPS[key] = SampledMap(sampler, rows, cols, base, device=device)
+        elif early is not None:
+            _NULL_MAPS[key] = EarlyMap(base, *early)
+        else:
+            _NULL_MAPS[key] = base
     return _NULL_MAPS[key]
+
+
+def map_error(f) -> float:
+    """The error a null map leaves: a measured map's interpolation error, an early-step model's remainder, 0 for a
+    stated exact map (`walk.confinement_floor`)."""
+    return float(getattr(f, "error", None) or getattr(f, "interpolation_error", 0.0))

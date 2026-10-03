@@ -21,17 +21,19 @@ Derivation, for the left (output) side with S_d eigenvalues lam_i and S_x eigenv
        PR = (u Q + 2 R) / (Q + 2 R),    u = (sum_i d_i)^2 / sum_i d_i^2,    k = Q / R,
 
    and k, the *effective number of independent samples a step contributes* (1 for one position, P for
-   inputs of high participation), is also what the statistic L counts: G G^T = sum_{pq} delta_p delta_q^T A_pq
+   inputs of high participation), is also what the statistics L count: G G^T = sum_{pq} delta_p delta_q^T A_pq
    is a sum of k independent N(0, S_d) outer products (the eigenvectors of A rotate delta_p into independent copies).
 2. *Which basis.* The d_i = q_i^T S_d q_i of any orthonormal basis are a doubly stochastic image of the lam_i, so
    they are majorised by them and sum_i d_i^2 is largest in S_d's own eigenbasis (d_i = lam_i): the PR of any
-   other basis, a sample eigenbasis included, is never below the population one. The sample eigenbasis of L = sum_j c_j w_j w_j^T (w_j ~ N(0, S_d), the k samples of every step weighted
-   by the EMA) mixes the population directions. Its overlaps follow from the deterministic equivalent of the
-   resolvent (Silverstein; the Ledoit-Peche oracle eigenvalues): with kappa(z) = sum_j c_j / (1 + c_j delta(z)) and
+   other basis, a sample eigenbasis included, is never below the population one. The sample eigenbasis of
+   L = sum_j c_j w_j w_j^T (w_j ~ N(0, S_d), the k samples of every step weighted by the EMA) mixes the population
+   directions. Its overlaps follow from the deterministic equivalent of the resolvent (Silverstein; the
+   Ledoit-Peche oracle eigenvalues): with kappa(z) = sum_j c_j / (1 + c_j delta(z)) and
    delta(z) = sum_i lam_i / (kappa lam_i - z), the sample eigenvalue density is Im tr (kappa S_d - z)^-1 / pi and
-   the density weighted by d is Im delta(z) / pi, so d(x) = Im delta / Im tr (...)^-1. With fewer samples than
-   dimensions L has a null space: its eigenvectors there are generic, each with d = (energy in the null space) / (their
-   number), the energy being sum_i lam_i / (1 + y lam_i) with y solving sum_i y lam_i / (1 + y lam_i) = number of samples.
+   the density weighted by d is Im delta(z) / pi, so d(x) = Im delta / Im tr (kappa S_d - z)^-1. With fewer samples
+   than dimensions L has a null space: its eigenvectors there are generic, each with d = (energy in the null space) /
+   (their number), the energy being sum_i lam_i / (1 + y lam_i) with y solving sum_i y lam_i / (1 + y lam_i) = the
+   number of samples.
 3. *Exponent.* For lam_i = i^-a and fan n (the left fan growing, a width-independent), sum d = tr S_d ~ n^(1-a)
    (a < 1), and the population basis has sum lam^2 = O(1) when a > 1/2: PR ~ n^(2 (1 - a)); a < 1/2: PR ~ n; a > 1:
    PR = O(1). So spread = clip(2 (1 - a), 0, 1) (`spread_exponent`). The sample basis changes constants, not this

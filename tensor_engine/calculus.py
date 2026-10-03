@@ -16,8 +16,10 @@ that uses it, `solve.derive_for`), ``vectors`` (the transform its vector paramet
 `transform_named`, the behaviour dump and the conformance tests read them), ``execute`` (the update direction on
 torch tensors; the torch code is in `torch_precond`, imported only when executing), its execution settings as
 fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh interval), ``momentum_filter`` and
-``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`) and ``limit_rule`` (its update in
-the Tensor Programs limit, `tp.limits`, where one exists).
+``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`), ``null_from_start`` / ``early_steps``
+(whether, and how, the confinement null follows its steps from step 0: a preconditioner that is not stationary in the
+first steps states its early correlations, `adam_noise`) and ``limit_rule`` (its update in the Tensor Programs limit,
+`tp.limits`, where one exists).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -114,6 +116,7 @@ class Transform:
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
+    null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -161,6 +164,14 @@ class Transform:
         """f: the executed direction's correlation as a function of its input's (`walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
+    def early_steps(self, betas) -> tuple[Callable[[int, int], "np.ndarray"], float] | None:
+        """When the direction's preconditioner is not stationary in the first steps: (gram, remainder), ``gram(start,
+        stop)`` the correlation matrix of the unit steps taken at steps start .. stop - 1 (counted from the first) on pure
+        Gaussian noise, ``remainder`` the error left in it (`walk.step_gram`, `walk.confinement_floor`). None: the
+        stated correlation map is the whole story. A transform whose steps depend on state that is not modelled
+        keeps ``null_from_start`` False, and the null's first window starts after one filter memory."""
+        return None
+
     def null_map_sampler(self) -> Callable | None:
         """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one
         torch gradient in, the step out), whose map the confinement null measures at each matrix's shape
@@ -176,6 +187,7 @@ class Transform:
 class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
+    null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
 
     @property
     def name(self):
@@ -217,6 +229,7 @@ class Elementwise(Transform):
     power: int = 1
     damped: bool = True
     structure = Structure.SIGN
+    null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     @property
     def name(self):
@@ -269,6 +282,17 @@ class Elementwise(Transform):
         import numpy as np
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
 
+    def early_steps(self, betas):
+        """Adam's second moment averages k + 1 squared gradients at step k, and step 0 is a sign: the steps' correlations
+        from the executed bias-corrected EMAs, exactly for the first steps (`adam_noise`). Lion has no second
+        moment: its stationary map is exact from step 0."""
+        self._executed()
+        if not self.damped:
+            return None
+        from . import adam_noise
+        betas = (float(betas[0]), float(betas[1]))
+        return (lambda start, stop: adam_noise.step_gram(betas, start, stop)), adam_noise.remainder(betas)
+
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
@@ -303,6 +327,7 @@ class Orthogonal(Transform):
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
     executable = True
+    null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
