@@ -369,7 +369,9 @@ class _Builder:
 
     def find_stream_inputs(self, nodes) -> None:
         """For each stack, the node whose value enters it as the residual stream: the operand of
-        the stack's first residual add that is computed outside the stack."""
+        the stack's first stream update that is computed outside the stack (a residual add, or a call of a
+        traced function whose primitive updates a stream, its stream being its first argument)."""
+        leaves = _leaf_functions()
         for n in nodes:
             prefix = self.stack_of(n)
             if prefix is None or prefix in self.stream_input:
@@ -378,21 +380,37 @@ class _Builder:
                 outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
                 if len(outside) == 1:
                     self.stream_input[prefix] = outside[0].name
+            elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
+                stream = n.args[0] if n.args else None
+                if isinstance(stream, fx.Node) and self.stack_of(stream) != prefix:
+                    self.stream_input[prefix] = stream.name
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
 
     def stream(self, prefix: str, x: Value) -> Value:
+        """The stack's stream, started at its first read: a stream start op on ``x`` with the stack's depth axis, or
+        ``x`` itself when it already starts a stream nothing updates yet (a traced stream-start function, e.g. a
+        depth stack), which then takes the stack's depth."""
         if prefix not in self.streams:
             depth = Mono.of(**{self.stacks[prefix]: 1})
-            self.streams[prefix] = Value(self.g.stream(x.tensor, f"{prefix}.stream", depth=depth), x.axes)
+            producer = x.tensor.producer
+            if producer is not None and of(producer).stream_role == "start" and not self._updated(x.tensor):
+                producer.attrs["depth"] = depth
+                self.streams[prefix] = x
+            else:
+                self.streams[prefix] = Value(self.g.stream(x.tensor, f"{prefix}.stream", depth=depth), x.axes)
         return self.streams[prefix]
 
+    def _updated(self, start: Tensor) -> bool:
+        """Whether some stream op already updates the stream ``start`` starts."""
+        return any(of(op).stream_role == "update" and Graph.stream_of(op.output) is start for op in self.g.ops)
+
     def is_stream(self, v, prefix: str) -> bool:
-        if not isinstance(v, Value) or v.tensor is None:
+        if not isinstance(v, Value) or v.tensor is None or prefix not in self.streams:
             return False
         try:
-            return Graph.stream_of(v.tensor).name == f"{prefix}.stream"
+            return Graph.stream_of(v.tensor) is self.streams[prefix].tensor
         except ValueError:
             return False
 

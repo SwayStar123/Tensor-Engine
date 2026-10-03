@@ -1,0 +1,276 @@
+"""depth_read: a learned softmax mixture over the entries of a depth stack (Block Attention Residuals, AttnRes).
+
+    h = sum_s alpha_s v_s,   alpha_s = softmax_s(w . RMSNorm(v_s))
+
+over the sources v_s: the stack's entries (`depth_stack`: an embedding and the completed blocks' sums) and optionally
+the current block's partial sum (``partial``, one more source), with a learned pseudo-query w over the feature dims
+(the op's parameter; zero-initialised by default, as AttnRes requires). Keys are the sources RMS-normalised (so a
+large source cannot dominate the weights), values the raw sources. With n = the stack's depth sources:
+
+* forward: at a zero query the weights are exactly 1/n (claims.depthmix_uniform_weights), so a read is the mean of its
+  sources, n^-1/2 of their scale for pairwise-uncorrelated sources (claims.depthmix_mean; stated: `UNCORRELATED`).
+  A random query makes the weights depend on the sources: then the convex bound, the sources' scale
+  (claims.depthmix_convex_bound), with logits O(1) required.
+* change: sum_s alpha_s dv_s + sum_s dalpha_s v_s. Over the stack's entries the first is the change of the stack's
+  uniform mixture, the stack's change (summed over the blocks with each channel's depth coherence where the entries are
+  written, `depth_push`; spread weights change it by a constant, claims.depthmix_spread_weights); the partial sum adds
+  its change times its weight 1/n. The second is the weights' change from the logits' change dl (the query's update on
+  the unit keys, as a readout: `QUERY_UPDATE`): dalpha ~ dl / n (claims.depthmix_spread_weights), summed over the
+  sources with the activation alignment (as attention's learned weights). The logits' change must be O(1).
+* backward: each source gets its weight times the read's gradient (1/n); a stack entry is read by every later read,
+  so the gradient a read sends to the stack sums over its copies in later blocks (`solve._repeated_reads`). The path
+  through the logits carries the logits' scale (O(1) or smaller: w and its updates act on the unit keys with the
+  logit-change bound), times alpha_s (g . (v_s - h)) of the value path's size, so it never exceeds the value path and
+  is left out.
+* the query's gradient: sum_s alpha_s (g . (v_s - h)) u_s, the softmax mixture's derivative: a sum over the features
+  (g . v_s) and over the n sources of terms of weight 1/n (coherent in training, independent at init).
+"""
+from __future__ import annotations
+
+import math
+
+from .. import provenance, rules
+from ..assumptions import Coherence, Stated
+from ..claims import DEPTHMIX_CONVEX_BOUND, DEPTHMIX_MEAN, DEPTHMIX_SPREAD_WEIGHTS, DEPTHMIX_UNIFORM_WEIGHTS
+from ..exponents import ONE, Mono, mono_max
+from ..graph import Graph, Tensor
+from .base import Primitive, base_std
+from .depth_stack import _count_key, stack_depth
+
+UNCORRELATED = Stated(
+    "uncorrelated depth sources",
+    "at init the sources a depth read mixes are pairwise uncorrelated: each block's sum ends in its own block's "
+    "independently initialised zero-mean random map and the stack's first entry (an embedding) is independent of them, "
+    "so their cross moments vanish (claims.depthmix_mean reads the mean of n of them as n^-1/2 of their scale). A "
+    "source not written by an independent random map (a zero-initialised last map, a shared component) makes the mean "
+    "larger, up to the sources' scale (the convex bound)")
+
+QUERY_UPDATE = Stated(
+    "query update as a readout",
+    "the pseudo-query's update acts on every source's unit key as a readout's update acts on its input (the update "
+    "structure's gain over the features, `rules.update_gains`), so the logits change by mu + that gain: conservative "
+    "for a sign-like update, whose action on any one of n roughly independent keys can be diluted by up to n^-1/2")
+
+
+def sources(op) -> Mono:
+    """How the number of sources of a read grows: its stack's depth (the in-block partial sum adds one)."""
+    return stack_depth(op.inputs[0])
+
+
+def _partial(op) -> bool:
+    return len(op.inputs) == 2
+
+
+def _structure(op, a):
+    return dict(a.structures).get(op.param.name, a.update_alignment)
+
+
+def _rank(op, a):
+    return dict(a.update_ranks).get(op.param.name)
+
+
+class DepthRead(Primitive):
+    kind = "depth_read"
+    assumes = (UNCORRELATED, QUERY_UPDATE)
+
+    claims = ("DEPTHMIX_UNIFORM_WEIGHTS", "DEPTHMIX_MEAN", "DEPTHMIX_SPREAD_WEIGHTS", "DEPTHMIX_CONVEX_BOUND")
+
+    builders = ("depth_read",)
+
+    @staticmethod
+    def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
+                   zero_init: bool = True, positions: Mono | None = None) -> Tensor:
+        """A learned softmax mixture over the entries of the depth ``stack`` (and the in-block ``partial`` sum, one more
+        source). ``query``: the pseudo-query's parameter name (default ``name``); ``zero_init``: start it at zero
+        (exactly uniform weights at init, as AttnRes requires). ``positions``: P_eff of the query's gradient (default:
+        the graph's ``positions``)."""
+        if partial is not None:
+            graph._same(stack, partial)
+        p = graph._param(query or name, stack.dims, zero_init=zero_init)
+        inputs = (stack,) if partial is None else (stack, partial)
+        return graph._op(DepthRead.kind, inputs, stack.dims, name, param=p,
+                         positions=graph.positions if positions is None else positions)
+
+    # ----- theory ----------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        n = sources(op)
+        partial = xs[1] if _partial(op) else None
+        if p.sigma is None:
+            # a zero query: exactly uniform weights (claims.depthmix_uniform_weights), the mean of uncorrelated sources
+            return rules._present(DEPTHMIX_MEAN, x=xs[0], sources=n, p=partial)
+        # a random query: its logits sum over the features (CLT) and must be O(1); the weights then depend on the
+        # sources, so the read is bounded by its sources (claims.depthmix_convex_bound)
+        ctx.require_le(p.sigma + rules.init_gain(op.output.size), ONE,
+                       f"{op.output.name}: the mixture's logits are O(1) at init")
+        return [t for x in xs for t in DEPTHMIX_CONVEX_BOUND.exponent(x=x)]
+
+    def delta(self, op, xs, dxs, p, ctx):
+        a = ctx.assumptions
+        n = sources(op)
+        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=n)
+        terms = []
+        if dxs[0] is not None:          # sum_s alpha_s dv_s over the entries: the stack's (uniform mixture's) change
+            terms.append(dxs[0])
+        if _partial(op) and dxs[1] is not None:
+            terms.append(dxs[1] + weight)            # the partial sum's weight times its change
+        for dl in _logit_change(op, dxs, p, ctx):
+            ctx.require_le(dl, ONE, f"{op.output.name}: the mixture's logits change by O(1) per step")
+            (dw,) = DEPTHMIX_SPREAD_WEIGHTS.exponent(dl=dl, sources=n)
+            # sum_s dalpha_s v_s: over the entries with the activation alignment (as attention's weights), the partial
+            terms.append(dw + xs[0] + rules.aligned_gain(n, a.activation_alignment))
+            if _partial(op):
+                terms.append(dw + xs[1])
+        return terms
+
+    def backward(self, op, xs, g, p, factor, a):
+        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=sources(op))
+        return [g + weight for _ in op.inputs]       # each source: its weight times the read's gradient
+
+    def param_activation(self, op, xs, a, factor=ONE):
+        n, d = sources(op), op.output.size
+        (weight,) = DEPTHMIX_UNIFORM_WEIGHTS.exponent(sources=n)
+        values = mono_max(xs)
+        # sum_s alpha_s (g . v_s) u_s: g . v_s sums over the features, then over the n sources with weight 1/n; both
+        # coherent in training, independent at init (`rules._pick`)
+        training = values + rules.aligned_gain(d, Coherence.ALIGNED) + rules.aligned_gain(n, Coherence.ALIGNED)
+        init = values + rules.aligned_gain(d, Coherence.INDEPENDENT) + rules.aligned_gain(n, Coherence.INDEPENDENT)
+        return rules._pick([training + weight, init + weight], a)
+
+    def carried(self, op):
+        return op.inputs                    # mixes the sources' coordinates
+
+    # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
+    def forward_zero(self, op, z, pz):
+        return all(z)
+
+    def backward_zero(self, op, z, pz):
+        return [False] * len(op.inputs), all(z)
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return any(d) or (dp and not all(z1))
+
+    def init_parity(self, op, xs, sweep):
+        if op.param.zero_init:              # uniform weights: a fixed linear combination of the sources
+            out = xs[0]
+            for x in xs[1:]:
+                out = provenance.par_merge(out, x)
+            return out
+        return provenance.par_generic(*xs)
+
+    # ----- execution -------------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        return depth_read(xs[0], w, xs[1] if _partial(op) else None)
+
+    def predict(self, op, xs, ctx):
+        count = ctx.notes.get(_count_key(op.inputs[0]), 1)
+        (stack, rho_s) = xs[0]
+        power, weighted = count * stack * stack, count * stack * stack * rho_s
+        m = count
+        if _partial(op):
+            partial, rho_p = xs[1]
+            power, weighted, m = power + partial * partial, weighted + partial * partial * rho_p, m + 1
+        # the mean of m uncorrelated sources (exact at a zero query, the default)
+        return math.sqrt(power) / m, (weighted / power if power > 0 else 0.0)
+
+    def base_gain(self, op, ctx):
+        """1/sqrt(base features): a random query's logits w . u then start O(1)."""
+        return 1 / math.sqrt(math.prod(ctx.base_size(dim) for dim in op.output.dims))
+
+    def init(self, op, shape, scale, ctx):
+        import torch
+        return torch.randn(shape) * base_std(op, ctx) * scale
+
+    # ----- the torch frontend ----------------------------------------------------------------------------------------
+    def traced(self):
+        return (depth_read,)
+
+    def trace(self, builder, node, args):
+        from ..frontend import FrontendError, Value
+        stack, query, partial = (list(args) + [None])[:3]
+        if not (isinstance(query, Value) and query.kind == "param"):
+            raise FrontendError(f"{node.name}: depth_read's query must be a parameter used directly")
+        if query.param in builder.g.params:
+            raise FrontendError(f"{node.name}: depth_read's query {query.param} is used twice")
+        builder.record_param(query.param, builder.params[0][query.param])
+        t = builder.g.depth_read(stack.tensor, node.name, partial=None if partial is None else partial.tensor,
+                                 query=query.param, zero_init=builder.is_zero(query.param))
+        return Value(t, stack.axes[:2] + stack.axes[3:])
+
+    def conformance_case(self):
+        return attnres_case()
+
+
+def _logit_change(op, dxs, p, ctx) -> list:
+    """Terms of the change of the logits w . u_s in the current channel: the query's update on the unit keys (the
+    "shared" channel), and its grown part acting on the keys' change, which is at most their unit scale (any channel
+    in which a source changes). Both act as a readout's update on its input (`QUERY_UPDATE`)."""
+    a = ctx.assumptions
+    gains = rules.update_gains(op.output.size, ONE, _structure(op, a), op.attrs.get("positions", ONE), _rank(op, a))
+    out = []
+    if p is not None and p.mu is not None:
+        out += [p.mu + gain for gain in gains]
+    if p is not None and p.grown is not None and any(dx is not None for dx in dxs):
+        out += [p.grown + gain for gain in gains]
+    return out
+
+
+def depth_read(stack, query, partial=None, eps: float = 1e-12):
+    """sum_s softmax_s(query . RMSNorm(v_s)) v_s over the entries v_s of ``stack`` (batch, positions, entries,
+    *features) and, if given, ``partial`` (batch, positions, *features) as one more source; ``query`` has the features'
+    shape. The torch-level function a model calls; the frontend traces it to a depth_read op."""
+    import torch
+    values = stack if partial is None else torch.cat([stack, partial.unsqueeze(2)], dim=2)
+    features = tuple(range(3, values.dim()))
+    keys = values * torch.rsqrt(values.pow(2).mean(features, keepdim=True) + eps)
+    logits = (keys * query).sum(features)                       # (batch, positions, sources)
+    alpha = torch.softmax(logits, dim=2)
+    return (alpha.reshape(*alpha.shape, *([1] * len(features))) * values).sum(2)
+
+
+# ----- the conformance case (shared by depth_stack, depth_push and depth_read) ------------------------------------------
+
+def attnres_graph(layers: int = 2, depth: Mono | None = None, branch_scale: Mono | None = ONE) -> Graph:
+    """A small Block AttnRes decoder: a depth stack started by the token embedding, blocks of ``layers`` layers (each
+    an attention and an MLP sublayer, each sublayer reading the stack and the block's partial sum through its own
+    depth_read, pre-norm), the block's sum pushed, a final read before the output norm (as Kimi K3). Width grows
+    d_model, heads and d_ff; ``depth`` (default ``Mono.of(depth=1)``) the number of blocks. ``branch_scale``: a fixed
+    multiplier on every sublayer's output (ONE: none, as K3), or None for an engine-derived one."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, d_ff = g.dim("heads", width=1), g.dim("head_dim"), g.dim("d_ff", width=1)
+    stack = g.depth_stack(g.linear(g.input("tokens", vocab), d, "embed"), "stack",
+                          depth=Mono.of(depth=1) if depth is None else depth)
+
+    def branch(y, name):
+        return y if branch_scale == ONE else g.scale(y, branch_scale, name=name, free_axes=("depth",))
+
+    partial = None
+    for i in range(layers):
+        a = g.norm(g.depth_read(stack, f"read_attn{i}", partial=partial), f"ln_attn{i}")
+        q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}{i}") for c in "qkv")
+        q = g.norm(q, f"q_norm{i}", over=(head_dim,), gain_dims=(head_dim,))
+        k = g.norm(k, f"k_norm{i}", over=(head_dim,), gain_dims=(head_dim,))
+        scores = g.contract(q, k, over=head_dim, name=f"scores{i}", scale=None, free_axes=("width",))
+        o = g.attend(g.softmax(scores, f"probs{i}"), v, f"attn{i}")
+        y = branch(g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"scale_attn{i}")
+        partial = y if partial is None else g.add(partial, y, f"sum_attn{i}")
+        m = g.norm(g.depth_read(stack, f"read_mlp{i}", partial=partial), f"ln_mlp{i}")
+        u = g.act(g.linear(m, d_ff, f"W_up{i}"), "gelu", name=f"act{i}")
+        partial = g.add(partial, branch(g.linear(u, d, f"W_down{i}"), f"scale_mlp{i}"), f"sum_mlp{i}")
+    stack = g.depth_push(stack, partial, "push")
+    g.loss(g.linear(g.norm(g.depth_read(stack, "read_out"), "ln_f"), vocab, "unembed"))
+    return g
+
+
+ATTNRES_BASE = (("vocab", 64), ("d_model", 32), ("heads", 2), ("head_dim", 16), ("d_ff", 64))
+
+
+def attnres_case():
+    """The conformance case of the depth-mixing primitives: `attnres_graph` along width and depth (blocks), Adam and
+    Muon, gradients compared at init."""
+    from ..validate import ConformanceCase
+    return ConformanceCase(
+        graph=attnres_graph, axes=("width", "depth"), optimizers=("adam", "muon"), tol=0.25,
+        kwargs=(("base", dict(ATTNRES_BASE)), ("base_depth", {"stack": 2}), ("batch", 2), ("seq", 8), ("seeds", 3),
+                ("gradient_scale", "init")),
+        expected=())
