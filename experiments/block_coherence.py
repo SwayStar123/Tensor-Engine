@@ -1,8 +1,8 @@
 """Which part of residual blocks' updates is shared across blocks? (validation of the sign-update theory)
 
-`depth_dilution.py` measured the coherence of each block's *total* output change, which mixes
-the change caused by the block's own weight update (dW x) with changes propagated from earlier
-blocks through the block's random weights. This isolates the own-update part after Adam's first
+An earlier experiment (`depth_dilution.py`, removed in f7e4a9c) measured the coherence of each block's
+*total* output change, which mixes the change caused by the block's own weight update (dW x) with changes
+propagated from earlier blocks through the block's random weights. This isolates the own-update part after Adam's first
 step, which is a sign update dW = -lr sign(G), G = sum_p g_p x_p^T:
 
     D_l = x_l @ dW_l^T      (per block l, positions x outputs)

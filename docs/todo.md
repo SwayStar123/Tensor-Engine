@@ -1,7 +1,7 @@
 # Todo
 
 Prioritised; open work only (completed items are in `docs/done.md`; item numbers are kept stable because
-other docs cite them). Each item lands as its own commit with tests and, where it changes what the engine
+other docs cite them; numbers 7-9 occur in both P0 and P1, so cite items as P0.7, P1.7, ...). Each item lands as its own commit with tests and, where it changes what the engine
 predicts, a `findings.md` entry. Items should *replace* special cases, not add to them.
 
 **Generality rule (non-negotiable):**
@@ -33,7 +33,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
      solver-level, Python only: certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter stack
      with the residual multiplier frozen.
-   Coverage of new primitives: item 8.
+   Coverage of new primitives: P0.8.
 3. **Nondegeneracy through primitives** (workstream F):
    - positivity lemmas that compose at init;
    - analyticity plus engine-generated interval certificates checked in Lean for training
@@ -134,7 +134,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         sound from the Ż theorem.
       - `provenance.py` carries the *size* of each transpose-built part, not only whether it exists.
       - Should explain engine finding 7 (readouts need the spectral reading: their input change is mostly built
-        through W_outᵀ) and finding 8 (tied blocks). Should fix item 5's tied heads and shared QK, and the
+        through W_outᵀ) and finding 8 (tied blocks). Should fix P0.5's tied heads and shared QK, and the
         rank-deficient shared weights in grouped / multi-query attention, which the spectral reading overstates
         by ~√r.
    2. **Rectangular weights and per-head blocks in the master theorem.**
@@ -164,7 +164,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         - make P_eff a derived or measured frontend input (it is S_qq w / γ², a property of the data covariance and the
           backward signals);
         - reconcile w = P_eff γ² / S_qq (the summed gradient entry is √P_eff times the test use's own contribution)
-          with the batch axis of `sde.py` (item 13): the identity is exact in the model;
+          with the batch axis of `sde.py` (P2.13): the identity is exact in the model;
         - the linear regime (unbounded step x / ε) as a Lean theorem (`positions_step_bound` covers |s| ≤ 1; needs
           Gaussian fourth moments), low priority.
    4. **Limits along axes other than width.** Every Lean limit is a width limit; round 6 (T1) added depth limits for the
@@ -235,7 +235,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - whether the witness is nondegenerate.
    4. **Formalization map.** For each Lean area, which engine computation or stated assumption it verifies, through
       which bridge (claims, rule model, differential test, TP comparison). Areas that verify nothing the engine uses
-      are labelled research. Input to the maintenance pass (item 9).
+      are labelled research. Input to the maintenance pass (P0.9).
    5. **Rule-model drift** (2026-10-03, T5). `rules.forward` now adds a grown-part change term for a pretrained random
       weight (a weight with sigma, no mu and a grown part: a live update of the grown size with the input unchanged). The
       Lean rule model (`Rules/Model.lean`, `Proofs/RuleCheck/{Forward,Lower}.lean`: `forward_linear_init_*`) has no such
@@ -405,7 +405,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **The earliest measurable confinement is not the best switch** (anytime eval, d_model 128, 3 seeds, findings
       2026-10-03): forced switch at 100 / 140 (the derived detector) / 175 / 250 gives gaps to tuned cosine at 8000 of
       +0.020 / +0.016 / +0.013 / +0.013. After the switch eta = eta0 sqrt(t0 / t): a later switch is a higher lr level.
-      The long-horizon gap is the level question (item 7: T6's level sweep), not detection timing. The switch time
+      The long-horizon gap is the level question (P1.7: T6's level sweep), not detection timing. The switch time
       matters only through the level (a later switch is a different eta0), not through a transient (T6). Decide whether
       the detector should wait (a derived "settled" criterion: statistic at its null-implied floor, not its first 3-sd
       crossing) or whether the level should be set another way; cheap test: the same eval across r_eps.
@@ -438,7 +438,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       26 / 52 / 74 and 4.7 / 6.1 / 6.3 from the measured spectra (GPU task);
     - Muon's effective rank, set by the decay of the gradient's singular spectrum (`Orthogonal` assumes a
       flat spectrum over min(R, fans), `calculus.FLAT_SPECTRUM`; findings 2026-10-02), like SOAP's spread;
-    - gamma (item 7);
+    - gamma (P1.7);
     - attention's effective number of keys K_eff = 1 / sum_k p_k^2: the softmax / attend rules assume spread
       attention (K_eff ~ keys, `assumptions.SPREAD_ATTENTION`); sharp heads and attention sinks at long
       context have K_eff ~ O(1), where the rules under-estimate (findings 2026-10-02, spread attention).
@@ -503,7 +503,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 21. SOAP's spread: derived from the gradient covariance's spectral decay (2026-10-03, T7: `Rotated(decay=...)`,
     `gradient_spectrum`; spread = clip(2 (1 − a), 0, 1), asymptotic: over a 4x range of widths the apparent spread is a
     local slope between 2 (1 − a) and 1). Open: the decays a_out, a_in themselves, which are structural inputs from the
-    probe (item 12). SOAP's measured (0.75, 0.2) is not predicted: inverted through the model it gives asymptotic spreads
+    probe (P2.12). SOAP's measured (0.75, 0.2) is not predicted: inverted through the model it gives asymptotic spreads
     (0.63, 0), a hypothesis for the GPU run.
 22. SOAP's rank-one rule needs eps / ||G||_F above float32's noise (findings 2026-10-02; the conformance failure was
     the harness's base eps 1e-12, now `validate.BASE_EPS = 1e-4`; SOAP passes). Stated as

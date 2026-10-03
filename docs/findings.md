@@ -6,6 +6,9 @@ rules. Newest first. Each entry says what is established and what is not.
 ## Current beliefs (summary; updated 2026-10-01, after the audit and hardening)
 
 The dated log below is the record; this section is what is currently believed, and how firmly.
+**Note on currency:** entries dated 2026-10-02 and 2026-10-03 (cloud wave 1, formalization rounds 4-6, the frontier work,
+the cross-architecture reruns) exist below and are not reflected in this summary yet; the summary is refreshed separately
+(todo P2.17c). Read the newest entries first where they differ.
 **Note on scale:** experiments before commit dc7c72e (2026-10-01) ran with embeddings at RMS
 1/sqrt(V) (an executor bug, now fixed). Results marked *pre-fix* need a rerun before they are relied on.
 
@@ -54,8 +57,10 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Alignment derived from the graph (TP bookkeeping, in progress).
 - Rule-level verification and the Master Theorem (in progress).
 - Cross-architecture (2026-10-02, 3 seeds): anytime beats Prodigy / AdamG everywhere; within 0.01-0.04 of the best
-  tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA (frozen base derived as trained is the suspect; frozen
-  parameters are now derived as such, rerun pending).
+  tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA. The frozen base was the suspect; **resolved 2026-10-03:** the
+  rerun with frozen parameters derived as such reproduces the gap (+0.208 / +0.222 at widths 256 / 1024), so it is not the
+  frozen base, and not A's init either; the cause is open (see "2026-10-03 — Cross-architecture queue 2: the LoRA gap is
+  not the frozen base" and the LoRA entry of cloud task T5).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
@@ -2728,7 +2733,7 @@ per-step change (one optimizer step with the engine's rules) is compared with th
   measurement.
 
 **Formal verification** (`formal/`, Lean 4.34.1 + Mathlib v4.34.1):
-- `tensor_engine/claims.py` is the single source. The rules compute their gains from each claim's
+- `tensor_engine/claims/` (then one module, `claims.py`; now a package) is the single source. The rules compute their gains from each claim's
   coefficients, and the Lean statements are generated from the same coefficients.
 - Proved without sorry (axioms: propext, Classical.choice, Quot.sound only):
   - the mean-plus-noise sum identity E[(sum (m + xi_j))^2] = K^2 m^2 + K s^2, behind every
@@ -3986,7 +3991,7 @@ between settings (~0.086 / 0.052 / 0.044). (Best-lr picks here are single-seed; 
 
 ## 2026-09-30 — Prodigy in engine coordinates: d becomes width-invariant; its level is the gap
 
-`tensor_engine/prodigy.py` (ScaledProdigy, identical to reference Prodigy when all scales are 1)
+`experiments/prodigy.py` (then `tensor_engine/prodigy.py`; ScaledProdigy, identical to reference Prodigy when all scales are 1)
 and `experiments/param_free.py`: engine-initialised CompleteP-style transformer, TinyStories
 bytes, 2M tokens, batch 16x128, 4 blocks, one seed. Eval loss:
 
