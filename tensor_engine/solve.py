@@ -45,6 +45,7 @@ constraints and assumptions and computes backward (gradient) scales.
 from __future__ import annotations
 
 import itertools
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import reduce
@@ -372,10 +373,33 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
     return names
 
 
+_solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
+
+
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
     """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given
     rates (log-sizes proportional to them).
+
+    Within one `derive` call, a solve whose inputs equal an earlier one's (`derive` solves, then solves the same
+    problem again with ``couplings=True``) returns that solution: the key is the exact content of every input (rows,
+    variables, order, axis, pins: frozen dataclasses of Fractions), so a hit is the same LP, and a copy is returned
+    (callers add entries to the solution). The memo lives for the one `derive` call (`_solve_memo`); outside
+    `derive`, nothing is remembered.
+    """
+    memo = _solve_memo.get()
+    if memo is None:
+        return _lexicographic_max(rows, variables, order, axis, pinned)
+    key = (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
+           axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()))
+    if key not in memo:
+        memo[key] = _lexicographic_max(rows, variables, order, axis, pinned)
+    return dict(memo[key])
+
+
+def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
+                       pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
+    """The LPs of `_solve_axis`.
 
     One LP per ordered variable over the same constraints (about two nonzeros per row), so the constraint matrix is
     built once, sparse, and only the objective and the bounds change. `scipy.optimize.milp` without integrality is
@@ -452,6 +476,15 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     use) or "zero". Parameters declared ``zero_init`` in the graph are zero-initialised. A pretrained frozen
     parameter (`Graph.freeze(pretrained=...)`) takes its init from its pretraining derivation unless given here.
     """
+    token = _solve_memo.set({})
+    try:
+        return _derive(graph, assumptions, init_independent_of, init)
+    finally:
+        _solve_memo.reset(token)
+
+
+def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+            init: dict[str, Mono | str] | None) -> Derivation:
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
     derived_with = (tuple(init_independent_of), dict(init or {}))
