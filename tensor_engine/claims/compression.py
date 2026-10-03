@@ -217,6 +217,62 @@ KEYMASK_VISIBLE_COUNTS = Claim(
 CLAIMS = (BLOCK_SOFTMAX_WEIGHTS, BLOCK_SOFTMAX_DERIVATIVE, CONVEX_MEAN_PLUS_NOISE, SINK_SOFTMAX_NORMALISATION,
           KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS)
 
+# ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`) -----------------------------------
+
+_TIES = "a sum of terms can cancel at ties (equal exponents with opposite signs); attained generically"
+_SPREAD = ("read with spread weights (each ~ 1/size, the rules' assumption); attained at uniform weights for values not "
+           "concentrated on their mean, smaller for a sharp softmax")
+_ALIGNED = "assumed alignment (activation_alignment aligned): the weights' and values' changes act coherently"
+_POOL_VALUES = ("the values' gradient p_j g, its weight read spread (SPREAD_POOLING); exactly g / n at uniform "
+                "weights, larger for a sharp pooling")
+
+ATTAINS_ENTRIES = {
+    # ----- pool -----
+    ('pool', 'forward', 'convex_mean_plus_noise', 0, 'x0'):
+        'upper_only: the common part rests on value_independence beta (an assumption)',
+    ('pool', 'forward', 'convex_mean_plus_noise', 1, 'x0'): 'lower: convex_mean_plus_noise',   # sum w^2 >= 1/n
+    ('pool', 'backward', 'block_softmax_weights', 0, 'in0: g'): 'lower: block_softmax_weights',
+    ('pool', 'backward', 'block_softmax_derivative', 0, 'in0: g'): 'upper_only: ' + _POOL_VALUES,
+    ('pool', 'backward', 'passthrough', 0, 'in0: g'): 'upper_only: ' + _POOL_VALUES,
+    ('pool', 'backward', 'block_softmax_derivative', 0, 'in1: g+x0'): "upper_only: the logits' gradient " + _SPREAD,
+    ('pool', 'param_activation', 'block_softmax_derivative', 0, 'x0'):
+        "upper_only: the bias gradient is the logits' " + _SPREAD,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+dx1+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx0+gain+mu'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'dx1+gain+x0'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 0, 'gain+mu+x0'): 'upper_only: ' + _ALIGNED,
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+dx1+gain'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx0+gain+mu'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'dx1+gain+x0'): 'exact',
+    ('pool', 'delta', 'equicorrelated_sum', 1, 'gain+mu+x0'): 'exact',
+    ('pool', 'delta', 'mul_delta', 0, 'dx1+gain+x0'): 'upper_only: aligned pooling changes; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 0, 'gain+mu+x0'): 'upper_only: aligned pooling changes; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 1, 'dx0+gain'): 'upper_only: aligned pooling changes; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 2, 'dx0+dx1+gain'): 'upper_only: second-order term; ' + _TIES,
+    ('pool', 'delta', 'mul_delta', 2, 'dx0+gain+mu'): 'upper_only: second-order term; ' + _TIES,
+    # ----- keymask: the identity on the visible scores -----
+    ('keymask', 'forward', 'keymask_restriction', 0, 'x0'): 'exact',
+    ('keymask', 'delta', 'keymask_restriction', 0, 'dx0'):
+        'upper_only: exact on the visible scores while a top-k selection is held fixed (SELECTION_FIXED)',
+    ('keymask', 'backward', 'keymask_restriction', 0, 'in0: g'): 'exact',
+    # ----- sink_softmax -----
+    ('sink_softmax', 'forward', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
+    ('sink_softmax', 'delta', 'block_softmax_derivative', 0, 'dx0'): "upper_only: the weights' change " + _SPREAD,
+    ('sink_softmax', 'delta', 'passthrough', 0, 'mu'):
+        ("upper_only: the sink's own update moves each weight by -p_k p_sink db, read with spread weights; a training "
+         "statement (one step's update)"),
+    ('sink_softmax', 'backward', 'block_softmax_derivative', 0, 'in0: g'): "upper_only: the scores' gradient " + _SPREAD,
+    ('sink_softmax', 'param_activation', 'convex_mean_plus_noise', 0, '1'):
+        "upper_only: the weighted mean of the weights' gradient is coherent only once training aligns it",
+    ('sink_softmax', 'param_activation', 'convex_mean_plus_noise', 1, '1'): 'lower: convex_mean_plus_noise',
+    ('sink_softmax', 'param_activation', 'sink_softmax_normalisation', 0, '1'): 'lower: sink_softmax_normalisation',
+    # ----- stop_gradient: the identity forward -----
+    ('stop_gradient', 'forward', 'passthrough', 0, 'x0'): 'exact',
+    ('stop_gradient', 'delta', 'passthrough', 0, 'dx0'): 'exact',
+}
+
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
