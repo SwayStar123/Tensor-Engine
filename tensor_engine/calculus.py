@@ -306,7 +306,8 @@ class Orthogonal(Transform):
     rank one-like (entries sqrt(R) / n for a square matrix, a sum of R outer products), R >> width the flat
     full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
     makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
-    "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
+    "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping
+    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
     Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
