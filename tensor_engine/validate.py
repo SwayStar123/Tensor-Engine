@@ -51,14 +51,15 @@ class ConformanceCase:
     """How to measure one primitive (`Primitive.conformance_case`): a small graph using it, measured by `conformance`
     along each of ``axes`` under each optimizer of ``optimizers`` (names from `calculus.transform_named`, so the case
     holds no torch objects), with a tolerance on |measured - engine| and the known, explained deviations
-    (``expected``: {(quantity, tensor or parameter name): reason}). ``kwargs`` go to `conformance` (base sizes,
+    (``expected``: {(quantity, tensor or parameter name): reason}, or {(axis, quantity, name): reason} for a deviation
+    along one axis only). ``kwargs`` go to `conformance` (base sizes,
     ratios, batch, seq, seeds, gradient_scale, ...)."""
     graph: object                                   # () -> Graph
     axes: tuple[str, ...] = ("width",)
     optimizers: tuple[str, ...] = ("adam", "muon")
     tol: float = 0.25
     kwargs: tuple = ()                              # ((key, value), ...) for `conformance`
-    expected: tuple = ()                            # (((quantity, name), reason), ...)
+    expected: tuple = ()                            # (((quantity, name) or (axis, quantity, name), reason), ...)
 
     def run(self, axis: str, optimizer) -> list[str]:
         """The checks off by more than the tolerance and not expected (empty: the case conforms)."""
@@ -66,7 +67,8 @@ class ConformanceCase:
         known = {key for key, _ in self.expected}
         if not checks:
             return ["no checks measured"]
-        return [str(c) for c in checks if abs(c.error) > self.tol and (c.quantity, c.name) not in known]
+        return [str(c) for c in checks if abs(c.error) > self.tol and (c.quantity, c.name) not in known
+                and (axis, c.quantity, c.name) not in known]
 
 
 class _Ones(dict):

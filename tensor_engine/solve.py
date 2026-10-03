@@ -54,7 +54,7 @@ import numpy as np
 from scipy.optimize import linprog
 
 from . import primitives, rules
-from .assumptions import Beta, GradientScale, Stated, Structure
+from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .param_geometry import ParamGeometry, param_geometry
@@ -992,20 +992,84 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
               ctx: _EvalContext) -> dict[Tensor, Mono | None]:
+    """Gradient scale of every tensor (the max of its consumers' contributions).
+
+    Two facts of the unrolled network that a representative block's single consumer does not show:
+    * a tensor computed outside a stream's block and read by an op inside it (e.g. a global KV read by every decoder
+      block, a conditioning vector read by every block) is read once per block: its gradient sums that op's
+      contribution over the stream's depth (`_repeated_reads`);
+    * every stream op's output stands for the stream at a typical layer, so it carries the stream's single gradient
+      (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
+      the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
+      update passing the stream's gradient on to the tensor it writes)."""
+    repeated = _repeated_reads(graph, ctx.assumptions)
+    stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
+    streams: dict[str, Mono] = {}
+    for _ in range(MAX_STREAM_ITERATIONS):
+        grad = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams)
+        updated: dict[str, Mono] = {}
+        for op, stream in stream_of.items():
+            values = [v for v in (updated.get(stream), grad[op.output]) if v is not None]
+            if values:
+                updated[stream] = mono_max(values)
+        if updated == streams:
+            return grad
+        streams = updated
+    ctx.issues.append(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "
+                      f"{streams}")
+    return grad
+
+
+def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict):
+    """One reverse sweep of `_backward`, with the streams' gradients of the previous sweep (``streams``)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
         contributions[t].append(ONE)   # d(loss)/d(logits) is O(1)
     grad: dict[Tensor, Mono | None] = {}
     for op in reversed(graph.ops):
-        g = mono_max(contributions[op.output])
+        typical = streams.get(stream_of[op]) if op in stream_of else None
+        g = mono_max(contributions[op.output] + ([typical] if typical is not None else []))
         grad[op.output] = g
         if g is None:
             continue
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if "factor" in op.attrs else None
-        for t, gx in zip(op.inputs, rules.backward(op, [fwd[t] for t in op.inputs], g, p, factor, ctx.assumptions)):
-            contributions[t].append(gx)
+        gxs = rules.backward(op, [fwd[t] for t in op.inputs], g, p, factor, ctx.assumptions)
+        for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
+            gains = repeated.get((id(op), i))
+            contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
     for t in graph.tensors.values():
         if t.producer is None:
             grad[t] = mono_max(contributions[t])
     return grad
+
+
+def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]:
+    """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
+    (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
+    stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
+    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
+    once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
+    multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
+    (``gradient_scale`` "init": each block's own random weights), else the depth coherence of the blocks' shared
+    direction (``depth_alignment``, diluted by the stream's dilution), as for the blocks' updates (`rules.sum_gains`,
+    claims.EQUICORRELATED_SUM). Any other stream tensor is left out: a stream op's output stands for the stream at one
+    typical layer, read once per layer."""
+    from .roles import blocks
+    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else a.depth_alignment
+    out: dict[tuple[int, int], list] = {}
+    for block in blocks(graph).values():
+        start = block.stream.producer
+        gains = rules.sum_gains(primitives.of(start).stream_depth(start), how,
+                                start.attrs.get("dilution", graph.depth_dilution))
+        history = primitives.of(start).keeps_history(start)
+        inside = {op.output for op in block.ops}
+        for op in block.ops:
+            for i, t in enumerate(op.inputs):
+                if t.producer is not None and _in_stream(t.producer):
+                    if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
+                        continue
+                elif t in inside:
+                    continue
+                out[(id(op), i)] = gains
+    return out
