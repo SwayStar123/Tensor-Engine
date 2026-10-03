@@ -231,7 +231,11 @@ def _instrument():
                 rec.depth -= 1
 
             def tag(v):
+                # a componentwise max of claim terms (`mono_max` of terms growing along different axes, e.g. a
+                # matrix whose fans grow along different axes) comes from every term it dominates
                 claims = (sorted({(c, i) for c, i, w in rec.helper_outputs if w == v})
+                          or sorted({(c, i) for c, i, w in rec.helper_outputs
+                                     if isinstance(w, Mono) and isinstance(v, Mono) and w.le(v)})
                           or sorted(set(rec.helper_coefs)))
                 axis = f"{_SYM}gain{rec.counter}"
                 rec.counter += 1

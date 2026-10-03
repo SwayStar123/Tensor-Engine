@@ -40,6 +40,39 @@ def linear(x: torch.Tensor, w: torch.Tensor, n_out: int, n_in: int, factor: floa
     return out * factor
 
 
+def grouped(x: torch.Tensor, w: torch.Tensor, n_group: int, n_out: int, n_in: int, batched: bool,
+            factor: float = 1.0) -> torch.Tensor:
+    """A stack of independent matrices w (*group, *out, *in): y[..., g, o] = sum_i w[g, o, i] x[..., g, i] (batched:
+    x's ``n_group`` dims just before its ``n_in`` feature dims) or x[..., i] (broadcast), times the fused factor.
+    Output (..., *group, *out)."""
+    group, out = w.shape[:n_group], w.shape[n_group:n_group + n_out]
+    matrix = w.reshape(group.numel(), out.numel(), -1)                       # (G, O, I)
+    if batched:
+        flat = x.reshape(*x.shape[:x.dim() - n_group - n_in], group.numel(), -1)    # (..., G, I)
+        y = torch.einsum("...gi,goi->...go", flat, matrix)
+    else:
+        flat = x.reshape(*x.shape[:x.dim() - n_in], -1)                     # (..., I)
+        y = torch.einsum("...i,goi->...go", flat, matrix)
+    return y.reshape(*y.shape[:-2], *group, *out) * factor
+
+
+def route(scores: torch.Tensor, values: torch.Tensor, k: int, normalize: bool = True, scale: float = 1.0,
+          bias: torch.Tensor | None = None) -> torch.Tensor:
+    """Top-k routing: scores (..., N), values (..., N, *d). Per position the k members with the largest
+    ``scores + bias`` (the bias, if any, changes the selection only and gets no gradient); their weights are the
+    scores (divided by their sum if ``normalize``) times ``scale``; out (..., *d) = sum of weight x value over them."""
+    lead = scores.dim() - 1
+    flat = values.reshape(*values.shape[:lead + 1], -1)                      # (..., N, D)
+    biased = scores if bias is None else scores + bias.detach()
+    index = biased.detach().topk(k, dim=-1).indices                          # (..., k)
+    weights = scores.gather(-1, index)
+    if normalize:
+        weights = weights / weights.sum(-1, keepdim=True)
+    chosen = flat.gather(lead, index.unsqueeze(-1).expand(*index.shape, flat.shape[-1]))   # (..., k, D)
+    out = (weights.unsqueeze(-1) * chosen).sum(lead) * scale
+    return out.reshape(*out.shape[:-1], *values.shape[lead + 1:])
+
+
 def bias(x: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     return x + b
 

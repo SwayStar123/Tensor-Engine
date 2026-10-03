@@ -101,7 +101,7 @@ def linear_backward_adjoint_identity : Prop :=
 
 /-- The gradient w.r.t. the input of a random linear map (`Ops.linearT`: (linearT k W g)_j = (sum_i g_i W_ij) * k, the executed backward). Hypotheses (exactly what the proof uses): column j's entries W_ij in L^2, pairwise orthogonal over i (E[W_ij W_i'j] = 0 for i != i', e.g. uncorrelated with mean zero), second moment s^2; the incoming gradient g_i random in L^2, and the column vector (W_ij)_i independent of the gradient vector (g_i)_i (the proof uses only the factorisation E[W_ij W_i'j g_i g_i'] = E[W_ij W_i'j] E[g_i g_i'] that this implies). That last hypothesis is the standard gradient-independence assumption, now explicit: in a real network g is computed from a forward pass that used W, so it holds only approximately (exact in the wide limit, an assumption at finite size); it is the init statement, the training case is the aligned claim. A fixed g (the round-1 statement, with independent mean-zero W_ij: the corollary `linear_backward_random_independent`) is the special case. Then E[(linearT k W g)_j^2] = k^2 s^2 sum_i E[g_i^2]. With m = N^f outputs (the sum's length), g of RMS N^g, s = N^sigma and k = N^factor, the gradient's scale exponent is sigma + f/2 + g + factor.
     Used by: rules.backward (linear, random part: CLT over fan_out).
-    Read by (generated): primitives.linear.Linear.backward. -/
+    Read by (generated): primitives.linear.Linear.backward, primitives.grouped.Grouped.backward. -/
 def linear_backward_random_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m n : ℕ) (k s : ℝ) (W : Fin m → Fin n → Ω → ℝ) (g : Fin m → Ω → ℝ) (j : Fin n),

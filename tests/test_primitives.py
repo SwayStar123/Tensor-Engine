@@ -49,7 +49,8 @@ def test_declared_claims_are_the_ones_the_module_reads(kind):
     primitive = primitives.PRIMITIVES[kind]
     module = sys.modules[type(primitive).__module__]
     held = {name for name, value in vars(module).items() if isinstance(value, Claim)}
-    by_name = {a.forward_claim for a in activations.ACTIVATIONS.values()} if kind == "act" else set()
+    by_name = ({name for a in activations.ACTIVATIONS.values()
+                for name in (a.forward_claim, a.lipschitz_claim, a.backward_claim)} - {None} if kind == "act" else set())
     assert held <= set(primitive.claims) <= held | by_name     # act reads the activations' claims by name
     assert all(isinstance(getattr(claims, name), Claim) for name in primitive.claims)
 
