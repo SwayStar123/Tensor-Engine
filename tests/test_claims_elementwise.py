@@ -23,13 +23,9 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_ADJOINT, ACT_BOUNDE
                                   NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, RESHAPE_FORWARD,
                                   RESIDUAL_BACKWARD, RESIDUAL_FORWARD,
                                   SUM_OF_MEAN_PLUS_NOISE)
+from tensor_engine.primitives.norm import l2_shift as _l2_shift
 from tests.patching import patch_claim
 from tests.models import attention_block, deep_transformer, hdit_graph, mlp, transformer
-
-try:  # after the primitive registry the helper lives with its primitive; rules keeps a shim until then
-    from tensor_engine.primitives.norm import l2_shift as _l2_shift
-except ImportError:
-    _l2_shift = rules._l2_shift
 
 F = Fraction
 ONE = Mono()

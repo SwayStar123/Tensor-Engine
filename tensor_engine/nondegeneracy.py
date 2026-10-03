@@ -495,10 +495,10 @@ def witnesses(run, penalty: dict[str, float] | None = None):
 
 def attains_table() -> dict[tuple, tuple[str, str]]:
     """`claims.positivity.ATTAINS`, read as (op kind, direction, claim or "passthrough", term, role) -> (how, detail):
-    how is "exact", "lower" (detail: the lower-bound claim) or "upper_only" (detail: the reason). {} if absent."""
+    how is "exact", "lower" (detail: the lower-bound claim) or "upper_only" (detail: the reason)."""
     from .claims import positivity
     out = {}
-    for key, value in getattr(positivity, "ATTAINS", {}).items():
+    for key, value in positivity.ATTAINS.items():
         how, _, detail = str(value).partition(":")
         out[key] = (how.strip(), detail.strip())
     return out

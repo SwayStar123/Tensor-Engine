@@ -207,8 +207,7 @@ def test_every_witness_row_is_in_the_positivity_table(results):
     """Integration with `claims.positivity.ATTAINS`: every claim term a witness path relies on has an entry, and the
     row's term picks exactly one role of it (its dependence on the op's inputs)."""
     table = nd.attains_table()
-    if not table:
-        pytest.skip("claims.positivity.ATTAINS not present yet")
+    assert table
     upper_at_init = set()
     for name, (derivation, sets) in results.items():
         for ws in sets:

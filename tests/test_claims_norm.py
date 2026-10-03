@@ -10,13 +10,9 @@ from tensor_engine import Graph, Mono, rules
 from tensor_engine.claims import (L2_NORM_BACKWARD, L2_NORM_BACKWARD_ADJOINT, L2_NORM_OUTPUT, RMS_NORM_BACKWARD,
                                   RMS_NORM_BACKWARD_ADJOINT, RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM)
 from tensor_engine.graph import total_size
+from tensor_engine.primitives.norm import l2_shift as _l2_shift
 from tests.models import hdit_graph, transformer
 from tests.patching import patch_claim
-
-try:  # after the primitive registry the helper lives with its primitive; rules keeps a shim until then
-    from tensor_engine.primitives.norm import l2_shift as _l2_shift
-except ImportError:
-    _l2_shift = rules._l2_shift
 
 F = Fraction
 X, G, SIGMA = Mono.of(width=F(1, 3)), Mono.of(width=F(-1, 2), depth=F(1, 5)), Mono.of(width=F(-1, 4))
