@@ -16,8 +16,12 @@ material"):
 - proofs live in `formal/TensorEngine/Proofs/<Area>.lean` (shared lemmas: `Proofs/Common.lean`); area ops
   in `formal/TensorEngine/Ops/<Area>.lean` (bridged to ℝ in `OpsReal/<Area>.lean`, evaluated by the
   `primcheck_<area>` exe, `formal/PrimCheck/<Area>.lean`);
-- `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or any `sorryAx`
-  (per area: `pytest tests/test_claims.py -k <Area>`).
+- `tests/test_claims.py` fails on a stale generated file, a claim without a proof, or a proof depending on any axiom
+  other than propext / Classical.choice / Quot.sound (so also `sorryAx` and `Lean.ofReduceBool` from `native_decide`;
+  per area: `pytest tests/test_claims.py -k <Area>`). The scan is one batched `lake build` of every
+  `TensorEngine.Axioms.*` module; `test_lake_build_everything` also fails on a `declaration uses 'sorry'` warning, and a
+  reachability test fails on any `.lean` file under `formal/TensorEngine` that no lake root imports (otherwise it is
+  never built or scanned). Known orphan, compiles, deferred: `Proofs/AttentionLimit/NetGenEq.lean` (todo P0.9).
 
 An item is checked off only when **all** of the following hold:
 1. the claim is in `tensor_engine/claims/<area>.py`;
@@ -252,6 +256,14 @@ Not done:
   reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
   order has x* as its lexicographic maximum with the same values. Not covered: the alternatives' optimality for their
   orders (verified in Python only) and their effects (`evaluate`). Findings: docs/findings.md (2026-10-03, uniqueness)
+- [x] Certificate files, as emitted since the maintenance pass (L1): each witness and ray is its own `def`
+  (`u<k>_w<j>`, `u<k>_r<j>`) with a sparse point `dense n [(i, v), ...]`; `checks` is derived from `unique_checks`
+  (`all_check_of_unique rfl unique_checks`: `uniqueOk` includes `check u.lp`, so each certificate is checked once);
+  the per-file `rejects_*` re-checks are gone and the negative controls live once, on a two-variable toy, in
+  `Proofs/Solver/Check.lean` (`Controls`: `rejects_raised`, `rejects_lowered`, `rejects_self_witness`,
+  `rejects_lex_dual`). Python still rejects the same controls for every derivation when it renders a file. The
+  `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `envelopes_exact`, `unique`,
+  `*_identity_holds`) are unchanged. Generator: `python -m tensor_engine.claims.solver_certificates --write`.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
