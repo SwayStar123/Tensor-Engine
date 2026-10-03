@@ -28,7 +28,8 @@ def test_area_and_claims_registered():
     assert AREAS["Coefficients"] is coefficients
     for name in ("coefficient_certificate", "atom_sqrt_enclosure", "atom_pi_enclosure", "atom_cdf_enclosure",
                  "atom_arctan_enclosure", "coef_algebraic_analytic", "cross_entropy_uniform_gradient",
-                 "relu_shift_tail_lower", "gaussian_regression", "adam_step_lower", "adam_step_half"):
+                 "relu_shift_tail_lower", "gaussian_regression", "adam_step_lower", "adam_step_half",
+                 "fixed_norm_output_lower"):
         assert name in CLAIMS
     assert coefficients.EXTRA_THEOREMS == tuple(f"Coefficients.{n}.nonzero" for n in CERTIFIED)
 
@@ -204,8 +205,9 @@ def test_lean_atoms_and_proofs_are_registered():
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients.lean").read_text(encoding="utf-8")
     atoms = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients" / "Atoms.lean").read_text(encoding="utf-8")
     check = (FORMAL / "TensorEngine" / "Proofs" / "Coefficients" / "Check.lean").read_text(encoding="utf-8")
-    for name in ("atom_cdf_enclosure", "atom_arctan_enclosure"):
+    for name in ("atom_cdf_enclosure", "atom_arctan_enclosure", "fixed_norm_output_lower"):
         assert f"theorem {name}_identity_holds" in proofs
+    assert "import TensorEngine.Proofs.Coefficients.FixedNorm" in proofs
     assert "| cdf (m : Nat)" in check and "| arctan" in check and "ActLower.cdfOk m arg.lo arg.hi" in check
     assert "ActLower.cdfOk_sound" in atoms and "theorem arctan_lower" in atoms
 
@@ -283,7 +285,8 @@ def test_readout_through_a_non_monotone_activation_is_not_certified(name, act):
 
 def test_certified_target_count():
     certified = sum(1 for n in CERTIFIED for t in _cert(n)[2] if t.certified)
-    assert certified == 74           # 68 before the readout rows (round 3)
+    assert certified == 80           # 68 before the readout rows (round 3), 74 after them, 80 with the fixed-dim norms and the
+    #                                  final block's MLP and W_o (fixed_norm_output_lower, norm / residual backward)
 
 
 # --- the formulas the readout certificates compose (Gaussian regression, the orthant probability, the Adam bound) ---

@@ -89,4 +89,14 @@ def adam_step_lower_identity : Prop :=
 def adam_step_half_identity : Prop :=
   ∀ g ε : ℝ, 0 ≤ ε → 0 < |g| → ε ≤ |g| → 1 / 2 ≤ |g / (|g| + ε)|
 
+/-- For d coordinates x_0, ..., x_{d-1} on a probability space (measurable; only x_0 is constrained: x_0 ~ N(0, v), v > 0; the others arbitrary, e.g. dependent), ms = (1/d) sum_i x_i^2, eps >= 0 and any 0 < delta < 1: E[ms / (ms + eps)] >= (1 - delta) (1 - sqrt(2 d t / (pi v))), t = eps (1 - delta) / delta. ms / (ms + eps) is the mean square of the normalised output over the d coordinates for a gain of 1 (`rms_norm_output`, exact), so a norm over a fixed dimension has output mean square g^2 E[ms / (ms + eps)] >= g^2 (that bound), and at most g^2 (the ratio is below 1). Proof: ms > t implies ms / (ms + eps) >= 1 - delta; ms <= t implies x_0^2 <= d ms <= d t, an interval of length 2 sqrt(d t) on which the density of N(0, v) is at most 1 / sqrt(2 pi v), so P(ms <= t) <= 2 sqrt(d t) / sqrt(2 pi v) = sqrt(2 d t / (pi v)). Exact. The bound decreases in v, so a lower bound on the coordinates' variance gives a valid bound. For the certificates, x are the coordinates of a linear map's output over the fixed dim (iid N(0, v) given the input in the width limit: assumption `gp_limit`).
+    Used by: claims.coefficient_certificates (nondegeneracy: the limiting coefficient of each witness path's attained term is nonzero; not routed into a rule): an RMS norm over a FIXED number d of coordinates (qk-norm over head_dim): the mean square of its output stays random (coefficient_certificates: _forward, norm). -/
+def fixed_norm_output_lower_identity : Prop :=
+  ∀ (Ω : Type) [MeasurableSpace Ω] (P : Measure Ω) [IsProbabilityMeasure P]
+    (d : ℕ) (hd : 0 < d) (v ε δ : ℝ) (x : Fin d → Ω → ℝ),
+    0 < v → 0 ≤ ε → 0 < δ → δ < 1 → (∀ i, Measurable (x i)) →
+    P.map (x ⟨0, hd⟩) = gaussianReal 0 v.toNNReal →
+      (1 - δ) * (1 - Real.sqrt (2 * d * (ε * (1 - δ) / δ) / (Real.pi * v))) ≤
+        ∫ ω, Ops.meanSquare d (fun i => x i ω) / (Ops.meanSquare d (fun i => x i ω) + ε) ∂P
+
 end TensorEngine

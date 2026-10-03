@@ -10,6 +10,7 @@
 import TensorEngine.Generated.Coefficients
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Coefficients.Readout
+import TensorEngine.Proofs.Coefficients.FixedNorm
 import TensorEngine.Proofs.Coefficients.MlpSgd
 import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpMuon
@@ -302,6 +303,12 @@ theorem gaussian_regression_identity_holds : gaussian_regression_identity :=
 theorem adam_step_lower_identity_holds : adam_step_lower_identity := Coefficients.adam_step_lower
 
 theorem adam_step_half_identity_holds : adam_step_half_identity := Coefficients.adam_step_half
+
+/-! ### The fixed-dimension norm lemma (Proofs/Coefficients/FixedNorm.lean) -/
+
+theorem fixed_norm_output_lower_identity_holds : fixed_norm_output_lower_identity :=
+  fun _ _ _ _ d hd v ε δ x hv hε hδ0 hδ1 hx h0 =>
+    Coefficients.fixed_norm_output_lower d hd v ε δ hv hε hδ0 hδ1 x hx h0
 
 /-! ### The certified derivations (`claims.coefficient_certificates.CERTIFIED`) -/
 

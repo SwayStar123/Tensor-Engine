@@ -107,6 +107,8 @@ SQRT_DENOMINATOR = 10 ** 6          # resolution of the sqrt atoms' rational enc
 SIGNIFICANT = 6                     # claimed enclosures: the computed interval rounded outward to this many digits
 PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))
 CDF_TERMS = 30                      # series term pairs of the Phi atoms (`ActLower.cdfOk`: tight to ~1e-12 for |q| <= 4)
+FIXED_NORM_DELTA = Fraction(1, 10)  # `fixed_norm_output_lower`: ms/(ms+eps) >= 1 - delta once ms > t = eps (1 - delta) / delta
+FIXED_NORM_T = (1 - FIXED_NORM_DELTA) / FIXED_NORM_DELTA
 ARCTAN_BOUND = Fraction(15708, 10 ** 4)    # |arctan| <= pi/2 < 1.5708 (Lean's `atomOk .arctan`)
 NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
 NS_BAND = (Fraction(17, 25), Fraction(121, 100))
@@ -463,6 +465,18 @@ def _dominated(a: Mono, b: Mono) -> bool:
     return a != b and all(a.get(ax) <= b.get(ax) for ax in axes)
 
 
+def _q_add(a: Q, b: Q) -> Q | None:
+    """a + b in the limit (nonnegative terms): the sum at equal exponents, the dominant term if one is, None if they are
+    not comparable."""
+    if a.x == b.x:
+        return Q(add(a.e, b.e), a.x)
+    if _dominated(b.x, a.x):
+        return a
+    if _dominated(a.x, b.x):
+        return b
+    return None
+
+
 def q_sub(a: Q, b: Q) -> Q | None:
     """a - b in the limit: the dominant term if one is (the other vanishes), None if b dominates or they are not
     comparable."""
@@ -491,10 +505,11 @@ BOXES: dict[str, tuple[Fraction, Fraction]] = {
     "classes": (Fraction(2), Fraction(2 ** 16)),               # size of a loss input (classes, vocab)
     "keys": (Fraction(1), Fraction(2 ** 16)),                  # attended key positions
     "ns_gain": NS_BAND,                                        # Muon's Newton-Schulz output singular value
+    "blocks": (Fraction(1), Fraction(2 ** 10)),                # blocks of the base depth (stream's upper bound)
 }
 # a typical point, only for the report's float values
 POINT = {"eta": 1e-2, "eps": 0.0, "eps_norm": 1e-12, "std": 1.0, "gain": 1.0, "size": 64.0, "classes": 10.0, "keys": 16.0,
-         "ns_gain": 1.0}
+         "ns_gain": 1.0, "blocks": 12.0}
 
 
 def kind_of(name: str) -> str:
@@ -603,6 +618,10 @@ class Config:
     def mult(self, param: str) -> Q:
         return Q(ONE_E, self.rules[param].multiplier)
 
+    def factor(self, op: Op) -> Q:
+        """The derived multiplier of a residual op's branch (base value 1, the executed default)."""
+        return Q(ONE_E, self.d.factors[op.output.name])
+
     def lr(self, param: str) -> Q:
         return Q(theta("eta"), self.rules[param].lr)
 
@@ -613,7 +632,8 @@ class Config:
 
 # ----- forward (init) -----------------------------------------------------------------------------------------
 
-def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
+def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
+    stream_hi = stream_hi or {}
     k, p = op.kind, op.param.name if op.param is not None else None
     # a residual's lower bound reads only its stream (the branch is orthogonal at init) and attend's only its values
     # (sum_k p_k^2 >= 1 / K for any weights), so the other input may be unavailable; every other reading needs all
@@ -673,8 +693,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
         if op.attrs.get("norm_kind", "rms") != "rms":
             return Unavailable(f"{op.output.name}: l2 norm (no reading)")
         if not any(d.size.axes for d in op.attrs["over"]):
-            return Unavailable(f"{op.output.name}: norm over fixed dims {[d.name for d in op.attrs['over']]}: the "
-                               "mean square over them stays random, so E[g^2 r / (r + eps)] has no closed form")
+            return _fixed_norm_forward(op, x, cfg)
         m = _norm_ratio(x)
         if isinstance(m, Unavailable):
             return Unavailable(f"{op.output.name}: {m.reason}")
@@ -684,16 +703,21 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
         return _reading(g2 * m, g2, law, cites + ("rms_norm_output", "rms_norm_output_lower"), assumptions)
     if k == "stream":
         # the stream at a typical layer: its start plus the branches of the earlier blocks (the residual ops on it),
-        # a centred Gaussian only if all of them are (`forward_readings` marks the streams with another branch)
+        # a centred Gaussian only if all of them are (`forward_readings` marks the streams with another branch);
+        # upper bound: the start's plus the depth sum of the branches (`stream_hi`)
         x = xs[0]
         law = "gaussian" if x.law == "gaussian" and op.output.name not in non_gaussian_streams else "other"
-        return _reading(x.ms, None, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+        return _reading(x.ms, stream_hi.get(op.output.name), law, x.cites + ("residual_forward",),
+                        x.assumptions + ("gp_limit",))
     if k == "residual":
         if op.attrs.get("normalized"):
             return Unavailable(f"{op.output.name}: normalised residual (no reading)")
         x, b = xs
         law = "gaussian" if x.law == "gaussian" and isinstance(b, Reading) and b.law == "gaussian" else "other"
-        return _reading(x.ms, None, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+        hi = None
+        if x.ms_hi is not None and isinstance(b, Reading) and b.ms_hi is not None:
+            hi = _q_add(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)          # E out^2 = E x^2 + a^2 E b^2 (orthogonal)
+        return _reading(x.ms, hi, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
     if k == "reshape":
         return xs[0]
     if k == "softmax":
@@ -706,6 +730,31 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
         return _reading(v.ms * keys.inv(), v.ms_hi, "gaussian" if v.law == "gaussian" else "other",
                         cites + ("attend_mean_plus_noise", "attend_noise_lower"), assumptions + ("value_independence",))
     return Unavailable(f"{op.output.name}: no constant reading for op kind {k!r} yet")
+
+
+def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
+    """A norm over a FIXED number d of coordinates: the mean square r of its input over them stays random, so the output's
+    mean square g^2 E[r / (r + eps)] is not a function of the input's variance alone. Lower bound `fixed_norm_output_lower`
+    (a Lean claim): E[r / (r + eps)] >= (1 - delta) (1 - sqrt(2 d t / (pi v))), t = eps (1 - delta) / delta, when one
+    coordinate is N(0, v), v a lower bound of the coordinates' variance (at the Theta(1) scale; the coordinates of a linear
+    map's output are iid N(0, v) given its input: `gp_limit`). Upper bound: the ratio is below 1, so ms <= g^2. The
+    output is not Gaussian (x_i / sqrt(r + eps)): no law, no E|.|."""
+    over = op.attrs["over"]
+    if any(d.size.axes for d in over):
+        return Unavailable(f"{op.output.name}: norm over a mix of growing and fixed dims")
+    if x.law != "gaussian":
+        return Unavailable(f"{op.output.name}: norm over fixed dims of a {x.law} input: the bound needs a Gaussian "
+                           "coordinate (fixed_norm_output_lower)")
+    if x.ms.x != Mono():
+        return Unavailable(f"{op.output.name}: norm over fixed dims of an input of scale {x.ms.x} (the bound is stated "
+                           "at the Theta(1) scale)")
+    d = cfg.size(over)
+    t = mul(lit(FIXED_NORM_T), theta("eps_norm"))
+    miss = sqrt(mul(lit(2), d.e, t, inv(PI), inv(x.ms.e)))         # P(r <= t) <= sqrt(2 d t / (pi v))
+    lower = Q(mul(lit(1 - FIXED_NORM_DELTA), sub(ONE_E, miss)))
+    g2 = cfg.std(op).sq() if op.param is not None else C(1)
+    cites, assumptions = _merge(x)
+    return Reading(g2 * lower, g2, None, "other", cites + ("rms_norm_output", "fixed_norm_output_lower"), assumptions)
 
 
 def _norm_ratio(x: Reading) -> Q | Unavailable:
@@ -729,11 +778,40 @@ def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
                if op.kind == "residual" and not op.attrs.get("normalized")
                and not (isinstance(out[op.inputs[1].name], Reading) and out[op.inputs[1].name].law == "gaussian")}
         if bad <= non_gaussian:
-            return out
+            break
         non_gaussian |= bad
+    hi = _stream_upper_bounds(cfg, out)
+    return _forward_pass(cfg, frozenset(non_gaussian), hi) if hi else out
 
 
-def _forward_pass(cfg: Config, non_gaussian_streams) -> dict[str, Reading | Unavailable]:
+def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
+    """Upper bound of each stream's mean square, from the first pass (the branches' upper bounds do not read the stream's):
+    E out^2 = start + a^2 sum over the L blocks of the branch moments (`residual_forward`, branches mean zero and
+    uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. A term whose exponent
+    is below the start's vanishes in the limit; none above it (a growing stream) gives no bound."""
+    out: dict[str, Q] = {}
+    for op in cfg.graph.ops:
+        if op.kind != "stream":
+            continue
+        start = readings[op.inputs[0].name]
+        if not isinstance(start, Reading) or start.ms_hi is None:
+            continue
+        total = start.ms_hi
+        count = Q(theta("blocks"), op.attrs["depth"])
+        for res in cfg.graph.ops:
+            if res.kind != "residual" or res.attrs.get("normalized") or Graph.stream_of(res.inputs[0]) is not op.output:
+                continue
+            b = readings[res.inputs[1].name]
+            if total is None or not isinstance(b, Reading) or b.ms_hi is None:
+                total = None
+                break
+            total = _q_add(total, count * cfg.factor(res).sq() * b.ms_hi)
+        if total is not None:
+            out[op.output.name] = total
+    return out
+
+
+def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str, Reading | Unavailable]:
     out: dict[str, Reading | Unavailable] = {}
     for t in cfg.graph.tensors.values():
         if t.producer is not None:
@@ -744,7 +822,7 @@ def _forward_pass(cfg: Config, non_gaussian_streams) -> dict[str, Reading | Unav
         else:
             out[t.name] = Unavailable(f"{t.name}: dense input (its constants are data, not in the configuration)")
     for op in cfg.graph.ops:
-        out[op.output.name] = _forward(op, [out[t.name] for t in op.inputs], cfg, non_gaussian_streams)
+        out[op.output.name] = _forward(op, [out[t.name] for t in op.inputs], cfg, non_gaussian_streams, stream_hi)
     return out
 
 
@@ -807,32 +885,85 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
                        g.assumptions + ("gradient_independence",) + sup_assumption, g.nz,
                        g.abs_cites + sup_cite if abs_ is not None else ())
     if k == "norm":
-        return Unavailable(f"backward through {op.output.name}: norm backward has only an init lower bound "
-                           "(rms_norm_backward_lower_init), no law of the input gradient")
+        return _norm_backward(op, g, fwd, cfg)
+    if k == "residual" and not op.attrs.get("normalized"):
+        # the stream gets dy, the branch factor * dy (`residual_backward`, exact)
+        scale = C(1) if i == 0 else cfg.factor(op)
+        hi = None if g.ms_hi is None else scale.sq() * g.ms_hi
+        abs_ = None if g.abs is None else scale * g.abs
+        return Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
+                       g.abs_cites)
+    if k in ("attend", "softmax", "contract"):
+        return Unavailable(f"backward through {op.output.name}: attention backward is not read: the attention weights are a "
+                           "softmax of Theta(1) scores (not uniform), whose joint law with the values and the output "
+                           "gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K "
+                           "attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)")
     return Unavailable(f"backward through {op.output.name}: no gradient reading for op kind {k!r} yet")
+
+
+def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
+    """Gradient at the input of an RMS norm over a growing dim (n entries), from the gradient g at its output and the input
+    x (one sample): dx_j = u_j / r - x_j T / (n r^3), u = gain * g, T = sum_i u_i x_i, r^2 = ms(x) + eps (`rms_norm_backward`).
+    The radial term is O(n^-1/2) against u_j / r (g independent of x at init: E T^2 = n^2 ... / n, `rms_norm_backward_lower_init`),
+    so dx_j is the centred Gaussian u_j / r in the width limit, with ms = ms(u) / (ms(x) + eps): between ms(u) / (ms_hi(x) + eps)
+    and ms_hi(u) / (ms(x) + eps) (the upper end exactly, as an inequality for every draw: `rms_norm_backward`)."""
+    x = fwd[op.inputs[0].name]
+    if op.attrs.get("norm_kind", "rms") != "rms":
+        return Unavailable(f"backward through {op.output.name}: l2 norm (no reading)")
+    if not all(d.size.axes for d in op.attrs["over"]):
+        return Unavailable(f"backward through {op.output.name}: norm over fixed dims (the radial term is not negligible)")
+    if isinstance(x, Unavailable):
+        return Unavailable(f"backward through {op.output.name}: input: {x.reason}")
+    if g.law != "gaussian" or g.ms_hi is None:
+        return Unavailable(f"backward through {op.output.name}: needs a Gaussian gradient with an upper bound")
+    if x.ms_hi is None or x.ms.x != Mono() or x.ms_hi.x != Mono() or x.law is None:
+        return Unavailable(f"backward through {op.output.name}: the input's mean square needs lower and upper bounds at "
+                           f"the Theta(1) scale (lower {x.ms.x}, upper {None if x.ms_hi is None else x.ms_hi.x})")
+    eps = Q(theta("eps_norm"))
+    gain2 = cfg.std(op).sq() if op.param is not None else C(1)
+    lo_denominator, hi_denominator = Q(add(x.ms_hi.e, eps.e)), Q(add(x.ms.e, eps.e))
+    ms = gain2 * g.ms * lo_denominator.inv()
+    ms_hi = gain2 * g.ms_hi * hi_denominator.inv()
+    cites, assumptions = _merge(g, x)
+    return Reading(ms, ms_hi, _abs_of(ms, "gaussian"), "gaussian",
+                   cites + ("rms_norm_backward", "rms_norm_backward_lower_init"),
+                   assumptions + ("gradient_independence", "gp_limit"), None)
+
+
+def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
+    """The gradient of a tensor read by several ops: the sum of the contributions. Without a reading of the correlation
+    between terms there is one case: a term whose mean square is of a strictly larger exponent than every other's UPPER
+    bound dominates in the limit (ms(a + b) is within (sqrt ms(a) +- sqrt ms(b))^2 and E|a + b| >= E|a| - sqrt ms(b), so
+    the dominated terms vanish against it: a residual stream's gradient is the next block's, plus a branch path smaller by
+    the branch factor). Else no reading."""
+    n = len(parts)
+    if n == 1:
+        return parts[0]
+    bad = [r for r in parts if isinstance(r, Unavailable)]
+    if bad:
+        return Unavailable(f"gradient of {name}: a sum over {n} uses (no reading): {bad[0].reason}")
+    for r in parts:
+        others = [o for o in parts if o is not r]
+        if all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
+            return r
+    return Unavailable(f"gradient of {name}: a sum over {n} uses, none dominating the others in the limit (no reading of "
+                       "their correlation)")
 
 
 def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
     """Readings of the loss gradient of each tensor (one sample, one loss position, at init)."""
     graph = cfg.graph
-    uses: dict[str, int] = {}
-    for op in graph.ops:
-        for t in op.inputs:
-            uses[t.name] = uses.get(t.name, 0) + 1
     out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg) for t in graph.loss_inputs}
+    parts: dict[str, list] = {}
     for op in reversed(graph.ops):
-        g = out.get(op.output.name)
-        if g is None:
-            continue
-        for i, t in enumerate(op.inputs):
-            if t.producer is None:
+        if op.output.name not in out:
+            if op.output.name not in parts:
                 continue
-            if uses[t.name] > 1:
-                out[t.name] = Unavailable(f"gradient of {t.name}: a sum over {uses[t.name]} uses (no reading)")
-            elif isinstance(g, Unavailable):
-                out[t.name] = g
-            else:
-                out[t.name] = _backward(op, i, g, fwd, cfg)
+            out[op.output.name] = _combine_uses(op.output.name, parts[op.output.name])
+        g = out[op.output.name]
+        for i, t in enumerate(op.inputs):
+            if t.producer is not None:
+                parts.setdefault(t.name, []).append(g if isinstance(g, Unavailable) else _backward(op, i, g, fwd, cfg))
     return out
 
 

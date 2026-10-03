@@ -17,6 +17,7 @@ namespace TensorEngine
 #print axioms gaussian_regression_identity_holds
 #print axioms adam_step_lower_identity_holds
 #print axioms adam_step_half_identity_holds
+#print axioms fixed_norm_output_lower_identity_holds
 #print axioms Coefficients.MlpSgd.nonzero
 #print axioms Coefficients.MlpAdam.nonzero
 #print axioms Coefficients.MlpMuon.nonzero
