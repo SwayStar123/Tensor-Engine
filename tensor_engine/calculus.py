@@ -31,7 +31,6 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
-import warnings
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
@@ -745,13 +744,10 @@ def transform_named(name: str, **settings) -> Transform:
     return with_settings(transform, **settings)
 
 
-LEGACY_DIRECTION = "adam"      # what a group naming no transform runs (`EngineOptimizer`'s historical default)
-
-
 def group_transform(group: dict) -> Transform:
     """A param group's transform: ``transform``, or by name (``direction``, with ``transform_args``). A group with
-    both must agree; one with neither runs `LEGACY_DIRECTION` (deprecated: hand-built groups in older tests and
-    experiments; the engine's groups, `torch_bridge.param_groups`, always carry their transform)."""
+    both must agree; one with neither is an error (the engine's groups, `torch_bridge.param_groups` with an
+    ``optimizer``, carry their transform)."""
     name = group.get("direction")
     if "transform" in group:
         transform = group["transform"]
@@ -760,9 +756,8 @@ def group_transform(group: dict) -> Transform:
                              f"{transform}")
         return transform
     if name is None:
-        warnings.warn(f"param group {group.get('name', '')!r} names no transform; running {LEGACY_DIRECTION!r}",
-                      DeprecationWarning, stacklevel=3)
-        name = LEGACY_DIRECTION
+        raise ValueError(f"param group {group.get('name', '')!r} names no transform: pass transform= (a "
+                         f"calculus.Transform) or direction= (a transform name, with transform_args)")
     return transform_named(name, **group.get("transform_args", {}))
 
 

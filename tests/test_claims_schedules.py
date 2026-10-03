@@ -221,8 +221,8 @@ def _rising(a, n):
 def _average_optimizer(powers):
     sphere = torch.nn.Parameter(torch.randn(4, 6))
     plain = torch.nn.Parameter(torch.zeros(3))
-    opt = EngineOptimizer([{"params": [sphere], "lr": 1.0, "sphere": True, "out_ndim": 1},
-                           {"params": [plain], "lr": 1.0}],
+    opt = EngineOptimizer([{"params": [sphere], "lr": 1.0, "sphere": True, "out_ndim": 1, "direction": "adam"},
+                           {"params": [plain], "lr": 1.0, "direction": "adam"}],
                           lr_free=True, anytime=True, average_power=tuple(powers), window=10, check_every=5)
     opt.t0 = 1                      # the average update returns before the confinement detector
     return opt, plain
@@ -266,7 +266,8 @@ def test_null_spread_is_the_relative_std_of_a_gaussian_squared_norm():
     torch.manual_seed(0)
     shapes = ((4, 6), (3, 5))
     params = [torch.nn.Parameter(torch.randn(*s)) for s in shapes]
-    opt = EngineOptimizer([{"params": [p], "lr": 1.0, "sphere": True, "out_ndim": 1} for p in params], lr_free=True)
+    opt = EngineOptimizer([{"params": [p], "lr": 1.0, "sphere": True, "out_ndim": 1, "direction": "adam"} for p in params],
+                          lr_free=True)
     n = sum(p.numel() for p in params)
     assert opt.null_spread == pytest.approx(math.sqrt(float(CONFINEMENT_NULL_SPREAD.value("numerator")) / n))
     x = torch.randn(200_000, 24, dtype=torch.float64)

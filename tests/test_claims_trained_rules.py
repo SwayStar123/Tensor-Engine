@@ -151,7 +151,7 @@ class _Net:
 
     def train(self, steps):
         groups = [{"params": [self.p[k]], "lr": self.rules[k][1], "eps": self.rules[k][2],
-                   **({"direction": "muon"} if self.opt == "muon" and k.startswith("W_") else {})} for k in self.p]
+                   "direction": "muon" if self.opt == "muon" and k.startswith("W_") else "adam"} for k in self.p]
         opt = EngineOptimizer(groups, betas=BETAS)
         snaps = [{k: v.detach().clone() for k, v in self.p.items()}]
         for _ in range(steps):

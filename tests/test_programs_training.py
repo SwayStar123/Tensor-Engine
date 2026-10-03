@@ -401,8 +401,8 @@ def _adam_step(U, v, act, eps0=EPS0):
     n = v.shape[0]
     U = U.clone().requires_grad_(True)
     v = v.clone().requires_grad_(True)
-    opt = EngineOptimizer([{"params": [U], "lr": ETA, "eps": eps0 / n}, {"params": [v], "lr": ETA, "eps": eps0 / n}],
-                          betas=BETAS)
+    opt = EngineOptimizer([{"params": [U], "lr": ETA, "eps": eps0 / n, "direction": "adam"},
+                           {"params": [v], "lr": ETA, "eps": eps0 / n, "direction": "adam"}], betas=BETAS)
     h, f = _forward(U, v, act, 1 / n, XI)
     chi = float(f.detach() - Y)
     (0.5 * (f - Y) ** 2).backward()
@@ -474,8 +474,9 @@ def test_engine_adam_rules_run_the_same_step():
     w_out = (v * val(rules["W_out"].init_std)).reshape(1, n).requires_grad_(True)
     opt = EngineOptimizer([
         {"params": [w_in], "lr": ETA / math.sqrt(D_IN) * val(rules["W_in"].lr),
-         "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps)},
-        {"params": [w_out], "lr": ETA * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps)}],
+         "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps), "direction": "adam"},
+        {"params": [w_out], "lr": ETA * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps),
+         "direction": "adam"}],
         betas=BETAS)
     f = torch_ops.linear(torch.tanh(torch_ops.linear(XI, w_in, 1, 1)), w_out, 1, 1)[0]
     (0.5 * (f - Y) ** 2).backward()
@@ -563,8 +564,8 @@ def _train_batch(U, v, act, steps, opt="sgd", eta=ETA_T, eps0=EPS0, betas=BETAS)
     v = v.clone().requires_grad_(True)
     optim = None
     if opt == "adam":
-        optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n},
-                                 {"params": [v], "lr": eta, "eps": eps0 / n}], betas=betas)
+        optim = EngineOptimizer([{"params": [U], "lr": eta, "eps": eps0 / n, "direction": "adam"},
+                                 {"params": [v], "lr": eta, "eps": eps0 / n, "direction": "adam"}], betas=betas)
     chis = []
     for _ in range(steps):
         fs = [_forward(U, v, act, 1 / n, xi)[1] for xi in XIS]
@@ -658,8 +659,9 @@ def test_engine_adam_rules_run_the_same_multistep_run():
     w_out = (v * val(rules["W_out"].init_std)).reshape(1, n).requires_grad_(True)
     opt = EngineOptimizer([
         {"params": [w_in], "lr": ETA_T / math.sqrt(D_IN) * val(rules["W_in"].lr),
-         "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps)},
-        {"params": [w_out], "lr": ETA_T * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps)}],
+         "eps": math.sqrt(D_IN) * EPS0 * val(rules["W_in"].eps), "direction": "adam"},
+        {"params": [w_out], "lr": ETA_T * val(rules["W_out"].lr), "eps": EPS0 * val(rules["W_out"].eps),
+         "direction": "adam"}],
         betas=BETAS)
     for _ in range(T_STEPS):
         fs = [torch_ops.linear(torch.tanh(torch_ops.linear(xi, w_in, 1, 1)), w_out, 1, 1)[0] for xi in XIS]

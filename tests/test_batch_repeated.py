@@ -37,7 +37,7 @@ def _groups(n):
 def _train(inputs, labels, weights, init, n):
     """T shipped Adam steps on sum_s weights[s] log(1 + exp(-y_s f(x_s))); returns the outputs / h1 / weights per step."""
     U, W, v = (p.clone().requires_grad_(True) for p in init)
-    opt = EngineOptimizer([dict(g, params=[p]) for g, p in zip(_groups(n), (U, W, v))], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(_groups(n), (U, W, v))], betas=BETAS)
     record = []
     for t in range(T + 1):
         outs = [_net(U, W, v, x) for x in inputs]

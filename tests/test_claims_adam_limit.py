@@ -176,7 +176,7 @@ def _net(U, W, v):
 def _train(U, W, v, groups):
     """T steps of the shipped optimizer; returns the outputs f_0..f_T and the first layers h1_0..h1_T."""
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    opt = EngineOptimizer([dict(g, params=[p]) for g, p in zip(groups, params)], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups, params)], betas=BETAS)
     fs, h1s, vs = [], [], []
     for t in range(T + 1):
         h1, f = _net(*params)
@@ -239,7 +239,7 @@ def test_engine_adam_rules_are_this_network():
     groups = [{"params": [params[0]], "lr": ETA * val(rules["W_in"].lr, n), "eps": EPS0 * val(rules["W_in"].eps, n)},
               {"params": [params[1]], "lr": ETA * val(rules["W_h1"].lr, n), "eps": EPS0 * val(rules["W_h1"].eps, n)},
               {"params": [params[2]], "lr": ETA * val(rules["W_out"].lr, n), "eps": EPS0 * val(rules["W_out"].eps, n)}]
-    opt = EngineOptimizer(groups, betas=BETAS)
+    opt = EngineOptimizer([dict(g, direction="adam") for g in groups], betas=BETAS)
     x0 = torch.tensor([1.0, 0.0], dtype=D)
     for t in range(T + 1):
         f = torch_ops.linear(torch.tanh(torch_ops.linear(torch.tanh(torch_ops.linear(x0, params[0], 1, 1)),

@@ -370,7 +370,7 @@ def test_optimizer_state_dicts_load_with_weights_only():
 
 def test_engine_optimizer_group_checks():
     """A group's named direction must agree with its transform; the removed ChainOptimizer's 'kind' is refused; a
-    group naming nothing still runs Adam, with a DeprecationWarning; ``momentum`` sets Muon's own."""
+    group naming nothing is refused; ``momentum`` sets Muon's own."""
     import torch
 
     from tensor_engine.calculus import Elementwise
@@ -380,8 +380,9 @@ def test_engine_optimizer_group_checks():
         EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal(), "direction": "adam"}])
     with pytest.raises(ValueError, match="kind"):
         EngineOptimizer([{"params": [w], "lr": 0.1, "kind": "muon"}])
-    with pytest.warns(DeprecationWarning, match="names no transform"):
-        opt = EngineOptimizer([{"params": [w], "lr": 0.1}])
+    with pytest.raises(ValueError, match="names no transform.*transform=.*direction="):
+        EngineOptimizer([{"params": [w], "lr": 0.1, "name": "layer1"}])
+    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam"}])
     assert opt.param_groups[0]["transform"] == Elementwise()
     opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": Orthogonal()}], momentum=0.5)
     assert opt.param_groups[0]["transform"] == Orthogonal(momentum=0.5)
