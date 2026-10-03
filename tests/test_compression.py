@@ -1,0 +1,519 @@
+"""Compressed / sparse attention primitives: pool (softmax pooling over blocks), keymask (window / block-causal / top-k
+key restriction), sink_softmax (a learned sink slot) and stop_gradient; their rules on tiny graphs, their torch
+computations against closed forms, the executor (joint softmax over concatenated key sets, auxiliary objectives), and a
+DeepSeek-V4-style compressed-attention block traced from plain PyTorch."""
+import math
+from fractions import Fraction as F
+
+import pytest
+import torch
+import torch.nn.functional as Fn
+from torch import nn
+
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules
+from tensor_engine.primitives import of
+from tensor_engine.primitives.keymask import SELECTION_FIXED, Visibility, keymask, objective, visible
+from tensor_engine.primitives.pool import SPREAD_POOLING, pool
+from tensor_engine.primitives.sink_softmax import sink_softmax
+from tensor_engine.primitives.stop_gradient import stop_gradient
+
+R = Mono.of(compression=1)
+N = Mono.of(width=1)
+T = Mono.of(seq=1)
+DT = torch.float64
+
+
+class _Ctx:
+    channel = "shared"
+
+    def __init__(self, a=Assumptions()):
+        self.assumptions = a
+        self.required = []
+
+    def factor(self, op):
+        return Mono()
+
+    def exact(self, op, x):
+        return x
+
+    def require_le(self, expr, bound, why):
+        self.required.append((expr, why))
+
+    def emit(self, *args):
+        pass
+
+
+def _pool_graph(overlap=False, bias=True):
+    g = Graph()
+    d, block = g.dim("d", width=1), g.dim("block", compression=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), (g.dim("d2", width=1) if overlap else d), "W")
+    out = g.pool(h, g.linear(g.input("y", g.dim("feats2"), encoding="dense"), h.dims, "W_z"), block, "pooled",
+                 overlap=overlap, bias=bias, out=(d,) if overlap else None)
+    g.loss(g.linear(out, g.dim("classes"), "W_out"))
+    return g, next(op for op in g.ops if op.kind == "pool")
+
+
+# ----- pool: torch computation ---------------------------------------------------------------------------------------
+
+def _pool_reference(v, z, r, bias=None, overlap=False):
+    """Per-block loop, overlap as DeepSeek-V4's `Compressor.overlap_transform` (current block: second half of the
+    channels; previous block: first half; block 0's previous entries: value 0, logit -inf)."""
+    B, Tn = v.shape[:2]
+    nb = Tn // r
+    outs = []
+    for i in range(nb):
+        zi, vi = z[:, i * r:(i + 1) * r], v[:, i * r:(i + 1) * r]
+        if bias is not None:
+            zi = zi + bias
+        if overlap:
+            c = v.shape[-1] // 2
+            cur_v, cur_z = vi[..., c:], zi[..., c:]
+            if i == 0:
+                prev_v, prev_z = torch.zeros_like(cur_v), torch.full_like(cur_z, float("-inf"))
+            else:
+                zp = z[:, (i - 1) * r:i * r] + (bias if bias is not None else 0)
+                prev_v, prev_z = v[:, (i - 1) * r:i * r][..., :c], zp[..., :c]
+            vi, zi = torch.cat([prev_v, cur_v], dim=1), torch.cat([prev_z, cur_z], dim=1)
+        outs.append((torch.softmax(zi, dim=1) * vi).sum(dim=1))
+    return torch.stack(outs, dim=1)
+
+
+@pytest.mark.parametrize("overlap", [False, True])
+@pytest.mark.parametrize("with_bias", [False, True])
+def test_pool_matches_the_per_block_reference(overlap, with_bias):
+    g = torch.Generator().manual_seed(0)
+    v, z = torch.randn(2, 13, 3, 8, generator=g, dtype=DT), torch.randn(2, 13, 3, 8, generator=g, dtype=DT)
+    bias = torch.randn(4, 3, 8, generator=g, dtype=DT) if with_bias else None
+    got = pool(v, z, 4, bias, overlap)
+    want = _pool_reference(v, z, 4, bias, overlap)
+    assert got.shape == (2, 3, 3, 4 if overlap else 8)          # 13 // 4 blocks; overlap halves the channels
+    assert torch.allclose(got, want, atol=1e-12)
+
+
+def test_pool_is_a_convex_combination_and_uniform_at_zero_logits():
+    v = torch.randn(3, 12, 5, dtype=DT)
+    out = pool(v, torch.zeros_like(v), 3)
+    assert torch.allclose(out, v.reshape(3, 4, 3, 5).mean(dim=2))     # uniform weights: the block mean
+    z = 3 * torch.randn_like(v)
+    out = pool(v, z, 3)
+    blocks = v.reshape(3, 4, 3, 5)
+    assert (out <= blocks.max(dim=2).values + 1e-12).all() and (out >= blocks.min(dim=2).values - 1e-12).all()
+
+
+# ----- pool: rules -----------------------------------------------------------------------------------------------------
+
+def test_pool_forward_averages_independent_positions_down_by_the_block():
+    g, op = _pool_graph()
+    p = rules.ParamScales(Mono(), Mono())
+    assert rules.forward(op, [Mono(), Mono()], p, _Ctx()) == [-R / 2]
+    # correlated positions (beta = 0): the common part is kept
+    assert rules.forward(op, [Mono(), Mono()], p, _Ctx(Assumptions(value_independence="0"))) == [Mono()]
+    assert rules.forward(op, [N, Mono()], p, _Ctx()) == [N - R / 2]
+
+
+def test_pool_requires_bounded_logits_and_bias():
+    g, op = _pool_graph()
+    ctx = _Ctx()
+    rules.forward(op, [Mono(), N], rules.ParamScales(Mono(), Mono()), ctx)
+    assert [why for _, why in ctx.required] == ["logits of pool pooled must be O(1)",
+                                                "positional bias of pool pooled must be O(1)"]
+
+
+def test_pool_backward_and_bias_gradient():
+    g, op = _pool_graph()
+    G, X = Mono.of(width=-1), Mono.of(width=F(1, 2))
+    assert rules.backward(op, [X, Mono()], G, None, None, Assumptions()) == [G - R, G + X - R]
+    assert rules.param_activation(op, [X, Mono()], Assumptions()) == X - R
+
+
+def test_pool_delta_channels():
+    g, op = _pool_graph()
+    p = rules.ParamScales(Mono(), Mono.of(width=-1))
+    ctx = _Ctx()
+    # the values' change passes (convex over the block, aligned: dx); a logit change moves the weights (dz - r), which
+    # act coherently over the r entries (+ r): dz + x
+    got = rules.delta(op, [Mono(), Mono()], [Mono.of(width=-1), None], None, ctx)
+    assert max(got, key=lambda m: m.get("width")) == Mono.of(width=-1)
+    got = rules.delta(op, [Mono(), Mono()], [None, Mono.of(width=-1)], p, ctx)
+    assert Mono.of(width=-1) in got and all(t.le(Mono.of(width=-1)) for t in got)
+    assert rules.delta(op, [Mono(), Mono()], [None, None], None, ctx) == []
+
+
+def test_pool_builder_checks_overlap_dims():
+    g = Graph()
+    d, d2, block = g.dim("d", width=1), g.dim("d2", width=1), g.dim("block")
+    x = g.input("x", d2, encoding="dense")
+    with pytest.raises(ValueError, match="give out"):
+        g.pool(x, x, block, "p", overlap=True)
+    with pytest.raises(ValueError, match="do not fit"):
+        g.pool(x, x, block, "q", out=(d,))
+    out = g.pool(x, x, block, "r", overlap=True, out=(d,), bias="ape")
+    assert out.dims == (d,) and g.params["ape"].shape == (block, d2) and g.params["ape"].zero_init
+
+
+def test_pool_derivation_states_spread_pooling_and_reads_the_compression_axis():
+    from tensor_engine.primitives.pool import conformance_graph
+    d = derive_for(conformance_graph(), ADAM)
+    assert d.issues == [] and SPREAD_POOLING in d.stated
+    r = parameterize(d, ADAM)
+    assert r["pooled_bias"].init_std is None and r["pooled_bias"].lr == Mono()
+    # gradients through the pooling shrink like 1 / r: Adam's eps follows them
+    assert r["W_v"].eps == Mono.of(width=-1, compression=-1)
+
+
+# ----- keymask: torch computation --------------------------------------------------------------------------------------
+
+def test_window_and_block_visibility_by_brute_force():
+    w = visible("window", 7, 7, count=3)
+    assert all(bool(w[t, s]) == (s <= t < s + 3) for t in range(7) for s in range(7))
+    b = visible("blocks", 9, 4, block=2)
+    assert all(bool(b[t, i]) == (t // 2 > i) for t in range(9) for i in range(4))
+
+
+def test_topk_selects_among_finite_selector_entries_and_passes_no_gradient():
+    torch.manual_seed(0)
+    scores = torch.randn(2, 3, 6, 5, dtype=DT, requires_grad=True)               # (batch, heads, Tq, Tk)
+    sel = keymask(torch.randn(2, 6, 5, dtype=DT), "blocks", block=1)             # entry i visible iff t > i
+    sel.requires_grad_(True)
+    out = keymask(scores, "topk", count=2, selector=sel)
+    for t in range(6):
+        allowed = [i for i in range(5) if i < t]
+        chosen = sorted(sorted(allowed, key=lambda i: -float(sel[0, t, i].detach()))[:2])
+        assert [i for i in range(5) if torch.isfinite(out[0, 1, t, i])] == chosen   # shared by every head
+    probs = torch.softmax(torch.cat([out, torch.zeros(2, 3, 6, 1, dtype=DT)], dim=-1), dim=-1)
+    probs.sum().backward()
+    assert sel.grad is None                                                     # no gradient through the selection
+    finite = torch.isfinite(out)
+    assert (scores.grad[~finite] == 0).all() and scores.grad[finite].abs().sum() > 0
+
+
+def test_softmax_of_masked_scores_is_the_restricted_softmax():
+    s = torch.randn(4, 5, 5, dtype=DT)
+    m = keymask(s, "window", count=2)
+    p = torch.softmax(m, dim=-1)
+    for t in range(5):
+        keys = [k for k in range(5) if k <= t < k + 2]
+        ref = torch.softmax(s[:, t, keys], dim=-1)
+        assert torch.allclose(p[:, t, keys], ref) and p[:, t].sum(-1).allclose(torch.ones(4, dtype=DT))
+
+
+# ----- keymask: rules and the visible-key extension point --------------------------------------------------------------
+
+def _keymask_graph(mode, seq=T):
+    g = Graph(seq=seq)
+    d, hd, block = g.dim("d", width=1), g.dim("hd"), g.dim("block", compression=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    q, k = g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k")
+    if mode == "blocks":
+        k = g.pool(k, g.linear(h, hd, "W_z"), block, "k_pooled", bias=False)
+    scores = g.contract(q, k, over=hd, name="scores")
+    masked = g.keymask(scores, "masked", mode, count=4 if mode != "blocks" else None,
+                       block=block if mode == "blocks" else None)
+    probs = g.softmax(masked, "probs", mask="none")
+    g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v") if mode != "blocks" else k, "att"), g.dim("c"), "out"))
+    return g, {op.output.name: op for op in g.ops}
+
+
+def test_visible_keys_reach_the_contraction_softmax_and_attend():
+    g, ops = _keymask_graph("window")
+    for name in ("scores", "masked", "probs", "att"):
+        assert ops[name].attrs["keys"] == Mono(), name            # a window of 4: fixed, whatever the sequence
+    g, ops = _keymask_graph("blocks")
+    for name in ("scores", "masked", "probs", "att"):
+        assert ops[name].attrs["keys"] == T - R, name             # T / r compressed entries
+    # without a key restriction the defaults are unchanged
+    g = Graph(seq=T)
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    probs = g.softmax(g.contract(x, x, over=d, name="s"), "p")
+    assert probs.producer.attrs["keys"] == T and g.attend(probs, x, "a").producer.attrs["keys"] == T
+
+
+def test_a_restricted_softmax_takes_no_mask_of_its_own():
+    g, ops = _keymask_graph("window")
+    with pytest.raises(ValueError, match="mask='none'"):
+        g.softmax(ops["masked"].output, "again")
+
+
+def test_keymask_rules_are_the_identity_and_the_selector_gets_nothing():
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    s = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="s")
+    sel = g.contract(g.linear(h, hd, "W_a"), g.linear(h, hd, "W_b"), over=hd, name="sel")
+    op = g.keymask(s, "m", "topk", selector=sel, count=2).producer
+    X, G = Mono.of(width=F(-1, 2)), Mono.of(width=-1)
+    assert rules.forward(op, [X, Mono()], None, _Ctx()) == [X]
+    assert rules.delta(op, [X, Mono()], [G, Mono()], None, _Ctx()) == [G]
+    assert rules.backward(op, [X, Mono()], G, None, None, Assumptions()) == [G]        # nothing for the selector
+    assert of(op).backward_zero(op, [False, False], None) == ([False, True], None)
+    with pytest.raises(ValueError, match="selector"):
+        g.keymask(s, "bad", "window", selector=sel, count=2)
+    with pytest.raises(ValueError, match="prefix"):
+        heads = g.dim("heads")
+        g.keymask(sel, "bad2", "topk", selector=g.contract(g.linear(h, (heads, hd), "W_c"),
+                                                           g.linear(h, (heads, hd), "W_e"), over=hd, name="s2"),
+                  count=2)
+
+
+def test_a_topk_selector_without_an_objective_leaves_its_parameters_untrained():
+    from tensor_engine.onset import onset
+    g = Graph()
+    d, hd = g.dim("d", width=1), g.dim("hd")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    s = g.contract(g.linear(h, hd, "W_q"), g.linear(h, hd, "W_k"), over=hd, name="s")
+    sel = g.contract(g.linear(h, hd, "W_a"), g.linear(h, hd, "W_b"), over=hd, name="sel")
+    probs = g.softmax(g.keymask(s, "m", "topk", selector=sel, count=2), "p", mask="none")
+    g.loss(g.linear(g.attend(probs, g.linear(h, hd, "W_v"), "att"), g.dim("c"), "out"))
+    assert set(onset(g).unused) == {"W_a", "W_b"}
+    g.loss(sel)                                                      # its own objective trains it
+    assert onset(g).unused == []
+
+
+def test_derivation_states_the_fixed_selection():
+    from tensor_engine.primitives.keymask import conformance_graph
+    d = derive_for(conformance_graph(), MUON)
+    assert d.issues == [] and SELECTION_FIXED in d.stated
+
+
+# ----- concat along keys, executed -----------------------------------------------------------------------------------
+
+def test_concat_along_positions_runs_on_activations_and_on_keys():
+    from tensor_engine.primitives.keymask import conformance_graph
+    g = conformance_graph()
+    ops = {op.output.name: op for op in g.ops}
+    assert ops["scores"].kind == "concat" and of(ops["scores"]).visible_keys(ops["scores"]) == Mono()
+    run = of(ops["scores"]).run
+    a, b = torch.randn(2, 6, 6, 4), torch.randn(2, 6, 3, 4)            # pairwise: (batch, queries, keys, heads)
+    assert run(ops["scores"], [a, b], None, None).shape == (2, 6, 9, 4)
+    a, b = torch.randn(2, 6, 4, 8), torch.randn(2, 3, 4, 8)            # activations: (batch, positions, heads, hd)
+    assert run(ops["values"], [a, b], None, None).shape == (2, 9, 4, 8)
+
+
+def test_the_v4_style_graph_executes_with_its_objective():
+    """One forward / backward / step of the keymask conformance graph: the joint softmax over the window and the
+    selected compressed keys, the indexer trained only by its objective (detached input)."""
+    from tensor_engine.primitives.keymask import conformance_graph
+    from tensor_engine.validate import measure
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    _, _, data = measure(conformance_graph(), ADAM, "width", (1, 2), base, {}, seq=8, batch=2, seeds=1)
+    for key in [("forward", "far"), ("grad", "selector"), ("param", "W_qi"), ("delta", "attended"),
+                ("forward", "probs")]:
+        assert math.isfinite(data[2][key]) and data[2][key] > 0, key
+
+
+# ----- sink_softmax ---------------------------------------------------------------------------------------------------
+
+def test_sink_softmax_weights_sum_to_one_minus_the_sink():
+    torch.manual_seed(0)
+    s, b = torch.randn(2, 3, 5, 7, dtype=DT), torch.randn(3, dtype=DT)
+    p = sink_softmax(s, b)
+    p_sink = 1 / (1 + (s - b.view(1, 3, 1, 1)).exp().sum(-1))
+    assert torch.allclose(p.sum(-1), 1 - p_sink)
+    full = torch.softmax(torch.cat([s, b.view(1, 3, 1, 1).expand(2, 3, 5, 1)], -1), -1)
+    assert torch.allclose(p, full[..., :-1])
+    pc = sink_softmax(s, b, causal=True)
+    assert (pc[..., 0, 1:] == 0).all() and torch.allclose(pc[..., 0, 0], 1 / (1 + (b.view(1, 3) - s[..., 0, 0]).exp()))
+
+
+def test_sink_gradient_is_minus_p_sink_times_the_weighted_mean():
+    torch.manual_seed(1)
+    s, g = torch.randn(1, 4, 6, dtype=DT), torch.randn(1, 4, 6, dtype=DT)       # (batch, queries, keys), no heads
+    b = torch.tensor(0.3, dtype=DT, requires_grad=True)
+    weights = sink_softmax(s, b)
+    (weights * g).sum().backward()
+    p = weights.detach()
+    p_sink = 1 - p.sum(-1)
+    assert torch.allclose(b.grad, (-(p_sink * (p * g).sum(-1))).sum())
+
+
+def test_sink_rules():
+    g = Graph(seq=T)
+    d, heads, hd = g.dim("d", width=1), g.dim("heads", width=1), g.dim("hd")
+    h = g.linear(g.input("x", g.dim("feats"), encoding="dense"), d, "W")
+    s = g.contract(g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_k"), over=hd, name="s")
+    probs = g.sink_softmax(s, "p", mask="causal")
+    op = probs.producer
+    att = g.attend(probs, g.linear(h, (heads, hd), "W_v"), "att")
+    assert g.params["p_sink"].shape == (heads,) and att.producer.attrs["keys"] == T
+    p = rules.ParamScales(None, Mono(), Mono())
+    assert rules.forward(op, [Mono()], p, _Ctx()) == [-T]
+    G = Mono.of(width=-1)
+    assert rules.backward(op, [Mono()], G, p, None, Assumptions()) == [G - T]
+    assert rules.delta(op, [Mono()], [None], p, _Ctx()) == [-T * 2]                     # -p_k p_sink db
+    assert rules.param_activation(op, [Mono()], Assumptions()) == -T                     # training: aligned mean
+    assert rules.param_activation(op, [Mono()], Assumptions(gradient_scale="init")) == -T * F(3, 2)
+
+
+# ----- stop_gradient ---------------------------------------------------------------------------------------------------
+
+def test_stop_gradient_blocks_the_gradient_only():
+    from tensor_engine.primitives.stop_gradient import conformance_graph
+    g = conformance_graph()
+    d = derive_for(g, ADAM)
+    assert d.issues == []
+    op = next(o for o in g.ops if o.kind == "stop_gradient")
+    assert rules.backward(op, [Mono()], Mono(), None, None, Assumptions()) == []
+    # the trunk's gradient is the main loss's only: the same as without the auxiliary head
+    g2 = Graph()
+    feats, dd = g2.dim("feats"), g2.dim("d", width=1)
+    h = g2.act(g2.linear(g2.input("x", feats, encoding="dense"), dd, "W_in"), "relu", "h")
+    g2.loss(g2.linear(g2.linear(h, dd, "W_hidden"), g2.dim("classes"), "W_out"))
+    d2 = derive_for(g2, ADAM)
+    assert d.grad["h"] == d2.grad["h"] and d.params["W_in"].grad == d2.params["W_in"].grad
+    x = torch.randn(3, requires_grad=True)
+    assert stop_gradient(x).requires_grad is False
+
+
+# ----- predictions (unit scaling) --------------------------------------------------------------------------------------
+
+def test_visibility_moments_reduce_to_the_plain_masks():
+    from tensor_engine.constants import attend_moments
+    S0, M0 = attend_moments(6, 1.0, "causal")
+    S1, M1 = Visibility("causal").moments(6, 1.0)
+    assert abs(S0 - S1).max() < 1e-12 and abs(M0 - M1).max() < 1e-12
+    S, M = Visibility("window", count=2).moments(6, 0.0)
+    assert S[0] == 1.0 and abs(S[3] - 0.5) < 1e-12                    # 1 then 2 equal keys
+    joint = Visibility.join([Visibility("window", count=2), Visibility("blocks", block=2)])
+    assert joint.keys(8) == 8 + 4 and joint.mask(8)[5].sum() == 2 + 2
+
+
+def test_predicted_rms_runs_through_the_new_primitives():
+    from tensor_engine.primitives.keymask import conformance_graph
+    from tensor_engine.torch_model import GraphModel, Shape
+    g = conformance_graph()
+    d = derive_for(g, ADAM)
+    base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    model = GraphModel(g, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {}))
+    rms = model.predicted_rms(8)
+    assert all(math.isfinite(v[0]) for name, v in rms.items() if name not in ("probs",)), rms
+    # the pooled values: an average of 2 independent positions at uniform weights (zero-init logits)
+    torch.manual_seed(0)
+    inputs = {"x": torch.randn(64, 8, 16)}
+    _, rec = model(None, record=True, inputs=inputs)
+    measured = rec["kv_pooled"][0].pow(2).mean().sqrt().item()
+    assert abs(rms["kv_pooled"][0] / measured - 1) < 0.15
+
+
+# ----- the frontend: a DeepSeek-V4-style compressed-attention block ----------------------------------------------------
+
+class CompressedAttention(nn.Module):
+    """V4-style core attention in miniature: queries from a low-rank latent with a parameter-free per-head RMSNorm,
+    one shared K = V head (RMSNorm), a causal window over the raw keys, block-pooled (overlapped, positional-bias)
+    compressed keys selected by a top-k over a one-head indexer (detached input, RMS-normalised, its scores masked to
+    complete earlier blocks and trained by an objective of its own), one softmax over both key sets with a per-head
+    sink, scale head_dim^-1/2."""
+
+    def __init__(self, width, head_dim=8, ratio=2, window=4, topk=2, index_dim=8):
+        super().__init__()
+        self.heads, self.hd, self.ratio, self.window, self.topk, self.di = width // head_dim, head_dim, ratio, \
+            window, topk, index_dim
+        latent = width // 2
+        self.wq_a, self.q_norm = nn.Linear(width, latent, bias=False), nn.RMSNorm(latent)
+        self.wq_b = nn.Linear(latent, self.heads * head_dim, bias=False)
+        self.wkv, self.kv_norm = nn.Linear(width, head_dim, bias=False), nn.RMSNorm(head_dim)
+        self.wkv_c = nn.Linear(width, 2 * head_dim, bias=False)
+        self.wgate_c = nn.Linear(width, 2 * head_dim, bias=False)
+        self.ape = nn.Parameter(torch.zeros(ratio, 2 * head_dim))
+        self.c_norm = nn.RMSNorm(head_dim)
+        self.wq_i = nn.Linear(latent, index_dim, bias=False)
+        self.wk_i = nn.Linear(width, index_dim, bias=False)
+        self.wgate_i = nn.Linear(width, index_dim, bias=False)
+        self.sink = nn.Parameter(torch.zeros(self.heads))
+        self.wo = nn.Linear(self.heads * head_dim, width, bias=False)
+
+    def forward(self, x):
+        B, Tn, C = x.shape
+        qr = self.q_norm(self.wq_a(x))
+        q = Fn.rms_norm(self.wq_b(qr).view(B, Tn, self.heads, self.hd), (self.hd,)).transpose(1, 2)
+        kv = self.kv_norm(self.wkv(x))
+        kv_c = self.c_norm(pool(self.wkv_c(x), self.wgate_c(x), self.ratio, self.ape, overlap=True))
+        scale = self.hd ** -0.5
+        near = keymask(q @ kv[:, None].transpose(-1, -2) * scale, "window", count=self.window)
+        xd = x.detach()
+        qi = Fn.rms_norm(self.wq_i(qr.detach()), (self.di,))
+        ki = Fn.rms_norm(pool(self.wk_i(xd), self.wgate_i(xd), self.ratio), (self.di,))
+        index = objective(keymask((qi @ ki.transpose(-1, -2) * self.di ** -0.5).relu(), "blocks", block=self.ratio))
+        far = keymask(q @ kv_c[:, None].transpose(-1, -2) * scale, "topk", count=self.topk, selector=index)
+        probs = sink_softmax(torch.cat([near, far], dim=-1), self.sink)
+        values = torch.cat([kv, kv_c], dim=1)[:, None]
+        return self.wo((probs @ values).transpose(1, 2).reshape(B, Tn, self.heads * self.hd)), index
+
+
+class Block(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.attn_norm, self.attn = nn.RMSNorm(width), CompressedAttention(width)
+        self.mlp_norm = nn.RMSNorm(width)
+        self.w1, self.w2 = nn.Linear(width, 4 * width, bias=False), nn.Linear(4 * width, width, bias=False)
+
+    def forward(self, x):
+        y, _ = self.attn(self.attn_norm(x))
+        x = x + y
+        return x + self.w2(Fn.gelu(self.w1(self.mlp_norm(x))))
+
+
+class CompressedLM(nn.Module):
+    def __init__(self, width, depth=1, vocab=64):
+        super().__init__()
+        self.tok = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([Block(width) for _ in range(depth)])
+        self.norm, self.out = nn.RMSNorm(width), nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.tok(idx)
+        for block in self.blocks:
+            x = block(x)
+        return self.out(self.norm(x))
+
+
+TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+
+
+@pytest.fixture(scope="module")
+def traced():
+    from tensor_engine.frontend import trace
+    return trace(lambda width, depth: CompressedLM(width, depth), TOKENS, None, {"idx": "BT"},
+                 axes={"width": (32, 64), "depth": (1, 2)})
+
+
+def test_the_compressed_block_runs_and_trains_its_indexer_only_by_its_objective():
+    torch.manual_seed(0)
+    attn = CompressedAttention(32)
+    x = torch.randn(2, 16, 32)
+    y, index = attn(x)
+    y.pow(2).sum().backward()
+    assert attn.wq_i.weight.grad is None and attn.wk_i.weight.grad is None       # the LM loss cannot reach it
+    assert attn.wq_b.weight.grad.abs().sum() > 0 and attn.sink.grad.abs().sum() > 0
+    attn.zero_grad()
+    finite = torch.isfinite(index)
+    index[finite].sum().backward()
+    assert attn.wq_i.weight.grad.abs().sum() > 0 and attn.wkv.weight.grad is None
+
+
+def test_the_compressed_block_traces_along_width_and_depth(traced):
+    g = traced.graph
+    kinds = [op.kind for op in g.ops]
+    assert kinds.count("pool") == 2 and kinds.count("keymask") == 3 and kinds.count("sink_softmax") == 1
+    assert kinds.count("stop_gradient") == 2 and kinds.count("expand") == 3      # shared K = V head: MQA copies
+    assert [op.attrs.get("along") for op in g.ops if op.kind == "concat"] == ["positions", "positions"]
+    assert len(g.loss_inputs) == 2 and traced.stacks == {"blocks": "depth"}
+    ops = {op.output.name: op for op in g.ops}
+    sink = next(op for op in g.ops if op.kind == "sink_softmax")
+    assert sink.param.name == "blocks.0.attn.sink" and sink.attrs["keys"] == Mono() and sink.attrs["mask"] == "none"
+    pooled = [op for op in g.ops if op.kind == "pool"]
+    assert pooled[0].attrs["overlap"] and pooled[0].param.name == "blocks.0.attn.ape" and pooled[0].param.zero_init
+    assert not pooled[1].attrs["overlap"] and pooled[1].param is None
+    assert {op.attrs["mode"] for op in g.ops if op.kind == "keymask"} == {"window", "blocks", "topk"}
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_the_compressed_block_derives_without_issues(traced, optimizer):
+    d = derive_for(traced.graph, optimizer)          # plain x + f(x): the branch inits carry the depth scaling
+    assert d.issues == []
+    assert {SPREAD_POOLING, SELECTION_FIXED} <= set(d.stated)
+    r = parameterize(d, optimizer)
+    assert set(r) == {traced.engine_name(n) for n, _ in CompressedLM(32).named_parameters()}
+    # the sink, the positional bias and the norms' gains are vector parameters: a width-independent lr under Adam
+    for name in ("blocks.0.attn.sink", "blocks.0.attn.ape"):
+        assert r[name].init_std is None and r[name].lr.get("width") == 0

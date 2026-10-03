@@ -87,7 +87,10 @@ def attend_moments(seq_len: int, score_rms: float, mask: str = "causal") -> tupl
     (different queries' scores are independent). ``mask="causal"``: query t sees itself and t earlier keys,
     so S_t is over t + 1 keys and M_tt' = 1 / (max(t, t') + 1) (they share min(t, t') + 1 keys, each
     weighted 1/(t+1) on average). ``mask="none"``: every query sees all seq_len keys, so S_t is over
-    seq_len keys for every t and M_tt' = 1 / seq_len."""
+    seq_len keys for every t and M_tt' = 1 / seq_len. Any other ``mask`` is a key restriction a primitive noted (a
+    hashable object with ``moments(seq_len, score_rms)``, e.g. `primitives.keymask.Visibility`), which gives them."""
+    if not isinstance(mask, str):
+        return mask.moments(seq_len, score_rms)
     t = np.arange(seq_len)
     if mask == "none":
         S = np.full(seq_len, _mean_sum_p2(seq_len, score_rms))

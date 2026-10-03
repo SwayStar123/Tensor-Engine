@@ -1,0 +1,249 @@
+"""Area Compression: the claims in tensor_engine/claims/compression.py (block softmax, convex pooling, sink, masking).
+
+(a) the claims' exponent readings;
+(b) the identities numerically (finite differences, exact enumeration, Monte Carlo with fixed seeds);
+(c) the rules compute from the claims: patch a claim, the pool / keymask / sink_softmax rules change with it;
+(d) the Lean templates fill.
+"""
+import itertools
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine.claims import compression as C
+from tensor_engine.claims.compression import (AREA, BLOCK_SOFTMAX_DERIVATIVE, BLOCK_SOFTMAX_WEIGHTS, CLAIMS,
+                                              CONVEX_MEAN_PLUS_NOISE, KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS,
+                                              SINK_SOFTMAX_NORMALISATION)
+
+from .patching import patch_claim
+
+F = Fraction
+DT = torch.float64
+
+
+class _Ctx:
+    channel = "shared"
+
+    def __init__(self, a=Assumptions()):
+        self.assumptions = a
+
+    def factor(self, op):
+        return Mono()
+
+    def exact(self, op, x):
+        return x
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, *args):
+        pass
+
+
+def _with_terms(claim, terms):
+    return claim.__class__(**{**claim.__dict__, "terms": terms})
+
+
+# ---------------------------------------------------------------- (a) exponent readings
+
+def test_area_and_claim_names():
+    assert AREA == "Compression"
+    assert [c.name for c in CLAIMS] == ["block_softmax_weights", "block_softmax_derivative", "convex_mean_plus_noise",
+                                        "sink_softmax_normalisation", "keymask_restriction", "keymask_visible_counts"]
+
+
+def test_readings():
+    n, v, k = Mono.of(compression=1), Mono.of(width=F(-1, 2)), Mono.of(seq=1)
+    assert BLOCK_SOFTMAX_WEIGHTS.exponent(size=n) == [-n]
+    assert BLOCK_SOFTMAX_DERIVATIVE.exponent(v=v, size=n) == [v - n]
+    assert CONVEX_MEAN_PLUS_NOISE.exponent(size=n, mean=v, noise=v) == [v, v - n / 2]
+    assert SINK_SOFTMAX_NORMALISATION.exponent(keys=k) == [-k]
+    assert KEYMASK_RESTRICTION.exponent(x=v) == [v]
+    assert KEYMASK_VISIBLE_COUNTS.exponent(seq=k, ratio=n) == [k - n]
+
+
+# ---------------------------------------------------------------- (b) the identities
+
+def _softmax(z):
+    e = torch.exp(z - z.max())
+    return e / e.sum()
+
+
+def test_block_softmax_weights_bounds():
+    g = torch.Generator().manual_seed(0)
+    for n in (1, 2, 5, 17):
+        z = 1.5 * torch.randn(n, generator=g, dtype=DT)
+        p = _softmax(z)
+        M = float(z.max() - z.min()) / 2
+        assert (p > 0).all() and (p <= 1).all() and math.isclose(float(p.sum()), 1.0, rel_tol=1e-12)
+        assert (p >= math.exp(-2 * M) / n - 1e-15).all() and (p <= math.exp(2 * M) / n + 1e-15).all()
+        assert torch.allclose(_softmax(torch.full((n,), 0.7, dtype=DT)), torch.full((n,), 1 / n, dtype=DT))
+
+
+def test_block_softmax_derivative_by_finite_differences():
+    g = torch.Generator().manual_seed(1)
+    n, h = 6, 1e-6
+    z, v = torch.randn(n, generator=g, dtype=DT), torch.randn(n, generator=g, dtype=DT)
+    p = _softmax(z)
+    D = float((p * v).sum())
+    for k in range(n):
+        e = torch.zeros(n, dtype=DT)
+        e[k] = h
+        fd = float(((_softmax(z + e) * v).sum() - (_softmax(z - e) * v).sum()) / (2 * h))
+        assert math.isclose(fd, float(p[k]) * (float(v[k]) - D), abs_tol=1e-8)
+        fd_v = float(((p * (v + e)).sum() - (p * (v - e)).sum()) / (2 * h))
+        assert math.isclose(fd_v, float(p[k]), abs_tol=1e-8)
+    dz = p * (v - D)
+    assert abs(float(dz.sum())) < 1e-12
+    assert float((dz ** 2).sum()) <= float(p.max()) ** 2 * float((v ** 2).sum()) + 1e-15
+    u = torch.full((n,), 1 / n, dtype=DT)
+    assert torch.allclose(u * (v - (u * v).sum()), (v - v.mean()) / n)
+
+
+def test_convex_mean_plus_noise_exactly_on_a_finite_space():
+    """Rademacher noise (pairwise independent, mean 0, second moment s^2) over all sign patterns, exact rationals."""
+    w = [F(1, 2), F(1, 3), F(1, 6)]
+    m, s = F(3, 4), F(2)
+    total = F(0)
+    for signs in itertools.product((-1, 1), repeat=3):
+        total += sum(wj * (m + sj * s) for wj, sj in zip(w, signs)) ** 2
+    assert total / 8 == sum(w) ** 2 * m ** 2 + sum(x * x for x in w) * s ** 2
+    assert F(1, 3) <= sum(x * x for x in w) <= 1
+    assert sum(F(1, 4) ** 2 for _ in range(4)) == F(1, 4)
+
+
+def test_convex_bounds_and_sum_of_squares():
+    g = torch.Generator().manual_seed(2)
+    for n in (1, 3, 9):
+        w = torch.rand(n, generator=g, dtype=DT)
+        w = w / w.sum()
+        v = torch.randn(n, generator=g, dtype=DT)
+        out = float((w * v).sum())
+        assert float(v.min()) - 1e-12 <= out <= float(v.max()) + 1e-12
+        assert 1 / n - 1e-12 <= float((w ** 2).sum()) <= 1 + 1e-12
+
+
+def test_sink_normalisation_and_derivative():
+    g = torch.Generator().manual_seed(3)
+    s, v, b = torch.randn(5, generator=g, dtype=DT), torch.randn(5, generator=g, dtype=DT), 0.4
+    S = float(s.exp().sum()) + math.exp(b)
+    p, p_sink = s.exp() / S, math.exp(b) / S
+    assert math.isclose(float(p.sum()), 1 - p_sink, rel_tol=1e-12) and 0 < p_sink <= 1
+    assert abs(float((p * v).sum())) <= (1 - p_sink) * float(v.abs().max()) + 1e-15
+    h = 1e-6
+    for k in range(5):
+        fd = (math.exp(s[k]) / (float(s.exp().sum()) + math.exp(b + h))
+              - math.exp(s[k]) / (float(s.exp().sum()) + math.exp(b - h))) / (2 * h)
+        assert math.isclose(fd, -float(p[k]) * p_sink, abs_tol=1e-8)
+    assert math.isclose(math.exp(0.3) / (5 * math.exp(0.3) + math.exp(0.3)), 1 / 6)
+
+
+def test_masked_softmax_is_the_limit_of_large_negative_scores():
+    s = torch.tensor([0.3, -1.0, 2.0, 0.5], dtype=DT)
+    V = [0, 2]
+    restricted = torch.zeros(4, dtype=DT)
+    restricted[V] = torch.softmax(s[V], dim=0)
+    for L in (10.0, 40.0):
+        full = torch.softmax(torch.where(torch.tensor([k in V for k in range(4)]), s, torch.tensor(-L, dtype=DT)), 0)
+        assert torch.allclose(full, restricted, atol=4 * math.exp(-L) * math.exp(2))
+    assert math.isclose(float(restricted.sum()), 1.0)
+
+
+def test_visible_counts_by_brute_force():
+    for t, w in itertools.product(range(9), range(6)):
+        assert sum(1 for s in range(t + 1) if t < s + w) == min(t + 1, w)
+    for T, r in itertools.product(range(1, 20), range(1, 6)):
+        for t in range(T):
+            assert sum(1 for i in range(T // r) if i < t // r) == t // r
+
+
+# ---------------------------------------------------------------- (c) the rules compute from the claims
+
+def _pool_op():
+    g = Graph()
+    d, block = g.dim("d", width=1), g.dim("block", compression=1)
+    x = g.input("x", d, encoding="dense")
+    out = g.pool(x, g.input("z", d, encoding="dense"), block, "pooled")
+    g.loss(out)
+    return out.producer
+
+
+def _sink_op():
+    g = Graph(seq=Mono.of(seq=1))
+    heads, hd = g.dim("heads", width=1), g.dim("hd")
+    x = g.input("x", (heads, hd), encoding="dense")
+    return g.sink_softmax(g.contract(x, x, over=hd, name="s"), "p").producer
+
+
+def test_pool_rules_read_their_claims(monkeypatch):
+    op = _pool_op()
+    p = rules.ParamScales(Mono(), Mono())
+    r = Mono.of(compression=1)
+    assert rules.forward(op, [Mono(), Mono()], p, _Ctx()) == [-r / 2]
+    patch_claim(monkeypatch, C, "CONVEX_MEAN_PLUS_NOISE",
+                _with_terms(CONVEX_MEAN_PLUS_NOISE, ((("mean", F(1)),), (("noise", F(1)), ("size", F(1))))))
+    assert rules.forward(op, [Mono(), Mono()], p, _Ctx()) == [r]
+    G = Mono.of(width=-1)
+    assert rules.backward(op, [Mono(), Mono()], G, p, None, Assumptions()) == [G - r, G - r]
+    patch_claim(monkeypatch, C, "BLOCK_SOFTMAX_WEIGHTS", _with_terms(BLOCK_SOFTMAX_WEIGHTS, ((("size", F(-2)),),)))
+    patch_claim(monkeypatch, C, "BLOCK_SOFTMAX_DERIVATIVE",
+                _with_terms(BLOCK_SOFTMAX_DERIVATIVE, ((("v", F(1)), ("size", F(-3))),)))
+    assert rules.backward(op, [Mono(), Mono()], G, p, None, Assumptions()) == [G - 2 * r, G - 3 * r]
+    assert rules.param_activation(op, [Mono(), Mono()], Assumptions()) == -3 * r
+
+
+def test_sink_rules_read_their_claims(monkeypatch):
+    op = _sink_op()
+    keys = Mono.of(seq=1)
+    p = rules.ParamScales(None, Mono(), Mono())
+    assert rules.forward(op, [Mono()], p, _Ctx()) == [-keys]
+    patch_claim(monkeypatch, C, "SINK_SOFTMAX_NORMALISATION",
+                _with_terms(SINK_SOFTMAX_NORMALISATION, ((("keys", F(-2)),),)))
+    assert rules.forward(op, [Mono()], p, _Ctx()) == [-2 * keys]
+    assert rules.param_activation(op, [Mono()], Assumptions()) == -2 * keys
+    assert rules.delta(op, [Mono()], [None], p, _Ctx()) == [-4 * keys]
+
+
+def test_keymask_reads_its_claims(monkeypatch):
+    g = Graph(seq=Mono.of(seq=1))
+    d, block = g.dim("d", width=1), g.dim("block", compression=1)
+    x = g.input("x", d, encoding="dense")
+    s = g.contract(x, x, over=d, name="s")
+    op = g.keymask(s, "m", "blocks", block=block).producer
+    assert op.attrs["keys"] == Mono.of(seq=1, compression=-1)
+    X = Mono.of(width=F(1, 2))
+    assert rules.forward(op, [X], None, _Ctx()) == [X]
+    patch_claim(monkeypatch, C, "KEYMASK_RESTRICTION", _with_terms(KEYMASK_RESTRICTION, ((("x", F(2)),),)))
+    assert rules.forward(op, [X], None, _Ctx()) == [2 * X]
+    patch_claim(monkeypatch, C, "KEYMASK_VISIBLE_COUNTS",
+                _with_terms(KEYMASK_VISIBLE_COUNTS, ((("seq", F(1)), ("ratio", F(-2))),)))
+    assert g.keymask(s, "m2", "blocks", block=block).producer.attrs["keys"] == Mono.of(seq=1, compression=-2)
+
+
+# ---------------------------------------------------------------- (d) Lean templates
+
+@pytest.mark.parametrize("claim", CLAIMS, ids=lambda c: c.name)
+def test_lean_templates_fill(claim):
+    templates = [claim.lean_identity] + ([claim.lean_scaling] if claim.lean_scaling is not None else [])
+    for template in templates:
+        filled = claim._fill(template)
+        assert "{c" not in filled and "{k_" not in filled
+    assert "Ops." not in claim.lean_identity                        # self-contained Mathlib statements
+    assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
+    for i, term in enumerate(claim.terms):
+        for name, _ in term:
+            assert f"{{c{i}_{name}}}" in claim.lean_scaling
+
+
+def test_scaling_templates_are_exact_power_identities():
+    import random
+    rng = random.Random(0)
+    for _ in range(20):
+        N = rng.uniform(1.5, 9.0)
+        a, b, k = (rng.uniform(-1.5, 1.5) for _ in range(3))
+        assert math.isclose(N ** -a, N ** (-1 * a))                                       # weights, sink
+        assert math.isclose(N ** a / N ** b, N ** (a - b))                                 # derivative, counts
+        assert math.isclose(N ** (2 * a) + N ** (2 * b) / N ** k, N ** (2 * a) + N ** (2 * (b - k / 2)))   # convex

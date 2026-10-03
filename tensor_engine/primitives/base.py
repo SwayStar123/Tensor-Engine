@@ -118,6 +118,13 @@ class Primitive:
         ``init_independent_of`` then leaves it free)."""
         return False
 
+    def visible_keys(self, op: Op):
+        """How the number of keys each query sees grows (a `Mono`), for an op whose output is a pairwise (query, key)
+        tensor restricted to fewer keys than its key positions (a key mask, a softmax over them, their concatenation
+        along keys); None: the op says nothing about it. A softmax built on such a tensor and an attend reading its
+        probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`)."""
+        return None
+
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
         """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
         own components ``ins`` (None: absent) and forward scales ``fwd``; None: dropped. The default drops it (a
@@ -231,6 +238,12 @@ def weight_std(op: Op, ctx) -> float:
     if scale is None:
         return 0.0
     return base_std(op, ctx) * scale * ctx.multiplier(op)
+
+
+def visible_keys(t) -> "Mono | None":
+    """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
+    from . import of
+    return None if t.producer is None else of(t.producer).visible_keys(t.producer)
 
 
 def mix(a: Moments, b: Moments) -> Moments:

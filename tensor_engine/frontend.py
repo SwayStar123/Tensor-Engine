@@ -94,7 +94,7 @@ ACTIVATION_METHODS = traced_methods()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
 IDENTITY_MODULES = (nn.Dropout,)
 IDENTITY_FUNCTIONS = {F.dropout}
-IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone", "detach"}
+IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -593,6 +593,8 @@ class _Builder:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
         if t in IDENTITY_FUNCTIONS or (n1.op == "call_method" and t in IDENTITY_METHODS):
             return args[0]
+        if (n1.op == "call_method" and t == "detach") or t is torch.detach:
+            return Value(self.g.stop_gradient(args[0].tensor, n1.name), list(args[0].axes))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
         if shifted is not None:      # exactly an activation of a shifted input, e.g. cos(x) = sin(x + pi/2)
             x = self.g.offset(args[0].tensor, n1.name + "_shift", value=shifted.shift)
@@ -861,13 +863,23 @@ class _Builder:
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":
             q_dims, k_dims = self.feat_dims(a.axes), self.feat_dims(b.axes)
+            k = b.tensor
             if q_dims != k_dims:
-                raise FrontendError(f"{n.name}: q and k have different features")
-            y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name)
+                if not k_dims or q_dims[len(q_dims) - len(k_dims):] != k_dims:
+                    raise FrontendError(f"{n.name}: q and k have different features")
+                # keys broadcast over q's leading features (multi-query attention: one key head shared by every
+                # query head): copies of the keys, whose gradient sums over them
+                k = self.g.expand(k, q_dims, n.name + "_shared_keys")
+            y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name)
             return Value(y, a.axes[:-1] + [Axis("pos")])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos":
             probs, v = a, b
+            p_dims, v_dims = self.feat_dims(probs.axes), self.feat_dims(v.axes)
+            if v_dims[:len(p_dims)] != p_dims:
+                # values broadcast over the weights' features (multi-query attention: one value head shared)
+                values = self.g.expand(v.tensor, p_dims + v_dims, n.name + "_shared_values")
+                return Value(self.g.attend(probs.tensor, values, n.name), probs.axes[:-1] + [v.axes[-1]])
             return Value(self.g.attend(probs.tensor, v.tensor, n.name), v.axes)
         raise FrontendError(f"{n.name}: unsupported matmul pattern")
 

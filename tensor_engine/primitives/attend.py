@@ -6,7 +6,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, visible_keys
 
 
 class Attend(Primitive):
@@ -20,10 +20,13 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None) -> Tensor:
-        """Attention-weighted sum of values over key positions (``keys`` of them; default: the graph's ``seq``);
-        probs broadcast over v's trailing dims."""
+        """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities
+        are spread over (`Primitive.visible_keys` of their softmax), else the graph's ``seq``); probs broadcast over v's
+        trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
+        if keys is None:
+            keys = visible_keys(probs)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys)
 
     # ----- theory --------------------------------------------------------------------------------------------------

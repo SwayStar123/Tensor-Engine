@@ -87,8 +87,13 @@ def _ratios(graph, axis: str, ratio: float, all_axes: bool = False) -> dict:
 BASE_EPS = 1e-4
 
 
-def _rms(xs) -> float:
-    return math.sqrt(float(np.mean([x.detach().double().pow(2).mean().item() for x in xs])))
+def _rms(xs, likes=None) -> float:
+    """RMS over a tensor's entries (block tensors: averaged over layers), leaving out the entries that are -inf in
+    ``likes`` (default: the tensors themselves): a key mask's masked scores are not part of its scale (`keymask`)."""
+    def ms(x, like) -> float:
+        x = x.detach().double()[~torch.isneginf(like.detach())]
+        return x.pow(2).mean().item() if x.numel() else 0.0
+    return math.sqrt(float(np.mean([ms(x, y) for x, y in zip(xs, xs if likes is None else likes)])))
 
 
 def _positions(seq: int, positions: Mono, ratios) -> int:
@@ -122,6 +127,27 @@ def _classes(graph, shape: Shape) -> int:
     return shape.size(graph, logits.dims[0].name)
 
 
+def _objective(t, y, targets, batch: int):
+    """The loss of one loss input ``t`` (executed value ``y``), summed over positions and averaged over the batch:
+    cross-entropy over its classes (its one feature dim) against ``targets`` (uniform random classes, drawn now if
+    None; the first positions if ``y`` has fewer, e.g. after a `pool`), or, for a pairwise (batch, queries, keys,
+    *dims) tensor such as a top-k selector's scores (`keymask.objective`), cross-entropy over the keys against a
+    uniform random visible (finite) key per row (rows without one are left out)."""
+    if y.dim() == 3 + len(t.dims):
+        rows = y.movedim(2, -1).reshape(-1, y.shape[2])
+        finite = torch.isfinite(rows)
+        keep = finite.any(dim=1)
+        rows, finite = rows[keep], finite[keep]
+        chosen = torch.multinomial(finite.double(), 1).squeeze(1)
+        return F.cross_entropy(rows, chosen, reduction="sum") / batch
+    if len(t.dims) != 1:
+        raise NotImplementedError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
+    if targets is None:
+        targets = torch.randint(0, y.shape[-1], y.shape[:2])
+    targets = targets[:, :y.shape[1]]
+    return F.cross_entropy(y.flatten(0, 1), targets.flatten(), reduction="sum") / batch
+
+
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
             init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE):
@@ -130,7 +156,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
-    (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`)."""
+    (`_inputs`) and the loss is cross-entropy against uniform random classes of the loss input (`_classes`); with
+    several loss inputs (an auxiliary objective, `Graph.loss`), the sum of each one's (`_objective`)."""
     from .parameterize import parameterize
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
@@ -144,18 +171,16 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             torch.manual_seed(seed)
             model = GraphModel(graph, d, rules, shape)
             inputs = _inputs(graph, shape, batch, T)
-            targets = torch.randint(0, _classes(graph, shape), (batch, T))
-
-            def loss_of(logits):
-                (y,) = logits
-                return F.cross_entropy(y.flatten(0, 1), targets.flatten(), reduction="sum") / batch
+            # one loss input: its targets drawn before the forward pass (as always); several: each drawn after it
+            single = len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
+            targets = torch.randint(0, _classes(graph, shape), (batch, T)) if single else None
 
             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-            loss_of(logits).backward()
+            sum(_objective(t, y, targets, batch) for t, y in zip(graph.loss_inputs, logits)).backward()
             for name, xs in rec.items():
                 acc.setdefault(("forward", name), []).append(_rms(xs))
                 if all(x.grad is not None for x in xs):
-                    acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs]))
+                    acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
             for key, p in model.params.items():
                 name = key.rsplit("__", 1)[0]
                 if p.grad is not None:
@@ -166,7 +191,10 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
             with torch.no_grad():
                 _, rec2 = model(None, record=True, inputs=inputs)
             for name, xs in rec2.items():
-                acc.setdefault(("delta", name), []).append(_rms([a - b for a, b in zip(xs, before[name])]))
+                # entries masked (-inf) before or after the step are left out of the change
+                diffs = [torch.where(torch.isneginf(a) | torch.isneginf(b), float("-inf"), a - b)
+                         for a, b in zip(xs, before[name])]
+                acc.setdefault(("delta", name), []).append(_rms(diffs))
         out[ratio] = {k: (math.sqrt(np.mean(v)) if k[0] == "param" else float(np.mean(v))) for k, v in acc.items()}
     return d, rules, out
 
