@@ -107,7 +107,8 @@ def test_envelope_rules_reproduce_the_certified_solves():
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_perturbed_certificates_are_rejected(name):
-    """Negative control (also in Lean: `rejects_raised` / `rejects_lowered` in each certificate file)."""
+    """Negative control (also in Lean: `rejects_raised` / `rejects_lowered`, once for all certificates, in the
+    `Controls` namespace of `Proofs/Solver/Check.lean`)."""
     for cert in CERTS[name][3]:
         for delta in (sc.NEGATIVE_DELTA, -sc.NEGATIVE_DELTA):
             assert sc.verify(sc.perturbed(cert, delta)), (cert.label, delta)
