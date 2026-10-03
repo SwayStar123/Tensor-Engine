@@ -243,25 +243,47 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       dumped graph that exercises it (the differential test will then fail), then add the term to the model
       (`ParamScales.mu = none && grown.isSome && sigma.isSome` adds `delta` of `⟨none, grown, none⟩` with no input change),
       restate the three theorems with the extra hypothesis, and add a pretrained-head graph to the differential set.
-9. **Maintenance pass** (2026-10-03; plan being drafted). Faster, leaner, no dead code, losing nothing: behaviour dump
-   byte-identical (except for removed features), no test assertion or Lean theorem lost, experiments cited in docs kept.
-   **User decision 2026-10-03:** remove the superseded features:
-   - schedule-free on the sphere;
-   - `CurvatureFeedback` / `eta_override` / `virtual_radius`;
-   - `ChainOptimizer`;
-   - the τ_r confinement experiment;
-   - experiments that reimplement shipped code (port the ones still cited);
-   - experiments behind retracted claims.
-
-   Findings entries whose code goes get a restore pointer to the removing commit. Must-fix defects the audit found:
-   - the axiom scan accepts any axiom other than sorryAx;
-   - the orphan `Proofs/AttentionLimit/NetGenEq.lean`;
-   - the frontend maps `detach` to the identity;
-   - a group naming no transform silently runs Adam;
-   - `test_prodigy` skips silently, and `mpmath` is undeclared.
-
-   Runs after `frontier-arch` merges. Wave 1 has landed (PR #2, 2026-10-03), so items touching its files
-   (`docs/cloud_tasks.md`) no longer wait.
+9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
+   was not done.
+   - Waits for cloud T13 / T14 (they own those files):
+     - L2: narrowed Mathlib imports (`TensorEngine.MathSubset` replacing `import Mathlib`), plus a check that new files
+       use the narrow import set (UD11);
+     - L3: `Rules/Claims.lean` emits only the claims `Rules/Model` reads;
+     - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
+     - M2: `Proofs/AttentionLimit/NetGenEq.lean`: import it from `Proofs/AttentionLimit` and add its five theorems to the
+       axiom scan (it compiles and uses only the standard axioms);
+     - LC3: Coefficients' per-file controls;
+     - T3: a shared op grid for `behaviour_dump` and `test_rulecheck_differential`;
+     - T8: `execution_rules.json` with one line per rule;
+     - T6: prenorm / residual test scaffolding;
+     - T2 / S7 leftovers in `test_claims_attention_limit`, `test_claims_trained_attention`, `test_claims_trained_deep`;
+     - G4: the attention mask math out of `constants` / `torch_ops` into the softmax / attend primitives.
+   - Needs a decision or theory:
+     - G2: move the transform executors into their transforms (needs a module layout: `calculus.py` and
+       `update_norms.py` are torch-free by design, and ~12 test files import executors by private name);
+     - G5: manifold `StrEnum`s (~26 sites in 8 files; enum values would leak into param groups / `state_dict` and break
+       `weights_only` loading);
+     - D6: `torch_optim.null_spread` and the claim `confinement_null_spread` (the formalization lead restates it);
+     - G1: generality of `coefficient_certificates` (its own task);
+     - G6: split `frontend` / `solve` / `calculus`;
+     - UD3: the Lean clone families (Programs/Adam vs AdamBatch, PreNormLimit vs ResidualLimit, ...);
+     - UD7: the model zoo (`tests/models.py`, `torch_models`, `hdit.py`, `walk_simulation.py`) out of `tests/`;
+     - UD9: one shared TinyStories loader for the experiments (every touched experiment would need a GPU re-run);
+     - LC4: the claims `__all__` helper, `AREA_OF`, the duplicated `hermegauss`;
+     - LC1 leftovers: lemmas whose removal rebuilds hundreds of modules (`OpsReal.ropeAngle_eq`, Gelu / Cdf,
+       `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
+     - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
+     (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
+   - Follow-ups found:
+     - `uniqueness.py` still runs a dense `linprog` per LP (`test_uniqueness` ~55 s): the highspy approach of `solve.py`
+       applies (cloud T8 owns `uniqueness.py`);
+     - `walk.noise_walk` results depend on the call history at ~1e-4 relative: the per-shape `SampledMap` refines on each
+       call (within `WALK_MAP_ERROR` 5e-4, but the golden moves when the call order changes). Make the map deterministic
+       per shape;
+     - the solver's infeasible message now carries HiGHS's status name instead of scipy's text;
+     - `walk.py` still names `torch_precond.ChainOptimizer` in a docstring (removed in 3171719; outside the docs pass).
+   - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
+     dim.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`, including T5's 2026-10-03 results: LoRA's A
   init n^-1 is the maximal one in the limit and does not explain the gap, free multipliers pinned, a pretrained weight's

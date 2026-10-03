@@ -4,6 +4,57 @@ Completed todo items, moved out of `docs/todo.md` so it lists only open work. Ne
 Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `docs/findings.md` and
 `docs/formalization.md`.
 
+## Maintenance
+
+- **P0.9 Maintenance pass (2026-10-04).** Faster, leaner, no dead code, losing nothing: the behaviour dump stays
+  byte-identical except for the removed features (their golden blocks are the only diff), no test assertion or Lean
+  theorem is lost. Totals: `<numbers>` (lines removed, test counts before / after, suite wall time; the lead fills these
+  in from `scratchpad/mx/MAINT_SUMMARY.md`).
+  - **Must-fix defects.**
+    - M1 (3322b6e): the Lean axiom scan allows only propext / Classical.choice / Quot.sound (it accepted any axiom but
+      `sorryAx`); no violations in 1514 theorems, and the build fails on a `sorry` warning.
+    - M2 (3322b6e): a reachability test (every `.lean` under `formal/TensorEngine` is reachable from a lake root or the
+      `--run` list). `Proofs/AttentionLimit/NetGenEq.lean` is the one known orphan: it compiles, import deferred (todo P0.9).
+    - M3 (0d06d75): regression test that `x.detach()` and `torch.detach(x)` trace to `stop_gradient` (clone stays the
+      identity).
+    - M4 (6333add, bea94bc): a param group naming no transform is a `ValueError`, not a silent Adam
+      (`LEGACY_DIRECTION` removed).
+    - M5 (5a758c5): `test_prodigy` uses the `prodigyopt` package (dev extra), `references/` as fallback.
+    - M6 (5a758c5): packaging: `find` packages (subpackages included), `dev` and `experiments` extras (`mpmath`, `pytest-xdist`, `prodigyopt`; `matplotlib`).
+    - M7, M8 (9e84ee0): the dead "ATTAINS not present yet" skip and the dead `l2_shift` import fallbacks removed.
+  - **Speed.**
+    - S1 (8f9836c), S1b (ba6c268): the positivity fixture 409 s -> ~10 s (cached holder scan in `tests/patching.py`, one op
+      per signature).
+    - S2, S2b (3322b6e): one batched axiom-scan `lake build` and one session-scoped `rulecheck` build:
+      `test_claims.py` 563 s -> 26 s (quiet machine).
+    - S3, S4, UD1 (ca61491, b8bd67e, eed2e75): the solver's LP loop memoised within one `derive` and run on one
+      persistent HiGHS model (`highspy`, now a runtime dependency): derive 5-20x faster (`hdit_graph` `derive_for` ~10 s -> ~1.4 s).
+    - S5, S7, UD2 (121add2, 1c02cd0): `tests/conftest.py` with `lean` / `slow` / `reference` markers and one shared
+      `one_thread` fixture; `-n 8 --dist loadfile` is the documented default (README).
+    - S6 (b1f6b6a): `test_hdit` derives the two HDiT depth graphs once per module.
+    - L1 (389176f): solver certificates, one `def` per witness / ray, sparse points, `checks` derived from
+      `unique_checks`, controls once in `Check.lean`: TransformerAdam 241 s -> ~60 s CPU; the ten files ~563 -> ~280 s.
+    - LC1 (f5e8403): 38 dead Lean lemmas removed (-209 lines).
+  - **Removals** (user decision 2026-10-03; every findings entry whose code went has a restore pointer
+    `git show <hash>^:<path>`):
+    - U1a (aca1053): schedule-free on the sphere (`EngineOptimizer` kwargs `schedule_free`, `sf_beta`, `sf_r`,
+      `sphere_average`), `experiments/angle_free.py`, `sf_curvature.py`, `sf_norm_growth.py`, the `sf` option of
+      `angular_rate.py`;
+    - U1b (6568648): the schedule-free plumbing of the transform executors, `walk.momentum_filter` / `noise_walk`;
+    - U2 (ee55a19): `CurvatureFeedback`, `eta_override`, `virtual_radius`;
+    - U3 (3171719): `ChainOptimizer` and the `kind` group key (the transfer experiments run `EngineOptimizer` on free
+      groups, step for step identical, verified before the deletion);
+    - U4 (811ed9b): `experiments/confinement_schedule.py`;
+    - U5 (c860a3f, 87ea5b7): `sphere_groups.py` / `sphere_relative.py` run the shipped `EngineOptimizer` (the
+      hypersphere finding reproduces within seed noise, findings validation note); `coord_check_mlp.py` and
+      `torch_bridge.init_` / `multipliers` removed;
+    - U6 (f7e4a9c): `experiments/depth_dilution.py` and the pre-audit `experiments/anytime.py`.
+  - **Dead code and sharing:** D1 (5bf866f, 8936166, 66d6554), D2 (69a8a6f, ba6c268, 9e84ee0), D3 (4678c24), D4 (9379b34),
+    D5 (66d6554), G3 (c375b05: accessors for the multiplier convention); test dedupe T1 (8381b27) and T7 (8ccb6b1);
+    UD8 (95bca68: `depth_decomposition.py` under a `__main__` guard). Lane-C items (T4 / T5 / T2 / S7 leftovers,
+    D1 `attend_rms` 9d78ead): `<lead: confirm which are in the totals>`.
+  - Deferred items and follow-ups: todo P0.9.
+
 ## Verification and theory
 
 - **Cloud wave 1, theory and formalization results** (2026-10-03, PR #2; findings entries "cloud task T1" ... "T4"):
