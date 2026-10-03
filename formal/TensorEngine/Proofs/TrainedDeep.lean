@@ -5,6 +5,8 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.TrainedDeep.Alpha
 import TensorEngine.Proofs.TrainedDeep.Witness5
 import TensorEngine.Proofs.TrainedDeep.Uniform
+import TensorEngine.Proofs.TrainedDeep.ThmHalfSym
+import TensorEngine.Proofs.TrainedDeep.Witness6
 
 open MeasureTheory ProbabilityTheory
 
@@ -43,5 +45,27 @@ theorem prenorm_trained_nonvacuous_history_identity_holds : prenorm_trained_nonv
     ⟨Rules.TrainedDeep.Witness.histNet_base0 hb1 hb hb2 hε ht c,
       fun hc _ hN => Rules.TrainedDeep.Witness.hist_adam_nonzero hb1 hb hb2 hε ht hc hN,
       (Rules.TrainedDeep.Witness.witness_one_hist hb1 hb hb2 hε ht c).1⟩
+
+theorem prenorm_hdepth_from_symmetry_identity_holds : prenorm_hdepth_from_symmetry_identity :=
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ h => by
+      obtain ⟨τ, hτ⟩ := h
+      exact Rules.TrainedDeep.horth_of_sym hτ,
+    fun _ _ _ _ _ _ _ _ _ hmeas hEm heps N L hsym Bw hBw hbw j hj =>
+      (Rules.TrainedDeep.E_ms_Sw hmeas hEm heps N hsym hBw hbw j hj).2,
+    fun _ _ _ _ _ _ _ _ _ hmeas hEm heps N L hsym gA sA tA gB sB tB Bs hg hgA htA hgB htB hBs0 hBs iss =>
+      Rules.TrainedDeep.agg_bound_at hmeas hEm heps N hsym hg hgA htA hgB htB hBs0 hBs iss⟩
+
+theorem prenorm_adam_trained_alpha_half_sym_identity_holds : prenorm_adam_trained_alpha_half_sym_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hmeas hsym hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb hindo
+      hlawo =>
+    Rules.TrainedDeep.prenorm_trained_half_sym_natural hr H0 hg hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb
+      hindo hlawo hmeas hsym
+
+theorem prenorm_trained_nonvacuous_history_half_identity_holds : prenorm_trained_nonvacuous_history_half_identity :=
+  fun _ _ _ hb1 hb hb2 hε t ht c =>
+    ⟨Rules.TrainedDeep.Witness.histNetH_base0 hb1 hb hb2 hε ht c,
+      fun hc _ hN => Rules.TrainedDeep.Witness.histHalf_nonzero hb1 hb hb2 hε ht hc hN,
+      fun N l hl => Rules.TrainedDeep.Witness.wnet_bsym _ _ N l hl,
+      (Rules.TrainedDeep.Witness.witness_half_hist hb1 hb hb2 hε ht c).1⟩
 
 end TensorEngine
