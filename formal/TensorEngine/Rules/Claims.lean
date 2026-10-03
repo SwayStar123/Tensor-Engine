@@ -471,6 +471,10 @@ def EXPAND_FORWARD : Claim :=
 def FIRST_STEP_DESCENT : Claim :=
   { name := "first_step_descent", terms := [], constants := [] }
 
+/-- `fixed_norm_output_lower` -/
+def FIXED_NORM_OUTPUT_LOWER : Claim :=
+  { name := "fixed_norm_output_lower", terms := [], constants := [] }
+
 /-- `flat_singular_value` -/
 def FLAT_SINGULAR_VALUE : Claim :=
   { name := "flat_singular_value", terms := [[("frob", (1 : Rat)), ("rank", (-1 / 2 : Rat))]], constants := [] }
@@ -1410,6 +1414,10 @@ def SIGN_STEP : Claim :=
 /-- `sign_update_coherence` -/
 def SIGN_UPDATE_COHERENCE : Claim :=
   { name := "sign_update_coherence", terms := [[("fan_in", (1 : Rat)), ("positions", (-1 / 2 : Rat))], [("fan_in", (1 / 2 : Rat))]], constants := [] }
+
+/-- `smooth_shift_lower` -/
+def SMOOTH_SHIFT_LOWER : Claim :=
+  { name := "smooth_shift_lower", terms := [], constants := [] }
 
 /-- `softmax_backward_lower_init` -/
 def SOFTMAX_BACKWARD_LOWER_INIT : Claim :=
