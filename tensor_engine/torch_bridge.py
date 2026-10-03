@@ -13,24 +13,7 @@ import torch
 from .graph import Graph, Param
 from .parameterize import Rule
 from .param_geometry import ParamGeometry, param_geometry
-from .roles import stream_sides, stream_tensors  # noqa: F401  (stream_tensors: re-exported)
-
-
-def multipliers(rules: Mapping[str, Rule], ratios: Mapping[str, float]) -> dict[str, float]:
-    """Forward multiplier per parameter; the model must use ``multiplier * W`` in its forward."""
-    return {name: r.multiplier.value(ratios) for name, r in rules.items()}
-
-
-@torch.no_grad()
-def init_(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
-          base_std: float | Mapping[str, float] = 1.0) -> None:
-    """Gaussian init with engine-scaled std. ``base_std`` may be per-parameter."""
-    for name, p in params.items():
-        if rules[name].init_std is None:
-            p.zero_()
-            continue
-        std = base_std[name] if isinstance(base_std, Mapping) else base_std
-        p.normal_(0.0, std * rules[name].init_std.value(ratios))
+from .roles import stream_sides
 
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
