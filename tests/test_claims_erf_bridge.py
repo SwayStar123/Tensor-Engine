@@ -16,10 +16,9 @@ import math
 from fractions import Fraction
 
 import mpmath as mp
-import pytest
 import torch
 
-from tests.lean_runner import LAKE, floats, runner
+from tests.lean_runner import floats, requires_lean, runner
 
 mp.mp.dps = 45
 N_CF = 300
@@ -147,7 +146,7 @@ def test_float_emulation_ulp_error():
     assert worst <= 6.0
 
 
-@pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+@requires_lean
 def test_lean_float_gelu_is_the_transcribed_algorithm():
     """The shipped Lean ops on Float (Ops.gelu / Ops.geluVjp with floatErf) against `Ops.gelu` / `Ops.geluVjp`
     transcribed over the reals with `realErf`."""

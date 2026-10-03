@@ -10,8 +10,6 @@ of tensor_engine/constants.py lie inside every bracket; (c) the Python bracket c
 bounds and the derivative formulas (torch autograd of torch_ops.act).
 """
 import math
-import shutil
-import subprocess
 import tempfile
 from fractions import Fraction
 from pathlib import Path
@@ -25,11 +23,10 @@ from tensor_engine.claims import (ACT_BACKWARD, ACT_BACKWARD_LOWER, ACT_BOUNDED_
                                   ACT_GELU_BACKWARD_LOWER, ACT_GELU_LOWER, ACT_KERNEL_POS, ACT_SILU_LOWER,
                                   ACT_TANH_LOWER)
 from tensor_engine.claims.act_lower import LEAN_MOMENT, MOMENTS, bracket_ok, gaussian_bracket
+from tests.lean_runner import failure, lean_file, requires_lean
 from tests.models import mlp
 
 F = Fraction
-ROOT = Path(__file__).resolve().parents[1]
-FORMAL = ROOT / "formal"
 X_SMALL = Mono.of(width=F(-1, 3))
 G = Mono.of(width=F(-1, 2), depth=F(1, 5))
 VARIANCES = ("0.01", "0.1", "0.25", "0.5", "1", "2", "4", "9", "16")
@@ -218,7 +215,7 @@ def _lean_rat(q: Fraction) -> str:
     return f"({q.numerator} / {q.denominator} : ℚ)"
 
 
-@pytest.mark.skipif(shutil.which("lake") is None, reason="Lean toolchain (lake) not installed")
+@requires_lean
 def test_lean_bracket_check_agrees_with_python():
     """Lean evaluates `ActLower.bracketOk` (by `decide`) on the enclosures Python computes and on tightened ones;
     every result equals Python's `bracket_ok`."""
@@ -237,9 +234,8 @@ def test_lean_bracket_check_agrees_with_python():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "BracketAgree.lean"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        run = subprocess.run([shutil.which("lake"), "env", "lean", str(path)], cwd=FORMAL, stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, encoding="utf-8")
-    assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-4000:]
+        run = lean_file(path)
+    assert run.returncode == 0, failure(run)
 
 
 # ----- (d) numeric sanity -------------------------------------------------------------------------------------------
@@ -362,7 +358,7 @@ def test_cdf_brackets_contain_phi(q):
     assert float(lo) <= _phi(float(F(q)) - 1) and _phi(float(F(q)) + 1) <= float(hi)
 
 
-@pytest.mark.skipif(shutil.which("lake") is None, reason="Lean toolchain (lake) not installed")
+@requires_lean
 def test_lean_cdf_check_agrees_with_python():
     """Lean's `ActLower.cdfOk` (by `decide +kernel`) equals Python's `cdf_ok` on accepted and tightened enclosures."""
     from tensor_engine.claims.act_lower import cdf_bracket, cdf_ok
@@ -380,6 +376,5 @@ def test_lean_cdf_check_agrees_with_python():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "CdfAgree.lean"
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        run = subprocess.run([shutil.which("lake"), "env", "lean", str(path)], cwd=FORMAL, stdin=subprocess.DEVNULL,
-                             capture_output=True, text=True, encoding="utf-8")
-    assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-4000:]
+        run = lean_file(path)
+    assert run.returncode == 0, failure(run)
