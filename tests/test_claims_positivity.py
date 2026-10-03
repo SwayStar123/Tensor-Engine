@@ -12,8 +12,6 @@ rule routing for this area.
 """
 from __future__ import annotations
 
-import inspect
-import re
 from contextlib import contextmanager
 from fractions import Fraction
 
@@ -438,9 +436,27 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 
+def op_signature(op) -> tuple:
+    """Everything the rules can see of an op but its names: kind, wiring (which inputs are the same tensor), parameter
+    flags, sizes and attributes. Ops with equal signatures return the same keys (checked on the whole GRAPHS set:
+    `rule_keys` of every op and of one op per signature give equal dicts), so the fixture runs one of each."""
+    p = op.param
+    return (op.kind, len(op.inputs), tuple(min(i for i, y in enumerate(op.inputs) if y is x) for x in op.inputs),
+            None if p is None else (p.zero_init, p.trainable, repr(p.pretrained), p.is_matrix, bool(p.group_dims)),
+            str(op.output.size), tuple(str(x.size) for x in op.inputs), repr(sorted(op.attrs.items())))
+
+
+def distinct_ops(ops) -> list:
+    """The first op of each signature, in order."""
+    first = {}
+    for op in ops:
+        first.setdefault(op_signature(op), op)
+    return list(first.values())
+
+
 @pytest.fixture(scope="module")
 def returned():
-    return rule_keys([op for make in GRAPHS for op in make().ops])
+    return rule_keys(distinct_ops(op for make in GRAPHS for op in make().ops))
 
 
 def test_every_returned_term_is_attributed(returned):
@@ -474,17 +490,9 @@ def test_roles_separate_the_uses_of_one_claim_term(returned):
 
 
 def _rule_kinds(direction: str) -> set[str]:
-    """Op kinds a rule function dispatches on: the registered primitives (`rules.KINDS`) if there is a registry,
-    else parsed from the rule function's source. Only parameterised kinds have a param_activation rule
-    (`rules.PARAM_KINDS` with a registry)."""
-    kinds = getattr(rules, "PARAM_KINDS" if direction == "param_activation" else "KINDS", None)
-    if kinds is not None:
-        return set(kinds)
-    source = inspect.getsource(getattr(rules, direction))
-    kinds = set(re.findall(r'kind == "(\w+)"', source))
-    for group in re.findall(r"kind in \(([^)]*)\)", source):
-        kinds |= set(re.findall(r'"(\w+)"', group))
-    return kinds
+    """Op kinds a rule function dispatches on: the registered primitives (`primitives.KINDS`). Only parameterised
+    kinds have a param_activation rule (`primitives.PARAM_KINDS`)."""
+    return set(primitives.PARAM_KINDS if direction == "param_activation" else primitives.KINDS)
 
 
 @pytest.mark.parametrize("direction", ["forward", "delta", "backward", "param_activation"])
