@@ -14,6 +14,15 @@ f_p = <v, W_O A_p/√n>/n, loss Σ_p (f_p − y_p)²/2, SGD with learning rate �
   * `test_init_scores_vanish`: at initialisation the limit scores are 0 and the limit attention is uniform over the
     causal window, 1/(p+1) (`attention_init_uniform`); `test_feature_learning_in_attention`: the limit scores stay 0
     through the first step and are nonzero from the second (numeric only, not proved).
+Round 6 (T2 part B):
+  * `test_step2_closed_form`: the exact second-step score of the limit calculus (`attention_step2_closed_form`, algebra
+    checked in Lean) against the Monte Carlo of the limit row map and finite-width runs (3 seeds);
+  * `test_unit_gauge_step2`: the unit-scaled-scores variant (the `unit_scores` puzzle): the same formulas with the
+    non-uniform P predict the finite-width second-step scores per seed; with the muP lr instead of the compensated one the
+    scores move far more;
+  * `test_adam_first_step_algebra`, `test_adam_first_step_regimes`: Adam's first update on a zero-limit gradient
+    (`attention_adam_first_step`): the executed recursion is g / (|g| + eps); sign-like Adam moves the scores at step 1
+    by Theta(eta) at every width, Adam with eps at the engine's scale by O(n^(-1/2)).
 """
 from __future__ import annotations
 
@@ -25,8 +34,9 @@ import pytest
 import torch
 
 from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
-from tensor_engine.claims import (ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_INIT_UNIFORM, ATTENTION_LIMIT,
-                                  ATTENTION_T_STEPS_EXECUTED, ATTENTION_T_STEPS_LIMIT)
+from tensor_engine.claims import (ATTENTION_ADAM_FIRST_STEP, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_INIT_UNIFORM,
+                                  ATTENTION_LIMIT, ATTENTION_STEP2_CLOSED_FORM, ATTENTION_T_STEPS_EXECUTED,
+                                  ATTENTION_T_STEPS_LIMIT)
 from tensor_engine.graph import Graph
 
 from .lean_runner import FORMAL, LAKE, decode, floats
@@ -531,3 +541,110 @@ def test_lean_network_matches_torch_ops():
         worst = max(worst, err)
         assert err < 1e-10, (t, err)
     assert abs(float(ref[T][0][0]) - float(ref[0][0][0])) > 1e-3                   # the run moves the output
+
+
+# ---- round 6: the second step, unit-scaled scores, Adam -------------------------------------------------------------
+
+def test_step2_closed_form():
+    """`attention_step2_closed_form`: f_1, dP_1 and score_2 of the limit calculus against the NETSOR-plus limit (Monte Carlo
+    of the limit row map) and finite width; the first-step quantities dP_0, score_1 vanish."""
+    from experiments.attn_step2 import closed_form, finite_width, limit_mc
+    y0, y1 = 0.7, -0.4
+    for eta in (0.5, 1.0):
+        cf = closed_form(eta, y0, y1)
+        # the closed form of the Lean file: score_2(1, 0) = (3 eta^2 / 2) y_0 [(1 - 3 eta / 2) y_1 - (3 eta / 2) y_0]
+        lean = 1.5 * eta ** 2 * y0 * ((1 - 1.5 * eta) * y1 - 1.5 * eta * y0)
+        assert abs(cf["score2"][1, 0] - lean) < 1e-12 and abs(cf["score2"][1, 1] + lean) < 1e-12
+        assert np.all(cf["score2"][0] == 0)
+        lim = limit_mc(eta, y0, y1, samples=40_000, seed=0)
+        assert np.abs(lim["dP0"]).max() < 0.02 and np.abs(lim["score1"]).max() < 0.02
+        assert np.allclose(lim["f1"], cf["f1"], atol=0.03), (lim["f1"], cf["f1"])
+        assert np.allclose(lim["dP1"], cf["dP1"], atol=0.05), (lim["dP1"], cf["dP1"])
+        assert abs(lim["score2"][1, 0] - lean) < 0.03 + 0.06 * abs(lean), (lim["score2"], lean)
+        vals = [finite_width(eta, y0, y1, 2048, s)["score2"][1, 0] for s in range(3)]
+        assert abs(np.mean(vals) - lean) < 0.08 + 0.1 * abs(lean), (vals, lean)
+    # the step-2 score is nonzero where the Lean theorem says so, and zero on its exceptional set
+    assert abs(closed_form(0.5, 1.0, 1.0)["score2"][1, 0]) > 0.1
+    assert abs(closed_form(1 / 3, 1.0, 1.0)["score2"][1, 0]) < 1e-12        # (1 - 3 eta / 2) y_1 = (3 eta / 2) y_0
+
+
+def test_unit_gauge_step2():
+    """The `unit_scores` puzzle in the Lean network: with unit-scaled scores (multiplier 1/sqrt n) and the compensated lr
+    on W_Q, W_K (eta instead of eta n: abc-symmetry m_u^2 lr_u = m^2 lr) the change of the scores at step 2 is the same
+    Theta(1) formula with the init P = softmax(s_0), predicted per seed from the measured P; the scores do not move at
+    step 1; and with the muP lr on W_Q, W_K they move much more (no compensation)."""
+    from experiments.attn_unit_scores import predict, run
+    y = np.array([0.7, -0.4])
+    eta = 0.5
+    errs, scale = [], []
+    for seed in range(3):
+        out = run(1024, eta, y, seed, 1.0)
+        s0, P0, _ = out[0]
+        assert np.abs(out[1][0] - s0).max() < 0.02                           # no first-step change
+        pred = predict(P0, eta, y)["score2"][1, 0]
+        meas = (out[2][0] - s0)[1, 0]
+        errs.append(abs(meas - pred))
+        scale.append(abs(pred))
+    assert max(errs) < 0.03, (errs, scale)
+    assert max(scale) > 0.05
+    naive = [abs((run(256, eta, y, seed, 256.0)[2][0] - run(256, eta, y, seed, 256.0)[0][0])[1, 0]) for seed in range(2)]
+    assert min(naive) > 5 * max(scale), (naive, scale)
+
+
+def test_adam_first_step_algebra():
+    """`attention_adam_first_step`: the executed Adam recursion at count 1 is g / (|g| + eps), the sign for eps = 0 (scale
+    invariant), at most |g| / eps for eps > 0; a rank-one gradient a b_j moves sum_j u_j b_j by sign(a) sum |b_j|."""
+    rng = np.random.default_rng(0)
+    b1, b2 = 0.9, 0.99
+
+    def adam1(g, eps):
+        m = (1 - b1) * g / (1 - b1)
+        v = (1 - b2) * g * g / (1 - b2)
+        return m / (np.sqrt(v) + eps)
+
+    for g in rng.standard_normal(20) * 10.0 ** rng.integers(-8, 3, 20):
+        for eps in (0.0, 1e-3, 1.0):
+            assert abs(adam1(g, eps) - g / (abs(g) + eps)) < 1e-12 * max(1.0, abs(g))
+        assert abs(adam1(g, 0.0) - np.sign(g)) < 1e-12 and abs(adam1(10 * g, 0.0) - adam1(g, 0.0)) < 1e-12
+        assert abs(adam1(g, 0.5)) <= abs(g) / 0.5 + 1e-12
+    b = rng.standard_normal(500)
+    for a in (1e-9, -1e-4, 3.0):
+        coherent = float((adam1(a * b, 0.0) * b).sum())
+        assert abs(coherent - np.sign(a) * np.abs(b).sum()) < 1e-6
+        assert abs(float((adam1(a * b, 1.0) * b).sum())) <= abs(a) * float((b ** 2).sum()) + 1e-12
+    # the shipped optimizer's first step is the same function
+    from tensor_engine.torch_precond import _adam
+    gt = torch.tensor(rng.standard_normal(50) * 10.0 ** rng.integers(-6, 2, 50), dtype=D)
+    for eps in (0.0, 1e-3, 1.0):
+        u = _adam(gt.clone(), {}, 1, (b1, b2), eps, False)
+        assert torch.allclose(u, gt / (gt.abs() + eps), rtol=1e-10, atol=1e-14)
+
+
+def test_adam_first_step_regimes():
+    """`attention_adam_first_step` on the Lean network (S = 2, scores factor 1/n, engine gauge, Adam (0.9, 0.99)):
+    the scores' change at step 1 is Theta(eta) at every width for sign-like Adam (eps0 = 1e-12: attention does NOT learn one
+    step late) and decays like n^(-1/2) once eps is above the fluctuation of the zero-limit gradient (eps0 = 10)."""
+    from experiments.attn_adam_limit import adam_run
+    y, eta = [0.7, -0.4], 0.5
+
+    def step1(n, eps0):
+        vals = []
+        for seed in range(3):
+            out = adam_run(n, eps0, eta, y, seed, steps=1)
+            vals.append(abs(out[1][0][1, 0] - out[0][0][1, 0]))
+        return float(np.mean(vals))
+
+    sign_small, sign_large = step1(64, 1e-12), step1(1024, 1e-12)
+    assert sign_small > 0.2 and sign_large > 0.2 and 0.7 < sign_large / sign_small < 1.4, (sign_small, sign_large)
+    eps_small, eps_large = step1(64, 10.0), step1(1024, 10.0)
+    assert eps_large < 0.01 and eps_large < 0.75 * eps_small, (eps_small, eps_large)       # vanishing, decaying with n
+    assert eps_large < 0.05 * sign_large                                                  # far below the sign regime
+
+
+def test_round6_claims_say_what_they_do_not_prove():
+    from tensor_engine.claims import attention_limit
+    assert set(attention_limit.CLAIMS) >= {ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP}
+    assert "NOT a theorem about" in ATTENTION_STEP2_CLOSED_FORM.statement and "attnMomStar" in ATTENTION_STEP2_CLOSED_FORM.statement
+    assert "does not extend" in ATTENTION_ADAM_FIRST_STEP.statement
+    for c in (ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP):
+        assert c.terms == () and c.lean_identity.strip()

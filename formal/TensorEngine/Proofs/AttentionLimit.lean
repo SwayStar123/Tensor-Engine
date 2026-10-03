@@ -3,11 +3,14 @@
    `LinProg` (linear-coefficient NETSOR⊤+ programs: master theorem without rank hypothesis), `Tags` / `Forms` /
    `FormsOrder*` / `FormsPl` (the attention program, its well-orderedness and pseudo-Lipschitz coefficients),
    `Net` / `Grad` (the executed network and its gradient), `Exec1`-`Exec5` (the program is T executed SGD steps),
-   `Init` (the sign-flip symmetry), `Limit` (the limits). -/
+   `Init` (the sign-flip symmetry), `Limit` (the limits); round 6: `Step2` (the algebra of the limit calculus for the
+   second step's scores), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
 import TensorEngine.Generated.AttentionLimit
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttentionLimit.Limit
 import TensorEngine.Proofs.AttentionLimit.Grad
+import TensorEngine.Proofs.AttentionLimit.Step2
+import TensorEngine.Proofs.AttentionLimit.AdamFirst
 
 open MeasureTheory ProbabilityTheory
 
@@ -36,5 +39,19 @@ theorem attention_init_uniform_identity_holds : attention_init_uniform_identity 
   intro S d T x η dl hl p q
   exact ⟨Programs.AttnNet.attnMomStar_sc_zero hl p q, Programs.AttnNet.attn_init_scores hl p q,
     Programs.AttnNet.attn_init_uniform hl p q⟩
+
+theorem attention_step2_closed_form_identity_holds : attention_step2_closed_form_identity := by
+  intro η y
+  exact ⟨Programs.AttnNet.Step2.score2_closed η y, Programs.AttnNet.Step2.score2_antisymm η y,
+    fun q => Programs.AttnNet.Step2.score2_row0 η y q, Programs.AttnNet.Step2.score2_ne_zero η y⟩
+
+theorem attention_adam_first_step_identity_holds : attention_adam_first_step_identity := by
+  intro b1 b2 hb1 hb2 ε g
+  refine ⟨Rules.Actions.adamDir_one_step ε hb1 hb2 g, fun h => Rules.Actions.adamDir_one_sign hb1 hb2 g h,
+    fun hε => Rules.Actions.abs_adamDir_one_le hε hb1 hb2 g, ?_, ?_⟩
+  · intro n a ha b gs hg
+    exact Rules.Actions.row_sign hb1 hb2 a ha b gs hg
+  · intro hε n a b gs hg
+    exact Rules.Actions.row_small hε hb1 hb2 a b gs hg
 
 end TensorEngine
