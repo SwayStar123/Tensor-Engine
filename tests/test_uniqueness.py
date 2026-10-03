@@ -9,6 +9,8 @@ rays are exact recession directions, and every reported quantity is unique on th
 reference models (the MLP's rescaling gauge, CompleteP against Depth-muP's alpha), the analysis on small synthetic LPs
 (a trade-off, an unbounded objective, a quantity that is not unique on the face), a fully determined graph, and the
 hook that lets `report` re-run a derivation's solves."""
+import dataclasses
+import itertools
 from fractions import Fraction
 
 import pytest
@@ -72,7 +74,6 @@ def test_negative_controls_are_rejected(name):
 
 
 def _with(u: sc.UniquenessCertificate, **changes) -> sc.UniquenessCertificate:
-    import dataclasses
     return dataclasses.replace(u, **changes)
 
 
@@ -145,7 +146,6 @@ def test_ranges_contain_x_star_and_the_alternatives(name):
 
 def test_without_tradeoffs_every_priority_order_gives_the_engine_answer():
     """The order-free corollary (Lean: `Uniqueness.Sound`, last clause), checked by running the engine's solver."""
-    import itertools
     checked = 0
     for name in CERTIFIED:
         for a in analyses(name):
@@ -229,9 +229,9 @@ def test_grouped_query_attention():
 
 # ----- small synthetic LPs ----------------------------------------------------------------------------------
 
-def _lp(order, rows, extra=()):
+def _lp(order, rows):
     """The LexSolve of max-in-order over rows 'sum coef * var <= bound' (over the width axis)."""
-    variables = sorted({v for coefs, _ in rows for v in coefs} | set(order) | set(extra), key=lambda v: (v.kind, v.owner))
+    variables = sorted({v for coefs, _ in rows for v in coefs} | set(order), key=lambda v: (v.kind, v.owner))
     built = [(Affine(Mono.of(width=-b), tuple((v, F(c)) for v, c in coefs.items())), f"row {k}")
              for k, (coefs, b) in enumerate(rows)]
     solution = solve._solve_axis(built, variables, order, "width", {})
@@ -255,6 +255,21 @@ def test_a_bounded_tradeoff():
     assert a.ranges == {A: (0, 1), B: (0, 1)}
     cert = sc.certify_uniqueness(call, a.lp, "u0", a)
     assert sc.verify_uniqueness(cert) == [] and cert.rays == []
+
+
+def test_without_a_verified_alternative_a_feasible_witness_still_certifies(monkeypatch):
+    """If the engine's solver fails on the reordered problem, the witness is any feasible point beating x* (flagged
+    as not the optimum of an order); the certificate is as valid."""
+    call = _lp([A, B], [({A: 1, B: 1}, 1), ({A: 1}, 1), ({B: 1}, 1), ({A: -1}, 1), ({B: -1}, 1)])
+
+    def failing(*args):
+        raise solve.DerivationError("test")
+
+    monkeypatch.setattr(solve, "_solve_axis", failing)
+    a = uq.analyse(call)
+    (t,) = a.tradeoffs
+    assert not t.lexicographic and t.maximum == 1 and a.witnesses[0][1][a.call.variables.index(B)] == 1
+    assert sc.verify_uniqueness(sc.certify_uniqueness(call, a.lp, "u0", a)) == []
 
 
 def test_an_unbounded_objective_and_its_ray():
@@ -324,7 +339,6 @@ def test_a_single_layer_is_order_independent(optimizer):
     cert = sc.certify_uniqueness(a.call, a.lp, "u0", a)
     assert cert.witnesses == [] and len(cert.independent) == 2 and sc.verify_uniqueness(cert) == []
     assert "rejects_lex_dual" not in sc._uniqueness_controls([cert])        # nothing decided by the order
-    import itertools
     for order in itertools.permutations([a.call.variables[t] for t in a.lp.order]):
         got = solve._solve_axis(a.call.rows, a.call.variables, list(order), "width", a.call.pinned)
         assert all(got[v] == a.call.solution[v] for v in order)

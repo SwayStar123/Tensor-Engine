@@ -234,7 +234,9 @@ lemma rayOk_sound (c : Certificate) (hc : check c = true) (r : Ray) (hr : rayOk 
   obtain ⟨⟨hrows, hpins⟩, hpos⟩ := hr
   have hxs := (lp_certificate_identity_holds c hc).1
   set d : ℕ → ℝ := fun i => ((pointAt r.dir i : ℚ) : ℝ) with hd
-  have hdt : (0 : ℝ) < d r.target := by simpa [hd] using (by exact_mod_cast hpos : (0 : ℝ) < _)
+  have hdt : (0 : ℝ) < d r.target := by
+    show (0 : ℝ) < ((pointAt r.dir r.target : ℚ) : ℝ)
+    exact_mod_cast hpos
   set t : ℝ := (|M - (c.at r.target : ℝ)| + 1) / d r.target with ht
   have ht0 : 0 ≤ t := by positivity
   refine ⟨fun i => (c.at i : ℝ) + t * d i, fun row hrow => ?_, fun j hj => ?_, ?_⟩
@@ -273,7 +275,7 @@ lemma lexMax_order_free (rows : List Row) (pins : List ℕ) (xs : ℕ → ℝ) (
       rcases List.mem_append.mp hj with hj | hj
       · exact (hpin j hj).symm
       · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hj
-        have hik : i < k := by simpa using hi
+        have hik : i < k := (by simpa using hi : i < k ∧ _).1
         have hio : i < order.length := lt_trans hik hk
         have := ih i hik hio
         simpa using this.symm

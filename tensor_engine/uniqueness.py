@@ -222,10 +222,9 @@ def _ray(rows, n: int, pins: dict[int, Fraction], target: int) -> list[Fraction]
 
 # ----- the analysis ------------------------------------------------------------------------------------
 
-def _alternative(call: sc.LexSolve, v: Var, value: Fraction | None):
-    """The lexicographic optimum of the order with ``v`` first (value None), or of the engine's order with ``v``
-    pinned at ``value``: (certificate, verified). Without a verified optimum (the solve fails or rounds badly) a
-    feasible point with the same pins and ``v`` at its value, and None."""
+def _alternative(call: sc.LexSolve, v: Var, value: Fraction | None) -> sc.Certificate | None:
+    """The certificate of the lexicographic optimum of the order with ``v`` first (``value`` None), or of the
+    engine's order with ``v`` pinned at ``value``; verified exactly. None if the solve fails or rounds badly."""
     others = [o for o in call.order if o != v]
     pinned = dict(call.pinned)
     if value is not None:
@@ -235,17 +234,18 @@ def _alternative(call: sc.LexSolve, v: Var, value: Fraction | None):
     try:
         alt.solution = solve._solve_axis(alt.rows, alt.variables, alt.order, alt.axis, alt.pinned)
         cert = sc.certify(alt, "alt")
-        if not sc.verify(cert):
-            return cert
     except (solve.DerivationError, ValueError):
-        pass
-    return None
+        return None
+    return cert if not sc.verify(cert) else None
 
 
-def _fallback_point(rows, n: int, call: sc.LexSolve, cert: sc.Certificate, t: int, value: Fraction):
-    fixed = {i: cert.point[i] for i in cert.pins}
-    fixed[t] = value
-    return sc._complete_point(rows, n, fixed)
+def _fallback_point(rows, n: int, x: list[Fraction], pins: dict[int, Fraction], t: int, value: Fraction):
+    """Some feasible point with the pins and ``t`` at ``value`` (the other variables inside a box around x*, so the
+    search is bounded); not the optimum of any order."""
+    fixed = {**pins, t: value}
+    size = 4 + 2 * max(abs(c) for c in list(x) + [value])
+    box = [({i: Fraction(s)}, size) for i in range(n) if i not in fixed for s in (1, -1)]
+    return sc._complete_point(rows + box, n, fixed)
 
 
 def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqueness:
@@ -272,8 +272,8 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
         alt = _alternative(call, v, value)
         if alt is not None:
             point = alt.point
-        else:
-            point = _fallback_point(rows, n, call, cert, t, x[t] + 1 if maximum is None else maximum)
+        else:               # (defensive: the engine's own solver failed on the reordered problem)
+            point = _fallback_point(rows, n, x, pins, t, x[t] + 1 if maximum is None else maximum)
         if not (point[t] > x[t] and sc._feasible(rows, point) and all(point[i] == x[i] for i in pins)):
             raise ValueError(f"{v}: the alternative point is not a witness")
         change = {u: point[order[k]] - x[order[k]] for k, u in enumerate(objectives)}
