@@ -20,7 +20,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine import Assumptions, Graph, Mono, primitives, rules
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT,
                                   SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, positivity)
@@ -425,6 +425,8 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1)]
+# every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
+GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 
 @pytest.fixture(scope="module")

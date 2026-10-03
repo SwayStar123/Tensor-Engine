@@ -70,3 +70,37 @@ def test_attention_sequence_gradients():
         lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
         assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
     assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
+
+
+# ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
+
+def _optimizer(name):
+    from tensor_engine.calculus import SGD
+    from tensor_engine.geometry import HYPERP
+    return {"adam": ADAM, "muon": MUON, "sgd": SGD, "hyperp": HYPERP}[name]
+
+
+def _case_ids():
+    from tensor_engine.primitives import conformance_cases
+    return [(kind, axis, opt) for kind, case in sorted(conformance_cases().items())
+            for axis in case.axes for opt in case.optimizers]
+
+
+@pytest.mark.parametrize("kind,axis,opt", _case_ids(), ids=lambda v: str(v))
+def test_primitive_case(kind, axis, opt):
+    from tensor_engine.primitives import conformance_cases
+    case = conformance_cases()[kind]
+    assert kind in {op.kind for op in case.graph().ops}, f"{kind}'s conformance graph does not use it"
+    assert case.run(axis, _optimizer(opt)) == []
+
+
+# Kinds measured only through the reference models above or not at all yet (`docs/todo.md`: give each a case).
+# Every primitive added since has a case of its own, which this test requires.
+WITHOUT_OWN_CASE = {"act", "add", "attend", "bias", "concat", "contract", "dropout", "expand", "gain", "lerp", "linear",
+                    "mul", "norm", "offset", "reshape", "residual", "rope", "scale", "softmax", "stream"}
+
+
+def test_every_new_primitive_has_a_conformance_case():
+    from tensor_engine.primitives import KINDS, conformance_cases
+    missing = sorted(KINDS - WITHOUT_OWN_CASE - set(conformance_cases()))
+    assert not missing, f"primitives without a conformance case (`Primitive.conformance_case`): {missing}"

@@ -216,7 +216,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     axes = {a: v for a, v in axes.items() if a not in found.values()}
     stacks = {**found, **(stacks or {})}
     models = [built[None]] + [built[a] for a in axes]
-    gms = [fx.symbolic_trace(m) for m in models]
+    gms = [_symbolic_trace(m) for m in models]
     records = []
     for m, gm in zip(models, gms):
         rec = _Recorder(gm)
@@ -226,6 +226,24 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.run()
     return builder.result
+
+
+def _leaf_functions() -> dict:
+    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
+    activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
+    import types
+    from .primitives import traced_functions
+    leaves = dict(traced_functions())
+    for fn in ACTIVATION_FUNCTIONS:
+        if isinstance(fn, types.FunctionType):
+            leaves.setdefault(fn, None)
+    return leaves
+
+
+def _symbolic_trace(m: nn.Module) -> fx.GraphModule:
+    """torch.fx tracing with the frontend's leaf functions autowrapped wherever the model's code calls them."""
+    tracer = fx.Tracer(autowrap_functions=tuple(_leaf_functions()))
+    return fx.GraphModule(m, tracer.trace(m))
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
@@ -566,6 +584,9 @@ class _Builder:
             x, name = args[0], n1.args[1]
             self.traced.multiplier_names.append(name)
             return Value(self.g.scale(x.tensor, None, name=name, free_axes=tuple(self.axes)), x.axes)
+        primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
+        if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
+            return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
             return Value(self.g.act(args[0].tensor, ACTIVATION_FUNCTIONS[t], n1.name), args[0].axes)
         if n1.op == "call_method" and t in ACTIVATION_METHODS:

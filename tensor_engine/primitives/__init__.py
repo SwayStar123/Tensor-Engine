@@ -53,6 +53,22 @@ def stream_kinds() -> tuple[str, ...]:
     return tuple(kind for kind, p in PRIMITIVES.items() if p.stream_role is not None)
 
 
+def traced_functions() -> dict:
+    """torch-level function -> the primitive it traces to (`Primitive.traced`; the frontend's autowrapped leaves)."""
+    out = {}
+    for primitive in PRIMITIVES.values():
+        for fn in primitive.traced():
+            if fn in out:
+                raise RuntimeError(f"{fn} traces to two primitives ({out[fn].kind}, {primitive.kind})")
+            out[fn] = primitive
+    return out
+
+
+def conformance_cases() -> dict:
+    """Primitive kind -> its conformance case (`Primitive.conformance_case`), for the primitives that define one."""
+    return {kind: case for kind, p in PRIMITIVES.items() if (case := p.conformance_case()) is not None}
+
+
 def install(graph_class: type) -> None:
     """Install every primitive's builders (`Primitive.builders`: names of static methods taking the graph first) as
     methods of ``graph_class``, so ``graph.linear(...)`` calls `Linear.linear(graph, ...)`."""

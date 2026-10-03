@@ -194,6 +194,26 @@ class Primitive:
         op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
         return None
 
+    # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
+    def traced(self) -> tuple:
+        """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the
+        primitive, torch imported inside them), which the frontend's tracer keeps as single graph nodes (fx
+        autowrap) and hands to `trace`. Empty for the primitives the frontend reaches through torch's own ops."""
+        return ()
+
+    def trace(self, builder, node, args: list):
+        """The frontend's `Value` for a traced call of one of ``traced()`` (``builder``: the frontend's graph
+        builder, ``node``: the fx node in the base build, ``args``: its positional arguments' values; keyword
+        arguments are read from ``node.kwargs``)."""
+        raise NotImplementedError(f"{self.kind} traces no torch function")
+
+    # ----- validation (`tests/test_conformance.py`) --------------------------------------------------------------
+    def conformance_case(self):
+        """A small graph using this primitive and how to measure it (`validate.ConformanceCase`), or None. The
+        conformance test runs every primitive's case (a new primitive is measured automatically) and the
+        positivity bookkeeping instruments its graph."""
+        return None
+
 
 # ----- shared execution helpers -------------------------------------------------------------------------------------
 
