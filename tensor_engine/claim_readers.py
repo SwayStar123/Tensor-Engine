@@ -1,5 +1,6 @@
 """Which engine code reads each claim, generated from the registries: the primitives (`primitives.PRIMITIVES`, with
-their declared ``claims``), the shared rule helpers (`rules`) and the optimizer transforms (`calculus`).
+their declared ``claims``), the shared rule helpers (`rules`) and the optimizer transforms (`calculus`, and the modules
+defining transforms of their own, e.g. `update_norms`).
 
 The claims' generated Lean files print it under each claim (`claims.core.Claim.lean`), so the link from a proved claim
 to the code that reads it cannot drift: a reader is a function whose code names the claim (found by parsing it, not by
@@ -72,11 +73,15 @@ def readers() -> dict[str, tuple[str, ...]]:
             found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
     for name, fn in _functions(rules):
         scan(f"rules.{name}", fn)
+    transform_modules = {}           # the transforms' modules (calculus, and those defining transforms of their own)
     for cls in calculus._TRANSFORMS:
+        module = inspect.getmodule(cls)
+        transform_modules.setdefault(module.__name__, module)
         for name, fn in _functions(cls):
-            scan(f"calculus.{cls.__name__}.{name}", fn)
-    for name, fn in _functions(calculus):
-        scan(f"calculus.{name}", fn)
+            scan(f"{_module_label(module)}.{cls.__name__}.{name}", fn)
+    for module in transform_modules.values():
+        for name, fn in _functions(module):
+            scan(f"{_module_label(module)}.{name}", fn)
     by_claim: dict[str, list[str]] = {}       # keyed by the claim's own (Lean) name
     for attr, labels in sorted(found.items()):
         by_claim.setdefault(getattr(claims, attr).name, []).extend(labels)

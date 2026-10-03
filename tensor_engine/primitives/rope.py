@@ -31,6 +31,9 @@ class Rope(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         return [g]
 
+    def homogeneous(self, op):
+        return (0,)  # a rotation
+
     def carried(self, op):
         return op.inputs
 

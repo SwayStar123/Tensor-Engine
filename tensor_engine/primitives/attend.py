@@ -57,6 +57,9 @@ class Attend(Primitive):
         d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
 
+    def homogeneous(self, op):
+        return (1,)  # sum_k p_k v_k: linear in the values
+
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
 

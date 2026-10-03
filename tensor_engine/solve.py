@@ -492,7 +492,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
     scales (the rank caps of flat updates)."""
     from dataclasses import replace
-    return replace(assumptions, update_ranks=tuple((name, along_scale(m, rates)) for name, m in assumptions.update_ranks))
+    return replace(assumptions, update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
+                                                   for name, m in assumptions.update_ranks))   # `POSITIONS_RANK` as is
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
