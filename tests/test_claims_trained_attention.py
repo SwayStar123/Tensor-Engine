@@ -24,6 +24,14 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
+Round 6 (the Gaussian witness, `trained_attention_gaussian_witness`, `trained_attention_lower_event`):
+  * `test_chi_lower_tail`: the chi-square lower tail P(sum Z_i^2 <= n/2) against the proved bound (e^(1/4)/sqrt 2)^n;
+  * `test_gaussian_witness_network`: the witness network of `Rules.TrainedAttn.Gw` (two heads, V = 2, T = 2, six
+    independent Gaussian arrays at the engine's scales) simulated in float64 over many draws at several widths: the
+    attention weights are nonzero and not uniform, the second moments E[q_i^2], E[S^2], E[lg^2] and E[ms(Z)] are below the
+    proved bounds, the identity E[1_F <h,o>^2] = N^-1 E[1_F |h|^2 |Z|^2] behind the non-cancellation bound holds, and the
+    norm-input lower-bound event fails with empirical frequency ~ 0 while the PROVED bound `probBound` is below 1/2 only for
+    N of the order 2^24 (the bound is far from tight; the numerics show the real failure probability is negligible).
 """
 from __future__ import annotations
 
@@ -36,8 +44,10 @@ import torch
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
                                   RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL,
-                                  TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_GAUSSIAN_EVENT,
-                                  TRAINED_ATTENTION_HEADS_FINDING, TRAINED_ATTENTION_NONVACUOUS,
+                                  TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_CHI_LOWER,
+                                  TRAINED_ATTENTION_GAUSSIAN_EVENT, TRAINED_ATTENTION_GAUSSIAN_WITNESS,
+                                  TRAINED_ATTENTION_GLIN, TRAINED_ATTENTION_HEADS_FINDING,
+                                  TRAINED_ATTENTION_LOWER_EVENT, TRAINED_ATTENTION_NONVACUOUS,
                                   TRAINED_ATTENTION_SCORE_CONSTS)
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -65,7 +75,9 @@ def test_claims_registered():
     claims = (TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_SCORE_CONSTS, TRAINED_ATTENTION_HEADS_FINDING,
               RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL,
               TRAINED_ATTENTION_GAUSSIAN_EVENT, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED,
-              RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL, TRAINED_ATTENTION_NONVACUOUS)
+              RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL, TRAINED_ATTENTION_NONVACUOUS,
+              TRAINED_ATTENTION_CHI_LOWER, TRAINED_ATTENTION_GLIN, TRAINED_ATTENTION_GAUSSIAN_WITNESS,
+              TRAINED_ATTENTION_LOWER_EVENT)
     from tensor_engine.claims import trained_attention
     assert set(claims) == set(trained_attention.CLAIMS)           # every registered claim is listed here
     assert len({c.name for c in claims}) == len(claims)
@@ -369,3 +381,118 @@ def test_base_point_claims_at_init():
             assert float((dec["S"] ** 2).mean()) <= bound_S
             bound_U = b.hp["unembed"][0] ** 2 * n * 1.0
             assert _ms(dec["lg"]) <= 4 * bound_U                   # K_U of order 1 (CLT: ms(lg) ~ sU^2 n ms(y))
+
+
+# ---- round 6: the Gaussian witness -----------------------------------------------------------------------------------
+
+def test_chi_lower_tail():
+    """`trained_attention_chi_lower`: P(sum_i Z_i^2 <= n/2) <= (e^(1/4)/sqrt 2)^n, e^(1/4)/sqrt 2 = 0.908... < 1."""
+    base = math.exp(0.25) / math.sqrt(2.0)
+    assert 0.9 < base < 0.92
+    rng = np.random.default_rng(0)
+    for n in (4, 8, 16, 32, 64):
+        z = rng.standard_normal((200000, n))
+        freq = float(((z ** 2).sum(axis=1) <= n / 2).mean())
+        assert freq <= base ** n * 1.001 + 3e-5, (n, freq, base ** n)
+    # the bound is not vacuous growth: it decays geometrically
+    assert base ** 64 < 3e-3
+
+
+class GaussWitness:
+    """Python transcription of `Rules.TrainedAttn.Gw.net` (GaussNet.lean), batched over draws, float64."""
+
+    def __init__(self, N: float, B: int, seed: int):
+        self.N, self.B = N, B
+        self.D = math.ceil(N) + 1
+        self.H, self.V, self.T = 2, 2, 2
+        self.n = self.H * self.D
+        g = torch.Generator().manual_seed(seed)
+        n = self.n
+
+        def z(*shape):
+            return torch.randn(*shape, generator=g, dtype=D64)
+
+        self.Ze, self.Zq, self.Zk, self.Zv, self.Zo, self.Zu = (z(B, n, self.V), z(B, n, n), z(B, n, n), z(B, n, n),
+                                                                  z(B, n, n), z(B, self.V, n))
+        sh = 1.0 / math.sqrt(N)
+        h = [self.Ze[:, :, s] for s in range(self.T)]                       # tok s = s, ke = sE = 1
+        self.h = torch.stack(h, dim=1)                                       # (B, T, n)
+        ms = (self.h ** 2).mean(-1, keepdim=True)
+        self.xh = self.h / torch.sqrt(ms + 1.0)                              # RMS norm, gain 1, eps 1
+        q = torch.einsum("bij,bj->bi", self.Zq * sh, self.xh[:, 1])
+        k = torch.einsum("bij,bsj->bsi", self.Zk * sh, self.xh)
+        v = torch.einsum("bij,bsj->bsi", self.Zv * sh, self.xh)
+        self.q, self.k, self.v = q, k, v
+        kappa = 1.0 / self.D
+        qh = q.view(B, self.H, self.D)
+        kh = k.view(B, self.T, self.H, self.D)
+        self.S = kappa * torch.einsum("bhd,bshd->bhs", qh, kh)               # (B, H, T)
+        self.P = torch.softmax(self.S, dim=-1)                               # the query row (last) attends both keys
+        vh = v.view(B, self.T, self.H, self.D)
+        self.Z = torch.einsum("bhs,bshd->bhd", self.P, vh).reshape(B, n)
+        self.o = torch.einsum("bij,bj->bi", self.Zo * sh, self.Z)
+        self.res = self.h[:, 1] + self.o
+        self.y = self.res / torch.sqrt((self.res ** 2).mean(-1, keepdim=True) + 1.0)
+        self.lg = torch.einsum("bvj,bj->bv", self.Zu / N, self.y)
+        self.kappa = kappa
+
+
+def test_gaussian_witness_network():
+    rng_widths = (8, 16, 32, 64)
+    ratios, fails = {}, {}
+    for N in rng_widths:
+        w = GaussWitness(float(N), 4000, seed=N)
+        n, D_, Nf = w.n, w.D, float(N)
+        # nonzero, non-uniform attention
+        assert float(w.S.abs().mean()) > 0
+        assert float((w.P - 0.5).abs().max()) > 0
+        # second moments against the proved bounds
+        eq = float((w.q ** 2).mean())                                          # E q_i^2 <= n / N
+        assert eq <= n / Nf, (N, eq, n / Nf)
+        eS = float((w.S ** 2).mean())                                          # E S^2 <= kappa^2 D n^2 / N^2
+        bS = w.kappa ** 2 * D_ * n ** 2 / Nf ** 2
+        assert eS <= bS, (N, eS, bS)
+        elg = float((w.lg ** 2).mean())                                        # E ms(lg) <= n / N^2
+        assert elg <= n / Nf ** 2, (N, elg, n / Nf ** 2)
+        ratios[N] = (eq / (n / Nf), eS / bS, elg / (n / Nf ** 2))
+        # ms(Z) <= T q5 with q5 = rho (N^-1 N) >= 1 (Jensen on E); here ms(v) <= ms(xh) * (opnorm gain)
+        msv = (w.v ** 2).mean(-1)                                              # (B, T)
+        msZ = (w.Z ** 2).mean(-1)
+        assert float((msZ - msv.sum(-1)).max()) <= 1e-9                        # Jensen: ms(Z) <= sum_s ms(v_s)
+        # operator-norm event: |Z v|^2 <= 64 (m + n) |v|^2 holds with a huge margin for Gaussian arrays
+        for arr in (w.Zq[:50], w.Zv[:50], w.Zo[:50]):
+            assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (n + n)
+        # the norm-input lower-bound event
+        msh = (w.h ** 2).mean(-1)
+        ms_res = (w.res ** 2).mean(-1)
+        fail_emb = float((msh < 0.5).any(-1).double().mean())
+        fail = float(((msh < 0.5).any(-1) | (ms_res < 0.25)).double().mean())
+        chi = math.exp(0.25) / math.sqrt(2.0)
+        assert fail_emb <= 2 * chi ** n + 0.01, (N, fail_emb, 2 * chi ** n)       # the proved chi-square tail
+        fails[N] = fail
+        # the Chebyshev identity: E[<h,o>^2] = N^-1 E[|h|^2 |Z|^2]  (Zo independent of h, Z)
+        ho = (w.h[:, 1] * w.o).sum(-1)
+        lhs = float((ho ** 2).mean())
+        rhs = float(((w.h[:, 1] ** 2).sum(-1) * (w.Z ** 2).sum(-1)).mean()) / Nf
+        assert abs(lhs - rhs) <= 0.15 * rhs, (N, lhs, rhs)
+    assert fails[64] <= 1e-3 and fails[8] > fails[16] >= fails[32] >= fails[64], fails      # the event is not null
+    # the bounds are CLT-tight up to O(1) factors (q: ratio ~ gamma^2; S: ratio ~ ms(xh)^2; lg ~ ms(y)): not vacuous
+    for N, (a, b, c) in ratios.items():
+        assert 0.05 < a <= 1 and 0.01 < b <= 1 and 0.05 < c <= 1, (N, a, b, c)
+
+
+def test_lower_event_bound_is_valid_but_loose():
+    """`probBound` (trained_attention_lower_event) is a valid upper bound but below 1/2 only for N ~ 2^24."""
+    def prob_bound(N):
+        D_ = math.ceil(N) + 1
+        n = 2 * D_
+        a = 9 * math.exp(-8)
+        chi = math.exp(0.25) / math.sqrt(2.0)
+        return 6 * a ** n + 2 * chi ** n + 1048576 * (2 + n) / N ** 2
+    assert prob_bound(64) > 1                                   # vacuous at the simulated widths
+    assert prob_bound(2 ** 20) > 0.5 > prob_bound(2 ** 25)
+    assert prob_bound(1e12) < 1e-5
+    # monotone decreasing in N from N ~ 100 on
+    Ns = [2 ** k for k in range(7, 40)]
+    vals = [prob_bound(N) for N in Ns]
+    assert all(x >= y for x, y in zip(vals, vals[1:]))
