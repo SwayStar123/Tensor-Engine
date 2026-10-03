@@ -3,7 +3,7 @@
 Each ``_<name>(g, state, t, ...)`` is the update direction per unit lr of one transform for the (rows, cols)
 gradient g at step t (1-based), updating ``state`` (its own keys, created on first use). ``schedule_free``: no
 first moment (schedule-free's z step). The state is shared with the optimizer's own keys: directions use only m, v,
-L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius, grown). Matrices are
+L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius). Matrices are
 (fan_out, fan_in) views. Small, readable reference implementations for validation, not tuned for speed.
 
 * Shampoo: L, R = EMAs of G G^T, G^T G; update L^-e_left M R^-e_right (M: momentum of G), inverse

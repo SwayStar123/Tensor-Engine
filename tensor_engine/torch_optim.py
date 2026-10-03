@@ -69,11 +69,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
 
-    ``virtual_radius=True``: on a sphere with normalised steps, divide each step angle by the radius the
-    matrix would have grown to without the sphere. Steps orthogonal to W grow a free matrix as
-    R_t^2 = R_0^2 (1 + sum_s eta_s^2), so its angular step decays as eta_t / sqrt(1 + sum eta_s^2): the
-    implicit schedule of Euclidean (scale-invariant) training, with no new constant.
-
     ``lr_free=True``: no learning rate. Each group's ``lr`` is read as its engine ratio (build the
     groups with base lr 1) and the optimizer sets one global step angle eta itself, by
     Distance-over-Gradients in angle units: eta_t = max_s theta_s / walk(t), where theta is the RMS
@@ -118,14 +113,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
-                 r_eps: float = 1e-2, measure_every: int = 1, virtual_radius: bool = False,
-                 anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None,
+                 r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None,
                  score_clip=None):
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in")
         super().__init__(groups, defaults)
-        self.virtual_radius = virtual_radius
         self.lr_free = lr_free
         if lr_free:
             self.ratios = [g["lr"] for g in self.param_groups]
@@ -219,10 +212,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     @property
     def angle(self) -> float:
-        """The step angle the next step will take (lr_free): the curvature controller's, once it has
-        measured (`CurvatureFeedback`), else the DoG estimate."""
-        if getattr(self, "eta_override", None) is not None:
-            return self.eta_override
+        """The step angle the next step will take (lr_free): the DoG estimate, or, once the anytime noise regime has
+        started, the decaying angle."""
         if self.anytime and self.t0 is not None:
             from .sde import anytime
             return self.eta0 * anytime(self.duration_rules, self.t + 1, self.t0)["lr"]
@@ -374,32 +365,15 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             if sphere:
                 state["radius"] = self._norms(matrix, per, side).clone()
         state["t"] += 1
-        u = self._direction_matrix(group, state, grad.reshape(matrix.shape), commit=True)
-        lr = group["lr"]
-        if self.virtual_radius and sphere and group["step"] == "normalized":
-            state["grown"] = state.get("grown", 1.0) + lr ** 2
-            lr = lr / math.sqrt(state["grown"])
-        matrix.sub_(u, alpha=lr)
+        u = self._direction(group, state, grad.reshape(matrix.shape))
+        matrix.sub_(u, alpha=group["lr"])
         self._retract(matrix, group, state)
 
-    def _direction(self, group, p, state, g: torch.Tensor, commit: bool) -> torch.Tensor:
-        """The update direction (a (fan_out, fan_in) matrix view, sphere-normalised; (members, fan_out, fan_in) for a
-        stack of matrices, each member its own) for gradient g at step state["t"] (already incremented if committing).
-        ``commit`` writes the new moments to state; without it the state is left untouched (a probe of the step the
-        optimizer would take)."""
-        members, rows = self._members(group, p)
-        if group.get("group_ndim", 0) == 0:
-            return self._direction_matrix(group, state, g.reshape(rows, -1), commit)
-        return torch.stack([self._direction_matrix(group, s, gi, commit)
-                            for s, gi in zip(state["members"], g.reshape(members, rows, -1))])
-
-    def _direction_matrix(self, group, state, g: torch.Tensor, commit: bool) -> torch.Tensor:
-        """`_direction` of one (rows, cols) matrix gradient g with its own state."""
+    def _direction(self, group, state, g: torch.Tensor) -> torch.Tensor:
+        """The update direction (per unit lr; sphere-normalised if the group's step is) of one (rows, cols) matrix
+        gradient g at step state["t"] (already incremented); the transform keeps its moments in ``state``."""
         rows = g.shape[0]
-        t = state["t"] if commit else state["t"] + 1
-        # the transform keeps its moments in the parameter's state; a probe runs on a copy
-        s = state if commit else {k: v.clone() if torch.is_tensor(v) else v for k, v in state.items()}
-        u = group["transform"].execute(g.reshape(rows, -1), s, t, group["betas"], group["eps"], False)
+        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group["eps"], False)
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
         return u
@@ -422,72 +396,3 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             with torch.no_grad():
                 for p, y in zip(self.params, saved):
                     p.copy_(y)
-
-
-class CurvatureFeedback:
-    """Sets an lr-free `EngineOptimizer`'s step angle from the curvature along its own update.
-
-    Every ``every`` steps, on a held-out batch (``closure`` returns its loss, differentiable twice),
-    the quadratic-model step along the optimizer's update direction s (per unit of the global angle)
-    is t* = -g.s / s'Hs (one Hessian-vector product). The parameters the loss is evaluated at move
-    (1 - sf_beta) of the step under schedule-free, so the angle is set to c t* / (1 - sf_beta).
-    Measured (docs/findings.md): the curvature adapts to the step, and at the best schedule-free angle
-    the loss point moves ~0.5-0.66 t* at every width; c = 0.5-0.7 lands within 0.002-0.007 of the tuned
-    angle, c = 1 runs away. Until the first measurement the DoG estimate is used.
-
-    Assumption (audit): t* uses the Euclidean Hessian of the loss in the parameters. The step is
-    retracted to the sphere, which adds -(grad . W) |s|^2 / |W|^2 to the second-order term along s; it
-    vanishes for scale-invariant matrices but not for, e.g., the head, whose norm sets the logit
-    temperature. The fitted c absorbs this bias.
-
-    Schedule: the first measurement is at step ``first``; the gap to the next is a fifth of the steps
-    so far, between ``min_gap`` (default: ``first``) and ``every``. ``max_rise``: a rising target is followed directly, up to
-    that factor per measurement (None: every target is smoothed in log space). Defaults: every 100
-    steps from step 100, always smoothed. Measuring from step 10 hurt (0.993-0.999 vs 0.965, d_model
-    128): near init the curvature allows large steps, and skipping the angle-DoG phase (a natural
-    warmup) moves the sphere matrices too far early (docs/findings.md).
-    """
-
-    def __init__(self, optimizer: EngineOptimizer, c: float = 0.5, every: int = 100, first: int = 100,
-                 max_rise: float | None = None, min_gap: int | None = None):
-        if not optimizer.lr_free:
-            raise ValueError("CurvatureFeedback drives an lr_free EngineOptimizer")
-        self.opt, self.c, self.every, self.first, self.max_rise = optimizer, c, every, first, max_rise
-        self.min_gap = first if min_gap is None else min_gap
-        self.next_at = first
-        self.history: list[tuple[int, float, float]] = []      # (step, t*, angle set)
-
-    def t_star(self, closure) -> float:
-        opt = self.opt
-        pairs = [(group, ratio, p) for group, ratio in zip(opt.param_groups, opt.ratios) for p in group["params"]
-                 if p in opt.state and opt.state[p]]
-        params = [p for _, _, p in pairs]
-        loss = closure()
-        grads = torch.autograd.grad(loss, params, create_graph=True)
-        with torch.no_grad():
-            s = [-(ratio * opt._direction(group, p, opt.state[p], g.detach(), commit=False)).reshape(p.shape)
-                 for (group, ratio, p), g in zip(pairs, grads)]
-        slope = sum((g * d).sum() for g, d in zip(grads, s))
-        hs = torch.autograd.grad(slope, params, allow_unused=True)
-        curvature = sum((h * d).sum() for h, d in zip(hs, s) if h is not None).item()
-        return -slope.item() / curvature if curvature > 0 else float("inf")
-
-    def maybe_update(self, closure) -> None:
-        """Call before `optimizer.step()`; measures when the schedule (see class docstring) says so."""
-        opt = self.opt
-        if opt.t < self.next_at:
-            return
-        self.next_at = opt.t + min(self.every, max(self.min_gap, opt.t // 5))
-        t_star = self.t_star(closure)
-        if not math.isfinite(t_star) or t_star <= 0:
-            return
-        target = self.c * t_star
-        current = getattr(opt, "eta_override", None)
-        if current is None:
-            eta = target
-        elif target > current and self.max_rise is not None:
-            eta = min(target, self.max_rise * current)
-        else:
-            eta = math.exp(0.5 * math.log(current) + 0.5 * math.log(target))
-        opt.eta_override = eta
-        self.history.append((opt.t, t_star, eta))

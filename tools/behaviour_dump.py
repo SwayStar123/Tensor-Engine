@@ -445,7 +445,7 @@ def _transforms():
 def optimizer_section() -> list[str]:
     import torch
 
-    from tensor_engine.torch_optim import CurvatureFeedback, EngineOptimizer
+    from tensor_engine.torch_optim import EngineOptimizer
     from tensor_engine.torch_precond import ChainOptimizer
     from tensor_engine.calculus import Kronecker
     out = []
@@ -480,15 +480,11 @@ def optimizer_section() -> list[str]:
         for sname, scfg in spheres.items():
             # the label keeps the `sf=False` suffix of the days when schedule-free runs were dumped too
             run(f"engine {dname} {sname} sf=False", {"transform": transform, **scfg})
-    # the virtual radius
-    for direction in ("adam", "muon"):
-        run(f"engine {direction} matrix_norm virtual_radius",
-            {"transform": transforms[direction], **spheres["matrix_norm"]}, virtual_radius=True)
     run("engine adam free betas/momentum/eps", {"transform": transforms["adam"], **spheres["free"]},
         betas=(0.8, 0.9), eps=1e-6)
     run("engine muon free momentum", {"transform": transforms["muon"], **spheres["free"]}, momentum=0.5)
 
-    # lr-free: DoG angles, anytime confinement, the curvature probe
+    # lr-free: DoG angles, anytime confinement
     muon, adam, lion, soap = (transforms[k] for k in ("muon", "adam", "lion", "soap"))
     for label, cfgs, kwargs in (
             ("muon+adam", ({"transform": muon, **spheres["matrix_norm"]}, {"transform": adam, **spheres["row_out_norm"]}),
@@ -524,16 +520,6 @@ def optimizer_section() -> list[str]:
                     with opt.use_average(r):
                         out.append(f"  avg{r} {_vals(w)}")
             out += [f"  p{k} {_vals(p)}" for k, p in enumerate((w, w3, b))]
-            # the curvature controller's probe (the step the optimizer would take, state untouched)
-            target = [torch.linspace(0.0, 1.0, p.numel()).reshape(p.shape) for p in (w, w3, b)]
-
-            def closure():
-                return sum(((p - t0) ** 2 * (1 + k)).sum() + (p ** 3).sum() * 0.1
-                           for k, (p, t0) in enumerate(zip((w, w3, b), target)))
-            fb = CurvatureFeedback(opt, every=5, first=0)
-            out.append(f"  t_star {_fl(fb.t_star(closure))}")
-            fb.maybe_update(closure)
-            out.append(f"  eta_override {opt.eta_override!r} angle {_fl(opt.angle)}")
         except Exception as e:
             out.append(f"lrfree {label}: ERROR {type(e).__name__}: {e}")
 

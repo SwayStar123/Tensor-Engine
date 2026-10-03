@@ -90,22 +90,6 @@ def test_lr_free_rejects_raw_sphere_steps():
     assert opt.param_groups[0]["step"] == "normalized"
 
 
-def test_curvature_feedback_sets_the_angle():
-    from tensor_engine.torch_optim import CurvatureFeedback
-    model, opt = setup()
-    controller = CurvatureFeedback(opt, c=0.5, every=10, first=10)
-    tokens, probe = torch.randint(0, 32, (4, 16)), torch.randint(0, 32, (4, 16))
-    for _ in range(25):
-        controller.maybe_update(lambda: loss_fn([model(probe)[0][0]], probe))
-        (logits,), _ = model(tokens)
-        loss = loss_fn([logits], tokens)
-        opt.zero_grad()
-        loss.backward()
-        opt.step()
-    assert opt.eta_override is not None and opt.eta_override > 0
-    assert opt.angle == opt.eta_override
-
-
 def test_noise_walk_matches_the_ema_formula_without_momentum():
     from .walk_simulation import noise_walk
 
