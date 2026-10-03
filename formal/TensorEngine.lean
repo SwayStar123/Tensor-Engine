@@ -42,3 +42,4 @@ import TensorEngine.Axioms.ErfBridge
 import TensorEngine.Axioms.UpdateActions
 import TensorEngine.Axioms.TrainedRules
 import TensorEngine.Axioms.RuleBundles
+import TensorEngine.Axioms.Compression
