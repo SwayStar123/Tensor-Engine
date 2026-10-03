@@ -69,17 +69,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     parameter's init radius (per matrix or per row), with the step either raw or normalised to
     lr * radius (see module docstring).
 
-    ``schedule_free=True``: schedule-free training (Defazio, Yang, Mehta, Mishchenko, Khaled, Cutkosky
-    2024, "The Road Less Scheduled"; references/schedule_free) instead of momentum. Three
-    points per parameter: z takes the raw optimizer step (no first moment), x is a running average of
-    z weighted by (running max of lr)^2 as in the reference, and the gradient is taken at
-    y = (1 - sf_beta) z + sf_beta x, which is what the parameter holds during training; evaluate at x
-    (`use_average`). On a sphere, ``sphere_average`` says how points are combined: "extrinsic"
-    (default) blends and renormalises to the radius (nlerp: slower than the arc for far-apart points,
-    so the running average lags); "geodesic" interpolates along the great circle (slerp: the
-    intrinsic running mean); "euclidean" leaves the average x off the sphere; "free" also y.
-    ``sf_r``: the reference's polynomial weighting, w_t = t^r (running max lr)^2 (r = 0: uniform).
-
     ``virtual_radius=True``: on a sphere with normalised steps, divide each step angle by the radius the
     matrix would have grown to without the sphere. Steps orthogonal to W grow a free matrix as
     R_t^2 = R_0^2 (1 + sum_s eta_s^2), so its angular step decays as eta_t / sqrt(1 + sum eta_s^2): the
@@ -88,7 +77,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     ``lr_free=True``: no learning rate. Each group's ``lr`` is read as its engine ratio (build the
     groups with base lr 1) and the optimizer sets one global step angle eta itself, by
     Distance-over-Gradients in angle units: eta_t = max_s theta_s / walk(t), where theta is the RMS
-    angle the sphere matrices (their z iterate if schedule-free) have moved from init and walk(t)
+    angle the sphere matrices have moved from init and walk(t)
     is how far t steps of pure noise move them, in step units (RMS over the sphere matrices), each
     after its own group's momentum filter and direction (`walk`). At the best constant angle the path is exactly as
     coherent as momentum alone makes it (docs/findings.md). ``r_eps``: the starting angle (radians;
@@ -99,7 +88,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     conversion then makes eta an angle, and DoG's comparison of the distance moved with the noise walk
     in step units would confound larger steps with a more coherent path.
 
-    ``anytime=True`` (with ``lr_free``; not schedule-free): no learning rate and no planned training
+    ``anytime=True`` (with ``lr_free``): no learning rate and no planned training
     length, so every checkpoint of one run is usable (docs/findings.md, "Duration-free lr-free").
     * Signal regime: angle-DoG as above, with this optimizer's own pure-noise walk, derived from its
       momentum filter and direction (`walk.noise_walk`; Muon's walk is ~1.29x below the EMA formula).
@@ -128,22 +117,15 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     training forward recorded.
     """
 
-    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
-                 sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
-                 sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
+    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
+                 r_eps: float = 1e-2, measure_every: int = 1, virtual_radius: bool = False,
                  anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None,
                  score_clip=None):
-        if score_clip is not None and schedule_free:
-            raise ValueError("score_clip rescales the parameters only, not schedule-free's z and x iterates")
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in")
         super().__init__(groups, defaults)
-        self.schedule_free, self.sf_beta, self.sf_r = schedule_free, sf_beta, sf_r
         self.virtual_radius = virtual_radius
-        if sphere_average not in ("extrinsic", "geodesic", "euclidean", "free"):
-            raise ValueError(f"unknown sphere_average {sphere_average!r}")
-        self.sphere_average = sphere_average
         self.lr_free = lr_free
         if lr_free:
             self.ratios = [g["lr"] for g in self.param_groups]
@@ -168,7 +150,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             # momentum filter's lag correlation), scaled to its derived walk at ``calibration`` steps (the
             # direction's correlation map, assumed constant over time): 100, or ``window`` if given. It is not
             # tied to the derived confinement window (the scale moves by 0.4% between 60 and 100 steps).
-            slowest = max((lag_correlation(*momentum_filter(g["transform"], g["betas"], schedule_free))[1]
+            slowest = max((lag_correlation(*momentum_filter(g["transform"], g["betas"]))[1]
                            for g in self.param_groups if g["sphere"]), default=0.0)
             check_every = confinement_schedule(slowest)[1] if check_every is None else check_every
             self.calibration = 100 if window is None else window
@@ -187,10 +169,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                               if k in ("transform", "sphere", "per", "step", "side")}
                     key = (rows, p.numel() // rows, repr(sorted(config.items())), g["betas"])
                     if key not in walks:
-                        walks[key] = derived_walk(*key[:2], config, (self.calibration,), betas=g["betas"],
-                                                  schedule_free=schedule_free)[self.calibration]
+                        walks[key] = derived_walk(*key[:2], config, (self.calibration,),
+                                                  betas=g["betas"])[self.calibration]
                     self.walk_window.append(walks[key])
-                    kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"], schedule_free))
+                    kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"]))
                     self.walk_filters.append((walks[key] / filter_walk(self.calibration, kappa, r), kappa, r))
             # the anytime confinement test's exact null (`walk.window_null`), per sphere matrix: its step's
             # momentum filter and correlation map, its sphere's dimension, its size, its lr ratio
@@ -199,7 +181,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 for p in (g["params"] if g["sphere"] else ()):
                     rows = p.shape[:g["out_ndim"]].numel()
                     cols = p.numel() // rows
-                    filt = momentum_filter(g["transform"], g["betas"], schedule_free)
+                    filt = momentum_filter(g["transform"], g["betas"])
                     dim = sphere_dim(rows, cols, g.get("per", "matrix"), g.get("side", "in"))
                     self.null_models.append((filt, (g["transform"], rows, cols), dim, p.numel(), ratio))
             self.null_device = self.anchors[0][0].device
@@ -209,8 +191,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.null_spread = math.sqrt(CONFINEMENT_NULL_SPREAD.value("numerator") / sum(p.numel() for p, _ in self.anchors))
         self.anytime = anytime
         if anytime:
-            if not lr_free or schedule_free:
-                raise ValueError("anytime needs lr_free and is not combined with schedule_free")
+            if not lr_free:
+                raise ValueError("anytime needs lr_free")
             from .sde import schedule
             self.duration_rules = schedule(normalises_gradient=True)
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
@@ -254,10 +236,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     @torch.no_grad()
     def displacement(self) -> float:
-        """RMS angle (radians) the sphere matrices have moved from init (z iterate if schedule-free)."""
-        now = [self.state[p]["z"].view_as(p) if self.schedule_free and "z" in self.state[p] else p
-               for p, _ in self.anchors]
-        cos = torch.stack([(q * p0).sum() / (q.norm() * p0.norm()) for q, (_, p0) in zip(now, self.anchors)])
+        """RMS angle (radians) the sphere matrices have moved from init."""
+        cos = torch.stack([(p * p0).sum() / (p.norm() * p0.norm()) for p, p0 in self.anchors])
         return torch.arccos(cos.clamp(-1.0, 1.0)).pow(2).mean().sqrt().item()
 
     @torch.no_grad()
@@ -393,55 +373,14 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             state["t"] = 0
             if sphere:
                 state["radius"] = self._norms(matrix, per, side).clone()
-            if self.schedule_free:
-                state["z"] = matrix.detach().clone()
-                state["x"] = matrix.detach().clone()
-                state["lr_sq"] = 0.0
         state["t"] += 1
         u = self._direction_matrix(group, state, grad.reshape(matrix.shape), commit=True)
         lr = group["lr"]
         if self.virtual_radius and sphere and group["step"] == "normalized":
             state["grown"] = state.get("grown", 1.0) + lr ** 2
             lr = lr / math.sqrt(state["grown"])
-        if not self.schedule_free:
-            matrix.sub_(u, alpha=lr)
-            self._retract(matrix, group, state)
-            return
-        z, x = state["z"], state["x"]
-        z.sub_(u, alpha=lr)
-        self._retract(z, group, state)
-        # the reference's weighting: w_t = (running max of lr)^2, so the average turns uniform
-        # once the lr stops rising (Defazio et al.; schedulefree/adamw_schedulefree_reference.py)
-        state["lr_max"] = max(state.get("lr_max", 0.0), group["lr"])
-        weight = state["t"] ** self.sf_r * state["lr_max"] ** 2
-        state["lr_sq"] += weight
-        c = weight / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
-        if self.sphere_average == "geodesic" and sphere:
-            x.copy_(self._slerp(x, z, c, group))
-            matrix.copy_(self._slerp(z, x, self.sf_beta, group))
-            return
-        x.mul_(1 - c).add_(z, alpha=c)
-        if self.sphere_average == "extrinsic":      # else the average keeps its Euclidean norm
-            self._retract(x, group, state)
-        matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
-        if self.sphere_average != "free":
-            self._retract(matrix, group, state)
-
-    def _slerp(self, a: torch.Tensor, b: torch.Tensor, c: float, group) -> torch.Tensor:
-        """Point a fraction c of the way from a to b along the great circle, for points on the same sphere
-        (per matrix, or per row / column vector as the group's ``per`` and ``side`` say)."""
-        if group["per"] == "row":
-            dim = 1 if group["side"] == "in" else 0
-            dot = (a * b).sum(dim, keepdim=True)
-            norm = a.norm(dim=dim, keepdim=True) * b.norm(dim=dim, keepdim=True)
-        else:
-            dot, norm = (a * b).sum(), a.norm() * b.norm()
-        theta = torch.arccos((dot / norm.clamp_min(1e-30)).clamp(-1.0, 1.0))
-        sin = torch.sin(theta)
-        small = sin < 1e-6
-        wa = torch.where(small, torch.full_like(theta, 1 - c), torch.sin((1 - c) * theta) / sin.clamp_min(1e-6))
-        wb = torch.where(small, torch.full_like(theta, c), torch.sin(c * theta) / sin.clamp_min(1e-6))
-        return a * wa + b * wb
+        matrix.sub_(u, alpha=lr)
+        self._retract(matrix, group, state)
 
     def _direction(self, group, p, state, g: torch.Tensor, commit: bool) -> torch.Tensor:
         """The update direction (a (fan_out, fan_in) matrix view, sphere-normalised; (members, fan_out, fan_in) for a
@@ -460,48 +399,28 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         t = state["t"] if commit else state["t"] + 1
         # the transform keeps its moments in the parameter's state; a probe runs on a copy
         s = state if commit else {k: v.clone() if torch.is_tensor(v) else v for k, v in state.items()}
-        u = group["transform"].execute(g.reshape(rows, -1), s, t, group["betas"], group["eps"], self.schedule_free)
+        u = group["transform"].execute(g.reshape(rows, -1), s, t, group["betas"], group["eps"], False)
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
         return u
 
     @contextlib.contextmanager
     def use_average(self, power=None):
-        """Temporarily put the averaged point into the parameters (for evaluation): schedule-free's x,
-        or an anytime polynomial average (``power``: which r; default the first)."""
-        if self.anytime:
-            average = self.averages[self.average_powers[0] if power is None else power]
-            with torch.no_grad():
-                saved = [p.detach().clone() for p in self.params]
-                for p, a in zip(self.params, average):
-                    p.copy_(a)
-            try:
-                yield
-            finally:
-                with torch.no_grad():
-                    for p, y in zip(self.params, saved):
-                        p.copy_(y)
-            return
-        if not self.schedule_free:
+        """Temporarily put an anytime polynomial average into the parameters (for evaluation; ``power``: which r,
+        default the first). Without ``anytime`` there is no average and the parameters are left as they are."""
+        if not self.anytime:
             yield
             return
-        saved = []
+        average = self.averages[self.average_powers[0] if power is None else power]
         with torch.no_grad():
-            for group in self.param_groups:
-                for p in group["params"]:
-                    state = self.state.get(p)
-                    if state and "x" in state:
-                        saved.append((p, p.detach().clone()))
-                        p.view_as(state["x"]).copy_(state["x"])
-                    elif state and "members" in state and "x" in state["members"][0]:     # a stack of matrices
-                        saved.append((p, p.detach().clone()))
-                        x = torch.stack([member["x"] for member in state["members"]])
-                        p.view_as(x).copy_(x)
+            saved = [p.detach().clone() for p in self.params]
+            for p, a in zip(self.params, average):
+                p.copy_(a)
         try:
             yield
         finally:
             with torch.no_grad():
-                for p, y in saved:
+                for p, y in zip(self.params, saved):
                     p.copy_(y)
 
 
@@ -562,7 +481,7 @@ class CurvatureFeedback:
         t_star = self.t_star(closure)
         if not math.isfinite(t_star) or t_star <= 0:
             return
-        target = self.c * t_star / ((1 - opt.sf_beta) if opt.schedule_free else 1.0)
+        target = self.c * t_star
         current = getattr(opt, "eta_override", None)
         if current is None:
             eta = target

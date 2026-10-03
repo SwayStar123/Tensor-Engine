@@ -8,7 +8,7 @@ Two sections, each compared with its golden file by `tests/test_behaviour_dump.p
   calculus.py, solve.py): regenerate it after an intended change.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
   and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer` and
-  `ChainOptimizer`, every direction x sphere x per / side x step x schedule-free combination), lr-free
+  `ChainOptimizer`, every direction x sphere x per / side x step combination), lr-free
   angles, derived and simulated noise walks, `GraphModel` forward and predicted RMS. It does not
   depend on the rules: models and groups are built from rule tables frozen in
   tests/golden/execution_rules.json (rewritten only by ``--freeze-rules``), so a rule change does not
@@ -474,26 +474,16 @@ def optimizer_section() -> list[str]:
             return None
         out.append(f"{label}:")
         out.extend(f"  p{k} {_vals(p)}" for k, p in enumerate(params))
-        if opt.schedule_free:
-            with opt.use_average():
-                out.extend(f"  x{k} {_vals(p)}" for k, p in enumerate(params))
         return opt
 
     for dname, transform in directions.items():
         for sname, scfg in spheres.items():
-            for sf in (False, True):
-                run(f"engine {dname} {sname} sf={sf}", {"transform": transform, **scfg}, schedule_free=sf)
-    # schedule-free averaging on the sphere, the polynomial weighting, the virtual radius
+            # the label keeps the `sf=False` suffix of the days when schedule-free runs were dumped too
+            run(f"engine {dname} {sname} sf=False", {"transform": transform, **scfg})
+    # the virtual radius
     for direction in ("adam", "muon"):
-        transform = transforms[direction]
-        for average in ("geodesic", "euclidean", "free"):
-            for sname in ("matrix_norm", "row_out_norm"):
-                run(f"engine {direction} {sname} sf average={average}",
-                    {"transform": transform, **spheres[sname]}, schedule_free=True, sphere_average=average)
-        run(f"engine {direction} matrix_norm sf r=1", {"transform": transform, **spheres["matrix_norm"]},
-            schedule_free=True, sf_r=1.0)
-        run(f"engine {direction} matrix_norm virtual_radius", {"transform": transform, **spheres["matrix_norm"]},
-            virtual_radius=True)
+        run(f"engine {direction} matrix_norm virtual_radius",
+            {"transform": transforms[direction], **spheres["matrix_norm"]}, virtual_radius=True)
     run("engine adam free betas/momentum/eps", {"transform": transforms["adam"], **spheres["free"]},
         betas=(0.8, 0.9), eps=1e-6)
     run("engine muon free momentum", {"transform": transforms["muon"], **spheres["free"]}, momentum=0.5)
@@ -503,8 +493,6 @@ def optimizer_section() -> list[str]:
     for label, cfgs, kwargs in (
             ("muon+adam", ({"transform": muon, **spheres["matrix_norm"]}, {"transform": adam, **spheres["row_out_norm"]}),
              {}),
-            ("muon+adam sf", ({"transform": muon, **spheres["matrix_norm"]}, {"transform": adam, **spheres["row_out_norm"]}),
-             {"schedule_free": True}),
             ("adam", ({"transform": adam, **spheres["matrix_norm"]},) * 2, {}),
             ("lion+soap", ({"transform": lion, **spheres["matrix_norm"]}, {"transform": soap, **spheres["row_in_norm"]}),
              {"measure_every": 2}),

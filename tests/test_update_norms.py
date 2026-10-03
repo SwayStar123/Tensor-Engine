@@ -283,8 +283,6 @@ def test_engine_optimizer_applies_the_clip_after_each_step():
         loss_fn(model(tokens)[0], tokens).backward()
         opt.step()
     assert len(clip.history) == 3 and clip.history[0].get("scores", 0) > 0
-    with pytest.raises(ValueError, match="schedule"):
-        EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON), score_clip=clip, schedule_free=True)
 
 
 def _attention(scale):

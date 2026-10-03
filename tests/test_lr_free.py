@@ -20,7 +20,7 @@ def test_momentum_walk_limits():
     assert momentum_walk(3, 0.95) == pytest.approx(3.0, rel=0.05)              # short paths coherent
 
 
-def setup(schedule_free: bool):
+def setup():
     geometry = PRESETS["hyperp"]
     graph = deep_transformer(modern=True)
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
@@ -29,24 +29,23 @@ def setup(schedule_free: bool):
     torch.manual_seed(0)
     model = GraphModel(graph, d, rules, Shape(base, {"width": 2.0, "depth": 1.0}, {"stream": 2}))
     groups = param_groups(model, 1.0, 1e-8, optimizer=geometry.optimizer)       # lrs are engine ratios
-    return model, EngineOptimizer(groups, schedule_free=schedule_free, lr_free=True, r_eps=1e-2)
+    return model, EngineOptimizer(groups, lr_free=True, r_eps=1e-2)
 
 
-@pytest.mark.parametrize("schedule_free", [False, True])
-def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
-    model, opt = setup(schedule_free)
+def test_lr_free_trains_and_sets_its_own_angle():
+    model, opt = setup()
     # each sphere matrix walks with its own group's filter: HyperP's hidden matrices with Muon's Nesterov
-    # momentum (0.95), its head with Adam's EMA (0.9); schedule-free z steps have no first moment
+    # momentum (0.95), its head with Adam's EMA (0.9)
     rates = {r for _, _, r in opt.walk_filters}
-    assert rates == ({0.0} if schedule_free else {0.95, 0.9})
+    assert rates == {0.95, 0.9}
     # the walk at the calibration window is the RMS of the matrices' derived walks;
-    # Muon's is below the EMA formula (orthogonalisation); schedule-free z (no momentum): ~sqrt(t)
+    # Muon's is below the EMA formula (orthogonalisation)
     assert opt.walk(opt.calibration) == pytest.approx(math.sqrt(sum(w * w for w in opt.walk_window) / len(opt.walk_window)))
-    ratio = opt.walk(100) / momentum_walk(100, 0.0 if schedule_free else 0.95)
-    assert (0.7 < ratio < 0.9) if not schedule_free else (ratio == pytest.approx(1.0, rel=0.03))
+    ratio = opt.walk(100) / momentum_walk(100, 0.95)
+    assert 0.7 < ratio < 0.9
     assert opt.angle == pytest.approx(1e-2 / opt.walk(1))         # starts at r_eps over one step's walk
     tokens = torch.randint(0, 32, (4, 16))
-    losses, angles = [], []
+    losses = []
     for _ in range(40):
         (logits,), _ = model(tokens)
         loss = loss_fn([logits], tokens)
@@ -54,13 +53,10 @@ def test_lr_free_trains_and_sets_its_own_angle(schedule_free):
         loss.backward()
         opt.step()
         losses.append(loss.item())
-        angles.append(opt.angle)
     assert losses[-1] < losses[0]
     assert opt.displacement() > 1e-2 and opt.r_max >= opt.displacement() - 1e-9
     # the angle is the distance moved over what this optimizer's noise would move in as many steps
     assert opt.angle == pytest.approx(opt.r_max / opt.walk(opt.t + 1))
-    if schedule_free:
-        assert max(angles) > 1e-2       # memoryless z steps: grows while the path is coherent
 
 
 def test_lr_free_needs_sphere_parameters():
@@ -96,7 +92,7 @@ def test_lr_free_rejects_raw_sphere_steps():
 
 def test_curvature_feedback_sets_the_angle():
     from tensor_engine.torch_optim import CurvatureFeedback
-    model, opt = setup(schedule_free=True)
+    model, opt = setup()
     controller = CurvatureFeedback(opt, c=0.5, every=10, first=10)
     tokens, probe = torch.randint(0, 32, (4, 16)), torch.randint(0, 32, (4, 16))
     for _ in range(25):
