@@ -13,6 +13,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AdamBatch.DiagThm
 import TensorEngine.Proofs.AdamBatch.GramThm
 import TensorEngine.Proofs.AdamBatch.Grad
+import TensorEngine.Proofs.AdamBatch.DedupThm
 
 open MeasureTheory ProbabilityTheory
 
@@ -87,5 +88,14 @@ theorem adam_batch_tanh_gram_identity_holds : adam_batch_tanh_gram_identity := b
   exact ⟨hreg, fun t ht b hb => hp t ht b hb,
     fun t ht b hb ε hε => Programs.AdamBatch.adam_out_limit hreg hRS ht hb ε hε,
     fun sel hsel hselB f L hf ε hε => Programs.AdamBatch.adam_net_avg_limit hreg hRS sel hsel hselB hf ε hε⟩
+
+theorem adam_batch_dedup_identity_holds : adam_batch_dedup_identity := by
+  intro d c c' σ h
+  exact ⟨fun {n} S0 t => h.run_eq S0 t, fun hle T t b L hb hL => h.toConst hle T t hb hL⟩
+
+theorem adam_batch_tanh_repeated_identity_holds : adam_batch_tanh_repeated_identity := by
+  refine ⟨?_, fun B' hB' => Programs.AdamBatch.gram_witness_det hB'⟩
+  intro d B' m hm hB' ys xs η β₁ β₂ e0 T hys hb2 hb2' he hη hb0 hb1 hK t ht b hb
+  exact Programs.AdamBatch.tanh_repeat_out_limit hm hB' T hys hb2 hb2' he hη hb0 hb1 hK ht hb
 
 end TensorEngine

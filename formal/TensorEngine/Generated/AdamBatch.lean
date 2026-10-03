@@ -5,6 +5,7 @@ import TensorEngine.OpsReal
 import TensorEngine.Proofs.AdamBatch.DiagThm
 import TensorEngine.Proofs.AdamBatch.GramThm
 import TensorEngine.Proofs.AdamBatch.Grad
+import TensorEngine.Proofs.AdamBatch.DedupThm
 
 open MeasureTheory ProbabilityTheory
 
@@ -223,5 +224,36 @@ def adam_batch_tanh_gram_identity : Prop :=
           - ∫ ξ, f (fun e => Programs.AdamBatch.trainQ c (sel e).1 (sel e).2.1 (sel e).2.2
                 (Programs.AdamBatch.uStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ) (Programs.AdamBatch.zStar c T (Programs.AdamBatch.Fstar c T) (Programs.AdamBatch.Gstar c T) ξ))
               ∂(Programs.stdPi (Programs.AdamBatch.K c.B d T))|}) Filter.atTop (nhds 0))
+
+/-- Exact, every width n, every initial network. Let c' be the DEDUPLICATION of c along σ (`AdamBatch.Dedup c c' σ`): the same activation, learning rate and Adam constants; the sample b < B of c has the input x'_(σ b) of c' (σ maps into the B' samples of c'); and the loss derivative of the class u of c' is the aggregate ℓ̃'_u = (B'/B) Σ_(b : σ b = u) ℓ'_b (the sum over the samples of the class). Then (1) the batch-mean gradients of c' and c at every weight value coincide (`Dedup.gradV_eq`, `gradW_eq`, `gradU_eq`: each sample's term depends on the sample only through its input and, LINEARLY, through its loss derivative at the output -- δh2 = ℓ'(f) v act'(h2), δx1 = Wᵀδh2/√n -- so the samples of a class add up to one of aggregated loss derivative), hence the executed Adam runs from the same initial network are equal at every step (`run c' S0 t = run c S0 t`, Adam being a function of the gradient history); (2) if c' has at most as many samples as c and the executed output of c' on the input x'_(σ b) of the class of sample b converges in probability to L after t steps (`InProb.ToConst`, as in `adam_batch_limit` (1)), so does the executed output of c on x_b: the initial network read from the program's arrays is the same for both (the first d + 1 columns of the program are row sums of the matrices 1..d + 1 and the hidden matrix is matrix 0: `aA_init`), and the smaller family of Gaussian matrices is a marginal of the larger one (`matsLaw_restrict_le`: an event that depends on the first K' + 1 matrices has at most the probability of the same event of the smaller family; the exact marginal law is the product law, for events depending on those matrices only). The statement is about outputs; the same holds for every trained quantity that does not involve the loss derivative (h1, act(h1), h2, v), but δh2 of c differs from that of c' by the scalar ℓ'_b(f)/ℓ̃'_u(f) (not formalized). Not covered: dependent but distinct inputs, and B > d with distinct inputs, where the forward pivots (the nonlinearity of act) are the open point (`adam_batch_gram_pivots` needs the Gram matrix of the DISTINCT inputs nonsingular).
+    Used by: repeated inputs in a batch (a singular input Gram matrix): `adam_batch_tanh_repeated`; transfers the limit of a batch of distinct inputs to the batch with repeats. -/
+def adam_batch_dedup_identity : Prop :=
+  ∀ {d : ℕ} (c c' : Programs.AdamBatch.Cfg d) (σ : ℕ → ℕ), Programs.AdamBatch.Dedup c c' σ →
+    (∀ {n : ℕ} (S0 : Programs.AdamBatch.Net n d) (t : ℕ), Programs.AdamBatch.run c' S0 t = Programs.AdamBatch.run c S0 t) ∧
+    (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ), b < c.B →
+      Programs.InProb.ToConst (M := Programs.AdamBatch.K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K c'.B d T + 1) n → ℝ) =>
+        Programs.AdamBatch.bOut c'.act (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).W (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).U
+            (Programs.AdamBatch.run c' (Programs.AdamBatch.init c' T Ws) t).v (c'.xs (σ b))) L →
+      Programs.InProb.ToConst (M := Programs.AdamBatch.K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K c.B d T + 1) n → ℝ) =>
+        Programs.AdamBatch.bOut c.act (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).W (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).U
+            (Programs.AdamBatch.run c (Programs.AdamBatch.init c T Ws) t).v (c.xs b)) L)
+
+/-- Configuration: B' ≥ 1 distinct samples (inputs x_u ∈ ℝ^d with a NONSINGULAR Gram matrix, labels y_u ≠ 0) each repeated m ≥ 1 times, i.e. the batch of m B' samples b < m B' with input x_(b/m) and label y_(b/m) (`tanhCfg (m B')`; for m ≥ 2 its input Gram matrix is singular and `adam_batch_gram_pivots` does not apply to it), tanh with the logistic loss, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. The deduplication along b ↦ b/m is the batch of the B' distinct samples itself (`dedup_tanh_repeat`: B'/(m B') · m = 1, so the aggregated loss derivative is the sample's own), whose limit exists under the Gram condition (`adam_batch_tanh_gram`); by `adam_batch_dedup` the executed output of the repeated batch on x_b after t ≤ T μP Adam steps converges in probability to the limit E[v*_t tanh(h2*_(t, b/m))] of the distinct batch at the class b/m, for every T and every m. Non-vacuity: `gram_witness_det` (the standard basis of ℝ^B' for every B' ≥ 1; the second conjunct). Covers: repeated inputs of equal label sign multiplicity. Not covered: unequal multiplicities with the logistic loss (the aggregated loss is a weighted logistic loss, `adam_batch_dedup` applies but `tanhCfg` does not), batches of dependent distinct inputs, and B' > d (the Gram matrix of the distinct inputs must be nonsingular).
+    Used by: non-vacuity of `adam_batch_limit` for a SINGULAR input Gram matrix: a batch in which every sample is repeated m times. -/
+def adam_batch_tanh_repeated_identity : Prop :=
+  (∀ {d : ℕ} (B' m : ℕ) (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
+    (∀ b < B', ys b ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+    (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
+    ∀ t : ℕ, t ≤ T → ∀ b < m * B',
+      Programs.InProb.ToConst (M := Programs.AdamBatch.K (m * B') d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (Programs.AdamBatch.K (m * B') d T + 1) n → ℝ) =>
+        Programs.AdamBatch.bOut Real.tanh (Programs.AdamBatch.run (Programs.AdamBatch.tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0) T Ws) t).W
+          (Programs.AdamBatch.run (Programs.AdamBatch.tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0) T Ws) t).U (Programs.AdamBatch.run (Programs.AdamBatch.tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0) (Programs.AdamBatch.init (Programs.AdamBatch.tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0) T Ws) t).v
+          (xs (b / m)))
+        (∫ ξ, Programs.AdamBatch.vv (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) (Programs.AdamBatch.uStar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T (Programs.AdamBatch.Fstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) (Programs.AdamBatch.Gstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) ξ)
+            (Programs.AdamBatch.zStar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T (Programs.AdamBatch.Fstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) (Programs.AdamBatch.Gstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) ξ) t
+          * Real.tanh (Programs.AdamBatch.h2 (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) (Programs.AdamBatch.uStar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T (Programs.AdamBatch.Fstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) (Programs.AdamBatch.Gstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) ξ)
+            (Programs.AdamBatch.zStar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T (Programs.AdamBatch.Fstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) (Programs.AdamBatch.Gstar (Programs.AdamBatch.tanhCfg B' hB' ys xs η β₁ β₂ e0) T) ξ) t (b / m))
+          ∂(Programs.stdPi (Programs.AdamBatch.K B' d T)))) ∧
+  (∀ B' : ℕ, 0 < B' → (Matrix.of fun a b : Fin B' => ∑ j, Programs.AdamBatch.basisXs B' a j * Programs.AdamBatch.basisXs B' b j).det ≠ 0)
 
 end TensorEngine

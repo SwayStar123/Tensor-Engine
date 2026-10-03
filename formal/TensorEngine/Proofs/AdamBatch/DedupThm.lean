@@ -1,0 +1,108 @@
+/- Repeated inputs, tanh with the logistic loss: a batch in which every distinct sample is repeated m times trains exactly
+   like the batch of the distinct samples (`Dedup`, with B'/B · m = 1 the aggregated loss derivative is the sample's own),
+   so the infinite-width limit of `adam_batch_tanh_gram` holds for it although its input Gram matrix is singular. -/
+import TensorEngine.Proofs.AdamBatch.Dedup
+import TensorEngine.Proofs.AdamBatch.GramThm
+
+set_option linter.deprecated false
+set_option linter.unusedSectionVars false
+
+open Finset MeasureTheory ProbabilityTheory Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.Programs.AdamBatch
+
+open InProb
+
+variable {d : ℕ}
+
+/-- The samples with σ b = u for σ b = b / m: the m consecutive indices u m, ..., u m + m − 1. -/
+lemma card_fiber_div {m B' u : ℕ} (hm : 0 < m) (hu : u < B') :
+    ((range (m * B')).filter (fun b => b / m = u)).card = m := by
+  have : (range (m * B')).filter (fun b => b / m = u) = Finset.Ico (u * m) (u * m + m) := by
+    ext b
+    simp only [Finset.mem_filter, Finset.mem_range, Finset.mem_Ico]
+    have key : b / m = u ↔ u * m ≤ b ∧ b < u * m + m := by
+      rw [le_antisymm_iff, Nat.le_div_iff_mul_le hm, ← Nat.lt_succ_iff, Nat.div_lt_iff_lt_mul hm]
+      rw [Nat.succ_mul]
+      exact And.comm
+    constructor
+    · rintro ⟨_, h⟩
+      exact key.1 h
+    · rintro ⟨h1, h2⟩
+      refine ⟨?_, key.2 ⟨h1, h2⟩⟩
+      have : u * m + m ≤ B' * m := by
+        have := Nat.mul_le_mul_right m (Nat.succ_le_of_lt hu)
+        rwa [Nat.succ_mul] at this
+      rw [mul_comm m B']
+      omega
+  rw [this, Nat.card_Ico, Nat.add_sub_cancel_left]
+
+/-- The m-fold repetition of a tanh / logistic batch is deduplicated, along b ↦ b / m, to the batch itself. -/
+theorem dedup_tanh_repeat {B' m : ℕ} (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ ε : ℝ) :
+    Dedup (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)
+      (tanhCfg B' hB' ys xs η β₁ β₂ ε) (fun b => b / m) where
+  act := rfl
+  dact := rfl
+  η := rfl
+  β₁ := rfl
+  β₂ := rfl
+  ε := rfl
+  maps := fun b hb => (Nat.div_lt_iff_lt_mul hm).2 (by rw [mul_comm]; exact hb)
+  xs := fun b _ => rfl
+  dl := by
+    intro u hu f
+    have hu' : u < B' := hu
+    simp only [tanhCfg]
+    rw [Finset.sum_congr rfl (fun b hb => by rw [(Finset.mem_filter.1 hb).2]), Finset.sum_const, nsmul_eq_mul,
+      card_fiber_div hm hu']
+    have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
+    have hB'' : (B' : ℝ) ≠ 0 := by exact_mod_cast hB'.ne'
+    push_cast
+    field_simp
+
+section Limit
+
+variable {B' m : ℕ} (hm : 0 < m) (hB' : 0 < B') {ys : ℕ → ℝ} {xs : ℕ → Fin d → ℝ} {η β₁ β₂ ε : ℝ} (T : ℕ)
+  (hys : ∀ b < B', ys b ≠ 0) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (hη : η ≠ 0)
+  (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
+  (hK : (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0)
+include hm hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+
+/-- **Repeating every sample of a nonsingular-Gram tanh / logistic batch m times leaves the infinite-width limit
+    unchanged**: the executed output of the repeated batch (input Gram matrix singular for m ≥ 2) on x_b after t ≤ T μP
+    Adam steps converges in probability to the limit of the distinct batch at the class b / m. -/
+theorem tanh_repeat_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < m * B') :
+    ToConst (M := K (m * B') d T + 1)
+      (fun n Ws => bOut Real.tanh
+        (run (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)
+          (init (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε) T Ws) t).W
+        (run (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)
+          (init (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε) T Ws) t).U
+        (run (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε)
+          (init (tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ ε) T Ws) t).v
+        (xs (b / m)))
+      (∫ ξ, vv (tanhCfg B' hB' ys xs η β₁ β₂ ε)
+          (uStar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T)
+            (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ)
+          (zStar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T)
+            (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ) t
+        * Real.tanh (h2 (tanhCfg B' hB' ys xs η β₁ β₂ ε)
+          (uStar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T)
+            (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ)
+          (zStar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T (Fstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T)
+            (Gstar (tanhCfg B' hB' ys xs η β₁ β₂ ε) T) ξ) t (b / m))
+        ∂(stdPi (K B' d T))) := by
+  have hreg := reg_tanhCfg (B := B') (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) hβ₂ hβ₂' hε
+  have hp := gram_pivots_tanhCfg (hB := hB') (ys := ys) (xs := xs) (η := η) (β₁ := β₁) T hys hβ₂ hβ₂' hε hη hβ₁ hβ₁' hK
+  have hRS := rankStable_of_pivots hreg T (outerPL_star T hreg).1 (outerPL_star T hreg).2
+    (fun t ht b hb => (hp t ht b hb).2)
+  have hb' : b / m < B' := (Nat.div_lt_iff_lt_mul hm).2 (by rw [mul_comm]; exact hb)
+  have hD := dedup_tanh_repeat hm hB' ys xs η β₁ β₂ ε
+  have hle : B' ≤ m * B' := Nat.le_mul_of_pos_left B' hm
+  exact hD.toConst hle T t hb (adam_out_limit hreg hRS ht hb')
+
+end Limit
+
+end TensorEngine.Programs.AdamBatch
