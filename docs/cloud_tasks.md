@@ -233,8 +233,9 @@ All on CPU.
 ## Wave 1b (start once PR #2 is merged on master): strengthen wave 1's weak results
 
 An adversarial statement review of PR #2 (findings 2026-10-03, cloud tasks T1-T4) found headline results that are
-correct but weaker than advertised. These two tasks make them strong. They touch only the areas named, so they can
-run alongside wave 2.
+correct but weaker than advertised. These two tasks make them strong. **T13 can start once PR #2 is on master.
+T14 waits for the maintenance pass to land:** its scope (`tools/behaviour_dump.py`, `tests/golden/`,
+`tests/test_rulecheck*.py`) overlaps that branch.
 
 ### T13 — The pre-norm stack, strengthened: gradient-based histories, ε = 0 training, depth bounds without 1/ε
 Do the parts in order; your branch may touch the union of their scopes.
