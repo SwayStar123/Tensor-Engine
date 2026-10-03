@@ -31,6 +31,7 @@ from tensor_engine import SGD, Graph, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (NORM_L2_GAUGE, NORM_MLP_INIT_EPS0, NORM_MLP_EXECUTED_LIMITS, NORM_MLP_GRADIENT_IS_DERIVATIVE,
                                   NORM_MLP_INIT_SCALE, NORM_MLP_T_STEPS_EXECUTED, NORM_MLP_T_STEPS_LIMIT, NORM_MLP_TANH_LOGISTIC, NORM_MLP_INIT_BACKWARD_ATTAINED)
 
+from .quadrature import gauss_avg
 from .tp_helpers import _limit_m
 
 D = torch.float64
@@ -373,8 +374,7 @@ def test_norm_output_scale_in_the_limit():
 
 def test_init_scale():
     """`norm_mlp_init_scale`: mu*_0 = E tanh(Z)², Z ~ N(0, 1) (Gauss-Hermite), against the Monte Carlo limit and a wide run."""
-    xs, ws = np.polynomial.hermite_e.hermegauss(80)
-    exact = float(np.sum(ws * np.tanh(xs) ** 2) / np.sqrt(2 * np.pi))
+    exact = gauss_avg(lambda z: np.tanh(z) ** 2, 1.0, nodes=80)
     T = 1
     L = Lay(T)
     lim = _limit(T)

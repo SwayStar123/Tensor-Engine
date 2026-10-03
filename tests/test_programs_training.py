@@ -31,6 +31,7 @@ from tensor_engine import ADAM, SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .models import mlp
+from .quadrature import normal_grid
 
 D = torch.float64
 D_IN = 3
@@ -99,11 +100,9 @@ def _limit(act, n_quad=80, n_mc=4_000_000):
     L = torch.linalg.cholesky(cov)
     phi = {"tanh": torch.tanh, "relu": torch.relu}[act]
     if act == "tanh":
-        x, w = np.polynomial.hermite_e.hermegauss(n_quad)      # weight exp(-x²/2)
-        x, w = torch.tensor(x, dtype=D), torch.tensor(w / w.sum(), dtype=D)
-        a, b, z = torch.meshgrid(x, x, x, indexing="ij")
-        weight = (w[:, None, None] * w[None, :, None] * w[None, None, :]).flatten()
-        a, b, zv = a.flatten(), b.flatten(), z.flatten()
+        points, weight = normal_grid(n_quad, 3)
+        a, b, zv = (torch.tensor(points[:, i], dtype=D) for i in range(3))
+        weight = torch.tensor(weight, dtype=D)
     else:
         g = torch.Generator().manual_seed(12345)
         a, b, zv = torch.randn(3, n_mc, generator=g, dtype=D)
@@ -301,10 +300,9 @@ def _rs(h, hb, v, thetas, act, eta=ETA_T):
 
 
 def _quad3(n_quad=48):
-    x, w = np.polynomial.hermite_e.hermegauss(n_quad)
-    x, w = torch.tensor(x, dtype=D), torch.tensor(w / w.sum(), dtype=D)
-    a, b, z = (t.flatten() for t in torch.meshgrid(x, x, x, indexing="ij"))
-    weight = (w[:, None, None] * w[None, :, None] * w[None, None, :]).flatten()
+    points, weight = normal_grid(n_quad, 3)
+    a, b, z = (torch.tensor(points[:, i], dtype=D) for i in range(3))
+    weight = torch.tensor(weight, dtype=D)
     cov = torch.tensor([[_gram(XI, XI), _gram(XI, XI_BAR)], [_gram(XI_BAR, XI), _gram(XI_BAR, XI_BAR)]], dtype=D)
     L = torch.linalg.cholesky(cov)
     return L[0, 0] * a, L[1, 0] * a + L[1, 1] * b, z, weight
@@ -498,13 +496,8 @@ PHI = {"tanh": torch.tanh, "relu": torch.relu}
 
 def _rows_quad(n_quad=20):
     """Gauss-Hermite nodes for a row r ~ N(0, I_(d+1)): (u (K, d), v (K,), weights)."""
-    x, w = np.polynomial.hermite_e.hermegauss(n_quad)
-    x, w = torch.tensor(x, dtype=D), torch.tensor(w / w.sum(), dtype=D)
-    grids = torch.meshgrid(*([x] * (D_IN + 1)), indexing="ij")
-    pts = torch.stack([g.flatten() for g in grids], dim=1)
-    wts = torch.ones(pts.shape[0], dtype=D)
-    for k in range(D_IN + 1):
-        wts = wts * w[torch.meshgrid(*([torch.arange(n_quad)] * (D_IN + 1)), indexing="ij")[k].flatten()]
+    points, weights = normal_grid(n_quad, D_IN + 1)
+    pts, wts = torch.tensor(points, dtype=D), torch.tensor(weights, dtype=D)
     return pts[:, :D_IN], pts[:, D_IN], wts
 
 

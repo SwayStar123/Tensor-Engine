@@ -20,6 +20,7 @@ import numpy as np
 import torch
 
 from tensor_engine import torch_ops
+from tests.quadrature import normal_nodes
 from tests.test_claims_programs import _limit_t, _prog_t
 
 D = torch.float64
@@ -50,8 +51,7 @@ def test_stein_univariate_monte_carlo():
 
 def test_stein_univariate_quadrature():
     """The same identity by Gauss-Hermite quadrature (deterministic, near machine precision)."""
-    x, w = np.polynomial.hermite_e.hermegauss(120)            # weight exp(-x^2/2)
-    w = w / w.sum()
+    x, w = normal_nodes(120)
     for v in (0.3, 1.0, 4.0):
         z = math.sqrt(v) * x
         # polynomials and sin (entire, fast-converging) to ~machine precision; tanh (poles at i pi/2) to 1e-5

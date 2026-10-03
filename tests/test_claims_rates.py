@@ -21,6 +21,7 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.claims.rates import MLP_INIT_RATE, MLP_PAIR_RATE
+from tests.quadrature import gauss_avg, gauss_pair_avg
 
 # (activation, Lipschitz constant L, sigma)
 _ACTS = (("relu", 1.0, math.sqrt(2.0)), ("tanh", 1.0, 1.5), ("sigmoid", 0.25, 2.0))
@@ -28,17 +29,11 @@ _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": 
               "sin": np.sin}
 
 
-def _gauss_avg(f, q, nodes=120):
-    """E f(sqrt(q) Z), Z ~ N(0, 1), by Gauss-Hermite (probabilists') quadrature."""
-    z, w = np.polynomial.hermite_e.hermegauss(nodes)
-    return float(np.sum(w * f(math.sqrt(q) * z)) / math.sqrt(2 * math.pi))
-
-
 def _kernel(sigma, act, q0, depth):
     """Limits.kernel: q_0 = sigma^2 q0, q_(l+1) = sigma^2 E act(sqrt(q_l) Z)^2."""
     q = [sigma ** 2 * q0]
     for _ in range(depth - 1):
-        q.append(sigma ** 2 * _gauss_avg(lambda z: _NUMPY_ACT[act](z) ** 2, q[-1]))
+        q.append(sigma ** 2 * gauss_avg(lambda z: _NUMPY_ACT[act](z) ** 2, q[-1]))
     return q
 
 
@@ -162,17 +157,6 @@ def test_degenerate_kernel_numeric():
 _PAIR_ACTS = (("tanh", 1.0, 1.0, 1.5), ("sigmoid", 0.25, 1.0, 2.0), ("sin", 1.0, 1.0, 1.2))   # (act, L, B, sigma)
 
 
-def _gauss2(f, a, c, b, nodes=60):
-    """Rates.gauss2: E f(U, U') with (U, U') = (sqrt(a) Z0, c/sqrt(a) Z0 + sqrt(b - c^2/a) Z1), tensor Gauss-Hermite."""
-    z, w = np.polynomial.hermite_e.hermegauss(nodes)
-    w = w / math.sqrt(2 * math.pi)
-    z0, z1 = np.meshgrid(z, z, indexing="ij")
-    ww = np.outer(w, w)
-    al = c / math.sqrt(a)
-    be = math.sqrt(max(b - c * c / a, 0.0))
-    return float(np.sum(ww * f(math.sqrt(a) * z0, al * z0 + be * z1)))
-
-
 def _kernel2(sigma, act, x, xp, depth):
     """Rates.kernel2 as (a, c, b) per layer."""
     phi = _NUMPY_ACT[act]
@@ -180,8 +164,8 @@ def _kernel2(sigma, act, x, xp, depth):
     ks = [(s2 * float(np.mean(x * x)), s2 * float(np.mean(x * xp)), s2 * float(np.mean(xp * xp)))]
     for _ in range(depth - 1):
         a, c, b = ks[-1]
-        ks.append((s2 * _gauss2(lambda u, v: phi(u) ** 2, a, c, b), s2 * _gauss2(lambda u, v: phi(u) * phi(v), a, c, b),
-                   s2 * _gauss2(lambda u, v: phi(v) ** 2, a, c, b)))
+        ks.append((s2 * gauss_pair_avg(lambda u, v: phi(u) ** 2, a, c, b), s2 * gauss_pair_avg(lambda u, v: phi(u) * phi(v), a, c, b),
+                   s2 * gauss_pair_avg(lambda u, v: phi(v) ** 2, a, c, b)))
     return ks
 
 
@@ -208,9 +192,9 @@ def _pair_constants(sigma, lip, bound, ks, n):
 def test_pair_kernel_moments_numeric():
     """gauss2 is the Gaussian pair with covariance [[a, c], [c, b]] (`Rates.gauss2_moments`)."""
     a, c, b = 1.7, -0.6, 0.9
-    assert abs(_gauss2(lambda u, v: u * u, a, c, b) - a) < 1e-10
-    assert abs(_gauss2(lambda u, v: u * v, a, c, b) - c) < 1e-10
-    assert abs(_gauss2(lambda u, v: v * v, a, c, b) - b) < 1e-10
+    assert abs(gauss_pair_avg(lambda u, v: u * u, a, c, b) - a) < 1e-10
+    assert abs(gauss_pair_avg(lambda u, v: u * v, a, c, b) - c) < 1e-10
+    assert abs(gauss_pair_avg(lambda u, v: v * v, a, c, b) - b) < 1e-10
     assert MLP_PAIR_RATE.terms == ()
     for name in ("Rates.kernel2", "Rates.crossConst", "Rates.pairTestConst", "Rates.cholGain"):
         assert name in MLP_PAIR_RATE.lean_identity
@@ -229,7 +213,7 @@ def test_pair_rate_numeric():
         ks = _kernel2(sigma, act, x, xp, depth)
         for a, c, b in ks:
             assert a > 0 and b - c * c / a > 0          # the claim's non-degeneracy hypothesis holds here
-        limits = [[_gauss2(fn, *k) for k in ks] for _, fn in tests]
+        limits = [[gauss_pair_avg(fn, *k) for k in ks] for _, fn in tests]
         mae = []
         for width in widths:
             cross, test_const = _pair_constants(sigma, lip, bound, ks, width)

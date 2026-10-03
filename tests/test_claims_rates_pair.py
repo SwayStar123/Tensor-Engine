@@ -23,23 +23,13 @@ import torch
 
 from tensor_engine import torch_ops
 from tensor_engine.claims.rates_pair import MLP_KERNEL_RATE, MLP_PAIR_RATE_UNBOUNDED, MLP_TRAINING_STEP_RATE
+from tests.quadrature import gauss_pair_avg, normal_grid
 
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lambda z: 1 / (1 + np.exp(-z)),
               "gelu": lambda z: z * 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2))),
               "silu": lambda z: z / (1 + np.exp(-z))}
 # (activation, Lipschitz constant, sigma)
 _ACTS = (("relu", 1.0, math.sqrt(2.0)), ("gelu", 1.1, 1.5), ("silu", 1.1, 1.5), ("tanh", 1.0, 1.5))
-
-
-def _pair_avg(f, saa, sbb, sab, nodes=48):
-    """E f(U, U'), (U, U') ~ N(0, [[saa, sab], [sab, sbb]]), by 2-D Gauss-Hermite (Cholesky form)."""
-    z, w = np.polynomial.hermite_e.hermegauss(nodes)
-    z0, z1 = np.meshgrid(z, z, indexing="ij")
-    w2 = np.outer(w, w) / (2 * math.pi)
-    u = math.sqrt(max(saa, 0.0)) * z0
-    alpha = sab / math.sqrt(saa) if saa > 1e-14 else 0.0
-    u2 = alpha * z0 + math.sqrt(max(sbb - alpha ** 2, 0.0)) * z1
-    return float(np.sum(w2 * f(u, u2)))
 
 
 def _kernels(sigma, act, gram0, depth):
@@ -51,7 +41,7 @@ def _kernels(sigma, act, gram0, depth):
         nxt = np.zeros_like(cur)
         for a in range(k):
             for b in range(k):
-                nxt[a, b] = sigma ** 2 * _pair_avg(lambda u, v: phi(u) * phi(v), cur[a, a], cur[b, b], cur[a, b])
+                nxt[a, b] = sigma ** 2 * gauss_pair_avg(lambda u, v: phi(u) * phi(v), cur[a, a], cur[a, b], cur[b, b], nodes=48)
         s.append(nxt)
     return s
 
@@ -145,12 +135,9 @@ def test_pair_kernel_is_kernel2_and_lambda_bound():
         assert det > 0
         assert det / (a + b) <= np.linalg.eigvalsh(s).min() + 1e-12
         # kernel2 recursion: sigma^2 E[(phi(U)^2, phi(U) phi(U'), phi(U')^2)] with (U, U') = Cholesky image
-        z, w = np.polynomial.hermite_e.hermegauss(60)
-        z0, z1 = np.meshgrid(z, z, indexing="ij")
-        w2 = np.outer(w, w) / (2 * math.pi)
-        u, u2 = math.sqrt(a) * z0, c / math.sqrt(a) * z0 + math.sqrt(b - c ** 2 / a) * z1
-        a, c, b = (sigma ** 2 * float(np.sum(w2 * phi(u) ** 2)), sigma ** 2 * float(np.sum(w2 * phi(u) * phi(u2))),
-                   sigma ** 2 * float(np.sum(w2 * phi(u2) ** 2)))
+        a, c, b = (sigma ** 2 * gauss_pair_avg(lambda u, v: phi(u) ** 2, a, c, b),
+                   sigma ** 2 * gauss_pair_avg(lambda u, v: phi(u) * phi(v), a, c, b),
+                   sigma ** 2 * gauss_pair_avg(lambda u, v: phi(v) ** 2, a, c, b))
 
 
 def _run(act, lip, sigma, depth, seeds, widths, k=3):
@@ -267,9 +254,8 @@ def _train_limit(act, eta, xi, xi2, chi0, nodes=48):
     phi = _NUMPY_ACT[act]
     dphi = (lambda z: (z > 0).astype(float)) if act == "relu" else (lambda z: 1 - np.tanh(z) ** 2)
     saa, sbb, sab = float(xi @ xi) / d, float(xi2 @ xi2) / d, float(xi @ xi2) / d
-    z, w = np.polynomial.hermite_e.hermegauss(nodes)
-    z0, z1, zv = np.meshgrid(z, z, z, indexing="ij")
-    w3 = w[:, None, None] * w[None, :, None] * w[None, None, :] / (2 * math.pi) ** 1.5
+    points, w3 = normal_grid(nodes, 3)
+    z0, z1, zv = points.T
     zh = math.sqrt(saa) * z0
     alpha = sab / math.sqrt(saa)
     zb = alpha * z0 + math.sqrt(max(sbb - alpha ** 2, 0.0)) * z1

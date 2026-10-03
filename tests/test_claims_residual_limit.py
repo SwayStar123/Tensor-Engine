@@ -25,6 +25,8 @@ import torch
 
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, format_table, parameterize, torch_ops
 
+from .quadrature import normal_nodes
+
 D = torch.float64
 ACT = np.tanh
 
@@ -290,8 +292,7 @@ def test_engine_derived_multiplier_is_depth_inverse():
 
 # ----- stage 1: init limit and depth ----------------------------------------------------------------------------------
 
-_GH_X, _GH_W = np.polynomial.hermite_e.hermegauss(80)
-_GH_W = _GH_W / _GH_W.sum()
+_GH_X, _GH_W = normal_nodes(80)
 
 
 def _F(act, q):

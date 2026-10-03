@@ -55,6 +55,7 @@ from tensor_engine.claims import (NETSOR_FIRST_USE_PIVOT, NETSOR_GENERAL_MASTER_
                                   NETSOR_MLP_T_STEPS_EXECUTED_FREE,
                                   NETSOR_TRANSPOSE_RESAMPLE_LAW)
 
+from .quadrature import normal_nodes
 from .tp_helpers import _chol_rec_c, _cls_g, _limit_m, _moment, _opp_g, _tsteps_layout
 
 D = torch.float64
@@ -169,11 +170,6 @@ def _compare_resampling(n):
     assert np.any(np.abs(diff_bad) > 8 * se_bad), (diff_bad, se_bad)
 
 
-def _gh(deg=40):
-    z, w = np.polynomial.hermite_e.hermegauss(deg)
-    return z, w / math.sqrt(2 * math.pi)
-
-
 def _relu_cov(c11, c22, c12):
     """E relu(X) relu(Y), (X, Y) centred Gaussian (the arc-cosine kernel)."""
     s1, s2 = math.sqrt(c11), math.sqrt(c22)
@@ -184,7 +180,7 @@ def _relu_cov(c11, c22, c12):
 
 def _kernel():
     """Yang's kernel Sigma_ab = [mat a = mat b] E x~_a x~_b of the program's limit, by quadrature."""
-    z, w = _gh()
+    z, w = normal_nodes(40)
     z0, z1 = np.meshgrid(z, z, indexing="ij")
     w2 = np.outer(w, w)
     u2 = RHO * z0 + S * z1
@@ -298,7 +294,7 @@ def test_degenerate_program_limit_numeric():
     averages of (1/n) sum psi(g) approach E psi(L* xi) (errors shrink like n^-1/2). Only the proof needs
     NonDegenerate (continuity of the Cholesky coefficients at the limit Gram matrix)."""
     mat = (0, 1, 1, 1)
-    z, w = _gh()
+    z, w = normal_nodes(40)
     q = float(np.sum(w * np.tanh(z) ** 2))
     tr_ = float(np.sum(w * np.tanh(z) * np.maximum(z, 0.0)))
     rr = 0.5

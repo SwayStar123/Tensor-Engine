@@ -24,6 +24,7 @@ from tensor_engine.claims import (LINEAR_INIT_FORWARD, MLP_GAUSSIAN_PROCESS_LIMI
 from tensor_engine.graph import Graph
 from tests.models import mlp
 from tests.patching import patch_claim
+from tests.quadrature import gauss_avg
 
 F = Fraction
 
@@ -139,12 +140,6 @@ def test_layer_concentration_numeric():
     assert abs(second / (2 * v ** 2 / m) - 1) < 0.03
 
 
-def _gauss_avg(f, q, nodes=120):
-    """E f(sqrt(q) Z), Z ~ N(0, 1), by Gauss-Hermite (probabilists') quadrature."""
-    z, w = np.polynomial.hermite_e.hermegauss(nodes)
-    return float(np.sum(w * f(math.sqrt(q) * z)) / math.sqrt(2 * math.pi))
-
-
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh}
 
 
@@ -152,7 +147,7 @@ def _kernel(sigma, act, q0, depth):
     """Limits.kernel: q_0 = sigma^2 q0, q_(l+1) = sigma^2 E act(sqrt(q_l) Z)^2."""
     q = [sigma ** 2 * q0]
     for _ in range(depth - 1):
-        q.append(sigma ** 2 * _gauss_avg(lambda z: _NUMPY_ACT[act](z) ** 2, q[-1]))
+        q.append(sigma ** 2 * gauss_avg(lambda z: _NUMPY_ACT[act](z) ** 2, q[-1]))
     return q
 
 
@@ -208,7 +203,7 @@ def test_netsor_master_theorem_numeric():
     1.2^2 v1 / 2; the error shrinks like n^-1/2."""
     assert NETSOR_MASTER_THEOREM.terms == ()
     v0 = 1.0
-    v1 = 1.5 ** 2 * _gauss_avg(lambda z: np.tanh(z) ** 2, v0)
+    v1 = 1.5 ** 2 * gauss_avg(lambda z: np.tanh(z) ** 2, v0)
     v2 = 1.2 ** 2 * (v1 / 2) * v0
     tests = [  # (test function, its limit)
         (lambda g0, g1, g2: (torch.relu(g2) ** 2 + g0 ** 2 * g1 ** 2).mean(), v2 / 2 + v0 * v1),
