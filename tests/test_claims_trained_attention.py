@@ -140,7 +140,7 @@ class Block:
         return torch_ops.linear(y, p["unembed"], 1, 1)[0]
 
     def train(self, steps):
-        groups = [{"params": [self.p[k]], "lr": self.hp[k][1], "eps": self.hp[k][2]} for k in self.p]
+        groups = [{"params": [self.p[k]], "lr": self.hp[k][1], "eps": self.hp[k][2], "direction": "adam"} for k in self.p]
         opt = EngineOptimizer(groups, betas=BETAS)
         snaps = [{k: v.detach().clone() for k, v in self.p.items()}]
         for _ in range(steps):

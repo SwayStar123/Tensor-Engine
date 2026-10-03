@@ -128,7 +128,8 @@ class _Stack:
 
     def train(self, steps):
         group = lambda k: k.rstrip("0123456789")                 # noqa: E731
-        groups = [{"params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2]} for k in self.p]
+        groups = [{"params": [self.p[k]], "lr": self.hp[group(k)][1], "eps": self.hp[group(k)][2], "direction": "adam"}
+                  for k in self.p]
         opt = EngineOptimizer(groups, betas=BETAS)
         snaps = [{k: v.detach().clone() for k, v in self.p.items()}]
         for _ in range(steps):
