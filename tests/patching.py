@@ -2,21 +2,44 @@
 
 A rule reads a claim through the name its module imported (`from .claims import X`), so patching one module's
 attribute only reaches the rules defined in that module. Rules may move between modules (e.g. out of `rules.py`
-into per-primitive modules), so tests patch by identity instead: every loaded module whose attribute `name` is the
-original object gets the new value. Modules of the test package are skipped: they only observe the claim (a test
-that imported `X` by name keeps seeing the original, e.g. to restore or rescale it later)."""
+into per-primitive modules), so tests patch by identity instead: every loaded engine module whose attribute `name`
+is the original object gets the new value. Modules of the test package are not engine modules: they only observe
+the claim (a test that imported `X` by name keeps seeing the original, e.g. to restore or rescale it later).
+
+Engine modules are the loaded `tensor_engine*` and `tools*` modules. Scanning every loaded module is slow (thousands
+of modules, and attribute reads on lazily loaded ones import them), and a test fixture may patch tens of thousands
+of times, so the holders of a (name, original) pair are cached. The cache is rebuilt when the set of loaded modules
+changes, and each use re-checks that the cached holders still hold the original (an outer patch may have replaced
+it)."""
 import sys
 
+ENGINE_PACKAGES = ("tensor_engine", "tools")
 
-def _is_test_module(module) -> bool:
-    name = getattr(module, "__name__", "") or ""
-    return name == "tests" or name.startswith("tests.")
+# (name, id(original)) -> (number of loaded modules at the scan, the original, the holders found)
+_holders: dict[tuple[str, int], tuple[int, object, list]] = {}
+
+
+def _is_engine_module(module_name: str) -> bool:
+    return module_name.split(".", 1)[0] in ENGINE_PACKAGES
+
+
+def _scan(name, original) -> list:
+    return [m for module_name, m in list(sys.modules.items())
+            if m is not None and _is_engine_module(module_name) and getattr(m, name, None) is original]
+
+
+def holders_of(name, original) -> list:
+    """The loaded engine modules whose attribute `name` is `original` right now."""
+    key = (name, id(original))
+    cached = _holders.get(key)
+    if cached is None or cached[0] != len(sys.modules) or cached[1] is not original:
+        cached = _holders[key] = (len(sys.modules), original, _scan(name, original))
+    return [m for m in cached[2] if getattr(m, name, None) is original]
 
 
 def patch_everywhere(monkeypatch, name, original, value):
-    """Set attribute `name` to `value` on every loaded (non-test) module whose `name` is `original`; returns them."""
-    holders = [m for m in list(sys.modules.values())
-               if m is not None and not _is_test_module(m) and getattr(m, name, None) is original]
+    """Set attribute `name` to `value` on every loaded engine module whose `name` is `original`; returns them."""
+    holders = holders_of(name, original)
     assert holders, f"no loaded module holds {name}"
     for m in holders:
         monkeypatch.setattr(m, name, value)
