@@ -39,6 +39,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
 from .exponents import ONE, Envelope, Mono
+from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -502,16 +503,23 @@ class Rotated(Transform):
     One value for both sides, or (left, right): the output side (backward signals) spreads far more
     than the input side (measured ~0.75 vs ~0.2, `experiments/soap_spectrum.py`); the hidden lr is
     n^-(left + right)/2. The theory does not fix it; it is a structural input like P_eff.
+    ``decay`` derives it instead: the eigenvalue decay exponent a (lam_i ~ i^-a, one value or (left, right)) of the
+    gradient's covariance on each rotated side, from which the rotated energy's participation ratio grows like
+    fan^clip(2 (1 - a), 0, 1) (`gradient_spectrum`, a random-matrix derivation under `GAUSSIAN_GRADIENT`). The decay is
+    still a structural input (probe-measured), one level below the spread. Give ``spread`` or ``decay``, not both.
     Vectors run Adam. Executed two-sided and unblocked."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
     rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
+    decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     stat_beta: float = 0.99  # executed: EMA of the statistics L, R
     every: int = 10          # executed: steps between eigenbasis refreshes
 
     def __post_init__(self):
+        if self.decay is not None and self.spread != 0:
+            raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
 
@@ -523,9 +531,10 @@ class Rotated(Transform):
     def assumes(self):
         if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
             return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
+        derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
         if self.left and self.right and self._spreads == (0, 0):  # rank one: one nonzero rotated coordinate
-            return (DAMPING_ABOVE_ROUNDOFF,)
-        return ()
+            return derived + (DAMPING_ABOVE_ROUNDOFF,)
+        return derived
 
     @property
     def executable(self):
@@ -537,6 +546,9 @@ class Rotated(Transform):
 
     @property
     def _spreads(self) -> tuple[Fraction, Fraction]:
+        if self.decay is not None:                # derived: the participation ratio of a power-law spectrum
+            a = self.decay if isinstance(self.decay, tuple) else (self.decay, self.decay)
+            return spread_exponent(a[0]), spread_exponent(a[1])
         s = self.spread if isinstance(self.spread, tuple) else (self.spread, self.spread)
         return Fraction(s[0]), Fraction(s[1])
 
@@ -577,9 +589,10 @@ class Rotated(Transform):
         return Elementwise()
 
     def transposed(self):
-        s_left, s_right = self._spreads
-        spread = self.spread if not isinstance(self.spread, tuple) else (s_right, s_left)
-        return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread)
+        spread = self.spread if not isinstance(self.spread, tuple) else self.spread[::-1]
+        decay = self.decay if not isinstance(self.decay, tuple) else self.decay[::-1]
+        return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread,
+                                   decay=decay)
 
     def execute(self, g, state, t, betas, eps, schedule_free):
         self._executed()
