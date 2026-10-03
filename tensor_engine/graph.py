@@ -47,6 +47,9 @@ class Param:
     zero_init: bool = False         # initialised at zero: the weight is built only from its updates
     trainable: bool = True          # False: frozen, never updated (e.g. a LoRA base weight); `Graph.freeze`
     pretrained: object = None       # frozen after training (`Graph.freeze`): True, or the optimizer it was trained with
+    # a stack of independent matrices (`Graph.grouped`): each member of the group is its own (out x in) matrix, so the
+    # fans (and every per-matrix rule: init, update geometry, Muon's orthogonalisation, a sphere) are a member's
+    group_dims: tuple[Dim, ...] = ()
 
     @property
     def is_matrix(self) -> bool:
@@ -54,7 +57,13 @@ class Param:
 
     @property
     def shape(self) -> tuple[Dim, ...]:
-        return self.out_dims + self.in_dims
+        """The stored layout: group + out + in."""
+        return self.group_dims + self.out_dims + self.in_dims
+
+    @property
+    def group(self) -> Mono:
+        """How many independent members the parameter stacks (ONE: a single matrix or vector)."""
+        return total_size(self.group_dims)
 
     @property
     def fan_out(self) -> Mono:
@@ -223,10 +232,10 @@ class Graph:
         return t
 
     def _param(self, name: str, out_dims: tuple[Dim, ...], in_dims: tuple[Dim, ...] = (),
-               zero_init: bool = False) -> Param:
+               zero_init: bool = False, group_dims: tuple[Dim, ...] = ()) -> Param:
         if name in self.params:
             raise ValueError(f"duplicate parameter {name!r} (use linear(..., shared=name) to share weights)")
-        p = Param(name, out_dims, in_dims, zero_init)
+        p = Param(name, out_dims, in_dims, zero_init, group_dims=group_dims)
         self.params[name] = p
         return p
 

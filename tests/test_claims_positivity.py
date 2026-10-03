@@ -20,7 +20,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine import Assumptions, Graph, Mono, primitives, rules
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT,
                                   SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, positivity)
@@ -231,7 +231,11 @@ def _instrument():
                 rec.depth -= 1
 
             def tag(v):
+                # a componentwise max of claim terms (`mono_max` of terms growing along different axes, e.g. a
+                # matrix whose fans grow along different axes) comes from every term it dominates
                 claims = (sorted({(c, i) for c, i, w in rec.helper_outputs if w == v})
+                          or sorted({(c, i) for c, i, w in rec.helper_outputs
+                                     if isinstance(w, Mono) and isinstance(v, Mono) and w.le(v)})
                           or sorted(set(rec.helper_coefs)))
                 axis = f"{_SYM}gain{rec.counter}"
                 rec.counter += 1
@@ -330,7 +334,12 @@ def _param_variants(op):
 
 
 def _presence(n):
-    return [(True,), (False,)] if n == 1 else [(True, True), (True, False), (False, True)]
+    """Which of an op's n input changes are present: all of them, each one alone, and each one alone absent (n = 1:
+    present, absent; n = 2: both, either)."""
+    if n == 1:
+        return [(True,), (False,)]
+    patterns = [(True,) * n] + [tuple(i == j for i in range(n)) for j in range(n)] +         [tuple(i != j for i in range(n)) for j in range(n)]
+    return list(dict.fromkeys(patterns))
 
 
 def _calls(op):
@@ -425,6 +434,8 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
           lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1)]
+# every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
+GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 
 
 @pytest.fixture(scope="module")
@@ -477,9 +488,12 @@ def _rule_kinds(direction: str) -> set[str]:
 
 
 @pytest.mark.parametrize("direction", ["forward", "delta", "backward", "param_activation"])
-def test_attains_has_every_op_kind(direction):
+def test_attains_has_every_op_kind(direction, returned):
     kinds = _rule_kinds(direction)
     assert kinds, direction
+    # a kind on the instrumented graphs whose rule returns no term in this direction (a stop-gradient's backward) has
+    # nothing to classify
+    kinds -= {k[0] for k in returned} - {k[0] for k in returned if k[1] == direction}
     classified = {k[0] for k in ATTAINS if k[1] == direction}
     assert kinds <= classified, f"{direction}: op kinds without an ATTAINS entry: {sorted(kinds - classified)}"
 

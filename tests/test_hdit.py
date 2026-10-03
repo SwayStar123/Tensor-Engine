@@ -96,9 +96,11 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks():
     assert derive(hdit_graph(), init_independent_of=DEPTHS).coupled == []
     coupled = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS).coupled
     assert coupled and all(c.startswith(("mu[time_in]", "mu[map", "grad[time_in]", "grad[map")) for c in coupled)
-    # its gradient comes from both stacks, dominated by the shallower one
+    # its gradient sums over every block of both stacks (read once per block, `solve._repeated_reads`): L blocks of
+    # L^-1/2 each add coherently in training, so the deeper stack dominates (one block's contribution, L^-1/2, made
+    # the shallower one dominate before the sum over blocks was counted)
     grads = [c for c in coupled if c.startswith("grad[")]
-    assert grads and all("max(depth_mid^(-1/2) n^-1, depth_outer^(-1/2) n^-1)" in c for c in grads)
+    assert grads and all("max(depth_outer^(1/2) n^-1, depth_mid^(1/2) n^-1)" in c for c in grads)
 
 
 def test_independent_level_widths_derive_cross_level_rules():

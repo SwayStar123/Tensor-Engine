@@ -18,6 +18,9 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   0), which the structural-zero analysis reads (`onset`).
 * ``second_moment_claim``: for a homogeneous activation, the claim whose constant ``second_moment`` is
   E[phi(z)^2] for z ~ N(0, 1), so its unit-scaling constant is exact (`constants.act_rms`; else quadrature).
+* ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
+  (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which cover the first
+  activations (relu, tanh, sigmoid, silu, gelu); an activation they do not mention names its own.
 
 `at_zero` evaluates phi(0) == 0 and phi'(0) == 0 on the executed function, for the test that the declared facts
 match it.
@@ -43,6 +46,29 @@ def _erf(x):
     return np.vectorize(math.erf)(x)
 
 
+# Kimi K3's lower bound on the log-decay (`bounded_decay`): a per-step retention of at least e^-5
+DECAY_LOG_FLOOR = -5.0
+
+
+def bounded_decay(x):
+    """A decay gate alpha = exp(g_min sigmoid(x)) in [e^g_min, 1], g_min = `DECAY_LOG_FLOOR` (Kimi K3's KDA forget
+    gate, Eq. 5): a torch function, traced as the activation of the same name."""
+    import torch
+    return torch.exp(DECAY_LOG_FLOOR * torch.sigmoid(x))
+
+
+def _bounded_decay_numpy(x):
+    return np.exp(DECAY_LOG_FLOOR / (1.0 + np.exp(-x)))
+def sqrt_softplus(x):
+    """sqrt(softplus(x)) = sqrt(log(1 + e^x)): DeepSeek-V4's router score (torch)."""
+    import torch.nn.functional as F
+    return F.softplus(x).sqrt()
+
+
+def _softplus(x):
+    return np.logaddexp(0.0, x)
+
+
 @dataclass(frozen=True)
 class Activation:
     scale: str
@@ -56,6 +82,8 @@ class Activation:
     zero_at_zero: bool = True
     flat_at_zero: bool = False
     second_moment_claim: str | None = None
+    lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
+    backward_claim: str | None = None       # None: the shared ACT_BACKWARD
 
 
 ACTIVATIONS: dict[str, Activation] = {
@@ -81,6 +109,21 @@ ACTIVATIONS: dict[str, Activation] = {
     # rules use for tanh (output ~ input for an O(1) input, 1-Lipschitz, derivative O(1)); for a large input it
     # is not even monotone, hence the O(1)-input requirement. Like GELU it has no Lean claim of its own.
     "sin": Activation("bounded_input", "torch.sin", np.sin, functions=("torch.sin",), methods=("sin",), odd=True),
+    # exp(g_min sigmoid(x)) in [e^g_min, 1] (claims.BOUNDED_DECAY_FORWARD): O(1) whatever its input, like sigmoid
+    "bounded_decay": Activation("bounded_input", bounded_decay, _bounded_decay_numpy,
+                                functions=("tensor_engine.activations.bounded_decay",),
+                                forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False),
+    # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2; for a large input
+    # softplus is linear and for a very negative one exponentially small, hence the O(1)-input requirement. Executed as
+    # F.softplus (beta 1; x itself above its threshold 20, within e^-20 of log(1 + e^x))
+    "softplus": Activation("bounded_input", "torch.nn.functional.softplus", _softplus,
+                           functions=("torch.nn.functional.softplus",), forward_claim="ACT_SOFTPLUS_FORWARD",
+                           zero_at_zero=False, lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
+                           backward_claim="ACT_SOFTPLUS_BACKWARD"),
+    "sqrt_softplus": Activation("bounded_input", sqrt_softplus, lambda x: np.sqrt(_softplus(x)),
+                                functions=("tensor_engine.activations.sqrt_softplus",),
+                                forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
+                                lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD"),
 }
 
 

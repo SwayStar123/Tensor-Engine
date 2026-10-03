@@ -6,7 +6,7 @@ from ..assumptions import SPREAD_ATTENTION, Coherence, GradientScale
 from ..claims import ATTEND_BACKWARD_PROBS, ATTEND_BACKWARD_VALUES, ATTEND_MEAN_PLUS_NOISE
 from ..exponents import Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, visible_keys
 
 
 class Attend(Primitive):
@@ -20,10 +20,13 @@ class Attend(Primitive):
 
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None) -> Tensor:
-        """Attention-weighted sum of values over key positions (``keys`` of them; default: the graph's ``seq``);
-        probs broadcast over v's trailing dims."""
+        """Attention-weighted sum of values over key positions (``keys`` of them; default: the keys its probabilities
+        are spread over (`Primitive.visible_keys` of their softmax), else the graph's ``seq``); probs broadcast over v's
+        trailing dims."""
         if v.dims[:len(probs.dims)] != probs.dims:
             raise ValueError(f"attend: probs dims {probs.dims} must prefix value dims {v.dims}")
+        if keys is None:
+            keys = visible_keys(probs)
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=graph.seq if keys is None else keys)
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -56,6 +59,9 @@ class Attend(Primitive):
         g_common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
         d_values = ATTEND_BACKWARD_VALUES.exponent(weight=xs[0], count=keys, mean=g + g_common, noise=g)
         return [mono_max(d_probs), mono_max(d_values)]
+
+    def homogeneous(self, op):
+        return (1,)  # sum_k p_k v_k: linear in the values
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions

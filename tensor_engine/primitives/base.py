@@ -79,6 +79,16 @@ class Primitive:
     # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
     # infinite-width limit when both its sides grow
     applies_matrix: bool = False
+    # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
+    # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
+    bilinear_score: bool = False
+
+    def homogeneous(self, op: Op) -> tuple:
+        """Where the output is positively homogeneous of degree one: the input indices i with f(..., c x_i, ...) =
+        c f(...) and "param" if f(c W) = c f(W), for every c > 0 (the rest fixed). A score clip walks these from a
+        score to the parameters that scale it (`score_clip.scaling_param`). Default: nowhere."""
+        return ()
+
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise
@@ -90,6 +100,12 @@ class Primitive:
         tied head): `Graph.fans`, the stream sides of weights (`roles`)."""
         return False
 
+    def deferred_inputs(self, op: Op) -> tuple[int, ...]:
+        """For a stream-updating op: the inputs whose (block-local) parameters act only on what earlier blocks wrote
+        into the stream, so the solver maximises them after this op's write (`solve._objective_order`), as the
+        unrolled network orders them. E.g. a multi-stream residual's mixing and write vector."""
+        return ()
+
     def stream_depth(self, op: Op):
         """For a stream-starting op (``stream_role`` "start"): how its number of blocks grows (a `Mono`)."""
         raise NotImplementedError(f"{self.kind} does not start a stream")
@@ -97,6 +113,18 @@ class Primitive:
     def keeps_entries(self, op: Op) -> bool:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream)."""
+        return False
+
+    def copy_axes(self, op: Op) -> tuple[int, ...]:
+        """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
+        e.g. a residual stream copied into n streams, which then deviate from their mean only through what the
+        blocks write (`primitives.hyper_residual`)."""
+        return ()
+    def keeps_history(self, op: Op) -> bool:
+        """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
+        later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once
+        per layer). An op of the block reading such a stream reads every earlier block's entry, so the gradient it
+        sends to the stream sums over the later blocks (`solve._repeated_reads`)."""
         return False
 
     def added_table(self, op: Op) -> str | None:
@@ -117,6 +145,13 @@ class Primitive:
         """Whether the op's parameter acts as a multiplier rather than an init scale (`derive`'s
         ``init_independent_of`` then leaves it free)."""
         return False
+
+    def visible_keys(self, op: Op):
+        """How the number of keys each query sees grows (a `Mono`), for an op whose output is a pairwise (query, key)
+        tensor restricted to fewer keys than its key positions (a key mask, a softmax over them, their concatenation
+        along keys); None: the op says nothing about it. A softmax built on such a tensor and an attend reading its
+        probabilities take it as their ``keys`` when not given (`Graph.softmax`, `Graph.attend`)."""
+        return None
 
     def own_through(self, op: Op, ins: list, fwd: dict, scales: dict, ctx) -> Any:
         """Scale of an own (source-row) component through the op (`solve._own_component_issues`), given the inputs'
@@ -194,6 +229,26 @@ class Primitive:
         op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
         return None
 
+    # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
+    def traced(self) -> tuple:
+        """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the
+        primitive, torch imported inside them), which the frontend's tracer keeps as single graph nodes (fx
+        autowrap) and hands to `trace`. Empty for the primitives the frontend reaches through torch's own ops."""
+        return ()
+
+    def trace(self, builder, node, args: list):
+        """The frontend's `Value` for a traced call of one of ``traced()`` (``builder``: the frontend's graph
+        builder, ``node``: the fx node in the base build, ``args``: its positional arguments' values; keyword
+        arguments are read from ``node.kwargs``)."""
+        raise NotImplementedError(f"{self.kind} traces no torch function")
+
+    # ----- validation (`tests/test_conformance.py`) --------------------------------------------------------------
+    def conformance_case(self):
+        """A small graph using this primitive and how to measure it (`validate.ConformanceCase`), or None. The
+        conformance test runs every primitive's case (a new primitive is measured automatically) and the
+        positivity bookkeeping instruments its graph."""
+        return None
+
 
 # ----- shared execution helpers -------------------------------------------------------------------------------------
 
@@ -211,6 +266,12 @@ def weight_std(op: Op, ctx) -> float:
     if scale is None:
         return 0.0
     return base_std(op, ctx) * scale * ctx.multiplier(op)
+
+
+def visible_keys(t) -> "Mono | None":
+    """The visible-key count of a pairwise tensor from its producer (`Primitive.visible_keys`), or None."""
+    from . import of
+    return None if t.producer is None else of(t.producer).visible_keys(t.producer)
 
 
 def mix(a: Moments, b: Moments) -> Moments:

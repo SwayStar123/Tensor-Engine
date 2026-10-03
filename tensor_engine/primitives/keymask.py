@@ -1,0 +1,332 @@
+"""keymask: restrict which keys each query sees, passing the visible scores through and setting the others to -inf, so
+that a following ``softmax(mask="none")`` (or `sink_softmax`) and `attend` normalise over the visible keys only.
+
+Modes (the key restriction of sliding-window, block-sparse and selected-key attention):
+
+* "window": key s is visible to query t iff s <= t < s + w (a causal window of w keys: Longformer / Mistral / Gemma
+  local layers, DeepSeek-V4's uncompressed branch);
+* "blocks": compressed entry i is visible to query t iff floor(t / r) > i (block causality over T // r entries of
+  complete earlier blocks: DeepSeek-V4's compressed keys, any causal pooled / chunked memory);
+* "topk": the top k keys of a separate *selector* score tensor (the lightning indexer of DeepSeek-V3.2 / V4, any
+  routed or retrieval attention), among its finite entries (so a selector masked first restricts the choice). The
+  selection is piecewise constant: the selector gets NO gradient through it (it is trained by an objective of its
+  own, `objective`), and its discrete change over a step is a stated assumption.
+
+Theory (claims.KEYMASK_RESTRICTION): the identity on the visible scores (forward x, change dx, gradient g to the
+scores, nothing to the selector). The visible count (claims.KEYMASK_VISIBLE_COUNTS for block causality: seq - ratio) is
+what the downstream softmax / attend rules read (their ``keys``, `Primitive.visible_keys`), and what the producing
+contraction's backward sums over (the masked entries' score gradient is zero), so the builder sets the producer's
+``keys`` to it. A joint softmax over two key sets (a window of raw keys and selected compressed keys) is a
+concatenation of the masked scores along keys (`Graph.concat(..., along="positions")`, executed for pairwise tensors
+along their keys), whose visible count is the parts' sum.
+
+Layouts: executed scores are (batch, queries, keys, *dims); the torch-level `keymask` takes the usual attention layout
+(batch, *dims, queries, keys).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from functools import lru_cache
+
+from .. import provenance
+from ..assumptions import Stated
+from ..claims import KEYMASK_RESTRICTION, KEYMASK_VISIBLE_COUNTS
+from ..exponents import ONE, Mono
+from ..graph import Dim, Graph, Tensor
+from .base import Primitive
+
+MODES = ("window", "blocks", "topk")
+
+SELECTION_FIXED = Stated(
+    "selection fixed over a step",
+    "a top-k key mask's selected set is held fixed over an optimizer step: the change of the masked scores is the "
+    "visible scores' change; keys entering or leaving the selection (a discrete change, which moves the attention "
+    "output by the weights of the swapped keys, ~ 1/keys each) are not modelled. The selector itself receives no "
+    "gradient through the selection (exact: the selection is piecewise constant in it)")
+
+
+class Keymask(Primitive):
+    kind = "keymask"
+
+    claims = ("KEYMASK_RESTRICTION", "KEYMASK_VISIBLE_COUNTS")
+    assumes = (SELECTION_FIXED,)
+
+    builders = ("keymask",)
+
+    @staticmethod
+    def keymask(graph: Graph, scores: Tensor, name: str, mode: str, keys: Mono | None = None,
+                selector: Tensor | None = None, count: int | Dim | None = None, block: Dim | None = None) -> Tensor:
+        """Restrict the keys each query of ``scores`` (a pairwise tensor, e.g. a `Graph.contract`) sees. ``mode``:
+        "window" (the last ``count`` positions, causal), "blocks" (compressed entry i visible to query t iff
+        floor(t / r) > i, r the size of the ``block`` dim) or "topk" (the top ``count`` keys of ``selector``, a
+        pairwise tensor whose dims are a prefix of the scores': broadcast over the rest, e.g. one selection shared by
+        every head). ``count``: an int (fixed) or a Dim (its size, growing as the Dim does). ``keys``: how the visible
+        count grows (default: from ``count``, or for "blocks" the graph's ``seq`` over the block size,
+        claims.KEYMASK_VISIBLE_COUNTS). The producing contraction's ``keys`` becomes the visible count."""
+        if mode not in MODES:
+            raise ValueError(f"unknown keymask mode {mode!r}; one of {MODES}")
+        if (mode == "topk") != (selector is not None):
+            raise ValueError(f"keymask {name}: a selector is given exactly for mode 'topk'")
+        if selector is not None and selector.dims != scores.dims[:len(selector.dims)]:
+            raise ValueError(f"keymask {name}: selector dims {selector.dims} must prefix the scores' {scores.dims}")
+        if mode == "blocks":
+            if not isinstance(block, Dim):
+                raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
+            default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
+        else:
+            if count is None:
+                raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
+            default = count.size if isinstance(count, Dim) else ONE
+        keys = default if keys is None else keys
+        producer = scores.producer
+        if producer is not None and "keys" in producer.attrs:
+            # the masked scores' gradient is zero: the contraction's backward sums over the visible keys only
+            producer.attrs["keys"] = keys
+        inputs = (scores,) if selector is None else (scores, selector)
+        return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, count=count, block=block)
+
+    # ----- theory: the identity on the visible scores ----------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return KEYMASK_RESTRICTION.exponent(x=xs[0])
+
+    def delta(self, op, xs, dxs, p, ctx):
+        # the visible scores' change; the selection is held fixed over a step (SELECTION_FIXED)
+        return [] if dxs[0] is None else KEYMASK_RESTRICTION.exponent(x=dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        # the visible scores get g, the masked ones 0; a top-k selector (input 1) gets no gradient through the
+        # selection, so the list holds the scores' entry only
+        return KEYMASK_RESTRICTION.exponent(x=g)
+
+    def visible_keys(self, op):
+        return op.attrs["keys"]
+
+    def carried(self, op):
+        return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        return ins[0]
+
+    # ----- structural zeros: visible entries pass, masked ones are -inf (never identically zero) ---------------------
+    def forward_zero(self, op, z, pz):
+        return False
+
+    def backward_zero(self, op, z, pz):
+        return [False] + [True] * (len(op.inputs) - 1), None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return any(d)                       # the scores, or the selector (a changed selection)
+
+    def init_parity(self, op, xs, sweep):
+        return provenance.par_generic(*xs)
+
+    # ----- execution -------------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        count = op.attrs["count"]
+        if isinstance(count, Dim):
+            count = ctx.size(count)
+        block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
+        scores = xs[0].movedim((1, 2), (-2, -1))
+        selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
+        return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
+
+    def predict(self, op, xs, ctx):
+        # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
+        count = op.attrs["count"]
+        block = op.attrs["block"]
+        within = ctx.notes.get(op.inputs[1]) if len(op.inputs) > 1 else None
+        ctx.notes[op.output] = Visibility(op.attrs["mode"],
+                                          count=ctx.size(count) if isinstance(count, Dim) else (count or 0),
+                                          block=ctx.size(block) if block is not None else 1,
+                                          within=within if isinstance(within, Visibility) else None)
+        return xs[0]
+
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+        first_step = ("the indexer's query / key are readout-like projections (width -> a fixed size, init n^-1, so "
+                      "n^-1/2 at init) followed by a parameter-free norm: the engine reads the normalised change at "
+                      "the trained (grown, O(1)) input scale, O(1); at the first step the input is still at its init "
+                      "scale, so the relative change is min(1, n^1/2 lr), growing with width until it saturates "
+                      "(the selector passes the index scores' change exactly)")
+        # gradients at init (the measurement's): the indexer's readout-like operands are n^-1/2 there, not grown
+        return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2),
+                                                          ("gradient_scale", "init")),
+                               expected=tuple(((("delta", name), first_step)) for name in ("qi", "ki", "index",
+                                                                                            "selector")))
+
+    # ----- frontend ----------------------------------------------------------------------------------------------------
+    def traced(self):
+        return (keymask, objective)
+
+    def trace(self, builder, node, args):
+        from ..frontend import FrontendError, Value
+        if node.target is objective:
+            x = args[0]
+            builder.g.loss(x.tensor)
+            return x
+        scores = args[0]
+        if [a.role for a in scores.axes[-2:]] != ["pos", "pos"]:
+            raise FrontendError(f"{node.name}: keymask needs (..., queries, keys) position axes last")
+        mode = builder.literal(node, 1, "mode")[0]
+        counts = builder.literal(node, 2, "count")
+        count = None if counts[0] is None else (int(counts[0]) if len(set(counts)) == 1 else builder.dim(*counts))
+        blocks = builder.literal(node, 3, "block")
+        block = None if blocks[0] is None else builder.dim(*(int(b) for b in blocks))
+        selector = _argument(builder, node, args, 4, "selector")
+        out = builder.g.keymask(scores.tensor, node.name, mode, selector=None if selector is None else selector.tensor,
+                                count=count, block=block)
+        return Value(out, list(scores.axes))
+
+
+def conformance_graph() -> Graph:
+    """DeepSeek-V4-style attention in miniature: heads of a fixed size, a causal window over the raw keys and
+    block-pooled keys selected by a top-k over an indexer's scores, one softmax over both key sets (scores concatenated
+    along keys), values = keys. The indexer (one fixed-size head, RMS-normalised query and pooled key as V4.1's indexer
+    key) reads the stream detached and is trained by an objective of its own on its scores masked to the complete
+    earlier blocks (DeepSeek-V3.2's indexer loss, `objective`)."""
+    g = Graph()
+    feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    di, block = g.dim("index_dim"), g.dim("block")
+    h = g.linear(g.input("x", feats, encoding="dense"), d, "W_in")
+    q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
+    kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
+    near = g.keymask(g.contract(q, kv, over=hd, name="scores_near"), "near", "window", count=4)
+    detached = g.stop_gradient(h, "h_detached")
+    qi = g.norm(g.linear(detached, di, "W_qi"), "qi", gain=False)
+    ki = g.norm(g.pool(g.linear(detached, di, "W_ki"), g.linear(detached, di, "W_zi", zero_init=True), block,
+                       "ki_pooled", bias=False), "ki", gain=False)
+    selector = g.keymask(g.contract(qi, ki, over=di, name="index"), "selector", "blocks", block=block)
+    g.loss(selector)
+    far = g.keymask(g.contract(q, kv_pooled, over=hd, name="scores_far"), "far", "topk", selector=selector, count=2)
+    probs = g.softmax(g.concat([near, far], (heads,), "scores", along="positions"), "probs", mask="none")
+    values = g.concat([kv, kv_pooled], (heads, hd), "values", along="positions")
+    g.loss(g.linear(g.attend(probs, values, "attended"), g.dim("classes"), "W_out"))
+    return g
+
+
+def _argument(builder, node, args, index: int, key: str):
+    """A traced call's tensor argument, positional or keyword (None if absent)."""
+    if len(node.args) > index:
+        return args[index]
+    value = node.kwargs.get(key)
+    return builder.val(value) if value is not None else None
+
+
+# ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
+
+def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,
+            device=None):
+    """The boolean visibility (broadcastable to (..., Tq, Tk)) of a keymask mode (see the module docstring)."""
+    import torch
+    q = torch.arange(Tq, device=device)[:, None]
+    k = torch.arange(Tk, device=device)[None, :]
+    if mode == "window":
+        return (k <= q) & (q - k < count)
+    if mode == "blocks":
+        return k < torch.div(q, block, rounding_mode="floor")
+    if mode == "topk":
+        finite = torch.isfinite(selector)
+        chosen = torch.zeros_like(finite)
+        top = selector.detach().topk(min(count, Tk), dim=-1).indices
+        return chosen.scatter(-1, top, True) & finite
+    raise ValueError(f"unknown keymask mode {mode!r}")
+
+
+def keymask(scores, mode: str, count: int | None = None, block: int | None = None, selector=None):
+    """Scores (batch, *dims, queries, keys) with the keys a query does not see set to -inf (`Keymask`): mode
+    "window" (the last ``count`` positions), "blocks" (entry i visible to query t iff t // ``block`` > i) or "topk" (the
+    top ``count`` keys of ``selector``, (batch, *prefix of dims, queries, keys), among its finite entries)."""
+    if selector is not None:
+        extra = scores.dim() - selector.dim()
+        selector = selector.reshape(selector.shape[:-2] + (1,) * extra + selector.shape[-2:])
+    mask = visible(mode, scores.shape[-2], scores.shape[-1], count, block, selector, scores.device)
+    return scores.masked_fill(~mask, float("-inf"))
+
+
+def objective(x):
+    """Mark ``x`` as feeding an auxiliary objective with O(1) sensitivity per entry (the identity; the frontend adds it
+    to the graph's loss inputs, `Graph.loss`), e.g. a top-k selector's own training signal (DeepSeek-V3.2's indexer
+    KL loss), which the language-model loss cannot give it through the selection."""
+    return x
+
+
+# ----- init-time visibility, for unit scaling's attention constants (`constants.attend_moments`) -------------------------
+
+@dataclass(frozen=True)
+class Visibility:
+    """Which keys each query sees, as a function of the number of positions T (hashable, for the constants' cache):
+    ``mode`` "causal" / "none" (a plain softmax), "window" / "blocks" / "topk" (a keymask; a top-k selection drawn at
+    random among the ``within`` restriction, the selector being independent of the scores at init), "joint" (the
+    ``parts`` concatenated along keys); ``sink``: the logit of a sink slot in the denominator (None: none)."""
+    mode: str
+    count: int = 0
+    block: int = 1
+    within: "Visibility | None" = None
+    parts: tuple = ()
+    sink: float | None = None
+
+    @classmethod
+    def join(cls, notes) -> "Visibility":
+        return cls("joint", parts=tuple(notes))
+
+    def with_sink(self, sink: float) -> "Visibility":
+        return Visibility(self.mode, self.count, self.block, self.within, self.parts, sink)
+
+    def keys(self, T: int) -> int:
+        if self.mode == "blocks":
+            return T // self.block
+        if self.mode == "topk":
+            return self.within.keys(T) if self.within is not None else T
+        if self.mode == "joint":
+            return sum(p.keys(T) for p in self.parts)
+        return T
+
+    def mask(self, T: int):
+        import numpy as np
+        q = np.arange(T)[:, None]
+        k = np.arange(self.keys(T))[None, :]
+        if self.mode == "none":
+            return np.ones((T, self.keys(T)), dtype=bool)
+        if self.mode == "causal":
+            return k <= q
+        if self.mode == "window":
+            return (k <= q) & (q - k < self.count)
+        if self.mode == "blocks":
+            return np.broadcast_to(k < q // self.block, (T, self.keys(T))).copy()
+        if self.mode == "topk":
+            allowed = self.within.mask(T) if self.within is not None else np.ones((T, self.keys(T)), dtype=bool)
+            rng = np.random.default_rng(0)
+            out = np.zeros_like(allowed)
+            for t in range(T):
+                idx = np.flatnonzero(allowed[t])
+                out[t, rng.permutation(idx)[:self.count]] = True
+            return out
+        if self.mode == "joint":
+            return np.concatenate([p.mask(T) for p in self.parts], axis=1)
+        raise ValueError(f"unknown visibility {self.mode!r}")
+
+    def moments(self, seq_len: int, score_rms: float):
+        """(S_t, M_tt') of `constants.attend_moments` for i.i.d. scores over each query's visible keys (and the sink
+        slot): S_t = E[sum_k p_tk^2], M_tt' = sum over shared keys of the mean weights (independent queries)."""
+        import numpy as np
+        V = self.mask(seq_len).astype(float)
+        n = V.sum(axis=1)
+        S = np.array([_mean_sum_p2_sink(int(c), score_rms, self.sink) for c in n])
+        mean = np.where(n > 0, 1.0 / np.maximum(n + (self.sink is not None), 1), 0.0)
+        return S, (V @ V.T) * np.outer(mean, mean)
+
+
+@lru_cache(maxsize=None)
+def _mean_sum_p2_sink(keys: int, score_rms: float, sink: float | None, samples: int = 20000) -> float:
+    """E[sum_k p_k^2] over ``keys`` i.i.d. N(0, score_rms^2) scores, with a fixed sink logit in the denominator (None:
+    none): a fixed-seed Monte Carlo integral, as `constants._mean_sum_p2`."""
+    import numpy as np
+    if keys == 0:
+        return 0.0
+    rng = np.random.default_rng(0)
+    s = rng.standard_normal((samples, keys)) * score_rms
+    top = s.max(axis=1, keepdims=True) if sink is None else np.maximum(s.max(axis=1, keepdims=True), sink)
+    e = np.exp(s - top)
+    total = e.sum(axis=1, keepdims=True) + (0.0 if sink is None else np.exp(sink - top))
+    return float(((e / total) ** 2).sum(axis=1).mean())

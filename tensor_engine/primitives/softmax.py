@@ -6,7 +6,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import Primitive, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -21,11 +21,12 @@ class Softmax(Primitive):
 
     @staticmethod
     def softmax(graph: Graph, x: Tensor, name: str, mask: str = "causal", keys: Mono | None = None) -> Tensor:
-        """Softmax over the implicit key positions (``keys`` of them; default: the graph's ``seq``). ``mask``:
-        "causal" (each query sees itself and earlier positions) or "none" (every query sees every key)."""
+        """Softmax over the implicit key positions (``keys`` of them; default: the visible keys of a key-restricted
+        input (`Primitive.visible_keys`), else the graph's ``seq``). ``mask``: "causal" (each query sees itself and
+        earlier positions) or "none" (every query sees every key, or every key a restricted input leaves visible)."""
         if mask not in MASKS:
             raise ValueError(f"unknown softmax mask {mask!r}; one of {MASKS}")
-        return graph._op(Softmax.kind, (x,), x.dims, name, keys=graph.seq if keys is None else keys, mask=mask)
+        return graph._op(Softmax.kind, (x,), x.dims, name, keys=softmax_keys(graph, x, mask, keys), mask=mask)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -47,6 +48,9 @@ class Softmax(Primitive):
         # gives O(v)
         return SOFTMAX_DERIVATIVE.exponent(v=g, keys=op.attrs["keys"])
 
+    def visible_keys(self, op):
+        return op.attrs["keys"]             # its probabilities are spread over these (an attend sums over them)
+
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
@@ -67,8 +71,10 @@ class Softmax(Primitive):
         return torch_ops.softmax(xs[0], _mask(op))
 
     def predict(self, op, xs, ctx):
-        # the score RMS and the mask, for the attend that reads these probabilities
-        ctx.notes[op.output] = (xs[0][0], _mask(op))
+        # the score RMS and the mask (or the key restriction its input's producer noted), for the attend that reads
+        # these probabilities
+        restricted = ctx.notes.get(op.inputs[0])
+        ctx.notes[op.output] = (xs[0][0], restricted if hasattr(restricted, "moments") else _mask(op))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
     def limit(self, op, model, xs, layer, name):
@@ -77,3 +83,15 @@ class Softmax(Primitive):
 
 def _mask(op) -> str:
     return op.attrs.get("mask", "causal")
+
+
+def softmax_keys(graph: Graph, x: Tensor, mask: str, keys: Mono | None) -> Mono:
+    """The keys a softmax over ``x`` normalises over: given, else a key-restricted input's visible keys
+    (`Primitive.visible_keys`), else the graph's ``seq``. A restricted input already sets which keys each query sees,
+    so its softmax takes no mask of its own."""
+    visible = visible_keys(x)
+    if visible is not None and mask != "none":
+        raise ValueError(f"softmax of {x.name}: its keys are restricted upstream; use mask='none'")
+    if keys is not None:
+        return keys
+    return graph.seq if visible is None else visible

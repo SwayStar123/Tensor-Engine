@@ -13,24 +13,40 @@ from .base import Primitive
 from .bias import Bias
 from .concat import Concat
 from .contract import Contract
+from .delta_rule import DeltaRule
+from .depth_push import DepthPush
+from .depth_read import DepthRead
+from .depth_stack import DepthStack
 from .dropout import Dropout
 from .expand import Expand
 from .gain import Gain
+from .grouped import Grouped
+from .hyper_residual import HyperResidual
+from .keymask import Keymask
 from .lerp import Lerp
 from .linear import Linear
+from .mix import Mix
 from .mul import Mul
 from .norm import Norm
 from .offset import Offset
+from .pool import Pool
 from .reshape import Reshape
 from .residual import Residual
 from .rope import Rope
+from .route import Route
 from .scale import Scale
+from .shortconv import ShortConv
+from .sink_softmax import SinkSoftmax
+from .sinkhorn import Sinkhorn
 from .softmax import Softmax
+from .stop_gradient import StopGradient
 from .stream import Stream
 
 PRIMITIVES: dict[str, Primitive] = {p.kind: p for p in (
     Linear(), Bias(), Act(), Norm(), Add(), Gain(), Lerp(), Offset(), Mul(), Scale(), Rope(), Stream(), Reshape(),
-    Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout())}
+    Expand(), Concat(), Contract(), Softmax(), Attend(), Residual(), Dropout(), DeltaRule(), ShortConv(),
+    Mix(), Sinkhorn(), HyperResidual(), Grouped(), Route(), Pool(), Keymask(), SinkSoftmax(), StopGradient(),
+    DepthStack(), DepthPush(), DepthRead())}
 KINDS = frozenset(PRIMITIVES)
 # the kinds with a parameter-gradient rule (`Primitive.param_activation`): those whose ops can carry a parameter
 PARAM_KINDS = frozenset(kind for kind, p in PRIMITIVES.items()
@@ -51,6 +67,22 @@ def of(op) -> Primitive:
 def stream_kinds() -> tuple[str, ...]:
     """The kinds that are part of a residual stream (start or update), in registry order."""
     return tuple(kind for kind, p in PRIMITIVES.items() if p.stream_role is not None)
+
+
+def traced_functions() -> dict:
+    """torch-level function -> the primitive it traces to (`Primitive.traced`; the frontend's autowrapped leaves)."""
+    out = {}
+    for primitive in PRIMITIVES.values():
+        for fn in primitive.traced():
+            if fn in out:
+                raise RuntimeError(f"{fn} traces to two primitives ({out[fn].kind}, {primitive.kind})")
+            out[fn] = primitive
+    return out
+
+
+def conformance_cases() -> dict:
+    """Primitive kind -> its conformance case (`Primitive.conformance_case`), for the primitives that define one."""
+    return {kind: case for kind, p in PRIMITIVES.items() if (case := p.conformance_case()) is not None}
 
 
 def install(graph_class: type) -> None:

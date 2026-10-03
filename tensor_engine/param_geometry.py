@@ -99,3 +99,7 @@ def both_fans_grow(g: ParamGeometry) -> bool:
 
 def fixed_fan_in(g: ParamGeometry) -> bool:
     return not g.vector and not g.fan_in_grows
+
+
+def fixed_fan_out(g: ParamGeometry) -> bool:
+    return not g.vector and not g.fan_out_grows

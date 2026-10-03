@@ -127,12 +127,19 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`); default 0.95 as before; None keeps each transform's setting.
+
+    ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
+    training forward recorded.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
                  sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
-                 anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None):
+                 anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None,
+                 score_clip=None):
+        if score_clip is not None and schedule_free:
+            raise ValueError("score_clip rescales the parameters only, not schedule-free's z and x iterates")
+        self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in")
         super().__init__(groups, defaults)
@@ -147,6 +154,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.anchors = [(p, p.detach().clone()) for g in self.param_groups if g["sphere"] for p in g["params"]]
             if not self.anchors:
                 raise ValueError("lr_free measures angles on sphere parameters; the optimizer has none")
+            if any(g["sphere"] and g.get("group_ndim", 0) for g in self.param_groups):
+                raise NotImplementedError("lr_free with a stack of sphere matrices (`Param.group_dims`): the angle "
+                                          "bookkeeping is per stored parameter, not per member")
             raw = [g.get("name", i) for i, g in enumerate(self.param_groups) if g["sphere"] and g["step"] == "raw"]
             if raw:
                 raise ValueError(
@@ -365,54 +375,73 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if group["sphere"]:
             m.mul_(state["radius"] / self._norms(m, group["per"], group["side"]).clamp_min(1e-12))
 
+    @staticmethod
+    def _members(group, p) -> tuple[int, int]:
+        """(members, rows) of a parameter as the optimizer sees it: its ``group_ndim`` leading dims stack independent
+        members (each its own matrix: orthogonalised, normalised and kept on its sphere on its own; 1 for a single
+        matrix), the next ``out_ndim`` are a member's rows (its fan-out)."""
+        stacked = group.get("group_ndim", 0)
+        members = p.shape[:stacked].numel() if stacked else 1
+        rows = p.shape[stacked:stacked + group["out_ndim"]].numel() if p.dim() > 1 else 1
+        return members, rows
+
     @torch.no_grad()
     def _step(self):
         for group in self.param_groups:
             for p in group["params"]:
                 if p.grad is None:
                     continue
-                state = self.state[p]
-                sphere, per, side = group["sphere"], group["per"], group["side"]
-                k = group["out_ndim"]
-                rows = p.shape[:k].numel() if p.dim() > 1 else 1
-                matrix = p.view(rows, -1)
-                if not state:
-                    state["t"] = 0
-                    if sphere:
-                        state["radius"] = self._norms(matrix, per, side).clone()
-                    if self.schedule_free:
-                        state["z"] = matrix.detach().clone()
-                        state["x"] = matrix.detach().clone()
-                        state["lr_sq"] = 0.0
-                state["t"] += 1
-                u = self._direction(group, p, state, p.grad, commit=True)
-                lr = group["lr"]
-                if self.virtual_radius and sphere and group["step"] == "normalized":
-                    state["grown"] = state.get("grown", 1.0) + lr ** 2
-                    lr = lr / math.sqrt(state["grown"])
-                if not self.schedule_free:
-                    matrix.sub_(u, alpha=lr)
-                    self._retract(matrix, group, state)
+                members, rows = self._members(group, p)
+                if group.get("group_ndim", 0) == 0:
+                    self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])
                     continue
-                z, x = state["z"], state["x"]
-                z.sub_(u, alpha=lr)
-                self._retract(z, group, state)
-                # the reference's weighting: w_t = (running max of lr)^2, so the average turns uniform
-                # once the lr stops rising (Defazio et al.; schedulefree/adamw_schedulefree_reference.py)
-                state["lr_max"] = max(state.get("lr_max", 0.0), group["lr"])
-                weight = state["t"] ** self.sf_r * state["lr_max"] ** 2
-                state["lr_sq"] += weight
-                c = weight / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
-                if self.sphere_average == "geodesic" and sphere:
-                    x.copy_(self._slerp(x, z, c, group))
-                    matrix.copy_(self._slerp(z, x, self.sf_beta, group))
-                    continue
-                x.mul_(1 - c).add_(z, alpha=c)
-                if self.sphere_average == "extrinsic":      # else the average keeps its Euclidean norm
-                    self._retract(x, group, state)
-                matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
-                if self.sphere_average != "free":
-                    self._retract(matrix, group, state)
+                views, grads = p.view(members, rows, -1), p.grad.reshape(members, rows, -1)
+                states = self.state[p].setdefault("members", [{} for _ in range(members)])
+                for matrix, grad, state in zip(views, grads, states):
+                    self._step_matrix(group, matrix, grad, state)
+        if self.score_clip is not None:
+            self.score_clip.apply(self)
+
+    def _step_matrix(self, group, matrix: torch.Tensor, grad: torch.Tensor, state: dict) -> None:
+        """One step of one matrix (a (rows, cols) view of the parameter or of one member of a stack)."""
+        sphere, per, side = group["sphere"], group["per"], group["side"]
+        if not state:
+            state["t"] = 0
+            if sphere:
+                state["radius"] = self._norms(matrix, per, side).clone()
+            if self.schedule_free:
+                state["z"] = matrix.detach().clone()
+                state["x"] = matrix.detach().clone()
+                state["lr_sq"] = 0.0
+        state["t"] += 1
+        u = self._direction_matrix(group, state, grad.reshape(matrix.shape), commit=True)
+        lr = group["lr"]
+        if self.virtual_radius and sphere and group["step"] == "normalized":
+            state["grown"] = state.get("grown", 1.0) + lr ** 2
+            lr = lr / math.sqrt(state["grown"])
+        if not self.schedule_free:
+            matrix.sub_(u, alpha=lr)
+            self._retract(matrix, group, state)
+            return
+        z, x = state["z"], state["x"]
+        z.sub_(u, alpha=lr)
+        self._retract(z, group, state)
+        # the reference's weighting: w_t = (running max of lr)^2, so the average turns uniform
+        # once the lr stops rising (Defazio et al.; schedulefree/adamw_schedulefree_reference.py)
+        state["lr_max"] = max(state.get("lr_max", 0.0), group["lr"])
+        weight = state["t"] ** self.sf_r * state["lr_max"] ** 2
+        state["lr_sq"] += weight
+        c = weight / state["lr_sq"] if state["lr_sq"] > 0 else 1.0
+        if self.sphere_average == "geodesic" and sphere:
+            x.copy_(self._slerp(x, z, c, group))
+            matrix.copy_(self._slerp(z, x, self.sf_beta, group))
+            return
+        x.mul_(1 - c).add_(z, alpha=c)
+        if self.sphere_average == "extrinsic":      # else the average keeps its Euclidean norm
+            self._retract(x, group, state)
+        matrix.copy_(z).mul_(1 - self.sf_beta).add_(x, alpha=self.sf_beta)
+        if self.sphere_average != "free":
+            self._retract(matrix, group, state)
 
     def _slerp(self, a: torch.Tensor, b: torch.Tensor, c: float, group) -> torch.Tensor:
         """Point a fraction c of the way from a to b along the great circle, for points on the same sphere
@@ -431,10 +460,19 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         return a * wa + b * wb
 
     def _direction(self, group, p, state, g: torch.Tensor, commit: bool) -> torch.Tensor:
-        """The update direction (a (fan_out, fan_in) matrix view, sphere-normalised) for gradient g at
-        step state["t"] (already incremented if committing). ``commit`` writes the new moments to state;
-        without it the state is left untouched (a probe of the step the optimizer would take)."""
-        rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
+        """The update direction (a (fan_out, fan_in) matrix view, sphere-normalised; (members, fan_out, fan_in) for a
+        stack of matrices, each member its own) for gradient g at step state["t"] (already incremented if committing).
+        ``commit`` writes the new moments to state; without it the state is left untouched (a probe of the step the
+        optimizer would take)."""
+        members, rows = self._members(group, p)
+        if group.get("group_ndim", 0) == 0:
+            return self._direction_matrix(group, state, g.reshape(rows, -1), commit)
+        return torch.stack([self._direction_matrix(group, s, gi, commit)
+                            for s, gi in zip(state["members"], g.reshape(members, rows, -1))])
+
+    def _direction_matrix(self, group, state, g: torch.Tensor, commit: bool) -> torch.Tensor:
+        """`_direction` of one (rows, cols) matrix gradient g with its own state."""
+        rows = g.shape[0]
         t = state["t"] if commit else state["t"] + 1
         # the transform keeps its moments in the parameter's state; a probe runs on a copy
         s = state if commit else {k: v.clone() if torch.is_tensor(v) else v for k, v in state.items()}
@@ -471,6 +509,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     if state and "x" in state:
                         saved.append((p, p.detach().clone()))
                         p.view_as(state["x"]).copy_(state["x"])
+                    elif state and "members" in state and "x" in state["members"][0]:     # a stack of matrices
+                        saved.append((p, p.detach().clone()))
+                        x = torch.stack([member["x"] for member in state["members"]])
+                        p.view_as(x).copy_(x)
         try:
             yield
         finally:

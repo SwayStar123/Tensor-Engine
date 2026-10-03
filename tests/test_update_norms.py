@@ -1,0 +1,367 @@
+"""The frontier models' update normalisations as optimizer-calculus transforms (`tensor_engine/update_norms.py`):
+update-RMS matching (`UnitRMS`), the Sinkhorn-balanced update (`Balanced`), and QK-Clip (`score_clip.ScoreClip`,
+`update_norms.clip_factor`): their rules, their execution against the closed forms, and the engine's view of them."""
+import math
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.assumptions import POSITIONS_RANK, Assumptions
+from tensor_engine.calculus import ADAM, MUON, Chain, Elementwise, Orthogonal, executed_transforms, transform_named
+from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT
+from tensor_engine.graph import Graph
+from tensor_engine.update_norms import (BALANCED_FLAT_SPECTRUM, CLIP_AS_MULTIPLIER, Balanced, UnitRMS, clip_factor,
+                                        score_clip_factors)
+
+from .models import deep_transformer
+
+F = Fraction
+n = Mono.of(width=1)
+ONE = Mono()
+MUON_RMS = Chain(UnitRMS())
+BALANCED = Chain(Balanced())
+
+
+def mlp(positions=ONE):
+    """Fixed input -> two hidden layers (width) -> fixed output, P_eff positions per step."""
+    g = Graph(positions=positions)
+    d_in, h, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    x = g.act(g.linear(g.input("x", d_in), h, "W_in"), "relu", name="h0")
+    x = g.act(g.linear(x, h, "W_h1"), "relu", name="h1")
+    g.loss(g.linear(x, d_out, "W_out"))
+    return g
+
+
+def lrs(graph, opt):
+    rules = parameterize(derive_for(graph, opt, init_independent_of=("depth",)), opt)
+    return {k: r.lr for k, r in rules.items()}
+
+
+# ----- UnitRMS: rules ------------------------------------------------------------------------------------------------
+
+def test_rms_matched_muon_lr_is_muons_divided_by_sqrt_max_fan():
+    """The published RMS matching (gamma sqrt(max(n, m)) NS) is Muon with its lr rescaled per shape: the engine's lr is
+    Muon's times max(fan_in, fan_out)^-1/2. Along width: input matrix 1, hidden n^-1/2, readout n^-1 (Adam: 1, n^-1,
+    n^-1 with O(1) positions per step; 1, n^-1/2, n^-1/2 once the positions outgrow the width)."""
+    for pos in (ONE, n):
+        graph = mlp(pos)
+        muon, rms, adam = lrs(graph, MUON), lrs(graph, MUON_RMS), lrs(graph, ADAM)
+        for name, p in graph.params.items():
+            assert rms[name] == muon[name] - p.fan_in.max(p.fan_out) / 2, (pos, name)
+        assert (rms["W_in"], rms["W_h1"], rms["W_out"]) == (ONE, n * F(-1, 2), -n)
+        expected_adam = (ONE, -n, -n) if pos == ONE else (ONE, n * F(-1, 2), n * F(-1, 2))
+        assert (adam["W_in"], adam["W_h1"], adam["W_out"]) == expected_adam
+    # eps tracks the inner transform's damped quantity (Muon's ||G||_F), unchanged by the rescaling
+    graph = mlp()
+    eps = lambda opt: {k: r.eps for k, r in parameterize(derive_for(graph, opt), opt).items()}  # noqa: E731
+    assert eps(MUON_RMS) == eps(MUON)
+
+
+def test_published_shape_normalisation_keeps_muons_rank_invariance_actual_does_not():
+    """By shape, rank one and full rank give the same lr (Muon's invariance, a fixed per-shape rescaling); by the
+    actual RMS the entries are pinned while the action's gain moves with the rank: the hidden lr differs by n^1/2."""
+    graph = mlp()
+    full, one = lrs(graph, MUON_RMS), lrs(graph, Chain(UnitRMS(Orthogonal(rank="one"))))
+    assert full == one
+    actual_full = lrs(graph, Chain(UnitRMS(by="actual")))
+    actual_one = lrs(graph, Chain(UnitRMS(Orthogonal(rank="one"), by="actual")))
+    assert actual_full["W_h1"] == n * F(-1, 2) and actual_one["W_h1"] == -n
+    assert UnitRMS().assumes == Orthogonal().assumes and UnitRMS(Orthogonal(rank="one")).assumes == ()
+
+
+def test_unit_rms_settings_and_registry():
+    assert transform_named("muon_rms") == UnitRMS() and "balanced" in [t.name for t in executed_transforms()]
+    assert transform_named("muon_rms", gamma=0.18, momentum=0.9) == UnitRMS(Orthogonal(momentum=0.9), 0.18)
+    assert UnitRMS().vectors() == Elementwise() and UnitRMS().transposed() == UnitRMS()
+    assert not UnitRMS(Elementwise()).executable and UnitRMS(Elementwise(), by="actual").executable
+    with pytest.raises(ValueError, match="by="):
+        UnitRMS(by="frobenius")
+
+
+# ----- UnitRMS: execution ----------------------------------------------------------------------------------------------
+
+def test_executed_rms_matching_is_the_published_formula():
+    """gamma sqrt(max(n, m)) NS(Nesterov momentum): Moonlight / Kimi K2 (0.2) and DeepSeek-V4 (0.18)."""
+    from tensor_engine.torch_precond import _muon
+    gen = torch.Generator().manual_seed(0)
+    for shape, gamma in (((48, 80), 0.2), ((96, 32), 0.18)):
+        state_a, state_b = {}, {}
+        for t in (1, 2, 3):
+            g = torch.randn(*shape, generator=gen)
+            u = UnitRMS(gamma=gamma).execute(g, state_a, t, (0.9, 0.99), 1e-7, False)
+            ref = gamma * math.sqrt(max(shape)) * _muon(g, state_b, t, 1e-7, 0.95, False)
+            assert torch.allclose(u, ref, atol=1e-6)
+        # a full-rank gradient: entry RMS gamma, up to Newton-Schulz's approximate unit singular values
+        assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
+
+
+def test_rank_one_gradient_rms_by_shape_and_by_actual():
+    """A rank-one gradient: by shape the step's RMS is gamma / sqrt(min(n, m)) times the executed Newton-Schulz's
+    singular value (claims.ORTHOGONAL_FULL_RANK_RMS at r = 1; the quintic leaves a lone singular value at p^5(1) ~ 0.70,
+    `claims.SPECTRAL_ENTRY_SCALE`'s band), by the actual RMS exactly gamma."""
+    from tensor_engine.newton_schulz import newton_schulz_polynomial
+    gen = torch.Generator().manual_seed(1)
+    rows, cols = 64, 256
+    g = torch.outer(torch.randn(rows, generator=gen), torch.randn(cols, generator=gen))
+    shape = UnitRMS().execute(g, {}, 1, (0.9, 0.99), 1e-7, True).pow(2).mean().sqrt().item()
+    actual = UnitRMS(by="actual").execute(g, {}, 1, (0.9, 0.99), 1e-7, True).pow(2).mean().sqrt().item()
+    assert shape == pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=1e-3)
+    assert actual == pytest.approx(0.2, rel=1e-5)
+
+
+def test_engine_optimizer_momentum_reaches_the_wrapped_transform():
+    from tensor_engine.torch_optim import EngineOptimizer
+    w = torch.nn.Parameter(torch.randn(4, 3))
+    opt = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": UnitRMS()}], momentum=0.5)
+    assert opt.param_groups[0]["transform"] == UnitRMS(Orthogonal(momentum=0.5))
+
+
+# ----- Balanced: rules -----------------------------------------------------------------------------------------------
+
+def test_balanced_rules_flat_with_the_positions_as_rank_cap():
+    """Entries O(1) (claims.BALANCED_UNIT_ROWS), no eps, action 'flat' with cap R = the positions per step
+    (claims.BALANCED_DIAGONAL): with O(1) positions it is aligned (lr as Adam's); with positions ~ width the hidden
+    matrix is diluted to fan_in - min(fans)/2 (as Adam's sign), but a matrix with a fixed fan is not diluted at all
+    (the readout keeps n^-1 where Adam's sign drops to n^-1/2)."""
+    assert Balanced().cap == POSITIONS_RANK and Balanced().assumes == (BALANCED_FLAT_SPECTRUM,)
+    assert Balanced(rank="one").assumes == () and Balanced(rank="full").cap is None
+    for pos in (ONE, n):
+        graph = mlp(pos)
+        rules = parameterize(derive_for(graph, BALANCED), BALANCED)
+        assert all(r.eps is None for r in rules.values())
+        b, adam = lrs(graph, BALANCED), lrs(graph, ADAM)
+        assert b["W_in"] == ONE and b["W_out"] == -n
+        assert b["W_h1"] == adam["W_h1"]
+    assert lrs(mlp(n), ADAM)["W_out"] == n * F(-1, 2)
+    # "positions" is the rank cap R = P_eff of each use: the same as an explicit cap equal to the graph's positions
+    assert lrs(mlp(n), BALANCED) == lrs(mlp(n), Chain(Balanced(rank=n)))
+    assert lrs(mlp(), BALANCED) == lrs(mlp(), Chain(Balanced(rank="one")))
+
+
+def test_balanced_settings_validation_and_sides():
+    assert Balanced().transposed() == Balanced(side="out") and Balanced(side="out").transposed() == Balanced()
+    assert Balanced().vectors() == Elementwise()
+    for bad in (dict(iterations=4), dict(side="rows"), dict(rank="many"), dict(rank=Mono.of(width=-1))):
+        with pytest.raises(ValueError):
+            Balanced(**bad)
+
+
+# ----- Balanced: execution and its walk pieces -------------------------------------------------------------------------
+
+def test_executed_balanced_momentum_is_its_stated_filter():
+    """The executed Nesterov EMA is the filter h_0 = 1 - b^2, h_k = b (1 - b) b^k (`Balanced.momentum_filter`): fed an
+    impulse, the balanced argument is that filter (checked through a 1 x 1 matrix, where balancing is a sign)."""
+    from tensor_engine.torch_precond import _balanced
+    b = 0.8
+    a, c, r = Balanced(momentum=b).momentum_filter((0.9, 0.99))
+    state, out = {}, []
+    for t in range(6):
+        g = torch.tensor([[1.0 if t == 0 else 0.0]])
+        _balanced(g, state, False, b, 0.0, 1, "in")
+        out.append(b * state["m"].item() + (1 - b) * g.item())
+    assert out[0] == pytest.approx(a) and all(out[k] == pytest.approx(c * r ** k) for k in range(1, 6))
+
+
+def test_balanced_correlation_map_is_nearly_linear_and_measured_exactly_by_the_null():
+    """On Gaussian noise the balancing is a near-scalar normalisation: the stated (linear) map is within ~1e-2 of the
+    executed one, and the confinement null measures the executed map itself (`null_map_sampler`)."""
+    from tensor_engine.sampled_map import SampledMap
+    t = Balanced()
+    f = SampledMap(t.null_map_sampler(), 32, 48, t.correlation_map(32, 48)).refine(3e-3)
+    for rho in (0.3, 0.6, 0.9):
+        assert abs(f(rho) - rho) < 0.02
+
+
+def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
+    """nn.Embedding stores (vocab, d): the engine's (d, vocab) side "out" becomes "in" on the stored rows, so every
+    token row has unit RMS, as DeepSeek-V4.1-Flash normalises it."""
+    from tensor_engine.torch_bridge import _stored_update_config
+    from tensor_engine.param_geometry import param_geometry
+    graph = deep_transformer(modern=True)
+    geometry = param_geometry(graph)
+    config = _stored_update_config(DEEPSEEK_V41, graph.params["embed"], geometry["embed"], "out", transposed=True)
+    assert config["transform"] == Balanced(side="in")
+    table = torch.randn(50, 16)
+    u = config["transform"].execute(table, {}, 1, (0.9, 0.99), 1e-8, True)
+    assert torch.allclose(u.pow(2).mean(dim=1), torch.ones(50), atol=1e-5)
+
+
+def test_frontier_assignments_derive_and_run():
+    """Moonlight (RMS-matched Muon hidden, AdamW elsewhere) and DeepSeek-V4.1-Flash (RMS-matched Muon 0.18 hidden,
+    balanced embedding and head) derive on the test transformer and train a few steps."""
+    from tests.test_calculus import _tiny_model, _train
+    from tensor_engine.torch_model import param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    for assignment in (MOONLIGHT, DEEPSEEK_V41):
+        graph, model = _tiny_model(assignment)
+        groups = param_groups(model, 1e-2, 1e-8, optimizer=assignment)
+        names = {g["name"].rsplit("__", 1)[0]: g["transform"] for g in groups}
+        assert names["W_q__0".rsplit("__", 1)[0]].name == "muon_rms"
+        if assignment is DEEPSEEK_V41:
+            assert names["embed"] == Balanced(side="out") and names["unembed"] == Balanced(side="in")
+        before = {k: p.detach().clone() for k, p in model.params.items()}
+        _train(model, EngineOptimizer(groups), steps=3)
+        assert all(torch.isfinite(p).all() for p in model.params.values())
+        assert any(not torch.equal(before[k], p) for k, p in model.params.items())
+
+
+# ----- QK-Clip -------------------------------------------------------------------------------------------------------
+
+def _clip_model(qk_norm=False, width=2.0, blocks=2):
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = deep_transformer(modern=True, qk_norm=qk_norm)
+    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    torch.manual_seed(0)
+    base = {"vocab": 32, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    return graph, GraphModel(graph, d, parameterize(d, MUON), Shape(base, {"width": width, "depth": 1.0}, {"stream": blocks}))
+
+
+def test_clip_plan_is_read_from_the_graph():
+    """Without QK-norm the score's operands are scaled by W_q and W_k, per head (they carry the heads dim): sqrt(eta)
+    each. With QK-norm the norms' gains scale them, shared by the heads: each takes sqrt(min over heads of eta). A side
+    behind a norm without gain cannot be scaled: the other side takes all of eta."""
+    from tensor_engine.score_clip import clip_plan
+    for qk_norm, expected in ((False, {("W_q", 0.5, True), ("W_k", 0.5, True)}),
+                              (True, {("q_norm", 0.5, False), ("k_norm", 0.5, False)})):
+        graph = deep_transformer(modern=True, qk_norm=qk_norm)
+        (op,) = [op for op in graph.ops if op.kind == "contract"]
+        assert {(name, share, per) for name, _, share, per in clip_plan(graph, op).entries} == expected
+    g = Graph()
+    d, hd = g.dim("d_model", width=1), g.dim("head_dim")
+    heads = g.dim("heads", width=1)
+    x = g.norm(g.linear(g.input("tokens", g.dim("vocab")), d, "embed"), "ln", gain=False)
+    q = g.linear(x, (heads, hd), "W_q")
+    k = g.norm(g.linear(x, (heads, hd), "W_k"), "k_unit", over=(hd,), gain=False)
+    s = g.contract(q, k, over=hd, name="cosine", scale=ONE)
+    g.loss(g.linear(g.reshape(g.attend(g.softmax(s, "p"), q, "o"), (d,), "m"), g.dims["vocab"], "head"))
+    (op,) = [op for op in g.ops if op.kind == "contract"]
+    assert [(name, share, per) for name, _, share, per in clip_plan(g, op).entries] == [("W_q", 1.0, True)]
+
+
+def _scores(model, tokens):
+    with torch.no_grad():
+        _, rec = model(tokens, record=True)
+    return torch.stack([x.abs().amax(dim=(0, 1, 2)) for x in rec["scores"]])       # (layers, heads)
+
+
+def test_clip_bounds_every_head_exactly_and_leaves_the_others():
+    """After a training forward, the clip makes each head's largest score exactly tau where it exceeded tau
+    (claims.QK_CLIP) and leaves the other heads' scores unchanged: it fires per head, not all at once. One block: a
+    later block's scores also move with the earlier blocks' clipped attention (its inputs change)."""
+    from tensor_engine.score_clip import ScoreClip
+    for qk_norm in (False, True):
+        _, model = _clip_model(qk_norm, blocks=1)
+        tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(3))
+        before = _scores(model, tokens)
+        tau = before.flatten().sort().values[before.numel() // 2].item()     # about half the heads above tau
+        clip = ScoreClip(model, tau=tau)
+        model(tokens)                                                        # a training forward records the maxima
+        clipped = clip.apply()["scores"]
+        assert model.output_max == {}                                         # used once
+        after = _scores(model, tokens)
+        above = before > tau
+        assert 0 < clipped == int(above.sum()) < before.numel()
+        assert (after <= tau * (1 + 1e-5)).all()
+        if not qk_norm:                                   # per head: exact, and untouched heads keep their scores
+            assert torch.allclose(after[above], torch.full_like(after[above], tau), rtol=1e-5)
+            assert torch.allclose(after[~above], before[~above])
+
+
+def test_engine_optimizer_applies_the_clip_after_each_step():
+    from tensor_engine.score_clip import ScoreClip
+    from tensor_engine.torch_model import loss_fn, param_groups
+    from tensor_engine.torch_optim import EngineOptimizer
+    _, model = _clip_model()
+    tokens = torch.randint(0, 32, (4, 16), generator=torch.Generator().manual_seed(5))
+    tau = 0.8 * _scores(model, tokens).max().item()
+    clip = ScoreClip(model, tau=tau)
+    opt = EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON), score_clip=clip)
+    for _ in range(3):
+        opt.zero_grad()
+        loss_fn(model(tokens)[0], tokens).backward()
+        opt.step()
+    assert len(clip.history) == 3 and clip.history[0].get("scores", 0) > 0
+    with pytest.raises(ValueError, match="schedule"):
+        EngineOptimizer(param_groups(model, 1e-2, 1e-8, optimizer=MUON), score_clip=clip, schedule_free=True)
+
+
+def _attention(scale):
+    """One attention block whose head_dim grows with width (the case where the score's scale matters)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, hd = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln", gain=False)
+    q, k, v = (g.linear(a, (heads, hd), f"W_{c}") for c in "qkv")
+    s = g.contract(q, k, over=hd, name="scores", scale=scale, free_axes=("width",))
+    y = g.linear(g.reshape(g.attend(g.softmax(s, "probs"), v, "attn"), (d,), "merge"), d, "W_o")
+    g.loss(g.linear(g.norm(g.add(h, y, "res"), "lnf", gain=False), vocab, "unembed"))
+    return g
+
+
+def test_clip_under_engine_rules_binds_by_a_constant_and_is_the_score_multiplier_otherwise():
+    """Engine-derived rules keep the scores O(1): the clip's factor has exponent 0 (it binds by a constant at most).
+    Standard parameterisation (init fan_in^-1/2, score scale head_dim^-1/2) with Muon at a width-independent lr: the
+    scores grow as n^1/2 once q and k align, and the clip's factor is n^-1/2: with it the score scale is n^-1, the
+    multiplier the engine derives (muP's 1/head_dim attention)."""
+    from tensor_engine.rules import ParamScales
+    from tensor_engine.solve import _for, evaluate
+    d = derive_for(_attention(None), MUON)
+    assert d.factors["scores"] == -n and score_clip_factors(d) == {"scores": ONE}
+    assert score_clip_factors(derive_for(deep_transformer(modern=True), MUON, init_independent_of=("depth",))) == \
+        {"scores": ONE}
+    sp = _attention(n * F(-1, 2))
+    scales = {name: ParamScales(p.fan_in * F(-1, 2), MUON.transform.entry(ONE, p.fan_in, p.fan_out),
+                                MUON.transform.entry(ONE, p.fan_in, p.fan_out)) for name, p in sp.params.items()}
+    e = evaluate(sp, scales, _for(sp, MUON, Assumptions()))
+    assert e.trained("scores") == n * F(1, 2) and any("scores changes" in i for i in e.issues)
+    factor = score_clip_factors(e)["scores"]
+    assert factor == n * F(-1, 2) and n * F(-1, 2) + factor == d.factors["scores"]
+    clipped = _attention(n * F(-1, 2) + factor)
+    e2 = evaluate(clipped, scales, _for(clipped, MUON, Assumptions()))
+    assert e2.trained("scores") == ONE and not any("scores" in i for i in e2.issues)
+    assert clip_factor(Mono.of(width=-1)) == ONE
+    from tensor_engine.score_clip import ScoreClip
+    assert ScoreClip.assumes == (CLIP_AS_MULTIPLIER,)
+
+
+def test_homogeneous_declarations_hold_on_the_executed_ops():
+    """`Primitive.homogeneous` (what the clip walks): scaling a declared input or the parameter by c scales the executed
+    op's output by c, on every op of the test transformer (with and without QK-norm)."""
+    from tensor_engine.primitives import of
+    for qk_norm in (False, True):
+        graph, model = _clip_model(qk_norm, blocks=1)
+        with torch.no_grad():
+            _, rec = model(torch.randint(0, 32, (2, 8), generator=torch.Generator().manual_seed(0)), record=True)
+            checked = set()
+            for op in graph.ops:
+                declared = of(op).homogeneous(op)
+                if not declared or any(t.name not in rec for t in op.inputs):
+                    continue
+                xs = [rec[t.name][0] for t in op.inputs]
+                w = None if op.param is None else model.params[model.key(op.param.name, 0)] * model.use_multiplier(op)
+                out = of(op).run(op, xs, w, model.ctx)
+                for where in declared:
+                    c = 1.7
+                    if where == "param":
+                        scaled = of(op).run(op, xs, w * c, model.ctx)
+                    else:
+                        scaled = of(op).run(op, [x * c if i == where else x for i, x in enumerate(xs)], w, model.ctx)
+                    assert torch.allclose(scaled, c * out, rtol=1e-4, atol=1e-6), (op.kind, where)
+                    checked.add(op.kind)
+        assert {"linear", "contract", "attend", "reshape", "mul", "norm", "rope"} <= checked
+
+
+def test_deepseek_v41_assignment_conforms_on_the_transformer():
+    """Measured vs engine slopes along width for RMS-matched Muon (hidden) + balanced embedding / head: within 0.3 on
+    every tensor (bare `Chain(UnitRMS())` on the embedding and head is off by up to -0.5 here: their published shape
+    factor sqrt(max(d, vocab)) is sqrt(vocab), a constant, while d_model < vocab; the engine's -max(fans)/2 holds
+    once the width exceeds the vocabulary)."""
+    from tensor_engine.validate import conformance
+    base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
+    checks = conformance(deep_transformer(modern=True), DEEPSEEK_V41, "width", ratios=(1, 2, 4, 8), base=base,
+                         base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
+    assert len(checks) > 60
+    assert [str(c) for c in checks if abs(c.error) > 0.3] == []

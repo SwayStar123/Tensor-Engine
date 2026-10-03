@@ -20,7 +20,8 @@ def carried(op: Op) -> tuple:
 @dataclass
 class Block:
     """A stream's representative block, repeated L times: its ops (those after the stream starts, up to its last
-    residual op, that depend on the stream) and the tensor the next block reads as the stream."""
+    residual op, that depend on the stream or feed one that does) and the tensor the next block reads as the
+    stream."""
     stream: Tensor          # the stream-start tensor
     ops: list[Op]
     output: Tensor          # the output of the block's last residual op
@@ -28,18 +29,30 @@ class Block:
 
 
 def blocks(graph: Graph) -> dict[str, Block]:
-    """For each declared stream (by its stream tensor's name), its representative block."""
+    """For each declared stream (by its stream tensor's name), its representative block: the ops between the stream's
+    start and its last update that depend on the stream, and those between them that feed such an op (a per-layer
+    computation that does not read the stream, e.g. a block's own projection of a conditioning vector or of an
+    encoder's output computed before the stream: written inside the block, it is repeated with its own parameters).
+    A tensor computed before the stream starts is computed once and read by every block."""
     out = {}
     for start in [op for op in graph.ops if of(op).stream_role == "start"]:
         name = start.output.name
         residuals = [op for op in graph.ops if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
+        if not residuals:
+            continue                    # a stream nothing updates has no repeated block
         first, last = graph.ops.index(start), graph.ops.index(residuals[-1])
+        span = graph.ops[first + 1:last + 1]
         depends = {start.output}
-        ops = []
-        for op in graph.ops[first + 1:last + 1]:
+        needed: set[int] = set()
+        for op in span:
             if any(t in depends for t in op.inputs):
                 depends.add(op.output)
-                ops.append(op)
+                needed.add(id(op))
+        produced = {id(op.output): op for op in span}
+        for op in reversed(span):       # the span's ops feeding the stream's dependents
+            if id(op) in needed:
+                needed.update(id(produced[id(t)]) for t in op.inputs if id(t) in produced)
+        ops = [op for op in span if id(op) in needed]
         updates = [o for o in ops if of(o).stream_role == "update"]
         out[name] = Block(start.output, ops, updates[-1].output, len(updates))
     return out

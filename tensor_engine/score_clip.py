@@ -1,0 +1,155 @@
+"""QK-Clip (Kimi K2's MuonClip) for any bilinear score of an engine graph, found from the graph's structure.
+
+After an optimizer step, for every bilinear score (`Primitive.bilinear_score`: attention's q . k, a cosine-similarity
+head, an indexer) and every coordinate of its feature dims (a head), with S_max its largest |score| in the step's
+training forward: if S_max > tau, the parameters that scale the score's two operands are rescaled so the score shrinks
+by eta = tau / S_max (claims.QK_CLIP): eta^alpha on one operand's, eta^(1 - alpha) on the other's (Kimi K2:
+alpha = 1/2). Which parameters: walking back from each operand through the ops it is positively homogeneous of degree
+one in (`Primitive.homogeneous`: a linear map, a rotation, a reshape, a norm's gain, ...) to the first parameter that
+scales it (`scaling_param`), never by name. Per coordinate where that parameter carries the score's feature dims
+(per head); a parameter without them (e.g. a key shared by all heads, or a gain shared by the heads) cannot be scaled
+per head: the other operand then takes all of eta (Kimi K2's rule for MLA's shared rope key), and if neither can,
+both take the smallest eta over the heads. An operand no parameter scales (behind a norm without gain) leaves all of
+eta to the other; a score neither of whose operands can be scaled is not clipped (`ScoreClip.unclippable`).
+
+Engine view (`update_norms.clip_factor`): the clip enforces the bounded scores the derivation already requires, so
+under engine-derived rules it binds by at most a constant and changes no exponent; under a parameterisation whose
+scores grow as N^s it acts as the score multiplier N^-s (stated: `update_norms.CLIP_AS_MULTIPLIER`).
+
+`GraphModel` records each tracked score's per-coordinate max |score| in training forwards (``output_max``);
+`torch_optim.EngineOptimizer(score_clip=...)` applies the clip after every step. A model's scores over all (query,
+key) pairs are recorded, causally masked pairs included (a stronger bound than over the attended pairs only).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .graph import Graph, Op, Tensor
+from .update_norms import CLIP_AS_MULTIPLIER
+
+
+@dataclass(frozen=True)
+class Plan:
+    """How one score is clipped: (parameter name, the op using it, share of eta, per coordinate?) per scaled
+    parameter; a parameter scaled per coordinate carries every feature dim of the score."""
+    score: str
+    entries: tuple[tuple[str, Op, float, bool], ...]
+
+
+def _uses(graph: Graph) -> dict[str, int]:
+    uses: dict[str, int] = {}
+    for op in graph.ops:
+        if op.param is not None:
+            uses[op.param.name] = uses.get(op.param.name, 0) + 1
+    return uses
+
+
+def scaling_param(graph: Graph, t: Tensor, uses: dict[str, int] | None = None) -> Op | None:
+    """The op whose parameter scales tensor ``t`` linearly (``t`` is positively homogeneous of degree one in it, through
+    a chain of such ops), the first one walking back from ``t``; None if there is none (a graph input, a nonlinearity,
+    a norm without gain, a residual sum). A parameter used by several ops (tied, shared) is passed over: scaling it
+    would change its other uses."""
+    from .primitives import of
+    uses = _uses(graph) if uses is None else uses
+    op = t.producer
+    if op is None:
+        return None
+    homogeneous = of(op).homogeneous(op)
+    if "param" in homogeneous and op.param is not None and uses[op.param.name] == 1:
+        return op
+    for i in homogeneous:
+        if isinstance(i, int):
+            found = scaling_param(graph, op.inputs[i], uses)
+            if found is not None:
+                return found
+    return None
+
+
+def clip_plan(graph: Graph, score: Op, alpha: float = 0.5) -> Plan:
+    """The `Plan` of a bilinear score op (see module docstring)."""
+    uses = _uses(graph)
+    sides = [scaling_param(graph, t, uses) for t in score.inputs]
+    dims = set(score.output.dims)
+    per = [s is not None and dims <= set(s.param.shape) for s in sides]
+    if sides[0] is not None and sides[1] is not None and sides[0].param.name == sides[1].param.name:
+        # both operands from one parameter (e.g. a shared query / key projection): the score is quadratic in it
+        return Plan(score.output.name, ((sides[0].param.name, sides[0], 0.5, per[0]),))
+    shares = [alpha, 1 - alpha]
+    if per[0] != per[1] and all(s is not None for s in sides):
+        shares = [1.0 if p else 0.0 for p in per]       # only one side can be scaled per coordinate: it takes all
+    elif sides[0] is None or sides[1] is None:
+        shares = [0.0 if s is None else 1.0 for s in sides]
+    return Plan(score.output.name, tuple((s.param.name, s, share, p)
+                                         for s, share, p in zip(sides, shares, per) if s is not None and share > 0))
+
+
+class ScoreClip:
+    """QK-Clip on a `GraphModel` (see module docstring): ``tau``, the bound on every head's largest |score|; ``alpha``,
+    the share of eta on the first operand's parameter; ``scores``: the names of the scores to clip (default: every
+    bilinear score of the graph). Call `apply` after each optimizer step (`EngineOptimizer(score_clip=...)` does);
+    ``history`` holds, per call, {score name: number of (layer, head) slices clipped}."""
+    assumes = (CLIP_AS_MULTIPLIER,)
+
+    def __init__(self, model, tau: float = 100.0, alpha: float = 0.5, scores=None):
+        from .primitives import of
+        self.model, self.tau, self.alpha = model, tau, alpha
+        graph = model.graph
+        ops = [op for op in graph.ops if of(op).bilinear_score and (scores is None or op.output.name in scores)]
+        plans = {op: clip_plan(graph, op, alpha) for op in ops}
+        self.unclippable = sorted(op.output.name for op, plan in plans.items() if not plan.entries)
+        self.plans = {op: plan for op, plan in plans.items() if plan.entries}
+        model.track |= set(self.plans)
+        self.history: list[dict[str, int]] = []
+
+    def _key(self, use: Op, layer: int) -> str:
+        """The stored parameter of ``use`` at the score's layer (a parameter outside the repeated block: its one copy)."""
+        return self.model.key(use.param.name, layer if use in self.model.in_block else 0)
+
+    @staticmethod
+    def _broadcast(factor, score_dims, param_dims):
+        """``factor`` (over the score's feature dims) as a tensor broadcasting over the parameter's dims."""
+        order = sorted(range(len(score_dims)), key=lambda i: param_dims.index(score_dims[i]))
+        factor = factor.permute(*order) if order else factor
+        position = {d: k for k, d in enumerate(param_dims)}
+        shape = [1] * len(param_dims)
+        for i in order:
+            shape[position[score_dims[i]]] = factor.shape[order.index(i)]
+        return factor.reshape(shape)
+
+    def apply(self, optimizer=None) -> dict[str, int]:
+        """Clip after a step from the maxima the last training forward recorded, then forget them. With the optimizer
+        (an `EngineOptimizer`), a clipped parameter kept on a sphere gets its new norm as its radius."""
+        import torch
+        model, clipped = self.model, {}
+        with torch.no_grad():
+            for (op, layer), smax in model.output_max.items():
+                plan = self.plans.get(op)
+                if plan is None:
+                    continue
+                eta = (self.tau / smax.clamp_min(1e-30)).clamp(max=1.0)
+                hit = int((eta < 1).sum())
+                if hit == 0:
+                    continue
+                clipped[plan.score] = clipped.get(plan.score, 0) + hit
+                for name, use, share, per_coordinate in plan.entries:
+                    p = model.params[self._key(use, layer)]
+                    if per_coordinate:
+                        factor = self._broadcast(eta ** share, op.output.dims, use.param.shape)
+                    else:
+                        factor = eta.min() ** share
+                    p.mul_(factor.to(p.dtype))
+                    if optimizer is not None:
+                        _new_radius(optimizer, p)
+        model.output_max.clear()
+        self.history.append(clipped)
+        return clipped
+
+
+def _new_radius(optimizer, p) -> None:
+    """A clipped parameter on a sphere: its radius is its new norm (the clip rescales the sphere)."""
+    state = optimizer.state.get(p)
+    if not state or "radius" not in state:
+        return
+    group = next(g for g in optimizer.param_groups if any(q is p for q in g["params"]))
+    rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
+    state["radius"] = optimizer._norms(p.view(rows, -1), group["per"], group["side"]).clone()

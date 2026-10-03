@@ -67,6 +67,18 @@ def ACT_SIGMOID_FORWARD : Claim :=
 def ACT_SILU_LOWER : Claim :=
   { name := "act_silu_lower", terms := [[("x", (1 : Rat))]], constants := [("lower_coef", (1 / 4 : Rat)), ("upper_coef", (1 / 2 : Rat))] }
 
+/-- `act_softplus_backward` -/
+def ACT_SOFTPLUS_BACKWARD : Claim :=
+  { name := "act_softplus_backward", terms := [[("g", (1 : Rat))]], constants := [] }
+
+/-- `act_softplus_forward` -/
+def ACT_SOFTPLUS_FORWARD : Claim :=
+  { name := "act_softplus_forward", terms := [[]], constants := [] }
+
+/-- `act_softplus_lipschitz` -/
+def ACT_SOFTPLUS_LIPSCHITZ : Claim :=
+  { name := "act_softplus_lipschitz", terms := [[("dx", (1 : Rat))]], constants := [] }
+
 /-- `act_tanh_lower` -/
 def ACT_TANH_LOWER : Claim :=
   { name := "act_tanh_lower", terms := [[("x", (1 : Rat))]], constants := [("min_coef", (1 / 4 : Rat))] }
@@ -319,6 +331,18 @@ def ATTENTION_T_STEPS_EXECUTED : Claim :=
 def ATTENTION_T_STEPS_LIMIT : Claim :=
   { name := "attention_t_steps_limit", terms := [], constants := [] }
 
+/-- `balanced_diagonal` -/
+def BALANCED_DIAGONAL : Claim :=
+  { name := "balanced_diagonal", terms := [], constants := [] }
+
+/-- `balanced_rank_one_sign` -/
+def BALANCED_RANK_ONE_SIGN : Claim :=
+  { name := "balanced_rank_one_sign", terms := [], constants := [] }
+
+/-- `balanced_unit_rows` -/
+def BALANCED_UNIT_ROWS : Claim :=
+  { name := "balanced_unit_rows", terms := [[("grad", (0 : Rat))]], constants := [] }
+
 /-- `batch_gradient_iid` -/
 def BATCH_GRADIENT_IID : Claim :=
   { name := "batch_gradient_iid", terms := [], constants := [] }
@@ -351,6 +375,18 @@ def BATCH_MLP_T_STEPS_FREE : Claim :=
 def BATCH_RELU_MLP_T_STEPS : Claim :=
   { name := "batch_relu_mlp_t_steps", terms := [], constants := [] }
 
+/-- `block_softmax_derivative` -/
+def BLOCK_SOFTMAX_DERIVATIVE : Claim :=
+  { name := "block_softmax_derivative", terms := [[("v", (1 : Rat)), ("size", (-1 : Rat))]], constants := [] }
+
+/-- `block_softmax_weights` -/
+def BLOCK_SOFTMAX_WEIGHTS : Claim :=
+  { name := "block_softmax_weights", terms := [[("size", (-1 : Rat))]], constants := [] }
+
+/-- `bounded_decay_forward` -/
+def BOUNDED_DECAY_FORWARD : Claim :=
+  { name := "bounded_decay_forward", terms := [[]], constants := [] }
+
 /-- `bounded_matrix_action` -/
 def BOUNDED_MATRIX_ACTION : Claim :=
   { name := "bounded_matrix_action", terms := [], constants := [] }
@@ -366,6 +402,10 @@ def BROADCAST_BACKWARD_SUM : Claim :=
 /-- `coefficient_certificate` -/
 def COEFFICIENT_CERTIFICATE : Claim :=
   { name := "coefficient_certificate", terms := [], constants := [] }
+
+/-- `coefficient_gradient` -/
+def COEFFICIENT_GRADIENT : Claim :=
+  { name := "coefficient_gradient", terms := [[("grad", (1 : Rat)), ("count", (1 : Rat)), ("mean", (1 : Rat)), ("factor", (1 : Rat))], [("grad", (1 : Rat)), ("count", (1 / 2 : Rat)), ("noise", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
 /-- `coef_algebraic_analytic` -/
 def COEF_ALGEBRAIC_ANALYTIC : Claim :=
@@ -399,6 +439,10 @@ def CONTRACT_SELF_DIAGONAL : Claim :=
 def CONTRACT_SELF_LOWER : Claim :=
   { name := "contract_self_lower", terms := [[("a", (1 : Rat)), ("b", (1 : Rat)), ("size", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
+/-- `convex_mean_plus_noise` -/
+def CONVEX_MEAN_PLUS_NOISE : Claim :=
+  { name := "convex_mean_plus_noise", terms := [[("mean", (1 : Rat))], [("noise", (1 : Rat)), ("size", (-1 / 2 : Rat))]], constants := [] }
+
 /-- `cross_entropy_uniform_gradient` -/
 def CROSS_ENTROPY_UNIFORM_GRADIENT : Claim :=
   { name := "cross_entropy_uniform_gradient", terms := [], constants := [] }
@@ -414,6 +458,70 @@ def DEGREE_TRANSFER : Claim :=
 /-- `degree_upgrade` -/
 def DEGREE_UPGRADE : Claim :=
   { name := "degree_upgrade", terms := [], constants := [] }
+
+/-- `delta_rule_backward_beta` -/
+def DELTA_RULE_BACKWARD_BETA : Claim :=
+  { name := "delta_rule_backward_beta", terms := [[("q", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("key_sum", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (1 : Rat))], [("beta", (1 : Rat)), ("q", (1 : Rat)), ("k", (3 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("key_sum", (2 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (2 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_decay` -/
+def DELTA_RULE_BACKWARD_DECAY : Claim :=
+  { name := "delta_rule_backward_decay", terms := [[("q", (1 : Rat)), ("g", (1 : Rat)), ("beta", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (2 : Rat)), ("channel_sum", (1 : Rat))], [("q", (1 : Rat)), ("g", (1 : Rat)), ("beta", (2 : Rat)), ("k", (3 : Rat)), ("v", (1 : Rat)), ("value_sum", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (2 : Rat)), ("channel_sum", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_key` -/
+def DELTA_RULE_BACKWARD_KEY : Claim :=
+  { name := "delta_rule_backward_key", terms := [[("beta", (1 : Rat)), ("q", (1 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (1 : Rat))], [("beta", (2 : Rat)), ("q", (1 : Rat)), ("k", (2 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("value_sum", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (2 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_query` -/
+def DELTA_RULE_BACKWARD_QUERY : Claim :=
+  { name := "delta_rule_backward_query", terms := [[("beta", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("g", (1 : Rat)), ("value_sum", (1 : Rat)), ("memory_sum", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_backward_value` -/
+def DELTA_RULE_BACKWARD_VALUE : Claim :=
+  { name := "delta_rule_backward_value", terms := [[("beta", (1 : Rat)), ("q", (1 : Rat)), ("k", (1 : Rat)), ("g", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_contraction` -/
+def DELTA_RULE_CONTRACTION : Claim :=
+  { name := "delta_rule_contraction", terms := [[("beta", (1 : Rat)), ("k", (2 : Rat)), ("size", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_readout_moment` -/
+def DELTA_RULE_READOUT_MOMENT : Claim :=
+  { name := "delta_rule_readout_moment", terms := [[("size", (1 : Rat)), ("weight", (1 : Rat)), ("value", (1 : Rat))], [("size", (1 / 2 : Rat)), ("weight", (1 : Rat)), ("value", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_state_bound` -/
+def DELTA_RULE_STATE_BOUND : Claim :=
+  { name := "delta_rule_state_bound", terms := [[("memory", (1 : Rat)), ("write", (1 : Rat))]], constants := [] }
+
+/-- `delta_rule_unroll` -/
+def DELTA_RULE_UNROLL : Claim :=
+  { name := "delta_rule_unroll", terms := [[("beta", (1 : Rat)), ("q", (1 : Rat)), ("k", (1 : Rat)), ("v", (1 : Rat)), ("key_sum", (1 : Rat)), ("memory_sum", (1 : Rat))]], constants := [] }
+
+/-- `depthmix_convex_bound` -/
+def DEPTHMIX_CONVEX_BOUND : Claim :=
+  { name := "depthmix_convex_bound", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `depthmix_mean` -/
+def DEPTHMIX_MEAN : Claim :=
+  { name := "depthmix_mean", terms := [[("x", (1 : Rat)), ("sources", (-1 / 2 : Rat))], [("p", (1 : Rat)), ("sources", (-1 : Rat))]], constants := [] }
+
+/-- `depthmix_spread_weights` -/
+def DEPTHMIX_SPREAD_WEIGHTS : Claim :=
+  { name := "depthmix_spread_weights", terms := [[("dl", (1 : Rat)), ("sources", (-1 : Rat))]], constants := [] }
+
+/-- `depthmix_uniform_weights` -/
+def DEPTHMIX_UNIFORM_WEIGHTS : Claim :=
+  { name := "depthmix_uniform_weights", terms := [[("sources", (-1 : Rat))]], constants := [] }
+
+/-- `doubly_stochastic_contraction` -/
+def DOUBLY_STOCHASTIC_CONTRACTION : Claim :=
+  { name := "doubly_stochastic_contraction", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `doubly_stochastic_mean` -/
+def DOUBLY_STOCHASTIC_MEAN : Claim :=
+  { name := "doubly_stochastic_mean", terms := [], constants := [] }
+
+/-- `doubly_stochastic_product` -/
+def DOUBLY_STOCHASTIC_PRODUCT : Claim :=
+  { name := "doubly_stochastic_product", terms := [], constants := [] }
 
 /-- `dropout_forward` -/
 def DROPOUT_FORWARD : Claim :=
@@ -575,9 +683,29 @@ def HEADS_T_STEPS_EXECUTED : Claim :=
 def HEADS_T_STEPS_LIMIT : Claim :=
   { name := "heads_t_steps_limit", terms := [], constants := [] }
 
+/-- `hyper_depth_bound` -/
+def HYPER_DEPTH_BOUND : Claim :=
+  { name := "hyper_depth_bound", terms := [[("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat)), ("stream", (-1 : Rat))]], constants := [] }
+
+/-- `hyper_stream_deviation` -/
+def HYPER_STREAM_DEVIATION : Claim :=
+  { name := "hyper_stream_deviation", terms := [[("start", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+
+/-- `hyper_stream_forward` -/
+def HYPER_STREAM_FORWARD : Claim :=
+  { name := "hyper_stream_forward", terms := [[("stream", (1 : Rat))], [("factor", (1 : Rat)), ("depth", (1 / 2 : Rat)), ("write", (1 : Rat)), ("branch", (1 : Rat))]], constants := [] }
+
 /-- `independent_update_action` -/
 def INDEPENDENT_UPDATE_ACTION : Claim :=
   { name := "independent_update_action", terms := [[("update", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
+
+/-- `keymask_restriction` -/
+def KEYMASK_RESTRICTION : Claim :=
+  { name := "keymask_restriction", terms := [[("x", (1 : Rat))]], constants := [] }
+
+/-- `keymask_visible_counts` -/
+def KEYMASK_VISIBLE_COUNTS : Claim :=
+  { name := "keymask_visible_counts", terms := [[("seq", (1 : Rat)), ("ratio", (-1 : Rat))]], constants := [] }
 
 /-- `kronecker_damping` -/
 def KRONECKER_DAMPING : Claim :=
@@ -987,6 +1115,10 @@ def OFFSET_LOWER : Claim :=
 def ORTHOGONAL_DAMPING : Claim :=
   { name := "orthogonal_damping", terms := [[("frob", (1 : Rat))]], constants := [] }
 
+/-- `orthogonal_full_rank_rms` -/
+def ORTHOGONAL_FULL_RANK_RMS : Claim :=
+  { name := "orthogonal_full_rank_rms", terms := [], constants := [("frobenius_per_rank", (1 : Rat))] }
+
 /-- `orthogonal_pairing` -/
 def ORTHOGONAL_PAIRING : Claim :=
   { name := "orthogonal_pairing", terms := [], constants := [("delta", (7 / 2500 : Rat)), ("lo", (17 / 25 : Rat))] }
@@ -1151,6 +1283,10 @@ def PROGRAM_STABILITY_INPUTS : Claim :=
 def PROGRAM_STABILITY_QUANTITATIVE : Claim :=
   { name := "program_stability_quantitative", terms := [], constants := [] }
 
+/-- `qk_clip` -/
+def QK_CLIP : Claim :=
+  { name := "qk_clip", terms := [[("score", (0 : Rat))], [("score", (1 : Rat))]], constants := [] }
+
 /-- `rank_one_frobenius` -/
 def RANK_ONE_FROBENIUS : Claim :=
   { name := "rank_one_frobenius", terms := [[("entry", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("fan_out", (1 / 2 : Rat))]], constants := [] }
@@ -1271,6 +1407,22 @@ def ROTATED_PAIRING : Claim :=
 def ROTATED_RANK_ONE : Claim :=
   { name := "rotated_rank_one", terms := [], constants := [] }
 
+/-- `route_backward_values` -/
+def ROUTE_BACKWARD_VALUES : Claim :=
+  { name := "route_backward_values", terms := [[("scale", (1 : Rat)), ("weight", (1 : Rat)), ("g", (1 : Rat)), ("top", (1 / 2 : Rat)), ("over", (-1 / 2 : Rat))]], constants := [] }
+
+/-- `route_forward` -/
+def ROUTE_FORWARD : Claim :=
+  { name := "route_forward", terms := [[("scale", (1 : Rat)), ("weight", (1 : Rat)), ("top", (1 / 2 : Rat)), ("value", (1 : Rat))]], constants := [] }
+
+/-- `route_normalizer` -/
+def ROUTE_NORMALIZER : Claim :=
+  { name := "route_normalizer", terms := [[("top", (1 : Rat)), ("score", (1 : Rat))]], constants := [] }
+
+/-- `route_weight_change` -/
+def ROUTE_WEIGHT_CHANGE : Claim :=
+  { name := "route_weight_change", terms := [[("dscore", (1 : Rat)), ("normalizer", (-1 : Rat))]], constants := [] }
+
 /-- `rule_model_attn_hd_adam_trained` -/
 def RULE_MODEL_ATTN_HD_ADAM_TRAINED : Claim :=
   { name := "rule_model_attn_hd_adam_trained", terms := [], constants := [] }
@@ -1387,6 +1539,10 @@ def SGD_STEP_CORRELATION : Claim :=
 def SGD_STEP_TWO_LAYER : Claim :=
   { name := "sgd_step_two_layer", terms := [], constants := [] }
 
+/-- `shortconv_window` -/
+def SHORTCONV_WINDOW : Claim :=
+  { name := "shortconv_window", terms := [[("sigma", (1 : Rat)), ("taps", (1 : Rat)), ("x", (1 : Rat))], [("sigma", (1 : Rat)), ("taps", (1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
+
 /-- `sign_coherent_actions` -/
 def SIGN_COHERENT_ACTIONS : Claim :=
   { name := "sign_coherent_actions", terms := [], constants := [] }
@@ -1415,6 +1571,18 @@ def SIGN_STEP : Claim :=
 def SIGN_UPDATE_COHERENCE : Claim :=
   { name := "sign_update_coherence", terms := [[("fan_in", (1 : Rat)), ("positions", (-1 / 2 : Rat))], [("fan_in", (1 / 2 : Rat))]], constants := [] }
 
+/-- `sinkhorn_entries` -/
+def SINKHORN_ENTRIES : Claim :=
+  { name := "sinkhorn_entries", terms := [[("size", (-1 : Rat))]], constants := [] }
+
+/-- `sinkhorn_step_derivative` -/
+def SINKHORN_STEP_DERIVATIVE : Claim :=
+  { name := "sinkhorn_step_derivative", terms := [[("v", (1 : Rat)), ("size", (-1 : Rat))]], constants := [] }
+
+/-- `sink_softmax_normalisation` -/
+def SINK_SOFTMAX_NORMALISATION : Claim :=
+  { name := "sink_softmax_normalisation", terms := [[("keys", (-1 : Rat))]], constants := [] }
+
 /-- `smooth_shift_lower` -/
 def SMOOTH_SHIFT_LOWER : Claim :=
   { name := "smooth_shift_lower", terms := [], constants := [] }
@@ -1434,6 +1602,14 @@ def SOFTMAX_SPREAD_LOWER : Claim :=
 /-- `softmax_uniform_init` -/
 def SOFTMAX_UNIFORM_INIT : Claim :=
   { name := "softmax_uniform_init", terms := [[("keys", (-1 : Rat))]], constants := [] }
+
+/-- `sparse_aligned_sum` -/
+def SPARSE_ALIGNED_SUM : Claim :=
+  { name := "sparse_aligned_sum", terms := [[("active", (1 / 2 : Rat)), ("total", (1 / 2 : Rat)), ("x", (1 : Rat))]], constants := [] }
+
+/-- `sparse_rms` -/
+def SPARSE_RMS : Claim :=
+  { name := "sparse_rms", terms := [[("x", (1 : Rat)), ("active", (1 / 2 : Rat)), ("total", (-1 / 2 : Rat))]], constants := [] }
 
 /-- `spectral_entry_scale` -/
 def SPECTRAL_ENTRY_SCALE : Claim :=
@@ -1615,15 +1791,31 @@ def TRANSPOSE_REUSE_UPPER : Claim :=
 def UNIQUENESS_CERTIFICATE : Claim :=
   { name := "uniqueness_certificate", terms := [], constants := [] }
 
+/-- `unit_rms_rescale` -/
+def UNIT_RMS_RESCALE : Claim :=
+  { name := "unit_rms_rescale", terms := [[("gamma", (1 : Rat)), ("ratio", (1 : Rat))]], constants := [] }
+
 /-- `update_gains_cover` -/
 def UPDATE_GAINS_COVER : Claim :=
   { name := "update_gains_cover", terms := [], constants := [] }
+
+/-- `weighted_sum_coherent` -/
+def WEIGHTED_SUM_COHERENT : Claim :=
+  { name := "weighted_sum_coherent", terms := [[("size", (1 : Rat)), ("weight", (1 : Rat)), ("x", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `weighted_sum_orthogonal` -/
+def WEIGHTED_SUM_ORTHOGONAL : Claim :=
+  { name := "weighted_sum_orthogonal", terms := [[("size", (1 / 2 : Rat)), ("weight", (1 : Rat)), ("x", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `weighted_sum_vjp` -/
+def WEIGHTED_SUM_VJP : Claim :=
+  { name := "weighted_sum_vjp", terms := [[("grad", (1 : Rat)), ("weight", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
 
 /-- `zero_gradient_fixed_point` -/
 def ZERO_GRADIENT_FIXED_POINT : Claim :=
   { name := "zero_gradient_fixed_point", terms := [], constants := [] }
 
 /-- `graph.BOUNDED_INPUT`: the activations that need an O(1) input. -/
-def BOUNDED_INPUT : List String := ["gelu", "sigmoid", "silu", "sin", "tanh"]
+def BOUNDED_INPUT : List String := ["bounded_decay", "gelu", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]
 
 end TensorEngine.Rules.Claims

@@ -37,6 +37,9 @@ class Scale(Primitive):
     def keeps_entries(self, op):
         return True
 
+    def homogeneous(self, op):
+        return (0,)
+
     def carried(self, op):
         return op.inputs
 

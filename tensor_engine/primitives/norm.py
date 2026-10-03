@@ -83,6 +83,9 @@ class Norm(Primitive):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
                                                         noise=ONE), a)
 
+    def homogeneous(self, op):
+        return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
+
     def carried(self, op):
         return op.inputs
 

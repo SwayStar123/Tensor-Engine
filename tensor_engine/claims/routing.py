@@ -1,0 +1,301 @@
+"""Routing: stacked independent matrices (`grouped`), top-k routing over a group (`route`) and the router scores.
+
+A *group* is a stack of independent members (experts, a block-diagonal projection's blocks, per-head blocks). Top-k
+routing selects, per position, the k members with the largest biased scores and returns c * sum_{e in T} w_e v_e
+with w_e = s_e / sum_{j in T} s_j (normalised) or s_e, over the members' outputs v_e (computed densely, one per
+member). The engine's convention that a tensor's scale is its RMS over coordinates (what conformance measures) puts
+each member's data exposure into the rules through two exact facts about sparse vectors: a vector with k of n entries
+nonzero has mean square (k / n) times its mean square over the support (`sparse_rms`), and a sum of such entries is at
+most sqrt(k n) times its RMS (`sparse_aligned_sum`, Cauchy-Schwarz over the support, attained by aligned entries).
+
+The router scores: softplus z = log(1 + e^z) and its square root (DeepSeek-V4's router score) are positive, O(1) for an
+O(1) input, and Lipschitz with constants 1 and 1/2 (`act_softplus_*`).
+
+Lean: statements generated into `formal/TensorEngine/Generated/Routing.lean`, proofs in
+`formal/TensorEngine/Proofs/Routing.lean`; self-contained Mathlib statements (no `Ops.*`: softplus is written out as
+`Real.log (1 + Real.exp z)`)."""
+from __future__ import annotations
+
+from .core import F, Claim, PROBABILITY
+
+AREA = "Routing"
+
+ROUTE_NORMALIZER = Claim(
+    name="route_normalizer",
+    used_by=("the route primitive (normalize=True): the normaliser S = sum of the selected scores, whose scale the "
+             "rules read as top + score, and the weights w_e = s_e / S, read as score - S = -top"),
+    statement=("k selected scores s_j in [a, b] with 0 < a (positive router scores, e.g. a sigmoid or "
+               "sqrt(softplus) of O(1) logits): the normaliser S = sum_j s_j lies in [k a, k b]; the normalised "
+               "weights w_j = s_j / S sum to 1 exactly, so c w sums to the route scale c exactly, and each lies in "
+               "[a / (k b), b / (k a)]. Deterministic. Exponent reading with k = N^top and the scores of scale N^score "
+               "at a fixed ratio b / a (spread routing weights, stated by the route primitive): S has scale "
+               "top + score, so each weight has scale score - (top + score) = -top."),
+    terms=((("top", F(1)), ("score", F(1))),),
+    lean_identity="""
+∀ (k : ℕ) (a b c : ℝ) (s : Fin k → ℝ), 0 < k → 0 < a → (∀ j, a ≤ s j ∧ s j ≤ b) →
+  (k : ℝ) * a ≤ ∑ j, s j ∧ ∑ j, s j ≤ (k : ℝ) * b ∧
+  ∑ j, c * (s j / ∑ i, s i) = c ∧
+  ∀ j, a / ((k : ℝ) * b) ≤ s j / ∑ i, s i ∧ s j / ∑ i, s i ≤ b / ((k : ℝ) * a)
+""",
+    lean_scaling="""
+∀ (N τ σ : ℝ), 0 < N → N ^ τ * N ^ σ = N ^ ({c0_top} * τ + {c0_score} * σ)
+""",
+)
+
+ROUTE_FORWARD = Claim(
+    name="route_forward",
+    used_by="the route primitive's forward (the routed sum at init)",
+    statement=("out = c sum_{j < k} w_j y_j over the k selected members, the weights w_j deterministic and the "
+               "members' outputs y_j in L^2 pairwise uncorrelated (E[y_i y_j] = 0 for i != j, e.g. independent with "
+               "mean zero): E[out^2] = c^2 sum_j w_j^2 E[y_j^2], exactly. At init this holds conditionally on the "
+               "input and the router's weights, which fix the selection and the weights, while each member's output "
+               "depends on its own independent weights (stated by the route primitive). Exponent reading with "
+               "k = N^top weights of scale N^weight, members' outputs of scale N^value and c = N^scale: "
+               "scale + weight + top / 2 + value (k terms of equal size add in square). With normalised weights "
+               "(weight = -top) the routed output is k^(-1/2) of a member's: it shrinks as more members are "
+               "selected, unless the scale grows like k^(1/2)."),
+    terms=((("scale", F(1)), ("weight", F(1)), ("top", F(1, 2)), ("value", F(1))),),
+    lean_identity=PROBABILITY + """
+  (k : ℕ) (c : ℝ) (w : Fin k → ℝ) (y : Fin k → Ω → ℝ),
+  (∀ j, MemLp (y j) 2) →
+  (∀ i j, i ≠ j → ∫ ω, y i ω * y j ω = 0) →
+  ∫ ω, (c * ∑ j, w j * y j ω) ^ 2 = c ^ 2 * ∑ j, w j ^ 2 * ∫ ω, (y j ω) ^ 2
+""",
+    lean_scaling="""
+∀ (N s w t v : ℝ), 0 < N →
+  (N ^ s) ^ 2 * (N ^ t * (N ^ w) ^ 2) * (N ^ v) ^ 2
+    = (N ^ ({c0_scale} * s + {c0_weight} * w + {c0_top} * t + {c0_value} * v)) ^ 2
+""",
+)
+
+ROUTE_BACKWARD_VALUES = Claim(
+    name="route_backward_values",
+    used_by=("the route primitive's backward to the members' outputs: the gradient is c w_e g for the k selected "
+             "members and exactly 0 for the others, so its RMS over the members carries their exposure k / N"),
+    statement=("out_d = c sum_{e in T} w_e v_{e,d} over a selected set T of the n members is linear in the values, "
+               "with adjoint: sum_d g_d out_d = sum_{e,d} (1[e in T] c w_e g_d) v_{e,d} for every v, so the gradient "
+               "w.r.t. v_{e,d} is 1[e in T] c w_e g_d (the weights do not depend on the values). Its mean square over "
+               "the n x D coordinates is c^2 (sum_{e in T} w_e^2 / n) ms(g), exactly. Deterministic. Exponent reading "
+               "with |T| = k = N^top weights of scale N^weight, n = N^over, g = N^g, c = N^scale: "
+               "scale + weight + g + top / 2 - over / 2. For normalised weights this is scale + g - (top + over) / 2: "
+               "each member's gradient is that of a dense sum's term times its exposure k / N, in RMS."),
+    terms=((("scale", F(1)), ("weight", F(1)), ("g", F(1)), ("top", F(1, 2)), ("over", F(-1, 2))),),
+    lean_identity="""
+∀ (n D : ℕ) (T : Finset (Fin n)) (c : ℝ) (w : Fin n → ℝ) (g : Fin D → ℝ),
+  (∀ v : Fin n → Fin D → ℝ,
+    ∑ d, g d * (c * ∑ e ∈ T, w e * v e d) = ∑ e, ∑ d, (if e ∈ T then c * w e * g d else 0) * v e d) ∧
+  (∑ e, ∑ d, (if e ∈ T then c * w e * g d else 0) ^ 2) / ((n : ℝ) * D)
+    = c ^ 2 * ((∑ e ∈ T, w e ^ 2) / n) * ((∑ d, g d ^ 2) / D)
+""",
+    lean_scaling="""
+∀ (N s w γ t ν : ℝ), 0 < N →
+  (N ^ s) ^ 2 * (N ^ t * (N ^ w) ^ 2 / N ^ ν) * (N ^ γ) ^ 2
+    = (N ^ ({c0_scale} * s + {c0_weight} * w + {c0_g} * γ + {c0_top} * t + {c0_over} * ν)) ^ 2
+""",
+)
+
+ROUTE_WEIGHT_CHANGE = Claim(
+    name="route_weight_change",
+    used_by=("the route primitive (normalize=True): the change of the weights' contribution over a step (delta) and "
+             "the gradient w.r.t. a selected score (backward)"),
+    statement=("Normalised weights over a fixed selected set, w_j = s_j / S (S = sum_j s_j > 0), new scores s' "
+               "(S' = sum_j s'_j > 0), any values v_j and their weighted mean u = sum_j w_j v_j: exactly, "
+               "sum_j (s'_j / S') v_j - u = sum_j (s'_j - s_j)(v_j - u) / S'. So the weights' part of the output's "
+               "change is a sum over the selected members of (score change) x (the member's deviation from the "
+               "weighted mean) / S', and the gradient w.r.t. a selected score is c <g, v_e - u> / S (the identity's "
+               "first-order part, S' -> S). Deterministic. Exponent reading: a selected member's weight change has "
+               "scale dscore - normalizer (the deviation v - u is at most the values' scale; the product rule adds "
+               "it)."),
+    terms=((("dscore", F(1)), ("normalizer", F(-1))),),
+    lean_identity="""
+∀ (k : ℕ) (s s' v : Fin k → ℝ), 0 < ∑ j, s j → 0 < ∑ j, s' j →
+  (∑ j, s' j / (∑ i, s' i) * v j) - (∑ j, s j / (∑ i, s i) * v j)
+    = (∑ j, (s' j - s j) * (v j - ∑ i, s i / (∑ l, s l) * v i)) / ∑ i, s' i
+""",
+    lean_scaling="""
+∀ (N δ σ : ℝ), 0 < N → N ^ δ / N ^ σ = N ^ ({c0_dscore} * δ + {c0_normalizer} * σ)
+""",
+)
+
+SPARSE_RMS = Claim(
+    name="sparse_rms",
+    used_by=("the route primitive's backward to the scores (nonzero for the k selected of the N members) and the "
+             "grouped primitive's broadcast backward (the RMS over the active members of a gradient that vanishes on "
+             "the others)"),
+    statement=("A vector a in R^n whose entries vanish outside a set T of k coordinates: its mean square is "
+               "(1/n) sum_{i in T} a_i^2 = (k / n) ms_T(a), ms_T the mean square over T, exactly. Deterministic. "
+               "Exponent reading with an RMS over T of N^x, k = N^active, n = N^total: x + active / 2 - total / 2."),
+    terms=((("x", F(1)), ("active", F(1, 2)), ("total", F(-1, 2))),),
+    lean_identity="""
+∀ (n : ℕ) (T : Finset (Fin n)) (a : Fin n → ℝ), (∀ i, i ∉ T → a i = 0) →
+  (∑ i, a i ^ 2) / n = ((T.card : ℝ) / n) * ((∑ i ∈ T, a i ^ 2) / T.card)
+""",
+    lean_scaling="""
+∀ (N ξ κ ν : ℝ), 0 < N →
+  (N ^ ξ) ^ 2 * (N ^ κ / N ^ ν) = (N ^ ({c0_x} * ξ + {c0_active} * κ + {c0_total} * ν)) ^ 2
+""",
+)
+
+SPARSE_ALIGNED_SUM = Claim(
+    name="sparse_aligned_sum",
+    used_by=("the grouped primitive's broadcast backward: dx = sum_g W_g^T dy_g over the members, of which only the "
+             "active ones carry a gradient; the members' grown parts act along the shared input's directions, so "
+             "their contributions are aligned"),
+    statement=("A vector u in R^n vanishing outside a set T of k coordinates: (sum_i u_i)^2 <= k sum_i u_i^2 = "
+               "k n ms(u) (Cauchy-Schwarz over the support), with equality when the k entries on T are equal "
+               "(aligned terms). Deterministic; applied coordinatewise to a sum of vectors. Exponent reading with "
+               "k = N^active, n = N^total, rms(u) = N^x: active / 2 + total / 2 + x. A dense aligned sum (k = n) is "
+               "the law-of-large-numbers n rms(u); terms supported on k of the n members gain only sqrt(k n) over "
+               "their RMS taken over all n."),
+    terms=((("active", F(1, 2)), ("total", F(1, 2)), ("x", F(1))),),
+    lean_identity="""
+∀ (n : ℕ) (T : Finset (Fin n)) (u : Fin n → ℝ), (∀ i, i ∉ T → u i = 0) →
+  (∑ i, u i) ^ 2 ≤ (T.card : ℝ) * ∑ i, u i ^ 2 ∧
+  ∀ r : ℝ, (∀ i ∈ T, u i = r) → (∑ i, u i) ^ 2 = (T.card : ℝ) * ∑ i, u i ^ 2
+""",
+    lean_scaling="""
+∀ (N κ ν ξ : ℝ), 0 < N →
+  N ^ κ * (N ^ ν * (N ^ ξ) ^ 2) = (N ^ ({c0_active} * κ + {c0_total} * ν + {c0_x} * ξ)) ^ 2
+""",
+)
+
+# ----- router scores: softplus and sqrt(softplus) ------------------------------------------------------------------
+
+ACT_SOFTPLUS_FORWARD = Claim(
+    name="act_softplus_forward",
+    used_by="rules.forward (act: softplus, sqrt_softplus)",
+    statement=("softplus z = log(1 + e^z) and sqrt_softplus z = sqrt(softplus z), as executed. Per entry: "
+               "softplus z > 0 and log(1 + e^-|z|) <= softplus z <= log(1 + e^|z|). Hence for a vector of n > 0 "
+               "entries bounded by R: log(1 + e^-R)^2 <= ms(softplus x) <= log(1 + e^R)^2 and "
+               "log(1 + e^-R) <= ms(sqrt_softplus x) <= log(1 + e^R). The output's scale is O(1) (exponent 0) "
+               "whatever the input's scale, like the sigmoid's: softplus 0 = log 2, it does not shrink with a small "
+               "input. Deterministic."),
+    terms=((),),
+    lean_identity="""
+(∀ z : ℝ, 0 < Real.log (1 + Real.exp z) ∧
+    Real.log (1 + Real.exp (-|z|)) ≤ Real.log (1 + Real.exp z) ∧
+    Real.log (1 + Real.exp z) ≤ Real.log (1 + Real.exp |z|)) ∧
+  ∀ (n : ℕ) (R : ℝ) (x : Fin n → ℝ), 0 < n → (∀ i, |x i| ≤ R) →
+    Real.log (1 + Real.exp (-R)) ^ 2 ≤ (∑ i, Real.log (1 + Real.exp (x i)) ^ 2) / n ∧
+    (∑ i, Real.log (1 + Real.exp (x i)) ^ 2) / n ≤ Real.log (1 + Real.exp R) ^ 2 ∧
+    Real.log (1 + Real.exp (-R)) ≤ (∑ i, Real.sqrt (Real.log (1 + Real.exp (x i))) ^ 2) / n ∧
+    (∑ i, Real.sqrt (Real.log (1 + Real.exp (x i))) ^ 2) / n ≤ Real.log (1 + Real.exp R)
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
+ACT_SOFTPLUS_LIPSCHITZ = Claim(
+    name="act_softplus_lipschitz",
+    used_by="rules.delta (act: softplus, sqrt_softplus: the output's change is bounded by the input's)",
+    statement=("softplus is 1-Lipschitz (its derivative is the sigmoid, in (0, 1)) and sqrt_softplus is "
+               "1/2-Lipschitz (its derivative sigmoid z / (2 sqrt(softplus z)) is at most sqrt(sigmoid z) / 2 <= 1/2, "
+               "because softplus z >= sigmoid z: log(1 + u) >= u / (1 + u)). Hence for every x and change d: "
+               "sum_i (softplus(x_i + d_i) - softplus x_i)^2 <= sum_i d_i^2 and the same with (1/2)^2 for "
+               "sqrt_softplus. Deterministic. The delta rule's [dx] is an upper bound, attained where the derivative "
+               "is bounded below on the input's range (an O(1) input)."),
+    terms=((("dx", F(1)),),),
+    lean_identity="""
+∀ (n : ℕ) (x d : Fin n → ℝ),
+  ∑ i, (Real.log (1 + Real.exp (x i + d i)) - Real.log (1 + Real.exp (x i))) ^ 2 ≤ ∑ i, d i ^ 2 ∧
+  ∑ i, (Real.sqrt (Real.log (1 + Real.exp (x i + d i))) - Real.sqrt (Real.log (1 + Real.exp (x i)))) ^ 2
+    ≤ (1 / 2) ^ 2 * ∑ i, d i ^ 2
+""",
+    lean_scaling="""
+∀ (N δ : ℝ), 0 < N → (N ^ δ) ^ 2 = (N ^ ({c0_dx} * δ)) ^ 2
+""",
+)
+
+ACT_SOFTPLUS_BACKWARD = Claim(
+    name="act_softplus_backward",
+    used_by="rules.backward (act: softplus, sqrt_softplus: the input's gradient is the output's times the derivative)",
+    statement=("The derivatives as executed: softplus' z = 1 / (1 + e^-z) in (0, 1] and sqrt_softplus' z = "
+               "softplus' z / (2 sqrt(softplus z)) in (0, 1/2] (HasDerivAt). So the backward map dy -> dy f'(x) obeys "
+               "sum_i (dy_i f'(x_i))^2 <= c^2 sum_i dy_i^2 with c = 1, 1/2. Deterministic. The rule's [g] is an "
+               "upper bound, attained where f' is bounded below on the input's range (an O(1) input)."),
+    terms=((("g", F(1)),),),
+    lean_identity="""
+(∀ z : ℝ, HasDerivAt (fun t => Real.log (1 + Real.exp t)) (1 / (1 + Real.exp (-z))) z ∧
+    0 < 1 / (1 + Real.exp (-z)) ∧ 1 / (1 + Real.exp (-z)) ≤ 1) ∧
+  (∀ z : ℝ, HasDerivAt (fun t => Real.sqrt (Real.log (1 + Real.exp t)))
+      (1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z)))) z ∧
+    0 < 1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z))) ∧
+    1 / (1 + Real.exp (-z)) / (2 * Real.sqrt (Real.log (1 + Real.exp z))) ≤ 1 / 2) ∧
+  ∀ (n : ℕ) (dy x : Fin n → ℝ),
+    ∑ i, (dy i * (1 / (1 + Real.exp (-x i)))) ^ 2 ≤ ∑ i, dy i ^ 2 ∧
+    ∑ i, (dy i * (1 / (1 + Real.exp (-x i)) / (2 * Real.sqrt (Real.log (1 + Real.exp (x i)))))) ^ 2
+      ≤ (1 / 2) ^ 2 * ∑ i, dy i ^ 2
+""",
+    lean_scaling="""
+∀ (N γ : ℝ), 0 < N → (N ^ γ) ^ 2 = (N ^ ({c0_g} * γ)) ^ 2
+""",
+)
+
+CLAIMS = (ROUTE_NORMALIZER, ROUTE_FORWARD, ROUTE_BACKWARD_VALUES, ROUTE_WEIGHT_CHANGE, SPARSE_RMS, SPARSE_ALIGNED_SUM,
+          ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, ACT_SOFTPLUS_BACKWARD)
+
+# further Lean theorems whose axioms the tests check
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+# the attainment bookkeeping of the terms the grouped / route rules and the softplus activations return
+# (`positivity.ATTAINS`, merged by `claims/__init__.py`)
+_LIPSCHITZ = "upper_only: Lipschitz bound; attained where the derivative is bounded below on the input's range"
+_DERIVATIVE = "upper_only: derivative bound; attained where the derivative is bounded below on the input's range"
+_SPARSE_GROWN = ("upper_only: grown part acting on a gradient supported on the routed members: the aligned sum over "
+                 "the active members (sparse_aligned_sum, attained by equal entries) is a training statement "
+                 "(stated: aligned members)")
+_ROUTE_ALIGNED = ("upper_only: assumed alignment of the k selected members' changes (activation_alignment aligned); "
+                  "measured: the members' own changes add aligned, the weights' change (score change x the members' "
+                  "independent outputs) nearly independently")
+ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
+    # ----- act: softplus, sqrt_softplus -----
+    **{("act", "forward", "act_softplus_forward", 0, f"{fn}: 1"): "lower: act_softplus_forward"
+       for fn in ("softplus", "sqrt_softplus")},
+    **{("act", "delta", "act_softplus_lipschitz", 0, f"{fn}: dx0"): _LIPSCHITZ for fn in ("softplus", "sqrt_softplus")},
+    **{("act", "backward", "act_softplus_backward", 0, f"{fn}: in0: g"): _DERIVATIVE
+       for fn in ("softplus", "sqrt_softplus")},
+    # ----- linear: a routed fan-out (the router) -----
+    ("linear", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    # ----- grouped: per member the linear map's terms (copied below); its own member sum -----
+    ("grouped", "backward", "aligned_update_action", 0, "in0: factor+g+gain+grown"): _SPARSE_GROWN,
+    # ----- route -----
+    ("route", "forward", "route_forward", 0, "factor+x1"): "exact",
+    ("route", "backward", "route_backward_values", 0, "in1: factor+g"): "exact",
+    ("route", "backward", "equicorrelated_sum", 0, "in0: factor+g+gain-x0+x1"):
+        "upper_only: the coherent term needs g aligned with the members' deviations v_e - u (training alignment)",
+    ("route", "backward", "equicorrelated_sum", 1, "in0: factor+g+gain-x0+x1"):
+        ("upper_only: |v_e - u| is bounded by the values' scale, not below: with k = 1 the normalised weight is 1 and "
+         "the score's gradient exactly 0"),
+    ("route", "backward", "sparse_rms", 0, "in0: factor+g+gain-x0+x1"):
+        "upper_only: the selected member's term c <g, v_e - u> / S is an upper bound (see equicorrelated_sum)",
+    **{("route", "delta", "equicorrelated_sum", 0, role): _ROUTE_ALIGNED
+       for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+    **{("route", "delta", "equicorrelated_sum", 1, role): "upper_only: product terms of a change can cancel (ties)"
+       for role in ("dx0+dx1+factor+gain-x0", "dx0+factor+gain-x0+x1", "dx1+factor+gain")},
+}
+
+
+def _grouped_entries() -> dict:
+    """The grouped map's per-member terms are the linear map's: the same keys under the grouped kind."""
+    from .positivity import ATTAINS
+    keys = [("forward", "linear_init_forward", 0, "factor+sigma+x0"), ("param_activation", "passthrough", 0, "factor+x0"),
+            ("backward", "linear_backward_random", 0, "in0: factor+g+sigma"),
+            ("backward", "linear_backward_aligned", 0, "in0: factor+g+grown")]
+    keys += [("backward", c, i, "in0: factor+g+gain+grown") for c, i in (
+        ("equicorrelated_sum", 0), ("flat_update_action", 0), ("independent_update_action", 0),
+        ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
+    for role in ("dx0+factor+gain+grown", "factor+gain+mu+x0"):
+        keys += [("delta", c, i, role) for c, i in (("aligned_update_action", 0), ("equicorrelated_sum", 0),
+                                                     ("flat_update_action", 0), ("independent_update_action", 0),
+                                                     ("sign_update_coherence", 0), ("sign_update_coherence", 1))]
+    for role in ("dx0+factor+gain+sigma", "emit local: dx0+factor+gain+sigma"):
+        keys += [("delta", c, i, role) for c, i in (("linear_init_forward", 0), ("transpose_reuse_action", 0),
+                                                     ("transpose_reuse_action", 1))]
+    return {("grouped", *key): ATTAINS[("linear", *key)] for key in keys}
+
+
+ATTAINS_ENTRIES.update(_grouped_entries())
+
+# the claims, exported by name from `tensor_engine.claims`
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

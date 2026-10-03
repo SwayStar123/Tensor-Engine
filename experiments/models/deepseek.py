@@ -1,0 +1,292 @@
+"""Miniature DeepSeek-V4 (Flash) and DeepSeek-V4.1-Flash replicas (docs/research/frontier_deepseek_v4.md,
+frontier_deepseek_v41_flash.md), in plain PyTorch calling the engine's torch-level primitives so they trace through
+`tensor_engine.frontend` along width, depth and experts.
+
+Kept from the published models (shapes scaled down; sizes fixed in the real models stay fixed here: head dim, the
+single shared K = V head, compression ratios, window, top-k counts, n = 4 streams, k = 2 active experts of N):
+* attention: queries from a low-rank latent (RMSNorm) with a parameter-free per-head RMSNorm; ONE shared K = V head
+  (RMSNorm); a causal sliding window over the raw keys; compressed keys by learned per-channel softmax pooling over
+  blocks (`pool`); one joint softmax over both key sets with a learned per-head sink (`sink_softmax`); scale
+  head_dim^-1/2; a grouped low-rank output projection (`grouped_linear` per group, then a dense projection);
+  - V4 CSA: ratio 4 with overlap and a positional bias, top-k compressed entries chosen by a lightning indexer
+    (ReLU scores over indexer heads summed with token-dependent weights, `mix`; its input detached and its scores fed
+    to an objective of their own, `keymask.objective`, as V3.2's KL warm-up / training signal);
+  - V4 HCA: ratio 16, no overlap, every visible compressed entry (dense);
+  - V4.1 CSA2: ratio 2 (encoder) / 1 (decoder), no overlap, no positional bias, the indexer's keys a projection of the
+    main compressed KV; the decoder's global KV projected ONCE from the final encoder state and reused by every
+    decoder layer (cross-layer reuse), each decoder layer with its own indexer query over it ("Reindex");
+* MoE in every layer: router -> sqrt(softplus) scores -> top-k (normalised, x route_scale 1.5) over SwiGLU experts
+  (`grouped_linear` stacks, `route`) plus one shared expert of the same width; a non-gradient balancing bias buffer;
+* mHC: the embedding copied into 4 streams; every sublayer reads A X (`mix`), writes C (x) F and mixes the streams by
+  a Sinkhorn matrix B (`sinkhorn`, `hyper_residual`); A, B, C from one projection of RMSNorm(vec X) with gates alpha
+  (0.01) and static biases; the streams collapsed by a sigmoid-weighted mix before the final norm and the head.
+
+Left out (stated; none changes a scaling exponent the engine derives, each is a constant-level or post-training
+feature): RoPE / inverse RoPE (rotations), the SwiGLU clamp at +-10 (never binds at O(1) init scales), hash routing
+in the first layers, MTP / DSpark, Engram, vision, FP4/FP8, anticipatory routing, single-pass mHC (V4.1 reads with the
+previous sublayer's A: not expressible as a block reading only the stream; A is a bounded gate either way).
+"""
+from __future__ import annotations
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from tensor_engine.activations import sqrt_softplus
+from tensor_engine.primitives.grouped import grouped_linear
+from tensor_engine.primitives.hyper_residual import hyper_residual
+from tensor_engine.primitives.keymask import keymask, objective
+from tensor_engine.primitives.mix import mix
+from tensor_engine.primitives.pool import pool
+from tensor_engine.primitives.route import route
+from tensor_engine.primitives.sink_softmax import sink_softmax
+from tensor_engine.primitives.sinkhorn import sinkhorn
+
+STREAMS = 4
+HEAD_DIM = 16
+INDEX_DIM = 8
+INDEX_HEADS = 2
+WINDOW = 8
+GROUPS = 2           # output-projection groups
+
+
+class HyperConnection(nn.Module):
+    """One mHC sublayer's read A = sigmoid(.) + eps, write C = 2 sigmoid(.) and Sinkhorn mixing B (V4 §2.2)."""
+
+    def __init__(self, n: int, d: int):
+        super().__init__()
+        self.n, self.nd = n, n * d
+        self.fn = nn.Linear(n * d, (2 + n) * n, bias=False)
+        self.alpha_pre, self.alpha_post, self.alpha_res = (nn.Parameter(torch.full((1,), 0.01)) for _ in range(3))
+        self.base_pre, self.base_post = nn.Parameter(torch.zeros(n)), nn.Parameter(torch.zeros(n))
+        self.base_res = nn.Parameter(torch.zeros(n, n))
+
+    def forward(self, X):
+        B, T, n = X.shape[0], X.shape[1], self.n
+        mixes = self.fn(F.rms_norm(X.flatten(-2), (self.nd,)))
+        pre = torch.sigmoid(mixes[..., :n] * self.alpha_pre + self.base_pre) + 1e-6
+        post = 2 * torch.sigmoid(mixes[..., n:2 * n] * self.alpha_post + self.base_post)
+        res = mixes[..., 2 * n:].reshape(B, T, n, n) * self.alpha_res + self.base_res
+        return pre, post, sinkhorn(res)
+
+
+class MoE(nn.Module):
+    """DeepSeekMoE: sqrt(softplus) router, top-k normalised x route_scale, SwiGLU experts, one shared expert."""
+
+    def __init__(self, d: int, experts: int, k: int = 2, scale: float = 1.5):
+        super().__init__()
+        ff = d // 2
+        self.router = nn.Linear(d, experts, bias=False)
+        self.w_gate = nn.Parameter(torch.randn(experts, ff, d) / d ** 0.5)
+        self.w_up = nn.Parameter(torch.randn(experts, ff, d) / d ** 0.5)
+        self.w_down = nn.Parameter(torch.randn(experts, d, ff) / ff ** 0.5)
+        self.register_buffer("balance", torch.zeros(experts))
+        self.shared_gate = nn.Linear(d, ff, bias=False)
+        self.shared_up = nn.Linear(d, ff, bias=False)
+        self.shared_down = nn.Linear(ff, d, bias=False)
+        self.k, self.scale = k, scale
+
+    def forward(self, x):
+        scores = sqrt_softplus(self.router(x))
+        hidden = F.silu(grouped_linear(x, self.w_gate)) * grouped_linear(x, self.w_up)
+        routed = route(scores, grouped_linear(hidden, self.w_down, batched=True), self.k, normalize=True,
+                       scale=self.scale, bias=self.balance)
+        return routed + self.shared_down(F.silu(self.shared_gate(x)) * self.shared_up(x))
+
+
+class GroupedOutput(nn.Module):
+    """V4's grouped output projection: the heads split into groups, each group's concatenated head outputs projected
+    by its own matrix to rank r (no nonlinearity), the groups concatenated and projected to the model width."""
+
+    def __init__(self, heads: int, d: int, groups: int = GROUPS):
+        super().__init__()
+        self.groups, per = groups, heads * HEAD_DIM // groups
+        rank = max(d // 4, 8)
+        self.wo_a = nn.Parameter(torch.randn(groups, rank, per) / per ** 0.5)
+        self.wo_b = nn.Linear(groups * rank, d, bias=False)
+
+    def forward(self, y):                   # y: (B, T, heads * HEAD_DIM)
+        B, T = y.shape[0], y.shape[1]
+        z = grouped_linear(y.view(B, T, self.groups, -1), self.wo_a, batched=True)
+        return self.wo_b(z.reshape(B, T, -1))
+
+
+class Indexer(nn.Module):
+    """The lightning indexer: I_ts = sum_h w_th ReLU(q_th . k_s), its keys the compressed entries of its own pooled
+    projection (V4) or a projection of the main compressed KV (V4.1); input detached, scores restricted to complete
+    earlier blocks and fed to an objective of their own."""
+
+    def __init__(self, latent: int, d: int, own_keys: bool, ratio: int):
+        super().__init__()
+        self.wq = nn.Linear(latent, INDEX_HEADS * INDEX_DIM, bias=False)
+        self.weights = nn.Linear(d, INDEX_HEADS, bias=False)
+        self.ratio, self.own_keys = ratio, own_keys
+        if own_keys:
+            self.wk = nn.Linear(d, INDEX_DIM, bias=False)
+            self.wgate = nn.Linear(d, INDEX_DIM, bias=False)
+        else:
+            self.wk = nn.Linear(HEAD_DIM, INDEX_DIM, bias=False)
+
+    def forward(self, qr, x, kv_c):
+        B, T = x.shape[0], x.shape[1]
+        q = F.rms_norm(self.wq(qr.detach()).view(B, T, INDEX_HEADS, INDEX_DIM), (INDEX_DIM,)).transpose(1, 2)
+        if self.own_keys:
+            xd = x.detach()
+            k = F.rms_norm(pool(self.wk(xd), self.wgate(xd), self.ratio), (INDEX_DIM,))
+        else:
+            k = F.rms_norm(self.wk(kv_c.detach()), (INDEX_DIM,))
+        scores = (q @ k[:, None].transpose(-1, -2) * INDEX_DIM ** -0.5).relu()        # (B, H_I, T, T_c)
+        w = self.weights(x.detach())                                                   # (B, T, H_I)
+        index = mix(w[:, :, None, :], scores.permute(0, 2, 3, 1))                      # (B, T, T_c)
+        if self.ratio > 1:
+            index = keymask(index, "blocks", block=self.ratio)
+        return objective(index)
+
+
+class CompressedAttention(nn.Module):
+    """One attention sublayer (see the module docstring). ``ratio``: compression ratio (1: the raw positions);
+    ``topk``: the number of compressed entries the indexer selects (None: all visible ones, HCA); ``overlap`` and
+    ``bias``: V4 CSA's overlapped pooling and positional bias; ``index_own_keys``: V4's indexer with its own pooled
+    keys (else V4.1's projection of the main compressed KV); ``external_kv``: the compressed KV is given (V4.1's
+    decoder: projected once from the encoder's final state)."""
+
+    def __init__(self, d: int, ratio: int, topk: int | None, overlap: bool = False, bias: bool = False,
+                 index_own_keys: bool = True, external_kv: bool = False):
+        super().__init__()
+        self.heads = d // HEAD_DIM
+        latent = d // 2
+        self.ratio, self.topk, self.overlap, self.external = ratio, topk, overlap, external_kv
+        self.wq_a, self.q_norm = nn.Linear(d, latent, bias=False), nn.RMSNorm(latent)
+        self.wq_b = nn.Linear(latent, self.heads * HEAD_DIM, bias=False)
+        self.wkv, self.kv_norm = nn.Linear(d, HEAD_DIM, bias=False), nn.RMSNorm(HEAD_DIM)
+        if not external_kv:
+            coff = 2 if overlap else 1
+            self.wkv_c = nn.Linear(d, coff * HEAD_DIM, bias=False)
+            self.wgate_c = nn.Linear(d, coff * HEAD_DIM, bias=False)
+            self.ape = nn.Parameter(torch.zeros(ratio, coff * HEAD_DIM)) if bias else None
+            self.c_norm = nn.RMSNorm(HEAD_DIM)
+        self.indexer = Indexer(latent, d, index_own_keys, ratio) if topk is not None else None
+        self.sink = nn.Parameter(torch.zeros(self.heads))
+        self.out = GroupedOutput(self.heads, d)
+
+    def forward(self, x, kv_c=None):
+        B, T, _ = x.shape
+        qr = self.q_norm(self.wq_a(x))
+        q = F.rms_norm(self.wq_b(qr).view(B, T, self.heads, HEAD_DIM), (HEAD_DIM,)).transpose(1, 2)
+        kv = self.kv_norm(self.wkv(x))
+        if not self.external:
+            kv_c = self.c_norm(pool(self.wkv_c(x), self.wgate_c(x), self.ratio, self.ape, overlap=self.overlap))
+        scale = HEAD_DIM ** -0.5
+        near = keymask(q @ kv[:, None].transpose(-1, -2) * scale, "window", count=WINDOW)
+        far = q @ kv_c[:, None].transpose(-1, -2) * scale
+        if self.indexer is not None:
+            index = self.indexer(qr, x, kv_c)
+            far = keymask(far, "topk", count=self.topk, selector=index)
+        else:
+            far = keymask(far, "blocks", block=self.ratio)
+        probs = sink_softmax(torch.cat([near, far], dim=-1), self.sink)
+        values = torch.cat([kv, kv_c], dim=1)[:, None]
+        y = (probs @ values).transpose(1, 2).reshape(B, T, self.heads * HEAD_DIM)
+        return self.out(y)
+
+
+class Sublayer(nn.Module):
+    """One mHC sublayer: X' = B X + C (x) F(norm(A X))."""
+
+    def __init__(self, d: int, body: nn.Module):
+        super().__init__()
+        self.hc, self.norm, self.body = HyperConnection(STREAMS, d), nn.RMSNorm(d), body
+
+    def forward(self, X, *extra):
+        pre, post, comb = self.hc(X)
+        return hyper_residual(X, comb, post, self.body(self.norm(mix(pre, X)), *extra))
+
+
+class V4Block(nn.Module):
+    """A CSA layer and an HCA layer (V4 alternates them), each an attention and a MoE mHC sublayer."""
+
+    def __init__(self, d: int, experts: int):
+        super().__init__()
+        self.csa = Sublayer(d, CompressedAttention(d, ratio=4, topk=2, overlap=True, bias=True))
+        self.moe1 = Sublayer(d, MoE(d, experts))
+        self.hca = Sublayer(d, CompressedAttention(d, ratio=16, topk=None, bias=True))
+        self.moe2 = Sublayer(d, MoE(d, experts))
+
+    def forward(self, X):
+        return self.moe2(self.hca(self.moe1(self.csa(X))))
+
+
+class Collapse(nn.Module):
+    """The streams collapsed by a sigmoid-weighted mix (V4's hc_head)."""
+
+    def __init__(self, d: int):
+        super().__init__()
+        self.nd = STREAMS * d
+        self.fn = nn.Linear(STREAMS * d, STREAMS, bias=False)
+        self.alpha = nn.Parameter(torch.full((1,), 0.01))
+        self.base = nn.Parameter(torch.zeros(STREAMS))
+
+    def forward(self, X):
+        pre = torch.sigmoid(self.fn(F.rms_norm(X.flatten(-2), (self.nd,))) * self.alpha + self.base) + 1e-6
+        return mix(pre, X)
+
+
+class DeepSeekV4(nn.Module):
+    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, width)
+        self.blocks = nn.ModuleList([V4Block(width, experts) for _ in range(depth)])
+        self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, STREAMS, -1)
+        for block in self.blocks:
+            X = block(X)
+        return self.head(self.norm(self.collapse(X)))
+
+
+# ----- DeepSeek-V4.1-Flash: causal encoder-decoder with CSA2 and cross-layer KV reuse --------------------------------
+
+class V41EncoderBlock(nn.Module):
+    def __init__(self, d: int, experts: int):
+        super().__init__()
+        self.attn = Sublayer(d, CompressedAttention(d, ratio=2, topk=4, index_own_keys=False))
+        self.moe = Sublayer(d, MoE(d, experts))
+
+    def forward(self, X):
+        return self.moe(self.attn(X))
+
+
+class V41DecoderBlock(nn.Module):
+    """A decoder layer: its own window over its own KV, and the top-k of the shared global KV (projected once from the
+    final encoder state) chosen by its own indexer query (CSA2 "Reindex")."""
+
+    def __init__(self, d: int, experts: int):
+        super().__init__()
+        self.attn = Sublayer(d, CompressedAttention(d, ratio=1, topk=8, index_own_keys=False, external_kv=True))
+        self.moe = Sublayer(d, MoE(d, experts))
+
+    def forward(self, X, kv_global):
+        return self.moe(self.attn(X, kv_global))
+
+
+class DeepSeekV41(nn.Module):
+    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, width)
+        self.enc = nn.ModuleList([V41EncoderBlock(width, experts) for _ in range(depth)])
+        self.enc_collapse, self.enc_norm = Collapse(width), nn.RMSNorm(width)
+        self.wkv_global, self.kv_global_norm = nn.Linear(width, HEAD_DIM, bias=False), nn.RMSNorm(HEAD_DIM)
+        self.dec = nn.ModuleList([V41DecoderBlock(width, experts) for _ in range(depth)])
+        self.collapse, self.norm = Collapse(width), nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        X = self.embed(idx).unsqueeze(2).expand(-1, -1, STREAMS, -1)
+        for block in self.enc:
+            X = block(X)
+        kv_global = self.kv_global_norm(self.wkv_global(self.enc_norm(self.enc_collapse(X))))
+        for block in self.dec:
+            X = block(X, kv_global)
+        return self.head(self.norm(self.collapse(X)))

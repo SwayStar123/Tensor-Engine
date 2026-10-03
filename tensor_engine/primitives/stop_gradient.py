@@ -1,0 +1,96 @@
+"""stop_gradient: the identity forward, no gradient backward (torch's ``detach``).
+
+Its output is its input (scale, change and noise pass through unchanged), but nothing upstream receives a gradient
+through it: what it feeds is trained only by objectives reaching its own parameters. General: an auxiliary head
+trained on detached features (DeepSeek-V3.2's lightning indexer, trained by a KL loss on a detached input; probes;
+MTP-style heads that must not train the trunk), target networks and stop-gradient branches (BYOL, SimSiam, EMA
+teachers), straight-through tricks. The frontend traces ``x.detach()`` (and `stop_gradient`) to it.
+
+No claim: every rule is the identity (``passthrough``) or empty (the backward).
+"""
+from __future__ import annotations
+
+from .. import rules
+from ..graph import Graph, Tensor
+from .base import Primitive
+
+
+class StopGradient(Primitive):
+    kind = "stop_gradient"
+
+    claims = ()
+
+    builders = ("stop_gradient",)
+
+    @staticmethod
+    def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
+        """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""
+        return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
+
+    # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        return [xs[0]]
+
+    def delta(self, op, xs, dxs, p, ctx):
+        return rules._keep(dxs[0])
+
+    def backward(self, op, xs, g, p, factor, a):
+        return []                           # no gradient reaches the input through this op
+
+    def carried(self, op):
+        return op.inputs
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        return ins[0]
+
+    # ----- structural zeros ------------------------------------------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0]
+
+    def backward_zero(self, op, z, pz):
+        return [True], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return any(d)
+
+    def init_parity(self, op, xs, sweep):
+        return xs[0]
+
+    # ----- execution -------------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        return xs[0].detach()
+
+    def predict(self, op, xs, ctx):
+        return xs[0]
+
+    # ----- frontend --------------------------------------------------------------------------------------------------
+    def traced(self):
+        return (stop_gradient,)
+
+    def trace(self, builder, node, args):
+        from ..frontend import Value
+        x = args[0]
+        return Value(builder.g.stop_gradient(x.tensor, node.name), list(x.axes))
+
+    # ----- validation ------------------------------------------------------------------------------------------------
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        base = {"feats": 16, "d": 32, "probe": 8, "classes": 8}
+        return ConformanceCase(conformance_graph, kwargs=(("base", base), ("seq", 8), ("batch", 2)))
+
+
+def conformance_graph() -> Graph:
+    """A trunk read out by a loss, and an auxiliary head on its detached features with an objective of its own: the
+    trunk's gradients are the main loss's only."""
+    g = Graph()
+    feats, d, probe = g.dim("feats"), g.dim("d", width=1), g.dim("probe")
+    h = g.act(g.linear(g.input("x", feats, encoding="dense"), d, "W_in"), "relu", "h")
+    g.loss(g.linear(g.linear(h, d, "W_hidden"), g.dim("classes"), "W_out"))
+    g.loss(g.linear(g.act(g.linear(g.stop_gradient(h, "h_detached"), d, "W_probe"), "relu", "probe_h"), probe,
+                    "W_probe_out"))
+    return g
+
+
+def stop_gradient(x):
+    """``x`` with no gradient flowing back through it (`StopGradient`; torch's ``x.detach()``)."""
+    return x.detach()

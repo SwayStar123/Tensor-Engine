@@ -37,6 +37,9 @@ class Gain(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=xs[0], mean=ONE, noise=ONE), a)
 
+    def homogeneous(self, op):
+        return (0, "param")  # x * w
+
     def carried(self, op):
         return op.inputs
 

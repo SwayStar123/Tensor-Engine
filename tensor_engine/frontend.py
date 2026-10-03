@@ -21,7 +21,10 @@ concatenation, concatenation along positions, and repeat_interleave of heads (gr
 parameters used directly as broadcast gains (e.g. a per-head temperature, a lerp factor), added biases or
 position tables, or CLS tokens; offsets (``1 + x``, an eps, a fixed table); F.rms_norm and F.normalize
 (unit-L2); reshapes that fold positions into features and back (token merge / split, patching); matmul with
-a fixed buffer (Fourier features). Anything else raises an error naming the op.
+a fixed buffer (Fourier features); copies along a new feature axis (unsqueeze + expand / repeat /
+repeat_interleave: a stream copied into n streams, one key shared by every head); the plain functions primitives
+trace (`Primitive.traced`, e.g. mix, sinkhorn and hyper_residual for multi-stream residuals: inside a stack a
+traced stream update's first argument is the stream). Anything else raises an error naming the op.
 
 Depth: a residual stack is a module prefix whose blocks repeat, with the depth axis it grows along,
 e.g. {"h": "depth"} or HDiT's {"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}. Found by
@@ -94,7 +97,7 @@ ACTIVATION_METHODS = traced_methods()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
 IDENTITY_MODULES = (nn.Dropout,)
 IDENTITY_FUNCTIONS = {F.dropout}
-IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone", "detach"}
+IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -216,7 +219,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     axes = {a: v for a, v in axes.items() if a not in found.values()}
     stacks = {**found, **(stacks or {})}
     models = [built[None]] + [built[a] for a in axes]
-    gms = [fx.symbolic_trace(m) for m in models]
+    gms = [_symbolic_trace(m) for m in models]
     records = []
     for m, gm in zip(models, gms):
         rec = _Recorder(gm)
@@ -226,6 +229,24 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.run()
     return builder.result
+
+
+def _leaf_functions() -> dict:
+    """The plain Python functions the tracer keeps as single nodes: those a primitive traces (`Primitive.traced`) and
+    activations defined as Python functions (`activations.ACTIVATIONS`, e.g. a composite router score)."""
+    import types
+    from .primitives import traced_functions
+    leaves = dict(traced_functions())
+    for fn in ACTIVATION_FUNCTIONS:
+        if isinstance(fn, types.FunctionType):
+            leaves.setdefault(fn, None)
+    return leaves
+
+
+def _symbolic_trace(m: nn.Module) -> fx.GraphModule:
+    """torch.fx tracing with the frontend's leaf functions autowrapped wherever the model's code calls them."""
+    tracer = fx.Tracer(autowrap_functions=tuple(_leaf_functions()))
+    return fx.GraphModule(m, tracer.trace(m))
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
@@ -351,7 +372,9 @@ class _Builder:
 
     def find_stream_inputs(self, nodes) -> None:
         """For each stack, the node whose value enters it as the residual stream: the operand of
-        the stack's first residual add that is computed outside the stack."""
+        the stack's first stream update that is computed outside the stack (a residual add, or a call of a
+        traced function whose primitive updates a stream, its stream being its first argument)."""
+        leaves = _leaf_functions()
         for n in nodes:
             prefix = self.stack_of(n)
             if prefix is None or prefix in self.stream_input:
@@ -360,21 +383,37 @@ class _Builder:
                 outside = [a for a in n.args if isinstance(a, fx.Node) and self.stack_of(a) != prefix]
                 if len(outside) == 1:
                     self.stream_input[prefix] = outside[0].name
+            elif n.op == "call_function" and getattr(leaves.get(n.target), "stream_role", None) == "update":
+                stream = n.args[0] if n.args else None
+                if isinstance(stream, fx.Node) and self.stack_of(stream) != prefix:
+                    self.stream_input[prefix] = stream.name
         missing = set(self.stacks) - set(self.stream_input)
         if missing:
             raise FrontendError(f"no residual add found in stacks {sorted(missing)}")
 
     def stream(self, prefix: str, x: Value) -> Value:
+        """The stack's stream, started at its first read: a stream start op on ``x`` with the stack's depth axis, or
+        ``x`` itself when it already starts a stream nothing updates yet (a traced stream-start function, e.g. a
+        depth stack), which then takes the stack's depth."""
         if prefix not in self.streams:
             depth = Mono.of(**{self.stacks[prefix]: 1})
-            self.streams[prefix] = Value(self.g.stream(x.tensor, f"{prefix}.stream", depth=depth), x.axes)
+            producer = x.tensor.producer
+            if producer is not None and of(producer).stream_role == "start" and not self._updated(x.tensor):
+                producer.attrs["depth"] = depth
+                self.streams[prefix] = x
+            else:
+                self.streams[prefix] = Value(self.g.stream(x.tensor, f"{prefix}.stream", depth=depth), x.axes)
         return self.streams[prefix]
 
+    def _updated(self, start: Tensor) -> bool:
+        """Whether some stream op already updates the stream ``start`` starts."""
+        return any(of(op).stream_role == "update" and Graph.stream_of(op.output) is start for op in self.g.ops)
+
     def is_stream(self, v, prefix: str) -> bool:
-        if not isinstance(v, Value) or v.tensor is None:
+        if not isinstance(v, Value) or v.tensor is None or prefix not in self.streams:
             return False
         try:
-            return Graph.stream_of(v.tensor).name == f"{prefix}.stream"
+            return Graph.stream_of(v.tensor) is self.streams[prefix].tensor
         except ValueError:
             return False
 
@@ -566,12 +605,17 @@ class _Builder:
             x, name = args[0], n1.args[1]
             self.traced.multiplier_names.append(name)
             return Value(self.g.scale(x.tensor, None, name=name, free_axes=tuple(self.axes)), x.axes)
+        primitive = _leaf_functions().get(t) if n1.op == "call_function" else None
+        if primitive is not None:                   # a function a primitive traces (`Primitive.traced`)
+            return primitive.trace(self, n1, args)
         if t in ACTIVATION_FUNCTIONS:
             return Value(self.g.act(args[0].tensor, ACTIVATION_FUNCTIONS[t], n1.name), args[0].axes)
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
         if t in IDENTITY_FUNCTIONS or (n1.op == "call_method" and t in IDENTITY_METHODS):
             return args[0]
+        if (n1.op == "call_method" and t == "detach") or t is torch.detach:
+            return Value(self.g.stop_gradient(args[0].tensor, n1.name), list(args[0].axes))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
         if shifted is not None:      # exactly an activation of a shifted input, e.g. cos(x) = sin(x + pi/2)
             x = self.g.offset(args[0].tensor, n1.name + "_shift", value=shifted.shift)
@@ -635,6 +679,8 @@ class _Builder:
             axes = list(args[0].axes)
             axes.insert(dim % (len(axes) + 1), Axis("pos"))       # a size-1 axis, as indexing with None
             return replace(args[0], axes=axes)
+        if n1.op == "call_method" and t in ("expand", "repeat") and args[0].kind == "float":
+            return self.copies(n1, args[0])
         if n1.op == "call_method" and t == "expand" and args[0].kind == "ids":
             # ids repeated along new leading (batch) axes or size-1 axes: still the same ids per position
             new = len(self.shapes(n1)[0]) - len(args[0].axes)
@@ -840,13 +886,23 @@ class _Builder:
         # producing scores over (query position, key position).
         if a.axes[-1].role == "feat" and b.axes[-2].role == "feat" and b.axes[-1].role == "pos":
             q_dims, k_dims = self.feat_dims(a.axes), self.feat_dims(b.axes)
+            k = b.tensor
             if q_dims != k_dims:
-                raise FrontendError(f"{n.name}: q and k have different features")
-            y = self.g.contract(a.tensor, b.tensor, over=a.axes[-1].dim, name=n.name)
+                if not k_dims or q_dims[len(q_dims) - len(k_dims):] != k_dims:
+                    raise FrontendError(f"{n.name}: q and k have different features")
+                # keys broadcast over q's leading features (multi-query attention: one key head shared by every
+                # query head): copies of the keys, whose gradient sums over them
+                k = self.g.expand(k, q_dims, n.name + "_shared_keys")
+            y = self.g.contract(a.tensor, k, over=a.axes[-1].dim, name=n.name)
             return Value(y, a.axes[:-1] + [Axis("pos")])
         # probs @ v: sums over key positions
         if a.axes[-1].role == "pos" and b.axes[-2].role == "pos":
             probs, v = a, b
+            p_dims, v_dims = self.feat_dims(probs.axes), self.feat_dims(v.axes)
+            if v_dims[:len(p_dims)] != p_dims:
+                # values broadcast over the weights' features (multi-query attention: one value head shared)
+                values = self.g.expand(v.tensor, p_dims + v_dims, n.name + "_shared_values")
+                return Value(self.g.attend(probs.tensor, values, n.name), probs.axes[:-1] + [v.axes[-1]])
             return Value(self.g.attend(probs.tensor, v.tensor, n.name), v.axes)
         raise FrontendError(f"{n.name}: unsupported matmul pattern")
 
@@ -1000,8 +1056,40 @@ class _Builder:
         return Value(self.g.concat([p.tensor for p in parts], self.feat_dims(axes), n.name), axes)
 
     def repeat(self, n, x: Value) -> Value:
-        axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat" else a for k, a in enumerate(x.axes)]
+        """repeat_interleave: repeated features keep their axis (a larger feature dim, e.g. grouped-query attention's
+        key / value heads); a size-1 axis repeated is a new axis of copies (`copy_axis`)."""
+        axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
+                else self.copy_axis(n, x, k) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
+                for k, a in enumerate(x.axes)]
         return Value(self.g.expand(x.tensor, self.feat_dims(axes), n.name), axes)
+
+    def copies(self, n, x: Value) -> Value:
+        """Tensor.expand / Tensor.repeat of a float tensor: size-1 axes (from unsqueeze or None indexing) copied to
+        more entries become new feature axes of copies (`Graph.expand`), e.g. a residual stream copied into n
+        streams, or one key per position shared by every head; other axes must keep their sizes."""
+        if len(self.shapes(n.args[0])[0]) != len(self.shapes(n)[0]):
+            raise FrontendError(f"{n.name}: expand / repeat that adds leading axes to a float tensor is not supported")
+        axes = list(x.axes)
+        for k, a in enumerate(x.axes):
+            if self.sizes(n.args[0], k) != self.sizes(n, k):
+                if a.role == "feat":
+                    raise FrontendError(f"{n.name}: Tensor.repeat tiles a feature axis (not each feature's copies); "
+                                        "use repeat_interleave")
+                axes[k] = self.copy_axis(n, x, k)
+        new = self.feat_dims(axes)
+        if new == self.feat_dims(x.axes):
+            return replace(x, axes=axes)
+        return Value(self.g.expand(x.tensor, new, n.name), axes)
+
+    def copy_axis(self, n, x: Value, k: int) -> Axis:
+        """The feature axis that a size-1 axis ``k`` of ``x`` copied to more entries becomes. A position axis must
+        precede it and only feature axes follow it (else it could be copies over positions, which are implicit)."""
+        if any(s != 1 for s in self.sizes(n.args[0], k)):
+            raise FrontendError(f"{n.name}: only size-1 axes can be copied into new axes")
+        if not any(a.role == "pos" for a in x.axes[:k]) or any(a.role != "feat" for a in x.axes[k + 1:]):
+            raise FrontendError(f"{n.name}: copies along axis {k} are ambiguous (positions or features?); copy along "
+                                "a size-1 axis placed after the position axes, among the features")
+        return Axis("feat", self.dim(*self.sizes(n, k)))
 
     def index(self, n, x: Value, index) -> Value:
         """Tensor indexing: None inserts a (size-1, position) axis, an int drops a position axis,

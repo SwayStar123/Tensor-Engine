@@ -37,6 +37,8 @@ from . import (act_lower, adam_limit, attention, calculus, coefficients, composi
                linear, muon_limit, nonsmooth, norm, pairing, positivity, programs, rates, rulecheck, schedules, solver,
                stability, steps, sums, updates)
 from . import dropout
+from . import recurrence
+from . import depthmix
 # round 4
 from . import (adam_batch, adam_relu, attention_limit, batch_limit, erf_bridge, muon_batch, norm_limit,
                rates_pair, residual_limit, stable_degree, training_noatom)
@@ -47,6 +49,8 @@ from . import attention_heads, prenorm_limit, trained_attention, trained_deep
 from . import trained_stack
 # T3
 from . import adam_positions
+# frontier architectures
+from . import compression, routing, streammix, update_norms
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -72,6 +76,8 @@ from .steps import *              # noqa: F401,F403
 from .sums import *               # noqa: F401,F403
 from .updates import *            # noqa: F401,F403
 from .dropout import *  # noqa: F401,F403
+from .recurrence import *  # noqa: F401,F403
+from .depthmix import *  # noqa: F401,F403
 from .adam_batch import *  # noqa: F401,F403
 from .adam_relu import *  # noqa: F401,F403
 from .attention_limit import *  # noqa: F401,F403
@@ -92,6 +98,10 @@ from .trained_attention import *  # noqa: F401,F403
 from .trained_deep import *  # noqa: F401,F403
 from .trained_stack import *  # noqa: F401,F403
 from .adam_positions import *  # noqa: F401,F403
+from .streammix import *  # noqa: F401,F403
+from .routing import *  # noqa: F401,F403
+from .update_norms import *  # noqa: F401,F403
+from .compression import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -101,8 +111,11 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
                              update_actions, trained_rules, rule_bundles,
                              trained_deep, trained_attention, prenorm_limit, attention_heads, trained_stack,
-                             adam_positions)}
+                             adam_positions, recurrence, streammix, routing, update_norms, compression, depthmix)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
+# an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
+for _m in AREAS.values():
+    positivity.ATTAINS.update(getattr(_m, "ATTAINS_ENTRIES", {}))
 AREA_OF = {c.name: area for area, m in AREAS.items() for c in m.CLAIMS}
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")

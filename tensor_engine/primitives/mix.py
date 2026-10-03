@@ -1,0 +1,212 @@
+"""mix: a data-dependent weighted sum over one dim, y[..., *rest] = scale * sum_i w[..., i] x[..., i, *rest].
+
+The weights are an activation with the summed dims only (one weight per position and term), the values carry the
+summed dims followed by the rest. Uses: reading a multi-stream residual (mHC's A X, the output head's collapse of the
+streams), a head sum with learned per-position weights (the lightning indexer's I = sum_h w_h ReLU(q_h . k)), any
+gated mixture of a fixed number of candidate vectors. With ``keys`` the values are per (query, key) pair of positions
+(e.g. attention scores) while the weights are per query position: the executor broadcasts each weight over the keys,
+and the weights' gradient also sums over them.
+
+Theory: a sum of n = size(over) terms of scale weight + x. At init it is coherent (a law-of-large-numbers sum) when
+the weights and the values share a random source, else orthogonal terms (CLT), decided by the provenance analysis as
+for a contraction (`provenance`, `Assumptions.init_coherent`); for a fixed n both readings differ by a constant only.
+Changes of the weights or values are aligned with what they mix in training (activation_alignment); the weights'
+gradient sums g x over the values' other coordinates (CLT at init, aligned in training), the values' gradient is
+scale w g.
+"""
+from __future__ import annotations
+
+import math
+
+from .. import provenance, rules
+from ..assumptions import Coherence, GradientScale, Stated
+from ..claims import COEFFICIENT_GRADIENT, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP
+from ..exponents import ONE, Mono, mono_max
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
+from .base import Primitive
+
+ORTHOGONAL_TERMS = Stated(
+    "orthogonal mixed terms",
+    "a weighted sum read as not coherent at init (the weights' and values' product odd under some random source) "
+    "takes its terms w_i x_i pairwise orthogonal (E[w_i x_i w_j x_j] = 0 for i != j, claims.WEIGHTED_SUM_ORTHOGONAL), "
+    "as a contraction takes its coordinates; the parity analysis shows only E[w_i x_i] = 0, and terms built from "
+    "rows of one random matrix are orthogonal, others need not be")
+
+GRADIENT_INDEPENDENCE = Stated(
+    "coefficient-gradient independence",
+    "the gradient of a coefficient (a mix weight, a multi-stream mixing or write entry) is read with the output "
+    "gradient fixed, independent of the noise of the vector it multiplies (claims.COEFFICIENT_GRADIENT); in training "
+    "the two are correlated, which the aligned (training) reading takes as complete alignment")
+
+
+def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False):
+    """The executed weighted sum: w (B, T, *over), x (B, T, *over, *rest) or, with ``pairs``, x (B, Tq, Tk, *over,
+    *rest) with w broadcast over the keys -> (B, T[, Tk], *rest)."""
+    if pairs:
+        w = w.unsqueeze(2)
+    extra = x.dim() - w.dim()
+    w = w.reshape(*w.shape, *([1] * extra))
+    summed = tuple(range(w.dim() - extra - n_over, w.dim() - extra))
+    return (w * x).sum(dim=summed) * factor
+
+
+def mix(weights, values):
+    """torch-level weighted sum over the weights' last dim: weights (..., n), values (..., n, *rest), the leading dims
+    broadcast (same count), -> (..., *rest). E.g. reading n residual streams: mix(a, X) with a (B, T, n), X (B, T, n,
+    d); a per-query head sum over (query, key) scores: mix(w[:, :, None, :], scores) with scores (B, Tq, Tk, H)."""
+    extra = values.dim() - weights.dim()
+    w = weights.reshape(*weights.shape, *([1] * extra))
+    return (w * values).sum(dim=weights.dim() - 1)
+
+
+class Mix(Primitive):
+    kind = "mix"
+    assumes = (ORTHOGONAL_TERMS, GRADIENT_INDEPENDENCE)
+    output_factor = True
+
+    claims = ("WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL", "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_VJP")
+    # its change: `rules._product_delta` (claims.MUL_DELTA)
+
+    builders = ("mix",)
+
+    @staticmethod
+    def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
+            scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, keys: Mono | None = None) -> Tensor:
+        """``scale * sum_i weights[i] * values[i, ...]`` over ``over`` (the weights' dims, a prefix of the values').
+        ``keys``: the values are per (query, key) pair of positions (keys of them) while the weights are per query
+        position (default None: both per position). ``scale=None``: a free multiplier for the engine to derive,
+        varying only along ``free_axes``."""
+        over = as_dims(over)
+        if weights.dims != over:
+            raise ValueError(f"mix {name}: the weights' dims {weights.dims} must be the summed dims {over}")
+        if values.dims[:len(over)] != over:
+            raise ValueError(f"mix {name}: the summed dims {over} must prefix the values' dims {values.dims}")
+        return graph._op(Mix.kind, (weights, values), values.dims[len(over):], name, over=over, factor=scale,
+                         free_axes=free_axes, keys=keys)
+
+    # ----- theory --------------------------------------------------------------------------------------------------
+    def forward(self, op, xs, p, ctx):
+        # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum
+        # (claims.WEIGHTED_SUM_COHERENT); otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
+        coherent = op.output.name in (ctx.assumptions.init_coherent or ())
+        claim = WEIGHTED_SUM_COHERENT if coherent else WEIGHTED_SUM_ORTHOGONAL
+        return claim.exponent(size=total_size(op.attrs["over"]), weight=xs[0], x=xs[1], factor=ctx.factor(op))
+
+    def delta(self, op, xs, dxs, p, ctx):
+        # learned changes of the weights or values are aligned with what they mix (activation_alignment)
+        gain = rules.aligned_gain(total_size(op.attrs["over"]), ctx.assumptions.activation_alignment) + ctx.factor(op)
+        return rules._product_delta(xs[0], dxs[0], xs[1], dxs[1], gain)
+
+    def backward(self, op, xs, g, p, factor, a):
+        # weights: dw_i = s sum_r g_r x_ir over the values' other coordinates (and the keys for pair values):
+        # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP)
+        count = _summed(op)
+        training = a.gradient_scale == GradientScale.TRAINING
+        common = -rules._effective_count(count, Coherence.ALIGNED if training else Coherence.INDEPENDENT) / 2
+        d_weights = COEFFICIENT_GRADIENT.exponent(grad=g, count=count, mean=xs[1] + common, noise=xs[1],
+                                                  factor=factor)
+        # values: dx_ir = s w_i g_r, exactly (claims.WEIGHTED_SUM_VJP)
+        d_values = WEIGHTED_SUM_VJP.exponent(grad=g, weight=xs[0], factor=factor)
+        return [mono_max(d_weights), mono_max(d_values)]
+
+    def carried(self, op):
+        return op.inputs[1:]                # the values' other coordinates
+
+    def own_through(self, op, ins, fwd, scales, ctx):
+        # an own component present in every term (copies) adds coherently: the weights' sum times it
+        x = ins[1]
+        return None if x is None else x + fwd[op.inputs[0]] + total_size(op.attrs["over"]) + ctx.factor(op)
+
+    # ----- structural zeros: s sum_i w_i x_i -----------------------------------------------------------------------
+    def forward_zero(self, op, z, pz):
+        return z[0] or z[1]
+
+    def backward_zero(self, op, z, pz):
+        return [z[1], z[0]], None
+
+    def changes(self, op, d, z0, z1, dp, pz0):
+        return (d[0] and not z1[1]) or (not z0[0] and d[1])     # dw x1 + w0 dx
+
+    # ----- parities and coherence --------------------------------------------------------------------------------
+    def init_parity(self, op, xs, sweep):
+        out = provenance.par_mul(xs[0], xs[1])                  # each term's parity, kept by the sum
+        if provenance.grows(op.attrs["over"]):
+            coherent = not provenance.odd_product(xs[0], xs[1])
+            if coherent:
+                shared = [k for k in provenance.shared_sources(xs[0], xs[1]) if not k.endswith(provenance.OWN)]
+                reason = "weights and values share " + (", ".join(shared) if shared else "no random source")
+            else:
+                reason = "odd under " + ", ".join(provenance.odd_sources(xs[0], xs[1]))
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, coherent, coherent,
+                                                                 reason))
+        return out
+
+    def change_coherence(self, op, trained, assumptions):
+        if not provenance.grows(op.attrs["over"]):
+            return None
+        w, x = op.inputs
+        derived = Coherence.ALIGNED if (trained[w.name] or trained[x.name]) else Coherence.INDEPENDENT
+        reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
+        return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
+                                          assumptions.activation_alignment, reason)
+
+    # ----- execution -----------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        return mix_values(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op), pairs=op.attrs.get("keys") is not None)
+
+    def predict(self, op, xs, ctx):
+        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
+        (streams that are copies) add coherently, up to sqrt(n) more."""
+        (rw, pw), (rx, px) = xs
+        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
+
+    # ----- the torch frontend --------------------------------------------------------------------------------------
+    def traced(self):
+        return (mix,)
+
+    def trace(self, builder, node, args):
+        from ..frontend import FrontendError, Value
+        weights, values = args[:2]
+        if weights.axes[-1].role != "feat":
+            raise FrontendError(f"{node.name}: mix sums over the weights' last axis, which must be a feature axis")
+        lead = len(weights.axes) - 1
+        over = weights.axes[-1].dim
+        if len(values.axes) <= lead or values.axes[lead].dim is not over \
+                or any(a.role != "feat" for a in values.axes[lead + 1:]):
+            raise FrontendError(f"{node.name}: mix weights (..., n) and values (..., n, *rest features) need the same "
+                                "leading axes, the summed axis at the same place")
+        # a weight broadcast (size 1) over a position axis of the values: values per (query, key) pair
+        w_node, v_node = node.args[0], node.args[1]
+        w_shape, v_shape = builder.shapes(w_node)[0], builder.shapes(v_node)[0]
+        pairs = [k for k in range(lead) if w_shape[k] == 1 and v_shape[k] > 1]
+        if any(values.axes[k].role == "feat" for k in pairs):
+            raise FrontendError(f"{node.name}: mix weights broadcast over a feature axis of the values")
+        keys = builder.g.seq if pairs else None
+        y = builder.g.mix(weights.tensor, values.tensor, over, node.name, keys=keys)
+        return Value(y, list(values.axes[:lead]) + list(values.axes[lead + 1:]))
+
+    # ----- validation ----------------------------------------------------------------------------------------------
+    def conformance_case(self):
+        from ..validate import ConformanceCase
+        return ConformanceCase(graph=_conformance_graph, axes=("width",), optimizers=("adam", "muon"),
+                               kwargs=(("base", {"vocab": 64, "d": 32, "n": 4, "m": 32}), ("ratios", (1, 2, 4, 8)),
+                                       ("batch", 2), ("seq", 4), ("seeds", 3), ("gradient_scale", "init")))
+
+
+def _summed(op) -> Mono:
+    """The coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values."""
+    count = total_size(op.inputs[1].dims) - total_size(op.attrs["over"])
+    keys = op.attrs.get("keys")
+    return count if keys is None else count + keys
+
+
+def _conformance_graph() -> Graph:
+    """Weights from a learned linear (one per term), values from another, mixed over a fixed n, read out."""
+    g = Graph()
+    vocab, d, n, m = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("m", width=1)
+    x = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    w = g.act(g.linear(x, n, "W_w"), "sigmoid", name="weights")
+    v = g.linear(x, (n, m), "W_v")
+    y = g.mix(w, v, n, "mix")
+    g.loss(g.linear(g.norm(y, "ln_y", gain=False), vocab, "head"))
+    return g

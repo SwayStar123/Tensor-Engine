@@ -54,7 +54,7 @@ import numpy as np
 from scipy.optimize import linprog
 
 from . import primitives, rules
-from .assumptions import Beta, GradientScale, Stated, Structure
+from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .param_geometry import ParamGeometry, param_geometry
@@ -304,21 +304,71 @@ def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[
     would take the value only the first block can afford (its input may not move, e.g. after frozen layers), capping
     the stream's change for the others: a lazy stack (docs/findings.md 2026-10-02). The maximised change must be one
     the stream's own update terms attain; `_solve` lowers it to the attained change if not. ``streams``: the streams
-    whose change is ordered (`derive` leaves them out where graph order already attains it: the same optimum)."""
+    whose change is ordered (`derive` leaves them out where graph order already attains it: the same optimum).
+
+    By the same argument, a block's parameters that act only on what earlier blocks wrote into the stream (e.g. a
+    multi-stream mixing, which moves the stream only through its deviation from its mean over streams:
+    `Primitive.deferred_inputs`) come after the block's write (its branch and multiplier) in the unrolled network:
+    they are ordered right after the op that writes."""
+    deferred = _deferred_params(graph)
+    late = {name for names in deferred.values() for name in names}
     order, seen = [], set()
+
+    def add(p) -> None:
+        if p.name not in zero:
+            order.append(Var("sigma", p.name))
+        if p.trainable:
+            order.append(Var("mu", p.name))
+
     for op in graph.ops:
         if primitives.of(op).stream_role == "start" and op.output.name in streams:
             order.append(Var("S", op.output.name))
         p = op.param
-        if p is not None and p.name not in seen:           # a shared parameter is ordered at its first use
+        if p is not None and p.name not in seen and p.name not in late:   # a shared parameter: at its first use
             seen.add(p.name)
-            if p.name not in zero:
-                order.append(Var("sigma", p.name))
-            if p.trainable:
-                order.append(Var("mu", p.name))
+            add(p)
         if "factor" in op.attrs and op.attrs["factor"] is None:
             order.append(Var("alpha", op.output.name))
+        for name in deferred.get(id(op), ()):
+            if name not in seen:
+                seen.add(name)
+                add(graph.params[name])
     return order
+
+
+def _deferred_params(graph: Graph) -> dict[int, list[str]]:
+    """id(op) -> the parameters ordered right after that op (`Primitive.deferred_inputs`): those upstream of its
+    deferred inputs within its stream's block and not upstream of its other inputs, in graph order."""
+    out: dict[int, list[str]] = {}
+    for op in graph.ops:
+        inputs = primitives.of(op).deferred_inputs(op)
+        if not inputs:
+            continue
+        from .roles import blocks                       # (roles imports the primitives, as this module does)
+        block = {id(o) for b in blocks(graph).values() for o in b.ops}
+        keep = _upstream_params([t for i, t in enumerate(op.inputs) if i not in inputs])
+        late = _upstream_params([op.inputs[i] for i in inputs], within=block) - keep
+        names: list[str] = []
+        for o in graph.ops:
+            if o.param is not None and o.param.name in late and o.param.name not in names:
+                names.append(o.param.name)
+        out[id(op)] = names
+    return out
+
+
+def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
+    """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
+    names, seen, todo = set(), set(), list(tensors)
+    while todo:
+        t = todo.pop()
+        op = t.producer
+        if op is None or id(op) in seen or (within is not None and id(op) not in within):
+            continue
+        seen.add(id(op))
+        if op.param is not None:
+            names.add(op.param.name)
+        todo.extend(op.inputs)
+    return names
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -530,7 +580,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
     scales (the rank caps of flat updates)."""
     from dataclasses import replace
-    return replace(assumptions, update_ranks=tuple((name, along_scale(m, rates)) for name, m in assumptions.update_ranks))
+    return replace(assumptions, update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
+                                                   for name, m in assumptions.update_ranks))   # `POSITIONS_RANK` as is
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
@@ -983,20 +1034,84 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
               ctx: _EvalContext) -> dict[Tensor, Mono | None]:
+    """Gradient scale of every tensor (the max of its consumers' contributions).
+
+    Two facts of the unrolled network that a representative block's single consumer does not show:
+    * a tensor computed outside a stream's block and read by an op inside it (e.g. a global KV read by every decoder
+      block, a conditioning vector read by every block) is read once per block: its gradient sums that op's
+      contribution over the stream's depth (`_repeated_reads`);
+    * every stream op's output stands for the stream at a typical layer, so it carries the stream's single gradient
+      (the largest over its stream ops; iterated to a fixed point, like the stream's change in `_propagate`): what
+      the representative block's consumers send to the stream reaches the stream's later ops too (e.g. a stream
+      update passing the stream's gradient on to the tensor it writes)."""
+    repeated = _repeated_reads(graph, ctx.assumptions)
+    stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
+    streams: dict[str, Mono] = {}
+    for _ in range(MAX_STREAM_ITERATIONS):
+        grad = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams)
+        updated: dict[str, Mono] = {}
+        for op, stream in stream_of.items():
+            values = [v for v in (updated.get(stream), grad[op.output]) if v is not None]
+            if values:
+                updated[stream] = mono_max(values)
+        if updated == streams:
+            return grad
+        streams = updated
+    ctx.issues.append(f"residual stream gradients did not reach a fixed point within {MAX_STREAM_ITERATIONS} sweeps: "
+                      f"{streams}")
+    return grad
+
+
+def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict):
+    """One reverse sweep of `_backward`, with the streams' gradients of the previous sweep (``streams``)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
     for t in graph.loss_inputs:
         contributions[t].append(ONE)   # d(loss)/d(logits) is O(1)
     grad: dict[Tensor, Mono | None] = {}
     for op in reversed(graph.ops):
-        g = mono_max(contributions[op.output])
+        typical = streams.get(stream_of[op]) if op in stream_of else None
+        g = mono_max(contributions[op.output] + ([typical] if typical is not None else []))
         grad[op.output] = g
         if g is None:
             continue
         p = scales[op.param.name] if op.param else None
         factor = ctx.factor(op) if "factor" in op.attrs else None
-        for t, gx in zip(op.inputs, rules.backward(op, [fwd[t] for t in op.inputs], g, p, factor, ctx.assumptions)):
-            contributions[t].append(gx)
+        gxs = rules.backward(op, [fwd[t] for t in op.inputs], g, p, factor, ctx.assumptions)
+        for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
+            gains = repeated.get((id(op), i))
+            contributions[t].extend([gx] if gains is None else [gx + gain for gain in gains])
     for t in graph.tensors.values():
         if t.producer is None:
             grad[t] = mono_max(contributions[t])
     return grad
+
+
+def _repeated_reads(graph: Graph, a: Assumptions) -> dict[tuple[int, int], list]:
+    """(id(op), input index) -> the gain terms of the sum over blocks, for every input of an op in a stream's block
+    (`roles.blocks`) that every copy of the block reads: a tensor computed outside the block that is not part of a
+    stream, or the stream itself when its start keeps every block's writes as entries that every later block reads
+    (`Primitive.keeps_history`, a depth stack) and the op reads it (is not a stream op). The executor runs the block
+    once per layer, every copy reading the same tensor (or entry), so its gradient sums the copies' contributions (the
+    multivariate chain rule). The sum's coherence is that of the copies' backward signals: independent at init
+    (``gradient_scale`` "init": each block's own random weights), else the depth coherence of the blocks' shared
+    direction (``depth_alignment``, diluted by the stream's dilution), as for the blocks' updates (`rules.sum_gains`,
+    claims.EQUICORRELATED_SUM). Any other stream tensor is left out: a stream op's output stands for the stream at one
+    typical layer, read once per layer."""
+    from .roles import blocks
+    how = Coherence.INDEPENDENT if a.gradient_scale == GradientScale.INIT else a.depth_alignment
+    out: dict[tuple[int, int], list] = {}
+    for block in blocks(graph).values():
+        start = block.stream.producer
+        gains = rules.sum_gains(primitives.of(start).stream_depth(start), how,
+                                start.attrs.get("dilution", graph.depth_dilution))
+        history = primitives.of(start).keeps_history(start)
+        inside = {op.output for op in block.ops}
+        for op in block.ops:
+            for i, t in enumerate(op.inputs):
+                if t.producer is not None and _in_stream(t.producer):
+                    if not history or _in_stream(op) or graph.stream_of(t) is not block.stream:
+                        continue
+                elif t in inside:
+                    continue
+                out[(id(op), i)] = gains
+    return out
