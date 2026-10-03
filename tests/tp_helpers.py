@@ -4,7 +4,7 @@ A program spec is (mat, tr, sig, inputs, moments): inputs(g, m, k, n, lib) is x^
 and the moments m[0..k-1]; moments(g, m, b, lib) is the row function psi_b of the moment m_b (None: no moment, read as
 0). `_limit_m` evaluates the limit row map `Programs.GenX.zG K θ*` (limit parameters `thetaStarG`, whose fifth slot
 holds the limit moments m*_b = E psi_b(m*_<b; Z)) by Monte Carlo over ξ; `_tsteps_layout` is the instruction layout of
-`Programs.GenX.tMat` / `tTr` (MlpTDefs.lean). Copied from tests/test_claims_programs.py (which keeps its own copies).
+`Programs.GenX.tMat` / `tTr` (MlpTDefs.lean). Shared by tests/test_claims_programs.py and the other Tensor Programs tests.
 """
 import math
 
