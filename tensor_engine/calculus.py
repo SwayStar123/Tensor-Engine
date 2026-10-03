@@ -532,6 +532,9 @@ class Rotated(Transform):
     gradient's covariance on each rotated side, from which the rotated energy's participation ratio grows like
     fan^clip(2 (1 - a), 0, 1) (`gradient_spectrum`, a random-matrix derivation under `GAUSSIAN_GRADIENT`). The decay is
     still a structural input (probe-measured), one level below the spread. Give ``spread`` or ``decay``, not both.
+    ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
+    widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
+    `gradient_spectrum.participation` gives the finite-width value).
     Vectors run Adam. Executed two-sided and unblocked."""
     left: bool = True
     right: bool = True

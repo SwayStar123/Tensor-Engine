@@ -103,11 +103,30 @@ def exponent_table(widths=(64, 128, 256, 512), seeds=4, steps=None):
         print(f"{a:5.3f} | {float(gs.spread_exponent(a)):21.2f} | {sim:15.2f} | {th:12.2f} | {pop:.2f}", flush=True)
 
 
-def implied_table():
-    print("\nSpectral decay implied by the spread measured on the trained transformer (findings 2026-10-01)")
-    print("  side     measured spread   implied a = 1 - s/2   (identification: not predicted, inferred)")
-    for side, s in (("output (backward signals)", 0.75), ("input (layer inputs)", 0.20)):
-        print(f"  {side:26s} {s:5.2f}    {1 - s / 2:.3f}")
+def local_slope(decay, other_decay, positions, widths, beta=0.99, steps=500):
+    """Theory's log-log slope of PR over ``widths`` for covariance decay ``decay`` (the other side's ``other_decay``)."""
+    values = [gs.participation(gs.power_law(n, decay), gs.power_law(n, other_decay), positions, beta, steps)
+              for n in widths]
+    return slope(widths, values)
+
+
+def implied_decay(measured, other_decay, positions, widths=(128, 256, 512), beta=0.99,
+                  grid=(0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5)):
+    """The decay a whose theory slope over ``widths`` is the measured one: the slope is computed on ``grid`` and
+    interpolated (it falls with a)."""
+    slopes = [local_slope(a, other_decay, positions, widths, beta) for a in grid]
+    return float(np.interp(measured, slopes[::-1], grid[::-1]))
+
+
+def implied_table(positions=2048):
+    print("\nSpectral decay implied by the spread measured on the trained transformer (findings 2026-10-01: PR slopes "
+          "0.75 / 0.20 over widths 128-512), P = %d positions per step, beta = 0.99" % positions)
+    print("  Inferred, not predicted: the spectra are structural inputs, and the transformer is not a Gaussian model.")
+    print("  side     measured slope   a from the asymptote 2 (1 - a)   a from the finite-width theory   asymptotic spread there")
+    a_out = implied_decay(0.75, 1.3, positions)
+    a_in = implied_decay(0.20, a_out, positions)
+    for side, measured, a in (("output (backward signals)", 0.75, a_out), ("input (layer inputs)", 0.20, a_in)):
+        print(f"  {side:26s} {measured:5.2f}    {1 - measured / 2:30.3f} {a:32.3f} {float(gs.spread_exponent(round(a, 3))):26.2f}")
 
 
 def main():

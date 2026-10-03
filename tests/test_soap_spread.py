@@ -39,6 +39,19 @@ def test_population_participation_grows_like_the_derived_exponent(a):
     assert slope == pytest.approx(float(gs.spread_exponent(a)), abs=0.06)
 
 
+def test_local_exponent_over_a_finite_range_exceeds_the_asymptote():
+    """Over widths 128-512 the log-slope of PR is well above clip(2 (1 - a), 0, 1) for a >= 0.7: a = 1 has PR ~
+    (ln n + 0.577)^2 (slope ~ 2 / (ln n + 0.577) ~ 0.33, asymptote 0), a = 1.3 a constant plus a power-law tail. So a spread read off
+    over one octave range is not the asymptotic spread."""
+    def slope(a, widths=(128, 256, 512)):
+        pr = [(lambda lam: lam.sum() ** 2 / (lam ** 2).sum())(gs.power_law(n, a)) for n in widths]
+        return np.polyfit(np.log(widths), np.log(pr), 1)[0]
+
+    assert slope(1.0) == pytest.approx(2 / (np.log(256) + 0.5772), abs=0.02)
+    assert 0.05 < slope(1.3) < 0.2
+    assert slope(0.8) > float(gs.spread_exponent(0.8)) + 0.1
+
+
 def test_rotated_derives_its_spread_from_the_decay():
     derived = Rotated(decay=(Fraction(5, 8), Fraction(9, 10)))
     stated = Rotated(spread=(Fraction(3, 4), Fraction(1, 5)))
