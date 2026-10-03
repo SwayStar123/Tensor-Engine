@@ -119,14 +119,66 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned AdamW;
    - 3 seeds, held-out selection.
 
+7. **Next formalization rounds: general gaps** (from an external review, 2026-10-03, which started from a
+   dispute about GQA-μP's rules). Each gap affects the whole engine; GQA is only one test case. Each item lands with
+   an engine change, where it changes a rule, plus a differential test, so the proofs check the shipped code.
+   **Pre-register:** record the engine's current prediction before the proof exists. Any rule an item changes is then
+   a dated finding, not a quiet patch.
+   1. **Derive the propagation reading instead of choosing it** (highest leverage; `Assumptions.delta_propagation`,
+      SPECTRAL vs INDEPENDENT, is a hand-picked knob).
+      - The master theorem already splits a fixed W₀ acting on a change into two parts: an independent part with
+        the CLT gain, and the part built through W₀ᵀ, which gets the coherent gain (`netsor_yang_zdot`, Stein c*).
+      - Rule-level claim: exponent(W₀ Δx) = max(CLT gain · |Δx|, coherent gain · |W₀ᵀ-built part of Δx|), proved
+        sound from the Ż theorem.
+      - `provenance.py` carries the *size* of each transpose-built part, not only whether it exists.
+      - Should explain engine finding 7 (readouts need the spectral reading: their input change is mostly built
+        through W_outᵀ) and finding 8 (tied blocks). Should fix item 5's tied heads and shared QK, and the
+        rank-deficient shared weights in grouped / multi-query attention, which the spectral reading overstates
+        by ~√r.
+   2. **Rectangular weights and per-head blocks in the master theorem.**
+      - Now: square n×n matrices, and attention with head_dim = n at a fixed head count. Real transformers keep
+        head_dim fixed and grow H ∝ n.
+      - Extend the resampling law and NETSOR⊤+ to dimension classes n_a = ρ_a n (rectangular weights, expansion
+        ratios) and to fixed-size per-head coordinate blocks (per-head softmax). Redo the attention-heads limit as
+        H → ∞.
+      - Also covers GQA / MQA, MoE experts and conv channels.
+   3. **Weight reuse and Adam coherence** (the gradient-side twin of 7.1). A reused weight's gradient sums over its
+      uses: positions, repeated K/V heads, tied embedding and head, shared QK, tied blocks, tokens routed to one
+      expert. That sum's coherence sets the rules.
+      - The sign-coherence law (fan_in / √P_eff) rests on the hypothesis `sign_coherent_actions` (engine finding 6).
+      - Prove the sign / Adam update's action on a reused weight with batch and positions > 1 (piecewise and
+        AdamBatch machinery). Derive P_eff, or what replaces it. Also closes item 2's "sign coherence for
+        positions > 1".
+   4. **Limits along axes other than width.** Every Lean limit is a width limit; depth has only one-step bounds at
+      α = 1.
+      - Template: width limit at a fixed second axis k, then prove the limit object is Θ(k^e) with e the solver's
+        exponent.
+      - First cases: depth for α ∈ [½, 1) (the CompleteP vs Complete(d)P question), then sequence length → ∞
+        (listed as uncovered), then groups, heads and experts.
+   5. **Is the parameterization unique? (cheap; first).** The solver's answer is unique by construction, because
+      its priority order breaks ties. Certify per graph which exponents the stability and maximal-update
+      constraints fix on their own, up to the abc gauge (an LP dual certificate). List the free directions that the
+      order resolves, and report them as undetermined (CLAUDE.md "Theory-only engine").
+   6. **O(1) constants from the limit.** Exponents cannot settle per-group lr constants (open question:
+      ~5x spread), unit-scaling constants, or constants such as GQA's.
+      - Once 7.2 and 7.3 land, each primitive's step-1 (and step-T) limit is an explicit Gaussian-expectation
+        recursion. Add a claim family for each primitive's and transform's limit coefficients (forward, backward,
+        update; e.g. a sign step's E|Z| = √(2/π)), proved in Lean and computed by the engine. Turn them into
+        per-group function-space lr constants.
+      - Experiment: do theory-derived per-group constants remove the spread? Step-1 constants may not predict
+        long-horizon optima.
+
 - ~~Frozen (non-trained) parameters~~ (done 2026-10-02: `Param.trainable` / `Graph.freeze`, frontend reads
   requires_grad; findings 2026-10-02 "Frozen parameters"). ~~Pretrained frozen parameters~~ (done 2026-10-02:
   `Graph.freeze(pretrained=True | optimizer)`, `trace(pretrained=...)`; findings 2026-10-02 "Pretrained frozen
   parameters"). Open:
   - ~~Solver order for representative blocks~~ (done 2026-10-02: a stream's change is maximised before the block
     that reads it, `solve._objective_order`; findings 2026-10-02 "Unrolled maximality order").
-  - Re-run the LoRA experiments (lr-free and width transfer) on GPU: `xarch_common.engine` now traces the LoRA base
-    with `pretrained=` the pretraining preset's optimizer (Adam) and derives the unrolled-order rules.
+  - ~~Re-run the LoRA experiments on GPU~~ (done 2026-10-03: adapter rules are unchanged by the pretrained
+    declaration, so results are identical; the +0.21 lr-free gap is not the frozen base; findings 2026-10-03).
+    Next: the engine gives A init std n^-1 (fixed fan-out, the readout geometry), while reference LoRA uses
+    n^-1/2. Test whether this starves the adapter path early: a coordinate check at 100+ steps, and the same runs
+    with A at Kaiming init. If it does, find what the theory misses rather than overriding A's init.
   - The last block's c_out adapter (A and B) changes ~n^-1 slower than predicted in every LoRA arm, including the
     fully trained muP null (coordinate checks, findings 2026-10-02): unexplained.
   - ~~`solve.MAX_STREAM_ITERATIONS` = 20 can stop a slowly converging stream early~~ (done: 200; the Lean sweep reads
