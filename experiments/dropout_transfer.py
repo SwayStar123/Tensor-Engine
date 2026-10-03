@@ -96,9 +96,6 @@ def data():
 
 # ----- one run -------------------------------------------------------------------------------------------------------
 
-_GRAPHS = {}
-
-
 def build(family: str, depth: int, p0: float, seed: int):
     alpha, a2 = FAMILIES[family]
     graph = stack(alpha, a2, p0)
@@ -219,7 +216,7 @@ def ms(v):
     return f"{np.mean(v):.4f}+-{np.std(v, ddof=1) if len(v) > 1 else 0:.4f}"
 
 
-def stage_report(args):
+def stage_report():
     rs = [r for r in load(OUT / "grid.jsonl")]
     depths = sorted({r["depth"] for r in rs})
     print(f"runs: {len(rs)}, diverged: {sum(bool(r.get('diverged')) for r in rs)}, "
@@ -272,7 +269,10 @@ def main():
             r = run("a2", L, 0.1, 2.0 ** -10, 0, args.epochs)
             print(L, f"{r['seconds']:.1f}s", {k: r[k] for k in ("p", "val_loss", "test_loss", "test_acc", "epoch", "final_val_loss")})
         return
-    {"lr": stage_lr, "grid": stage_grid, "report": stage_report}[args.stage](args)
+    if args.stage == "report":
+        stage_report()
+    else:
+        {"lr": stage_lr, "grid": stage_grid}[args.stage](args)
 
 
 if __name__ == "__main__":
