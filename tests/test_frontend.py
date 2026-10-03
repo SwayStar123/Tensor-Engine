@@ -430,6 +430,17 @@ class Elementwise(nn.Module):
         return self.head(self.fn(self.fc(x)))
 
 
+def test_detach_traces_to_stop_gradient_and_clone_is_the_identity():
+    """`x.detach()` and `torch.detach(x)` trace to a stop_gradient op (no gradient through it); `clone` stays the
+    identity and adds no op."""
+    example = lambda m: (torch.randn(4, 32),)  # noqa: E731
+    for fn in (lambda x: x.detach(), torch.detach):
+        t = trace(lambda w: Elementwise(w, fn), example, (32, 64), {"x": "BF"})
+        assert [op.kind for op in t.graph.ops].count("stop_gradient") == 1, fn
+    t = trace(lambda w: Elementwise(w, lambda x: x.clone()), example, (32, 64), {"x": "BF"})
+    assert "stop_gradient" not in [op.kind for op in t.graph.ops]
+
+
 def test_sin_is_a_bounded_activation_and_cos_a_shifted_sin():
     """sin traces to its own bounded-input activation; cos(x) = sin(x + pi/2) exactly (an offset, then sin); both
     get the MLP's muP rules. log has no scale rule and is refused (it used to pass through as the identity)."""
