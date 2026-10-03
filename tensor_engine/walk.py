@@ -36,7 +36,7 @@ from .calculus import group_transform
 
 def momentum_filter(transform, betas=(0.9, 0.99)) -> tuple[float, float, float]:
     """(a, c, r): the step's momentum filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
-    as `torch_optim.EngineOptimizer` / `torch_precond.ChainOptimizer` execute ``transform``."""
+    as `torch_optim.EngineOptimizer` executes ``transform``."""
     return transform.momentum_filter(betas)
 
 

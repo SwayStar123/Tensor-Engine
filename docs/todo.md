@@ -281,7 +281,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        call (within `WALK_MAP_ERROR` 5e-4, but the golden moves when the call order changes). Make the map deterministic
        per shape;
      - the solver's infeasible message now carries HiGHS's status name instead of scipy's text;
-     - `walk.py` still names `torch_precond.ChainOptimizer` in a docstring (removed in 3171719; outside the docs pass).
    - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
      dim.
 
