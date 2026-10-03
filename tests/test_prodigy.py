@@ -10,6 +10,24 @@ from experiments.prodigy import ScaledProdigy
 REF = Path(__file__).resolve().parent.parent / "references" / "prodigy"
 
 
+def reference_prodigy():
+    """The reference `Prodigy`: the installed `prodigyopt` package (the dev extra), else the clone in references/."""
+    try:
+        from prodigyopt import Prodigy
+        return Prodigy
+    except ImportError:
+        pass
+    if not REF.exists():
+        pytest.fail("reference Prodigy not found: `pip install prodigyopt` (in the dev extra) or clone it into "
+                    "references/prodigy; deselect this test with -m 'not reference'")
+    sys.path.insert(0, str(REF))
+    try:
+        from prodigyopt import Prodigy
+    finally:
+        sys.path.remove(str(REF))
+    return Prodigy
+
+
 def _model(seed):
     torch.manual_seed(seed)
     return torch.nn.Sequential(torch.nn.Linear(8, 32), torch.nn.Tanh(), torch.nn.Linear(32, 4))
@@ -25,10 +43,9 @@ def _train(model, opt, steps=30):
     return [p.detach().clone() for p in model.parameters()]
 
 
-@pytest.mark.skipif(not REF.exists(), reason="reference Prodigy not cloned into references/")
+@pytest.mark.reference
 def test_matches_reference_prodigy_with_unit_scales():
-    sys.path.insert(0, str(REF))
-    from prodigyopt import Prodigy
+    Prodigy = reference_prodigy()
     a, b = _model(0), _model(0)
     ref = _train(a, Prodigy(a.parameters()))
     ours = _train(b, ScaledProdigy(b.parameters()))

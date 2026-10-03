@@ -7,10 +7,11 @@ dependencies = ["numpy", "scipy"]
 
 [project.optional-dependencies]
 torch = ["torch"]
-dev = ["pytest"]
+dev = ["pytest", "pytest-xdist", "mpmath", "prodigyopt"]     # prodigyopt: the reference Prodigy (tests/test_prodigy.py)
+experiments = ["matplotlib"]                                  # plots of experiments/coord_check*.py, plot_lr_transfer.py
 
-[tool.setuptools]
-packages = ["tensor_engine"]
+[tool.setuptools.packages.find]
+include = ["tensor_engine*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
