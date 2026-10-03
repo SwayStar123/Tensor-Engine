@@ -18,7 +18,8 @@ from __future__ import annotations
 from .core import Claim  # noqa: F401
 
 AREA = "TrainedRules"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedRules.Witness", "TensorEngine.Proofs.TrainedRules.InProbMlp")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedRules.Witness", "TensorEngine.Proofs.TrainedRules.InProbMlp",
+                                 "TensorEngine.Proofs.TrainedRules.WitnessHist6")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Trained.nodeHyp_linear_trained", "Rules.Trained.EQ_linRV_le_opBound", "Rules.Trained.upper_spectral_gain",
     "Rules.Trained.mlp2Hop_of_gauss", "Rules.Trained.mlp2Trunc_agree", "Rules.Trained.mlp2Trunc_vanish",
@@ -28,6 +29,16 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Trained.measurableSet_gaussEv", "Rules.Trained.upperSum_flat_sizes", "Rules.Trained.propagationGain_ge",
     "Rules.Trained.fwdHyp_linearInit_theta", "Rules.Trained.Witness.witness_natural",
     "Rules.Trained.Witness.witness_natural_muon", "Rules.Trained.tbase_of_gauss", "Rules.Trained.thetaSize_ceil",
+    # generic training-history lemmas (History*.lean), reusable by other areas' witnesses
+    "Rules.Trained.History.memLp_mul_of_bdd_or_zero", "Rules.Trained.History.memLp_chg",
+    "Rules.Trained.History.memLp_biasChg", "Rules.Trained.History.memLp_reluChg",
+    "Rules.Trained.History.mlp2Chg_of_history", "Rules.Trained.History.adamStep_adamLayer",
+    "Rules.Trained.History.adamStep_hist", "Rules.Trained.History.muonStep_muonLayer",
+    "Rules.Trained.History.muonStep_hist", "Rules.Trained.History.measurable_adamDir",
+    "Rules.Trained.History.measurable_orthogonalise", "Rules.Trained.History.abs_orthogonalise_le",
+    "Rules.Trained.History.HistLayer.trunc", "Rules.Trained.History.W0b_of_opBound",
+    "Rules.Trained.Witness.tbase_of_hist", "Rules.Trained.Witness.histAdamE_hist",
+    "Rules.Trained.Witness.histMuonE_hist", "Rules.Trained.Witness.orthogonalise_single_pos",
 )
 
 _SEMANTICS = (
@@ -416,9 +427,92 @@ TRAINED_OUTPUT_IN_PROBABILITY = Claim(
       ≤ 1 / t + volume.real (E N)ᶜ)""",
 )
 
+_HIST_COMMON = (
+    "Non-vacuity of `rule_model_mlp2_{opt}_trained_gaussian` with a NONZERO training history (extends "
+    "`trained_nonvacuous`, whose history is trivial: learning rate 0). Same witness: one axis `width` of rate 1; sizes "
+    "d0 = 1, n1 = n2 = ceil(N) + 1 (Theta(N)), n3 = 1; independent standard Gaussians per entry of the three init "
+    "matrices, W0_1 = Z1, W0_2 = N^(-1/2) Z2, W0_3 = N^(-1) Z3; input all-ones; biases and bias steps 0 (the base "
+    "point is the initial point, so the forward claims' independence holds: they are base-point hypotheses and the "
+    "witness only has to satisfy them at init). HISTORY: t >= 1 optimizer steps on the loss l(f) = sum_i z3_i at the "
+    "witness input, the gradient of each weight matrix being the closed-form backprop gradient AT THE INITIAL POINT: "
+    "dW_out = 1 h2^T, dW_h1 = delta2 h1^T, dW_in = delta1 x^T with delta2_j = (sum_i W3_ij) 1[y2_j > 0] and delta1_i = "
+    "(sum_j delta2_j W2_ji) 1[y1_i > 0] (`Witness.grad1/2/3`): nonconstant measurable functions of the Gaussian init, "
+    "and the steps of the earlier layers depend on the readout's init weights (the dependence gradient independence "
+    "would forbid; `Witness.StepsNonzero`). The gradient is FROZEN: the same gradient at all t steps, whereas gradient "
+    "descent would re-evaluate it at the updated weights (the natural theorems' form allows arbitrary gradient "
+    "sequences, so this is a legitimate instance of the form, not the trajectory of gradient flow). {opt_text}"
+    "THEOREM (for all such parameters): (1) every hypothesis of the natural theorem holds: `Mlp2TBase` of the "
+    "truncated network (forward claims at the base point, sizes, scales, and the L^2 entries and integrable mean "
+    "squares of EVERY change in EVERY channel, which the generic lemmas of History.lean derive from the measurability "
+    "and entrywise boundedness of the steps: bounded step times L^2 activation, or operator-norm-bounded init matrix "
+    "times a change that vanishes off the event E), `Mlp2{Opt}` (the layers' steps and grown parts ARE the executed "
+    "optimizer's: `{step}`), `Mlp2IsGauss`; (2) hence its conclusion: the engine's exponents bound every tensor and "
+    "change of the truncated network; (3) for c != 0 the steps are nonzero and depend on the readout's init "
+    "(`StepsNonzero` at every width N >= 1: two draws in E agreeing on Z1, Z2 and differing in Z3, with the (0,0) "
+    "entries of the steps of W_in and W_h1 nonzero in the first and zero in the second, and W_out's nonzero in the "
+    "first). NOT shown: one frozen gradient of one specific loss (no loss-dependent or multi-step trajectory), the "
+    "base point is the init and the biases are not trained (bias steps 0; the forward hypotheses fail at a grown base "
+    "point, docs/findings.md), a single input, nonzero-ness is checked only at the two single-entry draws and at the "
+    "(0,0) entries (the SIZE of the steps is the theorem's content, checked numerically in "
+    "tests/test_claims_trained_rules.py), and the conclusion bounds the truncation to E (probability >= 1 - the three "
+    "tails), as the natural theorem does.")
+
+_HIST_BINDERS_ADAM = (
+    "∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,\n")
+
+_W = "Rules.Trained.Witness"
+_EVENT = f"(Rules.Trained.Mlp2Event {_W}.Z1 {_W}.Z2 {_W}.Z3)"
+
+
+def _hist_identity(binders: str, net: str, opt: str) -> str:
+    return (binders +
+            f"  Rules.Trained.Mlp2TBase (Rules.Trained.mlp2Trunc {_EVENT} ({net})) {_W}.A {_W}.r ∧\n"
+            f"  Rules.Trained.Mlp2{opt} ({net}) {_W}.A {_W}.r ∧\n"
+            f"  Rules.Trained.Mlp2IsGauss ({net}) {_W}.Z1 {_W}.Z2 {_W}.Z3 ∧\n"
+            f"  (∀ i (hi : i < Rules.Mlp2.vals.length), Rules.ChangeR {_W}.A {_W}.r\n"
+            f"    ((Rules.Trained.mlp2Trunc {_EVENT} ({net})).q i) Rules.Mlp2.vals[i]) ∧\n"
+            f"  (c ≠ 0 → ∀ N : ℝ, 1 ≤ N → {_W}.StepsNonzero ({net}) N)")
+
+
+TRAINED_NONVACUOUS_HISTORY = Claim(
+    name="trained_nonvacuous_history",
+    used_by=("the satisfiability of `rule_model_mlp2_adam_trained_gaussian`'s hypotheses with a NONZERO training history "
+             "whose steps depend on the init weights"),
+    statement=(_HIST_COMMON.format(
+        opt="adam", Opt="Adam", step="Witness.adamStep",
+        opt_text=("OPTIMIZER: Adam (`Witness.histAdamE`): the step at count t is -eta adamDir of the (constant) "
+                  "gradient sequence and the grown part the sum of the t - 1 earlier steps, with any betas "
+                  "0 <= b1, b1^2 < b2 < 1, eps >= 0 and ANY c, with the engine's learning-rate scales eta = c (W_in), "
+                  "c / N (W_h1, W_out) at every step. Executed Adam on a constant gradient gamma has direction "
+                  "gamma / (|gamma| + eps) (`adamDir_const`). ")) ),
+    terms=(),
+    lean_identity=_hist_identity(_HIST_BINDERS_ADAM, f"{_W}.histAdamE b1 b2 ε t c", "Adam"),
+)
+
+TRAINED_NONVACUOUS_HISTORY_MUON = Claim(
+    name="trained_nonvacuous_history_muon",
+    used_by=("the satisfiability of `rule_model_mlp2_muon_trained_gaussian`'s hypotheses with a NONZERO training "
+             "history whose steps depend on the init weights"),
+    statement=(_HIST_COMMON.format(
+        opt="muon", Opt="Muon", step="Witness.muonStep",
+        opt_text=("OPTIMIZER: plain Muon (`Witness.histMuonE`, no momentum: the matrix whose direction is taken IS the "
+                  "gradient matrix): the step at count t is -eta `Ops.orthogonalise ks eps` (the executed "
+                  "Newton-Schulz direction) of the gradient matrix, the grown part the sum of the t - 1 earlier "
+                  "steps, any ks, any eps >= 0, ANY c, with the learning rates whose flat entry scale "
+                  "(1.21 eta)^2 min(n, m) / (m n) has the model's scales: eta = c sqrt(N) (W_in), c (W_h1), "
+                  "c / sqrt(N) (W_out) (`upper_muon1/2/3`). Nonzero-ness of the steps rests on the Newton-Schulz "
+                  "spectral identity: at the single-entry draw each gradient matrix is a positive multiple of "
+                  "e_0 e_0^T whose direction has entry p^ks(r) > 0 (`orthogonalise_single_pos`). "))),
+    terms=(),
+    lean_identity=_hist_identity(
+        "∀ (ks : ℕ) (eps : ℝ → ℝ), (∀ N, 0 ≤ eps N) → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,\n",
+        f"{_W}.histMuonE ks eps t c", "Muon"),
+)
+
 CLAIMS: tuple[Claim, ...] = (TRAINED_OPNORM_GAIN, TRAINED_GAUSSIAN_EVENT, TRAINED_PROPAGATION_GAIN,
                              TRAINED_CONDITIONING, TRAINED_IN_PROBABILITY, TRAINED_OUTPUT_IN_PROBABILITY,
                              RULE_MODEL_MLP2_TRAINED,
                              RULE_MODEL_MLP2_TRAINED_GAUSSIAN, RULE_MODEL_MLP2_ADAM_TRAINED,
                              RULE_MODEL_MLP2_MUON_TRAINED, RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN,
-                             RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN, TRAINED_NONVACUOUS)
+                             RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN, TRAINED_NONVACUOUS,
+                             TRAINED_NONVACUOUS_HISTORY, TRAINED_NONVACUOUS_HISTORY_MUON)

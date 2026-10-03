@@ -42,3 +42,7 @@ import TensorEngine.Axioms.ErfBridge
 import TensorEngine.Axioms.UpdateActions
 import TensorEngine.Axioms.TrainedRules
 import TensorEngine.Axioms.RuleBundles
+import TensorEngine.Axioms.TrainedDeep
+import TensorEngine.Axioms.TrainedAttention
+import TensorEngine.Axioms.PreNormLimit
+import TensorEngine.Axioms.AttentionHeads

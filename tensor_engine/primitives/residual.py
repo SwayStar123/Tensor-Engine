@@ -73,7 +73,8 @@ class Residual(Primitive):
     def delta(self, op, xs, dxs, p, ctx):
         # Summed over the L blocks: updates of different blocks share a direction (backward signals are correlated
         # across layers), diluted (the op's ``dilution``); stream changes pushed through each block's independent
-        # random Jacobian add like a random sum (CLT).
+        # random Jacobian add like a random sum (CLT) by default (``prop_depth_alignment``: an assumption; the worst case,
+        # true for any trained stack, is aligned: claims.RESIDUAL_DEPTH_SUMS).
         # A normalised residual (nGPT) divides by the stream's unit scale, so the same terms are its relative change;
         # its learned step a adds its own update times (branch - stream).
         a = ctx.assumptions
@@ -81,7 +82,7 @@ class Residual(Primitive):
         stream_change, branch_change = dxs
         # any other channel (a noise channel, drawn independently per block) is a random sum over blocks
         how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment,
-               rules.Channel.PROP: Coherence.INDEPENDENT}.get(ctx.channel, Coherence.INDEPENDENT)
+               rules.Channel.PROP: a.prop_depth_alignment}.get(ctx.channel, Coherence.INDEPENDENT)
         over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
         k = _branch_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]

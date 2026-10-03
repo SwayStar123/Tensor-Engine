@@ -246,14 +246,15 @@ theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (x : Exp) (xr :
 def chHow (a : Assumptions) : Fin 3 → String
   | 0 => a.depthAlignment
   | 1 => a.localDepthAlignment
-  | 2 => "independent"
+  | 2 => a.propDepthAlignment
 
 theorem chHow_spec (ctx : Ctx) (c : Fin 3) :
     (({ ctx with channel := chName c } : Ctx).channel = "shared" ∧
         chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.depthAlignment) ∨
       (({ ctx with channel := chName c } : Ctx).channel = "local" ∧
         chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.localDepthAlignment) ∨
-      (({ ctx with channel := chName c } : Ctx).channel = "prop" ∧ chHow ctx.assumptions c = "independent") := by
+      (({ ctx with channel := chName c } : Ctx).channel = "prop" ∧
+        chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.propDepthAlignment) := by
   match c with
   | 0 => exact Or.inl ⟨rfl, rfl⟩
   | 1 => exact Or.inr (Or.inl ⟨rfl, rfl⟩)

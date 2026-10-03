@@ -1,0 +1,393 @@
+"""Rule-level soundness for TRAINED attention networks (causal head, several heads, trained one-hot embedding), no gradient independence.
+
+Lean: statements generated into `formal/TensorEngine/Generated/TrainedAttention.lean`; proofs in
+`formal/TensorEngine/Proofs/TrainedAttention.lean` (lemmas under `formal/TensorEngine/Proofs/TrainedAttention/`, namespace
+`TensorEngine.Rules.TrainedAttn`). Formalization round 5.
+
+Round 4 proved the engine's exponents bound a TRAINED two-layer MLP (`trained_rules.py`): an init matrix acts on ANY vector
+(however it depends on the matrix) with its operator norm, so no gradient independence is needed. Here the same device is
+applied to the pre-norm attention block of the behaviour dump (`attn_plain`: `Rules.Attn.ops`; and its variant with a
+fixed number of heads and a growing head_dim, `Rules.AttnHd.ops`, `tests/models.py::attention_block(grow="head_dim")`):
+on the operator-norm event every base-point quantity of the block is deterministically bounded, so the products of the
+attention ops (scores, softmax, attention) are bounded by Cauchy-Schwarz / Jensen / the softmax's Lipschitz bound with no
+independence, and the expectations E[1_E ms(.)] of the downstream quantities follow by integrating the pointwise bounds.
+The consistency with engine finding 9 (attention learns one step late in the muP limit: `heads_first_step_attention`):
+these theorems are UPPER bounds and assert no attainment; none of their hypotheses implies that the scores are nonzero
+after one step.
+"""
+from __future__ import annotations
+
+from .core import Claim  # noqa: F401
+
+AREA = "TrainedAttention"
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedAttention.Natural",
+                                 "TensorEngine.Proofs.TrainedAttention.Witness")
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Rules.TrainedAttn.attnHd_trained_core", "Rules.TrainedAttn.attn_plain_trained_core",
+    "Rules.TrainedAttn.realised_of", "Rules.TrainedAttn.baseFwd_of", "Rules.TrainedAttn.cond_of_natural",
+    "Rules.TrainedAttn.adamMat_entries", "Rules.TrainedAttn.adamVec_entries",
+    "Rules.TrainedAttn.headSup_of_heads_le", "Rules.TrainedAttn.prefix_chain", "Rules.TrainedAttn.attn_chain",
+    "Rules.TrainedAttn.softmax_change_sq", "Rules.TrainedAttn.contract_change_sq", "Rules.TrainedAttn.ms_linear_entry",
+    "Rules.TrainedAttn.norm_change_le", "Rules.TrainedAttn.attend_local", "Rules.TrainedAttn.softmax_local",
+    "Rules.TrainedAttn.prefix_claims", "Rules.TrainedAttn.contract_claims", "Rules.TrainedAttn.softmax_claims",
+    "Rules.TrainedAttn.attend_claims", "Rules.TrainedAttn.wo_claims", "Rules.TrainedAttn.res_claims",
+    "Rules.TrainedAttn.lnf_claims", "Rules.TrainedAttn.unembed_claims", "Rules.TrainedAttn.prefix_uppers",
+    "Rules.attnHd_adam_bounds", "Rules.attn_prefix_bounds", "Rules.TrainedAttn.Witness.cond",
+    "Rules.TrainedAttn.Witness.randBase", "Rules.TrainedAttn.Witness.adamNet", "Rules.TrainedAttn.Witness.struct",
+    "Rules.TrainedAttn.Witness.scales", "Rules.TrainedAttn.Witness.witness_conclusion",
+)
+
+_SEMANTICS = (
+    "Semantics: for each width N >= 1 a probability space Omega_N carries the randomness; a realisation "
+    "`Rules.TrainedAttn.Inst V H D T` is the pre-norm attention block of `Rules.Attn.ops` / `Rules.AttnHd.ops` (tokens, "
+    "embed = a TRAINED linear layer on a one-hot input (a column lookup), RMS norm with a gain, W_q, W_k, W_v, per-head "
+    "scores with multiplier kappa, the causal softmax row of the query row, attention, W_o, residual add, final RMS norm "
+    "with a gain, unembed) with H heads of D coordinates (d_model = H D), T positions, a vocabulary of V tokens, at the "
+    "hybrid base point of round 4: every matrix at its init W0, every norm gain at its base value, each trained matrix "
+    "carrying its grown part G (the sum of its earlier steps) and its last step dW. The changes are the MODEL's channel "
+    "decomposition (shared 0, local 1, prop 2), not the executed activations: a linear op's change is `lchg` (shared "
+    "k dW x + k dW dx_S + k G dx_S, local k W0 dx_L + k G dx_L + k W0 dx_S, prop k W0 dx_P + k G dx_P: it drops "
+    "dW dx_L, dW dx_P and G x), every other op's change in channel c is the op executed at its inputs moved by their "
+    "channel-c changes minus the op at the base point, a norm's gain moves by its step in the shared channel only. One "
+    "REPRESENTATIVE query row (the causal row of the last position, which attends all T keys). `Upper` means q(N) <= C "
+    "N^(2 val e) for all N >= 1 along a ray of the axes (rates r >= 0).")
+
+_QUANTITIES = (
+    "The quantities `qAll` (indexed by the graph's tensors: tokens, embed, ln, W_q, W_k, W_v, scores, probs, attn, merge, "
+    "W_o, res, ln_f, unembed): for the prefix (embed, ln, W_q, W_k, W_v), the scores, the probabilities and the "
+    "attention output they are EXPLICIT constants times the parameters' scales that bound the realisation's mean squares "
+    "POINTWISE on E (`Realised`: for every draw in E, for every position / head / key); for W_o, the residual, ln_f and "
+    "the unembedding they are the truncated expectations E[1_E ms(.)] of the realisation's own changes (so the "
+    "statement `ChangeR` about them is about the real quantities), and the forward values of the scores, the attention "
+    "output and the logits are bounded by the base point's forward hypotheses (`BaseFwd`). Conclusion `ChangeR`: the "
+    "forward quantity and each channel's change of every tensor is at most a constant times N^(2 e) for the exponent e "
+    "the engine derives (`AttnHd.vals` / `Attn.vals`, kernel-computed, equal to `solve`'s evaluation by the differential "
+    "test: `sweep_builtin attn_head_dim_adam` / `attn_plain_adam`).")
+
+_HYPS = (
+    "Hypotheses. (1) `Scales`: the sizes V (Theta(1)), D, d_model = H D, T are `SizeTheta` along the ray; the "
+    "multipliers, init scales sd^2, entry bounds a, g of each matrix's step and grown part, the gains' bounds and the "
+    "score multiplier kappa have the engine's scales (as UPPER bounds); the lower bounds xl, xlf of the two norms' "
+    "inputs and the embedding's init scale are lower scales; (2) an event E_N (measurable) on which every draw satisfies "
+    "`Cond`: the six init matrices have the operator-norm bound |W0 v|^2 <= 64 sd^2 (m + n) |v|^2 for ALL v, every step "
+    "and grown part has entries bounded by a, g (Adam: a = eta_max adamBound, g = t eta_max adamBound, "
+    "`abs_adamDir_le`; any gradient sequence), the gains are bounded, eps >= 0, the base point's norm inputs have mean "
+    "square at least xl (embed, every position) and xlf (the residual sum), the query row attends all keys; NOTHING "
+    "about how the steps depend on the init weights (this is what makes it the trained network); (3) the base point's "
+    "FORWARD claims, which hold at initialisation (the engine's value-independence assumption is one of them, `fZ`): "
+    "E[1_E ms(scores)] <= K_S kappa^2 D q_q q_k, E[1_E ms(attn)] <= K_Z q_v / T, E[1_E ms(logits)] <= K_U ku^2 sU^2 "
+    "d_model gamma_f^2; (4) the truncated mean squares of the attention output and of the changes of W_o, the residual sum and ln_f integrable (`iZ`, `iO`, `iR`, `iY`). ")
+
+_NOT_COVERED = (
+    "NOT covered: attainment (these are upper bounds; see `heads_first_step_attention` for steps 0 and 1: the "
+    "attention weights are exactly uniform after one step in the width limit, so W_q / W_k reach the engine's envelope "
+    "one step late, and no hypothesis here implies otherwise); the probability of E (the operator-norm part: "
+    "`trained_attention_gaussian_event`; the lower-bound events (norm inputs) are hypotheses); the executed activations "
+    "(the model's channel decomposition only); several query rows; weight decay, retraction, per-group rescaling of the "
+    "learning rate beyond eta_s; the forward claims at a GROWN base point (the readout's forward is an init value, "
+    "round-4 finding 7); the value-independence claim with a repeated-token vocabulary of size o(T) (then the "
+    "attention output's init scale is Theta(ms v), not ms v / T: `tests/test_claims_trained_attention.py`).")
+
+TRAINED_ATTENTION_ADAM_ENTRIES = Claim(
+    name="trained_attention_adam_entries",
+    used_by=("`Cond`'s entry bounds (`eE` ... `eU`, the gains' step bounds) from the executed Adam of the shipped "
+             "optimizer: `AdamNet`, `cond_of_natural`"),
+    statement=("Deterministic. If a matrix's step at count t >= 1 is dW = -eta_t adamDir(g_ij, t) and its grown part "
+               "G = -sum_(1 <= s < t) eta_s adamDir(g_ij, s) for ARBITRARY gradient sequences g_ij of each entry "
+               "(`AdamMat`; 0 <= beta1, beta1^2 < beta2 < 1, eps >= 0), with |eta_s| <= eta_max for 1 <= s <= t, then "
+               "every entry satisfies |dW_ij| <= eta_max adamBound(beta1, beta2) and |G_ij| <= t eta_max adamBound "
+               "(`abs_adamDir_le`: the sup of Adam's direction is a constant of the betas whatever the gradients); a "
+               "gain's step likewise. These are the entry bounds a, g that `Cond` asks of a trained network; with "
+               "them a trained matrix acts on any input with the aligned gain n^2 (`ms_linear_entry`). Not covered: "
+               "weight decay, retraction, duration-scaled betas."),
+    terms=(),
+    lean_identity="""∀ (m nn : ℕ) (dW G : Fin m → Fin nn → ℝ) (b1 b2 ε : ℝ) (t : ℕ) (η : ℕ → ℝ),
+  Rules.TrainedAttn.AdamMat dW G b1 b2 ε t η → 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → 1 ≤ t →
+  ∀ ηm : ℝ, (∀ s, 1 ≤ s → s ≤ t → |η s| ≤ ηm) →
+    (∀ i j, |dW i j| ≤ ηm * Rules.Actions.adamBound b1 b2) ∧
+    (∀ i j, |G i j| ≤ t * ηm * Rules.Actions.adamBound b1 b2)""",
+)
+
+TRAINED_ATTENTION_SCORE_CONSTS = Claim(
+    name="trained_attention_score_consts",
+    used_by=("`attnHd_adam_trained`: with a bounded number of heads the per-head conditions and the uniform bounds on "
+             "the base scores and their changes follow from the operator-norm event (the softmax's Lipschitz bound "
+             "needs |S|, |dS| bounded)"),
+    statement=("Deterministic, one realisation. A vector of H D coordinates read as H heads of D coordinates; for a "
+               "realisation satisfying `Cond` whose per-head squared norms of q, k and of their changes are at most "
+               "beta D times the corresponding quantity of `qAll` (`HeadSup`; for a BOUNDED number of heads H <= beta "
+               "it follows from the mean-square bounds, `headSup_of_heads_le`: one head's squared norm is at most "
+               "H D ms), the base scores and the score changes are bounded by constants M0, M1 independent of N: "
+               "|kappa| (beta D q) <= beta C K with |kappa| D <= K (the scores' multiplier has exponent at most -val(D) "
+               "so kappa D is bounded) and q, k bounded by the prefix's own evaluation (`prefix_uppers`, from "
+               "`attn_prefix_bounds`). These constants enter the softmax's e^(4 M) factors of the change of the "
+               "attention weights (`softmax_change_sq`)."),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ) (ed hk : Rules.Exp),
+  Rules.TrainedAttn.Scales A r p V H D T ed hk → ∀ β : ℝ, 0 ≤ β →
+    ∃ M0 M1 : ℝ, 0 ≤ M0 ∧ 0 ≤ M1 ∧ ∀ N : ℝ, 1 ≤ N → ∀ (I : Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N)),
+      Rules.TrainedAttn.Cond p N I →
+      Rules.TrainedAttn.HeadSup β (Rules.TrainedAttn.q3 A r p V H D) (Rules.TrainedAttn.q4 A r p V H D)
+        (Rules.TrainedAttn.q5 A r p V H D) N I →
+      (∀ hd s, |I.S hd s| ≤ M0) ∧ ∀ c hd s, |I.dS c hd s| ≤ M1""",
+)
+
+TRAINED_ATTENTION_HEADS_FINDING = Claim(
+    name="trained_attention_heads_finding",
+    used_by=("why `attn_plain_adam_trained` (heads growing at fixed head_dim) takes the per-head conditions and the "
+             "score constants as hypotheses while `attnHd_adam_trained` (bounded heads, head_dim growing) derives them"),
+    statement=("Deterministic engine finding of round 5 (a limit of the proof technique, not an engine bug). For ANY H, "
+               "D >= 1 and any scale s there is an H D x H D matrix W = `oneRow` (one row, (head 0, coordinate 0), equal "
+               "to s (1, ..., 1)) with the engine's operator-norm bound |W v|^2 <= 64 s^2 (m + n) |v|^2 for all v, and a "
+               "BOUNDED input change dx = (1, ..., 1) (an Adam-direction-shaped vector: entries of modulus <= 1) such "
+               "that the whole of W dx sits in head 0: headSq(W dx, head 0) = H (D ms(W dx)), H times the average "
+               "share, and ms(W dx) > 0. So the per-head condition `HeadSup` (no head carries more than beta times the "
+               "average share of q, k, v and of their changes) is NOT implied by the operator-norm event when the "
+               "number of heads H grows. Consequences: (a) with a bounded number of heads (head_dim growing) the "
+               "share is at most H <= beta times the average, the condition is derived (`headSup_of_heads_le`); (b) "
+               "with H -> infinity heads of fixed head_dim the theorem takes `HeadSup` and the uniform bounds on |S|, "
+               "|dS| as hypotheses; at Gaussian init they hold with probability -> 0 for any N-independent constants "
+               "(the maximum over H T i.i.d. heads' scores grows like sqrt(2 ln(H T)); the exponents of the engine "
+               "are scalings up to such logarithmic factors, which the Upper-bound form cannot absorb); "
+               "(c) numerically (tests/test_claims_trained_attention.py) an Adam-trained block does NOT show "
+               "polynomial concentration: the max/mean head share of dq, dk, dv grows like a logarithm (about 3 to 15 "
+               "from 8 to 512 heads) and max |dS|, |S| over heads and keys saturate. So the engine's rules are not "
+               "contradicted for heads-growing blocks; their trained-network soundness is proved here only on events "
+               "with the per-head conditions. Whether the softmax change rule ms(dP) <= ms(dS) / T^2 survives an "
+               "adversarial one-head concentration is not decided here: a concentrated head saturates its own row, "
+               "but its contribution to the head-averaged ms(dP) is diluted by 1/H."),
+    terms=(),
+    lean_identity="""∀ (H D : ℕ) (hH : 0 < H) (hD : 0 < D) (s : ℝ), s ≠ 0 →
+  Rules.TrainedAttn.OpB (H * D) (H * D) (64 * s ^ 2) (Rules.TrainedAttn.oneRow hH hD s) ∧
+  Rules.TrainedAttn.headSq (Ops.linear 1 (Rules.TrainedAttn.oneRow hH hD s) (fun _ => (1 : ℝ))) (⟨0, hH⟩ : Fin H)
+    = (H : ℝ) * ((D : ℝ) * Ops.meanSquare (H * D) (Ops.linear 1 (Rules.TrainedAttn.oneRow hH hD s) (fun _ => (1 : ℝ)))) ∧
+  0 < Ops.meanSquare (H * D) (Ops.linear 1 (Rules.TrainedAttn.oneRow hH hD s) (fun _ => (1 : ℝ)))""",
+)
+
+_ATTN_STATEMENT = (
+    _SEMANTICS + " " + _QUANTITIES + " " + _HYPS)
+
+RULE_MODEL_ATTN_HD_ADAM_TRAINED = Claim(
+    name="rule_model_attn_hd_adam_trained",
+    used_by=("solve.evaluate on the derived attention block with a FIXED number of heads and a growing head_dim "
+             "(`tests/models.py::attention_block(grow=\"head_dim\")`, `AttnHd.ops`) + Adam: no gradient independence, no "
+             "assumed actions, no assumed per-head conditions"),
+    statement=(_ATTN_STATEMENT + "Head structure: the number of heads is bounded, (H N : R) <= beta (beta is also the "
+               "constant of the per-head conditions), head_dim D ~ N^(width 1), scores' multiplier kappa ~ width^-1 "
+               "(`derive_for`: factor n^-1), contraction aligned gain D; the per-head conditions `HeadSup` and the "
+               "uniform score constants M0, M1 are DERIVED (`headSup_of_heads_le`, `score_consts`), so the event E "
+               "carries only the operator-norm / step / lower-bound conditions of `Cond`. Conclusion: there are "
+               "constants M0, M1 with `Realised` (the pointwise bounds on E of the prefix and attention part), "
+               "`BaseFwd` and `ChangeR` for every tensor of `AttnHd.vals`. " + _NOT_COVERED),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
+    (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N)) (E : ∀ N, Set (Ω N)) (β KS KZ KU : ℝ),
+  Rules.TrainedAttn.Scales A r p V H D T (Rules.Attn.width 1) (Rules.Attn.width (-1)) →
+  Rules.TrainedAttn.RandBase A r p V H D T net E β KS KZ KU → (∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) →
+    ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
+      Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
+      ∀ i (hi : i < Rules.AttnHd.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.AttnHd.vals[i]""",
+)
+
+RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL = Claim(
+    name="rule_model_attn_hd_adam_trained_natural",
+    used_by=("the natural form of `rule_model_attn_hd_adam_trained`: Adam and Gaussian init, the operator-norm and "
+             "entry-bound hypotheses derived"),
+    statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_hd_adam_trained`, with `Cond` DERIVED: (a) "
+               "`AdamNet`: every matrix's step and grown part are the executed Adam directions of ARBITRARY gradient "
+               "sequences (`AdamMat`) with learning-rate schedules bounded by eta_max whose entry bounds "
+               "a = eta_max adamBound, g = t eta_max adamBound are the model's `Par` entries, and the gains' steps "
+               "likewise (`AdamVec`); (b) `GaussInit`: each init matrix is sd Z with Z the matrix's Gaussian array; E "
+               "is ANY measurable event inside the operator-norm event of the six matrices (`GaussAll`) and the base "
+               "point's lower-bound event (`LowEv`: ms(embed) >= xl at every position, ms(res) >= xlf); "
+               "(c) `Struct`: sizes positive, multipliers, eps >= 0, the gains' base bounds, the query row (all "
+               "deterministic); (d) `BaseOnly`: the base point's forward claims and integrability. The probability of "
+               "the operator-norm part is `trained_attention_gaussian_event`; the lower-bound event's probability is "
+               "not proved (for the embedding it is a chi-square lower tail; for the residual sum, a "
+               "non-cancellation of the base-point sum). " + _NOT_COVERED),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
+    (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N))
+    (Ze : ∀ N, Fin (H N * D N) → Fin (V N) → Ω N → ℝ)
+    (Zq Zk Zv Zo : ∀ N, Fin (H N * D N) → Fin (H N * D N) → Ω N → ℝ)
+    (Zu : ∀ N, Fin (V N) → Fin (H N * D N) → Ω N → ℝ) (β KS KZ KU : ℝ),
+  Rules.TrainedAttn.Scales A r p V H D T (Rules.Attn.width 1) (Rules.Attn.width (-1)) →
+  Rules.TrainedAttn.Struct net p → Rules.TrainedAttn.AdamNet net p →
+  Rules.TrainedAttn.GaussInit net p Ze Zq Zk Zv Zo Zu →
+  ∀ (E : ∀ N, Set (Ω N)), (∀ N, MeasurableSet (E N)) →
+  (∀ N, E N ⊆ Rules.TrainedAttn.GaussAll Ze Zq Zk Zv Zo Zu N ∩ Rules.TrainedAttn.LowEv net p N) →
+  Rules.TrainedAttn.BaseOnly A r p V H D T net E β KS KZ KU → (∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ β) →
+    ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
+      Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
+      ∀ i (hi : i < Rules.AttnHd.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.AttnHd.vals[i]""",
+)
+
+TRAINED_ATTENTION_GAUSSIAN_EVENT = Claim(
+    name="trained_attention_gaussian_event",
+    used_by="the probability of the operator-norm part of the event of `rule_model_attn_hd_adam_trained_natural`",
+    statement=("Let each of the six init matrices of the block (embed d_model x V, W_q, W_k, W_v, W_o d_model x d_model, "
+               "unembed V x d_model) be sd times an array of independent N(0, 1) entries (independence within a matrix; "
+               "different matrices may be dependent). Then the event `GaussAll` on which all six have the operator-norm "
+               "bound |Z v|^2 <= 64 (m + n) |v|^2 has complement probability at most the sum over the six matrices "
+               "of (9 e^-8)^(m + n) (`Trained.measure_gaussEv_compl`, the rectangular Gaussian operator-norm theorem; "
+               "9 e^-8 < 1), so 1 - O((9 e^-8)^(d_model)) for d_model -> infinity at fixed V. Gaussian entries are "
+               "assumed (the tail bound uses the Gaussian law). Measurability of the event is not claimed here "
+               "(`rule_model_attn_hd_adam_trained_natural` takes a measurable E inside it)."),
+    terms=(),
+    lean_identity="""∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (V H D : ℝ → ℕ) (Ze : ∀ N, Fin (H N * D N) → Fin (V N) → Ω N → ℝ)
+    (Zq Zk Zv Zo : ∀ N, Fin (H N * D N) → Fin (H N * D N) → Ω N → ℝ)
+    (Zu : ∀ N, Fin (V N) → Fin (H N * D N) → Ω N → ℝ),
+  (∀ N, iIndepFun (fun q : Fin (H N * D N) × Fin (V N) => Ze N q.1 q.2)) →
+  (∀ N i j, HasLaw (Ze N i j) (gaussianReal 0 1)) →
+  (∀ N, iIndepFun (fun q : Fin (H N * D N) × Fin (H N * D N) => Zq N q.1 q.2)) →
+  (∀ N i j, HasLaw (Zq N i j) (gaussianReal 0 1)) →
+  (∀ N, iIndepFun (fun q : Fin (H N * D N) × Fin (H N * D N) => Zk N q.1 q.2)) →
+  (∀ N i j, HasLaw (Zk N i j) (gaussianReal 0 1)) →
+  (∀ N, iIndepFun (fun q : Fin (H N * D N) × Fin (H N * D N) => Zv N q.1 q.2)) →
+  (∀ N i j, HasLaw (Zv N i j) (gaussianReal 0 1)) →
+  (∀ N, iIndepFun (fun q : Fin (H N * D N) × Fin (H N * D N) => Zo N q.1 q.2)) →
+  (∀ N i j, HasLaw (Zo N i j) (gaussianReal 0 1)) →
+  (∀ N, iIndepFun (fun q : Fin (V N) × Fin (H N * D N) => Zu N q.1 q.2)) →
+  (∀ N i j, HasLaw (Zu N i j) (gaussianReal 0 1)) → ∀ N : ℝ,
+    volume (Rules.TrainedAttn.GaussAll Ze Zq Zk Zv Zo Zu N)ᶜ ≤
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (V N + H N * D N)) +
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (H N * D N + H N * D N)) +
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (H N * D N + H N * D N)) +
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (H N * D N + H N * D N)) +
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (H N * D N + H N * D N)) +
+      ENNReal.ofReal ((9 * Real.exp (-8)) ^ (H N * D N + V N))""",
+)
+
+RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED = Claim(
+    name="rule_model_attn_plain_adam_trained",
+    used_by=("solve.evaluate on the behaviour dump's `attn_plain` (heads growing at a fixed head_dim, `Attn.ops`) + Adam: "
+             "no gradient independence, no assumed actions; the per-head conditions are hypotheses"),
+    statement=(_ATTN_STATEMENT + "Head structure: heads H ~ N^(width 1) at fixed head_dim (D ~ N^0), kappa ~ N^0 "
+               "(`derive_for`: factor 1), contraction aligned gain 1. For a growing number of heads the per-head "
+               "conditions `HeadSup` (no head carries more than beta times the average share of q, k, v and of their "
+               "changes) and the uniform bounds M0, M1 on |S|, |dS| are HYPOTHESES (`RandHyps.head`, `hM0`, `hM1`): "
+               "they are not implied by the operator-norm event (`trained_attention_heads_finding`) and at "
+               "Gaussian init they hold with probability -> 0 for N-independent constants, so on this variant the "
+               "theorem is a statement on an event whose probability is not controlled; numerically the engine's "
+               "exponents hold up to logarithmic factors (tests/test_claims_trained_attention.py). Conclusion: "
+               "`Realised`, `BaseFwd` and `ChangeR` for every tensor of `Attn.vals`. " + _NOT_COVERED),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
+    (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N)) (E : ∀ N, Set (Ω N)) (β KS KZ KU : ℝ),
+  Rules.TrainedAttn.Scales A r p V H D T Rules.Exp.one Rules.Exp.one →
+  Rules.TrainedAttn.RandHyps A r p V H D T net E β KS KZ KU → ∀ M0 M1 : ℝ,
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ hd s, |(net N ω).S hd s| ≤ M0) →
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
+    Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
+      Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
+      ∀ i (hi : i < Rules.Attn.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
+)
+
+RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL = Claim(
+    name="rule_model_attn_plain_adam_trained_natural",
+    used_by=("the natural form of `rule_model_attn_plain_adam_trained` (heads growing, Adam and Gaussian init): `Cond` "
+             "derived, the per-head conditions still hypotheses"),
+    statement=(_SEMANTICS + " " + _QUANTITIES + " As `rule_model_attn_plain_adam_trained` with `Cond` DERIVED as in "
+               "`rule_model_attn_hd_adam_trained_natural` (`AdamNet`, `GaussInit`, `Struct`, E a measurable event inside "
+               "the operator-norm event of the six init matrices and the lower-bound event): the operator-norm, "
+               "entry-bound and gain hypotheses follow; what remains for the heads-growing block beyond the "
+               "base-point claims is the per-head conditions `HeadSup` on E and the uniform bounds M0, M1 on |S|, "
+               "|dS| (`trained_attention_heads_finding`: not implied by the operator-norm event; at Gaussian init "
+               "they hold with probability -> 0 for N-independent constants as H -> infinity). " + _NOT_COVERED),
+    terms=(),
+    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
+  ∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (p : Rules.TrainedAttn.Par) (V H D T : ℝ → ℕ)
+    (net : ∀ N, Ω N → Rules.TrainedAttn.Inst (V N) (H N) (D N) (T N))
+    (Ze : ∀ N, Fin (H N * D N) → Fin (V N) → Ω N → ℝ)
+    (Zq Zk Zv Zo : ∀ N, Fin (H N * D N) → Fin (H N * D N) → Ω N → ℝ)
+    (Zu : ∀ N, Fin (V N) → Fin (H N * D N) → Ω N → ℝ) (β KS KZ KU : ℝ),
+  Rules.TrainedAttn.Scales A r p V H D T Rules.Exp.one Rules.Exp.one →
+  Rules.TrainedAttn.Struct net p → Rules.TrainedAttn.AdamNet net p →
+  Rules.TrainedAttn.GaussInit net p Ze Zq Zk Zv Zo Zu →
+  ∀ (E : ∀ N, Set (Ω N)), (∀ N, MeasurableSet (E N)) →
+  (∀ N, E N ⊆ Rules.TrainedAttn.GaussAll Ze Zq Zk Zv Zo Zu N ∩ Rules.TrainedAttn.LowEv net p N) →
+  Rules.TrainedAttn.BaseOnly A r p V H D T net E β KS KZ KU →
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, Rules.TrainedAttn.HeadSup β (Rules.TrainedAttn.q3 A r p V H D)
+    (Rules.TrainedAttn.q4 A r p V H D) (Rules.TrainedAttn.q5 A r p V H D) N (net N ω)) → ∀ M0 M1 : ℝ,
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ hd s, |(net N ω).S hd s| ≤ M0) →
+  (∀ N : ℝ, 1 ≤ N → ∀ ω ∈ E N, ∀ c hd s, |(net N ω).dS c hd s| ≤ M1) →
+    Rules.TrainedAttn.Realised A r p V H D T net E β KS M0 M1 ∧
+      Rules.TrainedAttn.BaseFwd A r p V H D T net E β KS KU M0 M1 ∧
+      ∀ i (hi : i < Rules.Attn.vals.length),
+        Rules.ChangeR A r (Rules.TrainedAttn.qAll A r p V H D T net E β KS KU M0 M1 i) Rules.Attn.vals[i]""",
+)
+
+TRAINED_ATTENTION_NONVACUOUS = Claim(
+    name="trained_attention_nonvacuous",
+    used_by=("the satisfiability of `rule_model_attn_hd_adam_trained`'s hypotheses on a GROWING ray (an integer-valued size "
+             "cannot equal c N^v on every real N >= 1, so hypotheses stated that way would be vacuous; sizes here are "
+             "Theta bounds)"),
+    statement=("A concrete instance of `rule_model_attn_hd_adam_trained`. Ray: one axis `width` with rate 1 (the axis `seq` "
+               "has rate 0, see below). Sizes: vocabulary V = 1, H = 1 head, head dimension D = ceil(N) (d_model = "
+               "Theta(N), `SizeTheta` with exponent width^1 and positive value 1), T = 2 positions with the query row the "
+               "last; probability space: ONE point (`Measure.dirac`), E everything; the realisation: the embedding is "
+               "the all-ones column (init scale 1, ms(embed) = 1), RMS norms with gain 1 and eps = 1, the score "
+               "multiplier kappa = 1/D (the engine's width^-1), the attention, output and unembedding matrices ZERO. "
+               "The training history is NONZERO for the embedding and the two norm gains: two Adam steps (beta1 = 0, "
+               "beta2 = 3/4, eps = 1, learning rate 1) of the constant gradient 1 (`AdamNet`: step -1/2 and grown part "
+               "-1/2 on every entry, entry bounds eta_max adamBound = 2 and t eta_max adamBound = 4), learning rate 0 "
+               "(zero matrices stay zero) for the other matrices. All hypotheses hold: `Scales` (sizes, the engine's "
+               "scales as upper bounds, xl = xlf = 1/2 from below), `Cond` on E (the embedding's operator norm^2 "
+               "n <= 64 (n + 1), entry bounds, gains, ms(embed) = ms(res) = 1 >= 1/2, the query row), the base point's "
+               "forward claims, integrability, `Struct`, `AdamNet`, H <= 1. Hence `rule_model_attn_hd_adam_trained`'s "
+               "conclusion holds for it. This is WEAK by design (cf. `atWitness`): it shows the hypotheses are jointly "
+               "satisfiable on a growing ray with non-degenerate sizes, embedding, norms and a nonzero embedding / gain "
+               "history; it does not show that Gaussian attention weights meet the base-point forward claims (those are "
+               "the init claims of rounds 3-4: `contract_init_forward`, `linear_init_forward`, `attend_*`; "
+               "numerically checked in tests/test_claims_trained_attention.py), nor that nonzero histories of the "
+               "attention matrices meet the hypotheses (the attention part's quantities are 0 here), and the "
+               "probability space has no Gaussian law (the Gaussian operator-norm event is "
+               "`trained_attention_gaussian_event`). The axis `seq` is not grown because the value-independence claim "
+               "needs T distinct tokens while the engine's vocabulary has size Theta(1) (`Scales.sV`): with "
+               "T -> infinity the tokens repeat and the attention output's init scale is Theta(ms v), not ms v / T "
+               "(tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence)."),
+    terms=(),
+    lean_identity="""Rules.TrainedAttn.Scales Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r
+    Rules.TrainedAttn.Witness.p Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D
+    Rules.TrainedAttn.Witness.T (Rules.Attn.width 1) (Rules.Attn.width (-1)) ∧
+  Rules.TrainedAttn.RandBase Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.p
+    Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D Rules.TrainedAttn.Witness.T
+    Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 1 ∧
+  Rules.TrainedAttn.Struct Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.p ∧
+  Rules.TrainedAttn.AdamNet Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.p ∧
+  (∀ N : ℝ, 1 ≤ N → (Rules.TrainedAttn.Witness.H N : ℝ) ≤ 1) ∧
+  Rules.SizeTheta Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.D
+    (Rules.Attn.width 1) ∧
+  0 < Rules.Exp.val Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r (Rules.Attn.width 1) ∧
+  ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r
+      Rules.TrainedAttn.Witness.p Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D
+      Rules.TrainedAttn.Witness.T Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 M0 M1 ∧
+    Rules.TrainedAttn.BaseFwd Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.p
+      Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D Rules.TrainedAttn.Witness.T
+      Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 M0 M1 ∧
+    ∀ i (hi : i < Rules.AttnHd.vals.length),
+      Rules.ChangeR Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r
+        (Rules.TrainedAttn.qAll Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r Rules.TrainedAttn.Witness.p
+          Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D Rules.TrainedAttn.Witness.T
+          Rules.TrainedAttn.Witness.net Rules.TrainedAttn.Witness.E 1 1 1 M0 M1 i) Rules.AttnHd.vals[i]""",
+)
+
+CLAIMS: tuple[Claim, ...] = (
+    TRAINED_ATTENTION_ADAM_ENTRIES, TRAINED_ATTENTION_SCORE_CONSTS, TRAINED_ATTENTION_HEADS_FINDING,
+    RULE_MODEL_ATTN_HD_ADAM_TRAINED, RULE_MODEL_ATTN_HD_ADAM_TRAINED_NATURAL, TRAINED_ATTENTION_GAUSSIAN_EVENT,
+    RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED, RULE_MODEL_ATTN_PLAIN_ADAM_TRAINED_NATURAL, TRAINED_ATTENTION_NONVACUOUS,
+)
+
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

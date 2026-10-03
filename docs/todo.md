@@ -85,10 +85,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
    dump. Both real engine bugs so far were rules applying correct facts wrongly.
    Round 4 (docs/formalization.md): the trained 2-layer MLP (Adam, Muon) without gradient independence, the update
-   actions and the attention / residual bundles from claims, the size convention fixed. Open: trained theorems for
-   graphs beyond the MLP (attention, residual, norm; their forward values at a grown base point need independence);
-   a nonzero-history witness; rank-capped Muon; sign coherence for positions > 1 (engine finding 6); the residual
-   propagation reading for tied blocks at α = ½ (engine finding 8).
+   actions and the attention / residual bundles from claims, the size convention fixed. Round 5: the trained pre-norm
+   stack with depth growing (α = 1 unconditional, α = ½ under the explicit HDEPTH hypothesis; `prop_depth_alignment` is
+   now a stated assumption), the trained attention block (head_dim growing; heads growing with per-head bounds as
+   hypotheses), a nonzero-history MLP witness, column lookups with a growing one-hot dim (bug fixed). Open: a Gaussian
+   attention witness with nonzero attention weights and the norm-input lower-bound event's probability; per-head
+   concentration for growing heads; HDEPTH derived from structure and α = ½ with a nonzero history; Muon / norm gains /
+   attention in the trained stack; rank-capped Muon; sign coherence for positions > 1 (engine finding 6).
 3. **Nondegeneracy through primitives** (workstream F):
    - positivity lemmas that compose at init;
    - analyticity plus engine-generated interval certificates checked in Lean for training
@@ -99,10 +102,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    3. NETSOR⊤;
    4. training (TP4).
    Plus the remaining L2/L3 items in `docs/formalization.md`. Round 4 added batches (SGD, Adam, Muon), Adam + relu,
-   norm, residual, attention programs, degree-p tests, no-atom, rates. Open: pre-norm residual and trained embeddings /
-   several heads / Adam in the attention and norm programs; singular-Gram batches; Adam relu no-atom for β1 > 0; TailUI
-   for non-rank-stable programs; the initial-weight law in network form; derive alignment timing (attention's W_Q / W_K
-   move one step late, engine finding 9).
+   norm, residual, attention programs, degree-p tests, no-atom, rates. Round 5: pre-norm residual programs, several
+   heads with a trained embedding, Adam + relu for any β1, finding 9 proved for steps 0/1. Open: Adam in the attention
+   and norm programs; ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm; scores at step ≥ 2; singular-Gram batches;
+   TailUI for non-rank-stable programs; the initial-weight law in network form.
 5. ~~TP limit calculator + derived alignment~~ (done: `tensor_engine/tp/`, `provenance.py`; findings
    2026-10-01). Open:
    - wire `provenance.init_coherence` into `rules.forward` (tied heads, shared QK: wrong rules under

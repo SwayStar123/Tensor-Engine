@@ -1,0 +1,47 @@
+/- Proofs of the generated claim statements of area TrainedDeep (`TensorEngine/Generated/TrainedDeep.lean`, generated
+   from `tensor_engine/claims/trained_deep.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedDeep/`. -/
+import TensorEngine.Generated.TrainedDeep
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.TrainedDeep.Alpha
+import TensorEngine.Proofs.TrainedDeep.Witness5
+import TensorEngine.Proofs.TrainedDeep.Uniform
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem prenorm_prop_alpha_identity_holds : prenorm_prop_alpha_identity :=
+  ⟨by rw [Rules.PreNorm.evaluate_eq, Rules.PreNorm.evaluate_aligned_eq], Rules.PreNorm.evaluate_half_ne,
+    Rules.PreNorm.evaluate_eq, Rules.PreNorm.evaluate_half_eq, Rules.PreNorm.evaluate_half_aligned_eq⟩
+
+theorem prenorm_adam_trained_alpha_one_identity_holds : prenorm_adam_trained_alpha_one_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg hinde hlawe hinda hlawa hindb hlawb hindo hlawo =>
+    Rules.TrainedDeep.prenorm_trained_one_natural hr H0 hg hinde hlawe hinda hlawa hindb hlawb hindo hlawo
+
+theorem prenorm_adam_trained_alpha_half_identity_holds : prenorm_adam_trained_alpha_half_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg Hh hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb hindo hlawo =>
+    Rules.TrainedDeep.prenorm_trained_half_natural hr H0 hg hme hma hmb hmo hinde hlawe hinda hlawa hindb hlawb hindo
+      hlawo Hh
+
+theorem prenorm_stream_uniform_alpha_one_identity_holds : prenorm_stream_uniform_alpha_one_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg _ _ _ _ _ _ _ _ =>
+    Rules.TrainedDeep.prenorm_stream_uniform_one_natural hr H0 hg
+
+theorem prenorm_stream_uniform_alpha_half_identity_holds : prenorm_stream_uniform_alpha_half_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ M Lb H0 Ze Za Zb Zo hg Hh hme hma hmb hmo _ _ _ _ _ _ _ _ =>
+    Rules.TrainedDeep.prenorm_stream_uniform_half_natural hr H0 hg hme hma hmb hmo Hh
+
+theorem prenorm_trained_nonvacuous_identity_holds : prenorm_trained_nonvacuous_identity :=
+  ⟨Rules.TrainedDeep.Witness.net1_base0, Rules.TrainedDeep.Witness.netH_base0,
+    Rules.TrainedDeep.Witness.wnet_isGauss _ _, Rules.TrainedDeep.Witness.wnet_isGauss _ _,
+    Rules.TrainedDeep.Witness.netH_half0, Rules.TrainedDeep.Witness.theta_n, Rules.TrainedDeep.Witness.theta_L,
+    by rw [Rules.TrainedDeep.Witness.val_width]; norm_num, by rw [Rules.TrainedDeep.Witness.val_depth]; norm_num,
+    Rules.TrainedDeep.Witness.witness_one.1, Rules.TrainedDeep.Witness.witness_half.1⟩
+
+theorem prenorm_trained_nonvacuous_history_identity_holds : prenorm_trained_nonvacuous_history_identity :=
+  fun _ _ _ hb1 hb hb2 hε t ht c =>
+    ⟨Rules.TrainedDeep.Witness.histNet_base0 hb1 hb hb2 hε ht c,
+      fun hc _ hN => Rules.TrainedDeep.Witness.hist_adam_nonzero hb1 hb hb2 hε ht hc hN,
+      (Rules.TrainedDeep.Witness.witness_one_hist hb1 hb hb2 hε ht c).1⟩
+
+end TensorEngine

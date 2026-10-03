@@ -112,6 +112,53 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
 - Rerun of the key pre-fix results with 3 seeds.
 
 
+## 2026-10-03 — Formalization round 5: trained residual / pre-norm / attention theorems, and what they found
+
+Round 5 (details and every hypothesis in docs/formalization.md, "Rule-level verification", "L4 — round 5", engine findings
+14-18) extended round 4's no-GIA trained theorems beyond the MLP and closed several limit-theorem gaps:
+- **Trained pre-norm residual stack, depth growing** (`claims/trained_deep.py`): for any history of executed Adam steps,
+  the engine's exponents bound every tensor and channel change (truncated to the operator-norm event of all 2L + 2
+  matrices, model channel decomposition at the init base point). At alpha = 1 with NO orthogonality hypothesis; at
+  alpha = 1/2 only under one explicit hypothesis on the trained network (the blocks' propagated changes add incoherently,
+  HDEPTH) plus an init-level forward orthogonality. Witness on a ray where width and depth both grow.
+- **Trained attention block** (`claims/trained_attention.py`): head_dim growing at bounded heads, with deterministic
+  per-op bounds on the event replacing round 4's GIA product hypotheses. The heads-growing variant keeps per-head
+  concentration bounds as hypotheses (see below). The witness is weak: not Gaussian, attention weights zero.
+- **Limits:** pre-norm stream (`claims/prenorm_limit.py`); several heads with a trained one-hot embedding
+  (`claims/attention_heads.py`); Adam + relu WITH momentum, any 0 <= beta1 < 1, no hypothesis beyond the
+  hyperparameter ranges (`adam_relu_t_steps_limit_momentum`, `adam_relu_logistic`); a nonzero, init-dependent training
+  history for round 4's MLP theorems (`trained_nonvacuous_history`).
+
+What it found about the engine:
+- **Unstated assumption made explicit (14):** the residual's propagated-change channel was hard-coded as a random sum
+  over blocks. It is now `Assumptions.prop_depth_alignment` (default unchanged). With the worst case "aligned" (true for
+  any trained stack) the rules are identical at alpha = 1, and there is no stable parameterization at alpha = 1/2. This is
+  checked in Python on the dump's deep transformer and by kernel evaluation in Lean on the pre-norm stack. So
+  Complete(d)P's alpha = 1/2 rests on the blocks' propagated changes being orthogonal (independently initialised blocks;
+  measured cross terms ~0, versus ~L - 1 for tied blocks); CompleteP's alpha = 1 does not.
+- **Bug, fixed (15), only for a GROWING one-hot dim:** graph inputs were read as dense vectors, so a vocabulary scaled
+  with width gave the embedding init n^-1/2 and Adam lr n^-1. The measured forward slope was -0.52 against the engine's 0.
+  A column lookup reads one term, so its fan-in is now read as N^0 for every action (`linear_lookup`). A growing-vocab
+  embedding derives exactly the fixed-vocab rules, measured within 0.04. Every dumped graph has a fixed vocabulary, so
+  the dump is byte-identical.
+- **Pre-norm (16):** the stream grows additively in depth at init. The one-step depth bounds need the base stream's RMS
+  bounded below: the norm's Jacobian is 2|gamma|/rho, and its worst case rho = sqrt(eps) is vacuous at eps = 1e-12.
+  Measured change 0.30 against a bound of 6.8 at every depth (alpha = 1).
+- **Finding 9 proved for steps 0/1 (17):** in the muP limit W_Q / W_K get no first update and the scores are still 0
+  after one step, for every head.
+- **Attention (18):** the operator-norm event does not control per-head concentration when the head count grows (a
+  proof-technique limit; measured head-share growth is only logarithmic and no exponent was violated). Value independence
+  needs distinct tokens: with repeated tokens the attention output is Theta(ms v), not ms v / T.
+
+Main gaps left:
+- a Gaussian attention witness with nonzero attention weights, and the probability of the norm-input lower-bound event;
+- per-head concentration for growing heads;
+- HDEPTH derived from structure, and alpha = 1/2 with a nonzero history;
+- alpha in [1/2, 1) depth-uniformity in the TP limit;
+- Muon, and norm gains, in the trained stacks;
+- steps >= 2 of attention scores;
+- singular-Gram batches, rank-capped Muon, and 18 uncertified coefficients (from round 4).
+
 ## 2026-10-03 — Formalization round 4: trained-network rule soundness, and what it found about the engine
 
 Round 4 (commits 142a477, 8c4d03e; details and every hypothesis in docs/formalization.md) proved that the

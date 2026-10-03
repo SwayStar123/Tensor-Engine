@@ -8,30 +8,48 @@ optimizers and manifolds by predicates on this description (`calculus.Assignment
 
 A parameter used several ways (a tied embedding / head, stored (d, vocab)) has the geometry of its stored fans; its
 input norm is that of its uses in the stored orientation (transposed uses read the other side). Frozen parameters
-have the same geometry as trained ones. torch-free.
+have the same geometry as trained ones.
+
+A lookup reads ONE column per example (`claims.LINEAR_LOOKUP`), so a parameter all of whose uses are lookups in its stored
+orientation has its gradient on the selected columns only: its fan-in as an operator is the single column read
+(`ParamGeometry.read_fan_in`, ONE), whether or not the one-hot dim grows. The optimizer calculus and the fan-in
+predicates read that; the stored shape is still `fan_in`. torch-free.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .exponents import Mono
+from .exponents import ONE, Mono
 from .graph import Graph
 
 LOOKUP_ENCODINGS = ("one_hot", "position_index")     # inputs a matrix reads by column lookup (`Graph.input`)
 
 
+def is_lookup_input(t) -> bool:
+    """Whether tensor ``t`` is a one-hot / position-index graph input: a linear map of it reads one column
+    (`claims.LINEAR_LOOKUP`). Torch-free; `torch_ops.ENCODINGS` flags the same encodings for the executor."""
+    return t.producer is None and t.encoding in LOOKUP_ENCODINGS
+
+
 @dataclass(frozen=True)
 class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
-    ``input_norm``: "ℓ1" (reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in."""
+    ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
+    ``lookup_only``: every use is a column lookup in the stored orientation."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
     vector: bool = False
+    lookup_only: bool = False
+
+    @property
+    def read_fan_in(self) -> Mono:
+        """The fan-in of the operator the gradient and the update live on: one column for a lookup-only parameter."""
+        return ONE if self.lookup_only else self.fan_in
 
     @property
     def fan_in_grows(self) -> bool:
-        return bool(self.fan_in.axes)
+        return bool(self.read_fan_in.axes)
 
     @property
     def fan_out_grows(self) -> bool:
@@ -46,13 +64,15 @@ class ParamGeometry:
 def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .primitives import of
-    lookup = set()
+    uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
     for op in graph.ops:
+        if op.param is None:
+            continue
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
-        if of(op).applies_matrix and not of(op).param_transposed(op):
-            if any(t.producer is None and t.encoding in LOOKUP_ENCODINGS for t in op.inputs):
-                lookup.add(op.param.name)
-    return {name: ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if name in lookup else "RMS", not p.is_matrix)
+        stored = of(op).applies_matrix and not of(op).param_transposed(op)
+        uses.setdefault(op.param.name, []).append(stored and any(is_lookup_input(t) for t in op.inputs))
+    return {name: ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
+                                p.is_matrix and bool(uses.get(name)) and all(uses[name]))
             for name, p in graph.params.items()}
 
 

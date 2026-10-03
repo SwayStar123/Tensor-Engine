@@ -9,7 +9,7 @@
      h1*_s − η adS(g, newest entry affine in the coordinate ξ_(bI s)), an injective function of the coordinate
      (`ratio_inj`: a ↦ a/(√(D + δa²) + ε) is strictly increasing), so its zero set has one point per section.
      For β₁ > 0 the update keeps moving the pre-activation after a zero gradient entry (momentum): the argument
-     needs the level sets of a sum of such functions; NOT proved, `NullTop` stays a hypothesis there. -/
+     needs the level sets of a sum of such functions; proved in round 5 in `NullMom.lean` (`null_h1_mom`). -/
 import TensorEngine.Proofs.AdamRelu.PivRelu
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

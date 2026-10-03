@@ -4,7 +4,8 @@
    limit outer functions (`Fstar`, `Gstar`) is Lipschitz and consistent (`relu_pair`); the ideal program's limit
    pivots are all nonzero (`relu_nondegenerate`, ℓ' never 0, η ≠ 0, 0 ≤ β₁ < 1); the limit pre-activations h2*_t
    have no atom at 0 (`relu_null_h2`); h1*_s have none either when β₁ = 0 (`relu_null_h1_beta0`), and for β₁ > 0
-   this is a hypothesis (`relu_adam_limit`); then the executed outputs and trained averages converge
+   this is a hypothesis of `relu_adam_limit` here (discharged for every 0 ≤ β₁ < 1 in `Momentum.lean`,
+   `relu_adam_limit_momentum`); then the executed outputs and trained averages converge
    (`relu_adam_limit`, `relu_adam_limit_beta0`). -/
 import TensorEngine.Proofs.AdamRelu.NullRelu
 import TensorEngine.Proofs.AdamRelu.LimitRelu

@@ -265,7 +265,7 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
         elif "Dlocal" in kinds:
             assumption = "local_depth_alignment"
         else:
-            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum
+            return "prop", "S", m.group(1), None     # propagated stream change: a random (CLT) sum (prop_depth_alignment)
         return "stream", "S", m.group(1), assumption
     m = _STABLE.match(why)
     if m:

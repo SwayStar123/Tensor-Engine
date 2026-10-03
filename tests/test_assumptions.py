@@ -10,7 +10,7 @@ from tensor_engine.sde import Regime
 from tensor_engine.solve import CHANNELS
 
 STRING_FIELDS = ("update_alignment", "delta_propagation", "activation_alignment", "gradient_scale", "depth_alignment",
-                 "local_depth_alignment", "value_independence")
+                 "local_depth_alignment", "prop_depth_alignment", "value_independence")
 
 
 def test_rules_still_exports_assumptions():
@@ -51,6 +51,7 @@ def test_fields_format_as_the_old_strings(field):
               "gradient_scale": ["init", "training"],
               "depth_alignment": ["diluted", "aligned", "independent", "1/2"],
               "local_depth_alignment": ["diluted", "aligned", "independent", "0"],
+              "prop_depth_alignment": ["independent", "aligned", "diluted", "1/2"],
               "value_independence": ["1", "1/2", "13/20"]}[field]
     for text in values:
         value = getattr(Assumptions(**{field: text}), field)

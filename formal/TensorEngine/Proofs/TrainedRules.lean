@@ -6,6 +6,7 @@ import TensorEngine.Proofs.TrainedRules.NaturalThm
 import TensorEngine.Proofs.TrainedRules.Witness
 import TensorEngine.Proofs.TrainedRules.InProbMlp
 import TensorEngine.Proofs.TrainedRules.InProb
+import TensorEngine.Proofs.TrainedRules.WitnessHist6
 
 open MeasureTheory ProbabilityTheory
 
@@ -56,6 +57,19 @@ theorem trained_nonvacuous_identity_holds : trained_nonvacuous_identity :=
   ⟨Rules.Trained.Witness.witness_tbase, Rules.Trained.Witness.witness_adam, Rules.Trained.Witness.witness_muon,
     Rules.Trained.Witness.net_isGauss, Rules.Trained.Witness.theta_n1,
     by rw [Rules.Trained.Witness.val_width]; norm_num, Rules.Trained.Witness.witness_natural.1⟩
+
+theorem trained_nonvacuous_history_identity_holds : trained_nonvacuous_history_identity :=
+  fun b1 b2 ε hb1 hb hb2 hε t ht c =>
+    ⟨Rules.Trained.Witness.histAdamE_tbase hb1 hb hb2 hε ht c, Rules.Trained.Witness.histAdamE_adam hb1 hb hb2 hε ht c,
+      Rules.Trained.Witness.histAdamE_isGauss b1 b2 ε t c,
+      (Rules.Trained.Witness.witness_hist_adam hb1 hb hb2 hε ht c).1,
+      fun hc N hN => Rules.Trained.Witness.histAdamE_nonzero hb1 hb hb2 hε ht c hc N hN⟩
+
+theorem trained_nonvacuous_history_muon_identity_holds : trained_nonvacuous_history_muon_identity :=
+  fun ks eps heps t ht c =>
+    ⟨Rules.Trained.Witness.histMuonE_tbase heps ht c, Rules.Trained.Witness.histMuonE_muon heps ht c,
+      Rules.Trained.Witness.histMuonE_isGauss ks eps t c, (Rules.Trained.Witness.witness_hist_muon heps ht c).1,
+      fun hc N hN => Rules.Trained.Witness.histMuonE_nonzero heps c hc N hN⟩
 
 theorem trained_output_in_probability_identity_holds : trained_output_in_probability_identity :=
   fun A r _ _ _ _ _ _ _ E M T hag hMs hT =>

@@ -486,5 +486,7 @@ def test_engine_depth_readings_match_lean_ods():
     assert block.count("Deep.depth 1]") == 2 and "Deep.depth (1/2)]" in block
     # the residual rule picks the channel's coherence exactly so
     src = (ROOT / "tensor_engine/primitives/residual.py").read_text(encoding="utf8")
-    assert "rules.Channel.PROP: Coherence.INDEPENDENT" in src
+    assert "rules.Channel.PROP: a.prop_depth_alignment" in src
+    from tensor_engine import Assumptions
+    assert Assumptions().prop_depth_alignment == "independent"      # the default prop reading
     assert "rules.Channel.SHARED: a.depth_alignment" in src and "rules.Channel.LOCAL: a.local_depth_alignment" in src

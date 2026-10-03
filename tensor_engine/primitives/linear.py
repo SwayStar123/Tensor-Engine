@@ -6,10 +6,19 @@ import math
 from .. import provenance, rules
 from ..assumptions import GradientScale, Propagation, Structure
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
-                      LINEAR_ZERO_INIT_GROWN)
+                      LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
+from ..param_geometry import is_lookup_input
 from .base import Primitive, weight_std
+
+
+def read_fans(op) -> tuple:
+    """(fan_in, fan_out) a use reads (`Graph.fans`, the stored fans as used) with a lookup's fan-in replaced by the one
+    nonzero term its sum has: a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP), so the rules
+    read the layer as a sum over fan-in 1 of an O(1) input, whether or not the one-hot dim grows."""
+    fi, fo = Graph.fans(op)
+    return (fi * LINEAR_LOOKUP.value("fan_in") if _selects(op) else fi), fo
 
 
 def summed_side(op) -> tuple:
@@ -23,8 +32,8 @@ class Linear(Primitive):
     output_factor = True
     applies_matrix = True
 
-    claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_BACKWARD_RANDOM",
-              "LINEAR_BACKWARD_ALIGNED")
+    claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_LOOKUP",
+              "LINEAR_BACKWARD_RANDOM", "LINEAR_BACKWARD_ALIGNED")
 
     builders = ("linear", "conv")
 
@@ -70,7 +79,7 @@ class Linear(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         x = xs[0]
-        fi, fo = Graph.fans(op)
+        fi, fo = read_fans(op)
         k, a = ctx.factor(op), ctx.assumptions
         if p.sigma is None:
             # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
@@ -85,7 +94,7 @@ class Linear(Primitive):
         a = ctx.assumptions
         x, dx = xs[0], dxs[0]
         mu = p.mu if p else None
-        fi, fo = Graph.fans(op)
+        fi, fo = read_fans(op)
         k = ctx.factor(op)                                                    # fused multiplier of this use
         updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
         random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, a), dx, k)   # random part of W @ dx
@@ -97,7 +106,7 @@ class Linear(Primitive):
                            *(rules._sum(p.grown, u, dx) for u in updates))     # grown part of W @ dx: aligned
 
     def backward(self, op, xs, g, p, factor, a):
-        fi, fo = Graph.fans(op)
+        fi, fo = read_fans(op)
         structure = _structure(op, a)
         terms = []
         if p.sigma is not None:                     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
@@ -203,8 +212,7 @@ class Linear(Primitive):
 
 def _selects(op) -> bool:
     """Whether the op's input is a one-hot graph input, so the map selects one weight column."""
-    from ..torch_ops import selects_column
-    return selects_column(op.inputs[0])
+    return is_lookup_input(op.inputs[0])
 
 
 def _product(op, model, x, layer: int, name: str):

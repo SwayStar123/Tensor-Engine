@@ -716,7 +716,9 @@ class Chain(Optimizer):
 
     @staticmethod
     def _stored(r, alpha) -> tuple[Mono, Mono, Mono]:
-        return alpha + r.grad, r.param.fan_in, r.param.fan_out
+        """(gradient entry, fan-in, fan-out) the transform sees: a lookup-only matrix's gradient is the selected
+        columns only (`ParamGeometry.read_fan_in`)."""
+        return alpha + r.grad, r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
         return _difference(r.mu - alpha, self._for(r.param).entry(*self._stored(r, alpha)))

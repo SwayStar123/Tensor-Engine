@@ -10,6 +10,11 @@ shipped `EngineOptimizer` Adam (lr eta, eps eps0/n on U and v; lr eta/sqrt(n), e
     IDEAL program (outer averages replaced by their expectations over the limit rows, relu' a step), by Monte Carlo
     over the limit row map, the error shrinking with the width; the no-atom hypothesis (h1*, h2* have no atom at
     0) is checked numerically on the limit sample (the fraction of limit rows with |h| < delta is O(delta)).
+  * round 5, momentum (`adam_relu_null_h1`, `adam_relu_t_steps_limit_momentum`; BETAS has beta1 = 0.9): the
+    ingredients of the proof are checked as stated: the closed form of Adam's update of a frozen history
+    (`AdamRelu.adS_frz`), the difference of the frozen-history level function at a = 1 and a = -1 (`frz_null`),
+    the trajectory identity h1_(s+1) = h1_r - eta frzSum(g_<r; d1_r) for rows last active at r (`AdamRelu.traj`)
+    on the limit sample, and that with momentum inactive rows do move (the regime the beta1 = 0 proof misses).
 """
 from __future__ import annotations
 
@@ -20,7 +25,8 @@ import torch
 
 from tensor_engine import ADAM, derive_for, parameterize, torch_ops
 from tensor_engine.claims import (ADAM_RELU_NONDEGENERATE, ADAM_RELU_OUTER_PAIR, ADAM_RELU_T_STEPS_LIMIT,
-                                  ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0)
+                                  ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
+                                  ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC)
 from tensor_engine.torch_optim import EngineOptimizer
 
 from .models import mlp
@@ -196,7 +202,8 @@ def _groups(n):
 
 def test_claims_have_no_exponent_reading():
     for claim in (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NONDEGENERATE, ADAM_RELU_T_STEPS_LIMIT,
-                  ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0):
+                  ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
+                  ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC):
         assert claim.terms == () and claim.lean_scaling is None
 
 
@@ -269,9 +276,50 @@ def test_relu_adam_t_steps_limit():
     assert np.all(errs[-1] < 0.04), (errs, f_lim)
 
 
+def _frz(g, r, a, k):
+    """`AdamRelu.frz g r a k`: g_0..g_(r-1), then a at step r, then zeros up to step k (length k + 1)."""
+    return list(g[:r]) + [a] + [0.0 * a] * (k - r)
+
+
+def _frz_sum(g, r, s, a, lib=np):
+    """`AdamRelu.frzSum`: Σ_(k ∈ [r, s]) adS(frz g r a k)."""
+    return sum(_adam_hist(_frz(g, r, a, k), lib) for k in range(r, s + 1))
+
+
+def test_frozen_history_closed_form():
+    """`AdamRelu.adS_frz`: Adam's update of a frozen history is adamUpd(k + 1; β₁^(k−r)(M + (1 − β₁)a),
+    β₂^(k−r)(V + (1 − β₂)a²)), M, V the EMA weight sums of the earlier entries (`mB`); and the frozen-history level
+    function differs at a = −1 and a = 1 by 2η Σ_k β₁^(k−r)(1 − β₁)/((1 − β₁^(k+1))(√(β₂^(k−r)(V + 1 − β₂)/(1 −
+    β₂^(k+1))) + ε)) > 0 (`frz_null`: not identically zero)."""
+    b1, b2 = BETAS
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        r = int(rng.integers(0, 4))
+        s = r + int(rng.integers(0, 4))
+        g = list(rng.standard_normal(r))
+        a = float(rng.standard_normal())
+        M = sum((1 - b1) * b1 ** (r - i) * g[i] for i in range(r))
+        V = sum((1 - b2) * b2 ** (r - i) * g[i] ** 2 for i in range(r))
+        for k in range(r, s + 1):
+            m = b1 ** (k - r) * (M + (1 - b1) * a)
+            w = b2 ** (k - r) * (V + (1 - b2) * a * a)
+            closed = (m / (1 - b1 ** (k + 1))) / (math.sqrt(w / (1 - b2 ** (k + 1))) + EPS0)
+            assert abs(_adam_hist(_frz(g, r, a, k), np) - closed) < 1e-12
+        C = float(rng.standard_normal())
+        psi = lambda x: C - ETA * _frz_sum(g, r, s, x)
+        diff = ETA * sum(2 * b1 ** (k - r) * (1 - b1) / (1 - b1 ** (k + 1))
+                         / (math.sqrt(b2 ** (k - r) * (V + (1 - b2)) / (1 - b2 ** (k + 1))) + EPS0)
+                         for k in range(r, s + 1))
+        assert abs((psi(-1.0) - psi(1.0)) - diff) < 1e-12 and diff > 0
+
+
 def test_limit_has_no_atom_at_the_kinks():
-    """The no-atom hypothesis of `relu_adam_t_steps_limit` (h1*_r, h2*_r have no atom at 0), numerically: the
-    fraction of limit rows with |h| < 0.02 is small (O(0.02)), for every step."""
+    """The no-atom condition (h1*_r, h2*_r have no atom at 0; for h1* with momentum `adam_relu_null_h1`),
+    numerically on the limit sample (β₁ = 0.9): the fraction of limit rows with |h| < δ is small and scales like δ
+    (a density, not an atom: an atom of mass p would give a fraction ≥ p at every δ); with momentum some inactive
+    rows move (h1_(t+1) ≠ h1_t on {h1_t ≤ 0}, which β₁ = 0 forbids); and the trajectory identity of the proof
+    (`AdamRelu.traj`): a row last active at step r ≤ s has h1_(s+1) = h1_r − η frzSum(g_<r; d1_r), a row never
+    active has h1_(s+1) = h1_0."""
     z, m = _limit_m(_prog(), samples=8000, seed=1)[2:4]
     st = _steps(z, m, np)
     seen = 0
@@ -281,7 +329,22 @@ def test_limit_has_no_atom_at_the_kinks():
                 seen += 1
                 frac = float(np.mean(np.abs(st[t][key]) < 0.02))
                 assert frac < 0.05, (t, key, frac)
+                f_big, f_small = (float(np.mean(np.abs(st[t][key]) < d)) for d in (0.04, 0.01))
+                assert f_big > 2.5 * f_small, (t, key, f_big, f_small)   # ~4x for a density
     assert seen >= 4
+    assert BETAS[0] > 0
+    moved = [(st[t]["h1"] <= 0) & (np.abs(st[t + 1]["h1"] - st[t]["h1"]) > 1e-9) for t in range(1, T)]
+    assert all(float(np.mean(mv)) > 0.01 for mv in moved), [float(np.mean(mv)) for mv in moved]
+    g = [st[t]["d1"] * (st[t]["h1"] > 0) for t in range(T)]
+    for s in range(T):
+        h_next = st[s + 1]["h1"]
+        covered = np.zeros_like(h_next, dtype=bool)
+        for r in range(s, -1, -1):
+            last = (st[r]["h1"] > 0) & ~covered
+            pred = st[r]["h1"] - ETA * _frz_sum(g, r, s, st[r]["d1"])
+            assert np.allclose(h_next[last], pred[last], rtol=1e-10, atol=1e-12), (s, r)
+            covered |= last
+        assert np.allclose(h_next[~covered], st[0]["h1"][~covered], rtol=0, atol=0)
 
 
 def test_torch_relu_autograd_is_zero_at_zero():

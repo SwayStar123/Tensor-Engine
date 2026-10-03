@@ -11,6 +11,8 @@ namespace TensorEngine
 #print axioms linear_init_coherent_scaling_holds
 #print axioms linear_zero_init_grown_identity_holds
 #print axioms linear_zero_init_grown_scaling_holds
+#print axioms linear_lookup_identity_holds
+#print axioms linear_lookup_scaling_holds
 #print axioms linear_backward_adjoint_identity_holds
 #print axioms linear_backward_random_identity_holds
 #print axioms linear_backward_random_scaling_holds

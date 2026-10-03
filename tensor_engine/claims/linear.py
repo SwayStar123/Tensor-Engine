@@ -88,6 +88,51 @@ LINEAR_INIT_COHERENT = Claim(
 """,
 )
 
+LINEAR_LOOKUP = Claim(
+    name="linear_lookup",
+    used_by=("primitives.linear.read_fans (linear whose input is a one-hot graph input, `torch_ops.selects_column`: a "
+             "column lookup, e.g. an embedding or a position table): its sum over fan-in has ONE nonzero term, so every "
+             "rule that sums over the fan-in (init, update, grown part) reads it at fan-in 1"),
+    statement=("A one-hot input x = e_J (x_j = 1 at the selected index J, else 0; token ids, position indices) "
+               "through the executed linear map (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the fused factor k) "
+               "selects one column, exactly: y_i = k W_iJ, for every W (so also for an update dW and a grown W + dW: "
+               "the output change is k dW_iJ). Hence a rank-one update built from this very input, dW = a x^T "
+               "(SGD, and any first-step rank-one rule), acts with gain exactly 1, not fan_in: dW x = a (since "
+               "sum_j x_j^2 = 1); a sign update of a rank-one gradient is column-sparse, sign(a_i x_j) = 0 for "
+               "j != J (sign 0 = 0), and acts as sign(a_i): the step's entry at the selected column, again one term. "
+               "The input's own size: sum_j x_j^2 = 1, so its mean square over V = n entries is 1/V (RMS V^(-1/2)). "
+               "The dense reading of `linear_init_forward` (sigma + fan_in/2 + x) with fan_in = V and that RMS gives "
+               "sigma again, which the exponent reading states: it equals the reading with the sum's one term (constant "
+               "`fan_in` = 0, the exponent of the number of nonzero terms) and the input at the scale of its nonzero "
+               "entry (O(1), the scale the engine gives every graph input), whether or not the one-hot dim grows: "
+               "the rules read a lookup at fan-in 1 (`primitives.linear.read_fans`), which makes the init, the update "
+               "and the grown part act on one weight entry per output. Not covered (assumptions of the rules, not of "
+               "this identity): the selected column of an UPDATE is the entry of the optimizer's step at that column, "
+               "whose size the optimizer calculus sets from the column-sparse gradient (it reads a lookup-only "
+               "parameter's fan-in as 1: `param_geometry.ParamGeometry.read_fan_in`); distinct examples select "
+               "distinct columns (repeated tokens add their updates into one column); a norm-ball or sphere "
+               "retraction of the WHOLE matrix (`Manifold(per=\"matrix\")`) rescales by the full Frobenius norm and so "
+               "is not the per-column step the calculus reads."),
+    terms=(),
+    constants=(("fan_in", F(0)),),
+    lean_identity="""
+∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n) (i : Fin m),
+  Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
+  Ops.linear k (fun i' j => W i' j + dW i' j) (Pi.single J (1 : ℝ)) i = k * (W i J + dW i J) ∧
+  Ops.linear k (fun i' j => a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) (Pi.single J (1 : ℝ)) i = k * a i ∧
+  (∀ j, j ≠ J → ((SignType.sign (a i * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ) = 0) ∧
+  Ops.linear k (fun i' j => ((SignType.sign (a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ))
+    (Pi.single J (1 : ℝ)) i = k * ((SignType.sign (a i) : SignType) : ℝ) ∧
+  (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) = 1 ∧
+  (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) / (n : ℝ) = 1 / (n : ℝ)
+""",
+    lean_scaling="""
+∀ (N f σ κ : ℝ), 0 < N →
+  (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ (-f / 2)) ^ 2))
+    = (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ {k_fan_in} * (N ^ (0 : ℝ)) ^ 2))
+""",
+)
+
 LINEAR_BACKWARD_ADJOINT = Claim(
     name="linear_backward_adjoint",
     used_by="rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear)",
@@ -245,8 +290,8 @@ LINEAR_ZERO_INIT_GROWN = Claim(
 """,
 )
 
-CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_RANDOM,
-          LINEAR_BACKWARD_ALIGNED)
+CLAIMS = (LINEAR_INIT_FORWARD, LINEAR_INIT_COHERENT, LINEAR_ZERO_INIT_GROWN, LINEAR_LOOKUP, LINEAR_BACKWARD_ADJOINT,
+          LINEAR_BACKWARD_RANDOM, LINEAR_BACKWARD_ALIGNED)
 
 # further Lean theorems whose axioms the tests check: the round-1 statements (fixed input, independent mean-zero
 # weights) as corollaries of the weakened claims (pairwise uncorrelated weights, random input)

@@ -67,7 +67,7 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so within a block it sums exactly as the signal
     does (the assumptions' own update structures and activation alignment)."""
     independent = dict(delta_propagation=Propagation.INDEPENDENT, depth_alignment=Coherence.INDEPENDENT,
-                       local_depth_alignment=Coherence.INDEPENDENT)
+                       local_depth_alignment=Coherence.INDEPENDENT, prop_depth_alignment=Coherence.INDEPENDENT)
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
                            structures=tuple((name, Structure.INDEPENDENT) for name, _ in a.structures))

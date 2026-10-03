@@ -36,11 +36,14 @@
                                                   `mlp2_relu_muon` (`MlpMuon.ops`), `mlp2_relu_muon_rank`
                                                   (`MlpMuon.opsRank`), `ngpt_sphere` (`Ngpt.ops`),
                                                   `slow_stream` (`SlowStream.ops (-5)`), `cat_norm_adam`
-                                                  (`CatNorm.ops`), one input each
+                                                  (`CatNorm.ops`), `attn_head_dim_adam` (`AttnHd.ops`,
+                                                  `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
+                                                  `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
+                                                  (`PreNorm.opsHalf`), one input each
    Op keys (`OpInfo`): kind, fn, pname (`_`: no parameter), pin, pout (the parameter's fan_in / fan_out),
      transpose, positions (opt), norm_kind, over (opt), keys (opt), depth (opt), dilution (opt), normalized,
      same (inputs[0] is inputs[1]), insizes (list), outsize, oname (op.output.name), per (dropout: `coordinate`
-     or `example`).
+     or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
    Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), dp (delta_propagation),
@@ -50,6 +53,8 @@
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
 import TensorEngine.Rules.ExamplesMore
+import TensorEngine.Rules.PreNormStack
+import TensorEngine.Rules.AttnHeadDim
 
 namespace TensorEngine.Rules.Protocol
 
@@ -120,6 +125,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
   return { updateAlignment := str f "ua" "aligned", structures, deltaPropagation := str f "dp" "spectral",
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            depthAlignment := str f "da" "diluted", localDepthAlignment := str f "lda" "diluted",
+           propDepthAlignment := str f "pda" "independent",
            valueIndependence := str f "vi" "1", updateRanks, initCoherent }
 
 def opInfo (f : Fields) : Except String OpInfo := do
@@ -129,7 +135,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            positions := ← opt f "positions", normKind := str f "norm_kind", over := ← opt f "over",
            keys := ← opt f "keys", depth := ← opt f "depth", dilution := ← opt f "dilution",
            normalized := bool f "normalized", sameInputs := bool f "same", inputSizes := ← list f "insizes",
-           outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate" }
+           outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
+           selects := bool f "selects" }
 
 def params (f : Fields) : Except String (Option ParamScales) := do
   if !bool f "p" then return none
@@ -209,7 +216,10 @@ def answerSweep (f : Fields) : Except String String := do
     else if name == "mlp2_relu_muon_rank" then pure (MlpMuon.opsRank, 1)
     else if name == "ngpt_sphere" then pure (Ngpt.ops, 1)
     else if name == "slow_stream" then pure (SlowStream.ops (-5), 1)
-    else if name == "cat_norm_adam" then pure (CatNorm.ops, 1) else do
+    else if name == "cat_norm_adam" then pure (CatNorm.ops, 1)
+    else if name == "attn_head_dim_adam" then pure (AttnHd.ops, 1)
+    else if name == "prenorm_stack_adam" then pure (PreNorm.ops, 1)
+    else if name == "prenorm_stack_half_adam" then pure (PreNorm.opsHalf, 1) else do
     let enc := str f "ops" "-"
     let ops ← if enc == "-" then pure [] else (enc.splitOn ",").mapM parseGOp
     let nIn ← match (str f "n_in" "0").toNat? with

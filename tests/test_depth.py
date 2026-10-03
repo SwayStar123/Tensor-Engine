@@ -94,3 +94,22 @@ def test_incoherent_local_changes_limit_depth_correction_to_stream_writers():
         assert rules[name].lr.get("depth") == Fraction(-1, 2)
     for name in ("W_q", "W_k", "W_v", "W_up", "ln_attn", "ln_mlp", "q_norm"):
         assert rules[name].lr.get("depth") == 0
+
+
+def test_prop_depth_alignment_separates_alpha_one_from_alpha_half():
+    """The 'prop' channel (a stream change carried through each block's Jacobian) is read as a random sum over the L
+    blocks by default (`prop_depth_alignment`). The worst case, true for any trained stack, is a coherent sum
+    (claims.RESIDUAL_DEPTH_SUMS). At alpha = 1 both readings give the same rules (so the trained-network theorems need
+    no orthogonality of the propagated changes); at alpha = 1/2 the coherent reading has no stable parameterization:
+    Complete(d)P's alpha = 1/2 rests on the blocks' propagated changes being orthogonal (docs/formalization.md,
+    round 5; engine finding 8)."""
+    from tensor_engine import Assumptions, DerivationError
+    def rules(alpha, prop):
+        d = derive(deep_transformer(branch_scale=Mono.of(depth=alpha), biases=True),
+                   Assumptions(prop_depth_alignment=prop), init_independent_of=("depth",))
+        assert d.issues == []
+        return {k: (r.lr, r.eps, r.init_std) for k, r in parameterize(d, ADAM).items()}
+    assert rules("-1", "aligned") == rules("-1", "independent")
+    rules("-1/2", "independent")
+    with pytest.raises(DerivationError):
+        rules("-1/2", "aligned")

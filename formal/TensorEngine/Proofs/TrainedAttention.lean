@@ -1,0 +1,58 @@
+/- Proofs of the generated claim statements of area TrainedAttention (`TensorEngine/Generated/TrainedAttention.lean`, generated
+   from `tensor_engine/claims/trained_attention.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/TrainedAttention/`.
+
+   Map of the development (namespace `TensorEngine.Rules.TrainedAttn`):
+   * `Det`, `NormDet`: deterministic lemmas (mean squares of sums, a bounded-entry matrix on any vector, heads, the score
+     contraction, the softmax row's change, attention by Cauchy-Schwarz / Jensen, the RMS norm's change);
+   * `Net`: one realisation `Inst` of the block with its training state (the model's channel decomposition);
+   * `Local`, `Local2`, `Local3`: each op's bound for one realisation, in the shape of the rule model's per-op claims;
+   * `ModelHd`: the rule model's soundness for the head_dim-growing block (`attnHd_adam_bounds`) and the prefix
+     (`attn_prefix_bounds`); `Quant`, `Quant2`, `Quant3`: the quantities `qAll` along a ray and the realisation bounded by
+     them; `Upk`, `Claims1` ... `Claims6`: the per-op claims for `qAll` from the parameters' scales;
+   * `Final`: the theorems `attnHd_adam_trained` (bounded heads, per-head conditions derived) and
+     `attn_plain_adam_trained` (heads growing, per-head conditions hypotheses); `Finding`: why; `Natural`: Adam and
+     Gaussian init, `Cond` derived. -/
+import TensorEngine.Generated.TrainedAttention
+import TensorEngine.Proofs.Common
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem trained_attention_adam_entries_identity_holds : trained_attention_adam_entries_identity :=
+  fun _ _ _ _ b1 b2 ε t η h hb1 hb hb2 hε ht ηm hη =>
+    Rules.TrainedAttn.adamMat_entries h hb1 hb hb2 hε ht ηm hη
+
+theorem trained_attention_score_consts_identity_holds : trained_attention_score_consts_identity :=
+  fun _ _ hr _ _ _ _ _ _ _ S β hβ => Rules.TrainedAttn.score_consts hr S β hβ
+
+theorem trained_attention_heads_finding_identity_holds : trained_attention_heads_finding_identity :=
+  fun _ _ hH hD s hs => Rules.TrainedAttn.heads_concentration hH hD s hs
+
+theorem rule_model_attn_hd_adam_trained_identity_holds : rule_model_attn_hd_adam_trained_identity := by
+  intro A r hr Ω _ _ p V H D T net E β KS KZ KU S R hH
+  exact Rules.TrainedAttn.attnHd_adam_trained hr S R hH
+
+theorem rule_model_attn_hd_adam_trained_natural_identity_holds : rule_model_attn_hd_adam_trained_natural_identity := by
+  intro A r hr Ω _ _ p V H D T net Ze Zq Zk Zv Zo Zu β KS KZ KU S hS hA hG E hmeas hE hB hH
+  exact Rules.TrainedAttn.attnHd_adam_trained_natural net hr S hS hA hG hmeas hE hB hH
+
+theorem trained_attention_gaussian_event_identity_holds : trained_attention_gaussian_event_identity := by
+  intro Ω _ _ V H D Ze Zq Zk Zv Zo Zu hindE hlawE hindQ hlawQ hindK hlawK hindV hlawV hindO hlawO hindU hlawU N
+  exact Rules.TrainedAttn.gaussAll_compl_le hindE hlawE hindQ hlawQ hindK hlawK hindV hlawV hindO hlawO hindU hlawU N
+
+theorem rule_model_attn_plain_adam_trained_identity_holds : rule_model_attn_plain_adam_trained_identity := by
+  intro A r hr Ω _ _ p V H D T net E β KS KZ KU S R M0 M1 hM0 hM1
+  exact Rules.TrainedAttn.attn_plain_adam_trained hr S R M0 M1 hM0 hM1
+
+theorem rule_model_attn_plain_adam_trained_natural_identity_holds :
+    rule_model_attn_plain_adam_trained_natural_identity := by
+  intro A r hr Ω _ _ p V H D T net Ze Zq Zk Zv Zo Zu β KS KZ KU S hS hA hG E hmeas hE hB hhead M0 M1 hM0 hM1
+  exact Rules.TrainedAttn.attn_plain_adam_trained_natural net hr S hS hA hG hmeas hE hB hhead M0 M1 hM0 hM1
+
+theorem trained_attention_nonvacuous_identity_holds : trained_attention_nonvacuous_identity :=
+  ⟨Rules.TrainedAttn.Witness.scales, Rules.TrainedAttn.Witness.randBase, Rules.TrainedAttn.Witness.struct,
+    Rules.TrainedAttn.Witness.adamNet, Rules.TrainedAttn.Witness.hH, Rules.TrainedAttn.Witness.sizeTheta_D,
+    by rw [Rules.TrainedAttn.Witness.val_w]; norm_num, Rules.TrainedAttn.Witness.witness_conclusion⟩
+
+end TensorEngine

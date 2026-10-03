@@ -41,6 +41,8 @@ from . import dropout
 from . import (adam_batch, adam_relu, attention_limit, batch_limit, erf_bridge, muon_batch, norm_limit,
                rates_pair, residual_limit, stable_degree, training_noatom)
 from . import rule_bundles, trained_rules, update_actions
+# round 5
+from . import attention_heads, prenorm_limit, trained_attention, trained_deep
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -80,6 +82,10 @@ from .training_noatom import *  # noqa: F401,F403
 from .rule_bundles import *  # noqa: F401,F403
 from .trained_rules import *  # noqa: F401,F403
 from .update_actions import *  # noqa: F401,F403
+from .attention_heads import *  # noqa: F401,F403
+from .prenorm_limit import *  # noqa: F401,F403
+from .trained_attention import *  # noqa: F401,F403
+from .trained_deep import *  # noqa: F401,F403
 from .core import Claim           # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -87,7 +93,8 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              coefficients, stability, adam_limit, muon_limit, nonsmooth, rates, dropout,
                              batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit,
                              attention_limit, stable_degree, training_noatom, rates_pair, erf_bridge,
-                             update_actions, trained_rules, rule_bundles)}
+                             update_actions, trained_rules, rule_bundles,
+                             trained_deep, trained_attention, prenorm_limit, attention_heads)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 AREA_OF = {c.name: area for area, m in AREAS.items() for c in m.CLAIMS}
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):

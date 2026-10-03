@@ -6,7 +6,8 @@ material"):
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
   nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:
   batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit, attention_limit, stable_degree,
-  training_noatom, rates_pair, erf_bridge; registry in `claims/__init__.py`);
+  training_noatom, rates_pair, erf_bridge; round 5: trained_deep, trained_attention, prenorm_limit, attention_heads;
+  registry in `claims/__init__.py`);
 - the rules compute from it;
 - the Lean statements are generated from it (`python -m tensor_engine.claims --write` writes
   `formal/TensorEngine/Generated/<Area>.lean`, `Axioms/<Area>.lean` and the root `TensorEngine.lean`);
@@ -295,8 +296,83 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   differential test covers it, 61,575 queries equal); per-op soundness and links from the proven dropout claims
   (`PerOpDropout`, `LinkDropout`), a growing-ray witness (`WitnessDropout`); ATTAINS entries for dropout. Found engine
   finding 13 (dropout backward)
+- [x] Round 5, a NONZERO training history (`trained_nonvacuous_history`, `trained_nonvacuous_history_muon`): every
+  hypothesis of `rule_model_mlp2_adam_trained_gaussian` (resp. Muon) holds for round 4's Gaussian witness network trained by
+  t ≥ 1 executed Adam steps (any 0 ≤ β1, β1² < β2 < 1, ε ≥ 0; lr c at W_in, c/N at W_h1, W_out) resp. plain Muon steps (lr c√N,
+  c, c/√N) on the closed-form backprop gradient of ℓ(f) = Σ z3 at init (checked against torch autograd in pytest, not in
+  Lean); the steps genuinely depend on the init: for c ≠ 0 the earlier layers' (0,0) steps are nonzero at a draw of the event
+  and exactly zero when the readout's init Z3 is zeroed (`StepsNonzero`). Generic, MLP-independent lemmas for other
+  witnesses: `Proofs/TrainedRules/History.lean`, `HistoryStep.lean` (`memLp_chg`, `HistLayer`, `adamStep`, `muonStep`,
+  `measurable_adamDir`, `abs_orthogonalise_le`). Not shown: the gradient is frozen (re-evaluation at updated weights is not
+  modelled, although the theorem allows any gradient sequence), one loss and one input, biases untrained (a grown-bias base
+  point breaks the forward claims), Muon's W_h1 gradient is rank 1 (the hypothesis is satisfied, not tight)
+- [x] Round 5, the residual's prop-channel reading as an explicit assumption: `Assumptions.prop_depth_alignment` (default
+  "independent", the previous hard-coded reading; Lean `propDepthAlignment`, protocol key "pda"; dump unchanged). With
+  "aligned" (the worst case, true for any trained stack by `residual_depth_sums` (2)) the dump's deep transformer gets
+  exactly the same rules at α = 1 and has NO stable parameterization at α = ½ (`test_prop_depth_alignment_separates_alpha_one_from_alpha_half`):
+  Complete(d)P's α = ½ rests on the orthogonality of different blocks' propagated changes, CompleteP's α = 1 does not
+  (engine finding 14)
+- [x] Round 5, column lookups with a growing one-hot dim (`linear_lookup`, area Linear; engine finding 15): for a one-hot
+  input x = e_J, `Ops.linear k W x = k W_(·J)`, a rank-one update a xᵀ acts with gain exactly 1 and sign(a xᵀ) is
+  column-sparse, so every action on a lookup input reads ONE term; the rules read a lookup's fan-in as N^0
+  (`LINEAR_LOOKUP.value("fan_in")`, `primitives/linear.read_fans`; Lean model `OpInfo.selects`, `lookupFanIn`;
+  differential test incl. `lookup_growing` / `lookup_tied`)
+- [x] Round 5, the TRAINED pre-norm residual stack without GIA, depth growing (`claims/trained_deep.py`; graph
+  `Rules/PreNormStack.lean`: dense x → W_e → stream → [RMS norm → W_a → relu → W_b] over L = N^depth blocks, multiplier
+  depth^−α → RMS norm → W_out, Adam, α = 1 derived and α = ½ imposed; `prenorm_stack_adam` / `prenorm_stack_half_adam` in the
+  differential test):
+  - `prenorm_prop_alpha` (kernel): with propDepthAlignment "aligned" the evaluation equals the default at α = 1 and differs at
+    α = ½ (the stream's change becomes depth^1/2 above its forward scale 1) (`evaluate_half_ne`);
+  - `prenorm_adam_trained_alpha_one` (`prenorm_trained_one(_natural)`): for ANY history of executed Adam directions of
+    arbitrary gradients, Gaussian init, every tensor and channel change (the representative block = average over the L
+    blocks) truncated to the operator-norm event of all 2L + 2 matrices has the engine's exponents, with NO orthogonality
+    hypothesis (pointwise coherent Gronwall bound a_j ≤ A0 exp(4 k² L² G), uniform because k² L² = O(1)); P(E^c) ≤
+    (9e^−8)^(d0+n) + 2L (9e^−8)^(n+m) + (9e^−8)^(n+d3) (→ 0 for L polynomial in width). Remaining hypotheses: Θ sizes (L a
+    `SizeTheta` count), scales, ε > 0, a bounded input, and the base-point forward claim at the READOUT only (its rows
+    independent of the final norm's output at init); every other forward value is bounded on the event;
+  - `prenorm_adam_trained_alpha_half`: the same at α = ½ plus `PNHalf0`: HORTH, an init-level forward orthogonality
+    E[1_E ⟨x_l, b_l⟩] = 0, and HDEPTH, the one hypothesis on the trained network: E[1_E ms(Σ_(l<j) dB_(l,P))] ≤
+    κ Σ_(l<j) E[1_E ms dB_(l,P)] for the blocks' propagated changes (κ = 1 orthogonal; 1 + ρL equicorrelated with ρ = O(1/L));
+    not implied by the rest (without it the Gronwall factor is exp(O(L)));
+  - `prenorm_stream_uniform_alpha_one` / `_alpha_half`: the stream and its change bounded uniformly over all blocks l ≤ L;
+  - witnesses on a ray where width AND depth grow (n = m = L = ⌈N⌉ + 1, ε = 1): both α (HORTH by a measure-preserving sign
+    flip of each block's second matrix; HDEPTH with κ = 1 for zero changes) with zero history, and α = 1 with a nonzero
+    (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).
+  - Numerics: propagated-change cross terms across blocks ≈ 0 for independent blocks, ≈ L − 1 for tied blocks. Scope: the
+    model's channel decomposition at the base point (not the executed activations); constants carry 1/ε. Not covered:
+    norms with a gain, attention in the stack, Muon, α = ½ with a nonzero history, HDEPTH derived from structure
+- [x] Round 5, the TRAINED attention block without GIA (`claims/trained_attention.py`; `Attn.ops` = attn_plain, heads
+  growing at fixed head_dim, and `AttnHd.ops` (`Rules/AttnHeadDim.lean`, `attn_head_dim_adam` in the differential test),
+  head_dim growing at a bounded number of heads; tokens → embed (trained column lookup) → ln → W_q, W_k, W_v → scores →
+  causal softmax → attend → merge → W_o → res → ln_f → unembed, Adam):
+  - device: every per-op bound is DETERMINISTIC on the operator-norm event (`Det`, `NormDet`, `Local*`: init matrices only
+    through their operator norms, Adam's steps through bounded entries, softmax rows in the simplex, norm outputs ≤ γ²), so
+    round 4's GIA product hypotheses p1–p3 of `AttendReal` are gone; downstream quantities (W_o, res, ln_f, unembed) are
+    truncated expectations E[1_E ms] of the real changes;
+  - `rule_model_attn_hd_adam_trained` (`attnHd_adam_trained`) and its natural form (executed Adam directions of arbitrary
+    gradients, Gaussian init sd·Z, P(op-norm event^c) ≤ Σ over the six matrices of (9e^−8)^(m+n),
+    `trained_attention_gaussian_event`): the engine's exponents bound every tensor and change; hypotheses: Θ sizes and the
+    engine's scales, the norms' inputs bounded below on the event (`LowEv`: its probability is a hypothesis), the query row
+    attends all keys, three base-point (init) forward claims (scores CLT `fS`, value independence `fZ`, logits CLT `fU`),
+    integrability, H ≤ β;
+  - `rule_model_attn_plain_adam_trained` (+ natural): the same with heads growing, where the per-head share condition
+    `HeadSup` and score bounds |S| ≤ M0, |dS| ≤ M1 are HYPOTHESES: the operator-norm event does not imply them for growing H
+    (`trained_attention_heads_finding`, `heads_concentration`: a matrix with one nonzero row puts all of W dx in one head, H
+    times the average share). By a hand argument, at Gaussian init these hold with N-independent constants only with
+    probability → 0 (maxima over H·T heads and keys grow like √(2 ln HT)), so this variant is close to vacuous as stated;
+    numerically (shipped Adam, widths 32–4096, 8–512 heads) the max/mean head share grows only logarithmically and no
+    exponent is violated. A proof-technique limit, not an engine bug; whether the softmax rule survives an adversarial
+    one-head concentration is open;
+  - consistent with finding 9: upper bounds only, no attainment asserted, no hypothesis implies nonzero step-1 scores;
+  - the trained embedding is covered for a fixed vocabulary (V = Θ(1)); `fZ` (value independence) needs distinct tokens:
+    with Θ(1) vocabulary and T → ∞, ms(Z) is Θ(ms v), not ms v / T (`test_repeated_tokens_break_value_independence`),
+    so no seq-growing witness;
+  - witness (`trained_attention_nonvacuous`): width ray, V = 1, H = 1, D = ⌈N⌉, T = 2, a one-point space, nonzero Adam
+    history of the embedding and gains; WEAK: not Gaussian, attention / output / unembedding weights zero
+  - Not covered: a Gaussian witness with nonzero attention weights (needs the Gaussian moments of fS / fZ / fU), the
+    probability of `LowEv`, seq growing, Muon, attention inside the depth stack
 - Open: graphs beyond the MLP without GIA (attention, residual, norms: their change channels need no independence, their
-  forward values at a grown base point do); a nonzero-history witness; nGPT's Σ c_l = O(1) and the embedding path's
+  forward values at a grown base point do; round 5 covers the pre-norm MLP stack and an attention block, above); nGPT's Σ c_l = O(1) and the embedding path's
   change lower bound (checked separately / assumed, not engine checks)
 - Findings acted on (round 2, dump unchanged): norm delta no longer takes a componentwise min of power laws (it
   under-estimates on rays where both axes grow; now the saturated bound unless ordered); lerp backward to the start is
@@ -529,8 +605,18 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   β1 = 0); β1 = 0 with that hypothesis proved (`adam_relu_t_steps_limit_beta0`), and with the logistic loss nothing
   beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: a piecewise master theorem with
   moments in the test function (`netsorPW_master_mom`), kink-aware closeness. Caveat: the Lean run uses hand-coded
-  gradients and relu'(0) = 0 (torch's convention); the link to autograd at the kink is a numerical test. Open: h1*
-  no-atom for β1 > 0
+  gradients and relu'(0) = 0 (torch's convention); the link to autograd at the kink is a numerical test
+- [x] Round 5, Adam with relu WITH MOMENTUM (`claims/adam_relu.py`): the h1* no-atom hypothesis is proved for every
+  0 ≤ β1 < 1 (`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` holds with only ℓ' Lipschitz and never 0, η ≠ 0,
+  0 ≤ β1 < 1, 0 < β2 < 1, ε > 0, and `adam_relu_logistic` with the logistic loss for any β1 (the shipped (0.9, 0.999)
+  included). Proof (`Proofs/AdamRelu/MomZero.lean`, `NullMom.lean`, `Momentum.lean`): with r the last active step ≤ s, the
+  first-layer gradient history is FROZEN after r (g_<r, d1_r, 0, ..., 0), so h1_(s+1) = h1_r − η Σ_(k∈[r,s]) (Adam step of the
+  frozen history); moving only the fresh coordinate ξ_(bI r) of the transposed use at step r makes d1_r affine with the
+  (nonzero) round-4 pivot; the frozen EMA moments have a closed form, each summand is real-analytic in the newest entry
+  (√ written as exp(log/2), ε outside the root) and the values at a = ±1 differ, so the zero set is codiscrete, hence null
+  (V = 0: strictly increasing); Fubini and a finite union. Numerically (limit row map, β1 = 0.9): 4-9% of inactive rows
+  still move each step, the case the β1 = 0 proof could not cover. Not covered: ε → 0, β1 = 1, batches > 1, the link to
+  autograd at the kink, the initial-weight law
 - Open: initial-weight law in network form
 
 ## L4 — Adam on n×n matrices (TP IVb; `claims/adam_limit.py`)
@@ -624,6 +710,45 @@ network form is not restated (as for the MLP instances).
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
   late. Not covered: S → ∞ (the −keys reading assumes spread attention), trained embedding, Adam, several heads
 
+## L4 — round 5: pre-norm blocks, several heads, a trained embedding
+Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law in network form not restated).
+- [x] Pre-norm residual stream (`claims/prenorm_limit.py`; x_(l+1) = x_l + c W_l act(`Ops.rmsnormGain` γ,ε (x_l))/√n,
+  readout ⟨v, x_L⟩/n, fixed scalar γ, c = c0 L^−α; μP unit gauge with η_W = η0 L^(2α−1), which is the engine's table for this
+  graph, `test_engine_rules`):
+  - init: q_(l+1) = q_l + c² E act(γ √(q_l/(q_l+ε)) Z)², sandwiched between linear functions of l (ε ≥ 0); bounded uniformly
+    in L iff α ≥ ½, divergent for α < ½; for ε = 0 exactly q_l = s0² + l c² γ² E act(Z)² (`prenorm_init_depth`): the pre-norm
+    stream grows ADDITIVELY in depth (the norm caps the branch input), not geometrically as without a norm; the executed
+    stream is the program's vector and its averages converge to N(0, q_l) (ε > 0, act Lipschitz incl. relu,
+    `prenorm_init_limit`);
+  - T SGD steps: exact executed program and gradients through the executed norm (`prenorm_t_steps_executed`,
+    `prenorm_sgd_gradients`), limit with no pivot / rank hypothesis (act, act', ℓ' Lipschitz, act' bounded, ε > 0;
+    `prenorm_t_steps_limit`); ms(norm output) = γ² M/(M+ε) exactly at every width;
+  - one SGD step moves the stream by a bound independent of L, n and ε on the operator-norm event (failure ≤ L(81e^−8)^n)
+    for α = 1 (c = c0/L, η_W = η0 L), with the norm's Jacobian bounded by 2|γ|/ρ for ANY lower bound ρ on the BASE stream's
+    RMS (the stepped stream needs none): hypothesis form, embedding form ρ + 8 c0 A|γ| ≤ nrm(u), and the base-scale event has
+    probability → 1 at fixed L (`prenorm_step_depth_uniform_scaled`, `prenorm_step_alpha1_uniform_scaled`; measured change
+    ~0.30 vs bound ~6.8 at every depth, ε = 1e-12). The ε-worst-case versions (`prenorm_step_depth_uniform`,
+    `prenorm_step_alpha1_uniform`, K = 2|γ|/√ε) are formally valid but numerically useless at the engine's ε.
+  - Not covered: α ∈ [½, 1) uniformity (the spectral bound grows like exp(c0 L^(1−α)); needs the propagated-change
+    orthogonality of engine finding 8 and a typical rather than worst-case norm Jacobian), ε = 0 in training, trained gain,
+    final norm, Adam / Muon, depth growing with width (no statement lets L grow, so no SizeTheta witness is needed)
+- [x] Several heads and a trained one-hot embedding (`claims/attention_heads.py`; H heads of head_dim n, per-head
+  W_Q, W_K, W_V, W_O, causal softmax, scores 1/n, embedding E (n × d) TRAINED with lr η n, μP SGD, S, d, H, T fixed):
+  the engine's merge + output linear is the sum of per-head projections (`heads_merge_projection`); exact executed
+  program (`heads_t_steps_executed`), backward = gradient incl. the embedding's (`heads_backward_is_gradient`), limit of
+  every degree-1 average and moment with no rank / pivot / input hypothesis (repeated tokens, d > S included;
+  `heads_limit`, `heads_t_steps_limit`), uniform attention at init (`heads_init_uniform`); for one-hot inputs the layer is a
+  column lookup, columns of unseen tokens do not move (`heads_onehot_embedding`; the engine identifies the layer by its
+  input geometry: `param_geometry` ℓ1, fixed fan-in, init 1, lr ∝ width under μP SGD). Heads couple only through the shared
+  embedding, the sum entering the readout and the shared backward signal
+- [x] Engine finding 9 as a theorem for steps 0/1 (`heads_first_step_attention`): in the limit dP_0 = 0 (so W_Q / W_K
+  get no Θ(1) first update), the scores after ONE step are 0 for every head and the attention after one step is exactly
+  uniform. Proof via the frozen program (`Fz.momStar_cvp_frozen`, a generic lemma: a limit moment is the limit of the frozen
+  forms' product average) and two sign flips (v_0's fresh block; W_Q → −W_Q). That the scores are nonzero after two steps
+  is numerical only (|score_2| ≈ 1.0 vs |score_1| ≈ 0.01)
+- Not covered: S → ∞, H → ∞, Adam with attention, steps ≥ 2 for the scores, a Float differential of the heads network
+  (validated by a Python mirror against torch autograd to 1e-9)
+
 ## Engine findings (round 3)
 Recorded in `docs/findings.md`; listed here so each is traceable to the claim that found it.
 1. The softmax backward / delta reading (−keys) assumes spread attention (K_eff ~ K); it under-estimates for
@@ -670,3 +795,31 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    the g + ratio term was dropped: the input-gradient exponent was under-reported whenever the dropout ratio grows (a
    constant rate, ratio exponent 0, was unaffected; no dump graph has a growing ratio). Now one mono-max term, as linear
    does; the Lean model and `backward_dropout_sound` take the max; regression test added.
+
+## Engine findings (round 5)
+14. UNSTATED ASSUMPTION, made explicit: the residual's "prop" channel (a stream change carried through each block's
+   Jacobian) was hard-coded as a random sum over the L blocks. It is now `Assumptions.prop_depth_alignment` (default
+   "independent", so every derivation and the dump are unchanged). Under the worst case "aligned" (true for any trained
+   stack) the rules are unchanged at α = 1 and there is no stable parameterization at α = ½ (the stream's change would have
+   to satisfy S ≥ √L S): α = ½ needs the blocks' propagated changes to be orthogonal (independently initialised blocks; not
+   provable for a trained stack without an assumption; tied blocks violate it), α = 1 does not.
+15. ENGINE BUG, fixed (only when a one-hot input dim GROWS, e.g. a vocabulary scaled with width): graph inputs were read as
+   dense O(1)-entry vectors, so an embedding's fan-in V entered the forward (σ + V/2) and every update gain (V), giving init
+   n^−1/2 and lr n^−1 (Adam) for a growing vocabulary; measured embed forward slope −0.52 and change slopes −1.0 (SGD,
+   Adam), −0.5 (Muon) against the engine's 0. A lookup reads one column, so its fan-in is read as N^0 for every action
+   (`linear_lookup`); a growing-vocab embedding now derives exactly the fixed-vocab rules, measured within 0.04
+   (tests/test_lookup_growth.py). Fixed vocabularies (every dumped graph) are unchanged. The role comes from the input's
+   encoding (graph structure), not a name. Not covered: per-matrix sphere retraction of a growing lookup matrix, repeated
+   tokens within a step, per-column data exposure in the batch/duration rules; a growing tied READOUT (softmax CE over V
+   classes gives per-logit gradients ~V^−1/2, the engine assumes O(1)) is a separate, pre-existing loss-gradient question.
+16. Pre-norm (`prenorm_init_depth`): the stream grows ADDITIVELY in depth at init (q_l = s0² + l c² γ² E act(Z)² for ε = 0),
+   consistent with `rms_norm_output`; the one-step depth bounds need the base stream's RMS bounded below (the norm's
+   Jacobian is 2|γ|/ρ); with the worst case ρ = √ε they are vacuous at the engine's ε = 1e-12. Not a rule bug.
+17. Finding 9 is now a theorem for steps 0/1 (`heads_first_step_attention`): in the μP limit dP_0 = 0, the scores after one
+   step are 0 for every head and the attention after one step is exactly uniform; nonzero scores at step 2 remain numerical.
+18. Attention, trained (round 5): the operator-norm event does not control per-head concentration when the number of heads
+   grows (`heads_concentration`), so the heads-growing trained theorem keeps the per-head share and score bounds as
+   hypotheses (unlikely at Gaussian init with width-independent constants; measured head-share growth only logarithmic, no
+   exponent violation). The engine's value-independence reading (`value_independence` = 1) needs distinct tokens: repeated
+   tokens (Θ(1) vocabulary, T → ∞) make the attention output Θ(ms v) instead of ms v / T (an assumption already exposed as
+   `value_independence`; now measured).
