@@ -99,14 +99,13 @@ class Derivation:
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
-    # the stated assumptions of the primitives (`Primitive.assumes`) and transforms the derivation used (the
-    # transforms' are filled by derive_for in a later commit)
+    # the stated assumptions of the primitives (`Primitive.assumes`), each once, in graph order; `derive_for` appends
+    # those of the transforms the trained parameters run (`calculus.Transform.assumes`)
     stated: tuple[Stated, ...] = ()
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
-    # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it), and per
-    # channel; empty for a graph without a noise source
+    # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a
+    # graph without a noise source
     noise: dict[str, Mono | None] = field(default_factory=dict)
-    noise_by_channel: dict[str, dict[str, Mono | None]] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
 
@@ -920,8 +919,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, factors=factors, stated=_stated(graph),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
-                             for t in graph.tensors.values()} if noise else {},
-                      noise_by_channel={c: {t.name: v for t, v in by.items()} for c, by in noise.items()})
+                             for t in graph.tensors.values()} if noise else {})
 
 
 def _stated(graph: Graph) -> tuple:
