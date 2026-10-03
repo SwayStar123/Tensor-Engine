@@ -751,6 +751,10 @@ def MUON_OPERATOR_NORM : Claim :=
 def MUON_ORTHOGONALISE_CORE : Claim :=
   { name := "muon_orthogonalise_core", terms := [], constants := [] }
 
+/-- `muon_step_opbound` -/
+def MUON_STEP_OPBOUND : Claim :=
+  { name := "muon_step_opbound", terms := [], constants := [] }
+
 /-- `netsor_first_use_pivot` -/
 def NETSOR_FIRST_USE_PIVOT : Claim :=
   { name := "netsor_first_use_pivot", terms := [], constants := [] }
@@ -971,17 +975,45 @@ def POLYNOMIAL_AVERAGE_WEIGHTS : Claim :=
 def PRENORM_ADAM_TRAINED_ALPHA_HALF : Claim :=
   { name := "prenorm_adam_trained_alpha_half", terms := [], constants := [] }
 
+/-- `prenorm_adam_trained_alpha_half_sym` -/
+def PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM : Claim :=
+  { name := "prenorm_adam_trained_alpha_half_sym", terms := [], constants := [] }
+
 /-- `prenorm_adam_trained_alpha_one` -/
 def PRENORM_ADAM_TRAINED_ALPHA_ONE : Claim :=
   { name := "prenorm_adam_trained_alpha_one", terms := [], constants := [] }
+
+/-- `prenorm_depth_incoherence` -/
+def PRENORM_DEPTH_INCOHERENCE : Claim :=
+  { name := "prenorm_depth_incoherence", terms := [], constants := [] }
+
+/-- `prenorm_hdepth_from_symmetry` -/
+def PRENORM_HDEPTH_FROM_SYMMETRY : Claim :=
+  { name := "prenorm_hdepth_from_symmetry", terms := [], constants := [] }
 
 /-- `prenorm_init_depth` -/
 def PRENORM_INIT_DEPTH : Claim :=
   { name := "prenorm_init_depth", terms := [], constants := [] }
 
+/-- `prenorm_init_depth_theta` -/
+def PRENORM_INIT_DEPTH_THETA : Claim :=
+  { name := "prenorm_init_depth_theta", terms := [], constants := [] }
+
 /-- `prenorm_init_limit` -/
 def PRENORM_INIT_LIMIT : Claim :=
   { name := "prenorm_init_limit", terms := [], constants := [] }
+
+/-- `prenorm_muon_trained_alpha_half_sym` -/
+def PRENORM_MUON_TRAINED_ALPHA_HALF_SYM : Claim :=
+  { name := "prenorm_muon_trained_alpha_half_sym", terms := [], constants := [] }
+
+/-- `prenorm_muon_trained_alpha_one` -/
+def PRENORM_MUON_TRAINED_ALPHA_ONE : Claim :=
+  { name := "prenorm_muon_trained_alpha_one", terms := [], constants := [] }
+
+/-- `prenorm_muon_trained_nonvacuous` -/
+def PRENORM_MUON_TRAINED_NONVACUOUS : Claim :=
+  { name := "prenorm_muon_trained_nonvacuous", terms := [], constants := [] }
 
 /-- `prenorm_prop_alpha` -/
 def PRENORM_PROP_ALPHA : Claim :=
@@ -1022,6 +1054,14 @@ def PRENORM_TRAINED_NONVACUOUS : Claim :=
 /-- `prenorm_trained_nonvacuous_history` -/
 def PRENORM_TRAINED_NONVACUOUS_HISTORY : Claim :=
   { name := "prenorm_trained_nonvacuous_history", terms := [], constants := [] }
+
+/-- `prenorm_trained_nonvacuous_history_half` -/
+def PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF : Claim :=
+  { name := "prenorm_trained_nonvacuous_history_half", terms := [], constants := [] }
+
+/-- `prenorm_t_steps_eps0` -/
+def PRENORM_T_STEPS_EPS0 : Claim :=
+  { name := "prenorm_t_steps_eps0", terms := [], constants := [] }
 
 /-- `prenorm_t_steps_executed` -/
 def PRENORM_T_STEPS_EXECUTED : Claim :=

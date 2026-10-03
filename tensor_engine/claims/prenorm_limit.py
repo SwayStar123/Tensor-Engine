@@ -25,7 +25,10 @@ AREA = "PreNormLimit"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.PreNormLimit.Depth", "TensorEngine.Proofs.PreNormLimit.InitLimit", "TensorEngine.Proofs.PreNormLimit.ExecLimit",
                                  "TensorEngine.Proofs.PreNormLimit.Grad", "TensorEngine.Proofs.PreNormLimit.OneStep", "TensorEngine.Proofs.PreNormLimit.OneStepScaled",
                                  "TensorEngine.Proofs.PreNormLimit.ScaledEvent",
-                                 "TensorEngine.Proofs.PreNormLimit.Witness")
+                                 "TensorEngine.Proofs.PreNormLimit.Witness",
+                                 # round 6 (depth alpha in [1/2, 1), epsilon = 0 in training)
+                                 "TensorEngine.Proofs.PreNormLimit.DepthTheta", "TensorEngine.Proofs.PreNormLimit.Eps0",
+                                 "TensorEngine.Proofs.PreNormLimit.StepIncoherent")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 _NET = (
@@ -448,8 +451,173 @@ PRENORM_STEP_ALPHA1_UNIFORM_SCALED = Claim(
 """,
 )
 
+PRENORM_INIT_DEPTH_THETA = Claim(
+    name="prenorm_init_depth_theta",
+    used_by=("the forward depth exponent of the pre-norm stream for the imposed multiplier c0 L^-alpha, alpha in [1/2, 1] "
+             "(CompleteP alpha = 1 and Complete(d)P alpha = 1/2 and everything between): the stream's mean-square INCREMENT "
+             "over the whole depth is Theta(L^(1-2 alpha)), the stream itself Theta(1) "
+             "(tests/test_claims_prenorm_depth.py: executed networks, the recursion with relu / tanh)"),
+    statement=(
+        "The limit recursion `prenorm_init_depth` at l = L, with explicit constants (the sandwich of `prenorm_init_depth` (2), "
+        "using L (L^-alpha)^2 = L^(1-2 alpha)). (1) For every real alpha, every L >= 1, eps >= 0, when C' q <= Fsq act q <= C q on "
+        "q >= 0 (0 <= C'): c0² C' γ² (s0²/(s0² + ε)) L^(1-2α) <= q_L − s0² <= c0² C γ² L^(1-2α): the increment of the stream's "
+        "mean square over the whole depth is Theta(L^(1-2α)) with these constants (relu: C = C' = 1/2). (2) alpha = 1/2: the "
+        "increment is Theta(1) INDEPENDENT of the depth (between c0² C' γ² s0²/(s0² + ε) and c0² C γ²): the stream's scale "
+        "changes by a depth-independent amount (Complete(d)P's alpha = 1/2: the summed branch contributions are Theta(1) at "
+        "init, a non-trivial signal), and `prenorm_init_depth` (3) gives q_l <= s0² + c0² C γ² for every l <= L. (3) alpha > 1/2: "
+        "q_L → s0² as L → ∞ (the increment is at most c0² C γ² L^(1-2α) → 0 and q_L >= s0²): at alpha > 1/2 (CompleteP's "
+        "alpha = 1 included) the stream keeps its embedding scale at init: the blocks' summed contribution vanishes with "
+        "depth, which is why the blocks' updates, not their init, carry the signal there (`prenorm_depth_incoherence`). "
+        "(4) relu, eps = 0, s0 ≠ 0: q_L − s0² = (c0² γ²/2) L^(1-2α) EXACTLY, every L, every alpha. These are statements about "
+        "the n → ∞ limit recursion as a function of L (the executed stream converges to it at fixed L, `prenorm_init_limit`), "
+        "not a double limit; the lower constant needs s0 ≠ 0, c0 ≠ 0, γ ≠ 0, C' > 0 to be positive. Not covered: the "
+        "Euler-scheme limit L → ∞ at alpha = 1/2 (an ODE q' = c0² F(q)), a trained gain, a final norm."),
+    terms=(),
+    lean_identity="""
+(∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), 0 ≤ ε → (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
+    (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 α : ℝ) {L : ℕ}, 1 ≤ L →
+      c0 ^ 2 * (C' * γ ^ 2 * (s0 ^ 2 / (s0 ^ 2 + ε))) * (L : ℝ) ^ (1 - 2 * α)
+          ≤ Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) L - s0 ^ 2 ∧
+        Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) L - s0 ^ 2
+          ≤ c0 ^ 2 * (C * γ ^ 2) * (L : ℝ) ^ (1 - 2 * α)) ∧
+  (∀ (act : ℝ → ℝ) (ε γ s0 C' C : ℝ), 0 ≤ ε → (∀ q : ℝ, 0 ≤ q → C' * q ≤ Programs.ResNet.Fsq act q) →
+    (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) → 0 ≤ C' → ∀ (c0 : ℝ) {L : ℕ}, 1 ≤ L →
+      c0 ^ 2 * (C' * γ ^ 2 * (s0 ^ 2 / (s0 ^ 2 + ε)))
+          ≤ Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-(1 / 2 : ℝ))) L - s0 ^ 2 ∧
+        Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-(1 / 2 : ℝ))) L - s0 ^ 2 ≤ c0 ^ 2 * (C * γ ^ 2)) ∧
+  (∀ (act : ℝ → ℝ) (ε γ s0 C : ℝ), 0 ≤ ε → (∀ q : ℝ, 0 ≤ q → Programs.ResNet.Fsq act q ≤ C * q) →
+    ∀ (c0 : ℝ) {α : ℝ}, 1 / 2 < α →
+      Filter.Tendsto (fun L : ℕ => Programs.PreNorm.preQ act ε γ s0 (c0 * (L : ℝ) ^ (-α)) L) Filter.atTop
+        (nhds (s0 ^ 2))) ∧
+  (∀ (γ s0 c0 α : ℝ), s0 ≠ 0 → ∀ {L : ℕ}, 1 ≤ L →
+    Programs.PreNorm.preQ Ops.relu 0 γ s0 (c0 * (L : ℝ) ^ (-α)) L - s0 ^ 2
+      = c0 ^ 2 * γ ^ 2 / 2 * (L : ℝ) ^ (1 - 2 * α))
+""",
+)
+
+_EPS0_STATE = ("(Programs.PreNorm.rState act dact dl (Programs.NormNet.sD δ) 0 c ηu ηW ηv γ s0 σv L T Ws t)")
+_MOMSD = "(Programs.PreNorm.momSD act dact dl c ηu ηW ηv γ s0 σv δ L T"
+_EPS0_INIT = ("(Programs.PreNorm.rState act (fun _ : ℝ => (0 : ℝ)) (fun _ : ℝ => (0 : ℝ)) "
+              "(Programs.NormNet.sD (s0 ^ 2 / 2)) 0 c 0 0 0 γ s0 σv L 0 Ws 0)")
+
+PRENORM_T_STEPS_EPS0 = Claim(
+    name="prenorm_t_steps_eps0",
+    used_by=("the pre-norm stream's training limit at the engine's default eps = 1e-12 (`prenorm_t_steps_limit` needs eps > 0, "
+             "the scale 1/sqrt(m) being non-Lipschitz at 0): executed eps = 0 networks "
+             "(tests/test_claims_prenorm_depth.py::test_eps0_norm_output_exact_and_moments_stay_positive)"),
+    statement=(
+        _NET + " The norm has eps = 0 (`Ops.rmsnormGain 0`; Lean's 1/0 = 0 where a stream's mean square is 0), T executed "
+        "SGD steps. Method (as `norm_mlp_init_eps0`): the program with the TRUNCATED scale s_δ(m) = 1/sqrt(max(m, δ)) "
+        "(`NormNet.sD`, Lipschitz for δ > 0) has the limits of `prenorm_t_steps_limit` (`preT_limit` with sc = s_δ; limit moments "
+        "`momSD`), and the executed eps = 0 network started from the program's arrays coincides with it on the event G = "
+        "{ms(x_l^t) = the program's norm moment M(l,t) >= δ for every l < L, t <= T} (`GoodMom`: there s_δ(M) = 1/sqrt(M), the "
+        "scale hypothesis `ScaleOK` and the divisor M + 0 > 0, `ScalePos`; the invariant of `prenorm_t_steps_executed` is "
+        "generalised from ε > 0 to `ScalePos`, its only use of ε > 0). (1) Hypotheses: act, act', ℓ' Lipschitz, act' bounded, δ > 0, and "
+        "HPOS: every LIMIT norm moment exceeds δ (δ < m*(iM l t) for all l < L, t <= T; a statement about the explicit limit "
+        "object). Then P(G^c) → 0 (a finite union bound over the (t, l) coordinates, each converging to a limit above δ), "
+        "(2) the executed output after t steps → the limit moment f*_t, (3) ms(x_l^t) → M*(l,t), (4) on G the executed norm's "
+        "output has mean square EXACTLY γ² (no ε correction; the engine's `rms_norm_output`). (5) HPOS holds at t = 0 "
+        "(initialisation): for s0 ≠ 0 and δ = s0²/2 (T = 0, act Lipschitz) the limit norm moment is q_l = `preQ` act 0 γ s0 c l >= "
+        "s0² > δ (`momStar_iM_preQ` with sc = s_δ, `ScaleLim` from q_l >= s0²), so the executed eps = 0 stream's mean square "
+        "converges to q_l = s0² + l c² Fsq act (γ²): `prenorm_init_limit` (3) at ε = 0. NOT covered, and not derivable by "
+        "theory alone: HPOS for t >= 1 (training could in principle drive a limit norm moment to 0; the statement reports the "
+        "limit moments and asks they be positive, rather than filling in a lower bound), the degree-1 average convergence "
+        "(1) of `prenorm_init_limit` at ε = 0, a trained gain, a final norm, Adam / Muon."),
+    terms=(),
+    lean_identity=f"""
+(∀ (act dact dl : ℝ → ℝ) (B c ηu ηW ηv γ s0 σv δ : ℝ) (L T : ℕ), Programs.GenX.Lip act → Programs.GenX.Lip dact →
+  (∀ x, |dact x| ≤ B) → Programs.GenX.Lip dl → 0 < δ →
+  (∀ t ≤ T, ∀ l < L, δ < {_MOMSD} (Programs.PreNorm.iM L T l t))) →
+  (∀ t ≤ T, Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
+      (fun n Ws => Programs.PreNorm.netOut act 0 γ c L {_EPS0_STATE}.2.1 {_EPS0_STATE}.1 {_EPS0_STATE}.2.2)
+      {_MOMSD} (Programs.PreNorm.iO L T t))) ∧
+  (∀ t ≤ T, ∀ l < L, Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
+      (fun n Ws => Ops.meanSquare n (Programs.PreNorm.netX act 0 γ c {_EPS0_STATE}.2.1 {_EPS0_STATE}.1 l))
+      {_MOMSD} (Programs.PreNorm.iM L T l t))) ∧
+  Filter.Tendsto (fun n => Programs.matsLaw (L + 3) n
+      {{Ws | ¬ Programs.PreNorm.GoodMom act dact dl c ηu ηW ηv γ s0 σv δ L T Ws}}) Filter.atTop (nhds 0)) ∧
+  (∀ (act dact dl : ℝ → ℝ) (c ηu ηW ηv γ s0 σv δ : ℝ) (L T : ℕ), 0 < δ → ∀ (n : ℕ) (Ws : Programs.Idx (L + 3) n → ℝ),
+    Programs.PreNorm.GoodMom act dact dl c ηu ηW ηv γ s0 σv δ L T Ws → ∀ t ≤ T, ∀ l < L,
+      Ops.meanSquare n (Programs.PreNorm.nz 0 γ (Programs.PreNorm.netX act 0 γ c {_EPS0_STATE}.2.1 {_EPS0_STATE}.1 l))
+        = γ ^ 2) ∧
+  (∀ (act : ℝ → ℝ) (c γ s0 σv : ℝ) (L : ℕ), Programs.GenX.Lip act → s0 ≠ 0 → ∀ l < L,
+    Programs.CvP (fun n => Programs.matsLaw (L + 3) n)
+      (fun n Ws => Ops.meanSquare n (Programs.PreNorm.netX act 0 γ c {_EPS0_INIT}.2.1 {_EPS0_INIT}.1 l))
+      (Programs.PreNorm.preQ act 0 γ s0 c l))
+""",
+)
+
+_INC_P = ("(fun i => ∑ l ∈ Finset.range j, Programs.PreNorm.propBlk act dact dl ε γ c ηu ηW ηv L W u v l i)")
+_INC_SUM = "∑ l ∈ Finset.range j, Programs.ResNet.nrm (Programs.PreNorm.propBlk act dact dl ε γ c ηu ηW ηv L W u v l) ^ 2"
+_INC_DLT = "Programs.PreNorm.dlt act dact dl ε γ c ηu ηW ηv L W u v L"
+_INC_HYP = f"""(∀ j, j ≤ L → Programs.ResNet.nrm {_INC_P} ^ 2 ≤ κ * {_INC_SUM})"""
+_BACK = "(∀ k, k ≤ L → Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ c L W u v k) ≤ D)"
+
+PRENORM_DEPTH_INCOHERENCE = Claim(
+    name="prenorm_depth_incoherence",
+    used_by=("the depth claim of the engine's SGD rule for the pre-norm stream at alpha in [1/2, 1): what makes one step's "
+             "stream change depth-uniform. The CompleteP (alpha = 1) vs Complete(d)P (alpha = 1/2) difference on the limit "
+             "side (tests/test_claims_prenorm_depth.py::test_incoherence_bound_holds_and_kappa_is_order_one, "
+             "experiments/prenorm_depth_alpha.py)"),
+    statement=(
+        _NET + " ONE SGD step at finite width. The stream's change Δ_j = x_j¹ − x_j⁰ obeys EXACTLY (`delta_eq`) Δ_j = Δ_0 + c "
+        "Σ_(l<j) P_l + Σ_(l<j) own_l, with the PROPAGATED parts P_l = W_l (z¹_l − z⁰_l)/√n (`propBlk`: the init matrix acting on "
+        "the changed branch input) and the blocks' OWN updates own_l = −c (η_W c <z⁰_l, z¹_l>_n) δ_(l+1) (`ownBlk`). Hypotheses "
+        "(`oneStep_incoherent`): Bounds on act, act', ℓ' (act(0) = 0, A-Lipschitz, |act'| <= B_d, |ℓ'| <= B_ℓ), ε > 0, K = "
+        "2|γ|/√ε, blocks with ‖W_l/√n‖ <= 8, (BACK) a bound D of the backward signals, nrm δ_k <= D for k <= L, and (INC_κ) the "
+        "INCOHERENCE of the propagated changes: ‖Σ_(l<j) P_l‖² <= κ Σ_(l<j) ‖P_l‖² for j <= L (κ = 1: pairwise orthogonal; κ = "
+        "L: coherent). Conclusion: ‖x_L¹ − x_L⁰‖² <= 2 (|η_u| D + L κ_own)² exp(L · 128 c² κ A² K²), κ_own = |c| (|η_W||c|) A² γ² D. "
+        "So the change is bounded in the depth iff κ c² L = O(1) (and D = O(1)). (1) κ = L ALWAYS holds (`hinc_trivial`, "
+        "Cauchy–Schwarz); (2) the engine's ray c = c0 L^-α, η_W = η0 L^(2α−1), η_u = η0 with κ <= κ0 L^(2α−1): ‖x_L¹ − x_L⁰‖² <= 2 D² "
+        "(η0 + c0² η0 A² γ²)² exp(128 κ0 c0² A² K²), independent of L and n (`oneStep_incoherent_ray`: c² L = c0² L^(1−2α), "
+        "|c|(|η_W||c|) L = c0² η0 for EVERY α); (3) alpha = 1: κ = L, κ0 = 1: NO hypothesis on the propagated changes (this is "
+        "CompleteP: the blocks' own updates add coherently (c² η_W L = c0² η0) and the propagated part is bounded whatever its "
+        "coherence, because c² L² = c0²) (`oneStep_incoherent_alpha1`). WHAT alpha = 1/2 NEEDS (Complete(d)P): κ <= κ0, i.e. "
+        "the propagated changes of different blocks are orthogonal up to a constant; for alpha in (1/2, 1) the allowed "
+        "coherence grows like κ0 L^(2α−1), interpolating between the two. This is a hypothesis on the network, exactly the "
+        "limit-side twin of HDEPTH in `prenorm_adam_trained_alpha_half`: NOT derived here for SGD (the step's own dependence "
+        "on W through the backward pass is what an incoherence proof must control). Also not derived: the uniform bound D of "
+        "the backward signals for alpha < 1 (the worst-case bound `nrm_netDk_le` is exp(8 |c| L B_d K) B_ℓ nrm v: uniform in "
+        "depth only at alpha = 1). Numerics (experiments/prenorm_depth_alpha.py): the measured κ = ‖Σ P_l‖² / Σ ‖P_l‖² is 1.0-1.3 at "
+        "every depth 4..64, every alpha in {1, 3/4, 1/2}, SGD and Adam, so the hypothesis holds with κ0 ≈ 1.3 on small trained "
+        "networks."),
+    terms=(),
+    lean_identity=f"""
+(∀ (act dact dl : ℝ → ℝ) (ε γ c ηu ηW ηv : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ) (j : ℕ) (i : Fin n),
+    Programs.PreNorm.dlt act dact dl ε γ c ηu ηW ηv L W u v j i
+      = Programs.PreNorm.dlt act dact dl ε γ c ηu ηW ηv L W u v 0 i
+        + c * ∑ l ∈ Finset.range j, Programs.PreNorm.propBlk act dact dl ε γ c ηu ηW ηv L W u v l i
+        + ∑ l ∈ Finset.range j, Programs.PreNorm.ownBlk act dact dl ε γ c ηu ηW ηv L W u v l i) ∧
+  (∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
+    ∀ (ε γ c ηu ηW ηv D κ : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < ε →
+      (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → 0 ≤ κ → {_BACK} →
+      {_INC_HYP} →
+      Programs.ResNet.nrm ({_INC_DLT.replace(" L W u v L", " L W u v L")}) ^ 2
+        ≤ 2 * (|ηu| * D + L * (|c| * (|ηW| * |c|) * (A * A * γ ^ 2) * D)) ^ 2
+          * Real.exp (L * (128 * c ^ 2 * κ * A ^ 2 * (2 * |γ| / Real.sqrt ε) ^ 2))) ∧
+  (∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
+    ∀ (ε γ c ηu ηW ηv D κ κ0 c0 η0 α : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < ε →
+      (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → 0 ≤ κ → 0 ≤ c0 → 0 ≤ η0 → 1 ≤ L →
+      c = c0 * (L : ℝ) ^ (-α) → ηW = η0 * (L : ℝ) ^ (2 * α - 1) → ηu = η0 → κ ≤ κ0 * (L : ℝ) ^ (2 * α - 1) →
+      {_BACK} → {_INC_HYP} →
+      Programs.ResNet.nrm ({_INC_DLT}) ^ 2
+        ≤ 2 * (η0 * D + c0 ^ 2 * η0 * (A * A * γ ^ 2) * D) ^ 2
+          * Real.exp (128 * (κ0 * c0 ^ 2) * A ^ 2 * (2 * |γ| / Real.sqrt ε) ^ 2)) ∧
+  (∀ (act dact dl : ℝ → ℝ) (ε γ c ηu ηW ηv : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ) (j : ℕ), j ≤ L →
+    Programs.ResNet.nrm {_INC_P} ^ 2 ≤ (L : ℝ) * {_INC_SUM}) ∧
+  (∀ (act dact dl : ℝ → ℝ) (A Bd Bl : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
+    ∀ (ε γ c ηu ηW ηv D c0 η0 : ℝ) (L n : ℕ) (W : ℕ → Fin n → Fin n → ℝ) (u v : Fin n → ℝ), 0 < ε →
+      (∀ l, l < L → Programs.Stab.OpNormLe (fun i j => W l i j / Real.sqrt n) 8) → 0 ≤ c0 → 0 ≤ η0 → 1 ≤ L →
+      c = c0 * (L : ℝ) ^ (-(1 : ℝ)) → ηW = η0 * (L : ℝ) ^ (2 * (1 : ℝ) - 1) → ηu = η0 → {_BACK} →
+      Programs.ResNet.nrm ({_INC_DLT}) ^ 2
+        ≤ 2 * (η0 * D + c0 ^ 2 * η0 * (A * A * γ ^ 2) * D) ^ 2
+          * Real.exp (128 * (1 * c0 ^ 2) * A ^ 2 * (2 * |γ| / Real.sqrt ε) ^ 2))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (PRENORM_INIT_DEPTH, PRENORM_INIT_LIMIT, PRENORM_T_STEPS_EXECUTED, PRENORM_SGD_GRADIENTS, PRENORM_T_STEPS_LIMIT,
                              PRENORM_STEP_DEPTH_UNIFORM, PRENORM_STEP_ALPHA1_UNIFORM,
-                             PRENORM_STEP_DEPTH_UNIFORM_SCALED, PRENORM_STEP_ALPHA1_UNIFORM_SCALED)
+                             PRENORM_STEP_DEPTH_UNIFORM_SCALED, PRENORM_STEP_ALPHA1_UNIFORM_SCALED,
+                             PRENORM_INIT_DEPTH_THETA, PRENORM_T_STEPS_EPS0, PRENORM_DEPTH_INCOHERENCE)
 
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

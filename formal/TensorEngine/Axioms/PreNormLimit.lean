@@ -14,5 +14,8 @@ namespace TensorEngine
 #print axioms prenorm_step_alpha1_uniform_identity_holds
 #print axioms prenorm_step_depth_uniform_scaled_identity_holds
 #print axioms prenorm_step_alpha1_uniform_scaled_identity_holds
+#print axioms prenorm_init_depth_theta_identity_holds
+#print axioms prenorm_t_steps_eps0_identity_holds
+#print axioms prenorm_depth_incoherence_identity_holds
 
 end TensorEngine

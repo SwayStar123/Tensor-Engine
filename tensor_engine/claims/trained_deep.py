@@ -25,7 +25,9 @@ from .core import Claim  # noqa: F401
 
 AREA = "TrainedDeep"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedDeep.Witness5", "TensorEngine.Proofs.TrainedDeep.Uniform", "TensorEngine.Rules.PreNormStack",
-                                 "TensorEngine.Proofs.TrainedDeep.Model")
+                                 "TensorEngine.Proofs.TrainedDeep.Model",
+                                 # round 6 (HDEPTH from the sign symmetry, alpha = 1/2 with a nonzero history)
+                                 "TensorEngine.Proofs.TrainedDeep.ThmHalfSym", "TensorEngine.Proofs.TrainedDeep.Witness6")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.PreNorm.evaluate_half_ne",
     "Rules.TrainedDeep.prenorm_trained_one", "Rules.TrainedDeep.prenorm_trained_half",
@@ -40,6 +42,14 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedDeep.Witness.hist_adam_nonzero", "Rules.TrainedDeep.Witness.witness_one_hist",
     "Rules.TrainedDeep.Witness.adamDir_frozen", "Rules.TrainedDeep.uniform_of_ctrl",
     "Rules.TrainedDeep.prenorm_stream_uniform_one", "Rules.TrainedDeep.prenorm_stream_uniform_half",
+    # round 6
+    "Rules.TrainedDeep.integral_ind_odd", "Rules.TrainedDeep.BSymAt.state", "Rules.TrainedDeep.BSymAt.dbW_fix",
+    "Rules.TrainedDeep.BSymAt.dbW_flip", "Rules.TrainedDeep.BSymAt.dbG_fix", "Rules.TrainedDeep.BSymAt.b_flip",
+    "Rules.TrainedDeep.horth_of_sym", "Rules.TrainedDeep.E_ms_Sw", "Rules.TrainedDeep.agg_bound_at",
+    "Rules.TrainedDeep.stream_half_sym", "Rules.TrainedDeep.prenorm_trained_half_sym",
+    "Rules.TrainedDeep.prenorm_trained_half_sym_natural", "Rules.TrainedDeep.PNNet.db_two",
+    "Rules.TrainedDeep.Witness.wnet_bsym", "Rules.TrainedDeep.Witness.hist_adamHalf",
+    "Rules.TrainedDeep.Witness.histHalf_nonzero", "Rules.TrainedDeep.Witness.witness_half_hist",
 )
 
 _SEMANTICS = (
@@ -350,8 +360,126 @@ PRENORM_TRAINED_NONVACUOUS_HISTORY = Claim(
       Rules.PreNorm.vals[i])""",
 )
 
+_SYM_MEAS = """ Rules.TrainedDeep.PNMeas M →
+  (∀ N, ∀ l < Lb N, Rules.TrainedDeep.BSym M (Rules.TrainedDeep.PNEvent Lb Ze Za Zb Zo) N l) →""" + _MEAS_HYPS
+
+PRENORM_HDEPTH_FROM_SYMMETRY = Claim(
+    name="prenorm_hdepth_from_symmetry",
+    used_by=("the alpha = 1/2 depth-sum hypothesis HDEPTH and the forward orthogonality HORTH of "
+             "`prenorm_adam_trained_alpha_half`, DERIVED from the sign symmetry of the blocks' second init matrices "
+             "(tests/test_claims_trained_deep_sym.py)"),
+    statement=(
+        _SEMANTICS + "Block l's propagated change splits as db_l,P = k_B W0_B,l dh_l + k_B G_B,l dh_l (`PNNet.db_two`): the part through "
+        "the init matrix of its second layer (`dbW`) and the part through that layer's grown part (`dbG`). The SIGN SYMMETRY of block l "
+        "(`BSym`): a measure-preserving equivalence tau of the draws of width N that fixes the event E, the input, every layer's "
+        "step and grown part and every init matrix except W0_B,l, which it negates. It fixes the stream x_k and its change s_k "
+        "for k <= l (they read only the blocks before l: `BSymAt.state`), so dbW_l and the branch b_l are ODD and every earlier "
+        "dbW_j (j < l) is EVEN. Consequences, with NO assumption on the training history beyond the symmetry: (1) HORTH: "
+        "E[1_E <x_l, b_l>_n] = 0 (`horth_of_sym`). (2) exact orthogonality of the init matrices' parts: E[1_E ms(Σ_(l<j) dbW_l)] = "
+        "Σ_(l<j) E[1_E ms(dbW_l)] (`E_ms_Sw`: cross terms are odd under tau_j; needs the pointwise bound of ms dbW on E for "
+        "integrability, and the matrices' measurability). (3) HDEPTH in the form the recursion uses (`agg_bound_at`): on the "
+        "operator-norm event, with the layers' gains (gA, tA; gB, tB) of the blocks, E[1_E ms(Σ_(l<j) db_l,P)] <= GP "
+        "Σ_(l<j) E[1_E ms s_l], GP = 2 (gB + L tB) 3 (gA + tA) (4/eps): the init matrices' parts add in quadrature (bound "
+        "gB per block) and the grown parts (bounded entries, gain tB = O(1/L) at alpha = 1/2) coherently (Cauchy–Schwarz, "
+        "costing L tB = O(1)). Not a hypothesis on the trained network: the symmetry holds for every history invariant under "
+        "the sign flip of each block's last init matrix, in particular every history independent of the init matrices "
+        "(deterministic histories, e.g. frozen-gradient Adam: `prenorm_trained_nonvacuous_history_half`). It does NOT hold for "
+        "the histories of real training, whose gradients depend on W_B,l through the backward pass: there HDEPTH remains "
+        "a hypothesis, supported only by the measured cross terms ~ 0 (tests/test_claims_trained_deep.py) and by the heuristic "
+        "that the adversary controlling the propagated change through bounded-entry steps can align at most an O(1/L) "
+        "fraction of the stream change per block (measured, tests/test_claims_trained_deep_sym.py: an ADAPTIVE Adam-form history whose grown parts are sign patterns aligned "
+        "with the blocks' init matrices raises the aggregate / diagonal ratio of the propagated changes from 1.0-1.1 to 1.3-1.5 "
+        "at alpha = 1/2 but it does not grow with L up to 32; no counterexample was found and none is proved, so the symmetry is "
+        "a SUFFICIENT condition for HDEPTH, not shown necessary). Needs eps > 0."),
+    terms=(),
+    lean_identity="""
+(∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3)
+    (E : ∀ N, Set (Ω N)) (N : ℝ) (l : ℕ),
+  Rules.TrainedDeep.BSym M E N l →
+    ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.crossN (M.xs N ω l) (M.b N ω l)) ω = 0) ∧
+(∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)),
+  Rules.TrainedDeep.PNMeas M → (∀ N, MeasurableSet (E N)) → 0 < M.eps → ∀ (N : ℝ) (L : ℕ),
+    (∀ l < L, Rules.TrainedDeep.BSym M E N l) → ∀ (Bw : ℝ), 0 ≤ Bw →
+    (∀ ω ∈ E N, ∀ l < L, Rules.TrainedDeep.ms (n N) (M.dbW N ω l) ≤ Bw) →
+    ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range j, M.dbW N ω l i)) ω
+        = ∑ l ∈ Finset.range j, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.dbW N ω l)) ω) ∧
+(∀ (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    (d0 n m d3 : ℝ → ℕ) (M : Rules.TrainedDeep.PNNet Ω d0 n m d3) (E : ∀ N, Set (Ω N)),
+  Rules.TrainedDeep.PNMeas M → (∀ N, MeasurableSet (E N)) → 0 < M.eps → ∀ (N : ℝ) (L : ℕ),
+    (∀ l < L, Rules.TrainedDeep.BSym M E N l) → ∀ (gA sA tA gB sB tB Bs : ℝ),
+    (∀ ω ∈ E N, ∀ l < L, M.BlockGains N ω l gA sA tA gB sB tB) → 0 ≤ gA → 0 ≤ tA → 0 ≤ gB → 0 ≤ tB → 0 ≤ Bs →
+    (∀ ω ∈ E N, ∀ l ≤ L, Rules.TrainedDeep.ms (n N) (M.ss N ω l) ≤ Bs) →
+    (∀ l ≤ L, Integrable ((E N).indicator fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω l))) →
+    ∀ j ≤ L, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (fun i => ∑ l ∈ Finset.range j, M.db N ω l 2 i)) ω
+      ≤ 2 * (gB + L * tB) * (3 * (gA + tA) * (4 / M.eps)) *
+        ∑ l ∈ Finset.range j, ∫ ω, (E N).indicator (fun ω => Rules.TrainedDeep.ms (n N) (M.ss N ω l)) ω)
+""",
+)
+
+PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM = Claim(
+    name="prenorm_adam_trained_alpha_half_sym",
+    used_by=("solve.evaluate on the pre-norm residual stack with Adam at alpha = 1/2 (`PreNorm.valsHalf`, imposed Depth-muP: "
+             "`init_independent_of=('depth',)`): the incoherent propagated-change reading over depth, on a trained stack, "
+             "with HDEPTH and HORTH DERIVED from the sign symmetry instead of assumed"),
+    statement=("alpha = 1/2, TRAINED by Adam, Gaussian init, sign-symmetric history. " + _SEMANTICS + _GAUSS +
+               "Statement: as `prenorm_adam_trained_alpha_half`, with the hypotheses HORTH and HDEPTH (`PNHalf0`) replaced by (a) the "
+               "measurability of the matrices and input (`PNMeas`) and (b) the sign symmetry of every block's second init matrix "
+               "at every width (`BSym`, see `prenorm_hdepth_from_symmetry`: a measure-preserving flip fixing the event, the "
+               "input, every step and grown part and every other matrix and negating W0_B,l). Conclusion: every tensor's and "
+               "channel change's truncated expected mean square is at most a constant times N^(2 e) for the exponent e of "
+               "`PreNorm.valsHalf` (the blocks' own changes depth^-1/2, the propagated change and the stream's change "
+               "Theta(1)), and E fails with probability at most the union bound. Proof: `stream_half_sym` is the proof of "
+               "`prenorm_adam_trained_alpha_half` with its depth-sum step replaced by `agg_bound_at`. THIS IS NOT A THEOREM "
+               "ABOUT REAL TRAINING: the symmetry holds for histories independent of the blocks' last init matrices "
+               "(deterministic histories), not for gradient-based ones, where HDEPTH of `prenorm_adam_trained_alpha_half` stays a "
+               "hypothesis. What it does show: HDEPTH is not an independent assumption about the training dynamics but the "
+               "statement that the history does not correlate with the blocks' last init matrices, and it is true with kappa = O(1) "
+               "(here GP = O(1)) whenever that holds. " + _SCOPE + _HYPS +
+               "Not covered: adaptive histories, attention, Muon (see `trained_stack`), the same exclusions as "
+               "`prenorm_adam_trained_alpha_one`."),
+    terms=(),
+    lean_identity=_binders(_SYM_MEAS, "(Rules.PreNorm.depth (-1/2))", "Rules.TrainedDeep.muHalf") + _HALF_CONCL,
+)
+
+PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF = Claim(
+    name="prenorm_trained_nonvacuous_history_half",
+    used_by=("the satisfiability of `prenorm_adam_trained_alpha_half_sym`'s hypotheses with a NONZERO training history on a "
+             "growing width-and-depth ray (alpha = 1/2), HDEPTH and HORTH derived"),
+    statement=("The witness of `prenorm_trained_nonvacuous` (alpha = 1/2: branch multiplier N^-1/2, widths and block count Theta(N), "
+               "independent standard Gaussian init at the engine's scales, input 1, norm eps 1) with a NONZERO training "
+               "history: every layer is trained by the shipped Adam for t >= 1 steps (any betas 0 <= b1, b1^2 < b2 < 1, any "
+               "epsilon >= 0, any scale c) on a FROZEN gradient (constant 1; Adam's executed direction is 1/(1 + epsilon)) "
+               "with the engine's alpha = 1/2 learning-rate scales eta = c (embedding), c N^(-3/2) = c depth^-1/2 width^-1 "
+               "(blocks), c N^-1 (readout) (`Hist.adamHalf`). For c ≠ 0 every step is nonzero at every width and, for t >= 2, "
+               "every grown part. The base hypotheses `PNBase0` hold, every block's second matrix has the sign symmetry "
+               "(`wnet_bsym`: the flip of the witness's product Gaussian space, valid for ANY draw-independent history), "
+               "and the conclusions of `prenorm_adam_trained_alpha_half_sym` hold: the alpha = 1/2 exponents bound every "
+               "tensor and change, with HDEPTH and HORTH derived rather than assumed. The history is DETERMINISTIC (it does "
+               "not depend on the init weights or on a loss); it does not show that gradient-based histories satisfy "
+               "the symmetry (they do not)."),
+    terms=(),
+    lean_identity=f"""∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 ^ 2 < b2 → b2 < 1 → 0 ≤ ε → ∀ (t : ℕ), 1 ≤ t → ∀ c : ℝ,
+  Rules.TrainedDeep.PNBase0 ({_W}.histNetH b1 b2 ε t c) {_W}.Lb {_W}.A {_W}.r Rules.TrainedDeep.muHalf
+      (Rules.PreNorm.depth (-1/2)) ∧
+  (c ≠ 0 → ∀ N : ℝ, 0 < N →
+    ({_W}.Hist.adamHalf b1 b2 ε t c).stE N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stA N ≠ 0 ∧
+    ({_W}.Hist.adamHalf b1 b2 ε t c).stB N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).stO N ≠ 0 ∧
+    (2 ≤ t → ({_W}.Hist.adamHalf b1 b2 ε t c).grE N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).grA N ≠ 0 ∧
+      ({_W}.Hist.adamHalf b1 b2 ε t c).grB N ≠ 0 ∧ ({_W}.Hist.adamHalf b1 b2 ε t c).grO N ≠ 0)) ∧
+  (∀ N : ℝ, ∀ l < {_W}.Lb N, Rules.TrainedDeep.BSym ({_W}.histNetH b1 b2 ε t c)
+      (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) N l) ∧
+  (∀ i (hi : i < Rules.PreNorm.valsHalf.length),
+    Rules.ChangeR {_W}.A {_W}.r
+      (({_W}.histNetH b1 b2 ε t c).q (Rules.TrainedDeep.PNEvent {_W}.Lb {_W}.Ze {_W}.Za {_W}.Zb {_W}.Zo) {_W}.Lb i)
+      Rules.PreNorm.valsHalf[i])""",
+)
+
 CLAIMS: tuple[Claim, ...] = (PRENORM_PROP_ALPHA, PRENORM_ADAM_TRAINED_ALPHA_ONE, PRENORM_ADAM_TRAINED_ALPHA_HALF,
                              PRENORM_STREAM_UNIFORM_ALPHA_ONE, PRENORM_STREAM_UNIFORM_ALPHA_HALF,
-                             PRENORM_TRAINED_NONVACUOUS, PRENORM_TRAINED_NONVACUOUS_HISTORY)
+                             PRENORM_TRAINED_NONVACUOUS, PRENORM_TRAINED_NONVACUOUS_HISTORY,
+                             PRENORM_HDEPTH_FROM_SYMMETRY, PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM,
+                             PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF)
 
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

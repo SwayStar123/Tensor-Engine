@@ -40,6 +40,10 @@ local notation "ST" => rState act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws
     sc(M(l,t)) = 1/sqrt(M(l,t) + ε). -/
 def ScaleOK : Prop := ∀ t ≤ T, ∀ l < L, sc (MO (iM L T l t)) = 1 / Real.sqrt (MO (iM L T l t) + ε)
 
+/-- The norm's divisor is positive at the program's norm moments, M(l,t) + ε > 0 (automatic for ε > 0, because M is a
+    mean of squares: `scalePos_of_eps`; for ε = 0 it is the nondegeneracy of the stream, ms(x_l^t) > 0). -/
+def ScalePos : Prop := ∀ t ≤ T, ∀ l < L, 0 < MO (iM L T l t) + ε
+
 /-- The invariant of the weights after t steps. -/
 def rInv (t : ℕ) : Prop :=
   (∀ i, (ST t).1 i = VAL (RW i) MO t 0) ∧
@@ -76,6 +80,15 @@ lemma nz_eq (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) {t :
   unfold nz
   rw [Ops.rmsnormGain_apply, hms, hS t ht l hl]
   ring
+
+/-- ε > 0 gives the positivity of the divisor at every norm moment (M(l,t) = ms(x_l^t) ≥ 0). -/
+lemma scalePos_of_eps (hε : 0 < ε) : ScalePos act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws := by
+  intro t ht l hl
+  have hM := rMo_M act dact dl sc c ηu ηW ηv γ s0 σv L T Ws hl ht
+  have h0 : 0 ≤ MO (iM L T l t) := by
+    rw [hM]
+    exact div_nonneg (Finset.sum_nonneg fun j _ => mul_self_nonneg _) (Nat.cast_nonneg n)
+  linarith
 
 /-- Given the invariant, the executed stream at step t is `val` of the program's rows. -/
 lemma rInv_X (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) {t : ℕ} (ht : t ≤ T)
@@ -117,7 +130,8 @@ lemma rInv_out (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) {
   rw [hI.2.1 j, rInv_X hS ht hI L le_rfl j]
 
 /-- The executed norm backward of the branch gradient at (t, l) is γ sc(M) (w − x sc(M)² τ), `val_D`'s coefficient. -/
-lemma vjp_eq (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (hε : 0 < ε) {t : ℕ} (ht : t ≤ T) {l : ℕ}
+lemma vjp_eq (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws)
+    (hP : ScalePos act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) {t : ℕ} (ht : t ≤ T) {l : ℕ}
     (hl : l < L) (i : Fin n) :
     Ops.rmsnormGainVjp ε (fun _ => γ) (fun j => wRow act dact dl sc c ηu ηW ηv γ L T (RW j) MO t l)
         (fun j => VAL (RW j) MO t l) i
@@ -130,10 +144,7 @@ lemma vjp_eq (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (h�
     congr 1
     exact Finset.sum_congr rfl fun j _ => by ring
   have hn := n_ne_zero' i
-  have hMnn : 0 ≤ MO (iM L T l t) := by
-    rw [hM]
-    exact div_nonneg (Finset.sum_nonneg fun j _ => mul_self_nonneg _) (Nat.cast_nonneg n)
-  have hr : 0 < Real.sqrt (MO (iM L T l t) + ε) := Real.sqrt_pos.2 (by linarith)
+  have hr : 0 < Real.sqrt (MO (iM L T l t) + ε) := Real.sqrt_pos.2 (hP t ht l hl)
   unfold Ops.rmsnormGainVjp
   rw [Ops.rmsnormVjp_apply, hms, hS t ht l hl, hA]
   set r := Real.sqrt (MO (iM L T l t) + ε) with hr0
@@ -145,7 +156,8 @@ lemma vjp_eq (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (h�
   field_simp
 
 /-- The executed backprop signals at step t are `val` of the program's rows (slot L + 2 + k is δ_(L-k)). -/
-lemma rInv_D (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (hε : 0 < ε) {t : ℕ} (ht : t ≤ T)
+lemma rInv_D (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws)
+    (hP : ScalePos act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) {t : ℕ} (ht : t ≤ T)
     (hI : rInv act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws t) :
     ∀ k, k ≤ L → ∀ i, netDk act dact dl ε γ c L (ST t).2.1 (ST t).1 (ST t).2.2 k i
       = VAL (RW i) MO t (L + 2 + k) := by
@@ -186,16 +198,17 @@ lemma rInv_D (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (h�
           rw [rMo_Q act dact dl sc c ηu ηW ηv γ s0 σv L T Ws hlL s.isLt ht, hs3]
         simp only [hQ]
         rfl
-      rw [e, ih (by omega) i, hbg, hx, vjp_eq hS hε ht hlL i,
+      rw [e, ih (by omega) i, hbg, hx, vjp_eq hS hP ht hlL i,
         val_D t (show L + 3 ≤ L + 2 + (k + 1) by omega)]
       simp only [hs1, hs2]
 
 /-- One executed step preserves the invariant. -/
-theorem rInv_succ (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (hε : 0 < ε) {t : ℕ} (ht : t < T)
+theorem rInv_succ (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws)
+    (hP : ScalePos act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) {t : ℕ} (ht : t < T)
     (hI : rInv act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws t) :
     rInv act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws (t + 1) := by
   have htT : t ≤ T := ht.le
-  have hD := rInv_D hS hε htT hI
+  have hD := rInv_D hS hP htT hI
   have hX := rInv_X hS htT hI
   have hO := rInv_out hS htT hI
   refine ⟨fun i => ?_, fun i => ?_, fun l hl x i => ?_, fun l hl y j => ?_⟩
@@ -247,19 +260,22 @@ theorem rInv_succ (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws
     simp only [Fin.coe_castSucc, Fin.val_last]
     ring
 
-theorem rInv_all (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (hε : 0 < ε) :
+theorem rInv_all (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws)
+    (hP : ScalePos act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) :
     ∀ t, t ≤ T → rInv act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws t
   | 0, _ => rInv_zero act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws
-  | t + 1, h => rInv_succ hS hε (Nat.lt_of_succ_le h) (rInv_all hS hε t (Nat.le_of_succ_le h))
+  | t + 1, h => rInv_succ hS hP (Nat.lt_of_succ_le h) (rInv_all hS hP t (Nat.le_of_succ_le h))
 
 /-- **The program is T executed SGD steps**: after t ≤ T steps the executed network's output is the program's moment
     f_t, its stream is `val` of the program's rows, its readout weights are v_t (every width, every weight value;
-    ε > 0 and the scale hypothesis `ScaleOK`). -/
-theorem rState_exec (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) (hε : 0 < ε) {t : ℕ} (ht : t ≤ T) :
+    the scale hypothesis `ScaleOK` and the positivity `ScalePos` of the norm's divisor, which holds for every ε > 0
+    (`scalePos_of_eps`) and, for ε = 0, is the nondegeneracy ms(x_l^t) > 0 of the stream). -/
+theorem rState_exec (hS : ScaleOK act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws)
+    (hP : ScalePos act dact dl sc ε c ηu ηW ηv γ s0 σv L T Ws) {t : ℕ} (ht : t ≤ T) :
     netOut act ε γ c L (ST t).2.1 (ST t).1 (ST t).2.2 = MO (iO L T t) ∧
     (∀ l, l ≤ L → ∀ i, netX act ε γ c (ST t).2.1 (ST t).1 l i = VAL (RW i) MO t l) ∧
     (∀ i, (ST t).2.2 i = VAL (RW i) MO t (L + 1)) := by
-  have hI := rInv_all hS hε t ht
+  have hI := rInv_all hS hP t ht
   exact ⟨rInv_out hS ht hI, rInv_X hS ht hI, hI.2.1⟩
 
 end Exec
