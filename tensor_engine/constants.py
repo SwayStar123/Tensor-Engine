@@ -118,11 +118,6 @@ def _mean_sum_p2(keys: int, score_rms: float, samples: int = 20000) -> float:
     return float((p ** 2).sum(axis=1).mean())
 
 
-def attend_rms(seq_len: int, score_rms: float, value_rms: float = 1.0, mask: str = "causal") -> float:
-    """RMS of attention's output for independent values (see `attend_out`)."""
-    return attend_out(seq_len, score_rms, value_rms, 0.0, mask=mask)[0]
-
-
 # 2-D expectations use a dense trapezoid grid: kinks (relu) defeat Gauss-Hermite in 2-D
 _N2 = np.linspace(-8.0, 8.0, 801)
 _W2 = np.exp(-_N2 ** 2 / 2)

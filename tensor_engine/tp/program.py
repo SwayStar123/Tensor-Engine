@@ -370,12 +370,12 @@ class LimitModel:
         key = (op.output.name, layer)
         if self._fluct_step == 0:
             self.init_values[key] = out.value
-            self._carry_fluctuation(op, xs, out, layer)
+            self._carry_fluctuation(op, out, layer)
         else:
             mark_init(out.value, self.init_values.get(key))
         values[key] = out
 
-    def _carry_fluctuation(self, op: Op, xs, out: Node, layer: int) -> None:
+    def _carry_fluctuation(self, op: Op, out: Node, layer: int) -> None:
         """An op linear in a tensor whose LLN limit is zero at init carries its fluctuation
         (`Primitive.limit_fluctuation`)."""
         if not out.value.is_zero:
