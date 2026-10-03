@@ -330,7 +330,10 @@ def _param_variants(op):
 
 
 def _presence(n):
-    return [(True,), (False,)] if n == 1 else [(True, True), (True, False), (False, True)]
+    """Which of an op's n input changes are present: all of them, and each one alone (n = 2: both, either)."""
+    if n == 1:
+        return [(True,), (False,)]
+    return [(True,) * n] + [tuple(i == j for i in range(n)) for j in range(n)]
 
 
 def _calls(op):
