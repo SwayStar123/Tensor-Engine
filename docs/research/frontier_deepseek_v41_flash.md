@@ -148,6 +148,8 @@ in backbone pre-training the tower is frozen until the LR-decay stage (final nor
 Sinkhorn-balanced update (Alg., 2.5): `M = b M + (1-b) G; Ghat = b M + (1-b) G`; rho_i = ||Ghat_i||_2; zero rows with rho_i <= tau * mean(rho); then K (odd, 11) alternating row-l2 / column-l2 normalisations;
 `Delta = sqrt(n) * U^(K)` (unit row RMS); `W <- W - gamma*eta*Delta`. Approx row-RMS = column-RMS = 1 ("one row = one token/n-gram identity; one column = one feature"). Chosen to cut optimiser-state memory vs Adam (one momentum, no second moment).
 
+**CSA2 and its indexer are trained from the start of pretraining** (checked 2026-10-03 against the arXiv HTML v1, §4, verbatim): "During pre-training, we train DeepSeek-V4.1-Flash on a large-scale multimodal corpus comprising 45T tokens. Sparse attention is trained from scratch at a sequence length of 64K, without any dense attention warmup stages." (V4 had a 1T-token dense warm-up, see the V4 note §F.)
+
 ## V4 vs V4.1-Flash diff table
 | item | V4-Flash (config / paper) | V4-Pro | V4.1-Flash |
 |---|---|---|---|

@@ -188,6 +188,8 @@ carry-over unverified.
 | sparse attention | introduced at 64K, after a short indexer warm-up | same two-stage |
 | bias update speed γ / seq-wise α | 0.001 / 1e-4 | same |
 | MTP weight | 0.3, then 0.1 at lr decay | same |
+**CSA / HCA / indexer are pretraining components, not post-training additions** (checked 2026-10-03 against the arXiv HTML v1, §4.2.2, verbatim): "As for the setups of sparse attention, we first warmup the model with dense attention for the first 1T tokens, and introduce sparse attention at the sequence length of 64K and keep sparse attention during the rest of the training. When introducing attention sparsity, we first set a short stage to warm up the lightning indexer in CSA, and then train the model with sparse attention for most of the training." So top-k sparse attention covers ~31 of Flash's 32T pretraining tokens (unlike V3.2-Exp, where DSA was added to a dense V3.1 checkpoint). Whether the 1T-token "dense" warm-up already uses the compressed (CSA/HCA) KV with all entries selected, or uncompressed full attention, is not stated (UNKNOWN).
+
 Constant lr for most of training (WSD-like: warmup, stable, cosine to 10%). Precision: V3-style FP8 mixed
 precision implied (UNKNOWN for V4 pretraining); routed-expert weights shipped as FP4 (MXFP4, 1×32 blocks, E8M0
 scales), FP4 QAT for experts and the indexer QK path in **post**-training only [P§5.2.1, C `expert_dtype`].
