@@ -16,15 +16,16 @@ the computation torch runs. Tolerance as in tests/test_lean_differential.py (sum
 include saturating inputs, x = 0 (relu's kink), both branches of torch.lerp's formula, and tiny normalised-residual
 inputs where eps matters at O(1).
 """
+import mpmath
 import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import LAKE, TOL, floats, runner
+from tests.lean_runner import TOL, floats, requires_lean, runner
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
-pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+pytestmark = requires_lean
 
 EPS = 1e-12      # torch_ops.normalized_residual's default
 FNS = ["relu", "tanh", "sigmoid", "silu", "gelu"]
@@ -108,9 +109,8 @@ def test_gelu_dense(lean):
 
 
 def test_gelu_against_high_precision(lean):
-    """The Lean Float GELU (its own erf) against x Phi(x) and Phi(x) + x phi(x) in 40-digit arithmetic (mpmath; skipped
-    if absent): within 1e-15 relative (measured ~3.7e-16 forward, ~2.7e-16 backward; torch's own is ~6e-16)."""
-    mpmath = pytest.importorskip("mpmath")
+    """The Lean Float GELU (its own erf) against x Phi(x) and Phi(x) + x phi(x) in 40-digit arithmetic (mpmath):
+    within 1e-15 relative (measured ~3.7e-16 forward, ~2.7e-16 backward; torch's own is ~6e-16)."""
     mpmath.mp.dps = 40
     x = torch.linspace(-12.0, 12.0, 6001, dtype=torch.float64)
     (fwd,) = lean([["act", "gelu", str(x.numel()), *floats(x)]])

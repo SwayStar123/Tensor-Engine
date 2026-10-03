@@ -18,9 +18,9 @@ import torch
 
 from tensor_engine.claims import NEWTON_SCHULZ_BAND
 from tensor_engine.torch_optim import orthogonalise
-from tests.lean_runner import LAKE, TOL, check, floats, randn, runner
+from tests.lean_runner import TOL, check, floats, randn, requires_lean, runner
 
-pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+pytestmark = requires_lean
 
 
 @pytest.fixture(scope="module")

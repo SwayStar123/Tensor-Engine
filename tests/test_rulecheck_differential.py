@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import random
 from urllib.parse import quote
-import subprocess
 from dataclasses import replace
 from fractions import Fraction
 
@@ -38,10 +37,10 @@ from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.graph import total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tests import models as M
-from tests.lean_runner import FORMAL, LAKE
+from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
-pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+pytestmark = requires_lean
 
 
 def structural() -> Graph:
@@ -424,17 +423,7 @@ def _helper_queries(queries: dict) -> None:
 
 
 def _run_lean(queries: list[str]) -> list[str]:
-    build = subprocess.run([LAKE, "build", "rulecheck"], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True,
-                           text=True, encoding="utf-8")
-    assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
-    bin_dir = FORMAL / ".lake" / "build" / "bin"
-    exe = bin_dir / "rulecheck.exe" if (bin_dir / "rulecheck.exe").exists() else bin_dir / "rulecheck"
-    out = subprocess.run([str(exe)], input="\n".join(queries) + "\n", capture_output=True, text=True,
-                         encoding="utf-8", timeout=300)
-    assert out.returncode == 0, out.stderr
-    lines = out.stdout.splitlines()
-    assert len(lines) == len(queries), (len(lines), len(queries))
-    return lines
+    return run_exe(build_exe("rulecheck"), queries)
 
 
 def _parse_answer(line: str):

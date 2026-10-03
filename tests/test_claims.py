@@ -2,18 +2,19 @@
 from them (`tensor_engine/claims/`). These tests keep implementation and formalization from diverging.
 
 Per area (``-k <Area>`` runs one area's checks, e.g. ``-k Norm``): the generated files are current, every claim
-has a proof, and no proof uses `sorry`. Area-specific "the rule computes from the claim" tests live in
-``tests/test_claims_<area>.py``."""
+has a proof, and every proof uses only the standard axioms (no `sorry`). Area-specific "the rule computes from the
+claim" tests live in ``tests/test_claims_<area>.py``."""
 import re
-import shutil
-import subprocess
+import tomllib
 from fractions import Fraction
+from pathlib import Path
 
 import pytest
 
 from tensor_engine import Mono, claims, rules
 from tensor_engine.claims import (ATTEND_MEAN_PLUS_NOISE, AREAS, CLAIMS, FORMAL, LINEAR_INIT_FORWARD, RMS_NORM_OUTPUT,
                                   ROPE_ROTATION, SUM_OF_MEAN_PLUS_NOISE)
+from tests.lean_runner import LAKE, failure, lake, lean_file, requires_lean
 from tests.patching import patch_claim
 
 GENERATED = claims.generated_files()
@@ -105,44 +106,150 @@ def test_new_claims_drive_their_rules(monkeypatch):
     assert rules.forward(attend, [-keys, n], None, ctx) == [n - keys / 4]   # the noise term now dominates
 
 
-def _lake():
-    return shutil.which("lake")
+# ----- the Lean checks --------------------------------------------------------------------------------------------
+#
+# A proof is accepted when every theorem the area states depends on no axioms beyond Lean's three standard ones.
+# `sorryAx` (an unfinished proof), `Lean.ofReduceBool` (`native_decide`) and any `axiom` declaration are all outside
+# that set.
+
+ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
+_AXIOMS_LINE = re.compile(
+    r"'TensorEngine\.([\w.]+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)")
+_SORRY_WARNING = re.compile(r"declaration uses [`'‘’]?sorry")
 
 
-_AXIOMS_LINE = re.compile(r"'TensorEngine\.([\w.]+)' (depends on axioms: \[[^\]]*\]|does not depend on any axioms)")
+def _axioms(output: str) -> dict[str, frozenset[str]]:
+    """Theorem name (without the namespace) -> the axioms Lean's `#print axioms` reports for it."""
+    return {m.group(1): frozenset(a.strip() for a in (m.group(2) or "").split(",") if a.strip())
+            for m in _AXIOMS_LINE.finditer(output)}
 
 
-def _axioms(output: str) -> dict[str, str]:
-    return {m.group(1): m.group(2) for m in _AXIOMS_LINE.finditer(output)}
+def _check_axioms(theorem: str, axioms: frozenset[str]) -> None:
+    assert "sorryAx" not in axioms, f"{theorem} is not fully proved (uses sorry)"
+    assert axioms <= ALLOWED_AXIOMS, \
+        f"{theorem} depends on axioms outside {sorted(ALLOWED_AXIOMS)}: {sorted(axioms - ALLOWED_AXIOMS)}"
 
 
-def _run(*args):
-    return subprocess.run([_lake(), *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                          encoding="utf-8")
+@pytest.fixture(scope="session")
+def axiom_scan():
+    """One `lake build` of every area's `Axioms` module (lake's start-up costs ~5 s a call, once per area before):
+    the build and the axiom lines it printed. Lake prints the lines of up-to-date modules too."""
+    if LAKE is None:
+        return None
+    build = lake("build", *(f"TensorEngine.Axioms.{area}" for area in AREAS))
+    return build, _axioms(build.stdout)
 
 
-@pytest.mark.skipif(_lake() is None, reason="Lean toolchain (lake) not installed")
+@requires_lean
 @pytest.mark.parametrize("area", list(AREAS))
-def test_lean_proofs_check_against_the_generated_statements(area):
-    """Lean builds the area's proofs against its current statements; every claim is proved without `sorry`
-    (and so are the area's extra theorems, e.g. bridge lemmas)."""
-    module = f"TensorEngine.Axioms.{area}"
-    build = _run("build", module)
-    assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
-    found = _axioms(build.stdout)
+def test_lean_proofs_check_against_the_generated_statements(area, axiom_scan):
+    """Lean builds the area's proofs against its current statements; every claim is proved without `sorry` and from
+    the standard axioms only (and so are the area's extra theorems, e.g. bridge lemmas)."""
+    batch, found = axiom_scan
+    if batch.returncode != 0:         # something failed to build: build this area alone, so the failing area is named
+        build = lake("build", f"TensorEngine.Axioms.{area}")
+        assert build.returncode == 0, failure(build)
+        found = _axioms(build.stdout)
     wanted = claims.theorems(area)
     if not all(t in found for t in wanted):      # Lake did not replay the messages: elaborate the file again
-        check = _run("env", "lean", f"TensorEngine/Axioms/{area}.lean")
-        assert check.returncode == 0, check.stdout[-4000:] + check.stderr[-4000:]
+        check = lean_file(f"TensorEngine/Axioms/{area}.lean")
+        assert check.returncode == 0, failure(check)
         found = _axioms(check.stdout)
     for theorem in wanted:
         assert theorem in found, f"no proof (even sorry) of {theorem} in Proofs/{area}.lean"
-        assert "sorryAx" not in found[theorem], f"{theorem} is not fully proved (uses sorry)"
-    print("\n".join(f"{t}: {found[t]}" for t in wanted))
+        _check_axioms(theorem, found[theorem])
+    print("\n".join(f"{t}: {sorted(found[t])}" for t in wanted))
 
 
-@pytest.mark.skipif(_lake() is None, reason="Lean toolchain (lake) not installed")
+@requires_lean
 def test_lake_build_everything():
-    """The whole Lean package (every area, the root and the primcheck executables) builds."""
-    build = _run("build")
-    assert build.returncode == 0, build.stdout[-4000:] + build.stderr[-4000:]
+    """The whole Lean package (every area, the root and the primcheck executables) builds, and no declaration in it
+    uses `sorry` (lake replays the warning of an up-to-date module)."""
+    build = lake("build")
+    assert build.returncode == 0, failure(build)
+    warnings = [line for line in (build.stdout + build.stderr).splitlines() if _SORRY_WARNING.search(line)]
+    assert not warnings, "declarations that use sorry:\n" + "\n".join(warnings[:20])
+
+
+def test_axiom_scan_parses_lean_output():
+    """The scan's reading of `#print axioms` output, and what it refuses."""
+    out = ("info: A.lean:3:0: 'TensorEngine.a' depends on axioms: [propext, Classical.choice, Quot.sound]\n"
+           "info: A.lean:4:0: 'TensorEngine.b' does not depend on any axioms\n"
+           "info: A.lean:5:0: 'TensorEngine.c' depends on axioms: [propext, Lean.ofReduceBool]\n"
+           "info: A.lean:6:0: 'TensorEngine.d' depends on axioms: [sorryAx]\n"
+           "info: A.lean:7:0: 'TensorEngine.e.f' depends on axioms: [myAxiom, propext]\n")
+    found = _axioms(out)
+    assert found == {"a": ALLOWED_AXIOMS, "b": frozenset(), "c": frozenset({"propext", "Lean.ofReduceBool"}),
+                     "d": frozenset({"sorryAx"}), "e.f": frozenset({"myAxiom", "propext"})}
+    _check_axioms("a", found["a"])
+    _check_axioms("b", found["b"])
+    for name, message in (("c", "Lean.ofReduceBool"), ("d", "uses sorry"), ("e.f", "myAxiom")):
+        with pytest.raises(AssertionError, match=message):
+            _check_axioms(name, found[name])
+    assert _SORRY_WARNING.search("warning: TensorEngine/X.lean:1:8: declaration uses `sorry`")
+    assert _SORRY_WARNING.search("warning: X.lean:1:8: declaration uses 'sorry'")
+
+
+# ----- every Lean file is built ------------------------------------------------------------------------------------
+#
+# `lake build` compiles what the roots of the lakefile import. A file nothing imports is never compiled (and its
+# theorems are never axiom-scanned), so it can rot unnoticed: every file under formal/TensorEngine must be reachable
+# from a lake root, or be one the tests run directly, or be a named known orphan.
+
+_LEAN_IMPORT = re.compile(r"^\s*(?:(?:public|meta)\s+)*import\s+((?:(?:public|meta)\s+)*[\w.]+(?:\s+[\w.]+)*)", re.M)
+
+# Run directly by a test (`lake env lean --run`), so the build need not reach them: module -> a string a test contains.
+RUN_BY_A_TEST = {
+    "TensorEngine.Proofs.AttentionLimit.NetFloat": "TensorEngine/Proofs/AttentionLimit/NetFloat.lean",
+}
+# Files nothing imports and no test runs: known defects, to be fixed by the task that owns them (docs/todo.md P0.9,
+# lane C: compile it, import it from its area root and scan its theorems, or delete it). New entries are not
+# acceptable: an orphan is a bug.
+KNOWN_ORPHANS = {
+    "TensorEngine.Proofs.AttentionLimit.NetGenEq",
+}
+
+
+def _lean_module_path(module: str) -> Path:
+    return FORMAL.joinpath(*module.split(".")).with_suffix(".lean")
+
+
+def _lake_roots() -> list[str]:
+    """The root modules of every library and executable in formal/lakefile.toml."""
+    config = tomllib.loads((FORMAL / "lakefile.toml").read_text(encoding="utf-8"))
+    roots = []
+    for lib in config.get("lean_lib", []):
+        roots += lib.get("roots", [lib["name"]])
+    return roots + [exe["root"] for exe in config.get("lean_exe", [])]
+
+
+def _reachable_lean_modules() -> set[str]:
+    """The project modules the lake roots import, transitively (imports of Mathlib and core have no file here)."""
+    seen: set[str] = set()
+    todo = _lake_roots()
+    while todo:
+        module = todo.pop()
+        path = _lean_module_path(module)
+        if module in seen or not path.exists():
+            continue
+        seen.add(module)
+        for names in _LEAN_IMPORT.findall(path.read_text(encoding="utf-8")):
+            todo += [n for n in names.split() if n not in ("public", "meta")]
+    return seen
+
+
+def test_every_lean_file_is_reachable_from_a_lake_root():
+    files = {p.relative_to(FORMAL).with_suffix("").as_posix().replace("/", ".")
+             for p in (FORMAL / "TensorEngine").rglob("*.lean")}
+    reachable = _reachable_lean_modules()
+    assert {"TensorEngine", "TensorEngine.Axioms.Sums", "TensorEngine.Rules.Protocol"} <= reachable   # the walk works
+    orphans = files - reachable
+    unexplained = orphans - RUN_BY_A_TEST.keys() - KNOWN_ORPHANS
+    assert not unexplained, f"Lean files nothing imports (lake never compiles them): {sorted(unexplained)}"
+    # the exceptions stay honest: listed files exist, are still unreachable, and a test still names the ones it runs
+    assert RUN_BY_A_TEST.keys() | KNOWN_ORPHANS <= files
+    assert not (RUN_BY_A_TEST.keys() | KNOWN_ORPHANS) - orphans, "listed as an orphan but now imported: unlist it"
+    sources = "".join(p.read_text(encoding="utf-8") for p in Path(__file__).parent.glob("test_*.py")
+                      if p != Path(__file__))
+    for module, needle in RUN_BY_A_TEST.items():
+        assert needle in sources, f"{module} is listed as run by a test, but no test names it"

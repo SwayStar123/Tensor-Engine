@@ -12,11 +12,11 @@ import pytest
 import torch
 
 from tensor_engine import torch_ops
-from tests.lean_runner import LAKE, floats, runner
+from tests.lean_runner import floats, requires_lean, runner
 from tests.lean_runner import check as _check
 from tests.lean_runner import randn as _randn
 
-pytestmark = pytest.mark.skipif(LAKE is None, reason="Lean toolchain (lake) not installed")
+pytestmark = requires_lean
 
 
 @pytest.fixture(scope="module")
