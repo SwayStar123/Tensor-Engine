@@ -20,28 +20,36 @@ def coherence(parts):
     return (D.sum(0).norm() / D.norm(dim=1).pow(2).sum().sqrt()).item(), D.norm(dim=1).mean().item()
 
 
-graph = deep_transformer()
-d = derive(graph, init_independent_of=("depth",))
-rules = parameterize(d, ADAM)
-for distinct in (256, 4, 1):
-    torch.manual_seed(0)
-    depth = 16.0
-    m = GraphModel(graph, d, rules, Shape(BASE, {"width": 4.0, "depth": depth}, BASE_DEPTH)).cuda()
-    gen = torch.Generator(device="cuda").manual_seed(1234)
-    tok = torch.randint(0, distinct, (8, 32), device="cuda", generator=gen)
-    tgt = (tok * 7 + 3) % 256
-    L = m.shape.blocks(graph, "stream")
-    W0 = [m.params[m.key("W_down", l)].detach().clone() for l in range(L)]
-    opt = torch.optim.Adam(param_groups(m, 3e-3, 1e-12))
-    with torch.no_grad():
-        _, before = m(tok, record=True)
-    for _ in range(5):
-        lg, _ = m(tok); opt.zero_grad(); loss_fn(lg, tgt).backward(); opt.step()
-    with torch.no_grad():
-        _, after = m(tok, record=True)
-    W1 = [m.params[m.key("W_down", l)].detach() for l in range(L)]
-    A = [after["act"][l] @ (W1[l] - W0[l]).T for l in range(L)]
-    B = [(after["act"][l] - before["act"][l]) @ W0[l].T for l in range(L)]
-    (cA, nA), (cB, nB) = coherence(A), coherence(B)
-    print(f"distinct={distinct:3d} blocks={L}: A (own update) coherence {cA:.2f} size {nA:.2f} | "
-          f"B (through random W) coherence {cB:.2f} size {nB:.2f} | coherent would be {L ** .5:.1f}")
+def main():
+    graph = deep_transformer()
+    d = derive(graph, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    for distinct in (256, 4, 1):
+        torch.manual_seed(0)
+        depth = 16.0
+        m = GraphModel(graph, d, rules, Shape(BASE, {"width": 4.0, "depth": depth}, BASE_DEPTH)).cuda()
+        gen = torch.Generator(device="cuda").manual_seed(1234)
+        tok = torch.randint(0, distinct, (8, 32), device="cuda", generator=gen)
+        tgt = (tok * 7 + 3) % 256
+        L = m.shape.blocks(graph, "stream")
+        W0 = [m.params[m.key("W_down", l)].detach().clone() for l in range(L)]
+        opt = torch.optim.Adam(param_groups(m, 3e-3, 1e-12))
+        with torch.no_grad():
+            _, before = m(tok, record=True)
+        for _ in range(5):
+            lg, _ = m(tok)
+            opt.zero_grad()
+            loss_fn(lg, tgt).backward()
+            opt.step()
+        with torch.no_grad():
+            _, after = m(tok, record=True)
+        W1 = [m.params[m.key("W_down", l)].detach() for l in range(L)]
+        A = [after["act"][l] @ (W1[l] - W0[l]).T for l in range(L)]
+        B = [(after["act"][l] - before["act"][l]) @ W0[l].T for l in range(L)]
+        (cA, nA), (cB, nB) = coherence(A), coherence(B)
+        print(f"distinct={distinct:3d} blocks={L}: A (own update) coherence {cA:.2f} size {nA:.2f} | "
+              f"B (through random W) coherence {cB:.2f} size {nB:.2f} | coherent would be {L ** .5:.1f}")
+
+
+if __name__ == "__main__":
+    main()
