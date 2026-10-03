@@ -8,8 +8,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.9 Maintenance pass (2026-10-04).** Faster, leaner, no dead code, losing nothing: the behaviour dump stays
   byte-identical except for the removed features (their golden blocks are the only diff), no test assertion or Lean
-  theorem is lost. Totals: `<numbers>` (lines removed, test counts before / after, suite wall time; the lead fills these
-  in from `scratchpad/mx/MAINT_SUMMARY.md`).
+  theorem is lost. Totals against master 966e6f8 (same machine, back to back):
+  full pytest serial 4561 s -> 1667 s, `-n 8 --dist loadfile` 1387 s -> 334 s (master: 3 order-dependent erf-bridge
+  failures under xdist, fixed here); 3439 -> 3443 tests, all passing, none skipped (Lean on PATH); 198 files,
+  +3085 / -4130 lines (tensor_engine -193 net, experiments -951, execution golden -622, Lean -209 dead lemmas; the
+  solver certificates are +613 lines but 5% fewer bytes and ~2x faster to check).
   - **Must-fix defects.**
     - M1 (3322b6e): the Lean axiom scan allows only propext / Classical.choice / Quot.sound (it accepted any axiom but
       `sorryAx`); no violations in 1514 theorems, and the build fails on a `sorry` warning.
@@ -51,8 +54,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - U6 (f7e4a9c): `experiments/depth_dilution.py` and the pre-audit `experiments/anytime.py`.
   - **Dead code and sharing:** D1 (5bf866f, 8936166, 66d6554), D2 (69a8a6f, ba6c268, 9e84ee0), D3 (4678c24), D4 (9379b34),
     D5 (66d6554), G3 (c375b05: accessors for the multiplier convention); test dedupe T1 (8381b27) and T7 (8ccb6b1);
-    UD8 (95bca68: `depth_decomposition.py` under a `__main__` guard). Lane-C items (T4 / T5 / T2 / S7 leftovers,
-    D1 `attend_rms` 9d78ead): `<lead: confirm which are in the totals>`.
+    UD8 (95bca68: `depth_decomposition.py` under a `__main__` guard). Lane-C items (after cloud wave 1 merged): T4 (dca3639:
+    `tests/adam_programs.py`), T5 (942d36d), T2 rest (80701c5), S7 rest (28e44fa), D1 (9d78ead: `constants.attend_rms`,
+    an unused `tp/program` parameter), stale generated Axioms headers (f972417), and an mpmath precision leak between
+    test modules (beba616).
   - Deferred items and follow-ups: todo P0.9.
 
 ## Verification and theory
