@@ -19,7 +19,8 @@ of its variable at every solve (as Lean's `Solver.envelopeOk`). `certify_uniquen
 (duals with only the pins fixed), which the priority order decides (an alternative point beating x*, a recession
 direction if unbounded alone) and bounds on every reported quantity over the lexicographic optimal face, checked as
 Lean's `Solver.uniqueOk`. `render_lean_file` renders the certificates, envelope rules and uniqueness data of one
-derivation, plus negative controls; the kernel evaluates the checkers on them (`decide +kernel`, no extra axiom).
+derivation; the kernel evaluates the checkers on them (`decide +kernel`, no extra axiom). The checker's own negative
+controls are in Check.lean (rejected in Python for each derivation by `_uniqueness_controls`).
 
 This module is general: it certifies whatever derivation it is given. Which derivations are certified (the
 reference models of tests/) and the CLI that writes formal/TensorEngine/Proofs/Solver/<Name>.lean live in
@@ -411,18 +412,6 @@ def _lean_cert(cert: Certificate, call: LexSolve) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _negative_controls(cert: Certificate) -> str:
-    t = cert.order[-1]
-    out = [f"/-! Negative controls: `{cert.label}` with `{cert.names[t]}` (certified {cert.point[t]}) moved by "
-           f"±{NEGATIVE_DELTA} in x* is rejected. -/"]
-    for word, delta in (("raised", NEGATIVE_DELTA), ("lowered", -NEGATIVE_DELTA)):
-        value = _q(cert.point[t] + delta)
-        out.append(f"theorem rejects_{word} :\n"
-                   f"    check {{ {cert.label} with point := {cert.label}.point.set {t} {value} }} = false := by\n"
-                   "  decide +kernel\n")
-    return "\n".join(out)
-
-
 @dataclass
 class EnvelopeRule:
     """A mu / alpha rule `derive` reported as an `Envelope`, with the solves it must reproduce."""
@@ -473,15 +462,31 @@ def _lean_envelope(k: int, env: EnvelopeRule) -> str:
             f"  samples := [{samples}]\n")
 
 
+def _sparse(point: list[Fraction]) -> str:
+    """A point as Lean's `dense n [(i, v), ...]` (its non-zero entries; the rest read as 0)."""
+    entries = ", ".join(f"({i}, {_qs(v)})" for i, v in enumerate(point) if v != 0)
+    return f"dense {len(point)} [{entries}]"
+
+
 def _lean_uniqueness(u: UniquenessCertificate) -> str:
+    """The `Uniqueness` of one solve. Each witness and ray is its own `def`: Lean elaborates one term holding many
+    long literal lists super-linearly (minutes for a few dozen), but one `def` per list in seconds."""
     cert = u.lp
     names, x = cert.names, cert.point
-    lines = ["set_option maxHeartbeats 0 in      -- (long literal lists)",
-             f"/-- Uniqueness data of `{cert.label}`: {len(u.independent)} determined objectives, "
-             f"{len(u.witnesses)} that the priority order decides ({len(u.rays)} unbounded alone), "
-             f"{len(u.face)} face bounds. -/",
-             f"def {u.label} : Uniqueness where",
-             f"  lp := {cert.label}"]
+    lines = []
+    witnesses, rays = [], []
+    for k, (t, point) in enumerate(u.witnesses):
+        witnesses.append(f"{u.label}_w{k}")
+        lines += [f"/-- {names[t]}: x* {x[t]}, alone {'unbounded' if u.alone.get(t) is None else u.alone[t]}. -/",
+                  f"def {witnesses[-1]} : Witness := ⟨{t}, {_sparse(point)}⟩", ""]
+    for k, (t, d) in enumerate(u.rays):
+        rays.append(f"{u.label}_r{k}")
+        lines += [f"/-- {names[t]} unbounded alone. -/", f"def {rays[-1]} : Ray := ⟨{t}, {_sparse(d)}⟩", ""]
+    lines += [f"/-- Uniqueness data of `{cert.label}`: {len(u.independent)} determined objectives, "
+              f"{len(u.witnesses)} that the priority order decides ({len(u.rays)} unbounded alone), "
+              f"{len(u.face)} face bounds. -/",
+              f"def {u.label} : Uniqueness where",
+              f"  lp := {cert.label}"]
 
     def block(field_name: str, entries: list[tuple[str, str]]) -> None:
         """A list field, one entry per line with its comment (the comma goes before the comment)."""
@@ -495,10 +500,8 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
 
     block("independent", [(f"⟨{t}, {_form(dual)}⟩", f"{names[t]} = {x[t]}, its maximum alone")
                           for t, dual in u.independent])
-    block("witnesses", [(f"⟨{t}, [{', '.join(_qs(v) for v in point)}]⟩",
-                         f"{names[t]}: x* {x[t]}, alone {'unbounded' if u.alone.get(t) is None else u.alone[t]}")
-                        for t, point in u.witnesses])
-    block("rays", [(f"⟨{t}, [{', '.join(_qs(v) for v in d)}]⟩", f"{names[t]} unbounded alone") for t, d in u.rays])
+    block("witnesses", [(name, names[t]) for name, (t, _) in zip(witnesses, u.witnesses)])
+    block("rays", [(name, names[t]) for name, (t, _) in zip(rays, u.rays)])
     block("face", [(f"⟨{_form(form)}, {_form(dual)}⟩",
                     " + ".join(f"{_q(c)} {names[i]}" for i, c in form.items())
                     + f" <= {sum(c * x[i] for i, c in form.items())}") for form, dual in u.face])
@@ -507,8 +510,10 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
 
 def _uniqueness_controls(us: list[UniquenessCertificate]) -> str:
     """Negative controls of the uniqueness checker, as Lean theorems; each is rejected in Python first (raises
-    otherwise). (1) x* as a witness for its own first objective cannot beat itself. (2) The lexicographic dual of an
-    objective the order decides (it relies on earlier objectives being fixed) does not certify independence."""
+    otherwise). The Lean files do not carry them (Check.lean has the checker's own controls); `render_lean_file`
+    calls this to reject a broken certificate. (1) x* as a witness for its own first objective cannot beat itself.
+    (2) The lexicographic dual of an objective the order decides (it relies on earlier objectives being fixed) does
+    not certify independence."""
     out = []
     first = next((u for u in us if u.lp.order), None)
     if first is not None:
@@ -559,6 +564,7 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
         problems = verify_uniqueness(u)
         if problems:
             raise ValueError(f"{name} {u.label}: invalid uniqueness certificate: {problems}")
+    _uniqueness_controls(uniqueness)      # raises if the checker's negative controls are not rejected
     body = "\n".join(_lean_cert(cert, call) for cert, call in zip(certs, calls))
     labels = ", ".join(c.label for c in certs)
     return (f"/- GENERATED by `python -m tensor_engine.claims.solver_certificates --write`: LP certificates and\n"
@@ -568,19 +574,17 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
             f"namespace TensorEngine.Solver.{name}\n\nopen TensorEngine.Solver\n\n"
             f"{body}\n"
             f"def certificates : List Certificate := [{labels}]\n\n"
-            "/-- Kernel evaluation of the exact checker on every certificate. -/\n"
-            "theorem checks : certificates.all check = true := by decide +kernel\n\n"
             + "".join(_lean_envelope(k, env) + "\n" for k, env in enumerate(envelopes))
             + f"def envelopes : List EnvelopeRule := [{', '.join(f'env{k}' for k in range(len(envelopes)))}]\n\n"
             "/-- Every envelope rule reproduces its certified solves. -/\n"
             "theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel\n\n"
-            f"{_negative_controls(certs[0])}\n"
             + "\n".join(_lean_uniqueness(u) for u in uniqueness) + "\n"
             f"def uniqueness : List Uniqueness := [{', '.join(u.label for u in uniqueness)}]\n\n"
-            "set_option maxHeartbeats 0 in\n"
             "/-- Kernel evaluation of the exact uniqueness checker on every solve. -/\n"
             "theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel\n\n"
-            f"{_uniqueness_controls(uniqueness)}\n"
+            "/-- Every certificate checks: `uniqueOk` includes the check of its `lp`, and `uniqueness` holds exactly\n"
+            "the certificates. -/\n"
+            "theorem checks : certificates.all check = true := all_check_of_unique rfl unique_checks\n\n"
             f"end TensorEngine.Solver.{name}\n")
 
 

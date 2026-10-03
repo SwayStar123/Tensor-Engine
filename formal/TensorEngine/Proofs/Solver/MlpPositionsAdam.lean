@@ -1455,9 +1455,6 @@ def lp29 : Certificate where
 
 def certificates : List Certificate := [lp0, lp1, lp2, lp3, lp4, lp5, lp6, lp7, lp8, lp9, lp10, lp11, lp12, lp13, lp14, lp15, lp16, lp17, lp18, lp19, lp20, lp21, lp22, lp23, lp24, lp25, lp26, lp27, lp28, lp29]
 
-/-- Kernel evaluation of the exact checker on every certificate. -/
-theorem checks : certificates.all check = true := by decide +kernel
-
 /-- mu[W_h] = min(n^(-1/2), positions^(1/2) n^-1); axes [positions, width]. -/
 def env0 : EnvelopeRule where
   isMin := true
@@ -1475,16 +1472,30 @@ def envelopes : List EnvelopeRule := [env0, env1]
 /-- Every envelope rule reproduces its certified solves. -/
 theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel
 
-/-! Negative controls: `lp0` with `mu[W_out]` (certified 0) moved by ±1/4 in x* is rejected. -/
-theorem rejects_raised :
-    check { lp0 with point := lp0.point.set 15 (1/4) } = false := by
-  decide +kernel
+/-- sigma[W_h]: x* 0, alone unbounded. -/
+def u0_w0 : Witness := ⟨16, dense 19 [(4, -1), (7, -1), (9, -1), (12, -1), (13, 1), (14, -1), (16, 1), (17, -1)]⟩
 
-theorem rejects_lowered :
-    check { lp0 with point := lp0.point.set 15 (-1/4) } = false := by
-  decide +kernel
+/-- mu[W_h]: x* 0, alone unbounded. -/
+def u0_w1 : Witness := ⟨13, dense 19 [(4, -1), (7, -1), (9, -1), (12, -1), (13, 1), (14, -1), (16, 1), (17, -1)]⟩
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
+/-- sigma[W_out]: x* 0, alone unbounded. -/
+def u0_w2 : Witness := ⟨18, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (15, 1), (16, -1), (18, 1)]⟩
+
+/-- mu[W_out]: x* 0, alone unbounded. -/
+def u0_w3 : Witness := ⟨15, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (15, 1), (16, -1), (18, 1)]⟩
+
+/-- sigma[W_h] unbounded alone. -/
+def u0_r0 : Ray := ⟨16, dense 19 [(4, -1), (7, -1), (9, -1), (12, -1), (14, -1), (16, 1), (17, -1)]⟩
+
+/-- mu[W_h] unbounded alone. -/
+def u0_r1 : Ray := ⟨13, dense 19 [(4, -1), (7, -1), (9, -1), (12, -1), (13, 1), (14, -1), (17, -1)]⟩
+
+/-- sigma[W_out] unbounded alone. -/
+def u0_r2 : Ray := ⟨18, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (16, -1), (18, 1)]⟩
+
+/-- mu[W_out] unbounded alone. -/
+def u0_r3 : Ray := ⟨15, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (15, 1), (16, -1)]⟩
+
 /-- Uniqueness data of `lp0`: 2 determined objectives, 4 that the priority order decides (4 unbounded alone), 12 face bounds. -/
 def u0 : Uniqueness where
   lp := lp0
@@ -1493,16 +1504,16 @@ def u0 : Uniqueness where
     ⟨14, [(2, 1), (6, 1), (7, 1)]⟩  -- mu[W_in] = 0, its maximum alone
   ]
   witnesses := [
-    ⟨16, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 1, -1, 0, 1, -1, 0]⟩,  -- sigma[W_h]: x* 0, alone unbounded
-    ⟨13, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 1, -1, 0, 1, -1, 0]⟩,  -- mu[W_h]: x* 0, alone unbounded
-    ⟨18, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0, 1]⟩,  -- sigma[W_out]: x* 0, alone unbounded
-    ⟨15, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0, 1]⟩  -- mu[W_out]: x* 0, alone unbounded
+    u0_w0,  -- sigma[W_h]
+    u0_w1,  -- mu[W_h]
+    u0_w2,  -- sigma[W_out]
+    u0_w3  -- mu[W_out]
   ]
   rays := [
-    ⟨16, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0]⟩,  -- sigma[W_h] unbounded alone
-    ⟨13, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 1, -1, 0, 0, -1, 0]⟩,  -- mu[W_h] unbounded alone
-    ⟨18, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 1]⟩,  -- sigma[W_out] unbounded alone
-    ⟨15, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0, 0]⟩  -- mu[W_out] unbounded alone
+    u0_r0,  -- sigma[W_h]
+    u0_r1,  -- mu[W_h]
+    u0_r2,  -- sigma[W_out]
+    u0_r3  -- mu[W_out]
   ]
   face := [
     ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= 0
@@ -1519,7 +1530,30 @@ def u0 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 0
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
+/-- sigma[W_h]: x* -1/2, alone unbounded. -/
+def u1_w0 : Witness := ⟨16, dense 19 [(4, -1), (7, -1), (9, -1), (10, -1/2), (12, -1), (14, -1), (15, -1), (16, 1/2), (17, -1), (18, -1)]⟩
+
+/-- mu[W_h]: x* -1, alone unbounded. -/
+def u1_w1 : Witness := ⟨13, dense 19 [(4, -1), (7, -1), (9, -1), (10, -1/2), (12, -1), (14, -1), (15, -1), (16, 1/2), (17, -1), (18, -1)]⟩
+
+/-- sigma[W_out]: x* -1, alone unbounded. -/
+def u1_w2 : Witness := ⟨18, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (10, -1/2), (11, -1), (13, -2), (16, -3/2)]⟩
+
+/-- mu[W_out]: x* -1, alone unbounded. -/
+def u1_w3 : Witness := ⟨15, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (10, -1/2), (11, -1), (13, -2), (16, -3/2)]⟩
+
+/-- sigma[W_h] unbounded alone. -/
+def u1_r0 : Ray := ⟨16, dense 19 [(4, -1), (7, -1), (9, -1), (12, -1), (14, -1), (16, 1), (17, -1)]⟩
+
+/-- mu[W_h] unbounded alone. -/
+def u1_r1 : Ray := ⟨13, dense 19 [(4, -1), (7, -1), (9, -1), (12, -1), (13, 1), (14, -1), (17, -1)]⟩
+
+/-- sigma[W_out] unbounded alone. -/
+def u1_r2 : Ray := ⟨18, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (16, -1), (18, 1)]⟩
+
+/-- mu[W_out] unbounded alone. -/
+def u1_r3 : Ray := ⟨15, dense 19 [(0, -1), (2, -1), (3, -1), (6, -1), (8, -1), (11, -1), (13, -1), (15, 1), (16, -1)]⟩
+
 /-- Uniqueness data of `lp1`: 2 determined objectives, 4 that the priority order decides (4 unbounded alone), 12 face bounds. -/
 def u1 : Uniqueness where
   lp := lp1
@@ -1528,16 +1562,16 @@ def u1 : Uniqueness where
     ⟨14, [(2, 1), (6, 1), (7, 1)]⟩  -- mu[W_in] = 0, its maximum alone
   ]
   witnesses := [
-    ⟨16, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, -1/2, 0, -1, 0, -1, -1, 1/2, -1, -1]⟩,  -- sigma[W_h]: x* -1/2, alone unbounded
-    ⟨13, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, -1/2, 0, -1, 0, -1, -1, 1/2, -1, -1]⟩,  -- mu[W_h]: x* -1, alone unbounded
-    ⟨18, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, -1/2, -1, 0, -2, 0, 0, -3/2, 0, 0]⟩,  -- sigma[W_out]: x* -1, alone unbounded
-    ⟨15, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, -1/2, -1, 0, -2, 0, 0, -3/2, 0, 0]⟩  -- mu[W_out]: x* -1, alone unbounded
+    u1_w0,  -- sigma[W_h]
+    u1_w1,  -- mu[W_h]
+    u1_w2,  -- sigma[W_out]
+    u1_w3  -- mu[W_out]
   ]
   rays := [
-    ⟨16, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0]⟩,  -- sigma[W_h] unbounded alone
-    ⟨13, [0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 1, -1, 0, 0, -1, 0]⟩,  -- mu[W_h] unbounded alone
-    ⟨18, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 1]⟩,  -- sigma[W_out] unbounded alone
-    ⟨15, [-1, 0, -1, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0, 0]⟩  -- mu[W_out] unbounded alone
+    u1_r0,  -- sigma[W_h]
+    u1_r1,  -- mu[W_h]
+    u1_r2,  -- sigma[W_out]
+    u1_r3  -- mu[W_out]
   ]
   face := [
     ⟨[(13, 1)], []⟩,  -- 1 mu[W_h] <= -1
@@ -1554,7 +1588,6 @@ def u1 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp2`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u2 : Uniqueness where
   lp := lp2
@@ -1580,7 +1613,6 @@ def u2 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp3`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u3 : Uniqueness where
   lp := lp3
@@ -1606,7 +1638,6 @@ def u3 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp4`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u4 : Uniqueness where
   lp := lp4
@@ -1632,7 +1663,6 @@ def u4 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp5`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u5 : Uniqueness where
   lp := lp5
@@ -1658,7 +1688,6 @@ def u5 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp6`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u6 : Uniqueness where
   lp := lp6
@@ -1684,7 +1713,6 @@ def u6 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp7`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u7 : Uniqueness where
   lp := lp7
@@ -1710,7 +1738,6 @@ def u7 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp8`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u8 : Uniqueness where
   lp := lp8
@@ -1736,7 +1763,6 @@ def u8 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp9`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u9 : Uniqueness where
   lp := lp9
@@ -1762,7 +1788,6 @@ def u9 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp10`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u10 : Uniqueness where
   lp := lp10
@@ -1788,7 +1813,6 @@ def u10 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 2
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp11`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u11 : Uniqueness where
   lp := lp11
@@ -1814,7 +1838,6 @@ def u11 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 17/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp12`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u12 : Uniqueness where
   lp := lp12
@@ -1840,7 +1863,6 @@ def u12 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 15/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp13`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u13 : Uniqueness where
   lp := lp13
@@ -1866,7 +1888,6 @@ def u13 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp14`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u14 : Uniqueness where
   lp := lp14
@@ -1892,7 +1913,6 @@ def u14 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp15`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u15 : Uniqueness where
   lp := lp15
@@ -1918,7 +1938,6 @@ def u15 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 4
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp16`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u16 : Uniqueness where
   lp := lp16
@@ -1944,7 +1963,6 @@ def u16 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 33/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp17`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u17 : Uniqueness where
   lp := lp17
@@ -1970,7 +1988,6 @@ def u17 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 31/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp18`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u18 : Uniqueness where
   lp := lp18
@@ -1996,7 +2013,6 @@ def u18 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp19`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u19 : Uniqueness where
   lp := lp19
@@ -2022,7 +2038,6 @@ def u19 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp20`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u20 : Uniqueness where
   lp := lp20
@@ -2048,7 +2063,6 @@ def u20 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp21`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u21 : Uniqueness where
   lp := lp21
@@ -2074,7 +2088,6 @@ def u21 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp22`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u22 : Uniqueness where
   lp := lp22
@@ -2100,7 +2113,6 @@ def u22 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp23`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u23 : Uniqueness where
   lp := lp23
@@ -2126,7 +2138,6 @@ def u23 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp24`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u24 : Uniqueness where
   lp := lp24
@@ -2152,7 +2163,6 @@ def u24 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp25`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u25 : Uniqueness where
   lp := lp25
@@ -2178,7 +2188,6 @@ def u25 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp26`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u26 : Uniqueness where
   lp := lp26
@@ -2204,7 +2213,6 @@ def u26 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 9/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp27`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u27 : Uniqueness where
   lp := lp27
@@ -2230,7 +2238,6 @@ def u27 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 7/8
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp28`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u28 : Uniqueness where
   lp := lp28
@@ -2256,7 +2263,6 @@ def u28 : Uniqueness where
     ⟨[(18, (-1))], []⟩  -- (-1) sigma[W_out] <= 1
   ]
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp29`: 3 determined objectives, 0 that the priority order decides (0 unbounded alone), 12 face bounds. -/
 def u29 : Uniqueness where
   lp := lp29
@@ -2284,20 +2290,11 @@ def u29 : Uniqueness where
 
 def uniqueness : List Uniqueness := [u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15, u16, u17, u18, u19, u20, u21, u22, u23, u24, u25, u26, u27, u28, u29]
 
-set_option maxHeartbeats 0 in
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
-set_option maxHeartbeats 0 in
-/-- x* as a witness for its own first objective `sigma[W_in]` does not beat itself. -/
-theorem rejects_self_witness :
-    uniqueOk { u0 with witnesses := ⟨17, lp0.point⟩ :: u0.witnesses } = false := by
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-/-- The lexicographic dual of `sigma[W_h]` (earlier objectives fixed) does not certify that the order is irrelevant for it. -/
-theorem rejects_lex_dual :
-    uniqueOk { u0 with independent := ⟨16, [(2, 1), (6, 1), (15, 1), (16, 1)]⟩ :: u0.independent } = false := by
-  decide +kernel
+/-- Every certificate checks: `uniqueOk` includes the check of its `lp`, and `uniqueness` holds exactly
+the certificates. -/
+theorem checks : certificates.all check = true := all_check_of_unique rfl unique_checks
 
 end TensorEngine.Solver.MlpPositionsAdam

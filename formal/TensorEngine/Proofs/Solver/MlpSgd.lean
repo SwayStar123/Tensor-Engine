@@ -80,24 +80,35 @@ def lp0 : Certificate where
 
 def certificates : List Certificate := [lp0]
 
-/-- Kernel evaluation of the exact checker on every certificate. -/
-theorem checks : certificates.all check = true := by decide +kernel
-
 def envelopes : List EnvelopeRule := []
 
 /-- Every envelope rule reproduces its certified solves. -/
 theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel
 
-/-! Negative controls: `lp0` with `mu[b_out]` (certified 0) moved by ±1/4 in x* is rejected. -/
-theorem rejects_raised :
-    check { lp0 with point := lp0.point.set 26 (1/4) } = false := by
-  decide +kernel
+/-- sigma[W_h1]: x* -1/2, alone unbounded. -/
+def u0_w0 : Witness := ⟨27, dense 30 [(6, -1), (9, -1), (11, -1), (14, -1), (15, -1/2), (17, -1), (19, -1), (22, -1), (23, -1), (25, -1), (27, 1/2), (28, -1), (29, -1)]⟩
 
-theorem rejects_lowered :
-    check { lp0 with point := lp0.point.set 26 (-1/4) } = false := by
-  decide +kernel
+/-- mu[W_h1]: x* -1, alone unbounded. -/
+def u0_w1 : Witness := ⟨21, dense 30 [(6, -1), (9, -1), (11, -1), (14, -1), (15, -1/2), (17, -1), (19, -1), (22, -1), (23, -1), (25, -1), (27, 1/2), (28, -1), (29, -1)]⟩
 
-set_option maxHeartbeats 0 in      -- (long literal lists)
+/-- sigma[W_out]: x* -1, alone unbounded. -/
+def u0_w2 : Witness := ⟨29, dense 30 [(0, -1), (2, -1), (4, -1), (5, -1), (8, -1), (12, -1), (13, -1), (15, -1/2), (16, -1), (20, -1), (21, -2), (24, -1), (27, -3/2)]⟩
+
+/-- mu[W_out]: x* -1, alone unbounded. -/
+def u0_w3 : Witness := ⟨23, dense 30 [(0, -1), (2, -1), (4, -1), (5, -1), (8, -1), (12, -1), (13, -1), (15, -1/2), (16, -1), (20, -1), (21, -2), (24, -1), (27, -3/2)]⟩
+
+/-- sigma[W_h1] unbounded alone. -/
+def u0_r0 : Ray := ⟨27, dense 30 [(6, -1), (9, -1), (11, -1), (14, -1), (17, -1), (19, -1), (22, -1), (25, -1), (27, 1), (28, -1)]⟩
+
+/-- mu[W_h1] unbounded alone. -/
+def u0_r1 : Ray := ⟨21, dense 30 [(6, -1), (9, -1), (11, -1), (14, -1), (17, -1), (19, -1), (21, 1), (22, -1), (25, -1), (28, -1)]⟩
+
+/-- sigma[W_out] unbounded alone. -/
+def u0_r2 : Ray := ⟨29, dense 30 [(0, -1), (2, -1), (4, -1), (5, -1), (8, -1), (12, -1), (13, -1), (16, -1), (20, -1), (21, -1), (24, -1), (27, -1), (29, 1)]⟩
+
+/-- mu[W_out] unbounded alone. -/
+def u0_r3 : Ray := ⟨23, dense 30 [(0, -1), (2, -1), (4, -1), (5, -1), (8, -1), (12, -1), (13, -1), (16, -1), (20, -1), (21, -1), (23, 1), (24, -1), (27, -1)]⟩
+
 /-- Uniqueness data of `lp0`: 5 determined objectives, 4 that the priority order decides (4 unbounded alone), 18 face bounds. -/
 def u0 : Uniqueness where
   lp := lp0
@@ -109,16 +120,16 @@ def u0 : Uniqueness where
     ⟨26, [(48, 1), (49, 1)]⟩  -- mu[b_out] = 0, its maximum alone
   ]
   witnesses := [
-    ⟨27, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, -1/2, 0, -1, 0, -1, 0, 0, -1, -1, 0, -1, 0, 1/2, -1, -1]⟩,  -- sigma[W_h1]: x* -1/2, alone unbounded
-    ⟨21, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, -1/2, 0, -1, 0, -1, 0, 0, -1, -1, 0, -1, 0, 1/2, -1, -1]⟩,  -- mu[W_h1]: x* -1, alone unbounded
-    ⟨29, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, -1/2, -1, 0, 0, 0, -1, -2, 0, 0, -1, 0, 0, -3/2, 0, 0]⟩,  -- sigma[W_out]: x* -1, alone unbounded
-    ⟨23, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, -1/2, -1, 0, 0, 0, -1, -2, 0, 0, -1, 0, 0, -3/2, 0, 0]⟩  -- mu[W_out]: x* -1, alone unbounded
+    u0_w0,  -- sigma[W_h1]
+    u0_w1,  -- mu[W_h1]
+    u0_w2,  -- sigma[W_out]
+    u0_w3  -- mu[W_out]
   ]
   rays := [
-    ⟨27, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, 1, -1, 0]⟩,  -- sigma[W_h1] unbounded alone
-    ⟨21, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0, 0, -1, 0, 0, -1, 0]⟩,  -- mu[W_h1] unbounded alone
-    ⟨29, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 0, -1, 0, 0, -1, 0, 1]⟩,  -- sigma[W_out] unbounded alone
-    ⟨23, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 1, -1, 0, 0, -1, 0, 0]⟩  -- mu[W_out] unbounded alone
+    u0_r0,  -- sigma[W_h1]
+    u0_r1,  -- mu[W_h1]
+    u0_r2,  -- sigma[W_out]
+    u0_r3  -- mu[W_out]
   ]
   face := [
     ⟨[(21, 1)], []⟩,  -- 1 mu[W_h1] <= -1
@@ -143,20 +154,11 @@ def u0 : Uniqueness where
 
 def uniqueness : List Uniqueness := [u0]
 
-set_option maxHeartbeats 0 in
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
-set_option maxHeartbeats 0 in
-/-- x* as a witness for its own first objective `sigma[W_in]` does not beat itself. -/
-theorem rejects_self_witness :
-    uniqueOk { u0 with witnesses := ⟨28, lp0.point⟩ :: u0.witnesses } = false := by
-  decide +kernel
-
-set_option maxHeartbeats 0 in
-/-- The lexicographic dual of `sigma[W_h1]` (earlier objectives fixed) does not certify that the order is irrelevant for it. -/
-theorem rejects_lex_dual :
-    uniqueOk { u0 with independent := ⟨27, [(5, 1), (10, 1), (14, 1), (15, 1)]⟩ :: u0.independent } = false := by
-  decide +kernel
+/-- Every certificate checks: `uniqueOk` includes the check of its `lp`, and `uniqueness` holds exactly
+the certificates. -/
+theorem checks : certificates.all check = true := all_check_of_unique rfl unique_checks
 
 end TensorEngine.Solver.MlpSgd

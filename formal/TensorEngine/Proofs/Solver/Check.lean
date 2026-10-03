@@ -190,6 +190,24 @@ def uniqueOk (u : Uniqueness) : Bool :=
     u.face.all (boundOk u.lp.rows (u.lp.pins ++ u.lp.order) u.lp.at) &&
     u.lp.order.all (fun t => u.independent.any (·.target == t) || u.witnesses.any (·.target == t))
 
+/-- A point of `n` variables from its non-zero entries `(index, value)` (the generated files state witnesses and
+rays this way: they have a handful of non-zero entries among hundreds of variables). -/
+def dense (n : Nat) (entries : List (Nat × Rat)) : List Rat :=
+  (List.range n).map fun i => (entries.lookup i).getD 0
+
+/-- `uniqueOk` includes the check of its `lp`. -/
+theorem uniqueOk_check (u : Uniqueness) (h : uniqueOk u = true) : check u.lp = true := by
+  unfold uniqueOk at h
+  simp only [Bool.and_eq_true] at h
+  exact h.1.1.1.1.1
+
+/-- If `cs` are the `lp`s of `us`, the uniqueness check of all of `us` checks all of `cs`: the generated files check
+each certificate once, through `uniqueOk`. -/
+theorem all_check_of_unique {us : List Uniqueness} {cs : List Certificate} (hlp : us.map (·.lp) = cs)
+    (h : us.all uniqueOk = true) : cs.all check = true := by
+  rw [← hlp, List.all_map]
+  exact List.all_eq_true.mpr fun u hu => uniqueOk_check u (List.all_eq_true.mp h u hu)
+
 /-- What `uniqueOk` certifies (over the reals; `xs` is `x*`). -/
 def Uniqueness.Sound (u : Uniqueness) : Prop :=
   let xs : Nat → ℝ := fun i => ((u.lp.at i : ℚ) : ℝ)
@@ -215,5 +233,49 @@ def Uniqueness.Sound (u : Uniqueness) : Prop :=
       LexMax u.lp.rows u.lp.pins order xs ∧
         ∀ y : Nat → ℝ, LexMax u.lp.rows u.lp.pins order y → (∀ j ∈ u.lp.pins, y j = xs j) →
           ∀ t ∈ order, y t = xs t)
+
+/-! ### Negative controls of the checkers
+
+`max x₀` then `max x₁` over `x₀ ≤ 1`, `x₀ + x₁ ≤ 2` (no pins): `x* = (1, 1)`. The checkers accept it, and reject
+each way of making the data wrong. (The generated files hold only the data of their derivations; the controls are
+run here once, on the generic checkers.) -/
+
+namespace Controls
+
+/-- The certificate: `x₀ ≤ 1` bounds `x₀` by its dual `y = (1)`; then `x₀ + x₁ ≤ 2`, with `x₀` fixed, bounds `x₁`. -/
+def lp : Certificate where
+  names := ["x0", "x1"]
+  rows := [⟨[(0, 1)], 1⟩, ⟨[(0, 1), (1, 1)], 2⟩]
+  pins := []
+  point := [1, 1]
+  steps := [⟨0, [(0, 1)]⟩, ⟨1, [(1, 1)]⟩]
+
+/-- `x₀` is determined by the constraints alone; `x₁` is decided by the order: `(0, 2)` beats `x*` on it. -/
+def uniq : Uniqueness where
+  lp := lp
+  independent := [⟨0, [(0, 1)]⟩]
+  witnesses := [⟨1, dense 2 [(1, 2)]⟩]
+  rays := []
+  face := []
+
+theorem accepts_certificate : check lp = true := by decide +kernel
+
+theorem accepts_uniqueness : uniqueOk uniq = true := by decide +kernel
+
+/-- Raising `x*` makes it violate a row. -/
+theorem rejects_raised : check { lp with point := lp.point.set 1 (5/4) } = false := by decide +kernel
+
+/-- Lowering `x*` leaves the step's dual bound above it (not the maximum). -/
+theorem rejects_lowered : check { lp with point := lp.point.set 1 (3/4) } = false := by decide +kernel
+
+/-- `x*` as a witness for `x₁` does not beat itself. -/
+theorem rejects_self_witness :
+    uniqueOk { uniq with witnesses := ⟨1, lp.point⟩ :: uniq.witnesses } = false := by decide +kernel
+
+/-- The lexicographic dual of `x₁` (it relies on `x₀` being fixed) does not certify that the order is irrelevant. -/
+theorem rejects_lex_dual :
+    uniqueOk { uniq with independent := ⟨1, [(1, 1)]⟩ :: uniq.independent } = false := by decide +kernel
+
+end Controls
 
 end TensorEngine.Solver
