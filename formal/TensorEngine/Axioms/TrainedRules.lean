@@ -18,6 +18,8 @@ namespace TensorEngine
 #print axioms rule_model_mlp2_adam_trained_gaussian_identity_holds
 #print axioms rule_model_mlp2_muon_trained_gaussian_identity_holds
 #print axioms trained_nonvacuous_identity_holds
+#print axioms trained_nonvacuous_history_identity_holds
+#print axioms trained_nonvacuous_history_muon_identity_holds
 #print axioms Rules.Trained.nodeHyp_linear_trained
 #print axioms Rules.Trained.EQ_linRV_le_opBound
 #print axioms Rules.Trained.upper_spectral_gain
@@ -40,5 +42,23 @@ namespace TensorEngine
 #print axioms Rules.Trained.Witness.witness_natural_muon
 #print axioms Rules.Trained.tbase_of_gauss
 #print axioms Rules.Trained.thetaSize_ceil
+#print axioms Rules.Trained.History.memLp_mul_of_bdd_or_zero
+#print axioms Rules.Trained.History.memLp_chg
+#print axioms Rules.Trained.History.memLp_biasChg
+#print axioms Rules.Trained.History.memLp_reluChg
+#print axioms Rules.Trained.History.mlp2Chg_of_history
+#print axioms Rules.Trained.History.adamStep_adamLayer
+#print axioms Rules.Trained.History.adamStep_hist
+#print axioms Rules.Trained.History.muonStep_muonLayer
+#print axioms Rules.Trained.History.muonStep_hist
+#print axioms Rules.Trained.History.measurable_adamDir
+#print axioms Rules.Trained.History.measurable_orthogonalise
+#print axioms Rules.Trained.History.abs_orthogonalise_le
+#print axioms Rules.Trained.History.HistLayer.trunc
+#print axioms Rules.Trained.History.W0b_of_opBound
+#print axioms Rules.Trained.Witness.tbase_of_hist
+#print axioms Rules.Trained.Witness.histAdamE_hist
+#print axioms Rules.Trained.Witness.histMuonE_hist
+#print axioms Rules.Trained.Witness.orthogonalise_single_pos
 
 end TensorEngine

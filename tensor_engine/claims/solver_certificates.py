@@ -14,9 +14,12 @@ the solution. It does not rebuild the LPs itself, so the certificate is about ex
 `verify` checks a certificate in exact `Fraction` arithmetic, the same check as Lean's `Solver.check`
 (formal/TensorEngine/Proofs/Solver/Check.lean). `envelope_rules` / `verify_envelope` (claim
 `envelope_certificate`): every mu / alpha rule `derive` reports as an `Envelope` reproduces the certified optimum
-of its variable at every solve (as Lean's `Solver.envelopeOk`). `render_lean_file` renders the certificates and
-envelope rules of one derivation, plus two negative controls; the kernel evaluates the checkers on them
-(`decide +kernel`, no extra axiom).
+of its variable at every solve (as Lean's `Solver.envelopeOk`). `certify_uniqueness` / `verify_uniqueness` (claim
+`uniqueness_certificate`, analysis in `tensor_engine/uniqueness.py`): which objectives the constraints determine
+(duals with only the pins fixed), which the priority order decides (an alternative point beating x*, a recession
+direction if unbounded alone) and bounds on every reported quantity over the lexicographic optimal face, checked as
+Lean's `Solver.uniqueOk`. `render_lean_file` renders the certificates, envelope rules and uniqueness data of one
+derivation, plus negative controls; the kernel evaluates the checkers on them (`decide +kernel`, no extra axiom).
 
 This module is general: it certifies whatever derivation it is given. Which derivations are certified (the
 reference models of tests/) and the CLI that writes formal/TensorEngine/Proofs/Solver/<Name>.lean live in
@@ -30,7 +33,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from unittest import mock
@@ -284,12 +287,100 @@ def certified_values(call: LexSolve, cert: Certificate) -> dict[Var, Fraction]:
     return {call.variables[i]: cert.point[i] for i in cert.pins + cert.order}
 
 
+# ----- uniqueness certificates ------------------------------------------------------------------------
+
+@dataclass
+class UniquenessCertificate:
+    """Exact data of one solve's uniqueness analysis (field meanings as in Lean's `Solver.Uniqueness`)."""
+    label: str
+    lp: Certificate
+    independent: list[tuple[int, dict[int, Fraction]]]       # (target, duals with only the pins fixed)
+    witnesses: list[tuple[int, list[Fraction]]]              # (target, a feasible point beating x* on it)
+    rays: list[tuple[int, list[Fraction]]]                   # (target, a recession direction raising it)
+    face: list[tuple[dict[int, Fraction], dict[int, Fraction]]]    # (form, duals): an upper bound over the face
+    alone: dict[int, Fraction | None] = field(default_factory=dict)   # witnessed target -> maximum alone (documentation)
+
+
+def certify_uniqueness(call: LexSolve, cert: Certificate, label: str, analysis=None) -> UniquenessCertificate:
+    """The uniqueness data of ``call`` (whose LP certificate is ``cert``), from `uniqueness.analyse` (``analysis``:
+    its result, if already made)."""
+    from .. import uniqueness     # (it imports this module)
+    u = analysis or uniqueness.analyse(call, cert)
+    return UniquenessCertificate(label, cert, u.independent, u.witnesses, u.rays, u.face_bounds,
+                                 {t: tr.maximum for (t, _), tr in zip(u.witnesses, u.tradeoffs)})
+
+
+def _bound_problems(cert: Certificate, fixed: set[int], form: dict[int, Fraction], dual: dict[int, Fraction],
+                    what: str) -> list[str]:
+    """Problems with multipliers ``dual`` bounding ``form`` by its value at x* with ``fixed`` fixed (Lean's `boundOk`,
+    and `stepOk` for the form e_target)."""
+    problems = []
+    if any(y < 0 for y in dual.values()):
+        problems.append(f"{what}: negative multiplier")
+    combination = _combination(cert.rows, dual)
+    for i, c in form.items():
+        combination[i] = combination.get(i, Fraction(0)) - c
+    residual = {i: c for i, c in combination.items() if c != 0 and i not in fixed}
+    if residual:
+        problems.append(f"{what}: multipliers leave free coefficients {residual}")
+    x = cert.point
+    bound = sum(y * cert.rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combination.items())
+    if bound > sum(c * x[i] for i, c in form.items()):
+        problems.append(f"{what}: bound {bound} exceeds the value at x*")
+    return problems
+
+
+def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
+    """Problems with the uniqueness data (empty: valid), checked in exact arithmetic as Lean's `Solver.uniqueOk`."""
+    cert = u.lp
+    problems = verify(cert)
+    x, names, pins = cert.point, cert.names, set(cert.pins)
+    n = len(names)
+    for t, dual in u.independent:
+        problems += _bound_problems(cert, pins, {t: Fraction(1)}, dual, f"independent {names[t]}")
+    for t, point in u.witnesses:
+        what = f"witness for {names[t]}"
+        if len(point) != n:
+            problems.append(f"{what}: {len(point)} entries for {n} variables")
+            continue
+        for r, (form, bound) in enumerate(cert.rows):
+            if sum(c * point[i] for i, c in form.items()) > bound:
+                problems.append(f"{what}: row {r} ({cert.whys[r]}) violated")
+        if any(point[j] != x[j] for j in pins):
+            problems.append(f"{what}: differs from x* on a pin")
+        if not x[t] < point[t]:
+            problems.append(f"{what}: {point[t]} does not beat x* = {x[t]}")
+    for t, d in u.rays:
+        what = f"ray for {names[t]}"
+        if len(d) != n:
+            problems.append(f"{what}: {len(d)} entries for {n} variables")
+            continue
+        for r, (form, _) in enumerate(cert.rows):
+            if sum(c * d[i] for i, c in form.items()) > 0:
+                problems.append(f"{what}: row {r} ({cert.whys[r]}) not kept")
+        if any(d[j] != 0 for j in pins):
+            problems.append(f"{what}: moves a pin")
+        if not d[t] > 0:
+            problems.append(f"{what}: does not raise {names[t]}")
+    fixed = pins | set(cert.order)
+    for form, dual in u.face:
+        problems += _bound_problems(cert, fixed, form, dual, f"face bound on {form}")
+    classified = {t for t, _ in u.independent} | {t for t, _ in u.witnesses}
+    problems += [f"objective {names[t]} is not classified" for t in cert.order if t not in classified]
+    return problems
+
+
 # ----- Lean rendering ---------------------------------------------------------------------------------
 
 def _q(x: Fraction) -> str:
     x = Fraction(x)
     s = str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
     return f"({s})" if x < 0 or x.denominator != 1 else s
+
+
+def _qs(x: Fraction) -> str:
+    """A rational as a list or tuple element (no parentheses needed there)."""
+    return str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
 
 
 def _form(form: dict[int, Fraction]) -> str:
@@ -382,10 +473,75 @@ def _lean_envelope(k: int, env: EnvelopeRule) -> str:
             f"  samples := [{samples}]\n")
 
 
+def _lean_uniqueness(u: UniquenessCertificate) -> str:
+    cert = u.lp
+    names, x = cert.names, cert.point
+    lines = ["set_option maxHeartbeats 0 in      -- (long literal lists)",
+             f"/-- Uniqueness data of `{cert.label}`: {len(u.independent)} determined objectives, "
+             f"{len(u.witnesses)} that the priority order decides ({len(u.rays)} unbounded alone), "
+             f"{len(u.face)} face bounds. -/",
+             f"def {u.label} : Uniqueness where",
+             f"  lp := {cert.label}"]
+
+    def block(field_name: str, entries: list[tuple[str, str]]) -> None:
+        """A list field, one entry per line with its comment (the comma goes before the comment)."""
+        if not entries:
+            lines.append(f"  {field_name} := []")
+            return
+        lines.append(f"  {field_name} := [")
+        for k, (entry, comment) in enumerate(entries):
+            lines.append(f"    {entry}{',' if k < len(entries) - 1 else ''}  -- {comment}")
+        lines.append("  ]")
+
+    block("independent", [(f"⟨{t}, {_form(dual)}⟩", f"{names[t]} = {x[t]}, its maximum alone")
+                          for t, dual in u.independent])
+    block("witnesses", [(f"⟨{t}, [{', '.join(_qs(v) for v in point)}]⟩",
+                         f"{names[t]}: x* {x[t]}, alone {'unbounded' if u.alone.get(t) is None else u.alone[t]}")
+                        for t, point in u.witnesses])
+    block("rays", [(f"⟨{t}, [{', '.join(_qs(v) for v in d)}]⟩", f"{names[t]} unbounded alone") for t, d in u.rays])
+    block("face", [(f"⟨{_form(form)}, {_form(dual)}⟩",
+                    " + ".join(f"{_q(c)} {names[i]}" for i, c in form.items())
+                    + f" <= {sum(c * x[i] for i, c in form.items())}") for form, dual in u.face])
+    return "\n".join(lines) + "\n"
+
+
+def _uniqueness_controls(us: list[UniquenessCertificate]) -> str:
+    """Negative controls of the uniqueness checker, as Lean theorems; each is rejected in Python first (raises
+    otherwise). (1) x* as a witness for its own first objective cannot beat itself. (2) The lexicographic dual of an
+    objective the order decides (it relies on earlier objectives being fixed) does not certify independence."""
+    out = []
+    first = next((u for u in us if u.lp.order), None)
+    if first is not None:
+        t = first.lp.order[0]
+        bad = dataclasses.replace(first, witnesses=[(t, list(first.lp.point))] + first.witnesses)
+        if not verify_uniqueness(bad):
+            raise ValueError(f"{first.label}: x* as its own witness was not rejected")
+        out.append(f"set_option maxHeartbeats 0 in\n"
+                   f"/-- x* as a witness for its own first objective `{first.lp.names[t]}` does not beat itself. -/\n"
+                   f"theorem rejects_self_witness :\n"
+                   f"    uniqueOk {{ {first.label} with witnesses := ⟨{t}, {first.lp.label}.point⟩ :: "
+                   f"{first.label}.witnesses }} = false := by\n  decide +kernel\n")
+    decided = next(((u, t) for u in us for t, _ in u.witnesses), None)
+    if decided is not None:
+        u, t = decided
+        dual = dict(u.lp.steps)[t]
+        bad = dataclasses.replace(u, independent=[(t, dual)] + u.independent)
+        if not verify_uniqueness(bad):
+            raise ValueError(f"{u.label}: the lexicographic dual of {u.lp.names[t]} was not rejected")
+        out.append(f"set_option maxHeartbeats 0 in\n"
+                   f"/-- The lexicographic dual of `{u.lp.names[t]}` (earlier objectives fixed) does not certify that "
+                   f"the order is irrelevant for it. -/\n"
+                   f"theorem rejects_lex_dual :\n"
+                   f"    uniqueOk {{ {u.label} with independent := ⟨{t}, {_form(dual)}⟩ :: {u.label}.independent }} "
+                   f"= false := by\n  decide +kernel\n")
+    return "\n".join(out)
+
+
 def render_lean_file(name: str, description: str, derivation, calls: list[LexSolve],
-                     certs: list[Certificate]) -> str:
+                     certs: list[Certificate], uniqueness: list[UniquenessCertificate] | None = None) -> str:
     """formal/TensorEngine/Proofs/Solver/<name>.lean for a certified derivation (``description``: how it is
-    called), after verifying its certificates and envelope rules."""
+    called), after verifying its certificates, envelope rules and uniqueness data (``uniqueness``: one per call, by
+    default `certify_uniqueness`)."""
     envelopes = envelope_rules(derivation, calls)
     for env in envelopes:
         problems = verify_envelope(env, certs)
@@ -395,10 +551,19 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
         problems = verify(cert)
         if problems:
             raise ValueError(f"{name} {cert.label}: invalid certificate: {problems}")
+    if uniqueness is None:
+        uniqueness = [certify_uniqueness(call, cert, f"u{k}") for k, (call, cert) in enumerate(zip(calls, certs))]
+    if len(uniqueness) != len(certs) or any(u.lp != cert for u, cert in zip(uniqueness, certs)):
+        raise ValueError(f"{name}: the uniqueness data is not about the given certificates")
+    for u in uniqueness:
+        problems = verify_uniqueness(u)
+        if problems:
+            raise ValueError(f"{name} {u.label}: invalid uniqueness certificate: {problems}")
     body = "\n".join(_lean_cert(cert, call) for cert, call in zip(certs, calls))
     labels = ", ".join(c.label for c in certs)
-    return (f"/- GENERATED by `python -m tensor_engine.claims.solver_certificates --write`: LP certificates of\n"
-            f"   {description}, one per `_solve_axis` call of its final `_solve`. Do not edit. -/\n"
+    return (f"/- GENERATED by `python -m tensor_engine.claims.solver_certificates --write`: LP certificates and\n"
+            f"   uniqueness data (order independence, trade-offs, face bounds) of {description}, one per `_solve_axis`\n"
+            "   call of its final `_solve`. Do not edit. -/\n"
             "import TensorEngine.Proofs.Solver.Check\n\n"
             f"namespace TensorEngine.Solver.{name}\n\nopen TensorEngine.Solver\n\n"
             f"{body}\n"
@@ -410,6 +575,12 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
             "/-- Every envelope rule reproduces its certified solves. -/\n"
             "theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel\n\n"
             f"{_negative_controls(certs[0])}\n"
+            + "\n".join(_lean_uniqueness(u) for u in uniqueness) + "\n"
+            f"def uniqueness : List Uniqueness := [{', '.join(u.label for u in uniqueness)}]\n\n"
+            "set_option maxHeartbeats 0 in\n"
+            "/-- Kernel evaluation of the exact uniqueness checker on every solve. -/\n"
+            "theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel\n\n"
+            f"{_uniqueness_controls(uniqueness)}\n"
             f"end TensorEngine.Solver.{name}\n")
 
 

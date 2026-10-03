@@ -177,7 +177,7 @@ theorem keep_ownTerms (m x y : Exp) (l : List Exp) :
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : (ctx.channel = "shared" ∧ how = ctx.assumptions.depthAlignment) ∨
-      (ctx.channel = "local" ∧ how = ctx.assumptions.localDepthAlignment) ∨ (ctx.channel = "prop" ∧ how = "independent"))
+      (ctx.channel = "local" ∧ how = ctx.assumptions.localDepthAlignment) ∨ (ctx.channel = "prop" ∧ how = ctx.assumptions.propDepthAlignment))
     (ods : List Exp) (hsg : sumGains d how (op.dilution.getD one) = pure ods)
     (x y : Exp) (dx dy mu gr : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op [x, y] (dx :: dy :: dr) (some ⟨some σs, mu, gr⟩) ctx).run s = .ok (ts, s'))

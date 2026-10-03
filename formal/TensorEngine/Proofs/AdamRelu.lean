@@ -1,10 +1,12 @@
 /- Proofs of the generated claim statements of area AdamRelu (`TensorEngine/Generated/AdamRelu.lean`, generated
    from `tensor_engine/claims/adam_relu.py`). One `<claim>_identity_holds` per claim. Lemmas under `Proofs/AdamRelu/`
    (pipeline: `Cfg`, `PW`, `RowPW`, `MasterMom`, `IdealSetup`, `IdealLLN`, `Heav`, `ClosePW`, `CloseRelu`,
-   `LimitRelu`, `Ideal0`, `Exist`, `PivPos`, `PivRelu`, `NullRelu`, `Final`). -/
+   `LimitRelu`, `Ideal0`, `Exist`, `PivPos`, `PivRelu`, `NullRelu`, `Final`; round 5, momentum: `MomZero`,
+   `NullMom`, `Momentum`). -/
 import TensorEngine.Generated.AdamRelu
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AdamRelu.Final
+import TensorEngine.Proofs.AdamRelu.Momentum
 
 open MeasureTheory ProbabilityTheory
 
@@ -35,5 +37,18 @@ theorem adam_relu_logistic_beta0_identity_holds : adam_relu_logistic_beta0_ident
   fun η β₂ ε T hη hβ₂ hβ₂' hε =>
     adam_relu_t_steps_limit_beta0_identity_holds Programs.GenX.dlogistic η 0 β₂ ε T
       Programs.GenX.lip_dlogistic dlogistic_ne_zero hη rfl hβ₂ hβ₂' hε
+
+theorem adam_relu_null_h1_identity_holds : adam_relu_null_h1_identity :=
+  fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε _ hr =>
+    Programs.AdamRelu.relu_null_h1_mom hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T hr
+
+theorem adam_relu_t_steps_limit_momentum_identity_holds : adam_relu_t_steps_limit_momentum_identity :=
+  fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε =>
+    Programs.AdamRelu.relu_adam_limit_momentum hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε T
+
+theorem adam_relu_logistic_identity_holds : adam_relu_logistic_identity :=
+  fun η β₁ β₂ ε T hη hβ0 hβ1 hβ₂ hβ₂' hε =>
+    adam_relu_t_steps_limit_momentum_identity_holds Programs.GenX.dlogistic η β₁ β₂ ε T
+      Programs.GenX.lip_dlogistic dlogistic_ne_zero hη hβ0 hβ1 hβ₂ hβ₂' hε
 
 end TensorEngine

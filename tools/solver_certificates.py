@@ -7,12 +7,18 @@ lives here, outside the engine.
     python tools/solver_certificates.py [--write]
     python -m tensor_engine.claims.solver_certificates [--write]     # the same (the command the files name)
 
-prints (or writes) formal/TensorEngine/Proofs/Solver/<Name>.lean for every derivation in `CERTIFIED`.
+prints (or writes) formal/TensorEngine/Proofs/Solver/<Name>.lean for every derivation in `CERTIFIED`: the LP
+certificates, envelope rules and uniqueness data (order independence, trade-offs, face bounds) of each solve.
+
+The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis (coupled axes, an envelope rule), the
+deep transformer on width and depth (also tied, with nGPT's normalised stream, and with grouped-query attention), a
+shallow transformer, and an attention block over a growing sequence.
 """
 from __future__ import annotations
 
 import argparse
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -20,15 +26,17 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from tensor_engine.claims.solver_certificates import (  # noqa: E402
-    CERT_DIR, capture, certify, render_lean_file)
+    CERT_DIR, capture, certify, certify_uniqueness, render_lean_file)
+from tensor_engine.uniqueness import analyse  # noqa: E402
 
-CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam")
+CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
+             "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam")
 
 
 def derivations():
     """Name -> (description, call of derive), on the reference models of tests/models.py."""
     from tensor_engine import ADAM, MUON, SGD, derive_for
-    from tests.models import deep_transformer, mlp
+    from tests.models import attention_block, deep_transformer, mlp, transformer
     from tests.test_coherence import mlp_with_positions   # Adam's coherence envelope min(n^-1/2, sqrt(P)/n)
 
     return {
@@ -39,11 +47,21 @@ def derivations():
                              lambda: derive_for(mlp_with_positions(), ADAM)),
         "DeepTransformerAdam": ("derive_for(deep_transformer(), ADAM, init_independent_of=('depth',))",
                                 lambda: derive_for(deep_transformer(), ADAM, init_independent_of=("depth",))),
+        "TransformerAdam": ("derive_for(transformer(), ADAM)", lambda: derive_for(transformer(), ADAM)),
+        "AttentionScaledAdam": ('derive_for(attention_block("scaled"), ADAM) (width x seq)',
+                                lambda: derive_for(attention_block("scaled"), ADAM)),
+        "DeepTiedAdam": ("derive_for(deep_transformer(tied=True), ADAM, init_independent_of=('depth',))",
+                         lambda: derive_for(deep_transformer(tied=True), ADAM, init_independent_of=("depth",))),
+        "NgptAdam": ('derive_for(deep_transformer(stream="normalized"), ADAM, init_independent_of=("depth",))',
+                     lambda: derive_for(deep_transformer(stream="normalized"), ADAM, init_independent_of=("depth",))),
+        "DeepGqaAdam": ("derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=('depth',))",
+                        lambda: derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=("depth",))),
     }
 
 
+@lru_cache(maxsize=None)
 def certificates(name: str):
-    """(description, derivation, calls, certificates) for one certified derivation."""
+    """(description, derivation, calls, certificates) for one certified derivation (computed once, shared)."""
     description, run = derivations()[name]
     result = {}
     calls = capture(lambda: result.setdefault("d", run()))
@@ -51,8 +69,23 @@ def certificates(name: str):
     return description, result["d"], calls, certs
 
 
+@lru_cache(maxsize=None)
+def analyses(name: str) -> tuple:
+    """`uniqueness.analyse` of every solve of one certified derivation (on `certificates(name)`)."""
+    _, _, calls, certs = certificates(name)
+    return tuple(analyse(call, cert) for call, cert in zip(calls, certs))
+
+
+@lru_cache(maxsize=None)
+def uniqueness(name: str) -> tuple:
+    """The uniqueness certificates of one certified derivation (one per solve, from `analyses(name)`)."""
+    _, _, calls, certs = certificates(name)
+    return tuple(certify_uniqueness(call, cert, f"u{k}", analysis)
+                 for k, (call, cert, analysis) in enumerate(zip(calls, certs, analyses(name))))
+
+
 def lean_file(name: str) -> str:
-    return render_lean_file(name, *certificates(name))
+    return render_lean_file(name, *certificates(name), uniqueness=list(uniqueness(name)))
 
 
 def files() -> dict[Path, str]:

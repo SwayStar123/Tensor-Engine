@@ -1,0 +1,115 @@
+/- The residual stream alone, uniformly over depth: the stream's forward scale and accumulated change stay O(1) at EVERY
+   block index l <= L (not only on average over the blocks, which is how the model's representative block reads
+   them): E[1_E ms x_l] <= C and E[1_E ms s_l] <= C for all N >= 1 and l <= L(N), the same constant. A corollary of
+   the streams' controls `stream_one` (alpha = 1, no orthogonality) and `stream_half` (alpha = 1/2, depth-sum
+   hypothesis), in the Gaussian natural form. -/
+import TensorEngine.Proofs.TrainedDeep.Gauss
+
+set_option linter.unusedSimpArgs false
+set_option linter.deprecated false
+set_option linter.unusedSectionVars false
+set_option maxHeartbeats 1000000
+
+open MeasureTheory ProbabilityTheory Finset
+
+namespace TensorEngine.Rules.TrainedDeep
+
+open TensorEngine.Rules Exp
+
+variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+variable {d0 n m d3 : ℝ → ℕ} {A : Finset String} {r : String → ℝ}
+
+/-- From a stream control (`StreamCtrl`) and a bound of the base-point stream: both uniform in the block index. -/
+theorem uniform_of_ctrl {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)} {S Xs : ℝ → ℝ} (hS : UB S 0)
+    (hX : UB Xs 0) (hSc : StreamCtrl M E Lb S)
+    (hXc : ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N, EQT E (fun N ω => M.xs N ω l) N ≤ Xs N) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N,
+      EQT E (fun N ω => M.xs N ω l) N ≤ C ∧ EQT E (fun N ω => M.ss N ω l) N ≤ C := by
+  obtain ⟨CS, hCS0, hCS⟩ := hS
+  obtain ⟨CX, hCX0, hCX⟩ := hX
+  refine ⟨CS + CX, add_nonneg hCS0 hCX0, fun N hN l hl => ⟨?_, ?_⟩⟩
+  · have h1 := hXc N hN l hl
+    have h2 := hCX N hN
+    rw [Real.rpow_zero, mul_one] at h2
+    linarith
+  · have h1 : EQT E (fun N ω => M.ss N ω l) N ≤ S N := by
+      have := hSc N hN l hl (n N) (fun ω => M.ss N ω l) 1 zero_le_one (fun ω _ => by rw [one_mul])
+      rw [one_mul] at this
+      exact this
+    have h2 := hCS N hN
+    rw [Real.rpow_zero, mul_one] at h2
+    linarith
+
+theorem prenorm_stream_uniform_one (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNBase M Lb E A r (PreNorm.width (-1)) (PreNorm.depth (-1))) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N,
+      EQT E (fun N ω => M.xs N ω l) N ≤ C ∧ EQT E (fun N ω => M.ss N ω l) N ≤ C := by
+  obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G⟩ := gs_of_base hr H
+  have hu : 2 * val A r (PreNorm.width (-1)) + 2 * val A r (PreNorm.width 1) = 0 := by
+    rw [val_width (-1)]; push_cast; ring
+  rw [hu] at G
+  have hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ) ^ 2) 0 := by
+    have a := ub_of_upper H.kres
+    have b := (ub_size H.hL).pow_two (size_nonneg Lb)
+    rw [val_depth] at a
+    exact (UB.mul a b (fun N _ => sq_nonneg _) (fun N _ => by positivity)).mono (by push_cast; linarith)
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_one hr H G le_rfl hk
+  exact uniform_of_ctrl hS hX hSc hXc
+
+theorem prenorm_stream_uniform_half (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ} {E : ∀ N, Set (Ω N)}
+    (H : PNBase M Lb E A r muHalf (PreNorm.depth (-1/2))) (Hh : PNHalf M Lb E) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N,
+      EQT E (fun N ω => M.xs N ω l) N ≤ C ∧ EQT E (fun N ω => M.ss N ω l) N ≤ C := by
+  obtain ⟨gE, sE, tE, gA, sA, tA, gB, sB, tB, gO, sO, tO, G⟩ := gs_of_base hr H
+  have hvm : val A r muHalf = -1/2 * val A r (PreNorm.depth 1) + -1 * val A r (PreNorm.width 1) := by
+    unfold muHalf
+    have := val_pair (A := A) (r := r) "depth" "width" (by decide) (-1/2) (-1)
+    push_cast at this
+    exact this
+  have hvd : val A r (PreNorm.depth (-1/2)) = -1/2 * val A r (PreNorm.depth 1) := by
+    rw [val_depth]; push_cast; ring
+  have hu : 2 * val A r muHalf + 2 * val A r (PreNorm.width 1) = 2 * val A r (PreNorm.depth (-1/2)) := by
+    rw [hvm, hvd]; ring
+  rw [hu] at G
+  have hnd : 0 ≤ val A r (PreNorm.depth 1) := val_nonneg_single hr "depth"
+  have huS0 : 2 * val A r (PreNorm.depth (-1/2)) ≤ 0 := by rw [hvd]; linarith
+  have hk : UB (fun N => M.kres N ^ 2 * (Lb N : ℝ)) 0 := by
+    have a := ub_of_upper H.kres
+    have b := ub_size H.hL
+    exact (UB.mul a b (fun N _ => sq_nonneg _) (fun N _ => Nat.cast_nonneg _)).mono (by rw [hvd]; linarith)
+  have hLU : UB (fun N => (Lb N : ℝ) * (sA N + tA N + sB N + tB N)) 0 := by
+    have s1 : UB (fun N => sA N + tA N + sB N + tB N) (2 * val A r (PreNorm.depth (-1/2))) :=
+      ((G.uA.2.1.add G.uA.2.2).add G.uB.2.1).add G.uB.2.2
+    have := UB.mul (ub_size H.hL) s1 (fun N _ => Nat.cast_nonneg _) (fun N _ => by
+      obtain ⟨_, _, _⟩ := G.nA N; obtain ⟨_, _, _⟩ := G.nB N; positivity)
+    exact this.mono (by rw [hvd]; linarith)
+  obtain ⟨S, Xs, hS, hX, hSc, hXc⟩ := stream_half hr H G huS0 Hh hk hLU
+  exact uniform_of_ctrl hS hX hSc hXc
+
+/-- The residual stream alone, alpha = 1, Gaussian init: the stream's forward scale and accumulated change are O(1)
+    at every block index, on the operator-norm event. -/
+theorem prenorm_stream_uniform_one_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
+    (H0 : PNBase0 M Lb A r (PreNorm.width (-1)) (PreNorm.depth (-1)))
+    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
+    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
+    (hg : PNIsGauss M Lb Ze Za Zb Zo) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N,
+      EQT (PNEvent Lb Ze Za Zb Zo) (fun N ω => M.xs N ω l) N ≤ C ∧
+      EQT (PNEvent Lb Ze Za Zb Zo) (fun N ω => M.ss N ω l) N ≤ C :=
+  prenorm_stream_uniform_one hr ⟨H0, pnHop_of_gauss hg⟩
+
+/-- The residual stream alone, alpha = 1/2, Gaussian init, depth-sum hypothesis. -/
+theorem prenorm_stream_uniform_half_natural (hr : ∀ a, 0 ≤ r a) {M : PNNet Ω d0 n m d3} {Lb : ℝ → ℕ}
+    (H0 : PNBase0 M Lb A r muHalf (PreNorm.depth (-1/2)))
+    {Ze : ∀ N, Fin (n N) → Fin (d0 N) → Ω N → ℝ} {Za : ℕ → ∀ N, Fin (m N) → Fin (n N) → Ω N → ℝ}
+    {Zb : ℕ → ∀ N, Fin (n N) → Fin (m N) → Ω N → ℝ} {Zo : ∀ N, Fin (d3 N) → Fin (n N) → Ω N → ℝ}
+    (hg : PNIsGauss M Lb Ze Za Zb Zo)
+    (hme : ∀ N i j, Measurable (Ze N i j)) (hma : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Za l N i j))
+    (hmb : ∀ N, ∀ l < Lb N, ∀ i j, Measurable (Zb l N i j)) (hmo : ∀ N i j, Measurable (Zo N i j))
+    (Hh : PNHalf0 M Lb (PNEvent Lb Ze Za Zb Zo)) :
+    ∃ C : ℝ, 0 ≤ C ∧ ∀ N : ℝ, 1 ≤ N → ∀ l ≤ Lb N,
+      EQT (PNEvent Lb Ze Za Zb Zo) (fun N ω => M.xs N ω l) N ≤ C ∧
+      EQT (PNEvent Lb Ze Za Zb Zo) (fun N ω => M.ss N ω l) N ≤ C :=
+  prenorm_stream_uniform_half hr ⟨H0, pnHop_of_gauss hg⟩ ⟨Hh, measurableSet_pnEvent hme hma hmb hmo⟩
+
+end TensorEngine.Rules.TrainedDeep

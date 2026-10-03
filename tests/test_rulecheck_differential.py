@@ -36,6 +36,7 @@ import pytest
 from tensor_engine import Assumptions, Graph, Mono, claims, rules, solve
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.graph import total_size
+from tensor_engine.param_geometry import is_lookup_input
 from tests import models as M
 from tests.lean_runner import FORMAL, LAKE
 from tests.patching import patch_everywhere
@@ -79,6 +80,10 @@ GRAPHS = {
     "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
     "hdit": lambda: M.hdit_graph(),
     "structural": structural,
+    # one-hot / position-index inputs over dims that grow with width (column lookups: fan-in 1 whatever the dim's size),
+    # a zero-initialised position table, and a lookup matrix that a tied readout also uses densely
+    "lookup_growing": lambda: M.lookup_mlp(positions=True),
+    "lookup_tied": lambda: M.lookup_mlp(tied=True),
     # dropout (a noise source: the noise channels' calls are recorded too)
     "dropout_mlp": lambda: M.dropout_mlp(),
     "dropout_mlp_example": lambda: M.dropout_mlp(per="example"),
@@ -98,9 +103,10 @@ ASSUME = {
     "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
 }
 # also run with every assumption set
-FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack"}
+FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack",
+        "lookup_growing"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
-RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu"}     # the graphs run with "muon_rank"
+RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with "muon_rank"
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
@@ -136,7 +142,8 @@ def _assumption_fields(a: Assumptions) -> dict:
     ic = "_" if a.init_coherent is None else "|".join(_name(n) for n in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
             "dp": a.delta_propagation, "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "da": a.depth_alignment, "lda": a.local_depth_alignment, "vi": a.value_independence,
+            "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": a.prop_depth_alignment,
+            "vi": a.value_independence,
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.update_ranks) or "-", "ic": ic}
 
 
@@ -153,7 +160,9 @@ def _op_fields(op) -> dict:
          "normalized": "1" if at.get("normalized") else "0",
          "same": "1" if len(op.inputs) == 2 and op.inputs[0] is op.inputs[1] else "0",
          "insizes": _l([t.size for t in op.inputs]), "outsize": _m(op.output.size),
-         "oname": _name(op.output.name), "per": at.get("per", "-")}
+         "oname": _name(op.output.name), "per": at.get("per", "-"),
+         # a linear map of a one-hot graph input is a column lookup (claims.LINEAR_LOOKUP): read at fan-in 1
+         "selects": "1" if op.kind == "linear" and is_lookup_input(op.inputs[0]) else "0"}
     for key in ("positions", "keys", "depth", "dilution"):
         f[key] = _o(at[key]) if key in at else "_"
     return f
@@ -355,11 +364,11 @@ def _sweep_query(args) -> tuple[str, tuple]:
     return query, ("sweep", f"ok iters={len(calls)} conv={int(converged)} vals={vals} streams={streams}")
 
 
-def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions):
+def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
     """Arguments of the exact evaluation `derive_for` ends with: `derive_for` itself runs (so the assumptions it
     fills in, structures, update ranks, init coherence, are the real ones), with the multi-axis coupling pass
     skipped (it re-solves the same program after evaluating the same solution); the last evaluation of the graph
-    itself is the final one."""
+    itself is the final one. ``init_independent_of`` is passed to `derive_for`."""
     captured = []
     real, couplings = solve.evaluate, solve._couplings
 
@@ -370,7 +379,7 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions):
 
     solve.evaluate, solve._couplings = spy, (lambda *args, **kwargs: ({}, []))
     try:
-        solve.derive_for(graph, optimizer, assumptions)
+        solve.derive_for(graph, optimizer, assumptions, init_independent_of)
     finally:
         solve.evaluate, solve._couplings = real, couplings
     return captured[-1]
@@ -467,6 +476,9 @@ def collect() -> tuple[dict, list[str]]:
     queries[_query("sweep_builtin", {"name": "attn_plain_adam", "strict": "0", "cap": cap})] = expected
     _, expected = _sweep_query(_final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()))
     queries[_query("sweep_builtin", {"name": "deep_adam", "strict": "0", "cap": cap})] = expected
+    # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
+    _, expected = _sweep_query(_final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()))
+    queries[_query("sweep_builtin", {"name": "attn_head_dim_adam", "strict": "0", "cap": cap})] = expected
     # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
     # concatenation, and a hand-written stream needing 40 sweeps (solve stops at 20, not converged)
     for name, gname, opt in (("mlp2_relu_muon", "mlp2_relu", MUON), ("mlp2_relu_muon_rank", "mlp2_relu",
@@ -480,6 +492,12 @@ def collect() -> tuple[dict, list[str]]:
     # 40 sweeps to converge: unconverged at a cap below 40
     assert (f" iters={cap} conv=0 " if solve.MAX_STREAM_ITERATIONS < 40 else " iters=40 conv=1 ") in expected[1]
     queries[_query("sweep_builtin", {"name": "slow_stream", "strict": "0", "cap": cap})] = expected
+    # (Rules/PreNormStack.lean, the TrainedDeep theorems) the pre-norm relu-MLP stack with Adam: alpha = 1 derived,
+    # alpha = 1/2 imposed with init independent of depth (Depth-muP)
+    for name, scale, iio in (("prenorm_stack_adam", None, ()),
+                             ("prenorm_stack_half_adam", Mono.of(depth="-1/2"), ("depth",))):
+        _, expected = _sweep_query(_final_evaluation(M.prenorm_mlp_stack(scale), ADAM, Assumptions(), iio))
+        queries[_query("sweep_builtin", {"name": name, "strict": "0", "cap": cap})] = expected
     _helper_queries(queries)
     return queries, failed
 
@@ -595,3 +613,24 @@ def test_sweep_comparison_sees_a_loop_change(monkeypatch):
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
     _, expected = _sweep_query(args)
     assert _mismatches({q: expected})
+
+
+def _lookup_queries() -> dict:
+    queries: dict = {}
+    for gname in ("lookup_growing", "lookup_tied"):
+        for opt in (ADAM, MUON):
+            _record(_final_evaluation(GRAPHS[gname](), opt, Assumptions()), queries)
+    return queries
+
+
+def test_comparison_sees_a_lookup_wiring_bug(monkeypatch):
+    """A one-hot input over a growing dim is compared: the real rules agree with the model, and a lookup read as a dense
+    sum over its fan-in (the old rule), or the claim's one-term constant changed, is seen."""
+    from tensor_engine.primitives import linear
+    assert not _mismatches(_lookup_queries())
+    with monkeypatch.context() as m:
+        m.setattr(linear, "_selects", lambda op: False)
+        assert _mismatches(_lookup_queries())
+    original = claims.LINEAR_LOOKUP
+    patch_everywhere(monkeypatch, "LINEAR_LOOKUP", original, replace(original, constants=(("fan_in", Fraction(1)),)))
+    assert _mismatches(_lookup_queries())

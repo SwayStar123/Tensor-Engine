@@ -9,13 +9,16 @@ input by the shipped Adam with the muP learning rates / epsilons of that gauge) 
 (torch's backward, relu'(0) = 0): the configuration `Programs.AdamRelu.rcfg dl eta b1 b2 eps` of
 `Programs.AdamMlp.Cfg`. The executed identity of `adam_mlp_t_steps_executed` holds for every configuration, so
 it is the identity of this network too (tests/test_claims_adam_relu.py checks it against the shipped optimizer).
+Round 5: the no-atom hypothesis on the limit first-layer pre-activations is discharged for every 0 <= beta1 < 1
+(momentum): `adam_relu_null_h1`, `adam_relu_t_steps_limit_momentum`, `adam_relu_logistic` (lemmas in
+`Proofs/AdamRelu/MomZero.lean`, `NullMom.lean`, `Momentum.lean`).
 """
 from __future__ import annotations
 
 from .core import Claim
 
 AREA = "AdamRelu"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AdamRelu.Final",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.AdamRelu.Momentum",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 AR = "Programs.AdamRelu"
@@ -152,11 +155,10 @@ ADAM_RELU_T_STEPS_LIMIT = Claim(
              "moves is checked numerically"),
     statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
                "ε > 0; and, for the limit pre-activations of the first layer, NO ATOM AT 0: for every r ≤ T, "
-               "P(h1*_r = 0) = 0 under the limit law of the ideal program of the constructed pair (a hypothesis on "
-               "the limit, proved satisfiable only for β₁ = 0 in `adam_relu_t_steps_limit_beta0`; for β₁ > 0 the "
-               "update keeps moving h1 after a zero gradient entry, which needs the level sets of a sum of "
-               "Adam-update functions, not proved: for β₁ > 0 the hypothesis is supported only by a weak numerical "
-               "check (the fraction of limit rows near 0 is O(δ), tests/test_claims_adam_relu.py)). The no-atom condition of h2* and the nonzero pivots are proved "
+               "P(h1*_r = 0) = 0 under the limit law of the ideal program of the constructed pair (round 4 stated "
+               "it as a hypothesis on the limit; round 5 proves it for every 0 ≤ β₁ < 1 under the other hypotheses "
+               "(`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` is this theorem with the hypothesis "
+               "removed). The no-atom condition of h2* and the nonzero pivots are proved "
                "(`adam_relu_nondegenerate`), the pair exists (`adam_relu_outer_pair`). " + _CONCL_TEXT + _PROOF),
     terms=(),
     lean_identity=f"""
@@ -199,7 +201,81 @@ ADAM_RELU_LOGISTIC_BETA0 = Claim(
 """,
 )
 
+_H1NULL = (f"(∀ r ≤ T, Programs.stdPi (Programs.AdamMlp.K T) {{ξ | Programs.AdamMlp.h1 {_c()} {_ULT} {_ZST} r = 0}} "
+           f"= 0)")
+
+ADAM_RELU_NULL_H1 = Claim(
+    name="adam_relu_null_h1",
+    used_by=("discharges the no-atom hypothesis of `adam_relu_t_steps_limit` (the h1 half of `KinksOK`) for every "
+             "0 ≤ β₁ < 1, i.e. Adam with momentum; with `adam_relu_nondegenerate` (h2 half, pivots) it makes "
+             "`adam_relu_t_steps_limit_momentum` hypothesis-free"),
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. Then for "
+               "every r ≤ T the limit first-layer pre-activation h1*_r of the ideal program of the constructed pair "
+               "has no atom at 0: P(h1*_r = 0) = 0 under ξ ~ N(0, I_(K T)). Why momentum is harder than β₁ = 0: "
+               "on {h1*_s ≤ 0} the newest gradient entry is 0 (relu'(h1) = 0) but the first moment is not, so "
+               "h1* keeps moving after its row became inactive. Proof: (1) trajectory (pure algebra, "
+               "`AdamRelu.traj`): if r is the LAST step ≤ s with h1_r > 0, the first-layer gradient history up to "
+               "step s is the frozen history (g_0, …, g_(r−1), d1_r, 0, …, 0) (`frz`), so h1_(s+1) = h1_r − η "
+               "Σ_(k ∈ [r, s]) adS(frozen history of length k + 1) (`frzSum`); if no step ≤ s is active, "
+               "h1_(s+1) = h1_0 = ξ_0. Hence {h1_(s+1) = 0} ⊆ {ξ_0 = 0} ∪ ⋃_(r ≤ s) {h1_r > 0, h1_r − η "
+               "frzSum(g_(<r); d1_r) = 0}. (2) Along the Gaussian coordinate x = ξ_(bI r) of the transposed use at "
+               "step r, h1_r and g_(<r) are constant and d1_r = α + L x with L the limit pivot of that use "
+               "(nonzero, `adam_relu_nondegenerate`), so each section is the zero set of x ↦ C − η "
+               "frzSum(g; α + L x). (3) That zero set is Lebesgue-null (`AdamRelu.frz_null`): the EMA moments of "
+               "a frozen history are β₁^(k−r)(M + (1 − β₁)a) and β₂^(k−r)(V + (1 − β₂)a²), M, V moments of the "
+               "earlier entries (`adS_frz`). If V > 0 every summand is real-analytic in a on all of ℝ (√ of a "
+               "positive analytic function; ε > 0 outside the root), and the function is not identically 0 because "
+               "its values at a = 1 and a = −1 differ by 2η Σ_k β₁^(k−r)(1 − β₁)/((1 − β₁^(k+1))(√(…) + ε)) ≠ 0 "
+               "(the k = r term is positive), so by the identity theorem its zero set is discrete "
+               "(`AnalyticOnNhd.preimage_zero_mem_codiscrete`) hence null (`ae_restrict_le_codiscreteWithin`); "
+               "if V = 0 all earlier entries are 0, so M = 0 and every summand is p_k a/(√(δ_k a²) + ε), strictly "
+               "increasing (k = r) or nondecreasing (k > r): at most one zero. (4) Fubini over that coordinate "
+               "(`stdPi_null_of_sections`) and a finite union. Exact, no approximation; the argument uses "
+               "relu' ∈ {0, 1} with relu'(0) = 0 (torch's convention) and the fresh Gaussian coordinate of each "
+               "transposed use. Not covered: ε = 0 (pure sign; ε > 0 keeps each denominator analytic and positive); "
+               "β₁ = 1 (no first-moment update)."),
+    terms=(),
+    lean_identity=f"""
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
+  {_H1NULL}
+""",
+)
+
+ADAM_RELU_T_STEPS_LIMIT_MOMENTUM = Claim(
+    name="adam_relu_t_steps_limit_momentum",
+    used_by=("validation (tests/test_claims_adam_relu.py): the infinite-width limit of T executed μP Adam steps "
+             "WITH momentum (any 0 ≤ β₁ < 1, e.g. the shipped default β₁ = 0.9) of the relu MLP exists and is the "
+             "ideal NETSOR⊤+ program's limit, with no hypothesis on the limit: Tensor Programs IVb for Adam with "
+             "a non-smooth activation, hyperparameter ranges only (and ℓ' Lipschitz, never 0)"),
+    statement=(_NET + " Hypotheses: ℓ' Lipschitz and never 0 (the logistic loss); η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; "
+               "ε > 0. No hypothesis on the limit: the no-atom condition of h1* is `adam_relu_null_h1`, that of h2* "
+               "and the nonzero pivots are `adam_relu_nondegenerate`, the pair exists (`adam_relu_outer_pair`); "
+               "this is `adam_relu_t_steps_limit` with its no-atom hypothesis discharged (and contains "
+               "`adam_relu_t_steps_limit_beta0` as β₁ = 0). " + _CONCL_TEXT + _PROOF),
+    terms=(),
+    lean_identity=f"""
+∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
+  {_concl(_c())}
+""",
+)
+
+ADAM_RELU_LOGISTIC = Claim(
+    name="adam_relu_logistic",
+    used_by=("the relu Adam limit with momentum and the logistic loss, stated with no hypothesis beyond the "
+             "hyperparameter ranges (η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0)"),
+    statement=(_NET + " Instance of `adam_relu_t_steps_limit_momentum` with ℓ(f) = log(1 + e^(−f)), ℓ' = "
+               "`GenX.dlogistic` (Lipschitz, never 0: ℓ'(f) = −(1 + e^f)⁻¹ < 0). Hypotheses: η ≠ 0, 0 ≤ β₁ < 1, "
+               "0 < β₂ < 1, ε > 0 (e.g. the shipped β = (0.9, 0.999)). Conclusions as in "
+               "`adam_relu_t_steps_limit_momentum`. " + _CONCL_TEXT),
+    terms=(),
+    lean_identity=f"""
+∀ (η β₁ β₂ ε : ℝ) (T : ℕ), η ≠ 0 → 0 ≤ β₁ → β₁ < 1 → 0 < β₂ → β₂ < 1 → 0 < ε →
+  {_concl(_c("Programs.GenX.dlogistic", "η", "β₁", "β₂", "ε"))}
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NONDEGENERATE, ADAM_RELU_T_STEPS_LIMIT,
-                             ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0)
+                             ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
+                             ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC)
 
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

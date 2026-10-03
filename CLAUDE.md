@@ -82,34 +82,38 @@ run, sweep or fitted constant to produce a rule.
 - Results whose theory rests on an approximation (e.g. independence, Taylor expansion)
   say so, so a validation mismatch can be traced to that approximation.
 
-## Design principles (lessons from the previous attempt)
+## Design principles
 
 - **Fully general, no special cases.** Nothing in the engine may be specific to an architecture,
   a layer role (embedding, head, attention, ...) or an optimizer. Knowledge lives only in per-primitive
   rules and per-transform rules (the optimizer calculus); roles that matter are derived from graph
   structure, never from names. Presets and test models are data. If supporting a new architecture or
   optimizer needs an edit outside its primitives or its transform, the abstraction is wrong (docs/todo.md P0.1).
-
-The old GPT-pro implementation is kept **for reference only** in
-`signal_engine_case_a_source_verified1/`. Do not import from it, extend it, or copy
-its structure. Its sound ideas: graph IR with symbolic power counting, the CLT/LLN
-split between init and update actions, Adam as `η + g − max(g, ε)`, the
-storage/gauge concept. Its failures, which must not be repeated:
-
-- **Derive rules; don't prove theorems.** Deriving exponents is cheap and general.
-  Proving every limiting coefficient is nonzero is fixture-specific and ballooned into
-  ~100 certificate modules. Here, assumptions (alignment, nonzero coefficients) are
-  explicit and stated, and the derivation stays at the level of scaling exponents and
-  constants. Experiments validate it (see "Theory-only engine").
-- **Adding a primitive or optimizer = writing one small rule**, not a new subsystem.
-  If a new architecture needs special-case code outside its primitives, the
-  abstraction is wrong.
-- **Small and readable.** Target a few thousand lines for the core. Normal Python
-  formatting, clear names, one concept per module. No one-line `;`-chained code.
+- **Adding a primitive or optimizer = writing one small rule**, not a new subsystem. A growing set of
+  base-class hooks, each added for one architecture family, is the same warning sign.
+- **Assumptions are explicit.** Alignment, coherence, nondegeneracy and desiderata are stated (`assumptions.py`,
+  `Derivation.stated`) and derived from structure where possible, never hidden in code paths or solver order.
+- **Formal work verifies the engine.** Each proof should verify something the engine computes or assumes, and
+  should say which. A theorem about a separate model of the engine counts only as far as that model is tied to the
+  shipped code. Prefer exponents and stated assumptions over fixture-specific certificates.
+- **Lean, readable code.** Size is acceptable when the code is useful. Remove dead code, duplication and
+  compatibility shims. Normal Python formatting, clear names, one concept per module. No one-line `;`-chained code.
 - **Git, not manifests.** Version control replaces SHA256 ledgers, provenance zips and
   "preservation audits". Generated results/logs live outside the source tree
   (gitignored), never beside the code.
 - **One README, one status.** No per-milestone README/REPORT pairs.
+
+## Subagents
+
+- **Workers run on Sonnet whenever their output is verifiable**, e.g. by tests, a Lean build with the
+  axiom scan, a differential or conformance check, a measured coordinate check, or a reviewer reading a
+  diff. That covers nearly all implementation, proof, debugging and review work. Benchmarked on this
+  repo: Sonnet 5.5 matched Opus 5.5 on code review, Lean proofs and bug fixing.
+- A task being hard is not a reason to use Opus if its result can be checked: the check catches mistakes.
+- Opus is for leads that coordinate workers and for judgement calls nothing can verify, such as choosing
+  an abstraction or interpreting ambiguous evidence.
+- Every Agent call names its model explicitly. Leads pass these rules on to their workers.
+- At most 3 workers run at once per lead, since each Lean worktree build is heavy.
 
 ## Planned architecture (sketch — refine as it's built)
 
@@ -231,7 +235,10 @@ standard modern-transformer parameterizations. So:
   (and `torch_optim.orthogonalise`). LP certificates for derivations: `claims/solver_certificates.py`.
   `tests/test_claims*.py` fail on a stale generated file, a rule not computing from its claim, or any
   `sorryAx`. Checklist: `docs/formalization.md`. Toolchain on D: (Lean 4.34.1, Mathlib v4.34.1); set
-  `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/elan/bin` on PATH, otherwise the Lean tests are skipped.
+  `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/locked` then `/d/Lean/elan/bin` on PATH, otherwise the Lean
+  tests are skipped. `/d/Lean/locked/lake` limits the machine to 2 concurrent Lake runs (each capped at
+  `LEAN_NUM_THREADS=6`). Too many parallel Lean builds froze the PC on 2026-10-03, so never call
+  `/d/Lean/elan/bin/lake` directly.
 
 - `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/formalization.md` — formalization checklist (what is proved in Lean, what is next); keep it current.

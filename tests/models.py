@@ -58,7 +58,8 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
                      tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
-                     logit_scale: bool = False, pos_embed: bool = False, modern: bool = False) -> Graph:
+                     logit_scale: bool = False, pos_embed: bool = False, modern: bool = False,
+                     kv_groups: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -72,6 +73,9 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``pos_embed``: a learned absolute position embedding added to the token embedding.
     ``modern``: RoPE on q and k (after QK-norm) and a SwiGLU MLP, as in Llama / Qwen3 / OLMo2
     (RMSNorm and no biases are the defaults).
+    ``kv_groups``: grouped-query attention: K and V are projected to a fixed number of kv heads and repeated to the
+    query heads (``Graph.expand``, as `repeat_interleave` in tests/torch_models.py `LlamaBlock`). With ``scale_heads``
+    (the default) the repetition factor grows with width (GQA-muP's growing-repetition case, tests/references.py).
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
@@ -91,7 +95,13 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
         x = g.add(x, g.linear(positions, d, "pos_embed"), "embed+pos")
     h = g.stream(g.norm(x, "embed_norm", gain=False) if normalized else x, "stream", depth=Mono.of(depth=1))
     a = h if normalized else g.norm(h, "ln_attn")
-    q, k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    q = lin(a, (heads, head_dim), "W_q")
+    if kv_groups:
+        kv_heads = g.dim("kv_heads")
+        k = g.expand(lin(a, (kv_heads, head_dim), "W_k"), (heads, head_dim), "k_rep")
+        v = g.expand(lin(a, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep")
+    else:
+        k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "kv")
     if qk_norm:
         q = g.norm(q, "q_norm", over=(head_dim,), gain_dims=(head_dim,))
         k = g.norm(k, "k_norm", over=(head_dim,), gain_dims=(head_dim,))
@@ -123,17 +133,21 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     return g
 
 
-def attention_block(output: str = "plain", unit: bool = False) -> Graph:
+def attention_block(output: str = "plain", unit: bool = False, grow: str = "heads") -> Graph:
     """One pre-norm attention block over a growing number of positions (seq axis).
 
     output: "plain" (attention output straight into W_o), "scaled" (times a free multiplier
     allowed to depend on sequence length), or "norm" (RMSNorm on the attention output).
     unit: require the tensor entering W_o to be exactly unit scale at init (unit scaling).
+    grow: which head dim grows with width, "heads" (fixed head_dim) or "head_dim" (fixed number of heads).
     """
     from tensor_engine import Mono
     g = Graph(seq=Mono.of(seq=1))
     vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    if grow == "heads":
+        heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    else:
+        heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
     h = g.linear(g.input("tokens", vocab), d, "embed")
     a = g.norm(h, "ln")
     q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
@@ -259,4 +273,40 @@ def dropout_stack(alpha, p: float = 0.1, ratio=ONE, per: str = "coordinate", dro
         b = g.dropout(b, p, name="drop", ratio=ratio, per=per)
     h = g.residual(h, b, "res", scale=Mono.of(depth=-alpha))
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def lookup_mlp(vocab_grows: bool = True, positions: bool = False, tied: bool = False) -> Graph:
+    """Column lookups whose one-hot dim may grow with width: token ids (one-hot over ``vocab``) -> ``embed`` -> a relu
+    layer -> readout. ``positions``: also a position-index table (zero-init, its dim ``ctx`` growing) added to the
+    embedding. ``tied``: the readout reuses the embedding matrix transposed (a dense use of the lookup matrix)."""
+    g = Graph()
+    vocab = g.dim("vocab", width=1) if vocab_grows else g.dim("vocab")
+    n, out = g.dim("hidden", width=1), g.dim("out")
+    x = g.linear(g.input("tokens", vocab), n, "embed")
+    if positions:
+        table = g.linear(g.input("position", g.dim("ctx", width=1), encoding="position_index"), n, "pos_embed",
+                         zero_init=True)
+        x = g.add(x, table, "embed+pos")
+    h = g.act(g.linear(x, n, "W_h"), "relu", name="h")
+    if tied:
+        g.loss(g.linear(h, vocab, "readout", shared="embed", scale=None, free_axes=("width",)))
+    else:
+        g.loss(g.linear(h, out, "W_out"))
+    return g
+
+
+def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = False) -> Graph:
+    """A pre-norm residual relu-MLP stack: a dense input -> W_e -> stream -> [RMS norm ln -> W_a -> relu -> W_b] added
+    to the stream with the multiplier ``branch_scale`` over L = depth blocks (None: derived, alpha = 1; e.g.
+    ``Mono.of(depth="-1/2")`` imposes alpha = 1/2, derive it with ``init_independent_of=("depth",)``) -> RMS norm ln_f
+    -> W_out (fixed output). No biases; the norms have no gain unless ``gain`` / ``final_gain``. Used by the TrainedDeep
+    rule-level theorems (formal/TensorEngine/Rules/PreNormStack.lean, tests/test_claims_trained_deep.py)."""
+    from tensor_engine import Mono
+    g = Graph()
+    d_in, d, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in, encoding="dense"), d, "W_e"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.act(g.linear(g.norm(h, "ln", gain=gain), d_ff, "W_a"), "relu", name="act"), d, "W_b")
+    h = g.residual(h, b, "res", scale=branch_scale)
+    g.loss(g.linear(g.norm(h, "ln_f", gain=final_gain), d_out, "W_out"))
     return g

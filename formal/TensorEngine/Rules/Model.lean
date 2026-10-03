@@ -27,6 +27,7 @@ structure Assumptions where
   gradientScale : String := "training"
   depthAlignment : String := "diluted"
   localDepthAlignment : String := "diluted"
+  propDepthAlignment : String := "independent"   -- the "prop" channel's depth sum (stream changes through blocks)
   valueIndependence : String := "1"
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
@@ -59,6 +60,7 @@ structure OpInfo where
   outputSize : Exp := Exp.one        -- op.output.size
   outputName : String := ""          -- op.output.name
   per : String := "coordinate"       -- attrs["per"] (dropout: "coordinate" or "example")
+  selects : Bool := false            -- linear: op.inputs[0] is a one-hot graph input (a column lookup)
 
 /-- What the rules read from the context: the channel, the assumptions, the resolved multiplier
     (`ctx.factor(op)`, `none` if the op has no `factor` attr) and `ctx.exact(op, x)` (the evaluation context
@@ -163,9 +165,14 @@ def propagationGain (fi fo : Exp) (a : Assumptions) : RuleM Exp := do
   maxOf (← TRANSPOSE_REUSE_ACTION.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
                                             ("factor", Exp.one)])
 
-/-- `Graph.fans`: (fan_in, fan_out) as used. -/
+/-- claims.LINEAR_LOOKUP's `fan_in` constant: the exponent of the number of nonzero terms of a lookup's sum. -/
+def lookupFanIn : Rat := ((LINEAR_LOOKUP.constants.find? (·.1 == "fan_in")).map (·.2)).getD 0
+
+/-- `primitives.linear.read_fans`: `Graph.fans` (fan_in, fan_out) as used, with a lookup's (a one-hot graph input's)
+    fan-in replaced by the one nonzero term of its sum. -/
 def fans (op : OpInfo) : Exp × Exp :=
-  if op.transpose then (op.paramFanOut, op.paramFanIn) else (op.paramFanIn, op.paramFanOut)
+  let (fi, fo) := if op.transpose then (op.paramFanOut, op.paramFanIn) else (op.paramFanIn, op.paramFanOut)
+  if op.selects then (fi.smul lookupFanIn, fo) else (fi, fo)
 
 /-- `rules._l2_shift`. -/
 def l2Shift (op : OpInfo) : RuleM Exp := do
@@ -389,7 +396,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let how ← match ctx.channel with
       | "shared" => pure a.depthAlignment
       | "local" => pure a.localDepthAlignment
-      | "prop" => pure "independent"
+      | "prop" => pure a.propDepthAlignment
       | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
     let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
     let k ← residualFactor op p (← ctxFactor ctx)

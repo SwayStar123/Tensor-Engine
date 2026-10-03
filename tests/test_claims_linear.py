@@ -10,11 +10,12 @@ import pytest
 
 from tensor_engine import Mono, rules
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT, LINEAR_BACKWARD_ALIGNED,
-                                  LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
+                                  LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD, LINEAR_LOOKUP,
                                   LINEAR_ZERO_INIT_GROWN, SUM_OF_MEAN_PLUS_NOISE)
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
-from tests.models import transformer
+from tensor_engine.primitives import linear as linear_module
+from tests.models import lookup_mlp, transformer
 from tests.patching import patch_claim
 
 F = Fraction
@@ -129,8 +130,9 @@ STRUCTURES = ("aligned", "independent", "flat", "sign", "1/2")
 
 def test_zero_init_forward_is_the_grown_reading():
     """rules.forward (zero init): one term grown + gain + x + factor per update gain of the layer's structure."""
-    for op, structure in [(op, s) for op in _linear_ops() for s in STRUCTURES]:
-        fi, fo = Graph.fans(op)
+    from tensor_engine.param_geometry import is_lookup_input
+    for op, structure in [(op, s) for op in _linear_ops() if not is_lookup_input(op.inputs[0]) for s in STRUCTURES]:
+        fi, fo = Graph.fans(op)       # (a one-hot input's lookup is `linear_lookup`, below)
         p = rules.ParamScales(None, None, GROWN)
         got = rules.forward(op, [X], p, _Ctx(structure))
         gains = rules.update_gains(fi, fo, structure, op.attrs.get("positions", Mono()))
@@ -316,3 +318,70 @@ def test_grown_rank_one_steps_on_the_executed_linear():
     # same input direction: W = (sum_s u_s) v^T
     W_dir = sum(torch.outer(u[s], torch.sign(x)) for s in range(T))
     assert torch.allclose(act(W_dir), k * u.sum(0) * x.abs().sum(), atol=1e-12)
+
+
+# ---------------------------------------------------------------- one-hot inputs: a column lookup (`linear_lookup`)
+
+def _lookup_op(**kwargs):
+    graph = lookup_mlp(**kwargs)
+    return graph, next(op for op in graph.ops if op.kind == "linear" and op.param.name == "embed")
+
+
+def test_lookup_reading_is_one_term():
+    """The claim's constant is the exponent of the number of nonzero terms (one: 0), and the dense reading of
+    `linear_init_forward` at that fan-in with the input's nonzero entries O(1) equals the dense reading at the full
+    fan-in with the one-hot input's RMS (x = -fan_in/2): sigma + factor either way."""
+    assert LINEAR_LOOKUP.terms == () and LINEAR_LOOKUP.value("fan_in") == 0
+    for fan in (Mono(), Mono.of(width=1), Mono.of(width=1, heads=F(1, 2))):
+        (one_term,) = LINEAR_INIT_FORWARD.exponent(sigma=SIGMA, fan_in=fan * LINEAR_LOOKUP.value("fan_in"), x=Mono(),
+                                                   factor=K)
+        (dense,) = LINEAR_INIT_FORWARD.exponent(sigma=SIGMA, fan_in=fan, x=-fan / 2, factor=K)
+        assert one_term == dense == SIGMA + K
+
+
+def test_lookup_identity_on_the_executed_linear():
+    """`linear_lookup` on torch_ops.linear with the executor's one-hot encoding (`torch_ops.ENCODINGS`), float64: the output
+    is k times one column of W (also for W + dW), a rank-one update built from the input acts with gain 1, a sign
+    update of a rank-one gradient is column-sparse and acts as sign(a), and the input's mean square is 1/V."""
+    import torch
+    from tensor_engine.torch_ops import ENCODINGS, linear
+    gen = torch.Generator().manual_seed(3)
+    m, n, k = 5, 11, 0.37
+    W, dW, a = (torch.randn(*shape, generator=gen, dtype=torch.float64) for shape in ((m, n), (m, n), (m,)))
+    for J in (0, 4, n - 1):
+        x = ENCODINGS["one_hot"].build(torch.tensor([J]), n).to(torch.float64)[0]
+        assert torch.equal(linear(x, W, 1, 1, k), k * W[:, J])
+        assert torch.allclose(linear(x, W + dW, 1, 1, k), k * (W + dW)[:, J], rtol=1e-12)
+        assert torch.allclose(linear(x, torch.outer(a, x), 1, 1, k), k * a, rtol=1e-12)
+        sign = torch.sign(torch.outer(a, x))
+        assert (sign[:, torch.arange(n) != J] == 0).all()
+        assert torch.equal(linear(x, sign, 1, 1, k), k * torch.sign(a))
+        assert x.pow(2).sum() == 1 and x.pow(2).mean().item() == pytest.approx(1 / n)
+
+
+def test_lookup_rule_is_the_entry_for_every_structure():
+    """rules.forward / rules.delta of a one-hot input's linear: the selected entry's scale (sigma; mu; zero init: grown)
+    plus the factor, one term, whatever the update structure and whether or not the one-hot dim grows; a dense input
+    of the same fans still sums over its fan-in."""
+    for grows in (True, False):
+        _, op = _lookup_op(vocab_grows=grows)
+        for structure in STRUCTURES:
+            ctx = _Ctx(structure)
+            assert rules.forward(op, [Mono()], rules.ParamScales(SIGMA, None), ctx) == [SIGMA + K]
+            assert rules.forward(op, [Mono()], rules.ParamScales(None, None, GROWN), ctx) == [GROWN + K]
+            assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), ctx) == [GROWN + K]
+            assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, None), ctx) == []   # frozen: no step
+    dense = next(op for op in _linear_ops() if Graph.fans(op)[0] != Mono())
+    fi, _ = Graph.fans(dense)
+    assert rules.forward(dense, [X], rules.ParamScales(SIGMA, None), _Ctx("aligned")) == [SIGMA + fi / 2 + X + K]
+
+
+# needs rule integration
+def test_lookup_claim_drives_the_rule(monkeypatch):
+    _, op = _lookup_op()
+    fi, _ = Graph.fans(op)
+    assert fi == Mono.of(width=1)
+    changed = LINEAR_LOOKUP.__class__(**{**LINEAR_LOOKUP.__dict__, "constants": (("fan_in", F(1, 3)),)})
+    patch_claim(monkeypatch, linear_module, "LINEAR_LOOKUP", changed, raising=False)
+    assert rules.forward(op, [Mono()], rules.ParamScales(SIGMA, None), _Ctx("aligned")) == [SIGMA + fi / 6 + K]
+    assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), _Ctx("aligned")) == [GROWN + fi / 3 + K]

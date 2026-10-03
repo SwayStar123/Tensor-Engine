@@ -297,4 +297,40 @@ theorem linear_backward_aligned_identity_holds : linear_backward_aligned_identit
     rw [Finset.mul_sum, Finset.mul_sum, Finset.mul_sum, Finset.mul_sum]
     exact Finset.sum_congr rfl fun i _ => by ring
 
+/-! ### One-hot inputs: a column lookup -/
+
+/-- The executed linear map of a one-hot input selects one column of the weights. -/
+theorem linear_single {m n : ℕ} (k : ℝ) (w : Fin m → Fin n → ℝ) (J : Fin n) (i : Fin m) :
+    Ops.linear k w (Pi.single J (1 : ℝ)) i = k * w i J := by
+  simp only [linear_apply]
+  rw [Finset.sum_eq_single J]
+  · simp [mul_comm]
+  · intro j _ hj
+    simp [Pi.single_eq_of_ne hj]
+  · intro h
+    exact absurd (Finset.mem_univ J) h
+
+theorem linear_lookup_scaling_holds : linear_lookup_scaling := by
+  intro N f σ κ hN
+  simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
+  congr 1; ring
+
+theorem linear_lookup_identity_holds : linear_lookup_identity := by
+  intro m n k W dW a J i
+  have hsq : (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) = 1 := by
+    rw [Finset.sum_eq_single J]
+    · simp
+    · intro j _ hj
+      simp [Pi.single_eq_of_ne hj]
+    · intro h
+      exact absurd (Finset.mem_univ J) h
+  refine ⟨linear_single k W J i, linear_single k (fun i' j => W i' j + dW i' j) J i, ?_, ?_, ?_, hsq, ?_⟩
+  · rw [linear_single]
+    simp
+  · intro j hj
+    simp [Pi.single_eq_of_ne hj]
+  · rw [linear_single]
+    simp
+  · rw [hsq]
+
 end TensorEngine

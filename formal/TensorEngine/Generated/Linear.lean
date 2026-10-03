@@ -91,6 +91,26 @@ def linear_zero_init_grown_scaling : Prop :=
     N ^ κ * (N ^ α * (N ^ f * (N ^ ξ) ^ 2))
       = N ^ ((1 : ℝ) * (α + ξ) + (1 : ℝ) * f + (1 : ℝ) * ξ + (1 : ℝ) * κ)
 
+/-- A one-hot input x = e_J (x_j = 1 at the selected index J, else 0; token ids, position indices) through the executed linear map (`Ops.linear`: y_i = (sum_j W_ij x_j) * k with the fused factor k) selects one column, exactly: y_i = k W_iJ, for every W (so also for an update dW and a grown W + dW: the output change is k dW_iJ). Hence a rank-one update built from this very input, dW = a x^T (SGD, and any first-step rank-one rule), acts with gain exactly 1, not fan_in: dW x = a (since sum_j x_j^2 = 1); a sign update of a rank-one gradient is column-sparse, sign(a_i x_j) = 0 for j != J (sign 0 = 0), and acts as sign(a_i): the step's entry at the selected column, again one term. The input's own size: sum_j x_j^2 = 1, so its mean square over V = n entries is 1/V (RMS V^(-1/2)). The dense reading of `linear_init_forward` (sigma + fan_in/2 + x) with fan_in = V and that RMS gives sigma again, which the exponent reading states: it equals the reading with the sum's one term (constant `fan_in` = 0, the exponent of the number of nonzero terms) and the input at the scale of its nonzero entry (O(1), the scale the engine gives every graph input), whether or not the one-hot dim grows: the rules read a lookup at fan-in 1 (`primitives.linear.read_fans`), which makes the init, the update and the grown part act on one weight entry per output. Not covered (assumptions of the rules, not of this identity): the selected column of an UPDATE is the entry of the optimizer's step at that column, whose size the optimizer calculus sets from the column-sparse gradient (it reads a lookup-only parameter's fan-in as 1: `param_geometry.ParamGeometry.read_fan_in`); distinct examples select distinct columns (repeated tokens add their updates into one column); a norm-ball or sphere retraction of the WHOLE matrix (`Manifold(per="matrix")`) rescales by the full Frobenius norm and so is not the per-column step the calculus reads.
+    Used by: primitives.linear.read_fans (linear whose input is a one-hot graph input, `torch_ops.selects_column`: a column lookup, e.g. an embedding or a position table): its sum over fan-in has ONE nonzero term, so every rule that sums over the fan-in (init, update, grown part) reads it at fan-in 1.
+    Read by (generated): primitives.linear.read_fans. -/
+def linear_lookup_identity : Prop :=
+  ∀ (m n : ℕ) (k : ℝ) (W dW : Fin m → Fin n → ℝ) (a : Fin m → ℝ) (J : Fin n) (i : Fin m),
+    Ops.linear k W (Pi.single J (1 : ℝ)) i = k * W i J ∧
+    Ops.linear k (fun i' j => W i' j + dW i' j) (Pi.single J (1 : ℝ)) i = k * (W i J + dW i J) ∧
+    Ops.linear k (fun i' j => a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) (Pi.single J (1 : ℝ)) i = k * a i ∧
+    (∀ j, j ≠ J → ((SignType.sign (a i * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ) = 0) ∧
+    Ops.linear k (fun i' j => ((SignType.sign (a i' * (Pi.single J (1 : ℝ) : Fin n → ℝ) j) : SignType) : ℝ))
+      (Pi.single J (1 : ℝ)) i = k * ((SignType.sign (a i) : SignType) : ℝ) ∧
+    (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) = 1 ∧
+    (∑ j, (Pi.single J (1 : ℝ) : Fin n → ℝ) j ^ 2) / (n : ℝ) = 1 / (n : ℝ)
+
+/-- Exponent reading of `linear_lookup_identity` (coefficients generated from the engine). -/
+def linear_lookup_scaling : Prop :=
+  ∀ (N f σ κ : ℝ), 0 < N →
+    (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ f * (N ^ (-f / 2)) ^ 2))
+      = (N ^ κ) ^ 2 * ((N ^ σ) ^ 2 * (N ^ (0 : ℝ) * (N ^ (0 : ℝ)) ^ 2))
+
 /-- The backward map of the linear op as executed (`Ops.linearT`: y_j = (sum_i g_i W_ij) * k, which is what torch autograd of `torch_ops.linear` w.r.t. x computes, checked by tests/test_lean_differential_linear.py) is the exact adjoint of the forward map (`Ops.linear`, same fused factor k): sum_i g_i (linear k W x)_i = sum_j (linearT k W g)_j x_j for every W, x, g; equivalently, the directional derivative of <g, linear k W x> along a direction v is <linearT k W g, v> (HasDerivAt at t = 0 of t -> <g, linear k W (x + t v)>). Deterministic, no approximation. It has no exponent reading: the two claims below read the size of linearT's output.
     Used by: rules.backward (linear: the executed backward is the vector-Jacobian product of Ops.linear). -/
 def linear_backward_adjoint_identity : Prop :=
