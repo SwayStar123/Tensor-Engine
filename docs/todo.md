@@ -121,9 +121,23 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       which bridge (claims, rule model, differential test, TP comparison). Areas that verify nothing the engine uses
       are labelled research. Input to the maintenance pass (item 9).
 9. **Maintenance pass** (2026-10-03; plan being drafted). Faster, leaner, no dead code, losing nothing: behaviour dump
-   byte-identical, no test assertion or Lean theorem lost, experiments cited in docs kept. Superseded features
-   (schedule-free on the sphere, `CurvatureFeedback`) are the user's decision. Runs after `frontier-arch` merges;
-   items touching cloud wave-1 files (`docs/cloud_tasks.md`) wait for those PRs.
+   byte-identical (except for removed features), no test assertion or Lean theorem lost, experiments cited in docs kept.
+   **User decision 2026-10-03:** remove the superseded features:
+   - schedule-free on the sphere;
+   - `CurvatureFeedback` / `eta_override` / `virtual_radius`;
+   - `ChainOptimizer`;
+   - the τ_r confinement experiment;
+   - experiments that reimplement shipped code (port the ones still cited);
+   - experiments behind retracted claims.
+
+   Findings entries whose code goes get a restore pointer to the removing commit. Must-fix defects the audit found:
+   - the axiom scan accepts any axiom other than sorryAx;
+   - the orphan `Proofs/AttentionLimit/NetGenEq.lean`;
+   - the frontend maps `detach` to the identity;
+   - a group naming no transform silently runs Adam;
+   - `test_prodigy` skips silently, and `mpmath` is undeclared.
+
+   Runs after `frontier-arch` merges; items touching cloud wave-1 files (`docs/cloud_tasks.md`) wait for those PRs.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`):
   - LoRA's A init: the engine gives std n^-1 (fixed fan-out, the readout geometry), reference LoRA n^-1/2. Test
@@ -175,8 +189,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 9. **Averaging power r from theory.** It is constant in the noisy-quadratic analysis (set by bias lag vs
    the (r+1)^2/(2r+1) noise cost). Derive its value, or justify measuring it.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
-11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay)
-    are superseded by the anytime recipe. Revisit only if the anytime recipe fails somewhere.
+11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay) are superseded
+    by the anytime recipe. Their code is being removed (P0.9); restore from git if the anytime recipe fails somewhere.
 11a. **Confinement detector follow-ups** (findings 2026-10-02 exact null; 2026-10-03 derived schedule):
     - **Adam's early-step preconditioner** (the null takes the preconditioner statistics as constant; its first ~10 steps
       are sign-like): the window from step 0 moves 1.75% less than the null for the Adam head. Model it in the
