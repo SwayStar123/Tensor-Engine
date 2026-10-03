@@ -69,12 +69,22 @@ CASES = [
 ]
 
 
-@pytest.mark.parametrize("schedule_free", [False, True], ids=["momentum", "schedule_free"])
 @pytest.mark.parametrize("direction,shape,per,side", CASES)
-def test_derived_walk_matches_simulation(direction, shape, per, side, schedule_free):
+def test_derived_walk_matches_simulation(direction, shape, per, side):
     g = group(direction, per, side)
-    simulated = simulate(shape, g, WINDOWS, schedule_free=schedule_free)
-    derived = walk.noise_walk(*shape, g, WINDOWS, schedule_free=schedule_free)
+    simulated = simulate(shape, g, WINDOWS)
+    derived = walk.noise_walk(*shape, g, WINDOWS)
+    for w in WINDOWS:
+        assert derived[w] == pytest.approx(simulated[w], rel=0.025), w
+
+
+@pytest.mark.parametrize("direction,shape,per,side", [c for c in CASES if c[0] != "muon"])
+def test_derived_walk_without_momentum_matches_simulation(direction, shape, per, side):
+    """b1 = 0 (the filter's memoryless case, r = 0): the executed steps are uncorrelated apart from the second moment.
+    Muon's momentum is its own setting, not betas."""
+    g = group(direction, per, side)
+    simulated = simulate(shape, g, WINDOWS, betas=(0.0, 0.99))
+    derived = walk.noise_walk(*shape, g, WINDOWS, betas=(0.0, 0.99))
     for w in WINDOWS:
         assert derived[w] == pytest.approx(simulated[w], rel=0.025), w
 

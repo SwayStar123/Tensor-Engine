@@ -388,7 +388,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         """The update direction (per unit lr; sphere-normalised if the group's step is) of one (rows, cols) matrix
         gradient g at step state["t"] (already incremented); the transform keeps its moments in ``state``."""
         rows = g.shape[0]
-        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group["eps"], False)
+        u = group["transform"].execute(g.reshape(rows, -1), state, state["t"], group["betas"], group["eps"])
         if group["sphere"] and group["step"] == "normalized":
             u = u * state["radius"] / self._norms(u, group["per"], group["side"]).clamp_min(1e-12)
         return u

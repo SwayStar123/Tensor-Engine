@@ -10,8 +10,7 @@ units, is
 * ``rho_d``: the lag-d autocorrelation of the momentum filter's output. Each transform states its executed filter
   (`calculus.Transform.momentum_filter`) as a leading tap and a geometric tail, h_0 = a, h_k = c r^k (k >= 1), so
   rho_d = kappa r^d with kappa = (a c + c^2 s) / (a^2 + c^2 s), s = r^2 / (1 - r^2) (`lag_correlation`); an EMA
-  (a = c = 1 - beta1) has kappa = 1 (`torch_optim.momentum_walk`'s model). Schedule-free's z steps have no first
-  moment: rho_d = 0, walk = sqrt(W).
+  (a = c = 1 - beta1) has kappa = 1 (`torch_optim.momentum_walk`'s model); no first moment (b1 = 0): rho_d = 0, walk = sqrt(W).
 * ``f``: the transform's correlation map (`calculus.Transform.correlation_map`), E<u(A), u(B)> / E|u|^2 for
   jointly Gaussian A, B of entry correlation rho (Mehler: a power series in rho with nonnegative coefficients,
   f(0) = 0, f(1) = 1); each transform states its own, with its approximation. Where the stated map is only
@@ -35,12 +34,9 @@ import numpy as np
 from .calculus import group_transform
 
 
-def momentum_filter(transform, betas=(0.9, 0.99), schedule_free: bool = False) -> tuple[float, float, float]:
+def momentum_filter(transform, betas=(0.9, 0.99)) -> tuple[float, float, float]:
     """(a, c, r): the step's momentum filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
-    as `torch_optim.EngineOptimizer` / `torch_precond.ChainOptimizer` execute ``transform``. Schedule-free's
-    z steps have no first moment."""
-    if schedule_free:
-        return 1.0, 0.0, 0.0
+    as `torch_optim.EngineOptimizer` / `torch_precond.ChainOptimizer` execute ``transform``."""
     return transform.momentum_filter(betas)
 
 
@@ -82,15 +78,14 @@ def _per_shape_map(transform, rows: int, cols: int) -> Callable[[np.ndarray], np
     return f.refine(WALK_MAP_ERROR) if hasattr(f, "refine") else f
 
 
-def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99),
-               schedule_free: bool = False) -> dict[int, float]:
+def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99)) -> dict[int, float]:
     """Derived angle moved over each window of steps, in units of the step angle, by a sphere matrix
     updated like ``group`` (its transform, per, side; normalised steps) on pure-noise gradients. Same
     meaning as the simulator `tests/walk_simulation.noise_walk`."""
     if not (group.get("sphere") and group.get("step") == "normalized"):
         raise ValueError("the derived walk is in step-angle units: normalised steps on a sphere only")
     transform = group_transform(group)
-    kappa, r = lag_correlation(*momentum_filter(transform, betas, schedule_free))
+    kappa, r = lag_correlation(*momentum_filter(transform, betas))
     f = _per_shape_map(transform, rows, cols)
     tangent = 1 - 1 / sphere_dim(rows, cols, group.get("per", "matrix"), group.get("side", "in"))
     out = {}

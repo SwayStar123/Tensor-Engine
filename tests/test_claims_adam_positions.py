@@ -87,7 +87,7 @@ def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
         G = X @ gt.T                                          # (c, n, m)
         acts, terms = [], []
         for t in range(c):
-            step = _adam(G[t], {}, 1, BETAS, eps, False)      # first step: g / (|g| + eps), (n, m)
+            step = _adam(G[t], {}, 1, BETAS, eps)      # first step: g / (|g| + eps), (n, m)
             acts.append(X[t, :, q] @ step)                    # (m,)
             terms.append(((X[t, :, q:q + 1] * step) ** 2).mean(0))      # E (x s)^2 per row, averaged over j
         out.append(torch.stack(acts))

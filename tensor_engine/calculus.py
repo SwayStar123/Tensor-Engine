@@ -151,10 +151,9 @@ class Transform:
         it has such settings: `Orthogonal(rank="auto")`)."""
         return self
 
-    def execute(self, g, state: dict, t: int, betas, eps: float, schedule_free: bool):
+    def execute(self, g, state: dict, t: int, betas, eps: float):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
-        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``schedule_free``: no first moment
-        (schedule-free's z step)."""
+        ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def limit_rule(self):
@@ -162,8 +161,8 @@ class Transform:
         raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
 
     def momentum_filter(self, betas) -> tuple[float, float, float]:
-        """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1),
-        without schedule-free (`walk.py`)."""
+        """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1)
+        (`walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
 
     def correlation_map(self, rows: int, cols: int) -> Callable:
@@ -220,9 +219,9 @@ class Identity(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps, schedule_free):
+    def execute(self, g, state, t, betas, eps):
         from .torch_precond import _sgd
-        return _sgd(g, state, t, betas, schedule_free)
+        return _sgd(g, state, t, betas)
 
     def limit_rule(self):
         from .tp.limits import LINEAR
@@ -274,10 +273,10 @@ class Elementwise(Transform):
     def vectors(self):
         return self
 
-    def execute(self, g, state, t, betas, eps, schedule_free):
+    def execute(self, g, state, t, betas, eps):
         self._executed()
         from .torch_precond import _adam, _lion
-        return _adam(g, state, t, betas, eps, schedule_free) if self.damped else _lion(g, state, t, betas, schedule_free)
+        return _adam(g, state, t, betas, eps) if self.damped else _lion(g, state, t, betas)
 
     def limit_rule(self):
         if not (self.damped and self.power == 1):
@@ -401,9 +400,9 @@ class Orthogonal(Transform):
     def vectors(self):
         return Elementwise()
 
-    def execute(self, g, state, t, betas, eps, schedule_free):
+    def execute(self, g, state, t, betas, eps):
         from .torch_precond import _muon
-        return _muon(g, state, t, eps, self.momentum, schedule_free)
+        return _muon(g, state, t, eps, self.momentum)
 
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
@@ -537,10 +536,10 @@ class Kronecker(Transform):
     def transposed(self):
         return dataclasses.replace(self, e_left=self.e_right, e_right=self.e_left, block=_swapped(self.block))
 
-    def execute(self, g, state, t, betas, eps, schedule_free):
+    def execute(self, g, state, t, betas, eps):
         self._executed()
         from .torch_precond import _shampoo
-        return _shampoo(g, state, t, betas, eps, schedule_free, self.e_left, self.e_right, self.stat_beta, self.every)
+        return _shampoo(g, state, t, betas, eps, self.e_left, self.e_right, self.stat_beta, self.every)
 
     def momentum_filter(self, betas):
         self._executed()
@@ -658,10 +657,10 @@ class Rotated(Transform):
         return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread,
                                    decay=decay)
 
-    def execute(self, g, state, t, betas, eps, schedule_free):
+    def execute(self, g, state, t, betas, eps):
         self._executed()
         from .torch_precond import _soap
-        return _soap(g, state, t, betas, eps, schedule_free, self.stat_beta, self.every)
+        return _soap(g, state, t, betas, eps, self.stat_beta, self.every)
 
     def momentum_filter(self, betas):
         self._executed()

@@ -90,8 +90,8 @@ def test_executed_rms_matching_is_the_published_formula():
         state_a, state_b = {}, {}
         for t in (1, 2, 3):
             g = torch.randn(*shape, generator=gen)
-            u = UnitRMS(gamma=gamma).execute(g, state_a, t, (0.9, 0.99), 1e-7, False)
-            ref = gamma * math.sqrt(max(shape)) * _muon(g, state_b, t, 1e-7, 0.95, False)
+            u = UnitRMS(gamma=gamma).execute(g, state_a, t, (0.9, 0.99), 1e-7)
+            ref = gamma * math.sqrt(max(shape)) * _muon(g, state_b, t, 1e-7, 0.95)
             assert torch.allclose(u, ref, atol=1e-6)
         # a full-rank gradient: entry RMS gamma, up to Newton-Schulz's approximate unit singular values
         assert 0.6 * gamma < u.pow(2).mean().sqrt().item() < 1.25 * gamma
@@ -105,8 +105,8 @@ def test_rank_one_gradient_rms_by_shape_and_by_actual():
     gen = torch.Generator().manual_seed(1)
     rows, cols = 64, 256
     g = torch.outer(torch.randn(rows, generator=gen), torch.randn(cols, generator=gen))
-    shape = UnitRMS().execute(g, {}, 1, (0.9, 0.99), 1e-7, True).pow(2).mean().sqrt().item()
-    actual = UnitRMS(by="actual").execute(g, {}, 1, (0.9, 0.99), 1e-7, True).pow(2).mean().sqrt().item()
+    shape = UnitRMS().execute(g, {}, 1, (0.9, 0.99), 1e-7).pow(2).mean().sqrt().item()
+    actual = UnitRMS(by="actual").execute(g, {}, 1, (0.9, 0.99), 1e-7).pow(2).mean().sqrt().item()
     assert shape == pytest.approx(0.2 / math.sqrt(rows) * newton_schulz_polynomial(1.0), rel=1e-3)
     assert actual == pytest.approx(0.2, rel=1e-5)
 
@@ -159,7 +159,7 @@ def test_executed_balanced_momentum_is_its_stated_filter():
     state, out = {}, []
     for t in range(6):
         g = torch.tensor([[1.0 if t == 0 else 0.0]])
-        _balanced(g, state, False, b, 0.0, 1, "in")
+        _balanced(g, state, b, 0.0, 1, "in")
         out.append(b * state["m"].item() + (1 - b) * g.item())
     assert out[0] == pytest.approx(a) and all(out[k] == pytest.approx(c * r ** k) for k in range(1, 6))
 
@@ -184,7 +184,7 @@ def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
     config = _stored_update_config(DEEPSEEK_V41, graph.params["embed"], geometry["embed"], "out", transposed=True)
     assert config["transform"] == Balanced(side="in")
     table = torch.randn(50, 16)
-    u = config["transform"].execute(table, {}, 1, (0.9, 0.99), 1e-8, True)
+    u = config["transform"].execute(table, {}, 1, (0.9, 0.99), 1e-8)
     assert torch.allclose(u.pow(2).mean(dim=1), torch.ones(50), atol=1e-5)
 
 

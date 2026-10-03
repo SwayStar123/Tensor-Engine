@@ -94,7 +94,7 @@ def test_noise_walk_matches_the_ema_formula_without_momentum():
     from .walk_simulation import noise_walk
 
     group = dict(direction="adam", sphere=True, per="matrix", step="normalized", side="in")
-    walk = noise_walk((32, 32), group, (10, 50), schedule_free=True)       # z: memoryless steps
+    walk = noise_walk((32, 32), group, (10, 50), betas=(0.0, 0.99))        # memoryless steps
     assert walk[10] == pytest.approx(math.sqrt(10), rel=0.05) and walk[50] == pytest.approx(math.sqrt(50), rel=0.05)
 
 

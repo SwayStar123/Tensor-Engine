@@ -127,9 +127,9 @@ def test_adam_lion_sgd_directions_are_executed(betas, eps):
     seqs = list(_sequences(rng, T))
     G = torch.tensor(np.stack(seqs), dtype=D)                    # one row per sequence: entries of a matrix
     for name, step, mirror in (
-            ("adam", lambda g, st, t: _adam(g, st, t, betas, eps, False), lambda s, t: adam_dir(b1, b2, eps, s, t)),
-            ("lion", lambda g, st, t: _lion(g, st, t, betas, False), lambda s, t: lion_dir(b1, b2, s, t)),
-            ("sgd", lambda g, st, t: _sgd(g, st, t, betas, False), lambda s, t: sgd_buf(b1, s, t))):
+            ("adam", lambda g, st, t: _adam(g, st, t, betas, eps), lambda s, t: adam_dir(b1, b2, eps, s, t)),
+            ("lion", lambda g, st, t: _lion(g, st, t, betas), lambda s, t: lion_dir(b1, b2, s, t)),
+            ("sgd", lambda g, st, t: _sgd(g, st, t, betas), lambda s, t: sgd_buf(b1, s, t))):
         state = {}
         for t in range(1, T + 1):
             executed = step(G[:, t - 1:t], state, t)             # (rows, 1): column t-1 of every sequence

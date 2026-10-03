@@ -345,7 +345,7 @@ def test_witness_adam_history_scales_and_frozen_gradient():
     g = w.closed_form_grads()[0]
     state = {}
     for count in range(1, 6):
-        u = _adam(g, state, count, betas, eps, False)
+        u = _adam(g, state, count, betas, eps)
         assert torch.allclose(u, g / (g.abs() + eps), atol=1e-12)
     widths = (32, 64, 128, 256, 512)
     d1, d2, df = [], [], []
@@ -355,7 +355,7 @@ def test_witness_adam_history_scales_and_frozen_gradient():
             w = _Witness.random(N, seed)
             grads = w.closed_form_grads()
             etas = (c, c / N, c / N)
-            W1 = [W - eta * _adam(g_, {}, 1, betas, eps, False) for W, eta, g_ in zip(w.W, etas, grads)]
+            W1 = [W - eta * _adam(g_, {}, 1, betas, eps) for W, eta, g_ in zip(w.W, etas, grads)]
             f0, _, h1_0, _, h2_0 = w.forward(w.W)
             f1, _, h1_1, _, h2_1 = w.forward(W1)
             a.append(_ms(h1_1 - h1_0))
@@ -424,7 +424,7 @@ def test_witness_steps_are_nonzero_and_depend_on_the_readout_init():
         for g, a in zip(g1, w1.autograd_grads()):
             assert torch.allclose(g, a, atol=1e-12)
         assert float(g0[0].abs().max()) == 0 and float(g0[1].abs().max()) == 0 and float(g0[2][0, 0]) > 0
-        for step in (lambda g: _adam(g, {}, 1, betas, eps, False), lambda g: orthogonalise(g, 5, 1e-7)):
+        for step in (lambda g: _adam(g, {}, 1, betas, eps), lambda g: orthogonalise(g, 5, 1e-7)):
             s1, s0 = [step(g) for g in g1], [step(g) for g in g0]
             assert all(float(s[0, 0]) > 0 for s in s1)                       # nonzero at the draw (all three layers)
             assert float(s0[0].abs().max()) == 0 and float(s0[1].abs().max()) == 0     # zero when Z3 is zeroed
@@ -432,6 +432,6 @@ def test_witness_steps_are_nonzero_and_depend_on_the_readout_init():
         wr = _Witness.random(N, 5)
         other_Z3 = torch.randn(1, wr.n1, dtype=D, generator=torch.Generator().manual_seed(9))
         wr2 = _Witness(N, wr.W[0], N ** 0.5 * wr.W[1], other_Z3)
-        s_a = _adam(wr.closed_form_grads()[0], {}, 1, betas, eps, False)
-        s_b = _adam(wr2.closed_form_grads()[0], {}, 1, betas, eps, False)
+        s_a = _adam(wr.closed_form_grads()[0], {}, 1, betas, eps)
+        s_b = _adam(wr2.closed_form_grads()[0], {}, 1, betas, eps)
         assert not torch.allclose(s_a, s_b)

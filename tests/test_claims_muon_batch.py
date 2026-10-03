@@ -16,7 +16,7 @@ float64 on CPU:
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
-(no sphere, schedule-free, lr-free or anytime).
+(no sphere, lr-free or anytime).
 """
 import math
 

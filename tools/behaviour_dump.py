@@ -477,7 +477,8 @@ def optimizer_section() -> list[str]:
 
     for dname, transform in directions.items():
         for sname, scfg in spheres.items():
-            # the label keeps the `sf=False` suffix of the days when schedule-free runs were dumped too
+            # (the `sf=False` suffix of these labels, here and in the walk section, is from the days when
+            # schedule-free runs were dumped too; kept so the golden file's lines do not change)
             run(f"engine {dname} {sname} sf=False", {"transform": transform, **scfg})
     run("engine adam free betas/momentum/eps", {"transform": transforms["adam"], **spheres["free"]},
         betas=(0.8, 0.9), eps=1e-6)
@@ -556,26 +557,23 @@ def walk_section() -> list[str]:
     rhos = np.array([-0.5, 0.0, 0.1, 0.5, 0.9, 0.99])
     transforms = _transforms()
     for direction, transform in transforms.items():
-        for sf in (False, True):
-            f = walk.momentum_filter(transform, (0.9, 0.99), sf)
-            out.append(f"filter {direction} sf={sf}: {' '.join(_fl(x) for x in f)} "
-                       f"lag={' '.join(_fl(x) for x in walk.lag_correlation(*f))}")
+        f = walk.momentum_filter(transform, (0.9, 0.99))
+        out.append(f"filter {direction} sf=False: {' '.join(_fl(x) for x in f)} "
+                   f"lag={' '.join(_fl(x) for x in walk.lag_correlation(*f))}")
         for shape in ((16, 16), (8, 32)):
             out.append(f"map {direction} {shape}: {' '.join(_fl(x) for x in transform.correlation_map(*shape)(rhos))}")
             for per, side in (("matrix", "in"), ("row", "in"), ("row", "out")):
-                for sf in (False, True):
-                    group = {"transform": transform, "sphere": True, "per": per, "side": side, "step": "normalized"}
-                    w = walk.noise_walk(*shape, group, (1, 2, 10, 100), betas=(0.9, 0.99), schedule_free=sf)
-                    out.append(f"walk {direction} {shape} {per}/{side} sf={sf}: "
-                               + " ".join(f"{k}:{_fl(v)}" for k, v in w.items()))
+                group = {"transform": transform, "sphere": True, "per": per, "side": side, "step": "normalized"}
+                w = walk.noise_walk(*shape, group, (1, 2, 10, 100), betas=(0.9, 0.99))
+                out.append(f"walk {direction} {shape} {per}/{side} sf=False: "
+                           + " ".join(f"{k}:{_fl(v)}" for k, v in w.items()))
     for shape in ((16, 16), (8, 32), (64, 16)):
         out.append(f"linear fraction {shape}: {_fl(newton_schulz.orthogonal_linear_fraction(*shape))}")
     out.append("momentum_walk " + " ".join(_fl(momentum_walk(t, b)) for t in (1, 3, 100) for b in (0.0, 0.9, 0.95)))
     for direction in ("adam", "muon", "lion"):
-        for sf in (False, True):
-            group = {"transform": transforms[direction], "sphere": True, "per": "matrix", "step": "normalized"}
-            sim = simulate((8, 8), group, (1, 5, 10), steps=60, schedule_free=sf)
-            out.append(f"simulated {direction} sf={sf}: " + " ".join(f"{k}:{_fl(v)}" for k, v in sim.items()))
+        group = {"transform": transforms[direction], "sphere": True, "per": "matrix", "step": "normalized"}
+        sim = simulate((8, 8), group, (1, 5, 10), steps=60)
+        out.append(f"simulated {direction} sf=False: " + " ".join(f"{k}:{_fl(v)}" for k, v in sim.items()))
     return out
 
 

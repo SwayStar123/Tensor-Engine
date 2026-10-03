@@ -52,7 +52,7 @@ def measure(n_out, n_in, decay_out, decay_in, positions, beta=0.99, steps=None, 
     factors = gradient_factors(n_out, n_in, decay_out, decay_in, gen)
     state: dict = {}
     for t in range(1, steps + 1):
-        transform.execute(draw(factors, positions, gen), state, t, BETAS, EPS, False)
+        transform.execute(draw(factors, positions, gen), state, t, BETAS, EPS)
     sums = np.zeros(4)
     ratios = np.zeros(2)
     for _ in range(reps):

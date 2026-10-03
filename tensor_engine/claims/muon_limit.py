@@ -26,7 +26,7 @@ _NETWORK = ("Network (`Programs.GenX.netOut`, as in `netsor_mlp_sgd_step_execute
             "single input x0 = (1, 0) (batch size 1). U and v take μP SGD steps (`netStepU`, `netStepV`, learning rate "
             "η n in this gauge: the engine's SGD exponents). W takes executed Muon steps (`Programs.GenX.Muon.muonStep`, "
             "= tensor_engine/torch_precond.py `_muon` then `EngineOptimizer._step` on its free path: sphere=False, "
-            "schedule_free=False, lr_free and anytime off): with the gradient G = ∂L/∂W "
+            "lr_free and anytime off): with the gradient G = ∂L/∂W "
             "(`netGradW` = δh2 act(h1)ᵀ/(n√n), the derivative of the loss by `netsor_mlp_sgd_step_executed`), the "
             "buffer M ← μ M + G (M_0 = 0), the direction O = `Ops.orthogonalise ks (ε0/√n) (G + μ M)` (Nesterov; "
             "Frobenius normalisation 1/(‖·‖_F + eps), then ks Newton-Schulz steps with Muon's quintic; the Lean op is "

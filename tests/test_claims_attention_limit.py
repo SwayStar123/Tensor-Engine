@@ -616,7 +616,7 @@ def test_adam_first_step_algebra():
     from tensor_engine.torch_precond import _adam
     gt = torch.tensor(rng.standard_normal(50) * 10.0 ** rng.integers(-6, 2, 50), dtype=D)
     for eps in (0.0, 1e-3, 1.0):
-        u = _adam(gt.clone(), {}, 1, (b1, b2), eps, False)
+        u = _adam(gt.clone(), {}, 1, (b1, b2), eps)
         assert torch.allclose(u, gt / (gt.abs() + eps), rtol=1e-10, atol=1e-14)
 
 

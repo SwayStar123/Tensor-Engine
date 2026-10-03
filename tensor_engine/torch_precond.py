@@ -1,8 +1,7 @@
 """The torch code of the calculus transforms' update directions (`calculus.Transform.execute` calls it).
 
 Each ``_<name>(g, state, t, ...)`` is the update direction per unit lr of one transform for the (rows, cols)
-gradient g at step t (1-based), updating ``state`` (its own keys, created on first use). ``schedule_free``: no
-first moment (schedule-free's z step). The state is shared with the optimizer's own keys: directions use only m, v,
+gradient g at step t (1-based), updating ``state`` (its own keys, created on first use). The state is shared with the optimizer's own keys: directions use only m, v,
 L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius). Matrices are
 (fan_out, fan_in) views. Small, readable reference implementations for validation, not tuned for speed.
 
@@ -38,32 +37,29 @@ def _moments(state: dict, g: torch.Tensor) -> None:
         state["m"], state["v"] = torch.zeros_like(g), torch.zeros_like(g)
 
 
-def _sgd(g, state, t, betas, schedule_free):
-    b1 = 0.0 if schedule_free else betas[0]
+def _sgd(g, state, t, betas):
     _moments(state, g)
-    state["m"].mul_(b1).add_(g)
+    state["m"].mul_(betas[0]).add_(g)
     return state["m"].clone()
 
 
-def _adam(g, state, t, betas, eps, schedule_free):
-    b1, b2 = (0.0 if schedule_free else betas[0]), betas[1]
+def _adam(g, state, t, betas, eps):
+    b1, b2 = betas
     _moments(state, g)
     state["m"].mul_(b1).add_(g, alpha=1 - b1)
     state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
     return (state["m"] / (1 - b1 ** t)) / ((state["v"] / (1 - b2 ** t)).sqrt() + eps)
 
 
-def _lion(g, state, t, betas, schedule_free):
-    b1, b2 = (0.0 if schedule_free else betas[0]), betas[1]
+def _lion(g, state, t, betas):
+    b1, b2 = betas
     _moments(state, g)
     u = torch.sign(state["m"] * b1 + g * (1 - b1))
     state["m"].mul_(b2).add_(g, alpha=1 - b2)
     return u
 
 
-def _muon(g, state, t, eps, momentum, schedule_free):
-    if schedule_free:
-        return orthogonalise(g, eps=eps)
+def _muon(g, state, t, eps, momentum):
     _moments(state, g)
     state["m"].mul_(momentum).add_(g)
     return orthogonalise(g + momentum * state["m"], eps=eps)        # Nesterov
@@ -84,10 +80,8 @@ def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
     return u * u.shape[1] ** 0.5
 
 
-def _balanced(g, state, schedule_free, momentum, tau, iterations, side):
-    """M <- b M + (1 - b) G, then `balance` of b M + (1 - b) G (Nesterov); schedule-free: of G."""
-    if schedule_free:
-        return balance(g, tau, iterations, side)
+def _balanced(g, state, momentum, tau, iterations, side):
+    """M <- b M + (1 - b) G, then `balance` of b M + (1 - b) G (Nesterov)."""
     if "m" not in state:
         state["m"] = torch.zeros_like(g)
     state["m"].mul_(momentum).add_(g, alpha=1 - momentum)
@@ -106,8 +100,8 @@ def _statistics(g, state, b1, stat_beta) -> None:
     state["m"].mul_(b1).add_(g, alpha=1 - b1)
 
 
-def _shampoo(g, state, t, betas, eps, schedule_free, e_left, e_right, stat_beta, every):
-    b1 = 0.0 if schedule_free else betas[0]
+def _shampoo(g, state, t, betas, eps, e_left, e_right, stat_beta, every):
+    b1 = betas[0]
     _statistics(g, state, b1, stat_beta)
     if (t - 1) % every == 0:
         correction = 1 - stat_beta ** t
@@ -116,8 +110,8 @@ def _shampoo(g, state, t, betas, eps, schedule_free, e_left, e_right, stat_beta,
     return state["PL"] @ (state["m"] / (1 - b1 ** t)) @ state["PR"]
 
 
-def _soap(g, state, t, betas, eps, schedule_free, stat_beta, every):
-    b1, b2 = (0.0 if schedule_free else betas[0]), betas[1]
+def _soap(g, state, t, betas, eps, stat_beta, every):
+    b1, b2 = betas
     _statistics(g, state, b1, stat_beta)
     if (t - 1) % every == 0:
         state["QL"] = torch.linalg.eigh(state["L"] + eps * torch.eye(g.shape[0], device=g.device, dtype=g.dtype))[1]
@@ -150,13 +144,10 @@ class TransformGroups:
 
 
 def chain_direction(kind: str, g: torch.Tensor, state: dict, t: int, betas, eps: float, momentum: float = 0.95,
-                    stat_beta: float = 0.99, e_left: float = 0.25, e_right: float = 0.25, every: int = 10,
-                    schedule_free: bool = False) -> torch.Tensor:
+                    stat_beta: float = 0.99, e_left: float = 0.25, e_right: float = 0.25, every: int = 10) -> torch.Tensor:
     """The update direction (per unit lr) of the transform named ``kind`` for matrix gradient g at step t,
-    updating ``state``; the keyword settings apply to the transforms that have them (`calculus.with_settings`).
-    ``schedule_free`` drops the first moment of every kind (Muon's momentum included): schedule-free's z step,
-    as `torch_optim.EngineOptimizer` runs it."""
+    updating ``state``; the keyword settings apply to the transforms that have them (`calculus.with_settings`)."""
     transform = transform_named(kind, momentum=momentum, stat_beta=stat_beta, e_left=e_left, e_right=e_right,
                                 every=every)
-    return transform.execute(g, state, t, betas, eps, schedule_free)
+    return transform.execute(g, state, t, betas, eps)
 

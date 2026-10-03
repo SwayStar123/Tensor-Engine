@@ -98,9 +98,9 @@ class UnitRMS(Transform):
     def transposed(self):
         return dataclasses.replace(self, inner=self.inner.transposed())
 
-    def execute(self, g, state, t, betas, eps, schedule_free):
+    def execute(self, g, state, t, betas, eps):
         self._executed()
-        u = self.inner.execute(g, state, t, betas, eps, schedule_free)
+        u = self.inner.execute(g, state, t, betas, eps)
         if self.by == "shape":
             rho = self.inner.full_rank_rms(*g.shape)
         else:
@@ -193,9 +193,9 @@ class Balanced(Transform):
     def transposed(self):
         return dataclasses.replace(self, side={"in": "out", "out": "in"}[self.side])
 
-    def execute(self, g, state, t, betas, eps, schedule_free):
+    def execute(self, g, state, t, betas, eps):
         from .torch_precond import _balanced
-        return _balanced(g, state, schedule_free, self.momentum, self.tau, self.iterations, self.side)
+        return _balanced(g, state, self.momentum, self.tau, self.iterations, self.side)
 
     def momentum_filter(self, betas):
         # G'_t = b M_t + (1 - b) G_t, M_t = (1 - b) sum_k b^k G_{t-k}: h_0 = 1 - b^2, h_k = b (1 - b) b^k
