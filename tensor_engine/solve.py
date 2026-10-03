@@ -105,6 +105,8 @@ class Derivation:
     # channel; empty for a graph without a noise source
     noise: dict[str, Mono | None] = field(default_factory=dict)
     noise_by_channel: dict[str, dict[str, Mono | None]] = field(default_factory=dict)
+    # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
+    derived_with: tuple = ()
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -394,6 +396,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     """
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
+    derived_with = (tuple(init_independent_of), dict(init or {}))
     assumptions = resolve_assumptions(graph, assumptions)
     # Some constraints need *exact* forward scales of other tensors, not the LP's upper
     # bounds: a norm passes on its input's relative change, and "exactly unit scale" is a
@@ -422,6 +425,7 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
                                 couplings=True)
             derivation.pretraining = pretraining
+            derivation.derived_with = derived_with
             return derivation
         known = dict(derivation.forward)
     raise DerivationError(f"forward scales did not settle between solves; last issues: {derivation.issues}")

@@ -185,7 +185,13 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 ## L1 — solver
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
-- [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 5 derivations, 400+ LPs verified exactly in Python)
+- [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)
+- [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`, `Solver.<Name>.unique` for the 10 derivations):
+  per solve, each objective either at its maximum with only the pins fixed (a dual step: order independent) or
+  competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the
+  reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
+  order has x* as its lexicographic maximum with the same values. Not covered: the alternatives' optimality for their
+  orders (verified in Python only) and their effects (`evaluate`). Findings: docs/findings_uniqueness_draft.md
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
