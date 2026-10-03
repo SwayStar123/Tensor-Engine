@@ -66,9 +66,8 @@ def test_rules_expose_every_claim_they_read():
     imported = set(re.search(r"from \.claims import \(([^)]*)\)", source).group(1).replace("\n", " ")
                    .replace(" ", "").split(",")) - {""}
     assert imported == set(rules.HELPER_CLAIMS)
-    assert set(rules.HELPER_CLAIMS) <= set(rules.CLAIMS_USED)
-    assert all(getattr(rules, name) is getattr(claims, name) for name in rules.CLAIMS_USED)
-    assert rules.KINDS == primitives.KINDS and rules.PARAM_KINDS == primitives.PARAM_KINDS
+    assert set(rules.HELPER_CLAIMS) <= set(primitives.CLAIMS_USED)
+    assert all(getattr(rules, name) is getattr(claims, name) for name in primitives.CLAIMS_USED)
 
 
 def test_a_derivation_reports_its_primitives_stated_assumptions():

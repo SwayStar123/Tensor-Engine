@@ -21,8 +21,8 @@ They are generic over `Affine` (while building the linear program) and `Mono`
 The rule bodies live in the primitives; this module keeps what they share (`ParamScales`, the channels, the
 sum and update gains, the term helpers). Rules read claims and these helpers through module globals at call
 time, so tests can patch a claim in every module that holds it (`tests/patching.py`): every claim the rules
-read is readable from here by name (`CLAIMS_USED`; a primitive's from the registry, so adding one needs no edit
-here).
+read is readable from here by name (`primitives.CLAIMS_USED`; a primitive's from the registry, so adding one needs
+no edit here).
 """
 from __future__ import annotations
 
@@ -297,20 +297,12 @@ HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_AC
                  "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "TRANSPOSE_REUSE_ACTION",
                  "MUL_DELTA")
 
-# names of the rules' own helpers that moved into a primitive's module, still readable from here
+
 def bind_claims(names) -> None:
     """Make every claim the rules read an attribute of this module, the claims package's object: the registry
     calls this once it knows the primitives' claims (`primitives.CLAIMS_USED`). Tests patch a claim by identity in
     every module holding it (`tests/patching.py`), so these must be plain attributes, not computed on access."""
     globals().update({name: getattr(claims, name) for name in names})
-
-
-def __getattr__(name: str):
-    """Names read from the primitive registry on first use (it imports this module, so they cannot be bound at
-    import): ``KINDS`` / ``PARAM_KINDS`` / ``CLAIMS_USED`` (`primitives`)."""
-    if name in ("KINDS", "PARAM_KINDS", "CLAIMS_USED"):
-        return getattr(primitives, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 from . import primitives  # noqa: E402  (last: the primitives import this module's helpers)
