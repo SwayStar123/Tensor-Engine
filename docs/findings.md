@@ -997,6 +997,7 @@ master's *on the same box* gives exactly these changes (everything else is byte-
   angles, r_max, avg8.0 / avg2.0 / p0-p2, t_star, eta_override, angle follow. (The config line `window=10 check_every=5` is unchanged: the first window now starts at step 0 but
   that is not printed.)
 - Unchanged: `lrfree muon+adam sf` (schedule-free: no momentum, the map is never evaluated off zero), `lrfree adam`, `lrfree lion+soap` (its walks are for Lion and SOAP).
+- Later (maintenance pass, 2026-10-04): the `sf` golden blocks, the `t_star` / `eta_override` fields of the `lrfree` blocks and the `virtual_radius` lines went with schedule-free (aca1053) and `CurvatureFeedback` (ee55a19); see their entries below for the restore pointers.
 - **Update after integration:** the execution golden was regenerated afterwards on the reference machine (commit bea74dc, together with T4's last-digit quadrature changes), so no regeneration is pending.
 
 **Open.**
@@ -1905,6 +1906,9 @@ are unchanged; the behaviour dumps are unchanged.
 
 ## 2026-10-02 — Generality refactor: transforms own their semantics; roles from structure
 
+Code removed in 6333add and 3171719 (maintenance pass, 2026-10-04); restore with `git show 6333add^:tensor_engine/calculus.py`, `git show 3171719^:tensor_engine/torch_precond.py`.
+(`torch_precond.LEGACY_DIRECTION`: a group naming no transform now raises `ValueError` instead of running Adam; `ChainOptimizer`, mentioned below, was removed.)
+
 Steps 7 and 8 of the refactor (todo P0.1). Behaviour changes, each deliberate; everything else reproduces the
 behaviour dumps byte for byte.
 
@@ -2348,7 +2352,10 @@ Not established:
 - depth only up to L = 64 at two steps;
 - the B*P >~ n regime (Adam's P_eff dilution, Muon's flat rank) is outside TP's limit.
 
-## 2026-10-01 — Generality refactor: fixes
+## 2026-10-01 — Generality refactor: fixes (executors)
+
+Code removed in 3171719 and 6568648 (maintenance pass, 2026-10-04); restore with `git show 3171719^:tensor_engine/torch_precond.py`, `git show 6568648^:tensor_engine/torch_precond.py`.
+(`torch_precond.ChainOptimizer`, and the `schedule_free` argument of `chain_direction` and of the transform executors.)
 
 Behaviour changes made while moving execution knowledge into per-transform / per-primitive registries
 (`torch_precond.EXECUTORS`, ...). Each is its own commit; the execution golden
@@ -2746,6 +2753,9 @@ The gap grows with length. Depth x4 matched cosine within 0.001-0.007 from 500 t
 
 ## 2026-10-01 — Audit: mistakes in the theory and confounds in recent findings
 
+Code removed in f7e4a9c and ee55a19 (maintenance pass, 2026-10-04); restore with `git show f7e4a9c^:experiments/anytime.py`, `git show ee55a19^:tensor_engine/torch_optim.py`.
+(Items 7 and 11 cite `experiments/anytime.py` and `CurvatureFeedback`, both removed.)
+
 An independent read-only audit of the theory, plus a generalization review. Each item is either
 fixed in code (later commits, with tests) or marked inline in the entries below.
 
@@ -2829,6 +2839,9 @@ fixed in code (later commits, with tests) or marked inline in the entries below.
 
 ## 2026-10-01 — Duration-free lr-free training matches cosine tuned for each length
 
+Code removed in f7e4a9c (maintenance pass, 2026-10-04); restore with `git show f7e4a9c^:experiments/anytime.py`.
+(The pre-audit experiment, superseded by `experiments/anytime_eval.py`, which runs the shipped `EngineOptimizer(anytime=True)`.)
+
 > **Audit (above), items 5-8:** t0 = 250 is the detector's first possible check, not a measured
 > regime change. The cosine peaks are extrapolated except at T = 2000, and cosine decays to 10%.
 > r was selected on the eval batches. One seed. The table is from the experiment's loop, not
@@ -2887,7 +2900,9 @@ evaluated at each T):
 - Depth, longer runs and other architectures are untested.
 - r is fitted, not derived.
 
-## 2026-10-01 — Confinement schedule: lr-free and anytime, beats the curvature recipe; its clock is not tau_r
+## 2026-10-01 — Confinement schedule: lr-free and anytime, beats the curvature recipe; its clock is not tau_r (superseded: see "2026-10-03 — The confinement detector's schedule, derived")
+
+Code removed in 811ed9b (maintenance pass, 2026-10-04); restore with `git show 811ed9b^:experiments/confinement_schedule.py`.
 
 > **Audit items 5-6:** kappa and tau_r include sphere curvature, and the detector fired at its first
 > possible check. The losses stand; the reading of tau_r as curvature does not.
@@ -2930,7 +2945,10 @@ evaluated at each T):
   velocity (fit E|delta|^2 = 2 sigma^2 (1 - e^(-W/tau)) + v^2 W^2 over three windows); or a fixed
   per-step rate whose scale must be derived, not fitted.
 
-## 2026-10-01 — Angular rate: no drift signal, but a precise confinement signal
+## 2026-10-01 — Angular rate: no drift signal, but a precise confinement signal (superseded: see "2026-10-02 — The confinement detector's null, derived exactly")
+
+Code removed in aca1053 (maintenance pass, 2026-10-04); restore with `git show aca1053^:experiments/angular_rate.py`.
+(Only the schedule-free (`sf`) option of `experiments/angular_rate.py` was removed; the rest of the script stays.)
 
 > **Audit item 5:** the noise walk was calibrated on a flat sphere.
 > - Pure noise at 2^-6 already gives kappa_200 ~ 0.89, so part of the "confinement" is geometry.
@@ -3038,7 +3056,10 @@ The residual -0.36 matches the bracket: the sweeps put the effective exponent at
 Feeding it to the calculus gives a rule that transfers to within ~1/3 octave over 4x width.
 **Not established:** a theory that predicts the spread exponents from the architecture or data.
 
-## 2026-10-01 — Schedule-free on the sphere: the sphere helps cosine, not schedule-free
+## 2026-10-01 — Schedule-free on the sphere: the sphere helps cosine, not schedule-free (superseded: see "2026-10-03 — The confinement detector's schedule, derived")
+
+Code removed in aca1053 and ee55a19 (maintenance pass, 2026-10-04); restore with `git show aca1053^:tensor_engine/torch_optim.py`, `git show aca1053^:experiments/angle_free.py`, `git show aca1053^:experiments/sf_norm_growth.py`, `git show ee55a19^:tensor_engine/torch_optim.py`.
+(`schedule_free`, `sf_beta`, `sf_r`, `sphere_average` and `virtual_radius` of `EngineOptimizer`.)
 
 **Mechanism (hypothesis, supported).** In Euclidean training the hidden matrices' norms grow:
 ||z_t|| / ||z_0|| = 1.09 / 1.26 / 1.64 / 2.11 / 2.78 at steps 100 / 200 / 500 / 1000 / 2000
@@ -3093,7 +3114,10 @@ eta / sqrt(1 + sum eta_s^2). Schedule-free, 128: 0.970 / 0.967 / 0.976 at nomina
 worse than without it (0.958). The decay is far stronger (~10x by the end) than the real Euclidean
 norm growth (2.8x): Adam's steps are not orthogonal to W.
 
-## 2026-10-01 — Curvature feedback at depth: measuring sooner does not help
+## 2026-10-01 — Curvature feedback at depth: measuring sooner does not help (superseded: see "2026-10-03 — The confinement detector's schedule, derived")
+
+Code removed in ee55a19 and aca1053 (maintenance pass, 2026-10-04); restore with `git show ee55a19^:tensor_engine/torch_optim.py`, `git show aca1053^:tensor_engine/torch_optim.py`.
+(`CurvatureFeedback` and `EngineOptimizer(schedule_free=...)`.)
 
 The lr-free recipe trailed tuned schedule-free at depth x4 (0.882 vs 0.859). The angle climbed slowly
 (2^-6.1 at step 100, 2^-4.2 at the end vs tuned 2^-4). Variants of `CurvatureFeedback`'s schedule
@@ -3118,6 +3142,9 @@ The lr-free recipe trailed tuned schedule-free at depth x4 (0.882 vs 0.859). The
   optimum follows at depth.
 
 ## 2026-10-01 — Calculus-derived rules transfer in training: Adam, Muon, Shampoo, Lion; SOAP drifts
+
+Code removed in 3171719 (maintenance pass, 2026-10-04); restore with `git show 3171719^:tensor_engine/torch_precond.py`.
+(`torch_precond.ChainOptimizer`. `experiments/calculus_transfer.py` and `update_gain.py` now run `EngineOptimizer` on free (`sphere=False`) groups, step for step identical to ChainOptimizer, verified before the deletion.)
 
 `experiments/calculus_transfer.py`. Setup:
 - each optimizer is a `calculus.Chain`; the engine derives per-layer lr and eps exponents;
@@ -3152,6 +3179,9 @@ The lr-free recipe trailed tuned schedule-free at depth x4 (0.882 vs 0.859). The
   Adam's coherence.
 
 ## 2026-10-01 — Optimizer calculus: any preconditioner's rules from its gradient transform
+
+Code removed in 3171719 (maintenance pass, 2026-10-04); restore with `git show 3171719^:tensor_engine/torch_precond.py`.
+(`torch_precond.ChainOptimizer`, mentioned below, was removed; `EngineOptimizer` on free groups runs the same transforms.)
 
 `tensor_engine/calculus.py`. An optimizer is a transform Q of the gradient. For the rank-one-like
 gradient of a step (G = delta x^T, entry scale g; Qiu et al. 2025), each primitive gives:
@@ -3194,7 +3224,10 @@ min(b_in, b_out)):
 Plain (un-normalised) learning rates do not depend on this choice, but normalised steps do. This
 is the mechanism behind Qiu et al.'s late-training width drift of RMS-normalised preconditioners.
 
-## 2026-10-01 — Schedule-free on the hypersphere + angle estimator: lr-free within 0.03 of tuned cosine
+## 2026-10-01 — Schedule-free on the hypersphere + angle estimator: lr-free within 0.03 of tuned cosine (superseded: see "2026-10-03 — The confinement detector's schedule, derived")
+
+Code removed in aca1053 and ee55a19 (maintenance pass, 2026-10-04); restore with `git show aca1053^:tensor_engine/torch_optim.py`, `git show aca1053^:experiments/angle_free.py`, `git show aca1053^:experiments/sf_curvature.py`, `git show ee55a19^:tensor_engine/torch_optim.py`.
+("The recipe is in the engine" below, `EngineOptimizer(schedule_free=True, lr_free=True)` and `CurvatureFeedback`, no longer is; the shipped lr-free paths are `lr_free=True` and `lr_free=True, anytime=True`.)
 
 `EngineOptimizer(schedule_free=True)`: Defazio et al.'s schedule-free, checked against
 `references/schedule_free` (reference weighting: running max of lr, squared). Additions:
@@ -3351,7 +3384,9 @@ octaves higher. Next: a stability-type criterion for schedule-free
 (grow until the loss at y stops improving or becomes unstable), or a theory for the saturation
 point.
 
-## 2026-09-30 — The best angle sits at the "edge of coherence": displacement ~ sqrt(tau) eta sqrt(T)
+## 2026-09-30 — The best angle sits at the "edge of coherence": displacement ~ sqrt(tau) eta sqrt(T) (superseded: see "2026-10-01 — Audit", item 9, and "2026-10-03 — Theory of the anytime schedule")
+
+Code removed in aca1053 (maintenance pass, 2026-10-04); restore with `git show aca1053^:experiments/angle_free.py`.
 
 > **Audit item 9:** sqrt(tau) here came from the EMA formula. Muon's real walk is 1.29x smaller, so
 > at the tuned angle the path is ~1.2-1.3x more coherent than momentum alone, not exactly as coherent.
@@ -3536,6 +3571,12 @@ n^-1/2 of the sign-update envelope where the head's P_eff << n. Open.
   - at 64 blocks, coherence 5.7-6.0 of 8 for own updates and 1.2-2.6 for the propagated rest;
   - the propagated rest dominates at 4-16 blocks.
 
+**Validation note (2026-10-04, maintenance pass).** The HyperP engine-init runs use `sphere_groups.py`, which now runs the
+shipped `EngineOptimizer` instead of a private optimizer (see "Hypersphere optimizers collapse most per-group lr constants"
+for the re-run: HyperP at x1, width 128, 1.4159 old script / 1.4142 new). Only that configuration was re-run; the ArchScale-init,
+zero-embedding and width-512 rows were not.
+
+
 ## 2026-09-30 — Equal per-step relative change does not set the constants, on the sphere either
 
 `experiments/sphere_relative.py` (HyperP, engine init) measures each group's relative output
@@ -3600,6 +3641,20 @@ Best multiplier per group, in octaves (flat = insensitive):
 - Unit scaling's gauge is built in on the sphere (dynamics do not depend on the init/multiplier
   split). Unit scaling with plain Adam (u-muP) was not tested separately.
 - Not established: 2 seeds only (seed noise ~0.01-0.03), width 128 only.
+
+**Validation on the shipped path (2026-10-04, maintenance pass).** `sphere_groups.py` and `sphere_relative.py` now run the
+shipped `EngineOptimizer` (commit c860a3f); their private `SphereOptimizer` and `orthogonalise` are gone, and for
+`--direction hyperp` the exponents come from the HYPERP preset's rules (the entry above says `Sphere(...)` rules).
+Re-run, width 128, 2 seeds, old script vs new script:
+- loss at x1: HyperP 1.4159 old / 1.4142 new (table 1.414); AdamH 1.5706 / 1.5790 (table 1.576);
+- best multipliers (octaves), old / new: HyperP hidden +0.35 / +0.37, vector +0.61 / +0.60, head at the grid edge in both,
+  embed -0.46 / -0.01 (a flat basin: the loss rows are nearly identical); AdamH embed -0.79 / -0.73, hidden -0.29 / -0.26,
+  vector +1.12 / +0.84;
+- `sphere_relative.py`: the per-group relative changes agree to 5e-4.
+
+The table reproduces on the shipped path within seed noise (2 seeds, so the same caveat as above).
+The MuonH row and the engine-Adam row were not re-run.
+
 
 ## 2026-09-30 — Per-group lr constants matter (~0.05 nats) and transfer across width
 
@@ -3710,6 +3765,9 @@ between channels (a question for tracking O(1) constants), not a dilution of the
   ~1. A P_eff probe must check the run is healthy.
 
 ## 2026-09-30 — (Superseded above) Depth coherence has its own dilution K ~ 20-50; alpha = min(L^-1/2, sqrt(K)/L)
+
+Code removed in f7e4a9c (maintenance pass, 2026-10-04); restore with `git show f7e4a9c^:experiments/depth_dilution.py`.
+(The retracted c^2 = 1/P_eff model; the successor measurement is `experiments/block_coherence.py`.)
 
 **Measured** (`experiments/depth_dilution.py`). Setup:
 - 5 Adam steps, engine CompleteP rules;
