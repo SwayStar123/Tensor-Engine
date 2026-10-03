@@ -16,14 +16,23 @@ import math
 from fractions import Fraction
 
 import mpmath as mp
+import pytest
 import torch
 
 from tests.lean_runner import floats, requires_lean, runner
 
-mp.mp.dps = 45
+mp.mp.dps = 45          # for the module-level constants below; each test runs at 45 digits (`_precision`)
 N_CF = 300
 SQRT_PI = mp.sqrt(mp.pi)
 DELTA = mp.mpf(1) / (2 * 10 ** 16)
+
+
+@pytest.fixture(autouse=True)
+def _precision():
+    """mpmath's precision is process-global: another module in the same worker may have lowered it (e.g. to 30
+    digits), and these checks need 45. Set it per test and restore it afterwards."""
+    with mp.workdps(45):
+        yield
 
 
 def real_taylor(t):

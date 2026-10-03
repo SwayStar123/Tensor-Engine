@@ -46,13 +46,13 @@ def _legacy_act_rms(fn, input_rms):
 def _mpmath_act_rms(fn, r, tail=12):
     """RMS of fn(r Z) at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z)."""
     mp = pytest.importorskip("mpmath")
-    mp.mp.dps = 30
     f = {"tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)), "silu": lambda x: x / (1 + mp.exp(-x)),
          "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2, "sin": mp.sin}[fn]
-    r = mp.mpf(r)
-    n = int(mp.ceil(2 * tail * max(1, r)))
-    points = [-tail + 2 * tail * mp.mpf(k) / n for k in range(n + 1)]
-    return float(mp.sqrt(mp.quad(lambda z: f(r * z) ** 2 * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points)))
+    with mp.workdps(30):     # mpmath's precision is process-global: don't leave it changed for other modules
+        r = mp.mpf(r)
+        n = int(mp.ceil(2 * tail * max(1, r)))
+        points = [-tail + 2 * tail * mp.mpf(k) / n for k in range(n + 1)]
+        return float(mp.sqrt(mp.quad(lambda z: f(r * z) ** 2 * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points)))
 
 
 @pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)

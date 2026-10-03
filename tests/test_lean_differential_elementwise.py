@@ -111,13 +111,13 @@ def test_gelu_dense(lean):
 def test_gelu_against_high_precision(lean):
     """The Lean Float GELU (its own erf) against x Phi(x) and Phi(x) + x phi(x) in 40-digit arithmetic (mpmath):
     within 1e-15 relative (measured ~3.7e-16 forward, ~2.7e-16 backward; torch's own is ~6e-16)."""
-    mpmath.mp.dps = 40
     x = torch.linspace(-12.0, 12.0, 6001, dtype=torch.float64)
     (fwd,) = lean([["act", "gelu", str(x.numel()), *floats(x)]])
     (bwd,) = lean([["act_vjp", "gelu", str(x.numel()), *floats(torch.ones_like(x)), *floats(x)]])
-    xs = [mpmath.mpf(v) for v in x.tolist()]
-    ref_f = torch.tensor([float(v * mpmath.ncdf(v)) for v in xs], dtype=torch.float64)
-    ref_b = torch.tensor([float(mpmath.ncdf(v) + v * mpmath.npdf(v)) for v in xs], dtype=torch.float64)
+    with mpmath.workdps(40):     # mpmath's precision is process-global: restore it for other modules
+        xs = [mpmath.mpf(v) for v in x.tolist()]
+        ref_f = torch.tensor([float(v * mpmath.ncdf(v)) for v in xs], dtype=torch.float64)
+        ref_b = torch.tensor([float(mpmath.ncdf(v) + v * mpmath.npdf(v)) for v in xs], dtype=torch.float64)
     _check([fwd, bwd], [ref_f, ref_b], "gelu vs mpmath", tol=1e-15)
 
 
