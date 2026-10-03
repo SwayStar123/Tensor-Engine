@@ -21,3 +21,8 @@ formal/.lake/
 
 # Agent worktrees (local only)
 .claude/worktrees/
+
+# cProfile dumps
+*.prof
+/prof
+/build/
