@@ -18,9 +18,12 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "AttentionLimit"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Limit", "TensorEngine.Proofs.AttentionLimit.Grad")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.AttentionLimit.Limit", "TensorEngine.Proofs.AttentionLimit.Grad",
+                                 "TensorEngine.Proofs.AttentionLimit.Step2", "TensorEngine.Proofs.AttentionLimit.AdamFirst")
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "Programs.AttnNet.linprog_limit", "Programs.AttnNet.attn_wellOrdered", "Programs.AttnNet.attn_regular",
+    "Programs.AttnNet.Step2.score2_closed", "Programs.AttnNet.Step2.score2_ne_zero", "Programs.AttnNet.Step2.score2_leading",
+    "Programs.AttnNet.Step2.score2_example", "Rules.Actions.adamDir_one_step", "Rules.Actions.row_sign",
+    "Rules.Actions.row_small", "Programs.AttnNet.linprog_limit", "Programs.AttnNet.attn_wellOrdered", "Programs.AttnNet.attn_regular",
     "Programs.AttnNet.softmaxRow_lip", "Programs.AttnNet.net_hasDerivAt_dir", "Programs.AttnNet.cvp_zero_of_odd",
     "Programs.AttnNet.inv_all")
 
@@ -177,7 +180,10 @@ ATTENTION_T_STEPS_LIMIT = Claim(
                "`attention_limit`; (3) by continuity of the 2-Lipschitz softmax. Numerically (Monte Carlo of the limit "
                "row map, tests/test_claims_attention_limit.py::test_feature_learning_in_attention; NOT proved) the "
                "limit scores are still 0 after one SGD step and nonzero after two (numerical; Monte Carlo of the limit "
-               "confirmed against the executed width 512 / 2048 program in test_limit_numeric_after_training): the "
+               "confirmed against the executed width 512 / 2048 program in test_limit_numeric_after_training; the "
+               "step-2 value has an exact closed form by the limit calculus, `attention_step2_closed_form`, whose "
+               "algebra is checked in Lean and whose derivation is validated against this limit by Monte Carlo and "
+               "against finite width, but is NOT derived from `attnMomStar` in Lean): the "
                "first-step loss gradient at the attention probabilities dP_0 = ⟨gA_0, V_0⟩_n is a contraction of "
                "independent Gaussians (limit 0). So the engine's maximal-update envelope for W_Q / W_K is not attained "
                "at step 1, because this alignment coefficient dP_0 vanishes (feature learning in attention is delayed "
@@ -235,5 +241,77 @@ ATTENTION_INIT_UNIFORM = Claim(
 """,
 )
 
+ATTENTION_STEP2_CLOSED_FORM = Claim(
+    name="attention_step2_closed_form",
+    used_by=("the second-step scores of the muP attention limit: the exact coefficient (tests/test_claims_attention_limit.py::"
+             "test_step2_closed_form, experiments/attn_step2.py) and the unit_scores resolution"),
+    statement=("THE ALGEBRA OF THE LIMIT CALCULUS for the network of `Programs.AttnNet` with S = 2 positions, orthonormal "
+               "frozen token representations <H_p, H_p'> = delta and the squared loss, T = 2 SGD steps; NOT a theorem about "
+               "`attnMomStar` (that evaluation needs the Gram of the G-vars of W_O's forward and transposed uses, which the "
+               "frozen-program machinery of `FrozenEval` evaluates only through symmetry; not done). Calculus rules (used "
+               "by hand, validated numerically): fresh Gaussian vectors are orthonormal; W^T W / n = I on vectors independent "
+               "of W; G = W_O^T v_0 / sqrt n is fresh with <G, G> = 1; the first-step gradient dP_0 and the scores of steps "
+               "0, 1 vanish (`attention_init_uniform`, `heads_first_step_attention`), so P is the causal uniform window. "
+               "Then (c_0 = -y, M_(pp') = sum_q P_pq P_p'q, g_q = sum_p P_pq c_0p, m = M c_0): f_1 = -3 eta m "
+               "(the readout update, the W_O update and the change of V_1 through G contribute eta m each), c_1 = f_1 - y, "
+               "gA_1p = c_1p [G - 2 eta sum_p' c_0p' A_0p'], V_1q = fv_q - eta g_q G, dP_1(p, q) = <gA_1p, V_1q> = "
+               "-3 eta c_1p g_q, dS_1(p, .) = P_p (dP_1(p, .) - <dP_1(p, .), P_p>), and Q_2p = fq_p - eta sum_q dS_1pq fk_q, "
+               "K_2q = fk_q - eta sum_p dS_1pq fq_p give score_2(p, q) = -2 eta dS_1(p, q). In Lean (`Step2`): for S = 2, "
+               "score_2(1, 0) = (3 eta^2 / 2) y_0 [(1 - 3 eta / 2) y_1 - (3 eta / 2) y_0] = (3/2) eta^2 y_0 y_1 + O(eta^3), "
+               "score_2(1, 1) = -score_2(1, 0), score_2(0, .) = 0, and the score is nonzero unless eta = 0, y_0 = 0 or "
+               "(1 - 3 eta / 2) y_1 = (3 eta / 2) y_0 (e.g. eta = 1/2, y = (1, 1): -3/16). The same formulas hold for a "
+               "non-uniform causal P (unit-scaled scores: the scores do not move at step 1 either, P = softmax of the init "
+               "scores): `experiments/attn_unit_scores.py`. Validation: the closed form agrees with the Monte Carlo of the "
+               "NETSOR-plus limit row map (eta = 0.2, 0.5, 1.0: f_1, dP_1, score_2 within 1-3%) and with width 256 / 1024 / 4096 "
+               "runs (3 seeds)."),
+    terms=(),
+    lean_identity="""
+∀ (η : ℝ) (y : Fin 2 → ℝ),
+  Programs.AttnNet.Step2.score2 η y 1 0
+      = (3 * η ^ 2 / 2) * y 0 * ((1 - 3 * η / 2) * y 1 - (3 * η / 2) * y 0) ∧
+  Programs.AttnNet.Step2.score2 η y 1 1 = - Programs.AttnNet.Step2.score2 η y 1 0 ∧
+  (∀ q, Programs.AttnNet.Step2.score2 η y 0 q = 0) ∧
+  (η ≠ 0 → y 0 ≠ 0 → (1 - 3 * η / 2) * y 1 ≠ (3 * η / 2) * y 0 → Programs.AttnNet.Step2.score2 η y 1 0 ≠ 0)
+""",
+)
+
+ATTENTION_ADAM_FIRST_STEP = Claim(
+    name="attention_adam_first_step",
+    used_by=("Adam in the attention limit: the update calculus behind 'attention learns one step late' under Adam, and "
+             "its breakdown for sign-like Adam (experiments/attn_adam_limit.py, tests/test_claims_attention_limit.py::"
+             "test_adam_first_step_regimes)"),
+    statement=("The shipped Adam's FIRST update (count 1, any beta_1, beta_2 < 1, any gradient sequence) is exactly "
+               "`adamDir b1 b2 eps g 1 = g_0 / (|g_0| + eps)`. Hence: (eps = 0) the update is sign(g_0), the same size "
+               "whatever the size of g_0 (scale invariance), and for a RANK-ONE gradient g_j = a b_j (the structure of a "
+               "layer's gradient, here the first-step gradient of W_Q / W_K per row with a = the row of (dS_0 K), b = a "
+               "token representation) the update acts on the input b with the coherent gain sum_j |b_j| = O(n), times "
+               "sign(a), however small a is; (eps > 0) the update is at most |g_0| / eps (and 1), so the same row gives at "
+               "most |a| sum_j b_j^2 / eps, linear in a. Consequence for the attention limit (round 4: `attention_init_uniform`, "
+               "`heads_first_step_attention`): the limit gradient dS_0 of W_Q, W_K is 0, so at finite width a is a "
+               "fluctuation of relative size n^(-1/2) with random signs. For eps at the engine's scale (eps tracks the "
+               "typical gradient entry) the update is ~ a / eps = O(n^(-1/2)) and the scores do not move at step 1, as under "
+               "SGD; for eps << the fluctuation (sign-like Adam, eps0 = 1e-12 in the shipped tests) the update is lr sign(a b_j), "
+               "the change of q is coherent of size lr n and the scores change by Theta(eta) at step 1 in a direction fixed by "
+               "the signs of the noise dS_0: attention does NOT learn one step late. The crossover is eps0 ~ n^(-1/2). "
+               "The Tensor Programs limit with a zero limit gradient (round 4's attention program, `tensor_engine/tp`) "
+               "describes the first regime only. This claim is the update algebra; it does not extend the NETSOR-plus "
+               "attention program (`attention_limit`) to Adam (the SGD program has the outer-product form of the weights "
+               "that Adam's entrywise nonlinearity destroys: Tensor Programs IVb's outer nonlinearities, as in "
+               "`adam_limit` for the MLP, would be needed)."),
+    terms=(),
+    lean_identity="""
+∀ {b1 b2 : ℝ}, b1 < 1 → b2 < 1 → ∀ (ε : ℝ) (g : ℕ → ℝ),
+  Rules.Actions.adamDir b1 b2 ε g 1 = g 0 / (|g 0| + ε) ∧
+  (g 0 ≠ 0 → Rules.Actions.adamDir b1 b2 0 g 1 = if 0 < g 0 then 1 else -1) ∧
+  (0 < ε → |Rules.Actions.adamDir b1 b2 ε g 1| ≤ |g 0| / ε ∧ |Rules.Actions.adamDir b1 b2 ε g 1| ≤ 1) ∧
+  (∀ {n : ℕ} (a : ℝ), a ≠ 0 → ∀ (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ), (∀ j, gs j 0 = a * b j) →
+    ∑ j, Rules.Actions.adamDir b1 b2 0 (gs j) 1 * b j = (if 0 < a then 1 else -1) * ∑ j, |b j|) ∧
+  (0 < ε → ∀ {n : ℕ} (a : ℝ) (b : Fin n → ℝ) (gs : Fin n → ℕ → ℝ), (∀ j, gs j 0 = a * b j) →
+    |∑ j, Rules.Actions.adamDir b1 b2 ε (gs j) 1 * b j| ≤ |a| / ε * ∑ j, b j ^ 2)
+""",
+)
+
+
 CLAIMS: tuple[Claim, ...] = (ATTENTION_T_STEPS_EXECUTED, ATTENTION_BACKWARD_IS_GRADIENT, ATTENTION_LIMIT,
-                             ATTENTION_T_STEPS_LIMIT, ATTENTION_INIT_UNIFORM)
+                             ATTENTION_T_STEPS_LIMIT, ATTENTION_INIT_UNIFORM, ATTENTION_STEP2_CLOSED_FORM,
+                             ATTENTION_ADAM_FIRST_STEP)

@@ -14,6 +14,10 @@ namespace TensorEngine
 #print axioms rule_model_attn_plain_adam_trained_identity_holds
 #print axioms rule_model_attn_plain_adam_trained_natural_identity_holds
 #print axioms trained_attention_nonvacuous_identity_holds
+#print axioms trained_attention_chi_lower_identity_holds
+#print axioms trained_attention_glin_identity_holds
+#print axioms trained_attention_gaussian_witness_identity_holds
+#print axioms trained_attention_lower_event_identity_holds
 #print axioms Rules.TrainedAttn.attnHd_trained_core
 #print axioms Rules.TrainedAttn.attn_plain_trained_core
 #print axioms Rules.TrainedAttn.realised_of
@@ -47,5 +51,24 @@ namespace TensorEngine
 #print axioms Rules.TrainedAttn.Witness.struct
 #print axioms Rules.TrainedAttn.Witness.scales
 #print axioms Rules.TrainedAttn.Witness.witness_conclusion
+#print axioms Rules.TrainedAttn.Chi.chi_lower
+#print axioms Rules.TrainedAttn.Gw.glin
+#print axioms Rules.TrainedAttn.Gw.q_sq
+#print axioms Rules.TrainedAttn.Gw.S_sq
+#print axioms Rules.TrainedAttn.Gw.lg_sq
+#print axioms Rules.TrainedAttn.Gw.fS_ok
+#print axioms Rules.TrainedAttn.Gw.fZ_ok
+#print axioms Rules.TrainedAttn.Gw.fU_ok
+#print axioms Rules.TrainedAttn.Gw.baseOnly
+#print axioms Rules.TrainedAttn.Gw.scales
+#print axioms Rules.TrainedAttn.Gw.struct
+#print axioms Rules.TrainedAttn.Gw.adamNet
+#print axioms Rules.TrainedAttn.Gw.gaussInit
+#print axioms Rules.TrainedAttn.Gw.witness_natural
+#print axioms Rules.TrainedAttn.Gw.chi_event
+#print axioms Rules.TrainedAttn.Gw.res_event
+#print axioms Rules.TrainedAttn.Gw.ev_compl_le
+#print axioms Rules.TrainedAttn.Gw.probBound_tendsto
+#print axioms Rules.TrainedAttn.Gw.ev_prob_pos
 
 end TensorEngine
