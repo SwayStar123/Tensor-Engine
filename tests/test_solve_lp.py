@@ -42,7 +42,7 @@ def test_no_rows():
 
 def test_infeasible_and_unbounded_errors():
     infeasible = _rows([({A: 1}, -1), ({A: -1}, -1)])        # a <= -1 and a >= 1
-    with pytest.raises(solve.DerivationError, match=r"no stable parameterization exists: The problem is infeasible"):
+    with pytest.raises(solve.DerivationError, match=r"no stable parameterization exists: Infeasible"):
         solve._solve_axis(infeasible, [A], [A], "width", {})
     unbounded = _rows([({B: 1}, 1)])
     with pytest.raises(solve.DerivationError, match=r"\[width\] mu\[a\] is unbounded"):
@@ -124,3 +124,39 @@ def test_memo_returns_copies():
         assert second == {A: 1} and second is not first
     finally:
         solve._solve_memo.reset(token)
+
+
+@pytest.mark.parametrize("rows, expected", [([], "kUnbounded"), ([([1.0, 0.0], -1.0), ([-1.0, 0.0], -1.0)], "kInfeasible")])
+def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expected):
+    """HiGHS may answer "unbounded or infeasible"; `_run` settles it (feasible rows: unbounded) and leaves the objective."""
+    import highspy
+    from scipy import sparse
+
+    status = highspy.HighsModelStatus
+    lp = highspy.HighsLp()
+    lp.num_col_, lp.num_row_ = 2, len(rows)
+    lp.col_cost_ = np.array([0.0, -1.0])
+    lp.col_lower_, lp.col_upper_ = np.full(2, -highspy.kHighsInf), np.full(2, highspy.kHighsInf)
+    lp.row_lower_, lp.row_upper_ = np.full(len(rows), -highspy.kHighsInf), np.array([b for _, b in rows], dtype=float)
+    a = sparse.csc_matrix(np.array([r for r, _ in rows], dtype=float).reshape(len(rows), 2))
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = a.indptr, a.indices, a.data
+    model = highspy.Highs()
+    model.setOptionValue("output_flag", False)
+    model.passModel(lp)
+
+    class Ambiguous:                      # reports the first solve as ambiguous, as HiGHS may
+        def __init__(self):
+            self.first = True
+
+        def __getattr__(self, name):
+            return getattr(model, name)
+
+        def getModelStatus(self):
+            if self.first:
+                self.first = False
+                return status.kUnboundedOrInfeasible
+            return model.getModelStatus()
+
+    assert solve._run(Ambiguous()) == getattr(status, expected)
+    assert list(model.getLp().col_cost_) == [0.0, -1.0]

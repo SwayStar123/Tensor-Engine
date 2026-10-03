@@ -3,7 +3,7 @@ name = "tensor-engine"
 version = "0.1.0"
 description = "Derive hyperparameter scaling rules (muP-family) from a network's structure"
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy"]
+dependencies = ["numpy", "scipy", "highspy"]
 
 [project.optional-dependencies]
 torch = ["torch"]

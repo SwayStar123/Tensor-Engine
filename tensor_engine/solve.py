@@ -51,9 +51,9 @@ from fractions import Fraction
 from functools import reduce
 from math import gcd
 
+import highspy
 import numpy as np
 from scipy import sparse
-from scipy.optimize import Bounds, LinearConstraint, milp
 
 from . import primitives, rules
 from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
@@ -400,40 +400,68 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                        pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`.
 
-    One LP per ordered variable over the same constraints (about two nonzeros per row), so the constraint matrix is
-    built once, sparse, and only the objective and the bounds change. `scipy.optimize.milp` without integrality is
-    the same HiGHS LP solve as `linprog(method="highs")` (same status and message) with less per-call overhead."""
+    One LP per ordered variable over the same constraints (about two nonzeros per row): one persistent HiGHS model
+    (`highspy`) is built per call, and between solves only the objective changes (one column) and the solved variable's
+    bounds are fixed, so each solve restarts from the previous basis. (Through scipy's `linprog` / `milp` every solve
+    re-marshals the whole model, which was most of the time.)"""
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
-    A = sparse.csr_matrix(([x for row in columns for x in row.values()],
-                           [j for row in columns for j in row],
-                           np.cumsum([0] + [len(row) for row in columns])), shape=(len(rows), len(variables)))
-    b = np.array([-float(sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in rows])
-    constraints = LinearConstraint(A, -np.inf, b) if rows else ()
-    lower = np.full(len(variables), -np.inf)
-    upper = np.full(len(variables), np.inf)
+    A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
+                                             [j for row in columns for j in row],
+                                             np.cumsum([0] + [len(row) for row in columns])),
+                                            shape=(len(rows), len(variables))))
+    inf = highspy.kHighsInf
+    lp = highspy.HighsLp()
+    lp.num_col_, lp.num_row_ = len(variables), len(rows)
+    lower = np.full(len(variables), -inf)
+    upper = np.full(len(variables), inf)
     for v, value in pinned.items():
         if v in index:
             lower[index[v]] = upper[index[v]] = float(value)
+    lp.col_cost_, lp.col_lower_, lp.col_upper_ = np.zeros(len(variables)), lower, upper
+    lp.row_lower_ = np.full(len(rows), -inf)
+    lp.row_upper_ = np.array([-float(sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in rows])
+    lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
+    lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = A.indptr, A.indices, A.data
+    model = highspy.Highs()
+    model.setOptionValue("output_flag", False)
+    model.passModel(lp)
 
     solution = dict(pinned)
-    c = np.zeros(len(variables))
+    previous = None
     for v in order:
         if v in pinned:
             continue
         i = index[v]
-        c[i] = -1.0
-        res = milp(c, constraints=constraints, bounds=Bounds(lower, upper))
-        c[i] = 0.0
-        if res.status == 3:
+        if previous is not None:
+            model.changeColCost(previous, 0.0)
+        model.changeColCost(i, -1.0)
+        previous = i
+        status = _run(model)
+        if status == highspy.HighsModelStatus.kUnbounded:
             raise DerivationError(f"[{axis}] {v} is unbounded: it does not affect any constrained tensor")
-        if res.status != 0:
-            raise DerivationError(f"[{axis}] no stable parameterization exists: {res.message}")
-        value = Fraction(float(res.x[i])).limit_denominator(1000)
+        if status != highspy.HighsModelStatus.kOptimal:
+            raise DerivationError(f"[{axis}] no stable parameterization exists: {model.modelStatusToString(status)}")
+        value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
-        lower[i] = upper[i] = float(value)
+        model.changeColBounds(i, float(value), float(value))
     return solution
+
+
+def _run(model: highspy.Highs) -> highspy.HighsModelStatus:
+    """Solve the model; its status, with "unbounded or infeasible" resolved by solving for feasibility alone (the
+    objective is the only thing changed, so the rows and bounds are feasible exactly when that solve is optimal)."""
+    model.run()
+    status = model.getModelStatus()
+    if status != highspy.HighsModelStatus.kUnboundedOrInfeasible:
+        return status
+    objective = model.getLp().col_cost_
+    model.changeColsCost(len(objective), np.arange(len(objective), dtype=np.int32), np.zeros(len(objective)))
+    model.run()
+    feasible = model.getModelStatus() == highspy.HighsModelStatus.kOptimal
+    model.changeColsCost(len(objective), np.arange(len(objective), dtype=np.int32), np.array(objective))
+    return highspy.HighsModelStatus.kUnbounded if feasible else highspy.HighsModelStatus.kInfeasible
 
 
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
