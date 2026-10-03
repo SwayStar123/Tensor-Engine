@@ -21,8 +21,31 @@ import torch
 
 from tests.lean_runner import LEAN_SKIP_REASON
 
-# node ids (file::test, without parameters) of the tests that take more than ~10 s
-SLOW: frozenset[str] = frozenset()
+# node ids (file::test, without parameters) of the tests that take more than ~10 s (measured serially in the full run
+# of the maintenance pass, on a loaded machine; the Lean tests are `lean`, not listed here)
+SLOW = frozenset(f"tests/{name}" for name in (
+    "test_behaviour_dump.py::test_behaviour_matches_golden",
+    "test_claims_adam_batch.py::test_adam_batch_limit",
+    "test_claims_adam_limit.py::test_adam_t_steps_limit",
+    "test_claims_adam_relu.py::test_limit_has_no_atom_at_the_kinks",
+    "test_claims_limits.py::test_gp_kernel_recursion_numeric",
+    "test_claims_limits.py::test_netsor_master_theorem_numeric",
+    "test_claims_muon_limit.py::test_muon_limit_numeric",
+    "test_claims_nonsmooth.py::test_relu_mlp_init_limit_numeric",
+    "test_claims_programs.py::test_degenerate_general_programs_numeric",
+    "test_claims_programs.py::test_transpose_master_theorem_and_gia_numeric",
+    "test_claims_programs.py::test_two_input_mlp_kernel_numeric",
+    "test_coherence.py::test_gradient_rules_follow_the_envelopes_jointly",
+    "test_frontier_replicas.py::test_replica_derives_without_issues",
+    "test_hdit.py::test_couplings_only_where_a_quantity_feeds_several_stacks",
+    "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",
+    "test_hdit.py::test_hdit_stacks_found_by_building_two_depths",
+    "test_hdit.py::test_shared_conditioning_couples_stack_depths",
+    "test_lr_free.py::test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half",
+    "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
+    "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
+    "test_rulecheck_differential.py::test_lean_rule_model_equals_rules_py",
+))
 
 
 def pytest_configure(config):
