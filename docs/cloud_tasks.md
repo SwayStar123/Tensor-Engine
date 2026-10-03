@@ -41,6 +41,16 @@ have landed on master; their brief says so.
     changes it. If it does, explain every changed line.
 - **Tests:** run targeted tests while iterating, then the full `python -m pytest` once at the end (~20-30 min).
   Report the counts in the PR.
+- **Statement quality bar.** Lean checks proofs, not statements. Before opening the PR, review every headline
+  theorem adversarially and put a table in the PR body. For each theorem give:
+  - what it bounds: the executed network, the engine's model, a closed form, or the limit;
+  - its hypotheses, and which of them could fail at a Gaussian init or in real training;
+  - whether its witness is nondegenerate: not a one-point space, not a zero or constant history, not a probability
+    bound that only becomes nontrivial at astronomical width;
+  - whether the prose overstates it.
+
+  If a statement is weak and a stronger one is reachable, prove the stronger one rather than documenting the
+  weakness. If it is not reachable, don't present it as a headline result.
 - **Subagents:** if you can spawn them, workers use Sonnet. Their output is checked by tests and Lean.
 
 ## Wave 1 (start now)
@@ -219,6 +229,86 @@ From todo P1.11a:
 All on CPU.
 - Scope: `walk.py`, `calculus.py` (transform rules only), `tests/test_confinement*.py`,
   `experiments/confinement_null.py`.
+
+## Wave 1b (start once PR #2 is merged on master): strengthen wave 1's weak results
+
+An adversarial statement review of PR #2 (findings 2026-10-03, cloud tasks T1-T4) found headline results that are
+correct but weaker than advertised. These two tasks make them strong. They touch only the areas named, so they can
+run alongside wave 2.
+
+### T13 — The pre-norm stack, strengthened: gradient-based histories, ε = 0 training, depth bounds without 1/ε
+Do the parts in order; your branch may touch the union of their scopes.
+
+#### Part A: HDEPTH for gradient-based histories
+`prenorm_hdepth_from_symmetry` assumes BSym (`Proofs/TrainedDeep/Sym.lean`): every step and grown part must be fixed
+under a flip of W0_B,l. Every gradient-based history breaks that at step 1, so for real training α = ½ still rests on
+HDEPTH (measured κ ≈ 1.0-1.5).
+- Prove HDEPTH / κ = O(1) w.h.p. for the first gradient step (t = 1) from a Gaussian init of the pre-norm stack, by
+  exact Gaussian conditioning or a leave-one-out argument. Then extend to a fixed number of steps t if you can.
+- Restate the α = ½ trained theorem under it, with a witness whose history is the real backprop gradient.
+- If t = 1 fails, find why, and give a counterexample or a sharper hypothesis.
+
+#### Part B: ε = 0 training with HPOS beyond t = 0
+`prenorm_t_steps_eps0` discharges HPOS (norm moments bounded below) only at T = 0. Prove HPOS for t ≥ 1 for small
+enough learning rates and finite T (continuity of the limit moments in η, with an explicit radius), and give a
+nonzero-lr instance.
+
+#### Part C: a depth-uniform bound that is not void
+`prenorm_depth_incoherence` has the constant exp(128·κ0·c0²A²·4γ²/ε), about exp(1e15) at ε = 1e-12.
+- Redo it with the norm-input lower bound ρ (round 5's `prenorm_step_*_scaled`: Jacobian ≤ 2|γ|/ρ) in place of 1/ε.
+- Discharge the backward bound D at α = 1 instead of assuming it.
+- State the constant numerically at a realistic configuration.
+
+#### Part D: Muon with real steps
+The Muon trained-stack theorems' only witness is the zero history. Give a witness with nonzero Newton–Schulz steps,
+ideally of the backprop gradient (then of a fixed matrix, if that is all you can reach). Do the same for the gain
+theorems' Muon part.
+
+Scope: `claims/prenorm_limit.py`, `trained_deep.py`, `trained_stack.py`, their Proofs, and new files.
+
+### T14 — Attention, coefficients and the rule model, strengthened
+Do the parts in order; your branch may touch the union of their scopes.
+
+#### Part A: step 2 as a theorem about the limit
+`attention_step2_closed_form` proves `ring` identities on hand-defined polynomials
+(`Proofs/AttentionLimit/Step2.lean`).
+- Prove that the limit calculus's step-2 score moment (`attnMomStar` at step 2) equals the closed form, so "scores
+  are nonzero at step 2 in the μP limit" is a theorem about the limit object.
+- Reconcile the finite-width gap: 9-15% at η = 1.0, against 1-3% for Monte Carlo of the limit. Is it a finite-n
+  correction, or a model mismatch?
+
+#### Part B: a witness that tests 1/T and the event's mass at real widths
+- **Witness:** `trained_attention_gaussian_witness` uses V = H = T = 2, where the value-independence hypothesis
+  reduces to Jensen. Give a witness at general T (and H ≥ 2) that exercises the 1/T averaging.
+- **Probability bound:** the lower-event bound P(Eᶜ) ≤ … drops below ½ only at N ≈ 2^24. Sharpen it with
+  chi-square tails instead of the crude union bound, so the event has proved mass at realistic widths (N ≤ 4096).
+  State the N where it crosses ½.
+
+#### Part C: query/key independence
+`contract_init_forward` (`Generated/Attention.lean`) assumes the query and key rows are unconditionally independent.
+That fails for the self score, where q and k read the same token. T4 cites it under the conditional reading
+`qk_independence`.
+- Restate it conditionally: independent W_q and W_k given the input, with the self score handled.
+- Fix every reader: the rule, the coefficient certificates and the attention proofs.
+
+#### Part D: the coefficient certificates, strengthened
+- Prove `elementary_sup_bounds` in Lean instead of grid-checking it.
+- Tighten the boxes or intervals where the enclosures are tiny (e.g. `mu[W_o]` ≥ 2.9e-25), so each lower bound is
+  a meaningful constant.
+- Try to reach the remaining 9 of 92.
+- Say precisely, per coefficient, which readings remain assumptions.
+
+#### Part E: close the Python-Lean rule drift
+T5 made `rules.forward` add a grown-part change term for a pretrained weight with a random part. The Lean rule model
+(`Rules/Model.lean`, `Proofs/RuleCheck`) has no such term, and the differential test misses it.
+- Add a behaviour-dump graph with a pretrained random weight; the differential test should fail.
+- Add the term to the model with its soundness proof, so the test passes.
+- Extend `tests/test_rulecheck.py`'s coverage gate so that every branch of a primitive's rule, not just every kind,
+  is exercised by some differential query.
+
+Scope: `claims/attention*.py`, `trained_attention.py`, `coefficients.py`, `coefficient_certificates.py`,
+`tools/coefficient_certificates.py`, `rulecheck.py`, their Proofs, `formal/TensorEngine/Rules/`, `tests/test_rulecheck*.py`,
+`tools/behaviour_dump.py` (to add the graph) and `tests/golden/`.
 
 ## Wave 2 (after `frontier-arch` and the maintenance pass land on master)
 
