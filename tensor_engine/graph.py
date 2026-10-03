@@ -97,6 +97,27 @@ class Op:
     param: Param | None = None
     attrs: dict = field(default_factory=dict)
 
+    # The multiplier convention (the ``factor`` / ``free_axes`` attrs): an op has it only if its builder set
+    # ``factor``; a Mono is a fixed multiplier, None one the engine derives (`Graph.free_scales`).
+    @property
+    def has_factor(self) -> bool:
+        return "factor" in self.attrs
+
+    @property
+    def factor(self):
+        """The op's fixed multiplier (a Mono), or None for a free one; KeyError if the op has no convention."""
+        return self.attrs["factor"]
+
+    @property
+    def is_free_scale(self) -> bool:
+        """A multiplier the engine must derive: a ``factor`` that is None."""
+        return self.has_factor and self.factor is None
+
+    @property
+    def free_axes(self):
+        """The scaling axes a free multiplier may depend on (None: all of them)."""
+        return self.attrs.get("free_axes")
+
 
 # Elementwise nonlinearities by scale class (`activations.ACTIVATIONS`). Homogeneous ones pass any scale
 # through; the others only behave as intended (neither saturated nor linearised) at O(1) inputs.
@@ -254,14 +275,14 @@ class Graph:
             for key, value in op.attrs.items():
                 if isinstance(value, Mono):
                     op.attrs[key] = mapped(value)
-            if "free_axes" in op.attrs and op.attrs["free_axes"] is not None:
-                op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.attrs["free_axes"]) else ()
+            if op.free_axes is not None:
+                op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
         return g
 
     @property
     def free_scales(self) -> list[Op]:
         """Ops carrying a multiplier the engine must derive (``factor=None``)."""
-        return [op for op in self.ops if "factor" in op.attrs and op.attrs["factor"] is None]
+        return [op for op in self.ops if op.is_free_scale]
 
 
 # The op builders (`Graph.linear`, `Graph.norm`, ...) are defined by the primitives (`tensor_engine.primitives`), one

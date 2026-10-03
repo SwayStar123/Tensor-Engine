@@ -193,7 +193,7 @@ class _LPContext(_Channels):
         return self.known.get(op.inputs[0].name, ONE)
 
     def factor(self, op: Op):
-        fixed = op.attrs["factor"]
+        fixed = op.factor
         return fixed if fixed is not None else Affine.var(Var("alpha", op.output.name))
 
 
@@ -328,7 +328,7 @@ def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[
         if p is not None and p.name not in seen and p.name not in late:   # a shared parameter: at its first use
             seen.add(p.name)
             add(p)
-        if "factor" in op.attrs and op.attrs["factor"] is None:
+        if op.is_free_scale:
             order.append(Var("alpha", op.output.name))
         for name in deferred.get(id(op), ()):
             if name not in seen:
@@ -598,7 +598,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
 
     values: dict[Var, dict[str, Fraction]] = {v: {} for v in order}
-    alpha_axes = {Var("alpha", op.output.name): op.attrs.get("free_axes") for op in graph.free_scales}
+    alpha_axes = {Var("alpha", op.output.name): op.free_axes for op in graph.free_scales}
     attained: dict[Var, dict[str, Fraction]] = {}     # stream changes lowered to what the stream's updates attain
 
     def pins(axis: str | dict[str, Fraction]) -> dict[Var, Fraction]:
@@ -617,7 +617,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
                   if v.kind == "sigma" and axis in init_independent_of and v.owner not in steps}
         pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
         for op in graph.free_scales:
-            free_axes = op.attrs.get("free_axes")
+            free_axes = op.free_axes
             if free_axes is not None and axis not in free_axes:
                 pinned[Var("alpha", op.output.name)] = Fraction(0)
         pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
@@ -833,7 +833,7 @@ class _EvalContext(_Channels):
         return x
 
     def factor(self, op: Op) -> Mono:
-        fixed = op.attrs["factor"]
+        fixed = op.factor
         return fixed if fixed is not None else self.factors[op.output.name]
 
 
@@ -900,7 +900,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         if g is not None:
             uses.setdefault(op.param.name, []).append(
                 g + rules.param_activation(op, [acts[t] for t in op.inputs], assumptions,
-                                           ctx.factor(op) if "factor" in op.attrs else ONE))
+                                           ctx.factor(op) if op.has_factor else ONE))
     for name, param in graph.params.items():
         if name not in uses:
             ctx.issues.append(f"parameter {name} does not affect the loss")
@@ -1076,7 +1076,7 @@ def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: d
         if g is None:
             continue
         p = scales[op.param.name] if op.param else None
-        factor = ctx.factor(op) if "factor" in op.attrs else None
+        factor = ctx.factor(op) if op.has_factor else None
         gxs = rules.backward(op, [fwd[t] for t in op.inputs], g, p, factor, ctx.assumptions)
         for i, (t, gx) in enumerate(zip(op.inputs, gxs)):
             gains = repeated.get((id(op), i))

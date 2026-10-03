@@ -187,7 +187,7 @@ class GraphModel(torch.nn.Module):
     def factor(self, op: Op) -> float:
         """The op's fused multiplier: fixed, or derived (relative to the base shape) times the op's base
         value (`Primitive.base_factor`)."""
-        fixed = op.attrs["factor"]
+        fixed = op.factor
         if fixed is not None:
             return fixed.value(self.shape.ratios)
         return of(op).base_factor(op, self.factors[op.output.name], self.ctx)

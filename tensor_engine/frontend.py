@@ -833,9 +833,9 @@ class _Builder:
         # Fuse a constant into the op that just produced x when that op's multiplier scales its whole output
         # (`Primitive.output_factor`: a scaled matmul or linear), as fused kernels do; otherwise add a scale op
         # (a residual's factor scales only its branch).
-        if producer is not None and of(producer).output_factor and producer.attrs.get("factor") is not None \
-                and self.uses(x.tensor) == 0:
-            producer.attrs["factor"] = producer.attrs["factor"] + factor
+        if producer is not None and of(producer).output_factor and producer.has_factor \
+                and producer.factor is not None and self.uses(x.tensor) == 0:
+            producer.attrs["factor"] = producer.factor + factor
             return x
         return Value(self.g.scale(x.tensor, factor, name=n.name), x.axes)
 
