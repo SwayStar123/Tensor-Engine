@@ -107,9 +107,11 @@ class Linear(Primitive):
             over = None                             # not a dim this backward sums over (e.g. a batched group's)
         if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
             # grown part: acts on g like an update acts on x, with the fans swapped
-            if over is not None and structure != Structure.FLAT:
-                # g vanishes outside the active blocks of a routed dim (`Graph.route`): a sum over the active blocks
-                # (a spectral bound, Muon's flat structure, holds for any g and is kept)
+            if over is not None:
+                # g vanishes outside the active blocks of a routed dim (`Graph.route`): a sum over the active blocks,
+                # each block's rows acting on its own gradient (for Muon's flat structure too: the whole matrix's
+                # spectral bound needs g along its top singular directions, which spread over every block, so a
+                # gradient on k of N blocks overlaps them by (k / N)^1/2 and the bound overcounts by (N / k)^1/2)
                 terms += sparse_grown(op, g, p, factor, a, fi, fo - over.size, over.size, op.attrs["support"])
             elif structure == Structure.ALIGNED:      # claims.LINEAR_BACKWARD_ALIGNED
                 terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
