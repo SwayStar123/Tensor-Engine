@@ -410,20 +410,33 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     _check_frozen(graph, zero)
     from .onset import onset                  # (imports solve) structural zeros: an exact zero-init saddle
     onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
-    pretraining = _pretraining(graph, assumptions, init_independent_of, init)
+    pinned_factors: dict[str, Mono] = {}
+    trained_with: dict[str, tuple] = {}
+    pretraining = _pretraining(graph, assumptions, init_independent_of, init, pinned_factors, trained_with)
+    if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
+        from dataclasses import replace
+        structures = {**dict(assumptions.structures), **{name: how for name, (how, _) in trained_with.items()}}
+        ranks = dict(assumptions.update_ranks)
+        for name, (_, rank) in trained_with.items():
+            if rank is None:
+                ranks.pop(name, None)
+            else:
+                ranks[name] = rank
+        assumptions = replace(assumptions, structures=tuple(structures.items()), update_ranks=tuple(ranks.items()))
     fixed = {name: sigma for name, (sigma, _) in pretraining.items() if sigma is not None}
     fixed.update({name: m for name, m in init.items() if isinstance(m, Mono)})
     grown = {name: g for name, (_, g) in pretraining.items()}
     known: dict[str, Mono] = {}
     streams = frozenset(op.output.name for op in graph.ops if primitives.of(op).stream_role == "start")
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
-        derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams)
+        derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
+                            pinned_factors=pinned_factors)
         if derivation.forward == known:
             if streams and _same_scales(derivation, _solve(graph, assumptions, init_independent_of, known, zero,
-                                                           fixed, grown, frozenset())):
+                                                           fixed, grown, frozenset(), pinned_factors=pinned_factors)):
                 streams = frozenset()     # graph order already attains every stream's maximal change: same optimum
             derivation = _solve(graph, assumptions, init_independent_of, known, zero, fixed, grown, streams,
-                                couplings=True)
+                                couplings=True, pinned_factors=pinned_factors)
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
             return derivation
@@ -454,22 +467,34 @@ def _scales(p: Param, sigma, mu, grown=None) -> ParamScales:
     return ParamScales(sigma, None, grown if p.pretrained else None)
 
 
-def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, init) -> dict[str, tuple]:
+def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, init,
+                 factors: dict[str, Mono] | None = None, updates: dict[str, tuple] | None = None) -> dict[str, tuple]:
     """(sigma, grown) of every pretrained parameter (`Graph.freeze(pretrained=...)`): its init and update scales when
     trained, derived on a copy of the graph in which it is trainable (under the optimizer it was trained with, if one
     is declared), every other parameter as declared. The grown part is one update's scale, as for a trained parameter
-    (`ParamScales`): training lasts O(1) steps on the derivation's axes."""
+    (`ParamScales`): training lasts O(1) steps on the derivation's axes.
+
+    ``factors``: filled with the derived value of every pretrained free multiplier (``Graph.freeze`` of its output
+    tensor), from the same derivation as the parameters frozen alongside it. ``updates``: filled with the (matrix-update
+    structure, rank cap) each pretrained parameter was trained under, which is the structure its grown part acts with."""
     import copy
-    groups: dict[int, list[str]] = {}
+    groups: dict[int, tuple[list[str], list[str]]] = {}
     for name, p in graph.params.items():
         if not p.trainable and p.pretrained:
-            groups.setdefault(id(p.pretrained), []).append(name)
+            groups.setdefault(id(p.pretrained), ([], []))[0].append(name)
+    for op in graph.free_scales:
+        if op.attrs.get("pretrained"):
+            groups.setdefault(id(op.attrs["pretrained"]), ([], []))[1].append(op.output.name)
     result = {}
-    for names in groups.values():
+    for names, multipliers in groups.values():
         pre = copy.deepcopy(graph)
-        how = pre.params[names[0]].pretrained
+        how = pre.params[names[0]].pretrained if names else next(
+            op.attrs["pretrained"] for op in pre.free_scales if op.output.name == multipliers[0])
         for name in names:
             pre.params[name].trainable, pre.params[name].pretrained = True, None
+        for op in pre.free_scales:
+            if op.output.name in multipliers:
+                del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
         d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
         for name in names:
@@ -478,6 +503,15 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
                 raise DerivationError(f"pretrained {name}: its trained scales ({r.sigma}, {r.mu}) are not single power "
                                       "laws (coupled axes); not supported")
             result[name] = (r.sigma, r.mu)
+            if updates is not None:
+                updates[name] = (dict(d.assumptions.structures).get(name, d.assumptions.update_alignment),
+                                 dict(d.assumptions.update_ranks).get(name))
+        for name in multipliers:
+            if not isinstance(d.factors[name], Mono):
+                raise DerivationError(f"pretrained multiplier {name}: its derived value {d.factors[name]} is not a "
+                                      "single power law (coupled axes); not supported")
+            if factors is not None:
+                factors[name] = d.factors[name]
     return result
 
 
@@ -500,7 +534,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
-           couplings: bool = False) -> Derivation:
+           couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
     rows = _build(graph, assumptions, known, zero, grown)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
@@ -515,9 +549,12 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             # several axes growing together: init scales keep their per-axis solutions, and so
             # do multipliers restricted to some of the axes (otherwise the solve could move one
             # axis's scaling into an init or a multiplier restricted to another axis), and stream changes
-            return {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
-                    if v.kind in ("sigma", "S")
-                    or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
+            pinned = {v: sum(w * values[v].get(a, Fraction(0)) for a, w in axis.items()) for v in order
+                      if v.kind in ("sigma", "S")
+                      or (v.kind == "alpha" and alpha_axes[v] is not None and not set(axis) <= set(alpha_axes[v]))}
+            pinned.update({Var("alpha", name): sum(w * m.get(a) for a, w in axis.items())
+                           for name, m in (pinned_factors or {}).items()})
+            return pinned
         # init_independent_of fixes init scales, not multipliers: a parameter acting as a multiplier (e.g. a
         # normalised residual's learned step, `Primitive.param_is_multiplier`) stays free
         steps = {op.param.name for op in graph.ops
@@ -529,6 +566,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             free_axes = op.attrs.get("free_axes")
             if free_axes is not None and axis not in free_axes:
                 pinned[Var("alpha", op.output.name)] = Fraction(0)
+        pinned.update({Var("alpha", name): m.get(axis) for name, m in (pinned_factors or {}).items()})   # pretrained
         pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
         return pinned
 

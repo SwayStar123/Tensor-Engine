@@ -176,13 +176,26 @@ class Graph:
         ``pretrained`` True (or the optimizer descriptor they were trained with, if not the one being derived for):
         frozen after training, so each carries the grown part (accumulated updates) training gave it; the
         derivation reads its init and update scales from the same graph with these parameters trained
-        (`solve.derive`)."""
-        unknown = [n for n in names if n not in self.params]
+        (`solve.derive`).
+
+        A name may also be the output tensor of a free multiplier (``graph.scale(x)`` without a factor): of a
+        pretrained network it is part of the function, so it is pinned to the value the pretraining derivation gives it
+        (same group as the parameters frozen with the same ``pretrained``), not re-derived for the fine-tuning graph.
+        A multiplier has no fresh frozen state (it is derived either way), so this needs ``pretrained``."""
+        multipliers = {op.output.name: op for op in self.free_scales}
+        unknown = [n for n in names if n not in self.params and n not in multipliers]
         if unknown:
             raise ValueError(f"unknown parameters {unknown}")
+        bare = [n for n in names if n not in self.params and not pretrained]
+        if bare:
+            raise ValueError(f"{bare} are free multipliers: freezing one pins it to its pretraining derivation, "
+                             "so pass pretrained=")
         for n in names:
-            self.params[n].trainable = False
-            self.params[n].pretrained = pretrained or None
+            if n in self.params:
+                self.params[n].trainable = False
+                self.params[n].pretrained = pretrained or None
+            if n in multipliers and pretrained:
+                multipliers[n].attrs["pretrained"] = pretrained
 
     def loss(self, logits: Tensor) -> None:
         """Mark a tensor as feeding a loss (e.g. cross-entropy) with O(1) sensitivity."""

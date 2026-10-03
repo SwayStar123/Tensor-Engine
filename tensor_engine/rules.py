@@ -250,8 +250,19 @@ def _product_delta(a, da, b, db, gain: Mono) -> list:
 # ----- rules: dispatched to the op's primitive ------------------------------------------------------------------
 
 def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
-    """Terms of the output's scale at init (their max), from the inputs' scales ``xs`` (`Primitive.forward`)."""
-    return primitives.of(op).forward(op, xs, p, ctx)
+    """Terms of the output's scale at init (their max), from the inputs' scales ``xs`` (`Primitive.forward`).
+
+    A pretrained frozen weight (`Param.pretrained`: random init sigma, no update, a grown part: trained, then frozen)
+    is already random + grown at the start of fine-tuning. The primitive's forward reads its random part (and a
+    zero-init weight's grown part, `LINEAR_ZERO_INIT_GROWN`); the grown part of a random one acts on the input as an
+    update of that size would, which is the primitive's change rule for a live update (mu = grown) with the input
+    unchanged (sigma stays: some rules read it, e.g. a norm's gain).
+    (A trainable weight's ``grown`` is what its updates will add, not part of its init: ``mu`` is set.)"""
+    primitive = primitives.of(op)
+    terms = primitive.forward(op, xs, p, ctx)
+    if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
+        terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx)
+    return terms
 
 
 def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> list:
