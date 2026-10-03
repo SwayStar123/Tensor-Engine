@@ -28,6 +28,9 @@ import torch.nn.functional as F
 
 from tensor_engine.activations import bounded_decay
 from tensor_engine.primitives.delta_rule import delta_rule
+from tensor_engine.primitives.depth_push import depth_push
+from tensor_engine.primitives.depth_read import depth_read
+from tensor_engine.primitives.depth_stack import depth_stack
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 from tensor_engine.primitives.shortconv import short_conv
@@ -160,16 +163,57 @@ class K3Block(nn.Module):
         return x
 
 
-class KimiK3(nn.Module):
-    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256):
+class AttnResLayer(nn.Module):
+    """A layer whose two sublayers each read the depth stack and the block's partial sum (Block AttnRes, K3 Eq. 8-10:
+    a zero-initialised pseudo-query per read, softmax over RMSNorm'd sources, values the raw sums)."""
+
+    def __init__(self, d: int, mixer: nn.Module, experts: int):
         super().__init__()
+        self.q_mixer, self.q_moe = nn.Parameter(torch.zeros(d)), nn.Parameter(torch.zeros(d))
+        self.norm1, self.mixer, self.norm2, self.moe = nn.RMSNorm(d), mixer, nn.RMSNorm(d), LatentMoE(d, experts)
+
+    def forward(self, stack, partial):
+        y = self.mixer(self.norm1(depth_read(stack, self.q_mixer, partial)))
+        partial = y if partial is None else partial + y
+        return partial + self.moe(self.norm2(depth_read(stack, self.q_moe, partial)))
+
+
+class K3AttnResBlock(nn.Module):
+    """One AttnRes block: 3 KDA layers and a Gated-MLA layer adding into the block's partial sum, pushed at the end."""
+
+    def __init__(self, d: int, experts: int):
+        super().__init__()
+        self.layers = nn.ModuleList([AttnResLayer(d, KDA(d), experts) for _ in range(3)]
+                                    + [AttnResLayer(d, GatedMLA(d), experts)])
+
+    def forward(self, stack):
+        partial = None
+        for layer in self.layers:
+            partial = layer(stack, partial)
+        return depth_push(stack, partial)
+
+
+class KimiK3(nn.Module):
+    """``attnres``: Block Attention Residuals (K3); else a plain pre-norm residual stream."""
+
+    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256, attnres: bool = True):
+        super().__init__()
+        self.attnres = attnres
         self.embed = nn.Embedding(vocab, width)
-        self.blocks = nn.ModuleList([K3Block(width, experts) for _ in range(depth)])
+        block = K3AttnResBlock if attnres else K3Block
+        self.blocks = nn.ModuleList([block(width, experts) for _ in range(depth)])
+        if attnres:
+            self.q_out = nn.Parameter(torch.zeros(width))
         self.norm = nn.RMSNorm(width)
         self.head = nn.Linear(width, vocab, bias=False)
 
     def forward(self, idx):
         x = self.embed(idx)
+        if self.attnres:
+            stack = depth_stack(x)
+            for block in self.blocks:
+                stack = block(stack)
+            return self.head(self.norm(depth_read(stack, self.q_out, None)))
         for block in self.blocks:
             x = block(x)
         return self.head(self.norm(x))

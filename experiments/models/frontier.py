@@ -12,4 +12,7 @@ REPLICAS = {
     "deepseek_v4": Replica(lambda width, depth, experts: DeepSeekV4(width, depth, experts), 64, AXES, DEFAULTS),
     "deepseek_v41": Replica(lambda width, depth, experts: DeepSeekV41(width, depth, experts), 64, AXES, DEFAULTS),
     "kimi_k3": Replica(lambda width, depth, experts: KimiK3(width, depth, experts), 64, AXES, DEFAULTS),
+    # the same with a plain pre-norm residual stream instead of Block AttnRes (for comparison)
+    "kimi_k3_residual": Replica(lambda width, depth, experts: KimiK3(width, depth, experts, attnres=False), 64, AXES,
+                                DEFAULTS),
 }
