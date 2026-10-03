@@ -502,7 +502,9 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
             p.grad = torch.randn(p.shape, generator=gen, dtype=p.dtype)
         opt.step()
         opt.t0, opt.eta0 = None, None                        # keep measuring after a (spurious) trigger
-        if opt.t % opt.check_every == 0 and opt.t >= opt.window:
+        # the stationary formula below holds once the first steps are over: windows from step check_every on (the
+        # window from step 0, which the shipped null models with Adam's early steps, `adam_noise`, is checked below)
+        if opt.t % opt.check_every == 0 and opt.t >= opt.window + opt.check_every:
             past = next((snap for s, snap in opt.snapshots if s == opt.t - opt.window), None)
             if past is None:
                 continue
@@ -515,3 +517,9 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     assert len(ratios) >= 10
     assert abs(r.mean().item() - 1) < 0.1                    # calibrated to a few % (bias -0.44% measured at D = 1e5)
     assert r.std().item() < 3 * math.sqrt(2 / D_eff)          # the Gaussian model's spread is not exceeded by much
+    # the shipped statistic (its null follows the steps from the init, first window from step first_start) is
+    # calibrated from its first check (measured: 0.995 at the window from step 0, where the stationary formula gives 0.74)
+    shipped = torch.tensor([s for _, s, _ in opt.checks], dtype=torch.float64)
+    assert opt.checks[0][0] == opt.window + opt.first_start
+    assert abs(shipped.mean().item() - 1) < 0.02
+    assert ((shipped - 1).abs() < torch.tensor([3 * sp for _, _, sp in opt.checks])).all()
