@@ -18,6 +18,7 @@ R^d with the batch-mean logistic loss (1/B) sum_b log(1 + exp(-y_b f(x_b))) by t
 from __future__ import annotations
 
 import math
+from functools import partial
 
 import numpy as np
 import torch
@@ -29,11 +30,10 @@ from tensor_engine.claims import (ADAM_BATCH_EXECUTED, ADAM_BATCH_GRADIENT, ADAM
                                   ADAM_BATCH_TANH_LOGISTIC)
 from tensor_engine.torch_optim import EngineOptimizer
 
+from .adam_programs import BETAS, D, EPS0, ETA, T, adam_hist, groups, outer_avg, outer_avg_T
 from .models import mlp
 from .tp_helpers import _limit_m
 
-D = torch.float64
-ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 2
 B, DIM = 2, 2                                     # batch size, input dimension
 XS = ((1.0, 0.5), (-0.4, 1.2))                    # the training inputs x_b
 YS = (1.0, -1.0)                                  # labels: loss_b(f) = log(1 + exp(-y_b f))
@@ -45,45 +45,15 @@ def _fns(lib):
     return tanh, (lambda v: 1 - tanh(v) ** 2), (lambda b, f: -YS[b] / (1.0 + math.exp(YS[b] * f)))
 
 
-def _adam_hist(hist, lib, eps=EPS0, betas=BETAS):
-    """`Programs.AdamMlp.adS`: the shipped update after len(hist) steps from the gradient history."""
-    b1, b2 = betas
-    t = len(hist)
-    m = sum((1 - b1) * b1 ** (t - 1 - r) * g for r, g in enumerate(hist))
-    w = sum((1 - b2) * b2 ** (t - 1 - r) * g * g for r, g in enumerate(hist))
-    sqrt = torch.sqrt if lib is torch else np.sqrt
-    return (m / (1 - b1 ** t)) / (sqrt(w / (1 - b2 ** t)) + eps)
-
-
 def _prods(a_hist, b_hist, lib, i0, i1):
     """The batch-mean gradient history of the entries (rows i0:i1, all columns): (1/B) sum_b a_(r,b) (x) b_(r,b)."""
     outer = torch.outer if lib is torch else np.outer
     return [sum(outer(a[bb][i0:i1], b[bb]) for bb in range(B)) / B for a, b in zip(a_hist, b_hist)]
 
 
-def _uf(prods, lib):
-    """Uf_t: sum_(s<t) adS((prods_r)_(r<=s))."""
-    return sum(_adam_hist(prods[:s + 1], lib) for s in range(len(prods)))
-
-
-def _outer_avg(a_hist, b_hist, x, lib, block=1024):
-    """y_i = (1/N) sum_j Uf(P_i,j) x_j, blockwise over i (forward use)."""
-    if not a_hist:
-        return 0.0 * x
-    N = x.shape[0]
-    parts = [_uf(_prods(a_hist, b_hist, lib, i0, i0 + block), lib) @ x / N for i0 in range(0, N, block)]
-    return torch.cat(parts) if lib is torch else np.concatenate(parts)
-
-
-def _outer_avg_T(a_hist, b_hist, x, lib, block=1024):
-    """y_j = (1/N) sum_l Uf(P_l,j) x_l, blockwise over l (transposed use)."""
-    if not a_hist:
-        return 0.0 * x
-    N = x.shape[0]
-    acc = 0.0
-    for l0 in range(0, N, block):
-        acc = acc + _uf(_prods(a_hist, b_hist, lib, l0, l0 + block), lib).T @ x[l0:l0 + block]
-    return acc / N
+# the outer events over the batch-mean gradient histories (forward use, transposed use)
+_outer_avg = partial(outer_avg, prods=_prods)
+_outer_avg_T = partial(outer_avg_T, prods=_prods)
 
 
 def _f(p):
@@ -137,10 +107,10 @@ def _steps(g, m, lib, cache=None):
                                                                   [st[r]["x1"] for r in range(t)], s["dd"][b], lib))
             s["d1"][b] = g[_b(p)] - ETA * s["yB"][b]
         gv.append(sum(dl(b, s["f"][b]) * act(s["h2"][b]) for b in range(B)) / B)
-        vsum = vsum + _adam_hist(gv, lib)
+        vsum = vsum + adam_hist(gv, lib)
         for j in range(DIM):
             gu[j].append(sum(s["d1"][b] * dact(s["h1"][b]) * XS[b][j] for b in range(B)) / B)
-        hh = [hh[j] - ETA * _adam_hist(gu[j], lib) for j in range(DIM)]
+        hh = [hh[j] - ETA * adam_hist(gu[j], lib) for j in range(DIM)]
         t += 1
 
 
@@ -200,10 +170,10 @@ def _batch_loss(fs):
     return sum(torch.log1p(torch.exp(-y * f)) for y, f in zip(YS, fs)) / B
 
 
-def _train(U, W, v, groups):
+def _train(U, W, v, group_list):
     """T steps of the shipped optimizer on the batch-mean loss; returns f_(t,b), h1_(t,b) and v_t for t = 0..T."""
     params = [p.clone().requires_grad_(True) for p in (U, W, v)]
-    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(groups, params)], betas=BETAS)
+    opt = EngineOptimizer([dict(g, params=[p], direction="adam") for g, p in zip(group_list, params)], betas=BETAS)
     fs, h1s, vs = [], [], []
     for t in range(T + 1):
         h1, f = _net(*params)
@@ -216,11 +186,6 @@ def _train(U, W, v, groups):
         _batch_loss(f).backward()
         opt.step()
     return fs, h1s, vs
-
-
-def _groups(n):
-    return [{"lr": ETA, "eps": EPS0 / n}, {"lr": ETA / math.sqrt(n), "eps": EPS0 / (n * math.sqrt(n))},
-            {"lr": ETA, "eps": EPS0 / n}]
 
 
 def test_claims_have_no_exponent_reading():
@@ -236,7 +201,7 @@ def test_executed_program_is_the_shipped_adam_run():
     gen = torch.Generator().manual_seed(3)
     g, m, W0 = _run_exec(n, gen)
     U = torch.stack([g[j] for j in range(DIM)], dim=1)
-    fs, h1s, vs = _train(U, W0, g[DIM], _groups(n))
+    fs, h1s, vs = _train(U, W0, g[DIM], groups(n))
     st = _steps(g, m, torch)
     for t in range(T + 1):
         for b in range(B):
@@ -290,14 +255,13 @@ def test_engine_adam_rules_are_this_network():
     U = torch.randn(n, DIM, generator=gen, dtype=D)
     W = torch.randn(n, n, generator=gen, dtype=D)
     v = torch.randn(n, generator=gen, dtype=D)
-    ref_f, _, _ = _train(U, W, v, _groups(n))
+    ref_f, _, _ = _train(U, W, v, groups(n))
     # the engine's gauge: w_in = U, w_h = W/sqrt(n) (init n^-1/2), w_out = v/n (init 1/n), no multipliers
     params = [U.clone().requires_grad_(True), (W / math.sqrt(n)).requires_grad_(True),
               (v / n).reshape(1, n).requires_grad_(True)]
-    groups = [{"params": [params[0]], "lr": ETA * val(rules["W_in"].lr, n), "eps": EPS0 * val(rules["W_in"].eps, n)},
-              {"params": [params[1]], "lr": ETA * val(rules["W_h1"].lr, n), "eps": EPS0 * val(rules["W_h1"].eps, n)},
-              {"params": [params[2]], "lr": ETA * val(rules["W_out"].lr, n), "eps": EPS0 * val(rules["W_out"].eps, n)}]
-    opt = EngineOptimizer([dict(g, direction="adam") for g in groups], betas=BETAS)
+    engine_groups = [{"params": [params[i]], "lr": ETA * val(rules[name].lr, n), "eps": EPS0 * val(rules[name].eps, n)}
+                     for i, name in enumerate(("W_in", "W_h1", "W_out"))]
+    opt = EngineOptimizer([dict(g, direction="adam") for g in engine_groups], betas=BETAS)
     for t in range(T + 1):
         fs = []
         for x in XS:
