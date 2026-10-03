@@ -61,15 +61,49 @@ ENVELOPE_CERTIFICATE = Claim(
 """,
 )
 
-CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE)
+UNIQUENESS_CERTIFICATE = Claim(
+    name="uniqueness_certificate",
+    used_by=("uniqueness.analyse (order independence, competing objectives, unbounded objectives and face bounds of "
+             "each lexicographic solve), certified per derivation by claims.solver_certificates"),
+    statement=("What `Solver.uniqueOk` (exact `Rat` arithmetic) certifies about one lexicographic solve u.lp, whose "
+               "pins are fixed throughout and whose engine point is x*. (i) u.lp passes `Solver.check`: x* is the "
+               "lexicographic maximum in the engine's order. (ii) Each `independent` step (multipliers y >= 0, "
+               "checked as a `check` step with only the pins fixed) bounds its objective over every feasible point "
+               "agreeing with x* on the pins by x*'s value, whatever the other objectives do: that objective is at "
+               "its maximum alone. (iii) Each `witness` is a feasible point agreeing with x* on the pins that "
+               "exceeds x* on its target: then every priority order that maximises the target first ends strictly "
+               "above x* on it (for any lexicographic maximum agreeing with x* on the pins), so the engine's "
+               "order decides that objective. (iv) Each `ray` (form . d <= 0 on every row, d = 0 on the pins, "
+               "d_t > 0) shows its target unbounded above with only the pins fixed. (v) Each `face` bound "
+               "(multipliers, checked with the pins and every objective fixed) bounds a linear form over the "
+               "lexicographic optimal face by its value at x*; two bounds per reported quantity (the form and its "
+               "negation) pin it to one value. (vi) Every objective is independent or witnessed. Corollary "
+               "(order-free): if there are no witnesses, then every objective is independent, and every priority "
+               "order over the objectives has x* as its lexicographic maximum, and every lexicographic maximum of "
+               "any such order that agrees with x* on the pins has x*'s values on those objectives. Certified per "
+               "derivation: every `_solve_axis` call of `derive`'s final `_solve`. Not covered: the alternatives' "
+               "own optimality for their orders (the witnesses are only feasible points; Python checks the "
+               "alternatives with `solver_certificates.verify`), the effects of the alternatives on the "
+               "derivation's tensors (`solve.evaluate`, not an LP), the lowest values of the `ranges` over all "
+               "orders (only those attained by the alternatives are reported), and the objectives that are not "
+               "variables of the solve."),
+    terms=(),
+    lean_identity="""
+∀ u : Solver.Uniqueness, Solver.uniqueOk u = true → u.Sound
+""",
+)
+
+CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CERTIFICATE)
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.solver_certificates.CERTIFIED; `Solver.<Name>.lex_max` applies `lp_certificate` to its certificates,
-# `Solver.<Name>.envelopes_exact` applies `envelope_certificate` to its envelope rules)
+# `Solver.<Name>.envelopes_exact` applies `envelope_certificate` to its envelope rules, `Solver.<Name>.unique`
+# applies `uniqueness_certificate` to its uniqueness data)
 EXTRA_THEOREMS: tuple[str, ...] = tuple(
     f"Solver.{name}.{theorem}"
-    for name in ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam")
-    for theorem in ("lex_max", "envelopes_exact"))
+    for name in ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
+                 "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam")
+    for theorem in ("lex_max", "envelopes_exact", "unique"))
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

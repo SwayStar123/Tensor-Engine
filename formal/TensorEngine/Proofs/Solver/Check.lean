@@ -124,4 +124,96 @@ def envelopeOk (cs : List Certificate) (e : EnvelopeRule) : Bool :=
     | some c => c.order.contains s.2.1 && envValue e s.2.2 == c.at s.2.1
     | none => false
 
+/-! ### Uniqueness (`claims.solver_certificates`: order independence and face uniqueness)
+
+The engine's priority order picks `x*` among the points of one solve (`lp`). Does the order matter?
+`independent`: objectives whose maximum over the pinned feasible set, the other objectives free, is their value in
+`x*` (a `Step` checked with only the pins fixed); if every objective is one, no priority order gives a different
+answer. `witnesses`: the other objectives compete with some earlier one: a feasible point agreeing with `x*` on the
+pins beats `x*` on the target, so an order maximising it first ends above `x*`. `rays`: some of those are unbounded
+alone (a recession direction). `face`: bounds on linear forms over the lexicographic optimal face (the pins and
+every objective fixed at `x*`), two per reported quantity (its form and the negation): min = max there. Soundness:
+`uniqueness_certificate_identity_holds` (Proofs/Solver.lean). -/
+
+/-- Objective `target` can exceed `x*`: a point (by variable index; missing entries are 0). -/
+structure Witness where
+  target : Nat
+  point : List Rat
+
+/-- Objective `target` is unbounded with only the pins fixed: a direction (by variable index). -/
+structure Ray where
+  target : Nat
+  dir : List Rat
+
+/-- An upper bound on a linear form, certified by dual multipliers (row index, `y_r ≥ 0`). -/
+structure Bound where
+  form : Form
+  dual : List (Nat × Rat)
+
+/-- The uniqueness data of one lexicographic solve. -/
+structure Uniqueness where
+  lp : Certificate
+  independent : List Step
+  witnesses : List Witness
+  rays : List Ray
+  face : List Bound
+
+/-- A point given as a list, as a function of the variable index. -/
+def pointAt (p : List Rat) (i : Nat) : Rat := p.getD i 0
+
+/-- `Σ y_r row_r - form` vanishes off `fixed`, and the resulting bound on the form is at most its value at `x`. -/
+def boundOk (rows : List Row) (fixed : List Nat) (x : Nat → Rat) (b : Bound) : Bool :=
+  let f := normalize (combine rows b.dual ++ b.form.map fun e => (e.1, -e.2))
+  b.dual.all (fun d => decide (0 ≤ d.2)) &&
+    f.all (fun e => fixed.contains e.1 || e.2 == 0) &&
+    decide (dualBound rows b.dual - eval f x ≤ eval b.form x)
+
+/-- The witness point satisfies every row, agrees with `x*` on the pins, and beats `x*` on its target. -/
+def witnessOk (c : Certificate) (w : Witness) : Bool :=
+  c.rows.all (fun r => decide (eval r.form (pointAt w.point) ≤ r.bound)) &&
+    c.pins.all (fun j => pointAt w.point j == c.at j) &&
+    decide (c.at w.target < pointAt w.point w.target)
+
+/-- The direction keeps every row (`form · d ≤ 0`), moves no pin, and raises its target. -/
+def rayOk (c : Certificate) (r : Ray) : Bool :=
+  c.rows.all (fun row => decide (eval row.form (pointAt r.dir) ≤ 0)) &&
+    c.pins.all (fun j => pointAt r.dir j == 0) &&
+    decide (0 < pointAt r.dir r.target)
+
+/-- `lp` checks; every independent step holds with only the pins fixed; every witness, ray and face bound checks;
+and every objective of `lp` is classified (independent or witnessed). -/
+def uniqueOk (u : Uniqueness) : Bool :=
+  check u.lp &&
+    u.independent.all (stepOk u.lp.rows u.lp.pins u.lp.at) &&
+    u.witnesses.all (witnessOk u.lp) &&
+    u.rays.all (rayOk u.lp) &&
+    u.face.all (boundOk u.lp.rows (u.lp.pins ++ u.lp.order) u.lp.at) &&
+    u.lp.order.all (fun t => u.independent.any (·.target == t) || u.witnesses.any (·.target == t))
+
+/-- What `uniqueOk` certifies (over the reals; `xs` is `x*`). -/
+def Uniqueness.Sound (u : Uniqueness) : Prop :=
+  let xs : Nat → ℝ := fun i => ((u.lp.at i : ℚ) : ℝ)
+  -- the engine's point is the lexicographic maximum in its order
+  LexMax u.lp.rows u.lp.pins u.lp.order xs ∧
+  -- (a) each independent objective: its maximum with only the pins fixed is its value in x*
+  (∀ s ∈ u.independent, ∀ x : Nat → ℝ, Feasible u.lp.rows x → (∀ j ∈ u.lp.pins, x j = xs j) →
+      x s.target ≤ xs s.target) ∧
+  -- (a) fails for each witness: any order maximising its target first ends above x*
+  (∀ w ∈ u.witnesses, ∀ (rest : List Nat) (y : Nat → ℝ), LexMax u.lp.rows u.lp.pins (w.target :: rest) y →
+      (∀ j ∈ u.lp.pins, y j = xs j) → xs w.target < y w.target) ∧
+  -- each ray: its target is unbounded with only the pins fixed
+  (∀ r ∈ u.rays, ∀ M : ℝ, ∃ x : Nat → ℝ, Feasible u.lp.rows x ∧ (∀ j ∈ u.lp.pins, x j = xs j) ∧
+      M < x r.target) ∧
+  -- (b) each face bound holds over the lexicographic optimal face
+  (∀ b ∈ u.face, ∀ x : Nat → ℝ, Feasible u.lp.rows x → (∀ j ∈ u.lp.pins ++ u.lp.order, x j = xs j) →
+      evalR b.form x ≤ evalR b.form xs) ∧
+  -- every objective is classified
+  (∀ t ∈ u.lp.order, (∃ s ∈ u.independent, s.target = t) ∨ (∃ w ∈ u.witnesses, w.target = t)) ∧
+  -- (a) for every objective: every priority order over them has x* as its lexicographic maximum, and every
+  -- lexicographic maximum agreeing with x* on the pins has x*'s values
+  (u.witnesses = [] → ∀ order : List Nat, (∀ t ∈ order, t ∈ u.lp.order) →
+      LexMax u.lp.rows u.lp.pins order xs ∧
+        ∀ y : Nat → ℝ, LexMax u.lp.rows u.lp.pins order y → (∀ j ∈ u.lp.pins, y j = xs j) →
+          ∀ t ∈ order, y t = xs t)
+
 end TensorEngine.Solver

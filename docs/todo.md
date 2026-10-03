@@ -201,6 +201,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     the stream's ratio;
   - attention-probability dropout (mask on the softmax output: its noise averages over keys) and its seq-length
     rule.
+- ~~**P0.7.5 Is the parameterization unique?**~~ (done 2026-10-03: `tensor_engine/uniqueness.py` (`report`,
+  `undetermined`), uniqueness certificates in `claims/solver_certificates.py`, Lean `uniqueness_certificate` +
+  `Solver.<Name>.unique` for 10 derivations; draft findings `docs/findings_uniqueness_draft.md`). Answer: no. Face
+  uniqueness holds but is vacuous (every reported exponent is an objective), and order independence fails in every
+  single-axis solve. Width: a rescaling gauge between consecutive layers (upstream first = "hidden tensors Θ(1)").
+  Depth: α = 1 vs α = ½ is the order block-mu-before-multiplier ("blocks not lazy"). Open:
+  - state both implicit desiderata explicitly (nondegeneracy lower bounds; branch non-laziness) and re-certify;
+  - `derive` should flag undetermined objectives (or record the order's choice in `Derivation.stated`);
+  - explain GQA's determined attention multiplier on depth alone, and nGPT's bounded `sigma[unembed]` width
+    trade-off.
 - `constants.gaussian_mean` / `act_rms` (120-node Gauss–Hermite) are inaccurate for input_rms ≳ 4: kinks at scale 1/r
   fall between nodes (r = 10: act_rms('tanh')² = 0.954 above the proved bound 0.930, true 0.921; E tanh'² 0.0095 below
   the proved bound 0.0499). Unit scaling calls them at rms ≈ 1 (error ~1e-10), so nothing current is affected; use a

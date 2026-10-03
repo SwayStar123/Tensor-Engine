@@ -58,7 +58,8 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
                      tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
-                     logit_scale: bool = False, pos_embed: bool = False, modern: bool = False) -> Graph:
+                     logit_scale: bool = False, pos_embed: bool = False, modern: bool = False,
+                     kv_groups: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -72,6 +73,9 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``pos_embed``: a learned absolute position embedding added to the token embedding.
     ``modern``: RoPE on q and k (after QK-norm) and a SwiGLU MLP, as in Llama / Qwen3 / OLMo2
     (RMSNorm and no biases are the defaults).
+    ``kv_groups``: grouped-query attention: K and V are projected to a fixed number of kv heads and repeated to the
+    query heads (``Graph.expand``, as `repeat_interleave` in tests/torch_models.py `LlamaBlock`). With ``scale_heads``
+    (the default) the repetition factor grows with width (GQA-muP's growing-repetition case, tests/references.py).
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
@@ -91,7 +95,13 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
         x = g.add(x, g.linear(positions, d, "pos_embed"), "embed+pos")
     h = g.stream(g.norm(x, "embed_norm", gain=False) if normalized else x, "stream", depth=Mono.of(depth=1))
     a = h if normalized else g.norm(h, "ln_attn")
-    q, k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    q = lin(a, (heads, head_dim), "W_q")
+    if kv_groups:
+        kv_heads = g.dim("kv_heads")
+        k = g.expand(lin(a, (kv_heads, head_dim), "W_k"), (heads, head_dim), "k_rep")
+        v = g.expand(lin(a, (kv_heads, head_dim), "W_v"), (heads, head_dim), "v_rep")
+    else:
+        k, v = (lin(a, (heads, head_dim), f"W_{c}") for c in "kv")
     if qk_norm:
         q = g.norm(q, "q_norm", over=(head_dim,), gain_dims=(head_dim,))
         k = g.norm(k, "k_norm", over=(head_dim,), gain_dims=(head_dim,))

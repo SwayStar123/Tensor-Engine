@@ -5,7 +5,8 @@ certified derivations, every lexicographic solve of `derive`'s final `_solve` ge
 (point + dual multipliers); Lean's kernel checks them (formal/TensorEngine/Proofs/Solver/<Name>.lean, built by
 `tests/test_claims.py -k Solver`). Here: the files are current, every certificate verifies in exact arithmetic,
 the certified optima are the engine's (per solve, and `derive`'s returned rules, envelopes included, along each
-solved axis or ray), perturbed certificates are rejected, and the certifier catches rounding errors."""
+solved axis or ray), perturbed certificates are rejected, and the certifier catches rounding errors. The uniqueness
+data (order independence, trade-offs, face bounds) is checked in tests/test_uniqueness.py."""
 import re
 from fractions import Fraction
 
@@ -38,11 +39,12 @@ def test_every_certified_derivation_is_proved_in_lean():
     """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
     proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
     assert solver.EXTRA_THEOREMS == tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
-                                          for theorem in ("lex_max", "envelopes_exact"))
+                                          for theorem in ("lex_max", "envelopes_exact", "unique"))
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
         assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ c ∈ Solver\.{name}\.certificates,", proofs)
         assert re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,", proofs)
+        assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
@@ -97,9 +99,10 @@ def test_envelope_rules_reproduce_the_certified_solves():
         first, *rest = env.rule.terms
         moved = Envelope(env.rule.kind, (first + Mono.of(positions=F(1, 8)), *rest))
         assert sc.verify_envelope(sc.EnvelopeRule(env.var, moved, env.axes, env.samples), certs)
-    for name in CERTIFIED:
-        if name != "MlpPositionsAdam":
-            assert sc.envelope_rules(CERTS[name][1], CERTS[name][2]) == []
+    with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(CERTS[name][1], CERTS[name][2])}
+                      for name in CERTIFIED}
+    assert with_envelopes == {name: {"mu[W_h]", "mu[W_out]"} if name == "MlpPositionsAdam" else set()
+                              for name in CERTIFIED}
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
