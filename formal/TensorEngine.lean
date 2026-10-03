@@ -47,3 +47,4 @@ import TensorEngine.Axioms.TrainedAttention
 import TensorEngine.Axioms.PreNormLimit
 import TensorEngine.Axioms.AttentionHeads
 import TensorEngine.Axioms.TrainedStack
+import TensorEngine.Axioms.AdamPositions

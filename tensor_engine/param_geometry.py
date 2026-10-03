@@ -35,12 +35,17 @@ def is_lookup_input(t) -> bool:
 class ParamGeometry:
     """``fan_in`` / ``fan_out``: the fans' sizes as exponents over the scaling axes (fan-in ONE for a vector);
     ``input_norm``: "ℓ1" (some use reads one-hot / position-index data) or "RMS"; ``vector``: no fan-in;
-    ``lookup_only``: every use is a column lookup in the stored orientation."""
+    ``lookup_only``: every use is a column lookup in the stored orientation; ``uses``: how many independent
+    per-step terms (batch x sequence positions, summed over the parameter's uses; upper bound = the largest use's
+    count when axes are comparable) its gradient is a sum of, as an exponent over the scaling axes. Linearly
+    independent terms make the gradient's rank (a sum of ``uses`` outer products has rank at most ``uses``): the
+    rank cap R of a flat update (`calculus.Orthogonal(rank="auto")`)."""
     fan_in: Mono
     fan_out: Mono
     input_norm: str = "RMS"
     vector: bool = False
     lookup_only: bool = False
+    uses: Mono = ONE
 
     @property
     def read_fan_in(self) -> Mono:
@@ -65,14 +70,16 @@ def param_geometry(graph: Graph) -> dict[str, ParamGeometry]:
     """Every parameter's `ParamGeometry`."""
     from .primitives import of
     uses: dict[str, list[bool]] = {}      # per parameter: whether each use is a column lookup
+    counts: dict[str, Mono] = {}          # per parameter: the per-step independent terms its gradient sums over
     for op in graph.ops:
         if op.param is None:
             continue
+        counts[op.param.name] = counts.get(op.param.name, ONE).max(op.attrs.get("positions", ONE))
         # a weight matrix applied in its stored orientation (`Primitive.applies_matrix` / `param_transposed`)
         stored = of(op).applies_matrix and not of(op).param_transposed(op)
         uses.setdefault(op.param.name, []).append(stored and any(is_lookup_input(t) for t in op.inputs))
     return {name: ParamGeometry(p.fan_in, p.fan_out, "ℓ1" if any(uses.get(name, ())) else "RMS", not p.is_matrix,
-                                p.is_matrix and bool(uses.get(name)) and all(uses[name]))
+                                p.is_matrix and bool(uses.get(name)) and all(uses[name]), counts.get(name, ONE))
             for name, p in graph.params.items()}
 
 

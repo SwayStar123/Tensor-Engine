@@ -23,8 +23,9 @@ from .core import Claim
 
 AREA = "MuonBatch"
 LEAN_IMPORTS = ("TensorEngine.Proofs.MuonBatch.Grad", "TensorEngine.Proofs.MuonBatch.FinalLimit",
-                "TensorEngine.Proofs.MuonBatch.ExecFinal", "TensorEngine.Proofs.MuonBatch.Witness")
-EXTRA_THEOREMS: tuple[str, ...] = ()
+                "TensorEngine.Proofs.MuonBatch.ExecFinal", "TensorEngine.Proofs.MuonBatch.Witness",
+                "TensorEngine.Proofs.MuonBatch.RankCap", "TensorEngine.Proofs.MuonBatch.DedupThm")
+EXTRA_THEOREMS: tuple[str, ...] = ("Rules.Actions.RankCap.nsIter_frobenius_eq", "Rules.Actions.RankCap.card_nonzero_le_rank")
 
 
 def _l(text: str) -> str:
@@ -230,6 +231,98 @@ MUON_BATCH_WITNESS = Claim(
 """),
 )
 
-CLAIMS: tuple[Claim, ...] = (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS)
+_RC = "Rules.Actions.RankCap."
+
+MUON_RANK_CAP = Claim(
+    name="muon_rank_cap",
+    used_by=("`calculus.Orthogonal` with a rank cap (`rank=R`, `rank=\"auto\"`): the entries of the flat update are "
+             "sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and "
+             "`flat_update_action` (the action of a rank-r orthonormal-column update)"),
+    statement=("Rank-capped Muon, exact finite-size statements about the executed direction `Ops.orthogonalise steps eps g` "
+               "(`torch_optim.orthogonalise`: Frobenius-normalise by ‖g‖_F + eps, then `steps` Newton-Schulz quintic steps; "
+               "any shape, any g, any steps, eps ≥ 0). With X = `normalised eps g` = g/(‖g‖_F + eps): "
+               "(1) RANK CAP. If rank g ≤ R then ‖orthogonalise g‖_F² ≤ (121/100)² R: the update's entries have mean square at "
+               "most (121/100)² R/(m n), whatever the spectrum of g (the sum over the eigenvalues d_j of the oriented Gram "
+               "matrix of φ^steps(d_j), φ(t) = t (a + b t + c t²)², φ(0) = 0, φ^k ≤ (121/100)² on [0, 1]; at most "
+               "rank-many d_j are nonzero). In the TP regime (R = batch x positions x momentum horizon, fixed) this is the "
+               "rank-one-like scale O(1/n) of `muon_batch_limit` (the momentum has (w + 1) B columns): entries sqrt(R)/n for "
+               "a square matrix, against the full-rank 1/sqrt(n); for R ≥ min(m, n) the bound is the vacuous-in-R "
+               "(121/100)² min(m, n). (2) BAND LOWER BOUND. With steps ≥ 5, every eigenvalue d_j ≥ (7/2500)² of the oriented "
+               "Gram matrix (wide or square g: XᵀX; tall g: X Xᵀ, the executed op orthogonalises the transpose) contributes "
+               "at least (17/25)² to ‖orthogonalise g‖_F²: ‖orthogonalise g‖_F² ≥ (17/25)² #{j : d_j ≥ (7/2500)²}. For a "
+               "g of flat spectrum over r directions the normalised singular values are 1/sqrt(r) ≥ 7/2500 iff r ≤ 127551, "
+               "so ‖O‖_F² ∈ [(17/25)² r, (121/100)² r] = [0.46 r, 1.46 r] for every r up to ~1.3e5: the 'r = min(R, m, n)' "
+               "reading of `Orthogonal.entry` is accurate to those constants in that range. Beyond it, or for a decaying "
+               "spectrum, singular values below 7/2500 (normalised) are not lifted into the band and the effective rank is "
+               "smaller than min(R, m, n) (the `orthogonal_flat_spectrum` assumption). (3) The eigendecomposition in (2) "
+               "exists for every g (spectral theorem), so the hypotheses are not vacuous. NOT shown: that R is the "
+               "number of independent per-step uses (a graph / data input, `Graph(positions=...)`), the momentum "
+               "horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about training dynamics."),
+    terms=(),
+    lean_identity=_l("""
+∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
+  (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (121 / 100) ^ 2 * R) ∧
+  (m ≤ n → ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
+    Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧
+  (m ≤ n → 5 ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
+    Matrix.transpose (""" + _RC + """normalised eps g) * """ + _RC + """normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
+    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+      ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2) ∧
+  (n < m → 5 ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
+    """ + _RC + """normalised eps g * Matrix.transpose (""" + _RC + """normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
+    (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+      ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
+"""),
+)
+
+MUON_BATCH_REPEATED = Claim(
+    name="muon_batch_repeated",
+    used_by=("repeated inputs in a batch (a singular input Gram matrix): `muon_batch_limit` assumes a nonsingular "
+             "Gram matrix and does not cover a batch in which a sample is repeated"),
+    statement=("The m-fold repetition of every sample of a batch (`MuonBatch.repCfg m C`: the same T, d and ℓ, B_rep = m B "
+               "samples, sample b has the input x_(b/m)). (1) Exact, every width n, T, μ, ks, λ, η, ε0, activation and loss: "
+               "the batch-mean gradient (1/B_rep) Σ_b g(x_(b/m)) = (1/B) Σ_u g(x_u) is the distinct batch's (`mean_rep`), "
+               "so the executed state (SGD on U and v, Muon on W: they see the gradients only) after t steps from the "
+               "initial arrays is the same (`muState_rep`; the repeated batch's program has more instructions, its "
+               "initial arrays are those of the smaller program because the first d + 1 columns are row sums of the "
+               "matrices 1..d + 1: `muRw_init`). (2) Hence, under every hypothesis of `muon_batch_limit` for the "
+               "DISTINCT batch C (nonsingular Gram matrix, so d ≥ B, act / act' / ℓ' conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1), "
+               "the executed output of the repeated batch on the input of sample b after t ≤ T steps converges in "
+               "probability to the limit moment of the distinct batch at the class b/m, for every m ≥ 1 "
+               "(`muon_rep_output_limit`; the smaller family of Gaussian matrices is a marginal of the larger one: "
+               "`matsLaw_restrict_le`). (3) For m ≥ 2 the repeated batch has a SINGULAR Gram matrix (two samples with "
+               "the same input: `rep_gram_singular`), so this is a case `muon_batch_limit` does not cover; the "
+               "witness family (standard basis, any T and B ≥ 1, any m ≥ 2) has the distinct batch's Gram matrix "
+               "nonsingular and the repeated one's singular. Not covered: dependent but distinct inputs, and B > d "
+               "with distinct inputs (the nonsingular-Gram argument for the pivots is the open point); unequal "
+               "multiplicities (the aggregated gradient weights the samples unequally; this config has one "
+               "loss and uniform weights). The statement is about the output; the other trained quantities of "
+               "the distinct batch transfer the same way (not formalized)."),
+    terms=(),
+    lean_identity=_l("""
+(∀ {m : ℕ} (hm : 0 < m) (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) {n : ℕ}
+   (Ws : Programs.Idx ((§repCfg m C).lay.tK + 1) n → ℝ) (t : ℕ),
+   §muState (§repCfg m C) μ ks act dact dl η lam Ws ε0 t
+     = §muState C μ ks act dact dl η lam (Programs.resWs (§tK_mono hm C) Ws) ε0 t) ∧
+(∀ (C : §Cfg) (μ : ℝ) (ks : ℕ) (act dact dl : ℝ → ℝ) (η lam ε0 : ℝ) (m : ℕ), 0 < m →
+  0 < C.B → (Matrix.of fun a b : Fin C.B => C.ker a b).det ≠ 0 →
+  Programs.GenX.Lip act → Programs.GenX.Lip dact → Programs.GenX.Lip dl → 0 ≤ ε0 → η ≠ 0 →
+  Function.Injective act → (∀ x, dact x ≠ 0) → (∃ y1 y2, dact y1 ≠ dact y2) → (∀ f, dl f ≠ 0) →
+  (∃ B, ∀ x, |act x| ≤ B) → μ ≠ -1 →
+  ∀ t ≤ C.T, ∀ b < m * C.B, ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun n => Programs.matsLaw ((§repCfg m C).lay.tK + 1) n {Ws | ε ≤
+        |§nOut act (§muState (§repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.1
+            (§muState (§repCfg m C) μ ks act dact dl η lam Ws ε0 t).1
+            (§muState (§repCfg m C) μ ks act dact dl η lam Ws ε0 t).2.2.1 ((§repCfg m C).x b)
+          - """ + _MS + """ (C.lay.outIdx (t * C.B + b / m))|})
+      Filter.atTop (nhds 0)) ∧
+(∀ T B' m : ℕ, 0 < B' → 2 ≤ m →
+  (Matrix.of fun a b : Fin (§witnessCfg T B').B => (§witnessCfg T B').ker a b).det ≠ 0 ∧
+  (Matrix.of fun a b : Fin (§repCfg m (§witnessCfg T B')).B => (§repCfg m (§witnessCfg T B')).ker a b).det = 0)
+"""),
+)
+
+CLAIMS: tuple[Claim, ...] = (MUON_BATCH_GRADIENT, MUON_BATCH_EXECUTED, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS,
+                             MUON_RANK_CAP, MUON_BATCH_REPEATED)
 
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

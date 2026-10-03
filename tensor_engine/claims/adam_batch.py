@@ -17,7 +17,7 @@ from .core import Claim
 
 AREA = "AdamBatch"
 LEAN_IMPORTS = ("TensorEngine.Proofs.AdamBatch.DiagThm", "TensorEngine.Proofs.AdamBatch.GramThm",
-                "TensorEngine.Proofs.AdamBatch.Grad")
+                "TensorEngine.Proofs.AdamBatch.Grad", "TensorEngine.Proofs.AdamBatch.DedupThm")
 EXTRA_THEOREMS: tuple[str, ...] = ("Programs.AdamBatch.gram_witness_det",)
 
 
@@ -367,8 +367,86 @@ ADAM_BATCH_TANH_GRAM = Claim(
   §Reg c ∧ (∀ t : ℕ, t ≤ T → ∀ b < c.B, (""") + _FPIV + ") ∧\n    (" + _PIV + ")) ∧" + _LIMIT.replace("\n  ", "\n    ") + "\n",
 )
 
+_OUT = _l("""§bOut {act} (§run {c} (§init {c} T Ws) t).W (§run {c} (§init {c} T Ws) t).U
+          (§run {c} (§init {c} T Ws) t).v ({x})""")
+
+ADAM_BATCH_DEDUP = Claim(
+    name="adam_batch_dedup",
+    used_by=("repeated inputs in a batch (a singular input Gram matrix): `adam_batch_tanh_repeated`; transfers the "
+             "limit of a batch of distinct inputs to the batch with repeats"),
+    statement=("Exact, every width n, every initial network. Let c' be the DEDUPLICATION of c along σ (`AdamBatch.Dedup c c' σ`): "
+               "the same activation, learning rate and Adam constants; the sample b < B of c has the input x'_(σ b) of c' "
+               "(σ maps into the B' samples of c'); and the loss derivative of the class u of c' is the aggregate "
+               "ℓ̃'_u = (B'/B) Σ_(b : σ b = u) ℓ'_b (the sum over the samples of the class). Then (1) the batch-mean "
+               "gradients of c' and c at every weight value coincide (`Dedup.gradV_eq`, `gradW_eq`, `gradU_eq`: each sample's "
+               "term depends on the sample only through its input and, LINEARLY, through its loss derivative at the output "
+               "-- δh2 = ℓ'(f) v act'(h2), δx1 = Wᵀδh2/√n -- so the samples of a class add up to one of aggregated loss "
+               "derivative), hence the executed Adam runs from the same initial network are equal at every step "
+               "(`run c' S0 t = run c S0 t`, Adam being a function of the gradient history); (2) if c' has at most as "
+               "many samples as c and the executed output of c' on the input x'_(σ b) of the class of sample b "
+               "converges in probability to L after t steps (`InProb.ToConst`, as in `adam_batch_limit` (1)), so does "
+               "the executed output of c on x_b: the initial network read from the program's arrays is the same for "
+               "both (the first d + 1 columns of the program are row sums of the matrices 1..d + 1 and the hidden matrix "
+               "is matrix 0: `aA_init`), and the smaller family of Gaussian matrices is a marginal of the larger one "
+               "(`matsLaw_restrict_le`: an event that depends on the first K' + 1 matrices has at most the probability "
+               "of the same event of the smaller family; the exact marginal law is the product law, for events "
+               "depending on those matrices only). The statement is about outputs; the same holds for every trained quantity "
+               "that does not involve the loss derivative (h1, act(h1), h2, v), but δh2 of c differs from that of c' by the "
+               "scalar ℓ'_b(f)/ℓ̃'_u(f) (not formalized). Not covered: dependent but distinct inputs, and B > d "
+               "with distinct inputs, where the forward pivots (the nonlinearity of act) are the open point "
+               "(`adam_batch_gram_pivots` needs the Gram matrix of the DISTINCT inputs nonsingular)."),
+    terms=(),
+    lean_identity=_l("""
+∀ {d : ℕ} (c c' : §Cfg d) (σ : ℕ → ℕ), §Dedup c c' σ →
+  (∀ {n : ℕ} (S0 : §Net n d) (t : ℕ), §run c' S0 t = §run c S0 t) ∧
+  (c'.B ≤ c.B → ∀ (T t b : ℕ) (L : ℝ), b < c.B →
+    Programs.InProb.ToConst (M := §K c'.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c'.B d T + 1) n → ℝ) =>
+      """) + _OUT.format(act="c'.act", c="c'", x="c'.xs (σ b)") + _l(""") L →
+    Programs.InProb.ToConst (M := §K c.B d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K c.B d T + 1) n → ℝ) =>
+      """) + _OUT.format(act="c.act", c="c", x="c.xs b") + ") L)\n",
+)
+
+_CP = "(§tanhCfg B' hB' ys xs η β₁ β₂ e0)"
+_CM = "(§tanhCfg (m * B') (Nat.mul_pos hm hB') (fun b => ys (b / m)) (fun b => xs (b / m)) η β₁ β₂ e0)"
+
+ADAM_BATCH_TANH_REPEATED = Claim(
+    name="adam_batch_tanh_repeated",
+    used_by=("non-vacuity of `adam_batch_limit` for a SINGULAR input Gram matrix: a batch in which every sample is "
+             "repeated m times"),
+    statement=("Configuration: B' ≥ 1 distinct samples (inputs x_u ∈ ℝ^d with a NONSINGULAR Gram matrix, labels y_u ≠ 0) "
+               "each repeated m ≥ 1 times, i.e. the batch of m B' samples b < m B' with input x_(b/m) and label y_(b/m) "
+               "(`tanhCfg (m B')`; for m ≥ 2 its input Gram matrix is singular and `adam_batch_gram_pivots` does not "
+               "apply to it), tanh with the logistic loss, η ≠ 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, ε > 0. The deduplication along "
+               "b ↦ b/m is the batch of the B' distinct samples itself (`dedup_tanh_repeat`: B'/(m B') · m = 1, so the "
+               "aggregated loss derivative is the sample's own), whose limit exists under the Gram condition "
+               "(`adam_batch_tanh_gram`); by `adam_batch_dedup` the executed output of the repeated batch on x_b after "
+               "t ≤ T μP Adam steps converges in probability to the limit E[v*_t tanh(h2*_(t, b/m))] of the distinct "
+               "batch at the class b/m, for every T and every m. Non-vacuity: `gram_witness_det` (the standard basis of ℝ^B' "
+               "for every B' ≥ 1; the second conjunct). Covers: repeated inputs of equal label sign multiplicity. "
+               "Not covered: unequal multiplicities with the logistic loss (the aggregated loss is a weighted logistic "
+               "loss, `adam_batch_dedup` applies but `tanhCfg` does not), batches of dependent distinct inputs, and B' > d "
+               "(the Gram matrix of the distinct inputs must be nonsingular)."),
+    terms=(),
+    lean_identity=_l("""
+(∀ {d : ℕ} (B' m : ℕ) (hm : 0 < m) (hB' : 0 < B') (ys : ℕ → ℝ) (xs : ℕ → Fin d → ℝ) (η β₁ β₂ e0 : ℝ) (T : ℕ),
+  (∀ b < B', ys b ≠ 0) → 0 < β₂ → β₂ < 1 → 0 < e0 → η ≠ 0 → 0 ≤ β₁ → β₁ < 1 →
+  (Matrix.of fun a b : Fin B' => ∑ j, xs a j * xs b j).det ≠ 0 →
+  ∀ t : ℕ, t ≤ T → ∀ b < m * B',
+    Programs.InProb.ToConst (M := §K (m * B') d T + 1) (fun (n : ℕ) (Ws : Programs.Idx (§K (m * B') d T + 1) n → ℝ) =>
+      §bOut Real.tanh (§run """ + _CM + """ (§init """ + _CM + """ T Ws) t).W
+        (§run """ + _CM + """ (§init """ + _CM + """ T Ws) t).U (§run """ + _CM + """ (§init """ + _CM + """ T Ws) t).v
+        (xs (b / m)))
+      (∫ ξ, §vv """ + _CP + """ (§uStar """ + _CP + """ T (§Fstar """ + _CP + """ T) (§Gstar """ + _CP + """ T) ξ)
+          (§zStar """ + _CP + """ T (§Fstar """ + _CP + """ T) (§Gstar """ + _CP + """ T) ξ) t
+        * Real.tanh (§h2 """ + _CP + """ (§uStar """ + _CP + """ T (§Fstar """ + _CP + """ T) (§Gstar """ + _CP + """ T) ξ)
+          (§zStar """ + _CP + """ T (§Fstar """ + _CP + """ T) (§Gstar """ + _CP + """ T) ξ) t (b / m))
+        ∂(Programs.stdPi (§K B' d T)))) ∧
+(∀ B' : ℕ, 0 < B' → (Matrix.of fun a b : Fin B' => ∑ j, §basisXs B' a j * §basisXs B' b j).det ≠ 0)
+"""),
+)
+
 CLAIMS: tuple[Claim, ...] = (ADAM_BATCH_GRADIENT, ADAM_BATCH_EXECUTED, ADAM_BATCH_OUTER_CONSISTENT, ADAM_BATCH_LIMIT,
                              ADAM_BATCH_PIVOTS, ADAM_BATCH_TANH_LOGISTIC, ADAM_BATCH_DIAG_PIVOTS, ADAM_BATCH_TANH_DIAG,
-                             ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM)
+                             ADAM_BATCH_GRAM_PIVOTS, ADAM_BATCH_TANH_GRAM, ADAM_BATCH_DEDUP, ADAM_BATCH_TANH_REPEATED)
 
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
