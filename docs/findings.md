@@ -3,6 +3,59 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
+## 2026-10-03 — Cross-architecture queue 2: the LoRA gap is not the frozen base; ViT d12; depth transfer
+
+Setup: `results/xarch_queue2.sh`, run from the GPU worktree pinned at b26a56d. 3 seeds, lr selected on
+validation, test loss reported. Full tables: `results/xarch_summary.txt`.
+
+**LoRA under the frozen / pretrained base: rules unchanged, results unchanged.**
+- With the base declared pretrained (`trace(pretrained=...)`, the LoRA task's default since b26a56d), every
+  adapter rule under mup and hyperp is the same as with a freshly frozen base. Rules: A init n^-1, lr n^-1
+  (hyperp: lr 1). B zero init, lr 1, or L^-1 where it writes the residual stream.
+- Training is deterministic, so the reruns reproduce the earlier numbers to 4 digits. The frozen base is
+  therefore **not** why LoRA lags:
+
+| width | anytime | gap to best tuned (sp) | gap to best engine-tuned (mup) |
+|---|---|---|---|
+| 256 | 1.706 | +0.208 | +0.198 |
+| 1024 | 1.613 | +0.222 | +0.199 |
+
+- **Tuned geometry:** sp 1.392 ≈ mup 1.414 < hyperp 1.490 at w1024. Here the sphere geometry hurts, unlike
+  on ViT and ResNet. Lr-free costs a further ~0.12 against tuned hyperp, versus 0.00-0.04 on the other tasks.
+- **η_B / η_A = n** matches LoRA+ (Hayou et al. 2024). **A's init differs:** the engine gives A std n^-1,
+  because A has a fixed fan-out (rank 8), the readout geometry. Reference LoRA uses Kaiming, std ~ n^-1/2.
+  So the engine's A x is Θ(n^-1/2) at init, and the adapter path starts weaker as width grows.
+- **Coordinate check** (`results/xarch_coord_lora_frozen.txt`, 10 steps): under mup and hyperp the adapters'
+  output changes *shrink* with width (slopes -0.1 to -0.5; median |slope| 0.24 / 0.30). Under sp they grow
+  (+0.54).
+  - Hypothesis, untested: within 10 steps the init term A x ~ n^-1/2 still outweighs ΔA x, so this is a
+    transient of the readout-style init. The rules would then be maximal only asymptotically.
+  - Test: the coordinate check at 100+ steps, and engine rules with A at Kaiming init.
+- **The μP width-transfer "break" at 1024 is the stability edge, not a moved optimum.** At widths 128-512
+  the best lr 2^-4 sits next to a diverging 2^-3. At 1024, 2^-4 diverges (val 2.58), while 2^-4.5 is near the
+  best (1.414). The regret of +1.18 comes from picking a diverging lr. The fitted optimum drifts only -0.26
+  octaves per doubling (hyperp +0.09). The divergence edge does move down about ½ octave at 1024; that is
+  unexplained.
+
+**ViT w128 d12 (tuned baselines finished):** hyperp 0.7174 ± 0.0023, anytime 0.7147 ± 0.0005. Anytime
+matches the best tuned baseline (gap -0.003). Prodigy 1.057-1.085, AdamG 1.13-1.20.
+
+**LR transfer along depth** (blocks 2-16; drift in octaves per doubling of depth, regret against the lr chosen
+at depth 2):
+
+| | sp | mup | hyperp |
+|---|---|---|---|
+| ViT w128 | -0.52 (regret +0.13 at 16) | -0.28 (+0.16 at 16) | -0.19 (≤ +0.04) |
+| ResNet | -0.57 (+0.03 at 16) | -0.98 (fits at the grid edge; best at depth 2 is the unrun 2^-4) | -0.25 (≤ +0.03) |
+
+**LR transfer along width on ResNet:** sp -1.35, hyperp -0.18 (regret ≤ +0.017). The mup fits sit at the
+grid edge (regret ≈ +0.03).
+
+**Pattern:** HyperP's optimum drifts by a small negative amount on every vision task, along both width and
+depth (-0.18 to -0.28 octaves per doubling). It is consistent across tasks, so it looks systematic, not
+noise. Its regret is small at these sizes, but it would compound. Open; the per-group constants (head angle)
+are a candidate.
+
 ## Current beliefs (summary; updated 2026-10-01, after the audit and hardening)
 
 The dated log below is the record; this section is what is currently believed, and how firmly.

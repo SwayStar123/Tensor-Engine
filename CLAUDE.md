@@ -111,6 +111,18 @@ storage/gauge concept. Its failures, which must not be repeated:
   (gitignored), never beside the code.
 - **One README, one status.** No per-milestone README/REPORT pairs.
 
+## Subagents
+
+- **Workers run on Sonnet whenever their output is verifiable**, e.g. by tests, a Lean build with the
+  axiom scan, a differential or conformance check, a measured coordinate check, or a reviewer reading a
+  diff. That covers nearly all implementation, proof, debugging and review work. Benchmarked on this
+  repo: Sonnet 5.5 matched Opus 5.5 on code review, Lean proofs and bug fixing.
+- A task being hard is not a reason to use Opus if its result can be checked: the check catches mistakes.
+- Opus is for leads that coordinate workers and for judgement calls nothing can verify, such as choosing
+  an abstraction or interpreting ambiguous evidence.
+- Every Agent call names its model explicitly. Leads pass these rules on to their workers.
+- At most 3 workers run at once per lead, since each Lean worktree build is heavy.
+
 ## Planned architecture (sketch — refine as it's built)
 
 The engine is a **compiler** with four stages:
@@ -231,7 +243,10 @@ standard modern-transformer parameterizations. So:
   (and `torch_optim.orthogonalise`). LP certificates for derivations: `claims/solver_certificates.py`.
   `tests/test_claims*.py` fail on a stale generated file, a rule not computing from its claim, or any
   `sorryAx`. Checklist: `docs/formalization.md`. Toolchain on D: (Lean 4.34.1, Mathlib v4.34.1); set
-  `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/elan/bin` on PATH, otherwise the Lean tests are skipped.
+  `ELAN_HOME='D:\Lean\elan'` and put `/d/Lean/locked` then `/d/Lean/elan/bin` on PATH, otherwise the Lean
+  tests are skipped. `/d/Lean/locked/lake` limits the machine to 2 concurrent Lake runs (each capped at
+  `LEAN_NUM_THREADS=6`). Too many parallel Lean builds froze the PC on 2026-10-03, so never call
+  `/d/Lean/elan/bin/lake` directly.
 
 - `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/formalization.md` — formalization checklist (what is proved in Lean, what is next); keep it current.
