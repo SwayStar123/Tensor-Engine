@@ -12,6 +12,7 @@ L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius, z, x, lr_sq,
   (second moment kept in the rotated basis), rotated back.
 * Lion: sign(b1 m + (1 - b1) g), then m <- b2 m + (1 - b2) g.
 * Muon: Nesterov momentum, then Newton-Schulz orthogonalisation (`newton_schulz.orthogonalise`).
+* Balanced (DeepSeek-V4.1-Flash's Sinkhorn-balanced update): Nesterov EMA momentum, then `balance`.
 
 Also `ChainOptimizer` and the by-name entry points kept for compatibility (``KINDS``, `chain_direction`,
 re-exported `calculus.transform_named` / `group_transform`), and `TransformGroups`, which keeps the transforms in
@@ -67,6 +68,31 @@ def _muon(g, state, t, eps, momentum, schedule_free):
     _moments(state, g)
     state["m"].mul_(momentum).add_(g)
     return orthogonalise(g + momentum * state["m"], eps=eps)        # Nesterov
+
+
+def balance(g, tau: float = 1e-3, iterations: int = 11, side: str = "in"):
+    """The Sinkhorn balancing of a 2-d tensor (`update_norms.Balanced`): rows with l2 norm <= tau x the mean row norm
+    zeroed, then ``iterations`` (odd) alternating l2 normalisations of the rows and the columns, rows first and last,
+    times sqrt(row length): unit-RMS rows. ``side="out"``: the same on the transpose (unit-RMS columns). A zero row or
+    column stays zero (its norm is clamped at 1e-30, as Lean's x / 0 = 0 in `claims.BALANCED_*`). Stateless and
+    vmappable (the confinement null measures its correlation map, `sampled_map`)."""
+    if side == "out":
+        return balance(g.T, tau, iterations, "in").T
+    rho = g.norm(dim=1, keepdim=True)
+    u = g * (rho > tau * rho.mean())
+    for k in range(iterations):
+        u = u / u.norm(dim=1 - k % 2, keepdim=True).clamp_min(1e-30)
+    return u * u.shape[1] ** 0.5
+
+
+def _balanced(g, state, schedule_free, momentum, tau, iterations, side):
+    """M <- b M + (1 - b) G, then `balance` of b M + (1 - b) G (Nesterov); schedule-free: of G."""
+    if schedule_free:
+        return balance(g, tau, iterations, side)
+    if "m" not in state:
+        state["m"] = torch.zeros_like(g)
+    state["m"].mul_(momentum).add_(g, alpha=1 - momentum)
+    return balance(state["m"] * momentum + g * (1 - momentum), tau, iterations, side)
 
 
 def _statistics(g, state, b1, stat_beta) -> None:

@@ -20,8 +20,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .calculus import ADAM, MUON, Assignment, Manifold, Optimizer
-from .param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector
+from .calculus import ADAM, MUON, Assignment, Chain, Manifold, Optimizer
+from .param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_matrix, is_vector
+from .update_norms import Balanced, UnitRMS
 from .parameterize import Gauge, MultiplierFree, UnitInit
 
 SPHERE = Manifold()                                   # per-matrix sphere, normalised steps (lr is an angle)
@@ -36,6 +37,17 @@ NGPT = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], 
 # HyperP's normalised sphere steps for every matrix (MuonH where both fans grow, AdamH elsewhere)
 SYNTHESIS = Assignment([(is_vector, ADAM, None), (both_fans_grow, MUON, SPHERE), (is_matrix, ADAM, SPHERE)],
                        "synthesis")
+
+# Update-RMS-matched Muon (`update_norms.UnitRMS`: 0.2 sqrt(max(n, m)) NS(M)) where both fans grow, AdamW elsewhere,
+# one lr for all: Moonlight / Kimi K2 (Kimi K3 adds per-head blocks for Q, K, V: a stacked-matrix transform)
+MOONLIGHT = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.2)), None),
+                        (is_matrix, ADAM, None)], "moonlight")
+# DeepSeek-V4.1-Flash: RMS-matched Muon (gamma 0.18) for the matrices whose fans both grow, the Sinkhorn-balanced
+# update (`update_norms.Balanced`) for the tables with a fixed fan (token embedding: unit-RMS per-token columns; head:
+# unit-RMS per-vocabulary rows), AdamW for vectors. (DeepSeek-V4 runs AdamW on the embedding and head instead.)
+DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.18)), None),
+                           (fixed_fan_in, Chain(Balanced(side="out")), None),
+                           (fixed_fan_out, Chain(Balanced(side="in")), None)], "deepseek_v41")
 
 
 @dataclass(frozen=True)

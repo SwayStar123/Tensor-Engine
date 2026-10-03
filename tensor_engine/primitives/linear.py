@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import GradientScale, Propagation, Structure
+from ..assumptions import POSITIONS_RANK, GradientScale, Propagation, Structure
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
@@ -124,6 +124,9 @@ class Linear(Primitive):
     # ----- structure -----------------------------------------------------------------------------------------------
     def param_transposed(self, op):
         return bool(op.attrs.get("transpose"))
+
+    def homogeneous(self, op):
+        return (0, "param")  # W x: degree one in x and in W
 
     def carried(self, op):
         return ()                           # a new coordinate space
@@ -259,5 +262,7 @@ def _positions(op):
 
 
 def _rank(op, a):
-    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan)."""
-    return dict(a.update_ranks).get(op.param.name)
+    """Cap R on the rank of op's parameter's "flat" updates (None: R >= every fan; `POSITIONS_RANK`: this use's
+    positions, the rank of a gradient summed over them)."""
+    cap = dict(a.update_ranks).get(op.param.name)
+    return _positions(op) if cap == POSITIONS_RANK else cap

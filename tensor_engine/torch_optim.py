@@ -123,12 +123,19 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     ``momentum`` (or a group's ``momentum``): sets the transforms' own momentum where they have one (Muon's Nesterov
     momentum; `calculus.with_settings`); default 0.95 as before; None keeps each transform's setting.
+
+    ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
+    training forward recorded.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, schedule_free: bool = False,
                  sf_beta: float = 0.9, lr_free: bool = False, r_eps: float = 1e-2, measure_every: int = 1,
                  sphere_average: str = "extrinsic", sf_r: float = 0.0, virtual_radius: bool = False,
-                 anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None):
+                 anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None,
+                 score_clip=None):
+        if score_clip is not None and schedule_free:
+            raise ValueError("score_clip rescales the parameters only, not schedule-free's z and x iterates")
+        self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in")
         super().__init__(groups, defaults)
@@ -376,6 +383,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 states = self.state[p].setdefault("members", [{} for _ in range(members)])
                 for matrix, grad, state in zip(views, grads, states):
                     self._step_matrix(group, matrix, grad, state)
+        if self.score_clip is not None:
+            self.score_clip.apply(self)
 
     def _step_matrix(self, group, matrix: torch.Tensor, grad: torch.Tensor, state: dict) -> None:
         """One step of one matrix (a (rows, cols) view of the parameter or of one member of a stack)."""

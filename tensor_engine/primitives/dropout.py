@@ -91,6 +91,9 @@ class Dropout(Primitive):
     def noise_channel(self, op):
         return rules.Channel.NOISE if op.attrs["per"] == "coordinate" else rules.Channel.EXAMPLE_NOISE
 
+    def homogeneous(self, op):
+        return (0,)  # m x / q
+
     def carried(self, op):
         return op.inputs
 

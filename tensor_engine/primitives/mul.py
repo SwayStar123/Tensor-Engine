@@ -31,6 +31,9 @@ class Mul(Primitive):
     def backward(self, op, xs, g, p, factor, a):
         return [*MUL_BACKWARD.exponent(g=g, other=xs[1]), *MUL_BACKWARD.exponent(g=g, other=xs[0])]
 
+    def homogeneous(self, op):
+        return (0, 1)
+
     def carried(self, op):
         return op.inputs
 

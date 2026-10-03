@@ -37,7 +37,8 @@ from typing import TYPE_CHECKING, Callable
 from .assumptions import Stated, Structure
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
-                     RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE)
+                     ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
+                     SPECTRAL_ENTRY_SCALE)
 from .exponents import ONE, Envelope, Mono
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
@@ -165,6 +166,16 @@ class Transform:
         torch gradient in, the step out), whose map the confinement null measures at each matrix's shape
         (`sampled_map`). None: the stated map is used as it is."""
         return None
+
+    def full_rank(self) -> Transform:
+        """This transform for a gradient of full rank (R >= every fan); itself where the rank plays no role. Its
+        entry rule is the "nominal" one a shape-based update-RMS normalisation divides by (`UnitRMS`)."""
+        return self
+
+    def full_rank_rms(self, rows: int, cols: int) -> float:
+        """The RMS of the executed direction's entries for a full-rank gradient of this (rows, cols) shape, where the
+        shape alone fixes it (Muon: 1/sqrt(max(rows, cols))); what `UnitRMS(by="shape")` divides by."""
+        raise NotImplementedError(f"transform {self}: its update RMS is not fixed by the shape")
 
     def _executed(self) -> None:
         if not self.executable:
@@ -367,6 +378,15 @@ class Orthogonal(Transform):
     def null_map_sampler(self):
         from .newton_schulz import orthogonalise        # the higher-chaos table is for one shape
         return orthogonalise
+
+    def full_rank(self):
+        return dataclasses.replace(self, rank="full")
+
+    def full_rank_rms(self, rows, cols):
+        # claims.ORTHOGONAL_FULL_RANK_RMS: ||U V^T||_F^2 = r = min(rows, cols) (unit singular values), so the RMS is
+        # sqrt(r / (rows cols)) = 1 / sqrt(max(rows, cols))
+        per_rank = float(ORTHOGONAL_FULL_RANK_RMS.value("frobenius_per_rank"))
+        return math.sqrt(per_rank * min(rows, cols) / (rows * cols))
 
 
 def _difference(a, b):
@@ -644,9 +664,16 @@ def executed_transforms() -> tuple[Transform, ...]:
 
 def with_settings(transform: Transform, **settings) -> Transform:
     """``transform`` with those of ``settings`` that are its fields (and not None) replaced, e.g. Muon's momentum or
-    Shampoo's exponents passed to an optimizer by keyword."""
-    own = {f.name for f in dataclasses.fields(transform)}
-    changed = {k: v for k, v in settings.items() if k in own and v is not None}
+    Shampoo's exponents passed to an optimizer by keyword; the settings also reach the transforms it wraps (fields
+    holding a transform, e.g. `UnitRMS`'s inner one)."""
+    fields = dataclasses.fields(transform)
+    changed = {k: v for k, v in settings.items() if k in {f.name for f in fields} and v is not None}
+    for f in fields:
+        value = getattr(transform, f.name)
+        if f.name not in changed and isinstance(value, Transform):
+            inner = with_settings(value, **settings)
+            if inner != value:
+                changed[f.name] = inner
     return dataclasses.replace(transform, **changed) if changed else transform
 
 
@@ -837,3 +864,7 @@ class Sphere(Assignment):
         if exclude_input:
             rules.append((fixed_fan_in, edge, None))
         super().__init__(rules + [(both_fans_grow, direction, sphere), (is_matrix, edge, sphere)], name)
+
+
+# the transforms defined in their own modules register themselves (`Transform.__init_subclass__`) on import
+from . import update_norms  # noqa: E402,F401

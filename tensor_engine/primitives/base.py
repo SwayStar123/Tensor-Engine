@@ -79,6 +79,16 @@ class Primitive:
     # whose init-coherent reuse reads its own rows (claims.LINEAR_INIT_COHERENT), and a Gaussian matrix in the
     # infinite-width limit when both its sides grow
     applies_matrix: bool = False
+    # its output is a bilinear score of two activations (degree one in each, no parameter of its own), e.g. attention's
+    # q . k: what a score clip bounds (`score_clip.ScoreClip`, QK-Clip)
+    bilinear_score: bool = False
+
+    def homogeneous(self, op: Op) -> tuple:
+        """Where the output is positively homogeneous of degree one: the input indices i with f(..., c x_i, ...) =
+        c f(...) and "param" if f(c W) = c f(W), for every c > 0 (the rest fixed). A score clip walks these from a
+        score to the parameters that scale it (`score_clip.scaling_param`). Default: nowhere."""
+        return ()
+
     def noise_channel(self, op: Op):
         """The noise channel (`rules.NOISE_CHANNELS`) the op injects a fresh-per-step perturbation into (e.g. a dropout
         mask), or None. Its delta rule gives the injected noise when called in that channel; `solve` sweeps the noise

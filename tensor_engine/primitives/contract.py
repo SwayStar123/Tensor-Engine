@@ -18,6 +18,7 @@ class Contract(Primitive):
                       "a contraction's score gradient dS is independent of its operands' noise; the init reading of "
                       "the operands' common part (value_independence beta) is exact for repeated content only"),)
     output_factor = True
+    bilinear_score = True
 
     claims = ("CONTRACT_SELF_DIAGONAL", "CONTRACT_INIT_FORWARD", "CONTRACT_BACKWARD_KEYS",
               "CONTRACT_BACKWARD_QUERIES")                # its change: `rules._product_delta` (claims.MUL_DELTA)
@@ -67,6 +68,9 @@ class Contract(Primitive):
         common = -rules._effective_count(keys, Coherence.ALIGNED if training else a.value_independence) / 2
         return [mono_max(claim.exponent(grad=g, factor=factor, count=keys, mean=other + common, noise=other))
                 for claim, other in ((CONTRACT_BACKWARD_KEYS, xs[1]), (CONTRACT_BACKWARD_QUERIES, xs[0]))]
+
+    def homogeneous(self, op):
+        return (0, 1)  # bilinear
 
     def carried(self, op):
         return ()                           # a new space (scores over pairs of positions)

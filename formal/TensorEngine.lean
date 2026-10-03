@@ -45,3 +45,4 @@ import TensorEngine.Axioms.RuleBundles
 import TensorEngine.Axioms.Recurrence
 import TensorEngine.Axioms.StreamMix
 import TensorEngine.Axioms.Routing
+import TensorEngine.Axioms.UpdateNorms

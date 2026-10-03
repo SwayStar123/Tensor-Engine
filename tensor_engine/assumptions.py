@@ -101,6 +101,12 @@ def structure(value) -> Structure | Beta:
     return _parse(value, Structure, True, "update structure")
 
 
+# a FLAT update's rank cap R that follows the positions each use's weight gradient sums over per step (P_eff, the
+# linear rule's ``positions``) instead of a fixed Mono: the rank of a gradient summed over P positions is at most P
+# (`Assumptions.update_ranks`, e.g. `update_norms.Balanced`'s default)
+POSITIONS_RANK = "positions"
+
+
 @dataclass(frozen=True)
 class Stated:
     """A named assumption a rule makes that is not a modelling choice: fixed, owned by the primitive or transform
@@ -152,7 +158,8 @@ class Assumptions:
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
-    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`).
+    update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `POSITIONS_RANK`
+        (R grows like each use's independent positions per step, the linear rule's ``positions``).
     init_coherent: output names of the growing contractions (a linear use summing over a growing side, or
         a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
@@ -171,7 +178,7 @@ class Assumptions:
     depth_alignment: Coherence | Beta = Coherence.DILUTED
     local_depth_alignment: Coherence | Beta = Coherence.DILUTED
     value_independence: Beta = Beta("1")
-    update_ranks: tuple[tuple[str, Mono], ...] = ()
+    update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[str, ...] | None = None
 
     def __post_init__(self):
