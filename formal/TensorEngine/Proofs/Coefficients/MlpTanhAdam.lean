@@ -9,7 +9,7 @@ open TensorEngine.Coefficients
 /- Assumptions the certified coefficients are composed under (not proved in Lean):
     vanishing_logits: the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic
     gradient_independence: backward weights independent of the forward ones (exact at init)
-    elementary_sup_bounds: elementary suprema of the activations' derivatives (|tanh'| <= 1, sigma' <= 1/4, |tanh''| <= 4/5, |sigma''| <= 1/10, silu' <= 11/10), not proved in Lean
+    elementary_sup_bounds: elementary suprema of the activations' derivatives (|tanh'| <= 1, sigma' <= 1/4, |tanh''| <= 4/5, |sigma''| <= 1/10, |silu''| <= 3/5, |gelu''| <= 4/5, silu' <= 11/10), not proved in Lean; |F''| <= S2 makes F' S2-Lipschitz, the hypothesis of `smooth_shift_lower`
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
     monotone_shift_taylor: increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ (|G| monotone in the step m; Taylor, S2 >= sup |F''|), and E F' >= E F'^2 / sup F'

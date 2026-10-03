@@ -27,12 +27,21 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 * rms norm over a growing dim: ms = g^2 c / (c + eps_norm) (`rms_norm_output`), a lower bound when c is
   (`rms_norm_output_lower`: x / (x + eps) increases);
 * stream / residual at init: at least the stream's first term (orthogonal branches, `residual_forward`): a lower bound;
+  and at most the start plus the depth sum of the branches (E out^2 = start + a^2 sum_l E b_l^2 over L = blocks N^depth blocks,
+  a the derived factor): a term smaller than the start's in the limit vanishes (`_stream_upper_bounds`; none gives no bound
+  where the stream grows);
+* norm over a FIXED number d of coordinates (qk-norm over head_dim): E[ms / (ms + eps)] >= (1 - delta)(1 - sqrt(2 d t / (pi v))),
+  t = eps (1 - delta) / delta (`fixed_norm_output_lower`, proved in Lean), a lower bound only (no law, no E|.|);
 * attend: ms >= ms(v) / K over K keys (`attend_noise_lower` with `softmax_spread_lower`; assumption
   `value_independence`: values at different keys uncorrelated at init);
 * loss gradient at vanishing logits (logit scale -> 0, assumption `vanishing_logits`: p -> uniform): p - onehot
   over V classes: ms = (V - 1) / V^2, E|.| = 2 (V - 1) / V^2 (`cross_entropy_uniform_gradient`);
 * linear backward W^T delta: Gaussian, ms = s^2 N^(2 sigma) fan_out ms(delta) (`linear_backward_random`, assumption
   `gradient_independence`); relu backward: mask of a symmetric pre-activation, ms / 2, E|.| = sqrt(ms / pi);
+  RMS norm backward over a growing dim: the Gaussian u / r, ms = ms(u) / (ms(x) + eps) between the input's bounds
+  (`_norm_backward`: `rms_norm_backward`, the radial term is O(n^-1/2)); residual backward: the stream gets g, the branch
+  factor g; the gradient of a tensor read by several ops is the sum of the paths, and a path whose mean-square exponent is
+  strictly below the others' vanishes against them (`_combine_uses`; with nothing dominating, or an unread path, no reading);
   tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
   Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
   E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 11/10: `elementary_sup_bounds`; gelu 5/4: proved, `act_gelu_exact`).
@@ -58,7 +67,9 @@ regression E[W_ij G_j] = (s^2 delta_i / E u^2) E[u G] (u = W^T delta), so ms(W G
 (Jensen; equality when the incoherent part vanishes). E[u G] by the source's step and the activation F between:
 identity (SGD, Adam: sqrt and pi only: the norm gain of a transformer), relu (SGD: the orthant probability 1/4 +
 arctan(sqrt(v) / tau) / (2 pi), the arctan atom; Adam: the Gaussian tail 1 - Phi(L / sqrt(v)), the Phi atom) and the
-increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2). Derivations in the comment above
+increasing tanh / sigmoid under Adam (first order, the Gaussian-moment atom of F'^2), and any smooth F (silu, gelu; tanh and
+sigmoid under SGD) as first order minus a Taylor remainder, positive for a small base lr (the certificate's box says how
+small: `smooth_shift_taylor`). Derivations in the comment above
 `_readout_coefficient`; the formulas are validated numerically (tests/test_claims_coefficients.py), the Lean kernel
 certifies their arithmetic.
 
@@ -67,8 +78,9 @@ rank one), the executed defaults for multipliers (1), norm gains (ones) and init
 constants the theory leaves free (`BOXES`: every base lr in [1e-4, 10], optimizer eps in [0, 1e-8] (the executed
 default is 1e-12, torch's Adam default 1e-8), base sizes up to 2^16, relative init stds and gains in [1/2, 2], ...); a certificate holds for
 every configuration in its box. A gradient that is a sum over several uses of a tensor (a residual stream, a norm
-read by q, k and v) has no reading: its terms' correlation is not known (for the matrices of a transformer block it
-would also be a sum over positions, the P_eff assumption).
+read by q, k and v) has a reading only if one path dominates the others in the limit (`_combine_uses`): the terms'
+correlation is not known (for the matrices of a transformer block it would also be a sum over positions, the P_eff
+assumption).
 
 Expressions are evaluated in exact rational interval arithmetic over the configuration box (the same algorithm as
 Lean's `Coefficients.check`, mirrored by `verify`); a coefficient is certified iff its interval excludes 0, else it is
@@ -76,10 +88,9 @@ reported "undetermined". Products are kept in a normal form (powers of constants
 contains 0 (eps), where x * x^-1 = 1 fails at x = 0.
 
 What is not certified, and why, is reported per target (`format_report`): witness paths through local / propagated / grown
-/ stream rows (e.g. a readout init binding through the change of a silu / gelu layer: a two-variable Gaussian integral), assumption
-rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP training limit), ops
-without a closed-form constant (norms over a fixed dim, norm / softmax backward, Theta(1)
-logits), and Adam steps whose eps is not dominated or matched by the gradient.
+/ stream rows, assumption rows (residual multipliers: depth coherence), requirement rows, onset steps >= 2 (the TP
+training limit), ops without a closed-form constant (attention backward, a fixed-dim norm's backward, Theta(1) logits), and
+Adam steps whose eps is not dominated or matched by the gradient.
 
 This module is general: it certifies whatever derivation it is given (`certify_derivation`) and renders it
 (`render_lean_file`). Which derivations are certified (the reference models of tests/) and the CLI that writes
@@ -94,6 +105,7 @@ from __future__ import annotations
 
 import math
 import re
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
@@ -107,6 +119,8 @@ SQRT_DENOMINATOR = 10 ** 6          # resolution of the sqrt atoms' rational enc
 SIGNIFICANT = 6                     # claimed enclosures: the computed interval rounded outward to this many digits
 PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))
 CDF_TERMS = 30                      # series term pairs of the Phi atoms (`ActLower.cdfOk`: tight to ~1e-12 for |q| <= 4)
+FIXED_NORM_DELTA = Fraction(1, 10)  # `fixed_norm_output_lower`: ms/(ms+eps) >= 1 - delta once ms > t = eps (1 - delta) / delta
+FIXED_NORM_T = (1 - FIXED_NORM_DELTA) / FIXED_NORM_DELTA
 ARCTAN_BOUND = Fraction(15708, 10 ** 4)    # |arctan| <= pi/2 < 1.5708 (Lean's `atomOk .arctan`)
 NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
 NS_BAND = (Fraction(17, 25), Fraction(121, 100))
@@ -126,6 +140,9 @@ LINEAR_FORWARD = {"silu": ("act_silu_lower", act_lower.ACT_SILU_LOWER.value("low
 # sup |phi''| of the monotone smooth activations (elementary: tanh'' = -2 tanh sech^2 peaks at 4 / (3 sqrt 3) = 0.770,
 # sigma'' = sigma' (1 - 2 sigma) at 1 / (6 sqrt 3) = 0.096; assumption-labelled `elementary_sup_bounds`)
 SUP_SECOND = {"tanh": Fraction(4, 5), "sigmoid": Fraction(1, 10)}
+# sup |phi''| of the non-monotone ones (silu'' = sigma' (2 + x (1 - 2 sigma)) peaks at 1/2 at x = 0, gelu'' = phi (2 - x^2)
+# at 2 phi(0) = 0.7979; `elementary_sup_bounds`): only the Taylor derivation below applies to them
+TAYLOR_SECOND = {"silu": Fraction(3, 5), "gelu": Fraction(4, 5)}
 FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("silu_d", 0)),
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
@@ -463,6 +480,18 @@ def _dominated(a: Mono, b: Mono) -> bool:
     return a != b and all(a.get(ax) <= b.get(ax) for ax in axes)
 
 
+def _q_add(a: Q, b: Q) -> Q | None:
+    """a + b in the limit (nonnegative terms): the sum at equal exponents, the dominant term if one is, None if they are
+    not comparable."""
+    if a.x == b.x:
+        return Q(add(a.e, b.e), a.x)
+    if _dominated(b.x, a.x):
+        return a
+    if _dominated(a.x, b.x):
+        return b
+    return None
+
+
 def q_sub(a: Q, b: Q) -> Q | None:
     """a - b in the limit: the dominant term if one is (the other vanishes), None if b dominates or they are not
     comparable."""
@@ -491,10 +520,11 @@ BOXES: dict[str, tuple[Fraction, Fraction]] = {
     "classes": (Fraction(2), Fraction(2 ** 16)),               # size of a loss input (classes, vocab)
     "keys": (Fraction(1), Fraction(2 ** 16)),                  # attended key positions
     "ns_gain": NS_BAND,                                        # Muon's Newton-Schulz output singular value
+    "blocks": (Fraction(1), Fraction(2 ** 10)),                # blocks of the base depth (stream's upper bound)
 }
 # a typical point, only for the report's float values
 POINT = {"eta": 1e-2, "eps": 0.0, "eps_norm": 1e-12, "std": 1.0, "gain": 1.0, "size": 64.0, "classes": 10.0, "keys": 16.0,
-         "ns_gain": 1.0}
+         "ns_gain": 1.0, "blocks": 12.0}
 
 
 def kind_of(name: str) -> str:
@@ -603,6 +633,12 @@ class Config:
     def mult(self, param: str) -> Q:
         return Q(ONE_E, self.rules[param].multiplier)
 
+    def factor(self, op: Op) -> Q:
+        """The multiplier of an op with a fused factor (a residual's branch, a contraction's scale): the derived exponent of
+        a free one, else the fixed one the graph gave (base value 1 either way, the executed default)."""
+        fixed = op.attrs.get("factor")
+        return Q(ONE_E, self.d.factors.get(op.output.name, Mono() if fixed is None else fixed))
+
     def lr(self, param: str) -> Q:
         return Q(theta("eta"), self.rules[param].lr)
 
@@ -613,7 +649,8 @@ class Config:
 
 # ----- forward (init) -----------------------------------------------------------------------------------------
 
-def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
+def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), stream_hi=None):
+    stream_hi = stream_hi or {}
     k, p = op.kind, op.param.name if op.param is not None else None
     # a residual's lower bound reads only its stream (the branch is orthogonal at init) and attend's only its values
     # (sum_k p_k^2 >= 1 / K for any weights), so the other input may be unavailable; every other reading needs all
@@ -673,8 +710,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
         if op.attrs.get("norm_kind", "rms") != "rms":
             return Unavailable(f"{op.output.name}: l2 norm (no reading)")
         if not any(d.size.axes for d in op.attrs["over"]):
-            return Unavailable(f"{op.output.name}: norm over fixed dims {[d.name for d in op.attrs['over']]}: the "
-                               "mean square over them stays random, so E[g^2 r / (r + eps)] has no closed form")
+            return _fixed_norm_forward(op, x, cfg)
         m = _norm_ratio(x)
         if isinstance(m, Unavailable):
             return Unavailable(f"{op.output.name}: {m.reason}")
@@ -684,18 +720,37 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
         return _reading(g2 * m, g2, law, cites + ("rms_norm_output", "rms_norm_output_lower"), assumptions)
     if k == "stream":
         # the stream at a typical layer: its start plus the branches of the earlier blocks (the residual ops on it),
-        # a centred Gaussian only if all of them are (`forward_readings` marks the streams with another branch)
+        # a centred Gaussian only if all of them are (`forward_readings` marks the streams with another branch);
+        # upper bound: the start's plus the depth sum of the branches (`stream_hi`)
         x = xs[0]
         law = "gaussian" if x.law == "gaussian" and op.output.name not in non_gaussian_streams else "other"
-        return _reading(x.ms, None, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+        return _reading(x.ms, stream_hi.get(op.output.name), law, x.cites + ("residual_forward",),
+                        x.assumptions + ("gp_limit",))
     if k == "residual":
         if op.attrs.get("normalized"):
             return Unavailable(f"{op.output.name}: normalised residual (no reading)")
         x, b = xs
         law = "gaussian" if x.law == "gaussian" and isinstance(b, Reading) and b.law == "gaussian" else "other"
-        return _reading(x.ms, None, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
+        hi = None
+        if x.ms_hi is not None and isinstance(b, Reading) and b.ms_hi is not None:
+            hi = _q_add(x.ms_hi, cfg.factor(op).sq() * b.ms_hi)          # E out^2 = E x^2 + a^2 E b^2 (orthogonal)
+        return _reading(x.ms, hi, law, x.cites + ("residual_forward",), x.assumptions + ("gp_limit",))
     if k == "reshape":
         return xs[0]
+    if k == "contract":
+        # S = factor sum_c a_c b_c over d coordinates of two independent rows with pairwise uncorrelated coordinates
+        # (`contract_init_forward`, exact): E S^2 = factor^2 d sa^2 sb^2; the executed default factor is 1 / sqrt(d)
+        # (`Contract.base_factor`) times the derived multiplier
+        a, b = xs
+        if op.inputs[0] is op.inputs[1] or op.output.name in (cfg.d.assumptions.init_coherent or ()):
+            return Unavailable(f"{op.output.name}: a coherent (self) contraction has no random-sum reading")
+        d = cfg.size(op.attrs["over"])
+        factor = cfg.factor(op) * d.sqrt().inv()
+        cites, assumptions = _merge(a, b)
+        gain = factor.sq() * d
+        hi = None if a.ms_hi is None or b.ms_hi is None else gain * a.ms_hi * b.ms_hi
+        return Reading(gain * a.ms * b.ms, hi, None, "other", cites + ("contract_init_forward",),
+                       assumptions + ("qk_independence",))
     if k == "softmax":
         keys = Q(theta("keys"))
         return _reading(keys.sq().inv(), keys.inv(), "probs", ("softmax_spread_lower",))
@@ -706,6 +761,31 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset()):
         return _reading(v.ms * keys.inv(), v.ms_hi, "gaussian" if v.law == "gaussian" else "other",
                         cites + ("attend_mean_plus_noise", "attend_noise_lower"), assumptions + ("value_independence",))
     return Unavailable(f"{op.output.name}: no constant reading for op kind {k!r} yet")
+
+
+def _fixed_norm_forward(op: Op, x: Reading, cfg: Config):
+    """A norm over a FIXED number d of coordinates: the mean square r of its input over them stays random, so the output's
+    mean square g^2 E[r / (r + eps)] is not a function of the input's variance alone. Lower bound `fixed_norm_output_lower`
+    (a Lean claim): E[r / (r + eps)] >= (1 - delta) (1 - sqrt(2 d t / (pi v))), t = eps (1 - delta) / delta, when one
+    coordinate is N(0, v), v a lower bound of the coordinates' variance (at the Theta(1) scale; the coordinates of a linear
+    map's output are iid N(0, v) given its input: `gp_limit`). Upper bound: the ratio is below 1, so ms <= g^2. The
+    output is not Gaussian (x_i / sqrt(r + eps)): no law, no E|.|."""
+    over = op.attrs["over"]
+    if any(d.size.axes for d in over):
+        return Unavailable(f"{op.output.name}: norm over a mix of growing and fixed dims")
+    if x.law != "gaussian":
+        return Unavailable(f"{op.output.name}: norm over fixed dims of a {x.law} input: the bound needs a Gaussian "
+                           "coordinate (fixed_norm_output_lower)")
+    if x.ms.x != Mono():
+        return Unavailable(f"{op.output.name}: norm over fixed dims of an input of scale {x.ms.x} (the bound is stated "
+                           "at the Theta(1) scale)")
+    d = cfg.size(over)
+    t = mul(lit(FIXED_NORM_T), theta("eps_norm"))
+    miss = sqrt(mul(lit(2), d.e, t, inv(PI), inv(x.ms.e)))         # P(r <= t) <= sqrt(2 d t / (pi v))
+    lower = Q(mul(lit(1 - FIXED_NORM_DELTA), sub(ONE_E, miss)))
+    g2 = cfg.std(op).sq() if op.param is not None else C(1)
+    cites, assumptions = _merge(x)
+    return Reading(g2 * lower, g2, None, "other", cites + ("rms_norm_output", "fixed_norm_output_lower"), assumptions)
 
 
 def _norm_ratio(x: Reading) -> Q | Unavailable:
@@ -729,11 +809,40 @@ def forward_readings(cfg: Config) -> dict[str, Reading | Unavailable]:
                if op.kind == "residual" and not op.attrs.get("normalized")
                and not (isinstance(out[op.inputs[1].name], Reading) and out[op.inputs[1].name].law == "gaussian")}
         if bad <= non_gaussian:
-            return out
+            break
         non_gaussian |= bad
+    hi = _stream_upper_bounds(cfg, out)
+    return _forward_pass(cfg, frozenset(non_gaussian), hi) if hi else out
 
 
-def _forward_pass(cfg: Config, non_gaussian_streams) -> dict[str, Reading | Unavailable]:
+def _stream_upper_bounds(cfg: Config, readings) -> dict[str, Q]:
+    """Upper bound of each stream's mean square, from the first pass (the branches' upper bounds do not read the stream's):
+    E out^2 = start + a^2 sum over the L blocks of the branch moments (`residual_forward`, branches mean zero and
+    uncorrelated at init), the depth sum counted as L = blocks N^depth, a = the derived factor. A term whose exponent
+    is below the start's vanishes in the limit; none above it (a growing stream) gives no bound."""
+    out: dict[str, Q] = {}
+    for op in cfg.graph.ops:
+        if op.kind != "stream":
+            continue
+        start = readings[op.inputs[0].name]
+        if not isinstance(start, Reading) or start.ms_hi is None:
+            continue
+        total = start.ms_hi
+        count = Q(theta("blocks"), op.attrs["depth"])
+        for res in cfg.graph.ops:
+            if res.kind != "residual" or res.attrs.get("normalized") or Graph.stream_of(res.inputs[0]) is not op.output:
+                continue
+            b = readings[res.inputs[1].name]
+            if total is None or not isinstance(b, Reading) or b.ms_hi is None:
+                total = None
+                break
+            total = _q_add(total, count * cfg.factor(res).sq() * b.ms_hi)
+        if total is not None:
+            out[op.output.name] = total
+    return out
+
+
+def _forward_pass(cfg: Config, non_gaussian_streams, stream_hi=None) -> dict[str, Reading | Unavailable]:
     out: dict[str, Reading | Unavailable] = {}
     for t in cfg.graph.tensors.values():
         if t.producer is not None:
@@ -744,7 +853,7 @@ def _forward_pass(cfg: Config, non_gaussian_streams) -> dict[str, Reading | Unav
         else:
             out[t.name] = Unavailable(f"{t.name}: dense input (its constants are data, not in the configuration)")
     for op in cfg.graph.ops:
-        out[op.output.name] = _forward(op, [out[t.name] for t in op.inputs], cfg, non_gaussian_streams)
+        out[op.output.name] = _forward(op, [out[t.name] for t in op.inputs], cfg, non_gaussian_streams, stream_hi)
     return out
 
 
@@ -807,32 +916,85 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
                        g.assumptions + ("gradient_independence",) + sup_assumption, g.nz,
                        g.abs_cites + sup_cite if abs_ is not None else ())
     if k == "norm":
-        return Unavailable(f"backward through {op.output.name}: norm backward has only an init lower bound "
-                           "(rms_norm_backward_lower_init), no law of the input gradient")
+        return _norm_backward(op, g, fwd, cfg)
+    if k == "residual" and not op.attrs.get("normalized"):
+        # the stream gets dy, the branch factor * dy (`residual_backward`, exact)
+        scale = C(1) if i == 0 else cfg.factor(op)
+        hi = None if g.ms_hi is None else scale.sq() * g.ms_hi
+        abs_ = None if g.abs is None else scale * g.abs
+        return Reading(scale.sq() * g.ms, hi, abs_, g.law, g.cites + ("residual_backward",), g.assumptions, g.nz,
+                       g.abs_cites)
+    if k in ("attend", "softmax", "contract"):
+        return Unavailable(f"backward through {op.output.name}: attention backward is not read: the attention weights are a "
+                           "softmax of Theta(1) scores (not uniform), whose joint law with the values and the output "
+                           "gradient has no closed form here, and the gradient of W_q / W_k / W_v is a sum over the K "
+                           "attended positions, not rank one (the first-step pairing bounds are for a rank-one gradient)")
     return Unavailable(f"backward through {op.output.name}: no gradient reading for op kind {k!r} yet")
+
+
+def _norm_backward(op: Op, g: Reading, fwd, cfg: Config):
+    """Gradient at the input of an RMS norm over a growing dim (n entries), from the gradient g at its output and the input
+    x (one sample): dx_j = u_j / r - x_j T / (n r^3), u = gain * g, T = sum_i u_i x_i, r^2 = ms(x) + eps (`rms_norm_backward`).
+    The radial term is O(n^-1/2) against u_j / r (g independent of x at init: E T^2 = n^2 ... / n, `rms_norm_backward_lower_init`),
+    so dx_j is the centred Gaussian u_j / r in the width limit, with ms = ms(u) / (ms(x) + eps): between ms(u) / (ms_hi(x) + eps)
+    and ms_hi(u) / (ms(x) + eps) (the upper end exactly, as an inequality for every draw: `rms_norm_backward`)."""
+    x = fwd[op.inputs[0].name]
+    if op.attrs.get("norm_kind", "rms") != "rms":
+        return Unavailable(f"backward through {op.output.name}: l2 norm (no reading)")
+    if not all(d.size.axes for d in op.attrs["over"]):
+        return Unavailable(f"backward through {op.output.name}: norm over fixed dims (the radial term is not negligible)")
+    if isinstance(x, Unavailable):
+        return Unavailable(f"backward through {op.output.name}: input: {x.reason}")
+    if g.law != "gaussian" or g.ms_hi is None:
+        return Unavailable(f"backward through {op.output.name}: needs a Gaussian gradient with an upper bound")
+    if x.ms_hi is None or x.ms.x != Mono() or x.ms_hi.x != Mono():
+        return Unavailable(f"backward through {op.output.name}: the input's mean square needs lower and upper bounds at "
+                           f"the Theta(1) scale (lower {x.ms.x}, upper {None if x.ms_hi is None else x.ms_hi.x})")
+    eps = Q(theta("eps_norm"))
+    gain2 = cfg.std(op).sq() if op.param is not None else C(1)
+    lo_denominator, hi_denominator = Q(add(x.ms_hi.e, eps.e)), Q(add(x.ms.e, eps.e))
+    ms = gain2 * g.ms * lo_denominator.inv()
+    ms_hi = gain2 * g.ms_hi * hi_denominator.inv()
+    cites, assumptions = _merge(g, x)
+    return Reading(ms, ms_hi, _abs_of(ms, "gaussian"), "gaussian",
+                   cites + ("rms_norm_backward", "rms_norm_backward_lower_init"),
+                   assumptions + ("gradient_independence", "gp_limit"), None)
+
+
+def _combine_uses(name: str, parts: list) -> Reading | Unavailable:
+    """The gradient of a tensor read by several ops: the sum of the contributions. Without a reading of the correlation
+    between terms there is one case: a term whose mean square is of a strictly larger exponent than every other's UPPER
+    bound dominates in the limit (ms(a + b) is within (sqrt ms(a) +- sqrt ms(b))^2 and E|a + b| >= E|a| - sqrt ms(b), so
+    the dominated terms vanish against it: a residual stream's gradient is the next block's, plus a branch path smaller by
+    the branch factor). Else no reading."""
+    n = len(parts)
+    if n == 1:
+        return parts[0]
+    bad = [r for r in parts if isinstance(r, Unavailable)]
+    if bad:
+        return Unavailable(f"gradient of {name}: a sum over {n} uses (no reading): {bad[0].reason}")
+    for r in parts:
+        others = [o for o in parts if o is not r]
+        if all(o.ms_hi is not None and _dominated(o.ms_hi.x, r.ms.x) for o in others):
+            return r
+    return Unavailable(f"gradient of {name}: a sum over {n} uses, none dominating the others in the limit (no reading of "
+                       "their correlation)")
 
 
 def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
     """Readings of the loss gradient of each tensor (one sample, one loss position, at init)."""
     graph = cfg.graph
-    uses: dict[str, int] = {}
-    for op in graph.ops:
-        for t in op.inputs:
-            uses[t.name] = uses.get(t.name, 0) + 1
     out: dict[str, Reading | Unavailable] = {t.name: _loss_gradient(t, fwd, cfg) for t in graph.loss_inputs}
+    parts: dict[str, list] = {}
     for op in reversed(graph.ops):
-        g = out.get(op.output.name)
-        if g is None:
-            continue
-        for i, t in enumerate(op.inputs):
-            if t.producer is None:
+        if op.output.name not in out:
+            if op.output.name not in parts:
                 continue
-            if uses[t.name] > 1:
-                out[t.name] = Unavailable(f"gradient of {t.name}: a sum over {uses[t.name]} uses (no reading)")
-            elif isinstance(g, Unavailable):
-                out[t.name] = g
-            else:
-                out[t.name] = _backward(op, i, g, fwd, cfg)
+            out[op.output.name] = _combine_uses(op.output.name, parts[op.output.name])
+        g = out[op.output.name]
+        for i, t in enumerate(op.inputs):
+            if t.producer is not None:
+                parts.setdefault(t.name, []).append(g if isinstance(g, Unavailable) else _backward(op, i, g, fwd, cfg))
     return out
 
 
@@ -1011,7 +1173,16 @@ def _update_coefficient(op: Op, cfg: Config, fwd, bwd, optimizer, t: Target) -> 
 #     eps / k (b_+ <= F'), E b >= E F'^2 / sup F' - L S2 / 2 (F'^2 <= sup F' F'): so
 #     -E[u G] >= L (k E|u| (E[F'(s)^2] / sup F' - L S2 / 2) - eps) / k, E[F'(s)^2] a Gaussian-moment atom (tanh_d,
 #     sigmoid_d).
-#     (silu and gelu are not monotone, and SGD's G is nonlinear in the unbounded u: not covered.)
+#   * any smooth F (silu, gelu under SGD / Adam; tanh, sigmoid under SGD), bias: G = F(s + d) - F(s), d the shift, Taylor
+#     |G - F'(s) d| <= S2 d^2 / 2, so -u G >= -u F'(s) d - |u| S2 d^2 / 2 pointwise, s independent of u:
+#       SGD: d = -c F'(s) u (c = eta k^2): -u F'(s) d = c F'(s)^2 u^2, d^2 = c^2 F'(s)^2 u^2, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2):
+#         -E[u G] >= c E[F'(s)^2] E u^2 (1 - S2 sqrt(2/pi) c sqrt(E u^2))
+#       Adam: d = -k eta psi(g), g = k F'(s) u, |psi| <= 1, -u F'(s) d = eta g psi(g) >= eta (|g| - eps) (`adam_step_lower`),
+#         E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup |F'|:
+#         -E[u G] >= eta (k E|u| (E[F'(s)^2] / sup |F'| - S2 k eta / 2) - eps)
+#     both with E[F'(s)^2] a Gaussian-moment atom; the second factor must be positive (a certified side condition: small base
+#     lr). The monotone derivation above is not needed for them; for a large step the sign of E[u G] is not controlled by
+#     the first-order term (G can have the sign of u where the shifted point crosses a stationary point of F).
 # Lean proves the Gaussian regression (`gaussian_regression`, with an independent variable), the Adam step bounds
 # (`adam_step_lower`, `adam_step_half`) and the relu tail bound (`relu_shift_tail_lower`); the remaining steps (the
 # first-step formulas, the pointwise monotone / Taylor reductions, Jensen, the identification of the network's weights
@@ -1042,16 +1213,37 @@ ASSUMPTION_TEXT = {
                               "of k eta / 2; the tail bound is `relu_shift_tail_lower`",
     "monotone_shift_taylor": "increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ "
                              "(|G| monotone in the step m; Taylor, S2 >= sup |F''|), and E F' >= E F'^2 / sup F'",
+    "smooth_shift_taylor": "the pointwise inequality of `smooth_shift_lower` (Lean) holds with S2 = the elementary sup |F''| "
+                           "(elementary_sup_bounds), and its expectation over the independent Gaussians s (the pre-activation) and u "
+                           "(the gradient of the readout's input) is taken with E u^2 = tau^2, E|u|^3 = 2 sqrt(2/pi) tau^3, "
+                           "E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup|F'| (init_independence); the first-order term "
+                           "exceeds the remainder on average only for a small base lr (the certified side condition)",
     "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
     "elementary_sup_bounds": "elementary suprema of the activations' derivatives (|tanh'| <= 1, sigma' <= 1/4, "
-                             "|tanh''| <= 4/5, |sigma''| <= 1/10, silu' <= 11/10), not proved in Lean",
+                             "|tanh''| <= 4/5, |sigma''| <= 1/10, |silu''| <= 3/5, |gelu''| <= 4/5, silu' <= 11/10), not proved in Lean; |F''| <= S2 "
+                             "makes F' S2-Lipschitz, the hypothesis of `smooth_shift_lower`",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
     "gradient_independence": "backward weights independent of the forward ones (exact at init)",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
+    "qk_independence": "the query row and the key row of a score are independent (independent W_q, W_k given the block's input) "
+                       "and each has pairwise uncorrelated coordinates (sign symmetry of the Gaussian projections): the "
+                       "hypotheses of `contract_init_forward`",
 }
+
+
+TAYLOR_OR_SUP = {**SUP_SECOND, **TAYLOR_SECOND}       # sup |phi''| of every activation the Taylor derivation covers
+
+
+def _derivative_moment(fn: str, pre: Reading) -> tuple[Q, tuple[str, ...]]:
+    """A lower bound of E[F'(s)^2], s the pre-activation (a centred Gaussian): the Gaussian-moment atom at its variance if
+    that is exact at the Theta(1) scale, else (silu, gelu) the bracket that holds at every variance."""
+    if pre.exact and pre.ms.x == Mono():
+        return Q(gauss(act_lower.MOMENTS[fn][1], pre.ms.e)), ("act_gaussian_brackets",)
+    claim, lo, _ = FLAT_DERIVATIVE[fn]
+    return Q(lit(lo)), (claim, "act_gaussian_brackets")
 
 
 def _readout_source(op: Op):
@@ -1102,20 +1294,19 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         t.reason = f"{src.output.name}: random bias"
         return
     transform = _transform(optimizer, src, cfg.graph)
-    smooth = len(chain) == 1 and chain[0] in SUP_SECOND
-    if chain not in ([], ["relu"]) and not smooth:
+    fn = chain[0] if len(chain) == 1 else None
+    smooth = fn in SUP_SECOND and transform == "adam"        # increasing F, Adam: |G| monotone in the step (first order)
+    taylor = fn in {**SUP_SECOND, **TAYLOR_SECOND} and not smooth         # any smooth F: first order + Taylor remainder
+    if chain not in ([], ["relu"]) and not (smooth or taylor):
         t.reason = (f"readout {op.output.name} through {'+'.join(chain)}: E[u G] is a two-variable Gaussian integral of "
                     f"the shifted {chain[0]} with no bracketed closed form here: only relu (a Gaussian CDF / orthant "
-                    "probability), the Adam step on tanh / sigmoid (increasing: |G| is monotone in the update size, so "
-                    "a first-order bound with the Gaussian moment atoms holds) and the identity are covered")
+                    "probability), the smooth activations tanh / sigmoid / silu / gelu (first order and a Taylor "
+                    "remainder, small base lr) and the identity are covered")
         return
-    if chain and (src.kind != "bias" or pre.law != "gaussian" or pre.ms.x != Mono() or (smooth and not pre.exact)):
+    if chain and (src.kind != "bias" or pre.law != "gaussian" or pre.ms.x != Mono()
+                  or ((smooth or (taylor and fn not in FLAT_DERIVATIVE)) and not pre.exact)):
         t.reason = (f"readout {op.output.name} through {chain[0]}: needs a bias source with an exact-scale centred "
                     "Gaussian input")
-        return
-    if smooth and transform != "adam":
-        t.reason = (f"readout {op.output.name} through {chain[0]}: {transform}'s step is nonlinear in the unbounded "
-                    "gradient u, so E[u G] is a two-variable Gaussian integral (only the sign-like Adam step is covered)")
         return
     eta, k, eps = cfg.lr(p), cfg.mult(p), cfg.eps(p)
     s2, n = cfg.std(op).sq(), cfg.size(op.inputs[0].dims)
@@ -1127,6 +1318,22 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         if chain == []:
             mean = c * (C(1) if x is None else x.ms) * ms_u                # c ms(x) E u^2
             exact = u.exact and (x is None or x.exact)
+        elif taylor:
+            # -E[u G] >= c E[F'(s)^2] (E u^2 - S2 sqrt(2/pi) c (E u^2)^(3/2)): the first-order term -u F'(s) d = c F'(s)^2 u^2
+            # for d = -c F'(s) u, minus |u| S2 d^2 / 2 (Taylor), s independent of u, E|u|^3 = 2 sqrt(2/pi) (E u^2)^(3/2)
+            moment, lower_cites = _derivative_moment(fn, pre)
+            tau = c * ms_u.sqrt()                                            # c sqrt(E u^2)
+            if tau.x != Mono():
+                t.reason = f"the shift c u is not Theta(1) against its Taylor remainder (c sqrt(E u^2) scale {tau.x})"
+                return
+            slope = mul(lit(TAYLOR_OR_SUP[fn]), sqrt(mul(lit(2), inv(PI))))     # S2 sqrt(2/pi)
+            factor = Q(sub(ONE_E, mul(slope, tau.e)))
+            side.append(Entry(f"{t.target} side: 1 - S2 sqrt(2/pi) c sqrt(E u^2) > 0 (Taylor remainder below the "
+                              "first-order term: small base lr)", factor.e, side=True))
+            mean = c * ms_u * moment * factor
+            exact = False
+            cites = cites + lower_cites + ("smooth_shift_lower",)
+            assumptions = assumptions + ("elementary_sup_bounds", "smooth_shift_taylor")
         else:
             ratio = pre.ms * (c.sq() * ms_u).inv()                           # v / (c^2 E u^2)
             if ratio.x != Mono():
@@ -1144,7 +1351,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
             t.reason = f"{src.output.name}: the Adam bound needs E|x_hat|"
             return
         low = None
-        if chain:
+        if chain and not taylor:
             shift = k * eta
             if shift.x != Mono():
                 t.reason = f"the update of {p} is not Theta(1) against the pre-activation (scale {shift.x})"
@@ -1155,7 +1362,21 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                 t.reason = f"the update's size k eta / 2 has no positive lower end over the box ({floor})"
                 return
             low = _round_out(low, up=False)
-        if smooth:
+        if taylor:
+            # -E[u G] >= eta (k E|u| (E F'(s)^2 / sup |F'| - S2 k eta / 2) - eps): G = F(s + d) - F(s), d = -k eta psi(g),
+            # g = k F'(s) u; first order -u F'(s) d = eta g psi(g) >= eta (|g| - eps) (`adam_step_lower`), Taylor remainder
+            # |u| S2 d^2 / 2 <= |u| S2 (k eta)^2 / 2 (|psi| <= 1), E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup |F'|
+            moment, lower_cites = _derivative_moment(fn, pre)
+            shift = k * eta
+            if shift.x != Mono():
+                t.reason = f"the update of {p} is not Theta(1) against the pre-activation (scale {shift.x})"
+                return
+            factor = Q(sub(mul(lit(1 / SUP_DERIVATIVE[fn]), moment.e), mul(lit(TAYLOR_OR_SUP[fn] / 2), shift.e)))
+            side.append(Entry(f"{t.target} side: E[F'(s)^2] / sup F' - S2 k eta / 2 > 0 (Taylor remainder below the "
+                              "first-order term: small base lr)", factor.e, side=True))
+            signal = k * u.abs * factor
+            what_side = "k E|u| (E[F'(s)^2] / sup F' - S2 k eta / 2) - eps > 0 (Adam step 1 sign-like on the gradient entries)"
+        elif smooth:
             # E F'(s) >= E F'(s)^2 / sup F' (the Gaussian-moment atom), and the Taylor term of the shift: see the
             # derivation above: -E[u G] >= L (k E|u| (E F'^2 / sup F' - L S2 / 2) - eps) / k
             sup1, s2nd = SUP_DERIVATIVE[chain[0]], SUP_SECOND[chain[0]]
@@ -1176,7 +1397,11 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         if chain == []:
             mean = eta * bracket                                           # eta (k E|x| E|u| - eps)
         else:
-            if chain == ["relu"]:
+            if taylor:
+                mean = eta * bracket                                        # eta (k E|u| (...) - eps)
+                cites = cites + lower_cites + ("smooth_shift_lower",)
+                assumptions = assumptions + ("elementary_sup_bounds", "smooth_shift_taylor")
+            elif chain == ["relu"]:
                 tail = Q(sub(ONE_E, cdf(mul(lit(low), inv(sqrt(pre.ms.e))))))    # P(s >= L), s ~ N(0, v), v >= pre.ms
                 mean = Q(lit(low)) * tail * bracket * k.inv()
                 cites = cites + ("normal_cdf_brackets", "relu_shift_tail_lower")
@@ -1186,7 +1411,7 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                 cites = cites + ("act_gaussian_brackets",)
                 assumptions = assumptions + ("elementary_sup_bounds", "monotone_shift_taylor")
         cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (
-            ("adam_step_lower",) if chain == [] else ("adam_step_half",))
+            ("adam_step_lower",) if chain == [] or taylor else ("adam_step_half",))
     else:
         t.reason = f"{p}: no readout coefficient for {transform} on a {src.kind} source"
         return
@@ -1201,6 +1426,36 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
     t.exact, t.cites = exact, _unique(cites + READOUT_CITES)
     t.assumptions = _unique(assumptions + READOUT_ASSUMPTIONS)
     t.rows = t.rows + [f"(readout of {src.output.name}'s update through {'+'.join(chain) or 'the identity'})"]
+
+
+def _input_scale_requirement(row) -> bool:
+    """A requirement row 'input of <op> must be O(1)' (a bounded-input activation or softmax): its term is the scale of the
+    owner op's input."""
+    return row.why.startswith("input of ") and row.why.endswith(" must be O(1)")
+
+
+def _requirement_coefficient(required, cfg: Config, fwd, t: Target) -> None:
+    """A multiplier that binds through requirement rows 'input of X must be O(1)' only is attained if each such input
+    really reaches C N^0, C != 0 (the module's definition of attained): the coefficient is that input's init mean square."""
+    graph = cfg.graph
+    seen = []
+    for w in required:
+        owner = next(op for op in graph.ops if op.output.name == w.row.owner)
+        tensor = owner.inputs[0]
+        if tensor.name in seen:
+            continue
+        seen.append(tensor.name)
+        r = fwd[tensor.name]
+        if isinstance(r, Unavailable):
+            t.reason = r.reason
+            return
+        if r.ms.x != Mono():
+            t.reason = f"{tensor.name}: init scale exponent {r.ms.x} != 0"
+            return
+        t.entries.append(Entry(f"{t.target}: ms({tensor.name}) at init, {'exact' if r.exact else 'lower bound'}", r.ms.e))
+        t.cites = _unique(t.cites + r.cites)
+        t.assumptions = _unique(t.assumptions + r.assumptions)
+    t.exact = False
 
 
 def _init_coefficient(op: Op, fwd, t: Target) -> None:
@@ -1256,7 +1511,13 @@ def targets(derivation, rules, optimizer, reports, onset) -> list[Target]:
             readout = kind == "sigma" and _is_readout(graph, rep.name, rows)
             if readout:
                 bad = []
-            if kind == "alpha":
+            required = [w for w in rows if w.row.cls == "requirement" and _input_scale_requirement(w.row)]
+            others = [w for w in rows if w.row.cls not in ("stability", "init", "update", "requirement")]
+            if kind == "alpha" and required and not others and len(required) == sum(
+                    w.row.cls == "requirement" for w in rows):
+                t.step = 0
+                _requirement_coefficient(required, cfg, fwd, t)
+            elif kind == "alpha":
                 why = "; ".join(sorted({f"{w.row.cls} row '{w.row.why}'" + (f" ({w.row.assumption})"
                                                                           if w.row.assumption else "")
                                         for w in rows if w.row.cls not in ("stability", "init", "update")}))
@@ -1341,14 +1602,29 @@ def verify(cert: Certificate) -> list[str]:
 
 # ----- certifying a derivation ------------------------------------------------------------------------------
 
-def certify_derivation(run, optimizer):
-    """(derivation, targets, certificate) for the derivation ``run()`` (a call of derive) under ``optimizer``."""
+@contextmanager
+def boxes_override(overrides: dict | None):
+    """The boxes of the given constant kinds (e.g. {"eta": (1/10**4, 1/4)}) replaced for the duration: a certificate that
+    needs a smaller range of a constant than the default (a Taylor remainder below its first-order term needs a small base
+    lr) says so in its box."""
+    saved = {kind: BOXES[kind] for kind in (overrides or {})}
+    BOXES.update({kind: (Fraction(lo), Fraction(hi)) for kind, (lo, hi) in (overrides or {}).items()})
+    try:
+        yield
+    finally:
+        BOXES.update(saved)
+
+
+def certify_derivation(run, optimizer, boxes: dict | None = None):
+    """(derivation, targets, certificate) for the derivation ``run()`` (a call of derive) under ``optimizer``, over the
+    default boxes with those of ``boxes`` (constant kind -> (lo, hi)) replaced."""
     from .. import nondegeneracy as nd
     from ..parameterize import parameterize
-    derivation, onset, _, reports = nd.nondegeneracy(run)
-    rules = parameterize(derivation, optimizer)
-    tgts = targets(derivation, rules, optimizer, reports, onset)
-    return derivation, tgts, build(tgts)
+    with boxes_override(boxes):
+        derivation, onset, _, reports = nd.nondegeneracy(run)
+        rules = parameterize(derivation, optimizer)
+        tgts = targets(derivation, rules, optimizer, reports, onset)
+        return derivation, tgts, build(tgts)
 
 
 # ----- Lean rendering --------------------------------------------------------------------------------------------
