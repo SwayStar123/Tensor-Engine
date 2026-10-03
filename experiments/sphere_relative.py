@@ -25,11 +25,11 @@ from torch import nn
 
 from tensor_engine import derive_for, parameterize
 from tensor_engine.frontend import trace
-from tensor_engine.calculus import MUON, Sphere
+from tensor_engine.geometry import HYPERP
+from tensor_engine.torch_optim import EngineOptimizer
 from experiments.block_coherence import p_eff
 from experiments.group_lr import group_of
 from experiments.lr_transfer import gpt_task
-from experiments.sphere_groups import SphereOptimizer
 
 MODULES = (nn.Linear, nn.Embedding, nn.LayerNorm)
 
@@ -45,18 +45,11 @@ def own_output(m, x, params):
 def probe(width: int, log2_lr: float = -6, train_steps=(0, 50, 200), seed: int = 0):
     task = gpt_task(488)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    optimizer = Sphere(MUON)
-    rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
+    rules = parameterize(derive_for(traced.graph, HYPERP), HYPERP)
     torch.manual_seed(seed)
     model = task.build(width).cuda()
     traced.init_(model, rules, width)
-    groups = traced.param_groups(model, rules, width, 2 ** log2_lr)
-    params = dict(model.named_parameters())
-    for g in groups:
-        kind = group_of(g["name"], params[g["name"]])
-        g["sphere"] = kind in ("hidden", "head")
-        g["direction"] = "muon" if kind == "hidden" else "adam"
-    opt = SphereOptimizer(groups)
+    opt = EngineOptimizer(traced.param_groups(model, rules, width, 2 ** log2_lr, optimizer=HYPERP))
     mods = {n: m for n, m in model.named_modules() if isinstance(m, MODULES)}
     rng = np.random.default_rng(seed)
     done, out = 0, {}

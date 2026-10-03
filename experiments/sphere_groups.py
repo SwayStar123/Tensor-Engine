@@ -5,14 +5,16 @@ step moves them by lr * ||W||_F along the normalised update direction (Adam's m/
 Muon's orthogonalised momentum), then retracts to the radius. The lr is then a relative step (an
 angle) and the dynamics do not depend on how init scale is split from a multiplier, so unit
 scaling's gauge is built in. Vectors (norm gains, biases) use Adam. Per-parameter lr exponents
-come from the engine's `Sphere(...)` rules.
+come from the engine's rules for the descriptor, which also says how each parameter is updated: the
+shipped path (`Traced.param_groups(..., optimizer=...)` and `torch_optim.EngineOptimizer`).
 
 Same protocol as `group_lr.py`: find the best global lr, then multiply one group's lr by 2^k.
 If the constants are mostly about groups' different natural scales, the optima cluster near x1.
 
-"hyperp" follows HyperP's code (references/ArchScale, pretrain.py / lit_gpt/optim/muon.py): hidden
-matrices MuonH, the 2-D output head AdamH (it sits in the AdamW group, which uses the hyperball for
-2-D params), the token embedding excluded from the sphere (plain Adam), vectors Adam.
+"hyperp" is the `geometry.HYPERP` descriptor, which follows HyperP's code (references/ArchScale, pretrain.py /
+lit_gpt/optim/muon.py): hidden matrices MuonH, the 2-D output head AdamH (it sits in the AdamW group, which uses
+the hyperball for 2-D params), the token embedding excluded from the sphere (plain Adam), vectors Adam.
+"adam" / "muon" put every matrix on the sphere with that direction (`Sphere(ADAM)` / `Sphere(MUON)`).
 
     python -m experiments.sphere_groups --direction adam
     python -m experiments.sphere_groups --direction muon
@@ -33,57 +35,15 @@ import torch
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.calculus import MUON, Sphere
+from tensor_engine.geometry import HYPERP
+from tensor_engine.torch_optim import EngineOptimizer
 from experiments.group_lr import group_of
 from experiments.lr_transfer import fit_optimum, gpt_task
 
 
-def orthogonalise(g: torch.Tensor, steps: int = 5) -> torch.Tensor:
-    """Newton-Schulz iteration towards the nearest semi-orthogonal matrix (as in Muon)."""
-    a, b, c = 3.4445, -4.7750, 2.0315
-    x = g / (g.norm() + 1e-7)
-    transposed = x.shape[0] > x.shape[1]
-    if transposed:
-        x = x.T
-    for _ in range(steps):
-        s = x @ x.T
-        x = a * x + (b * s + c * s @ s) @ x
-    return x.T if transposed else x
-
-
-class SphereOptimizer(torch.optim.Optimizer):
-    """Groups with ``sphere``: normalised step of size lr * ||W|| along the direction (``muon`` or
-    ``adam``), then retraction to the radius (as ArchScale's hyperball). Others: Adam."""
-
-    def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12):
-        super().__init__(groups, dict(betas=betas, momentum=momentum, eps=eps, sphere=False, direction="adam"))
-
-    @torch.no_grad()
-    def step(self):
-        for group in self.param_groups:
-            for p in group["params"]:
-                if p.grad is None:
-                    continue
-                state = self.state[p]
-                if not state:
-                    state["t"] = 0
-                    state["m"] = torch.zeros_like(p)
-                    state["v"] = torch.zeros_like(p)
-                    state["radius"] = p.norm().item()
-                state["t"] += 1
-                g, t = p.grad, state["t"]
-                if group["direction"] == "muon":
-                    state["m"].mul_(group["momentum"]).add_(g)
-                    u = orthogonalise(g + group["momentum"] * state["m"])       # Nesterov
-                else:
-                    b1, b2 = group["betas"]
-                    state["m"].mul_(b1).add_(g, alpha=1 - b1)
-                    state["v"].mul_(b2).addcmul_(g, g, value=1 - b2)
-                    u = (state["m"] / (1 - b1 ** t)) / ((state["v"] / (1 - b2 ** t)).sqrt() + group["eps"])
-                if group["sphere"]:
-                    p.sub_(u, alpha=group["lr"] * state["radius"] / (u.norm().item() + 1e-12))
-                    p.mul_(state["radius"] / (p.norm().item() + 1e-12))
-                else:
-                    p.sub_(u, alpha=group["lr"])
+def descriptor(direction: str):
+    """The engine optimizer descriptor of ``--direction``."""
+    return {"adam": Sphere(ADAM), "muon": Sphere(MUON), "hyperp": HYPERP}[direction]
 
 
 def train(task, traced, rules, width, lr, seed, multipliers, direction, init="engine"):
@@ -99,19 +59,11 @@ def train(task, traced, rules, width, lr, seed, multipliers, direction, init="en
                     p.zero_()
                 elif name.startswith("lm_head") and init in ("archscale", "head_002"):
                     p.normal_(0.0, 0.02)
-    groups = traced.param_groups(model, rules, width, lr)
+    groups = traced.param_groups(model, rules, width, lr, optimizer=descriptor(direction))
     params = dict(model.named_parameters())
     for g in groups:
-        kind = group_of(g["name"], params[g["name"]])
-        g["lr"] *= multipliers.get(kind, 1.0)
-        matrix = params[g["name"]].dim() >= 2
-        if direction == "hyperp":
-            g["sphere"] = kind in ("hidden", "head")
-            g["direction"] = "muon" if kind == "hidden" else "adam"
-        else:
-            g["sphere"] = matrix
-            g["direction"] = direction if matrix else "adam"
-    opt = SphereOptimizer(groups)
+        g["lr"] *= multipliers.get(group_of(g["name"], params[g["name"]]), 1.0)
+    opt = EngineOptimizer(groups)
     rng = np.random.default_rng(seed)
     warmup = max(1, task.steps // 20)
     base = [g["lr"] for g in opt.param_groups]
@@ -143,7 +95,7 @@ def main():
     args = ap.parse_args()
     task = gpt_task(args.steps)
     traced = trace(task.build, task.example, (64, 128), task.layouts)
-    optimizer = Sphere(ADAM if args.direction == "adam" else MUON)   # hyperp: MuonH rules
+    optimizer = descriptor(args.direction)
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
 
     lrs = [float(k) for k in args.log2_lrs.split(",")]
