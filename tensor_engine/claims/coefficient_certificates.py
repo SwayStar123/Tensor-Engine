@@ -634,8 +634,10 @@ class Config:
         return Q(ONE_E, self.rules[param].multiplier)
 
     def factor(self, op: Op) -> Q:
-        """The derived multiplier of a residual op's branch (base value 1, the executed default)."""
-        return Q(ONE_E, self.d.factors[op.output.name])
+        """The multiplier of an op with a fused factor (a residual's branch, a contraction's scale): the derived exponent of
+        a free one, else the fixed one the graph gave (base value 1 either way, the executed default)."""
+        fixed = op.attrs.get("factor")
+        return Q(ONE_E, self.d.factors.get(op.output.name, Mono() if fixed is None else fixed))
 
     def lr(self, param: str) -> Q:
         return Q(theta("eta"), self.rules[param].lr)
@@ -743,7 +745,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         if op.inputs[0] is op.inputs[1] or op.output.name in (cfg.d.assumptions.init_coherent or ()):
             return Unavailable(f"{op.output.name}: a coherent (self) contraction has no random-sum reading")
         d = cfg.size(op.attrs["over"])
-        factor = Q(ONE_E, cfg.d.factors[op.output.name]) * d.sqrt().inv()
+        factor = cfg.factor(op) * d.sqrt().inv()
         cites, assumptions = _merge(a, b)
         gain = factor.sq() * d
         hi = None if a.ms_hi is None or b.ms_hi is None else gain * a.ms_hi * b.ms_hi
