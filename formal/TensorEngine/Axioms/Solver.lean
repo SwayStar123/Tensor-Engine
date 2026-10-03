@@ -7,15 +7,36 @@ namespace TensorEngine
 
 #print axioms lp_certificate_identity_holds
 #print axioms envelope_certificate_identity_holds
+#print axioms uniqueness_certificate_identity_holds
 #print axioms Solver.MlpSgd.lex_max
 #print axioms Solver.MlpSgd.envelopes_exact
+#print axioms Solver.MlpSgd.unique
 #print axioms Solver.MlpAdam.lex_max
 #print axioms Solver.MlpAdam.envelopes_exact
+#print axioms Solver.MlpAdam.unique
 #print axioms Solver.MlpMuon.lex_max
 #print axioms Solver.MlpMuon.envelopes_exact
+#print axioms Solver.MlpMuon.unique
 #print axioms Solver.MlpPositionsAdam.lex_max
 #print axioms Solver.MlpPositionsAdam.envelopes_exact
+#print axioms Solver.MlpPositionsAdam.unique
 #print axioms Solver.DeepTransformerAdam.lex_max
 #print axioms Solver.DeepTransformerAdam.envelopes_exact
+#print axioms Solver.DeepTransformerAdam.unique
+#print axioms Solver.TransformerAdam.lex_max
+#print axioms Solver.TransformerAdam.envelopes_exact
+#print axioms Solver.TransformerAdam.unique
+#print axioms Solver.AttentionScaledAdam.lex_max
+#print axioms Solver.AttentionScaledAdam.envelopes_exact
+#print axioms Solver.AttentionScaledAdam.unique
+#print axioms Solver.DeepTiedAdam.lex_max
+#print axioms Solver.DeepTiedAdam.envelopes_exact
+#print axioms Solver.DeepTiedAdam.unique
+#print axioms Solver.NgptAdam.lex_max
+#print axioms Solver.NgptAdam.envelopes_exact
+#print axioms Solver.NgptAdam.unique
+#print axioms Solver.DeepGqaAdam.lex_max
+#print axioms Solver.DeepGqaAdam.envelopes_exact
+#print axioms Solver.DeepGqaAdam.unique
 
 end TensorEngine

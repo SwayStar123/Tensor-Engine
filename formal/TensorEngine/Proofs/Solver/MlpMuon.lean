@@ -97,6 +97,7 @@ theorem rejects_lowered :
     check { lp0 with point := lp0.point.set 26 (-1/4) } = false := by
   decide +kernel
 
+set_option maxHeartbeats 0 in      -- (long literal lists)
 /-- Uniqueness data of `lp0`: 5 determined objectives, 4 that the priority order decides (4 unbounded alone), 18 face bounds. -/
 def u0 : Uniqueness where
   lp := lp0
@@ -108,16 +109,16 @@ def u0 : Uniqueness where
     ⟨26, [(48, 1), (49, 1)]⟩  -- mu[b_out] = 0, its maximum alone
   ]
   witnesses := [
-    ⟨27, [0, 0, 0, 0, 0, 0, (-1), 0, 0, (-1), 0, (-1), 0, 0, (-1), (-1/2), 0, (-1), 0, (-1), 0, (1/2), (-1), (-1), 0, (-1), 0, (1/2), (-1), (-1)]⟩,  -- sigma[W_h1]: x* -1/2, alone unbounded
-    ⟨21, [0, 0, 0, 0, 0, 0, (-1), 0, 0, (-1), 0, (-1), 0, 0, (-1), (-1/2), 0, (-1), 0, (-1), 0, (1/2), (-1), (-1), 0, (-1), 0, (1/2), (-1), (-1)]⟩,  -- mu[W_h1]: x* -1/2, alone unbounded
-    ⟨29, [(-1), 0, (-1), 0, (-1), (-1), 0, 0, (-1), 0, 0, 0, (-1), (-1), 0, (-1/2), (-1), 0, 0, 0, (-1), (-3/2), 0, 0, (-1), 0, 0, (-3/2), 0, 0]⟩,  -- sigma[W_out]: x* -1, alone unbounded
-    ⟨23, [(-1), 0, (-1), 0, (-1), (-1), 0, 0, (-1), 0, 0, 0, (-1), (-1), 0, (-1/2), (-1), 0, 0, 0, (-1), (-3/2), 0, 0, (-1), 0, 0, (-3/2), 0, 0]⟩  -- mu[W_out]: x* -1, alone unbounded
+    ⟨27, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, -1/2, 0, -1, 0, -1, 0, 1/2, -1, -1, 0, -1, 0, 1/2, -1, -1]⟩,  -- sigma[W_h1]: x* -1/2, alone unbounded
+    ⟨21, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, -1/2, 0, -1, 0, -1, 0, 1/2, -1, -1, 0, -1, 0, 1/2, -1, -1]⟩,  -- mu[W_h1]: x* -1/2, alone unbounded
+    ⟨29, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, -1/2, -1, 0, 0, 0, -1, -3/2, 0, 0, -1, 0, 0, -3/2, 0, 0]⟩,  -- sigma[W_out]: x* -1, alone unbounded
+    ⟨23, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, -1/2, -1, 0, 0, 0, -1, -3/2, 0, 0, -1, 0, 0, -3/2, 0, 0]⟩  -- mu[W_out]: x* -1, alone unbounded
   ]
   rays := [
-    ⟨27, [0, 0, 0, 0, 0, 0, (-1), 0, 0, (-1), 0, (-1), 0, 0, (-1), 0, 0, (-1), 0, (-1), 0, 0, (-1), 0, 0, (-1), 0, 1, (-1), 0]⟩,  -- sigma[W_h1] unbounded alone
-    ⟨21, [0, 0, 0, 0, 0, 0, (-1), 0, 0, (-1), 0, (-1), 0, 0, (-1), 0, 0, (-1), 0, (-1), 0, 1, (-1), 0, 0, (-1), 0, 0, (-1), 0]⟩,  -- mu[W_h1] unbounded alone
-    ⟨29, [(-1), 0, (-1), 0, (-1), (-1), 0, 0, (-1), 0, 0, 0, (-1), (-1), 0, 0, (-1), 0, 0, 0, (-1), (-1), 0, 0, (-1), 0, 0, (-1), 0, 1]⟩,  -- sigma[W_out] unbounded alone
-    ⟨23, [(-1), 0, (-1), 0, (-1), (-1), 0, 0, (-1), 0, 0, 0, (-1), (-1), 0, 0, (-1), 0, 0, 0, (-1), (-1), 0, 1, (-1), 0, 0, (-1), 0, 0]⟩  -- mu[W_out] unbounded alone
+    ⟨27, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, 1, -1, 0]⟩,  -- sigma[W_h1] unbounded alone
+    ⟨21, [0, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, -1, 0, 1, -1, 0, 0, -1, 0, 0, -1, 0]⟩,  -- mu[W_h1] unbounded alone
+    ⟨29, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 0, -1, 0, 0, -1, 0, 1]⟩,  -- sigma[W_out] unbounded alone
+    ⟨23, [-1, 0, -1, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 0, -1, 0, 0, 0, -1, -1, 0, 1, -1, 0, 0, -1, 0, 0]⟩  -- mu[W_out] unbounded alone
   ]
   face := [
     ⟨[(21, 1)], []⟩,  -- 1 mu[W_h1] <= -1/2
@@ -142,14 +143,17 @@ def u0 : Uniqueness where
 
 def uniqueness : List Uniqueness := [u0]
 
+set_option maxHeartbeats 0 in
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
+set_option maxHeartbeats 0 in
 /-- x* as a witness for its own first objective `sigma[W_in]` does not beat itself. -/
 theorem rejects_self_witness :
     uniqueOk { u0 with witnesses := ⟨28, lp0.point⟩ :: u0.witnesses } = false := by
   decide +kernel
 
+set_option maxHeartbeats 0 in
 /-- The lexicographic dual of `sigma[W_h1]` (earlier objectives fixed) does not certify that the order is irrelevant for it. -/
 theorem rejects_lex_dual :
     uniqueOk { u0 with independent := ⟨27, [(5, 1), (10, 1), (14, 1), (15, 1)]⟩ :: u0.independent } = false := by

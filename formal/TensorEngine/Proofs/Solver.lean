@@ -7,7 +7,9 @@
    (Proofs/Solver/Check.lean), by weak duality. Then, per certified derivation (data GENERATED into
    Proofs/Solver/<Name>.lean by `python -m tensor_engine.claims.solver_certificates --write`, checked there
    by kernel evaluation), `Solver.<Name>.lex_max`: each of its lexicographic solves is a lexicographic
-   maximum over the reals. -/
+   maximum over the reals; `Solver.<Name>.unique`: per solve, which objectives are at their maximum alone
+   (order independent), which compete (a certified witness; some unbounded alone, a certified ray), and the
+   reported quantities' bounds on the lexicographic optimal face (`uniqueness_certificate_identity_holds`). -/
 import TensorEngine.Generated.Solver
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Solver.MlpSgd
@@ -15,6 +17,11 @@ import TensorEngine.Proofs.Solver.MlpAdam
 import TensorEngine.Proofs.Solver.MlpMuon
 import TensorEngine.Proofs.Solver.MlpPositionsAdam
 import TensorEngine.Proofs.Solver.DeepTransformerAdam
+import TensorEngine.Proofs.Solver.TransformerAdam
+import TensorEngine.Proofs.Solver.AttentionScaledAdam
+import TensorEngine.Proofs.Solver.DeepTiedAdam
+import TensorEngine.Proofs.Solver.NgptAdam
+import TensorEngine.Proofs.Solver.DeepGqaAdam
 
 open MeasureTheory ProbabilityTheory
 
@@ -331,6 +338,9 @@ theorem Solver.MlpSgd.envelopes_exact : ∀ e ∈ Solver.MlpSgd.envelopes, ∀ s
   fun e he => envelope_certificate_identity_holds _ e Solver.MlpSgd.checks
     (List.all_eq_true.mp Solver.MlpSgd.envelopes_check e he)
 
+theorem Solver.MlpSgd.unique : ∀ u ∈ Solver.MlpSgd.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpSgd.unique_checks u hu)
+
 theorem Solver.MlpAdam.lex_max : ∀ c ∈ Solver.MlpAdam.certificates,
     Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
   fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.MlpAdam.checks c hc)
@@ -340,6 +350,9 @@ theorem Solver.MlpAdam.envelopes_exact : ∀ e ∈ Solver.MlpAdam.envelopes, ∀
       s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
   fun e he => envelope_certificate_identity_holds _ e Solver.MlpAdam.checks
     (List.all_eq_true.mp Solver.MlpAdam.envelopes_check e he)
+
+theorem Solver.MlpAdam.unique : ∀ u ∈ Solver.MlpAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpAdam.unique_checks u hu)
 
 theorem Solver.MlpMuon.lex_max : ∀ c ∈ Solver.MlpMuon.certificates,
     Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
@@ -351,6 +364,9 @@ theorem Solver.MlpMuon.envelopes_exact : ∀ e ∈ Solver.MlpMuon.envelopes, ∀
   fun e he => envelope_certificate_identity_holds _ e Solver.MlpMuon.checks
     (List.all_eq_true.mp Solver.MlpMuon.envelopes_check e he)
 
+theorem Solver.MlpMuon.unique : ∀ u ∈ Solver.MlpMuon.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpMuon.unique_checks u hu)
+
 theorem Solver.MlpPositionsAdam.lex_max : ∀ c ∈ Solver.MlpPositionsAdam.certificates,
     Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
   fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.MlpPositionsAdam.checks c hc)
@@ -361,6 +377,9 @@ theorem Solver.MlpPositionsAdam.envelopes_exact : ∀ e ∈ Solver.MlpPositionsA
   fun e he => envelope_certificate_identity_holds _ e Solver.MlpPositionsAdam.checks
     (List.all_eq_true.mp Solver.MlpPositionsAdam.envelopes_check e he)
 
+theorem Solver.MlpPositionsAdam.unique : ∀ u ∈ Solver.MlpPositionsAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpPositionsAdam.unique_checks u hu)
+
 theorem Solver.DeepTransformerAdam.lex_max : ∀ c ∈ Solver.DeepTransformerAdam.certificates,
     Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
   fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.DeepTransformerAdam.checks c hc)
@@ -370,5 +389,73 @@ theorem Solver.DeepTransformerAdam.envelopes_exact : ∀ e ∈ Solver.DeepTransf
       s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
   fun e he => envelope_certificate_identity_holds _ e Solver.DeepTransformerAdam.checks
     (List.all_eq_true.mp Solver.DeepTransformerAdam.envelopes_check e he)
+
+theorem Solver.DeepTransformerAdam.unique : ∀ u ∈ Solver.DeepTransformerAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepTransformerAdam.unique_checks u hu)
+
+theorem Solver.TransformerAdam.lex_max : ∀ c ∈ Solver.TransformerAdam.certificates,
+    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
+  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.TransformerAdam.checks c hc)
+
+theorem Solver.TransformerAdam.envelopes_exact : ∀ e ∈ Solver.TransformerAdam.envelopes, ∀ s ∈ e.samples,
+    ∃ c ∈ Solver.TransformerAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.TransformerAdam.checks
+    (List.all_eq_true.mp Solver.TransformerAdam.envelopes_check e he)
+
+theorem Solver.TransformerAdam.unique : ∀ u ∈ Solver.TransformerAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.TransformerAdam.unique_checks u hu)
+
+theorem Solver.AttentionScaledAdam.lex_max : ∀ c ∈ Solver.AttentionScaledAdam.certificates,
+    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
+  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.AttentionScaledAdam.checks c hc)
+
+theorem Solver.AttentionScaledAdam.envelopes_exact : ∀ e ∈ Solver.AttentionScaledAdam.envelopes, ∀ s ∈ e.samples,
+    ∃ c ∈ Solver.AttentionScaledAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.AttentionScaledAdam.checks
+    (List.all_eq_true.mp Solver.AttentionScaledAdam.envelopes_check e he)
+
+theorem Solver.AttentionScaledAdam.unique : ∀ u ∈ Solver.AttentionScaledAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.AttentionScaledAdam.unique_checks u hu)
+
+theorem Solver.DeepTiedAdam.lex_max : ∀ c ∈ Solver.DeepTiedAdam.certificates,
+    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
+  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.DeepTiedAdam.checks c hc)
+
+theorem Solver.DeepTiedAdam.envelopes_exact : ∀ e ∈ Solver.DeepTiedAdam.envelopes, ∀ s ∈ e.samples,
+    ∃ c ∈ Solver.DeepTiedAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.DeepTiedAdam.checks
+    (List.all_eq_true.mp Solver.DeepTiedAdam.envelopes_check e he)
+
+theorem Solver.DeepTiedAdam.unique : ∀ u ∈ Solver.DeepTiedAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepTiedAdam.unique_checks u hu)
+
+theorem Solver.NgptAdam.lex_max : ∀ c ∈ Solver.NgptAdam.certificates,
+    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
+  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.NgptAdam.checks c hc)
+
+theorem Solver.NgptAdam.envelopes_exact : ∀ e ∈ Solver.NgptAdam.envelopes, ∀ s ∈ e.samples,
+    ∃ c ∈ Solver.NgptAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.NgptAdam.checks
+    (List.all_eq_true.mp Solver.NgptAdam.envelopes_check e he)
+
+theorem Solver.NgptAdam.unique : ∀ u ∈ Solver.NgptAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.NgptAdam.unique_checks u hu)
+
+theorem Solver.DeepGqaAdam.lex_max : ∀ c ∈ Solver.DeepGqaAdam.certificates,
+    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
+  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.DeepGqaAdam.checks c hc)
+
+theorem Solver.DeepGqaAdam.envelopes_exact : ∀ e ∈ Solver.DeepGqaAdam.envelopes, ∀ s ∈ e.samples,
+    ∃ c ∈ Solver.DeepGqaAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.DeepGqaAdam.checks
+    (List.all_eq_true.mp Solver.DeepGqaAdam.envelopes_check e he)
+
+theorem Solver.DeepGqaAdam.unique : ∀ u ∈ Solver.DeepGqaAdam.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepGqaAdam.unique_checks u hu)
 
 end TensorEngine

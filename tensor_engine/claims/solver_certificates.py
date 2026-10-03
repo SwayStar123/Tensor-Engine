@@ -378,6 +378,11 @@ def _q(x: Fraction) -> str:
     return f"({s})" if x < 0 or x.denominator != 1 else s
 
 
+def _qs(x: Fraction) -> str:
+    """A rational as a list or tuple element (no parentheses needed there)."""
+    return str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
+
+
 def _form(form: dict[int, Fraction]) -> str:
     return "[" + ", ".join(f"({i}, {_q(c)})" for i, c in sorted(form.items())) + "]"
 
@@ -471,7 +476,8 @@ def _lean_envelope(k: int, env: EnvelopeRule) -> str:
 def _lean_uniqueness(u: UniquenessCertificate) -> str:
     cert = u.lp
     names, x = cert.names, cert.point
-    lines = [f"/-- Uniqueness data of `{cert.label}`: {len(u.independent)} determined objectives, "
+    lines = ["set_option maxHeartbeats 0 in      -- (long literal lists)",
+             f"/-- Uniqueness data of `{cert.label}`: {len(u.independent)} determined objectives, "
              f"{len(u.witnesses)} that the priority order decides ({len(u.rays)} unbounded alone), "
              f"{len(u.face)} face bounds. -/",
              f"def {u.label} : Uniqueness where",
@@ -489,10 +495,10 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
 
     block("independent", [(f"⟨{t}, {_form(dual)}⟩", f"{names[t]} = {x[t]}, its maximum alone")
                           for t, dual in u.independent])
-    block("witnesses", [(f"⟨{t}, [{', '.join(_q(v) for v in point)}]⟩",
+    block("witnesses", [(f"⟨{t}, [{', '.join(_qs(v) for v in point)}]⟩",
                          f"{names[t]}: x* {x[t]}, alone {'unbounded' if u.alone.get(t) is None else u.alone[t]}")
                         for t, point in u.witnesses])
-    block("rays", [(f"⟨{t}, [{', '.join(_q(v) for v in d)}]⟩", f"{names[t]} unbounded alone") for t, d in u.rays])
+    block("rays", [(f"⟨{t}, [{', '.join(_qs(v) for v in d)}]⟩", f"{names[t]} unbounded alone") for t, d in u.rays])
     block("face", [(f"⟨{_form(form)}, {_form(dual)}⟩",
                     " + ".join(f"{_q(c)} {names[i]}" for i, c in form.items())
                     + f" <= {sum(c * x[i] for i, c in form.items())}") for form, dual in u.face])
@@ -510,7 +516,8 @@ def _uniqueness_controls(us: list[UniquenessCertificate]) -> str:
         bad = dataclasses.replace(first, witnesses=[(t, list(first.lp.point))] + first.witnesses)
         if not verify_uniqueness(bad):
             raise ValueError(f"{first.label}: x* as its own witness was not rejected")
-        out.append(f"/-- x* as a witness for its own first objective `{first.lp.names[t]}` does not beat itself. -/\n"
+        out.append(f"set_option maxHeartbeats 0 in\n"
+                   f"/-- x* as a witness for its own first objective `{first.lp.names[t]}` does not beat itself. -/\n"
                    f"theorem rejects_self_witness :\n"
                    f"    uniqueOk {{ {first.label} with witnesses := ⟨{t}, {first.lp.label}.point⟩ :: "
                    f"{first.label}.witnesses }} = false := by\n  decide +kernel\n")
@@ -521,7 +528,8 @@ def _uniqueness_controls(us: list[UniquenessCertificate]) -> str:
         bad = dataclasses.replace(u, independent=[(t, dual)] + u.independent)
         if not verify_uniqueness(bad):
             raise ValueError(f"{u.label}: the lexicographic dual of {u.lp.names[t]} was not rejected")
-        out.append(f"/-- The lexicographic dual of `{u.lp.names[t]}` (earlier objectives fixed) does not certify that "
+        out.append(f"set_option maxHeartbeats 0 in\n"
+                   f"/-- The lexicographic dual of `{u.lp.names[t]}` (earlier objectives fixed) does not certify that "
                    f"the order is irrelevant for it. -/\n"
                    f"theorem rejects_lex_dual :\n"
                    f"    uniqueOk {{ {u.label} with independent := ⟨{t}, {_form(dual)}⟩ :: {u.label}.independent }} "
@@ -569,6 +577,7 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
             f"{_negative_controls(certs[0])}\n"
             + "\n".join(_lean_uniqueness(u) for u in uniqueness) + "\n"
             f"def uniqueness : List Uniqueness := [{', '.join(u.label for u in uniqueness)}]\n\n"
+            "set_option maxHeartbeats 0 in\n"
             "/-- Kernel evaluation of the exact uniqueness checker on every solve. -/\n"
             "theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel\n\n"
             f"{_uniqueness_controls(uniqueness)}\n"
