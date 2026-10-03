@@ -26,8 +26,9 @@ from .calculus import Optimizer
 from .newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise  # noqa: F401  (re-exported)
 from .calculus import group_transform, with_settings
 from .torch_precond import TransformGroups
-from .sampled_map import null_correlation_map
-from .walk import confinement_schedule, filter_walk, lag_correlation, momentum_filter, sphere_dim, window_null
+from .sampled_map import map_error, null_correlation_map
+from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, lag_correlation,
+                   momentum_filter, sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
 
 
@@ -106,13 +107,16 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     * The noise regime starts when the sphere matrices are confined: their angles over the last
       ``window`` steps are below what pure noise would move them (checked every ``check_every`` steps).
       Both default to the walk's derived schedule (`walk.confinement_schedule`: window = 3 filter memories,
-      a check every memory, the first window starting after one memory).
+      a check every memory). The first window starts at step 0 when every transform's null is exact from the
+      init (`first_start`, `walk.first_window_start`: Adam's early second moment is modelled, `adam_noise`),
+      else after one memory.
       Each matrix's angle^2 is divided by its own exact pure-noise expectation at the executed step angles
       (`walk.window_null`: the walk on its sphere followed exactly, not the flat walk bent by
       arccos(exp(-Theta^2 / 2)), whose fourth-order error biased the old null by -0.4%), and the ratios
       are combined with inverse-variance weights (`confinement_statistic`; 1 on pure noise). It fires 3
       null standard deviations below 1, the sd derived from each matrix's own spread (normalised,
-      momentum-coherent steps fluctuate less than sqrt(2 / D)). Without the sphere's curvature a pure
+      momentum-coherent steps fluctuate less than sqrt(2 / D)); sqrt(sd^2 + floor^2) with the null's own accuracy
+      floor (`confinement_floor`: it does not tighten below what the null resolves as the model grows). Without the sphere's curvature a pure
       random walk reads as confined at real angles (audit). Measured onset: steps ~100-250, varying
       with width, batch and task (findings).
     * From then (step t0, angle eta0) the engine's duration rules rendered anytime (`sde.anytime`):
@@ -191,8 +195,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     cols = p.numel() // rows
                     filt = momentum_filter(g["transform"], g["betas"], schedule_free)
                     dim = sphere_dim(rows, cols, g.get("per", "matrix"), g.get("side", "in"))
-                    self.null_models.append((filt, (g["transform"], rows, cols), dim, p.numel(), ratio))
+                    self.null_models.append((filt, (g["transform"], rows, cols, tuple(g["betas"])), dim, p.numel(), ratio))
             self.null_device = self.anchors[0][0].device
+            # the first window starts at 0 when every transform's null is exact from the init, else after one memory
+            self.first_start = first_window_start(check_every, [g["transform"] for g in self.param_groups if g["sphere"]])
             # claims.CONFINEMENT_NULL_SPREAD (proved): Var|X|^2 / E^2 = 2 / D for D i.i.d. Gaussian coordinates
             # (a lower bound when the matrices' step sizes differ). Not the detector's spread any more: exactly
             # normalised, momentum-coherent steps fluctuate less (`confinement_null`)
@@ -208,6 +214,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.t0, self.eta0, self.etas = None, None, []
             self.checks: list[tuple[int, float, float]] = []     # (step, statistic, its null sd)
             self.snapshots: deque = deque(maxlen=window // check_every + 1)
+            self.snapshots.append((0, [q.clone() for _, q in self.anchors]))        # the init: a window may start there
             self.params = [p for g in self.param_groups for p in g["params"]]
             self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
             self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
@@ -279,16 +286,16 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         sphere = [p for p, _ in self.anchors]
         if self.t % self.check_every == 0:
             self.snapshots.append((self.t, [p.detach().clone() for p in sphere]))
-        # the first window starts after one filter memory (`walk.confinement_schedule`): the null's constant-
-        # preconditioner approximation fails in the first steps
-        if self.t % self.check_every == 0 and self.t >= self.window + self.check_every:
+        # the first window starts at ``first_start``: 0 if every transform's null is exact from the init (Adam's
+        # early steps are modelled), else after one filter memory (`walk.first_window_start`)
+        if self.t % self.check_every == 0 and self.t >= self.window + self.first_start:
             past = next((snap for s, snap in self.snapshots if s == self.t - self.window), None)
             if past is None:
                 return
             moved = [_angle(p, q) ** 2 for p, q in zip(sphere, past)]
             statistic, spread = self.confinement_statistic(moved)
             self.checks.append((self.t, statistic, spread))
-            if statistic < 1 - 3 * spread:                # confined: the noise regime starts
+            if statistic < 1 - 3 * math.hypot(spread, self.confinement_floor()):   # confined: the noise regime starts
                 self.t0, self.eta0 = self.t, eta
 
     def confinement_null(self) -> list[tuple[float, float]]:
@@ -315,6 +322,15 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for f, error in coarse:
                 f.refine(error)
         return [(mean, rel_var) for mean, rel_var, _ in null]
+
+    def confinement_floor(self) -> float:
+        """The null's own accuracy as a relative error of the statistic (`walk.confinement_floor`): each matrix's map
+        error (the early-step model's remainder, a measured map's interpolation error) times its map sensitivity,
+        with the statistic's inverse-variance weights. The threshold is 3 sqrt(sd^2 + floor^2): it does not tighten
+        below what the null can resolve."""
+        null = self._window_nulls()
+        errors = [map_error(null_correlation_map(*shape, device=self.null_device)) for _, shape, *_ in self.null_models]
+        return confinement_floor([1 / rel_var for _, rel_var, _ in null], [s for _, _, s in null], errors)
 
     def _window_nulls(self) -> list[tuple[float, float, float]]:
         cache, out = {}, []

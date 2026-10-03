@@ -163,7 +163,8 @@ def test_anytime_does_not_fire_on_a_random_walk():
 
 def test_anytime_schedule_is_derived_from_the_slowest_filter():
     """HyperP's slowest filter is Muon's Nesterov momentum 0.95: memory 20 steps, window 3 memories, a check every
-    memory, the first window starting after one memory (first check at 80). Explicit settings must stay on the grid."""
+    memory, the first window starting at step 0 when every transform's null is exact from the init (first check at 60;
+    after one memory, 80, otherwise). Explicit settings must stay on the grid."""
     from tensor_engine.walk import confinement_schedule
 
     assert confinement_schedule(0.95) == (60, 20) and confinement_schedule(0.9) == (30, 10)
@@ -175,9 +176,10 @@ def test_anytime_schedule_is_derived_from_the_slowest_filter():
         EngineOptimizer(_anytime_model()[1], lr_free=True, anytime=True, window=50, check_every=20)
 
 
-def test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise():
-    """Pure noise: the first check is at window + check_every (its window starts after one filter memory), and
-    every statistic (early ones included) is within its null sd of 1 on 6 seeds, without a firing."""
+def test_anytime_first_check_is_at_the_first_window_and_calibrated_on_noise():
+    """Pure noise: the first check is at window + first_start (HyperP's Muon and Adam nulls are exact from the init, so
+    its first window starts at step 0), and every statistic (early ones included) is within its null sd of 1 on 6
+    seeds, without a firing."""
     z = []
     for seed in range(6):
         model, groups = _anytime_model()
@@ -187,7 +189,8 @@ def test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise():
             for p in opt.params:
                 p.grad = torch.randn(p.shape, generator=gen)
             opt.step()
-        assert opt.t0 is None and opt.checks[0][0] == opt.window + opt.check_every
+        assert opt.first_start == 0
+        assert opt.t0 is None and opt.checks[0][0] == opt.window + opt.first_start
         z += [(s - 1) / sd for _, s, sd in opt.checks]
     assert min(z) > -3 and abs(sum(z) / len(z)) < 0.5, z
 
@@ -210,5 +213,5 @@ def test_anytime_fires_at_different_steps_across_conditions():
             if opt.t0 is not None:
                 break
         fired[mode, r_eps] = opt.t0
-    assert all(t is not None and t > opt.window + opt.check_every for t in fired.values()), fired
+    assert all(t is not None and t > opt.window + opt.first_start for t in fired.values()), fired
     assert len(set(fired.values())) == 3, fired
