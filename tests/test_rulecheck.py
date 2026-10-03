@@ -34,6 +34,30 @@ def test_generated_claims_file_is_fresh():
 MODELLED_KINDS = {"linear", "bias", "act", "norm", "add", "gain", "lerp", "offset", "mul", "scale", "rope", "stream",
                   "reshape", "expand", "concat", "contract", "softmax", "attend", "residual", "dropout"}
 NOT_MODELLED_BRANCHES = {"SPARSE_ALIGNED_SUM"}
+# The registered kinds and activations the Lean rule model does not cover yet: an explicit, reviewed gap (docs/todo.md
+# P0.8.1), not a silent one. Shrink these as the model grows; a new primitive or activation must be added to the model
+# or listed here (test_every_kind_is_modelled_or_listed).
+NOT_YET_MODELLED_KINDS = {"delta_rule", "depth_push", "depth_read", "depth_stack", "grouped", "hyper_residual",
+                          "keymask", "mix", "pool", "route", "shortconv", "sink_softmax", "sinkhorn", "stop_gradient"}
+MODELLED_ACTIVATIONS = {"gelu", "identity", "relu", "sigmoid", "silu", "sin", "tanh"}
+NOT_YET_MODELLED_ACTIVATIONS = {"bounded_decay", "softplus", "sqrt_softplus"}
+
+
+def test_every_kind_is_modelled_or_listed():
+    """Coverage gate (docs/todo.md P0.8.1): every registered primitive kind and activation is either in the Lean rule
+    model or in the explicit not-yet-modelled lists above, so the gap between the engine and the verified model can
+    only grow by a reviewed edit to this file."""
+    from tensor_engine import activations, primitives
+    kinds, acts = set(primitives.PRIMITIVES), set(activations.ACTIVATIONS)
+    assert not MODELLED_KINDS & NOT_YET_MODELLED_KINDS
+    assert kinds == MODELLED_KINDS | NOT_YET_MODELLED_KINDS, (
+        f"unlisted kinds {sorted(kinds - MODELLED_KINDS - NOT_YET_MODELLED_KINDS)}; "
+        f"stale entries {sorted((MODELLED_KINDS | NOT_YET_MODELLED_KINDS) - kinds)}")
+    assert acts == MODELLED_ACTIVATIONS | NOT_YET_MODELLED_ACTIVATIONS, (
+        f"unlisted activations {sorted(acts - MODELLED_ACTIVATIONS - NOT_YET_MODELLED_ACTIVATIONS)}")
+    model = MODEL.read_text(encoding="utf-8")
+    for kind in MODELLED_KINDS:
+        assert re.search(rf"\b{kind}\b", model), f"{kind} is listed as modelled but Rules/Model.lean never names it"
 
 
 def _modelled_claims() -> set[str]:
@@ -43,7 +67,7 @@ def _modelled_claims() -> set[str]:
     for kind in MODELLED_KINDS:
         used |= set(primitives.PRIMITIVES[kind].claims)
     # act reads its activations' claims by name: leave out those only the activations the model does not cover read
-    new_activations = {"softplus", "sqrt_softplus", "bounded_decay"}
+    new_activations = NOT_YET_MODELLED_ACTIVATIONS
 
     def claims_of(a):
         return {c for c in (a.forward_claim, getattr(a, "lipschitz_claim", None), getattr(a, "backward_claim", None))

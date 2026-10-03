@@ -105,9 +105,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    second implementation of `rules.py`, tied to it by a differential test (~45-60k queries), not by construction.
    Coverage is voluntary: the model has 19 op kinds, master has 22 primitive modules, and `frontier-arch` adds ~14
    with no model entries.
-   1. **Coverage gate (now; before or with the frontier merge).** A test fails when a registered primitive or
-      transform has no Lean rule-model entry, or no differential-test queries. This is the same policy as
-      `Primitive.conformance_case`. Then add the frontier primitives to the model.
+   1. **Coverage gate** (gate done 2026-10-03: `tests/test_rulecheck.py::test_every_kind_is_modelled_or_listed`; every
+      registered kind and activation is modelled or in an explicit not-yet-modelled list). Open: model the listed
+      frontier kinds (14) and activations (3) and the linear's routed branch, with differential-test queries, and
+      extend the gate to the calculus transforms (UnitRMS, Balanced, ScoreClip are not in the model).
    2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
       arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
       it, as the claims already are. "The engine is what we proved" then holds by construction.
