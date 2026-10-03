@@ -1027,9 +1027,29 @@ def PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM : Claim :=
 def PRENORM_ADAM_TRAINED_ALPHA_ONE : Claim :=
   { name := "prenorm_adam_trained_alpha_one", terms := [], constants := [] }
 
+/-- `prenorm_attn_mixed_stream` -/
+def PRENORM_ATTN_MIXED_STREAM : Claim :=
+  { name := "prenorm_attn_mixed_stream", terms := [], constants := [] }
+
 /-- `prenorm_depth_incoherence` -/
 def PRENORM_DEPTH_INCOHERENCE : Claim :=
   { name := "prenorm_depth_incoherence", terms := [], constants := [] }
+
+/-- `prenorm_gain_adam_trained_alpha_half_sym` -/
+def PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM : Claim :=
+  { name := "prenorm_gain_adam_trained_alpha_half_sym", terms := [], constants := [] }
+
+/-- `prenorm_gain_adam_trained_alpha_one` -/
+def PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE : Claim :=
+  { name := "prenorm_gain_adam_trained_alpha_one", terms := [], constants := [] }
+
+/-- `prenorm_gain_muon_trained` -/
+def PRENORM_GAIN_MUON_TRAINED : Claim :=
+  { name := "prenorm_gain_muon_trained", terms := [], constants := [] }
+
+/-- `prenorm_gain_trained_nonvacuous` -/
+def PRENORM_GAIN_TRAINED_NONVACUOUS : Claim :=
+  { name := "prenorm_gain_trained_nonvacuous", terms := [], constants := [] }
 
 /-- `prenorm_hdepth_from_symmetry` -/
 def PRENORM_HDEPTH_FROM_SYMMETRY : Claim :=
@@ -1426,6 +1446,14 @@ def SPHERE_WALK_COSINE : Claim :=
 /-- `stable_master_degree` -/
 def STABLE_MASTER_DEGREE : Claim :=
   { name := "stable_master_degree", terms := [], constants := [] }
+
+/-- `substack_nonvacuous` -/
+def SUBSTACK_NONVACUOUS : Claim :=
+  { name := "substack_nonvacuous", terms := [], constants := [] }
+
+/-- `substack_stream_bound` -/
+def SUBSTACK_STREAM_BOUND : Claim :=
+  { name := "substack_stream_bound", terms := [], constants := [] }
 
 /-- `sum_of_mean_plus_noise` -/
 def SUM_OF_MEAN_PLUS_NOISE : Claim :=
