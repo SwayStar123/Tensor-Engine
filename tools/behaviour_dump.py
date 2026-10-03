@@ -7,8 +7,8 @@ Two sections, each compared with its golden file by `tests/test_behaviour_dump.p
   batch / duration schedules and the rule helpers. Changes whenever a rule changes (rules.py,
   calculus.py, solve.py): regenerate it after an intended change.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
-  and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer` and
-  `ChainOptimizer`, every direction x sphere x per / side x step combination), lr-free
+  and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer`:
+  every direction x sphere x per / side x step combination, every kind's settings), lr-free
   angles, derived and simulated noise walks, `GraphModel` forward and predicted RMS. It does not
   depend on the rules: models and groups are built from rule tables frozen in
   tests/golden/execution_rules.json (rewritten only by ``--freeze-rules``), so a rule change does not
@@ -446,8 +446,7 @@ def optimizer_section() -> list[str]:
     import torch
 
     from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.torch_precond import ChainOptimizer
-    from tensor_engine.calculus import Kronecker
+    from tensor_engine.calculus import Kronecker, transform_named
     out = []
     transforms = _transforms()
     directions = {**transforms, "shampoo_asym": Kronecker(0.5, 0.25)}
@@ -523,20 +522,24 @@ def optimizer_section() -> list[str]:
         except Exception as e:
             out.append(f"lrfree {label}: ERROR {type(e).__name__}: {e}")
 
-    # ChainOptimizer
+    # every kind with default and non-default transform settings on free groups (the matrices the transform, the
+    # vector its vector rule). The numbers are those the removed ChainOptimizer produced for the same runs.
+    default_settings = dict(stat_beta=0.99, momentum=0.95, e_left=0.25, e_right=0.25, every=10)
     for kind in ("sgd", "adam", "lion", "muon", "shampoo", "soap"):
-        for kwargs in ({}, {"betas": (0.8, 0.95), "momentum": 0.5, "e_left": 0.5, "e_right": 0.25,
-                            "precondition_every": 2, "stat_beta": 0.9}):
+        for settings, betas in (({}, (0.9, 0.99)),
+                                ({"momentum": 0.5, "e_left": 0.5, "e_right": 0.25, "every": 2, "stat_beta": 0.9},
+                                 (0.8, 0.95))):
             torch.manual_seed(0)
             w, w3, b = _params()
-            groups = [{"params": [w], "lr": 0.05, "eps": 1e-8, "kind": kind, "out_ndim": 1},
-                      {"params": [w3], "lr": 0.03, "eps": 1e-6, "kind": kind, "out_ndim": 2},
-                      {"params": [b], "lr": 0.02, "kind": kind}]
-            opt = ChainOptimizer(groups, **kwargs)
+            transform = transform_named(kind, **{**default_settings, **settings})
+            groups = [{"params": [w], "lr": 0.05, "eps": 1e-8, "transform": transform, "out_ndim": 1},
+                      {"params": [w3], "lr": 0.03, "eps": 1e-6, "transform": transform, "out_ndim": 2},
+                      {"params": [b], "lr": 0.02, "eps": 1e-8, "transform": transform.vectors()}]
+            opt = EngineOptimizer(groups, betas=betas, momentum=None)
             for s in range(5):
                 _grads((w, w3, b), s)
                 opt.step()
-            out.append(f"chain {kind} {sorted(kwargs)}:")
+            out.append(f"engine {kind} settings {sorted(settings)} betas={betas}:")
             out += [f"  p{k} {_vals(p)}" for k, p in enumerate((w, w3, b))]
     return out
 

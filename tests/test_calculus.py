@@ -177,23 +177,30 @@ def _train(model, opt, steps=5):
 
 
 @pytest.mark.parametrize("chain", [SOAP, SHAMPOO, LION, SGD])
-def test_engine_optimizer_runs_every_chain_like_the_chain_optimizer(chain):
+def test_engine_optimizer_runs_every_chain_as_its_transform_on_free_groups(chain):
+    """The groups derived from a descriptor (`param_groups(optimizer=...)`) run the same steps as hand-built free
+    groups naming the transform (matrices its transform, vectors its vector rule). This took over the check that
+    `EngineOptimizer(sphere=False)` equals the removed ChainOptimizer (which ran exactly those hand-built groups):
+    the equality itself is redundant now that one side is gone, and the behaviour dump's `engine * settings` blocks
+    still hold the values ChainOptimizer produced."""
     import torch
 
+    from tensor_engine.calculus import transform_named
     from tensor_engine.torch_model import param_groups
     from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.torch_precond import ChainOptimizer
 
     graph, a = _tiny_model(chain)
     _, b = _tiny_model(chain)
     ga = param_groups(a, 1e-3, 1e-8, optimizer=chain)
     gb = param_groups(b, 1e-3, 1e-8)
+    transform = transform_named(chain.transform.name)
     for g in gb:
         name = g["name"].rsplit("__", 1)[0]
-        g["kind"], g["out_ndim"] = chain.transform.name, len(graph.params[name].out_dims)
+        g["transform"] = transform if g["params"][0].dim() > 1 else transform.vectors()
+        g["out_ndim"] = len(graph.params[name].out_dims)
         g.setdefault("eps", 1e-8)
     _train(a, EngineOptimizer(ga))
-    _train(b, ChainOptimizer(gb))
+    _train(b, EngineOptimizer(gb))
     for (name, p), q in zip(a.params.items(), b.params.values()):
         assert torch.allclose(p, q, atol=1e-6), name
 
@@ -335,8 +342,8 @@ def test_optimizer_state_dicts_load_with_weights_only():
 
     from tensor_engine.geometry import HYPERP
     from tensor_engine.torch_model import param_groups
+    from tensor_engine.calculus import transform_named
     from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.torch_precond import ChainOptimizer
 
     _, a = _tiny_model(HYPERP)
     opt_a = EngineOptimizer(param_groups(a, 1e-2, 1e-8, optimizer=HYPERP))
@@ -355,15 +362,15 @@ def test_optimizer_state_dicts_load_with_weights_only():
     for (name, p), q in zip(a.params.items(), b.params.values()):
         assert torch.equal(p, q), name
     w = torch.nn.Parameter(torch.randn(4, 3))
-    chain = ChainOptimizer([{"params": [w], "lr": 0.1, "kind": "muon"}])
+    by_transform = EngineOptimizer([{"params": [w], "lr": 0.1, "transform": transform_named("muon")}])
     legacy = EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "muon"}])
-    for opt in (chain, legacy):
+    for opt in (by_transform, legacy):
         torch.load(io.BytesIO(_saved(opt.state_dict())), weights_only=True)
 
 
 def test_engine_optimizer_group_checks():
-    """A group's named direction must agree with its transform; a ChainOptimizer 'kind' is refused; a group naming
-    nothing still runs Adam, with a DeprecationWarning; ``momentum`` sets Muon's own."""
+    """A group's named direction must agree with its transform; the removed ChainOptimizer's 'kind' is refused; a
+    group naming nothing still runs Adam, with a DeprecationWarning; ``momentum`` sets Muon's own."""
     import torch
 
     from tensor_engine.calculus import Elementwise

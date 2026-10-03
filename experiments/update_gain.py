@@ -22,12 +22,12 @@ import math
 import numpy as np
 import torch
 
-from experiments.calculus_transfer import OPTIMIZERS
+from experiments.calculus_transfer import OPTIMIZERS, chain_groups
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from tensor_engine import derive_for, parameterize
 from tensor_engine.param_geometry import both_fans_grow, param_geometry
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_precond import ChainOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 from tests.models import deep_transformer
 
 TUNED_128 = {"adam": -6.7, "muon": -5.5, "shampoo": -6.3, "soap": -8.0, "lion": -9.7, "soap@adam": -7.2}
@@ -41,14 +41,10 @@ def build(kind: str, width: float, lr: float, seed: int, base_eps: float = 1e-8)
     rules = parameterize(d, descriptor)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    groups = param_groups(model, lr, base_eps)
-    for g in groups:
-        name = g["name"].rsplit("__", 1)[0]
-        g["kind"], g["out_ndim"] = opt_kind, len(graph.params[name].out_dims)
-        g.setdefault("eps", base_eps)
+    groups = chain_groups(param_groups(model, lr, base_eps), graph, opt_kind, base_eps)
     geometry = param_geometry(graph)
     hidden = {g["name"] for g in groups if both_fans_grow(geometry[g["name"].rsplit("__", 1)[0]])}
-    return model, ChainOptimizer(groups), hidden
+    return model, EngineOptimizer(groups), hidden
 
 
 def probe(model, opt, hidden, tokens, targets, base_lr, h=1e-3):

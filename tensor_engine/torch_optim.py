@@ -113,8 +113,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
-                 r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0, window: int | None = None, check_every: int | None = None,
-                 score_clip=None):
+                 r_eps: float = 1e-2, measure_every: int = 1, anytime: bool = False, average_power=8.0,
+                 window: int | None = None, check_every: int | None = None, score_clip=None):
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
                         per="matrix", step="normalized", out_ndim=1, side="in")
@@ -201,7 +201,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         """A group runs its ``transform`` (or the one it names: `calculus.group_transform`), with the group's or
         this optimizer's ``momentum`` if given."""
         if "kind" in group:
-            raise ValueError(f"param group {group.get('name', '')!r} has a ChainOptimizer 'kind'; EngineOptimizer "
+            raise ValueError(f"param group {group.get('name', '')!r} has a 'kind' (the removed ChainOptimizer's key); "
                              "groups carry a 'transform' (or name it by 'direction')")
         super().add_param_group(group)
         group = self.param_groups[-1]

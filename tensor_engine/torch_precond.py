@@ -14,9 +14,9 @@ L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius). Matrices ar
 * Muon: Nesterov momentum, then Newton-Schulz orthogonalisation (`newton_schulz.orthogonalise`).
 * Balanced (DeepSeek-V4.1-Flash's Sinkhorn-balanced update): Nesterov EMA momentum, then `balance`.
 
-Also `ChainOptimizer` and the by-name entry points kept for compatibility (``KINDS``, `chain_direction`,
-re-exported `calculus.transform_named` / `group_transform`), and `TransformGroups`, which keeps the transforms in
-param groups out of `state_dict` (plain data, loadable with ``torch.load(weights_only=True)``).
+Also the by-name entry points kept for compatibility (``KINDS``, `chain_direction`, re-exported
+`calculus.transform_named` / `group_transform`), and `TransformGroups`, which keeps the transforms in param groups
+out of `state_dict` (plain data, loadable with ``torch.load(weights_only=True)``).
 """
 from __future__ import annotations
 
@@ -161,33 +161,3 @@ def chain_direction(kind: str, g: torch.Tensor, state: dict, t: int, betas, eps:
                                 every=every)
     return transform.execute(g, state, t, betas, eps, schedule_free)
 
-
-class ChainOptimizer(TransformGroups, torch.optim.Optimizer):
-    """Runs one transform per group (``transform``, or ``kind``: its name, with this optimizer's keyword settings,
-    `calculus.with_settings`), with its own hyperparameters; vectors run the transform's vector rule."""
-
-    def __init__(self, groups, betas=(0.9, 0.99), stat_beta: float = 0.99, momentum: float = 0.95,
-                 e_left: float = 0.25, e_right: float = 0.25, precondition_every: int = 10):
-        self.settings = dict(stat_beta=stat_beta, momentum=momentum, e_left=e_left, e_right=e_right,
-                             every=precondition_every)
-        super().__init__(groups, dict(betas=betas, eps=1e-8, out_ndim=1))
-
-    def add_param_group(self, group: dict) -> None:
-        super().add_param_group(group)
-        group = self.param_groups[-1]
-        if "transform" not in group:
-            group["transform"] = transform_named(group["kind"], **self.settings)
-
-    @torch.no_grad()
-    def step(self):
-        for group in self.param_groups:
-            for p in group["params"]:
-                if p.grad is None:
-                    continue
-                transform = group["transform"] if p.dim() > 1 else group["transform"].vectors()
-                rows = p.shape[:group["out_ndim"]].numel() if p.dim() > 1 else 1
-                g = p.grad.reshape(rows, -1)
-                state = self.state[p]
-                state["t"] = state.get("t", 0) + 1
-                u = transform.execute(g, state, state["t"], group["betas"], group["eps"], False)
-                p.view(rows, -1).sub_(u, alpha=group["lr"])

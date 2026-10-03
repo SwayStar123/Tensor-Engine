@@ -1,9 +1,9 @@
 """LR transfer across width for optimizers derived by the calculus (validation of `calculus.py`).
 
 Each optimizer is a `Chain` transform; the engine derives its per-layer lr and eps exponents
-(`derive_for` + `parameterize`) and `torch_precond.ChainOptimizer` runs it. Model: the engine
-transformer (RoPE, SwiGLU, RMSNorm, QK-norm), TinyStories bytes. One global base lr is swept per
-optimizer and width; with correct rules the best base lr stays put as width grows 4x.
+(`derive_for` + `parameterize`) and `torch_optim.EngineOptimizer` (free groups, no sphere) runs it.
+Model: the engine transformer (RoPE, SwiGLU, RMSNorm, QK-norm), TinyStories bytes. One global base lr is
+swept per optimizer and width; with correct rules the best base lr stays put as width grows 4x.
 
     python -m experiments.calculus_transfer --optimizers adam,lion,muon,shampoo,soap
 """
@@ -17,9 +17,9 @@ import numpy as np
 import torch
 
 from tensor_engine import derive_for, parameterize
-from tensor_engine.calculus import ADAM, LION, MUON, SHAMPOO, SOAP, Chain, Rotated
+from tensor_engine.calculus import ADAM, LION, MUON, SHAMPOO, SOAP, Chain, Rotated, transform_named
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
-from tensor_engine.torch_precond import ChainOptimizer
+from tensor_engine.torch_optim import EngineOptimizer
 from tests.models import deep_transformer
 from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
 from experiments.lr_transfer import fit_optimum
@@ -27,6 +27,20 @@ from experiments.lr_transfer import fit_optimum
 OPTIMIZERS = {"adam": ADAM, "lion": LION, "muon": MUON, "shampoo": SHAMPOO, "soap": SOAP,
               # SOAP's rules with the spread measured by experiments/soap_spectrum.py (left 0.75, right 0.2)
               "soap_measured": Chain(Rotated(True, True, spread=(Fraction(3, 4), Fraction(1, 5))), "soap")}
+
+
+def chain_groups(groups: list[dict], graph, kind: str, base_eps: float, precondition_every: int = 10) -> list[dict]:
+    """``groups`` (`param_groups`, one per parameter, no descriptor) made to run the transform called ``kind``
+    (`calculus.transform_named`; Shampoo / SOAP refresh their bases every ``precondition_every`` steps) for
+    `EngineOptimizer`: matrices the transform, vectors its vector rule, never on a sphere."""
+    transform = transform_named(kind, stat_beta=0.99, momentum=0.95, e_left=0.25, e_right=0.25,
+                                every=precondition_every)
+    for g in groups:
+        name = g["name"].rsplit("__", 1)[0]
+        g["transform"] = transform if g["params"][0].dim() > 1 else transform.vectors()
+        g["out_ndim"] = len(graph.params[name].out_dims)
+        g.setdefault("eps", base_eps)
+    return groups
 
 
 def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base_eps: float = 1e-8,
@@ -40,12 +54,7 @@ def train(kind: str, width: float, lr: float, seed: int, steps: int, split, base
     rules = parameterize(d, descriptor)
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, Shape(BASE, {"width": width, "depth": 1.0}, BASE_DEPTH)).cuda()
-    groups = param_groups(model, lr, base_eps)
-    for g in groups:
-        name = g["name"].rsplit("__", 1)[0]
-        g["kind"], g["out_ndim"] = kind, len(graph.params[name].out_dims)
-        g.setdefault("eps", base_eps)
-    opt = ChainOptimizer(groups, precondition_every=precondition_every)
+    opt = EngineOptimizer(chain_groups(param_groups(model, lr, base_eps), graph, kind, base_eps, precondition_every))
     rng = np.random.default_rng(seed)
     warmup = max(1, steps // 20)
     base = [g["lr"] for g in opt.param_groups]
