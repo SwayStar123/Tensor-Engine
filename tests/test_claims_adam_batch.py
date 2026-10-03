@@ -242,15 +242,13 @@ def test_batch_mean_gradient_is_autograd():
 
 def test_engine_adam_rules_are_this_network():
     """The engine's muP Adam rules for mlp(depth=2) (W_in: lr Theta(1), eps ~ 1/n; W_h1: init n^-1/2, lr ~ 1/n,
-    eps ~ 1/n; W_out: init 1/n, lr ~ 1/n, eps Theta(1)) rendered in their gauge run the same steps on the batch."""
+    eps ~ 1/n; W_out: init 1/n, lr ~ 1/n, eps Theta(1)) rendered in their gauge run the same steps on the batch.
+    (That these are the derived exponents is asserted once, for the same graph and optimizer, in
+    tests/test_claims_adam_limit.py.)"""
     d = derive_for(mlp(depth=2, act="tanh", biases=False), ADAM)
     rules = parameterize(d, ADAM)
     val = lambda mono, n: mono.value({"width": float(n)})
     n = 128
-    for name, init, lr, eps in (("W_in", 0, 0, -1), ("W_h1", -0.5, -1, -1), ("W_out", -1, -1, 0)):
-        r = rules[name]
-        assert math.isclose(val(r.init_std, n), n ** init) and math.isclose(val(r.lr, n), n ** lr)
-        assert math.isclose(val(r.eps, n), n ** eps)
     gen = torch.Generator().manual_seed(5)
     U = torch.randn(n, DIM, generator=gen, dtype=D)
     W = torch.randn(n, n, generator=gen, dtype=D)

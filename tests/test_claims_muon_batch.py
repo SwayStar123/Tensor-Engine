@@ -16,19 +16,21 @@ float64 on CPU:
 The network is the engine's Muon μP parameterization of the hidden matrix (lr and eps width-independent on the
 effective weight W/√n: `calculus.MUON`), with the engine's SGD μP exponents on U and v; the update has rank ≤ T B
 (a constant), the engine's `Orthogonal(rank="one")` regime. "Shipped optimizer" means `EngineOptimizer`'s free path
-(no sphere, lr-free or anytime).
+(no sphere, lr-free or anytime). That this network is the engine's derivation for the regime run (the mixed
+optimizer `_MIXED` of tests/test_claims_muon_limit.py: rank-capped Muon on the hidden matrix, SGD on the input and
+readout layers; multiplier-free gauge init std 1, n^-1/2, n^-1, lr n, 1, n^-1, Muon eps 1) is checked once, there:
+same optimizer, same network.
 """
 import math
 
 import numpy as np
 import torch
 
-from tensor_engine import Mono, derive_for, parameterize, torch_ops
+from tensor_engine import torch_ops
 from tensor_engine.claims import MUON_BATCH_EXECUTED, MUON_BATCH_GRADIENT, MUON_BATCH_LIMIT, MUON_BATCH_WITNESS
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .models import mlp
-from .test_claims_muon_limit import _MIXED, _core_iter, _fns, _psd_sqrt
+from .test_claims_muon_limit import _core_iter, _fns, _psd_sqrt
 from .tp_helpers import _cls_g, _limit_m, _moment
 
 D = torch.float64
@@ -251,22 +253,6 @@ def test_backward_maps_are_batch_mean_gradients():
             gV += dl * torch.tanh(h2) / n / B                                 # nGradV
     assert torch.allclose(W.grad, gW, atol=1e-14) and torch.allclose(U.grad, gU, atol=1e-14)
     assert torch.allclose(v.grad, gV, atol=1e-14)
-
-
-def test_network_is_the_engines_muon_parameterization():
-    """The trained network is the engine's derivation for the regime actually run (one mixed optimizer: rank-capped Muon
-    on the hidden matrix — the update has rank ≤ T B, a constant, the `rank="one"` regime —, SGD on the input and readout
-    layers), multiplier-free gauge: init std 1, n^-1/2, n^-1 for W_in, W_h1, W_out; lr n, 1, n^-1; Muon eps 1. In the
-    stored gauge of the test (W = √n W_h1, v = n W_out, U = W_in): U, W, v have iid N(0, 1) entries, lr η n on U,
-    λ√n and eps ε0/√n on W, η n on v."""
-    opt = _MIXED
-    rules = parameterize(derive_for(mlp(act="tanh", biases=False), opt), opt)
-    n = lambda p: Mono.of(width=p)  # noqa: E731
-    expected = {"W_in": (Mono(), Mono(), n(1)), "W_h1": (Mono(), n(-0.5), Mono()), "W_out": (Mono(), n(-1), n(-1))}
-    for name, (mult, init, lr) in expected.items():
-        r = rules[name]
-        assert (r.multiplier, r.init_std, r.lr) == (mult, init, lr), (name, r)
-    assert rules["W_h1"].eps == Mono()
 
 
 def test_program_is_shipped_muon_training():
