@@ -141,6 +141,11 @@ class Transform:
         """This transform for the matrix stored transposed (rows = fan-in); the same unless it is sided."""
         return self
 
+    def resolved(self, geometry: ParamGeometry) -> Transform:
+        """This transform with the settings that are read off the parameter's geometry filled in (the same unless
+        it has such settings: `Orthogonal(rank="auto")`)."""
+        return self
+
     def execute(self, g, state: dict, t: int, betas, eps: float, schedule_free: bool):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``schedule_free``: no first moment
@@ -296,8 +301,12 @@ class Orthogonal(Transform):
     ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
     1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
     batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
-    min(R, fan_in, fan_out). The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with
-    r). Its damping normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
+    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the per-step independent
+    terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
+    rank one-like (entries sqrt(R) / n for a square matrix, a sum of R outer products), R >> width the flat
+    full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
+    makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
+    "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
     Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
@@ -307,8 +316,8 @@ class Orthogonal(Transform):
         if isinstance(self.rank, Mono):
             if not ONE.le(self.rank):     # a rank is at least 1: no axis may shrink it
                 raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        elif self.rank not in ("full", "one"):
-            raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one' or a Mono")
+        elif self.rank not in ("full", "one", "auto"):
+            raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
     @property
     def name(self):
@@ -322,10 +331,16 @@ class Orthogonal(Transform):
     def variants(cls):
         return (cls(),)
 
+    def resolved(self, geometry: ParamGeometry) -> Transform:
+        if self.rank != "auto":
+            return self
+        uses = ONE.max(geometry.uses)         # a rank is at least 1
+        return dataclasses.replace(self, rank="one" if uses == ONE else uses)
+
     @property
     def cap(self) -> Mono | None:
-        """R as an exponent; None for "full" (R >= every fan)."""
-        return None if self.rank == "full" else ONE if self.rank == "one" else self.rank
+        """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
+        return None if self.rank in ("full", "auto") else ONE if self.rank == "one" else self.rank
 
     @property
     def structure(self):
@@ -623,6 +638,9 @@ class Grafted(Transform):
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
 
+    def resolved(self, geometry):
+        return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
+
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
         return out
@@ -695,22 +713,23 @@ class Chain(Optimizer):
         probe = Mono.of(gradient=1)
         self.normalises_gradient = transform.entry(probe, ONE, ONE).get("gradient") == 0
 
-    def _for(self, param) -> Transform:
-        """The transform for matrices, its vector rule for vectors (the geometry does not matter to a chain)."""
-        return self.transform if param.is_matrix else self.vectors
+    def _for(self, param, geometry: ParamGeometry) -> Transform:
+        """The transform for matrices, its vector rule for vectors, with the settings the parameter's geometry
+        decides (`Transform.resolved`: a derived Muon rank)."""
+        return (self.transform if param.is_matrix else self.vectors).resolved(geometry)
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
-        return self._for(param)
+        return self._for(param, geometry)
 
     def structure_for(self, param, geometry: ParamGeometry) -> str:
-        return self._for(param).structure
+        return self._for(param, geometry).structure
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
-        transform = self._for(param)
+        transform = self._for(param, geometry)
         return transform.cap if transform.structure == Structure.FLAT else None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
-        transform, probe = self._for(param), Mono.of(gradient=1)
+        transform, probe = self._for(param, geometry), Mono.of(gradient=1)
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
@@ -721,10 +740,10 @@ class Chain(Optimizer):
         return alpha + r.grad, r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        return _difference(r.mu - alpha, self._for(r.param).entry(*self._stored(r, alpha)))
+        return _difference(r.mu - alpha, self._for(r.param, r.geometry).entry(*self._stored(r, alpha)))
 
     def eps(self, r, alpha):
-        return self._for(r.param).eps(*self._stored(r, alpha))
+        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
 
 
 SGD = Chain(Identity(), "sgd")

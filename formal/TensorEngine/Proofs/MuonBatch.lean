@@ -17,6 +17,7 @@ import TensorEngine.Proofs.MuonBatch.Grad
 import TensorEngine.Proofs.MuonBatch.ExecFinal
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.Witness
+import TensorEngine.Proofs.MuonBatch.RankCap
 
 set_option linter.deprecated false
 
@@ -44,5 +45,12 @@ theorem muon_batch_witness_identity_holds : muon_batch_witness_identity := by
   exact ⟨Programs.GenX.MuonBatch.witnessCfg T B, rfl, rfl, hB, Programs.GenX.MuonBatch.witness_gram_det,
     Programs.GenX.lip_tanh, Programs.GenX.lip_dtanh, Programs.GenX.lip_dlogistic, hinj, hd, hd2, hdl, hbd,
     le_rfl, one_ne_zero, by norm_num⟩
+
+theorem muon_rank_cap_identity_holds : muon_rank_cap_identity := by
+  intro m n steps eps heps g
+  refine ⟨fun R hR => Rules.Actions.RankCap.orthogonalise_frobenius_le steps eps heps g R hR, fun _ => ?_,
+    fun hmn hk V d hV hB => Rules.Actions.RankCap.orthogonalise_frobenius_ge_wide hmn steps hk eps heps g d hV hB,
+    fun hmn hk V d hV hB => Rules.Actions.RankCap.orthogonalise_frobenius_ge_tall hmn steps hk eps heps g d hV hB⟩
+  exact Rules.Actions.exists_orth_diag _ (by simp)
 
 end TensorEngine

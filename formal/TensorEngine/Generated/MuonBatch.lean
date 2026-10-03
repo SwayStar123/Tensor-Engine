@@ -6,6 +6,7 @@ import TensorEngine.Proofs.MuonBatch.Grad
 import TensorEngine.Proofs.MuonBatch.FinalLimit
 import TensorEngine.Proofs.MuonBatch.ExecFinal
 import TensorEngine.Proofs.MuonBatch.Witness
+import TensorEngine.Proofs.MuonBatch.RankCap
 
 open MeasureTheory ProbabilityTheory
 
@@ -85,5 +86,21 @@ def muon_batch_witness_identity : Prop :=
     Programs.GenX.Lip Programs.GenX.dlogistic ∧ Function.Injective Real.tanh ∧ (∀ x, 1 - Real.tanh x ^ 2 ≠ 0) ∧
     (∃ y1 y2, 1 - Real.tanh y1 ^ 2 ≠ 1 - Real.tanh y2 ^ 2) ∧ (∀ f, Programs.GenX.dlogistic f ≠ 0) ∧
     (∃ B' : ℝ, ∀ x, |Real.tanh x| ≤ B') ∧ (0 : ℝ) ≤ 0 ∧ (1 : ℝ) ≠ 0 ∧ (0 : ℝ) ≠ -1
+
+/-- Rank-capped Muon, exact finite-size statements about the executed direction `Ops.orthogonalise steps eps g` (`torch_optim.orthogonalise`: Frobenius-normalise by ‖g‖_F + eps, then `steps` Newton-Schulz quintic steps; any shape, any g, any steps, eps ≥ 0). With X = `normalised eps g` = g/(‖g‖_F + eps): (1) RANK CAP. If rank g ≤ R then ‖orthogonalise g‖_F² ≤ (121/100)² R: the update's entries have mean square at most (121/100)² R/(m n), whatever the spectrum of g (the sum over the eigenvalues d_j of the oriented Gram matrix of φ^steps(d_j), φ(t) = t (a + b t + c t²)², φ(0) = 0, φ^k ≤ (121/100)² on [0, 1]; at most rank-many d_j are nonzero). In the TP regime (R = batch x positions x momentum horizon, fixed) this is the rank-one-like scale O(1/n) of `muon_batch_limit` (the momentum has (w + 1) B columns): entries sqrt(R)/n for a square matrix, against the full-rank 1/sqrt(n); for R ≥ min(m, n) the bound is the vacuous-in-R (121/100)² min(m, n). (2) BAND LOWER BOUND. With steps ≥ 5, every eigenvalue d_j ≥ (7/2500)² of the oriented Gram matrix (wide or square g: XᵀX; tall g: X Xᵀ, the executed op orthogonalises the transpose) contributes at least (17/25)² to ‖orthogonalise g‖_F²: ‖orthogonalise g‖_F² ≥ (17/25)² #{j : d_j ≥ (7/2500)²}. For a g of flat spectrum over r directions the normalised singular values are 1/sqrt(r) ≥ 7/2500 iff r ≤ 127551, so ‖O‖_F² ∈ [(17/25)² r, (121/100)² r] = [0.46 r, 1.46 r] for every r up to ~1.3e5: the 'r = min(R, m, n)' reading of `Orthogonal.entry` is accurate to those constants in that range. Beyond it, or for a decaying spectrum, singular values below 7/2500 (normalised) are not lifted into the band and the effective rank is smaller than min(R, m, n) (the `orthogonal_flat_spectrum` assumption). (3) The eigendecomposition in (2) exists for every g (spectral theorem), so the hypotheses are not vacuous. NOT shown: that R is the number of independent per-step uses (a graph / data input, `Graph(positions=...)`), the momentum horizon's effect on the rank (a factor at most 1/(1 − momentum)), and anything about training dynamics.
+    Used by: `calculus.Orthogonal` with a rank cap (`rank=R`, `rank="auto"`): the entries of the flat update are sqrt(r/(m n)), r = min(R, m, n); `muon_actions` (its rank-independent product Gq qmu) and `flat_update_action` (the action of a rank-r orthonormal-column update). -/
+def muon_rank_cap_identity : Prop :=
+  ∀ {m n : ℕ} (steps : ℕ) (eps : ℝ), 0 ≤ eps → ∀ (g : Fin m → Fin n → ℝ),
+    (∀ R : ℕ, (Matrix.of g).rank ≤ R → ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2 ≤ (121 / 100) ^ 2 * R) ∧
+    (m ≤ n → ∃ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 ∧
+      Matrix.transpose (Rules.Actions.RankCap.normalised eps g) * Rules.Actions.RankCap.normalised eps g = V * Matrix.diagonal d * Matrix.transpose V) ∧
+    (m ≤ n → 5 ≤ steps → ∀ (V : Matrix (Fin n) (Fin n) ℝ) (d : Fin n → ℝ), Matrix.transpose V * V = 1 →
+      Matrix.transpose (Rules.Actions.RankCap.normalised eps g) * Rules.Actions.RankCap.normalised eps g = V * Matrix.diagonal d * Matrix.transpose V →
+      (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+        ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2) ∧
+    (n < m → 5 ≤ steps → ∀ (V : Matrix (Fin m) (Fin m) ℝ) (d : Fin m → ℝ), Matrix.transpose V * V = 1 →
+      Rules.Actions.RankCap.normalised eps g * Matrix.transpose (Rules.Actions.RankCap.normalised eps g) = V * Matrix.diagonal d * Matrix.transpose V →
+      (17 / 25) ^ 2 * ((Finset.univ.filter fun j => (7 / 2500 : ℝ) ^ 2 ≤ d j).card : ℝ)
+        ≤ ∑ i, ∑ j, Ops.orthogonalise steps eps g i j ^ 2)
 
 end TensorEngine
