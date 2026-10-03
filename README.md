@@ -1,39 +1,35 @@
 # Tensor Engine
 
-Derive μP-family hyperparameter scaling rules (init, multipliers, learning rates,
-Adam ε) from a network's structure, instead of hand-deriving them per paper.
-See `CLAUDE.md` for the project's goals and design.
+A compiler that **derives μP-family hyperparameter rules** for a network instead of hand-deriving them paper
+by paper. The rules cover init scale, multipliers, learning rate, Adam ε, weight decay and residual factors,
+across width, depth, batch size and training length. It works for any network built from its primitives and
+any optimizer written in its optimizer calculus.
 
-## Status
+μP, Depth-μP, CompleteP, Complete(d)P, u-μP, HyperP, Scion and the rest each redo the same derivation by
+hand, for one architecture and one optimizer. Change either and the table breaks. The engine automates that
+derivation:
 
-The engine is a compiler: frontend (trace an `nn.Module`, or build a `Graph`) -> IR -> per-op rules
-and a solver -> param groups, inits, multipliers, lr / eps / wd rules.
+1. Give every tensor a scale exponent.
+2. Require Θ(1) activations and gradients at init (CLT: a contraction with an independent weight grows like
+   √fan_in).
+3. Require that each update moves its layer's output by Θ(1), or Θ(1/L) per residual block (LLN: a
+   correlated update grows like fan_in).
+4. Let the optimizer's gradient transform decide how the update's size follows the gradient's size.
 
-- **Axes:** width, depth (residual streams, independent per stack), sequence length, batch size and
-  token budget (SDE-matching), and any declared quantity (e.g. P_eff). Rules that are not a single
-  power law come out as min/max envelopes (e.g. Adam's lr ~ min(n^-1/2, sqrt(P_eff)/n)), extracted
-  jointly over coupled axes, including gradient-derived rules such as eps.
-- **Ops:** linear/conv, bias, activations, norms (incl. QK-norm), RoPE, SwiGLU, attention, residual
-  and nGPT-normalised streams, gains, free multipliers the engine derives.
-- **Optimizers:** every optimizer is a gradient transform in the optimizer calculus
-  (`calculus.py`): SGD, ADAM, LION, ADAFACTOR, MUON, SHAMPOO, SOAP, blocking, grafting; rules follow
-  from the transform. It reproduces Qiu et al. 2025's width, depth and blocking tables. `Sphere(...)` puts
-  any of them on a hypersphere (HyperP / nGPT).
-- **Geometry presets** (`geometry.py`): muP, unit scaling, HyperP, nGPT, and their synthesis.
-  Unit-scaling constants (activation gains, attention averaging, cross-position correlation) are
-  computed by quadrature, not fitted (`constants.py`).
-- **Training** (`torch_model.GraphModel`, `torch_optim.EngineOptimizer`, `torch_precond`):
-  any geometry, schedule-free averaging (also on the sphere), and lr-free training in angle
-  units (`EngineOptimizer(lr_free=True)`).
-- **Reproduces from first principles:** muP, u-muP, Muon, CompleteP (alpha = 1 derived),
-  Complete(d)P, HyperP, muS's attention norm, nGPT's alpha ~ 1/L.
-- **Findings and disagreements with papers:** `docs/findings.md`, `tests/references.py`.
-  Priorities: `docs/todo.md`.
+It then solves for the exponents with exact rational arithmetic.
 
-## Usage
+The engine is **theory-only**. A rule comes from the graph, the per-primitive rules, the optimizer's
+transform and stated assumptions, never from a training run or a fitted constant. Anything the theory leaves
+open, such as the O(1) base lr, is reported as undetermined. Experiments only validate the rules.
+
+The end goal is **learning-rate-free training**. Once the engine fixes every *relative* scale, a
+parameter-free method only has to estimate one width-independent O(1) quantity, instead of one global scale
+for tensors whose natural scales differ by powers of the width.
+
+## Example
 
 ```python
-from tensor_engine import Graph, derive, parameterize, Adam, format_table
+from tensor_engine import Graph, derive, parameterize, ADAM, format_table
 
 g = Graph()
 d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
@@ -41,22 +37,163 @@ h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
 h = g.act(g.linear(h, n, "W_h"), "relu")
 g.loss(g.linear(h, d_out, "W_out"))
 
-d = derive(g)                      # gauge-invariant exponents + diagnostics
-print(format_table(parameterize(d, ADAM)))
+print(format_table(parameterize(derive(g), ADAM)))
 ```
 
-`evaluate(graph, scales)` audits a hand-written parameterization (for example a
-paper's table) against the same stability and maximal-update checks.
+```
+param  shape            multiplier  init std  lr    eps   wd  1-beta
+-----  ---------------  ----------  --------  ----  ----  --  ------
+W_in   hidden x in      1           1         1     n^-1  1   1
+W_h    hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1
+W_out  out x hidden     1           n^-1      n^-1  1     n   1
+```
 
-## Tests and experiments
+This is μP for Adam, derived rather than looked up, including where ε must sit. Swap `ADAM` for `MUON`,
+`SGD`, `SOAP`, … and the table changes the way the theory says it should.
+
+`evaluate(graph, scales)` audits a hand-written parameterization, such as a paper's table, against the same
+stability and maximal-update checks.
+
+### On a PyTorch model
+
+The frontend builds the module at two widths, traces both with `torch.fx`, and reads off which axes grow:
+
+```python
+import torch
+from torch import nn
+from tensor_engine import ADAM, derive, parameterize
+from tensor_engine.frontend import trace
+
+class MLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc1, self.fc2, self.head = nn.Linear(32, width), nn.Linear(width, width), nn.Linear(width, 10)
+
+    def forward(self, x):
+        return self.head(torch.relu(self.fc2(torch.relu(self.fc1(x)))))
+
+traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
+rules = parameterize(derive(traced.graph), ADAM)
+
+model = MLP(1024)
+traced.init_(model, rules, width=1024)                                   # engine-scaled init
+opt = torch.optim.AdamW(traced.param_groups(model, rules, 1024, base_lr=3e-3, base_eps=1e-8))
+```
+
+- **Transformers, ViTs, ResNets, U-Nets and LoRA** trace the same way.
+- **Depth axes:** pass `axes={"width": (32, 64), "depth": (1, 2)}` and the frontend finds the repeated
+  residual stacks.
+- **Unsupported ops:** anything the frontend can't map raises an error naming the op.
+- **Frozen parameters:** `requires_grad=False` marks a parameter frozen. `pretrained=...` declares a frozen
+  base that was trained first, such as a LoRA checkpoint.
+
+### Geometry and lr-free training
+
+Geometry is three independent choices (`geometry.py`):
+
+- **Stream:** pre-norm, or nGPT's normalised stream.
+- **Weight manifold and optimizer:** for example HyperP's MuonH on hidden matrices and AdamH on the edge
+  matrices.
+- **Gauge:** μP-style or unit scaling.
+
+The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptimizer` executes any of them,
+and with `lr_free=True, anytime=True` it trains with no learning rate and no planned training length:
+
+```python
+from tensor_engine import derive_for
+from tensor_engine.geometry import PRESETS
+from tensor_engine.torch_optim import EngineOptimizer
+
+geometry = PRESETS["hyperp"]
+rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)
+groups = traced.param_groups(model, rules, 1024, base_lr=1.0, base_eps=1e-8, optimizer=geometry.optimizer)
+opt = EngineOptimizer(groups, lr_free=True, anytime=True)
+```
+
+The anytime recipe runs in two phases:
+
+1. Angle-space DoG on the hypersphere, until a derived confinement detector sees the weights' angle fall
+   below the calibrated pure-noise walk.
+2. The engine's duration rules rendered for an open-ended run (η ∝ t^-½), plus a polynomial weight average
+   used for evaluation.
+
+## What it covers
+
+| | |
+|---|---|
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (SDE matching), heads / groups, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
+| **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention, residual and normalised streams, gains, lerp, concat / reshape, dropout. |
+| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting. `Sphere(...)` puts any of them on a hypersphere. ε, momentum and weight-decay rules follow from the transform. |
+| **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
+| **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
+
+Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
+architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the
+graph's geometry, never from names.
+
+## Status
+
+**Reproduced from first principles:**
+- μP (SGD and Adam) and u-μP;
+- Muon, and Qiu et al. 2025's width, depth and blocking tables;
+- CompleteP (α = 1 derived) and Complete(d)P;
+- HyperP, μS's attention norm, and nGPT's α ~ 1/L.
+
+**Disagreements with papers** are recorded and explained, never tuned away (`tests/references.py`,
+`docs/findings.md`). One example: Complete(d)P gives the final norm gain a width-independent Adam ε, but its
+gradient is Θ(1/n), so ε should scale as 1/n. CompleteP's reference code agrees.
+
+**LR-free results** (3 seeds, test loss, baselines tuned per condition). The anytime optimizer beats Prodigy
+and AdamG on every task tested, by 0.15–1.6 nats, including ViT from scratch and LoRA, the two settings where
+Prodigy is known to fail:
+
+| Task | Gap to the best tuned baseline |
+|---|---|
+| ViT | +0.01 to +0.04 |
+| ResNet / CIFAR-10 | +0.04 |
+| LoRA | +0.21 (being rerun with the frozen-parameter fix) |
+
+Most of the win comes from the geometry: tuned HyperP beats tuned AdamW by 0.2–0.3. Full tables, caveats and
+open questions, such as the duration exponent γ, are in [`docs/findings.md`](docs/findings.md).
+
+**Formal verification** ([`formal/`](formal), Lean 4 + Mathlib):
+- **Single source:** every claim the rules compute from lives once in `tensor_engine/claims/` and is
+  generated into Lean. A test fails if a rule stops computing from its claim, or if any proof uses `sorry`.
+- **The rule model:** a Lean model of `rules.py` is checked differentially against the Python on about
+  60k queries.
+- **Infinite-width limits:** proved for the ops the engine runs. These are Tensor Programs master-theorem
+  instances: MLPs, batches, SGD / Adam / Muon, relu, RMS norm, residual streams and an attention head.
+- **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
+  Muon, with no gradient-independence assumption.
+
+Checklist and gaps: [`docs/formalization.md`](docs/formalization.md).
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `torch_model` / `torch_optim` (execution, lr-free), `claims/` (the formal claims). |
+| `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. |
+| `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps, lr-free comparisons. Each module's docstring says what it tests. |
+| `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
+| `docs/` | `findings.md` (dated log of results), `todo.md` (priorities), `formalization.md`, `research/` (per-paper technical notes). |
+
+## Running
+
+```bash
+pip install -e ".[torch,dev]"
+```
 
 ```bash
 python -m pytest
 ```
 
-Validation experiments (small, single GPU) live in `experiments/`; each module's
-docstring says what it tests. For example:
-
 ```bash
 python -m experiments.coord_check --axis depth
 ```
+
+The Lean proofs need Lean 4.34.1 and Mathlib v4.34.1. Build them with `cd formal && lake build`. The Lean
+tests are skipped when `lake` isn't on PATH. After editing a claim, run
+`python -m tensor_engine.claims --write` to regenerate the Lean statements.
+
+Design principles and the full project brief: [`CLAUDE.md`](CLAUDE.md).
