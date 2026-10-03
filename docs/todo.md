@@ -3,7 +3,7 @@
 Prioritised. Each item lands as its own commit with tests and, where it changes what the engine
 predicts, a `findings.md` entry. Items should *replace* special cases, not add to them.
 
-**Generality rule (non-negotiable; the lesson of the GPT-pro attempt):**
+**Generality rule (non-negotiable):**
 - Nothing in the engine may be specific to an architecture (transformer, MLP, CNN, DiT), a layer
   role (embedding, head, attention, MLP block) or an optimizer (Adam, Muon, ...).
 - Knowledge lives in exactly two places: per-primitive rules (one op = one small rule) and
@@ -171,6 +171,30 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - Experiment: do theory-derived per-group constants remove the spread? Step-1 constants may not predict
         long-horizon optima.
 
+8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
+   second implementation of `rules.py`, tied to it by a differential test (~45-60k queries), not by construction.
+   Coverage is voluntary: the model has 19 op kinds, master has 22 primitive modules, and `frontier-arch` adds ~14
+   with no model entries.
+   1. **Coverage gate (now; before or with the frontier merge).** A test fails when a registered primitive or
+      transform has no Lean rule-model entry, or no differential-test queries. This is the same policy as
+      `Primitive.conformance_case`. Then add the frontier primitives to the model.
+   2. **One source for the rules.** Write each primitive's exponent rule once, in a small rule language (exponent
+      arithmetic, max / sum over terms, channel emits), and generate both the Python rule and the Lean model from
+      it, as the claims already are. "The engine is what we proved" then holds by construction.
+   3. **Statement review in every formalization round.** Lean checks proofs, not statements; rounds 3 and 5 shipped
+      vacuous or near-vacuous headline statements. Before a round lands, an adversarial reviewer answers for each
+      headline theorem:
+      - what exactly it bounds (executed values or the model's decomposition; almost surely or on an event);
+      - which hypotheses could fail at Gaussian init;
+      - whether the witness is nondegenerate.
+   4. **Formalization map.** For each Lean area, which engine computation or stated assumption it verifies, through
+      which bridge (claims, rule model, differential test, TP comparison). Areas that verify nothing the engine uses
+      are labelled research. Input to the maintenance pass (item 9).
+9. **Maintenance pass** (2026-10-03; plan being drafted). Faster, leaner, no dead code, losing nothing: behaviour dump
+   byte-identical, no test assertion or Lean theorem lost, experiments cited in docs kept. Superseded features
+   (schedule-free on the sphere, `CurvatureFeedback`) are the user's decision. Runs after `frontier-arch` merges;
+   items touching cloud wave-1 files (`docs/cloud_tasks.md`) wait for those PRs.
+
 - ~~Frozen (non-trained) parameters~~ (done 2026-10-02: `Param.trainable` / `Graph.freeze`, frontend reads
   requires_grad; findings 2026-10-02 "Frozen parameters"). ~~Pretrained frozen parameters~~ (done 2026-10-02:
   `Graph.freeze(pretrained=True | optimizer)`, `trace(pretrained=...)`; findings 2026-10-02 "Pretrained frozen
@@ -298,6 +322,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     executor's base constant is fixed; the engine side still assumes O(1) inputs. Vocab as a scaling
     axis; the u-muP vs muS embedding-lr question.
 
+17a. **Validate the frontier rules in training** (GPU; after `frontier-arch` merges). So far the replicas have
+    coordinate checks and one lr-transfer run. Next:
+    - width transfer of update-RMS-matched Muon with one shared lr (the engine predicts drift ~ n^-1/2 for hidden
+      matrices) against engine rules;
+    - mHC's depth prediction: mixing updates grow ~ L^1/2 under a constant gate, measured past 8 blocks;
+    - transfer along the experts axis;
+    - Block AttnRes: no depth factor needed.
+17b. **Larger and longer runs.** Every validation so far is width ≤ 1024, ≤ 3000 steps (8000 for anytime), on
+    small tasks. Pick one GPT-style run on real text that is as large and long as the single GPU allows. Check that
+    transfer, the lr-free gap, and the gap's growth with length hold there.
+17c. **Refresh `findings.md` "Current beliefs"** (dated 2026-10-01; it predates rounds 4-5, the uniqueness
+    certificates, the cross-architecture results and the frontier work). It is the one place a reader should be
+    able to trust.
+
 ## P3 — larger refactors
 
 - **TorchLean / FloatLib (later).** github.com/lean-dojo/TorchLean (MIT; arXiv 2602.22631) is a Lean 4
@@ -312,6 +350,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - its layer specs to replace `formal/.../Ops*.lean` once its API settles (or vendor files).
   First step: a scratch-directory spike checking that FloatLib (then TorchLean) builds as a dependency
   of `formal/` on this machine.
+
+- **Primitive hook review** (at the frontier merge). `frontier-arch` adds base-class hooks: `copy_axes`,
+  `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
+  `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
+  whether a smaller set of concepts (e.g. one description of which axes an op reads, sums and keeps) subsumes them.
 
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). Need a theory that includes
     the long horizon, or online estimation of a few per-group scalars.
