@@ -45,6 +45,8 @@ have landed on master; their brief says so.
 
 ## Wave 1 (start now)
 
+Wave 1 (T1–T7) landed in PR #2 (2026-10-03).
+
 ### T1 — Depth α on both sides: pre-norm limits for α ∈ [½, 1) and the trained stack
 One agent owns all pre-norm stack theory: the limit side and the trained side share the stack's definitions.
 

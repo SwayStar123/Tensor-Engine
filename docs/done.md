@@ -6,6 +6,36 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **Cloud wave 1, theory and formalization results** (2026-10-03, PR #2; findings entries "cloud task T1" ... "T4"):
+  - **T1, depth α on both sides** (P0.7.4 first case; P0.2 / P0.4 items):
+    - pre-norm stack, forward: the stream's increment is Θ(L^(1-2α)) with explicit constants
+      (`prenorm_init_depth_theta`);
+    - one step: `prenorm_depth_incoherence`, an exact decomposition with a bound conditional on the incoherence factor κ
+      and a backward bound D (numerically void at ε = 1e-12);
+    - trained, α = 1: Adam and Muon (`prenorm_muon_trained_alpha_one`, the Muon witness is the zero history) and learned
+      norm gains absorbed into the reading layer (`prenorm_gain_*`, Adam or Muon matrices, Adam gains);
+    - ε = 0 in training under HPOS, discharged only at t = 0 (`prenorm_t_steps_eps0`);
+    - α = ½ trained: HDEPTH / HORTH hold for weight-independent (sign-symmetric) histories, `prenorm_hdepth_from_symmetry`
+      and `*_half_sym`; for gradient-based training HDEPTH remains a hypothesis (open, P0.7.4);
+    - the depth recursion for arbitrary sublayers (`substack_*`, `mixed_*`) with the MLP sublayer's bounds proved and the
+      attention sublayer's as a stated hypothesis.
+  - **T2, attention theory**:
+    - a Gaussian witness with nonzero attention weights for the trained attention theorem
+      (`trained_attention_gaussian_witness`, V = H = T = 2) and the probability of its norm-input lower-bound event
+      (`trained_attention_lower_event`; proved but vacuous at realistic widths, below ½ only near N ≈ 2^24);
+    - the closed form of the step-2 scores of the μP attention limit, as arithmetic on the hand-derived formula
+      (`attention_step2_closed_form`; not a theorem about `attnMomStar`, which is open);
+    - Adam's first update calculus (`attention_adam_first_step`);
+    - the `unit_scores` puzzle (P0.5) resolved: the limit says r^0 from step 2, r^1/2 is the symptom of an uncompensated lr.
+  - **T3, optimizer limits**:
+    - P0.7.3, the sign / Adam first step at K > 1 positions in a Gaussian leave-one-out model (area `AdamPositions`):
+      P_eff = S_qq w / γ² derived, the engine's law holds exactly in that model (near-definitional; a trained network's
+      P_eff is not addressed);
+    - rank-capped Muon (`muon_rank_cap`);
+    - repeated inputs in singular-Gram batches for Adam and Muon (`adam_batch_dedup`, `muon_batch_repeated`).
+  - **T4, coefficient certificates 74 → 83 of 92**: kernel-checked interval certificates under stated readings (not
+    "nonzero for the network"; some lower enclosures are tiny); new Lean claims `fixed_norm_output_lower`,
+    `smooth_shift_lower`; 9 left (todo P0.3).
 - **P0.7.5 Is the parameterization unique?** (2026-10-03, PR #1)
   - What was built: `tensor_engine/uniqueness.py` (`report`, `undetermined`), uniqueness certificates in
     `claims/solver_certificates.py`, and Lean `uniqueness_certificate` plus `Solver.<Name>.unique` for 10
@@ -42,6 +72,23 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **Cloud wave 1, engine results** (2026-10-03, PR #2):
+  - **T3, Muon's rank regime as an option** (engine side of P0.5): `Orthogonal(rank="auto")` takes R from
+    `ParamGeometry.uses` and the regime follows from min(R, fan_in, fan_out); the default stays "full" (decision open).
+  - **T4, quadrature:** `constants.gaussian_mean` / `act_rms` are now composite Gauss–Legendre (relative error ≤ 1.2e-16
+    vs mpmath at r ∈ {0.01 ... 30}, accurate at every scale); the old P0 item "inaccurate for input_rms ≳ 4" is closed.
+    The execution golden's last-digit changes were regenerated on the reference machine (commit bea74dc).
+  - **T5, LoRA and pretrained graphs** (the done parts of "Frozen / pretrained parameters"):
+    - the TP limit represents fixed-dimension CLT outputs (`LimitModel(fluctuations=True)`), so LoRA's adapters move in
+      the limit;
+    - LoRA's A init n^-1 is the maximal stable init in a stack (the engine's first-step shortfall closes in ~10 steps;
+      Kaiming A is lazy or unstable): it does not explain the lr-free LoRA gap;
+    - free multipliers are pinned to the pretraining derivation (`Graph.freeze(..., pretrained=...)`,
+      `solve._pretraining`; no natural graph differs);
+    - `rules.forward` includes a pretrained weight's grown part, and a pretrained parameter's structure and rank cap are
+      carried from its own derivation.
+  - **T7, SOAP's spread from theory:** `Rotated(decay=...)` derives the spread from the gradient covariance's spectral
+    decay (`gradient_spectrum`, spread = clip(2 (1 − a), 0, 1)); the decays themselves stay structural inputs (item 21).
 - **Frontier architectures** (2026-10-03, branch `frontier-arch`): research notes for DeepSeek-V4, V4.1-Flash and Kimi
   K3 (`docs/research/frontier_*.md`); claim areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms
   (general primitives and transforms, Lean proofs); replicas in `experiments/models/` that trace along width / depth /
@@ -90,6 +137,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **Cloud wave 1, lr-free recipe** (2026-10-03, PR #2):
+  - **T7, confinement detector follow-ups (P1.11a):** Adam's early-step preconditioner is modelled (`adam_noise`,
+    `Transform.early_steps`) and the first window starts at step 0 (first check at 3 memories = 60); the sign (Lion)
+    spread model is checked; a floor on the null's accuracy (`walk.confinement_floor`, threshold 3 sqrt(sd² + floor²));
+    DoG's walk uses the per-shape orthogonalisation map.
+  - **T6, theory of the anytime schedule** (P1.7, P1.9 stay open): in the noisy quadratic, α = γ_avg is the asymptotic
+    decay exponent of averaged anytime training and averaging changes constants, not γ; the finite-T failure of α = γ is
+    attributed to the level η0; r_opt is scale-free but depends on the noise-covariance exponent (no closed-form rule).
+    This refines the earlier "α = γ falsified" entry below: falsified at T ≤ 8000, the asymptotic statement survives.
 - **P0.6 Cross-architecture validation, first pass** (2026-10-02 to 2026-10-03):
   - lr transfer along width and depth on ViT, ResNet and LoRA;
   - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned SP / μP / HyperP;
