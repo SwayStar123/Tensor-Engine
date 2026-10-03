@@ -160,7 +160,8 @@ class Tape:
 
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "") -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
-        sum is base * mean (one power of r each); odd integrands vanish exactly."""
+        sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and with a fixed-size
+        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead."""
         coef, power = self.layout.sum_factor(moment)
         fixed_output = not any(self.layout.grows(d) for d in axes if isinstance(d, Dim))
         fluctuation = (Fraction(shift) + Fraction(power, 2), math.sqrt(coef)) \

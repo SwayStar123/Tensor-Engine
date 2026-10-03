@@ -115,3 +115,18 @@ def test_a_grown_part_acts_with_the_structure_it_was_trained_with():
     structures = dict(result.assumptions.structures)
     assert result.issues == [] and structures["W"] == "flat" and structures["A"] == "sign"
     assert result.forward["W"] == Mono()
+
+
+def test_a_pretrained_gain_and_bias_do_not_break_the_init_forward():
+    """The grown part's init forward goes through the primitive's own change rule, so every primitive with a random
+    parameter must accept it (a norm's gain reads its sigma): a pretrained norm gain, bias and linear derive, and a
+    gain or bias of init scale 1 is not changed by a smaller grown part."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    h = g.bias(g.norm(h, "ln"), "b", zero_init=False)
+    g.loss(g.linear(g.act(h, "relu", name="act"), vocab, "head"))
+    g.freeze("embed", "ln", "b", "head", pretrained=True)
+    pretrained = derive_for(g, ADAM)
+    assert pretrained.issues == [] and set(pretrained.pretraining) == {"embed", "ln", "b", "head"}
+    assert pretrained.forward["ln"] == Mono() and pretrained.forward["head"] == Mono()

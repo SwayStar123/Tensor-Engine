@@ -19,9 +19,12 @@ function.
 Scope and approximations (each one says where a mismatch with finite width could come from):
 * width -> infinity at fixed batch, positions, depth and number of steps (TP's limit);
 * backward passes and updates use leading orders (the limit of the gradient and of the update);
-* moments are their LLN limits; their r^-1/2 fluctuations are dropped. At init a moment whose LLN
-  limit is exactly zero (e.g. the logits of a muP head) is reported with its fluctuation in
-  `Trace.fluctuations` (exact at init: coordinates are i.i.d. there);
+* moments are their LLN limits; their r^-1/2 fluctuations are dropped, except that a moment whose LLN limit is
+  exactly zero and whose output has fixed dimension (the logits of a muP head, a LoRA's A x with the rank fixed) is
+  kept as its fluctuation: a sampled Gaussian term of the series (`series.bilinear`), shared by every later use.
+  Other zero-limit moments (growing output) are reported with their fluctuation at init in `Trace.fluctuations`
+  (exact at init: coordinates are i.i.d. there); `fluctuations=False` reports all of them there (the LLN-only limit,
+  in which a LoRA's adapters never move);
 * entrywise updates (Adam) integrate over a fixed sample of coordinates (`sample`);
 * a random init (one that differs between two seeds) is assumed sign-symmetric: it is a parity
   source (true of the registry's Gaussian inits).
