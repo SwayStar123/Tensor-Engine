@@ -23,6 +23,8 @@ namespace TensorEngine
 #print axioms doubly_stochastic_mean_identity_holds
 #print axioms hyper_stream_forward_identity_holds
 #print axioms hyper_stream_forward_scaling_holds
+#print axioms hyper_stream_deviation_identity_holds
+#print axioms hyper_stream_deviation_scaling_holds
 #print axioms hyper_depth_bound_identity_holds
 #print axioms hyper_depth_bound_scaling_holds
 

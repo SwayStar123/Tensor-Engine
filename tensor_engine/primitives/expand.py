@@ -1,5 +1,9 @@
-"""expand: repeat x's features into more copies (e.g. grouped-query attention's shared key / value heads). Not
-executed (yet)."""
+"""expand: repeat x's features into more copies (e.g. grouped-query attention's shared key / value heads, a vector
+broadcast over heads, a residual stream copied into n streams).
+
+Which input dim each output dim copies is read from the dims (`copy_map`): matched from the right, an output dim equal
+to the input's (or at the same place counted from the right) repeats it (each feature repeated, as
+torch.repeat_interleave), any other output dim is a new axis of copies."""
 from __future__ import annotations
 
 from .. import rules
@@ -51,5 +55,43 @@ class Expand(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
+    def copy_axes(self, op):
+        return tuple(j for j, src in enumerate(copy_map(op.inputs[0].dims, op.output.dims)) if src is None)
+
+    def run(self, op, xs, w, ctx):
+        return expand_copies(xs[0], op.inputs[0].dims, op.output.dims, ctx.size)
+
     def predict(self, op, xs, ctx):
         return xs[0]
+
+
+def copy_map(in_dims: tuple, out_dims: tuple) -> list:
+    """For each output dim, the index of the input dim it repeats, or None for a new axis of copies: matched from the
+    right, an output dim is the input dim's own (the same `Dim`) or at the same place from the right (repeated, e.g.
+    kv heads -> query heads); otherwise it is new (e.g. (d,) -> (n, d), (kv,) -> (kv, group))."""
+    out: list = [None] * len(out_dims)
+    i = len(in_dims) - 1
+    for j in range(len(out_dims) - 1, -1, -1):
+        if i >= 0 and (out_dims[j] is in_dims[i] or j == i):
+            out[j] = i
+            i -= 1
+    if i >= 0:
+        raise ValueError(f"expand: no copy map from {in_dims} to {out_dims}")
+    return out
+
+
+def expand_copies(x, in_dims: tuple, out_dims: tuple, size):
+    """The executed expand of x (batch, positions, *in_dims) to (batch, positions, *out_dims): new axes are inserted
+    and every axis repeated (torch.repeat_interleave) up to its output size (``size``: a dim's executed size)."""
+    lead = x.dim() - len(in_dims)
+    mapping = copy_map(in_dims, out_dims)
+    for j, src in enumerate(mapping):
+        if src is None:
+            x = x.unsqueeze(lead + j)
+    for j, d in enumerate(out_dims):
+        have, want = x.shape[lead + j], size(d)
+        if have != want:
+            if want % have:
+                raise ValueError(f"expand: {out_dims[j]} ({want}) is not a multiple of its input's size ({have})")
+            x = x.repeat_interleave(want // have, dim=lead + j)
+    return x

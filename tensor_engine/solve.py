@@ -302,21 +302,71 @@ def _objective_order(graph: Graph, zero: set[str], streams=frozenset()) -> list[
     would take the value only the first block can afford (its input may not move, e.g. after frozen layers), capping
     the stream's change for the others: a lazy stack (docs/findings.md 2026-10-02). The maximised change must be one
     the stream's own update terms attain; `_solve` lowers it to the attained change if not. ``streams``: the streams
-    whose change is ordered (`derive` leaves them out where graph order already attains it: the same optimum)."""
+    whose change is ordered (`derive` leaves them out where graph order already attains it: the same optimum).
+
+    By the same argument, a block's parameters that act only on what earlier blocks wrote into the stream (e.g. a
+    multi-stream mixing, which moves the stream only through its deviation from its mean over streams:
+    `Primitive.deferred_inputs`) come after the block's write (its branch and multiplier) in the unrolled network:
+    they are ordered right after the op that writes."""
+    deferred = _deferred_params(graph)
+    late = {name for names in deferred.values() for name in names}
     order, seen = [], set()
+
+    def add(p) -> None:
+        if p.name not in zero:
+            order.append(Var("sigma", p.name))
+        if p.trainable:
+            order.append(Var("mu", p.name))
+
     for op in graph.ops:
         if primitives.of(op).stream_role == "start" and op.output.name in streams:
             order.append(Var("S", op.output.name))
         p = op.param
-        if p is not None and p.name not in seen:           # a shared parameter is ordered at its first use
+        if p is not None and p.name not in seen and p.name not in late:   # a shared parameter: at its first use
             seen.add(p.name)
-            if p.name not in zero:
-                order.append(Var("sigma", p.name))
-            if p.trainable:
-                order.append(Var("mu", p.name))
+            add(p)
         if "factor" in op.attrs and op.attrs["factor"] is None:
             order.append(Var("alpha", op.output.name))
+        for name in deferred.get(id(op), ()):
+            if name not in seen:
+                seen.add(name)
+                add(graph.params[name])
     return order
+
+
+def _deferred_params(graph: Graph) -> dict[int, list[str]]:
+    """id(op) -> the parameters ordered right after that op (`Primitive.deferred_inputs`): those upstream of its
+    deferred inputs within its stream's block and not upstream of its other inputs, in graph order."""
+    out: dict[int, list[str]] = {}
+    for op in graph.ops:
+        inputs = primitives.of(op).deferred_inputs(op)
+        if not inputs:
+            continue
+        from .roles import blocks                       # (roles imports the primitives, as this module does)
+        block = {id(o) for b in blocks(graph).values() for o in b.ops}
+        keep = _upstream_params([t for i, t in enumerate(op.inputs) if i not in inputs])
+        late = _upstream_params([op.inputs[i] for i in inputs], within=block) - keep
+        names: list[str] = []
+        for o in graph.ops:
+            if o.param is not None and o.param.name in late and o.param.name not in names:
+                names.append(o.param.name)
+        out[id(op)] = names
+    return out
+
+
+def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> set[str]:
+    """The parameters of the ops the tensors are computed from (only ops in ``within``, by id, if given)."""
+    names, seen, todo = set(), set(), list(tensors)
+    while todo:
+        t = todo.pop()
+        op = t.producer
+        if op is None or id(op) in seen or (within is not None and id(op) not in within):
+            continue
+        seen.add(id(op))
+        if op.param is not None:
+            names.add(op.param.name)
+        todo.extend(op.inputs)
+    return names
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],

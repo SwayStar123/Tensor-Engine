@@ -301,6 +301,45 @@ HYPER_STREAM_FORWARD = Claim(
 """,
 )
 
+HYPER_STREAM_DEVIATION = Claim(
+    name="hyper_stream_deviation",
+    used_by=("the multi-stream residual's change: the change of a mixing acts only on the stream's deviation from "
+             "its mean over streams, which for streams started as copies comes from the blocks' writes alone"),
+    statement=("(1) A change D of a mixing whose rows keep summing to 1 has rows summing to 0, so it annihilates "
+               "equal streams: sum_j D_ij X_jr = sum_j D_ij (X_jr - m_r) for every m (exactly); the mixing's change "
+               "moves the stream only through the stream's deviation from its mean over streams. (2) For streams "
+               "started as copies of one vector x0 (X_0j = x0, P_0 any mixing with rows summing to 1) and "
+               "doubly-stochastic P_l, the deviation of X_L = P_0 X_0 + sum_l P_l V_l from its mean over streams is "
+               "sum_l (P_l - J/n) V_l (the copies cancel, every P_l preserves the mean), and with writes V_l as in "
+               "`hyper_stream_forward` (L^2, mean zero, orthogonal across blocks), exactly E||X_L - mean||^2 <= "
+               "sum_l E||V_l||^2: the start contributes nothing (P - J/n = P (I - J/n) is a contraction). For a "
+               "start that is not a copy its deviation is at most the start (the deviation is an orthogonal "
+               "projection, `hyper_stream_forward`'s bound). Exponent reading: max(start, factor + depth/2 + write + "
+               "branch), the start's term absent for copies (the writes summed over depth, which the depth bound "
+               "keeps at most the stream's scale)."),
+    terms=((("start", F(1)),), (("factor", F(1)), ("depth", F(1, 2)), ("write", F(1)), ("branch", F(1)))),
+    lean_identity="""
+(∀ (n d : ℕ) (D : Fin n → Fin n → ℝ) (X : Fin n → Fin d → ℝ) (m : Fin d → ℝ),
+    (∀ i, ∑ j, D i j = 0) → ∀ i r, ∑ j, D i j * X j r = ∑ j, D i j * (X j r - m r)) ∧
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (L n d : ℕ) (P0 : Fin n → Fin n → ℝ) (P : Fin L → Fin n → Fin n → ℝ) (x0 : Fin d → ℝ)
+    (V : Fin L → Fin n → Fin d → Ω → ℝ),
+    (∀ i, ∑ j, P0 i j = 1) →
+    (∀ l i j, 0 ≤ P l i j) → (∀ l i, ∑ j, P l i j = 1) → (∀ l j, ∑ i, P l i j = 1) →
+    (∀ l j r, MemLp (V l j r) 2) →
+    (∀ l j r, ∫ ω, V l j r ω = 0) →
+    (∀ l l' j k r, l ≠ l' → ∫ ω, V l j r ω * V l' k r ω = 0) →
+    ∫ ω, ∑ i, ∑ r, ((∑ j, P0 i j * x0 r + ∑ l, ∑ j, P l i j * V l j r ω)
+        - (∑ i', (∑ j, P0 i' j * x0 r + ∑ l, ∑ j, P l i' j * V l j r ω)) / n) ^ 2
+      ≤ ∑ l, ∫ ω, ∑ j, ∑ r, (V l j r ω) ^ 2
+""",
+    lean_scaling="""
+∀ (N ς D φ ω β : ℝ), 0 < N →
+  (N ^ ς) ^ 2 + N ^ D * ((N ^ φ) ^ 2 * ((N ^ ω) ^ 2 * (N ^ β) ^ 2))
+    = (N ^ ({c0_start} * ς)) ^ 2 + (N ^ ({c1_factor} * φ + {c1_depth} * D + {c1_write} * ω + {c1_branch} * β)) ^ 2
+""",
+)
+
 HYPER_DEPTH_BOUND = Claim(
     name="hyper_depth_bound",
     used_by=("the multi-stream residual's forward (the constraint require_le(gap, ONE): the writes summed over "
@@ -329,10 +368,71 @@ HYPER_DEPTH_BOUND = Claim(
 CLAIMS = (WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, COEFFICIENT_GRADIENT, WEIGHTED_SUM_VJP,
           SINKHORN_ENTRIES, SINKHORN_STEP_DERIVATIVE,
           DOUBLY_STOCHASTIC_CONTRACTION, DOUBLY_STOCHASTIC_PRODUCT, DOUBLY_STOCHASTIC_MEAN,
-          HYPER_STREAM_FORWARD, HYPER_DEPTH_BOUND)
+          HYPER_STREAM_FORWARD, HYPER_STREAM_DEVIATION, HYPER_DEPTH_BOUND)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()
+
+# ----- attainment of the terms the primitives' rules return (`positivity.ATTAINS`, merged by `claims/__init__.py`) ----
+_TIES = ("ties with possibly negative correlation can cancel (changes are correlated by construction); a strictly "
+         "dominant term is attained by noncancel_strict_dominance")
+_ALIGNED = "upper_only: assumed alignment (activation_alignment aligned)"
+_DEPTH_COHERENT = "upper_only: coherent depth sum of the blocks' changes (depth_alignment / dilution assumption)"
+_DEPTH_CLT = ("upper_only: the CLT part of the depth sum is attained for orthogonal block changes (noncancel_sum), "
+              "which holds for the 'prop' / 'local' channels at the first step but is not proved for later steps")
+_SINKHORN = ("upper_only: the composition of the per-step bounds of sinkhorn_step_derivative (constant C(kappa, iters)); "
+             "no lower bound is proved")
+_HYPER_DELTA = {
+    "dx0+dx1+gain+gain": "second-order term (the mixing's change on the stream's change); ",
+    "dx1+factor+gain+gain+x2+x3": ("the mixing's change on the streams' deviation, which hyper_stream_deviation bounds "
+                                   "from above (the writes' spread over streams can be smaller); "),
+    "dx2+dx3+factor+gain": "second-order term (the write's change on the branch's change); ",
+    "dx2+factor+gain+x3": "the write vector's change on the branch; ",
+    "dx3+factor+gain+x2": "the branch's change through the write vector; ",
+}
+
+ATTAINS_ENTRIES: dict[tuple[str, str, str, int, str], str] = {
+    # ----- mix: s sum_i w_i x_i -----
+    # orthogonal terms: E[y^2] = s^2 sum_i E[u_i^2] exactly, the term is the whole (nonnegative) sum
+    ("mix", "forward", "weighted_sum_orthogonal", 0, "factor+x0+x1"): "exact",
+    **{("mix", "delta", "equicorrelated_sum", 0, role): _ALIGNED
+       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+    **{("mix", "delta", "equicorrelated_sum", 1, role): "exact"
+       for role in ("dx0+dx1+factor+gain", "dx0+factor+gain+x1", "dx1+factor+gain+x0")},
+    ("mix", "backward", "coefficient_gradient", 0, "in0: factor+g+x1"):
+        "upper_only: the mean term needs g aligned with the values (training alignment)",
+    ("mix", "backward", "coefficient_gradient", 1, "in0: factor+g+x1"): "exact",
+    ("mix", "backward", "weighted_sum_vjp", 0, "in1: factor+g+x0"): "exact",
+    # ----- sinkhorn -----
+    # entries in [1/(n kappa^2), kappa^2/n]: the claim's own lower half (bounded logits)
+    ("sinkhorn", "forward", "sinkhorn_entries", 0, "1"): "lower: sinkhorn_entries",
+    ("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0"): _SINKHORN,
+    ("sinkhorn", "backward", "sinkhorn_step_derivative", 0, "in0: g"): _SINKHORN,
+    # ----- hyper_residual: X' = mix(M, X) + s c (x) b -----
+    # the start's term: hyper_stream_forward's lower half, (||sum_j X0_j||^2) / n, equals ||X0||^2 for copies
+    ("hyper_residual", "forward", "hyper_stream_forward", 0, "x0"): "lower: hyper_stream_forward",
+    ("hyper_residual", "delta", "doubly_stochastic_contraction", 0, "dx0"):
+        ("upper_only: the stream's change contracts through the mixing (its mean over streams is kept, the rest "
+         "shrinks) and ties with the blocks' changes can cancel"),
+    **{("hyper_residual", "delta", "equicorrelated_sum", 0, role): _DEPTH_COHERENT for role in _HYPER_DELTA},
+    **{("hyper_residual", "delta", "equicorrelated_sum", 1, role): _DEPTH_CLT for role in _HYPER_DELTA},
+    ("hyper_residual", "delta", "mul_delta", 0, "dx1+factor+gain+gain+x2+x3"):
+        "upper_only: " + _HYPER_DELTA["dx1+factor+gain+gain+x2+x3"] + _TIES,
+    ("hyper_residual", "delta", "mul_delta", 2, "dx0+dx1+gain+gain"):
+        "upper_only: " + _HYPER_DELTA["dx0+dx1+gain+gain"] + _TIES,
+    ("hyper_residual", "backward", "doubly_stochastic_contraction", 0, "in0: g"):
+        ("upper_only: M g keeps the gradient's mean over streams and contracts the rest: the whole gradient's "
+         "scale only when the streams' gradients are alike"),
+    ("hyper_residual", "backward", "coefficient_gradient", 0, "in1: g+x0"):
+        "upper_only: the mean term needs g aligned with the stream (training alignment)",
+    ("hyper_residual", "backward", "coefficient_gradient", 1, "in1: g+x0"): "exact",
+    ("hyper_residual", "backward", "coefficient_gradient", 0, "in2: factor+g+x3"):
+        "upper_only: the mean term needs g aligned with the branch (training alignment)",
+    ("hyper_residual", "backward", "coefficient_gradient", 1, "in2: factor+g+x3"): "exact",
+    ("hyper_residual", "backward", "weighted_sum_coherent", 0, "in3: factor+g+x2"):
+        "upper_only: the coherent sum over streams needs their gradients aligned (training alignment)",
+    ("hyper_residual", "backward", "weighted_sum_orthogonal", 0, "in3: factor+g+x2"): "exact",
+}
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
