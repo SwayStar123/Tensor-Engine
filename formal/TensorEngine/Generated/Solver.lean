@@ -22,4 +22,8 @@ def envelope_certificate_identity : Prop :=
     ∀ s ∈ e.samples, ∃ c ∈ cs, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
       s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1
 
+/-- (docstring placeholder) -/
+def uniqueness_certificate_identity : Prop :=
+  ∀ u : Solver.Uniqueness, Solver.uniqueOk u = true → u.Sound
+
 end TensorEngine
