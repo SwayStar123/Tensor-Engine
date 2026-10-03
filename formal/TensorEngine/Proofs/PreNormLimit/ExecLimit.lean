@@ -46,7 +46,7 @@ theorem preExec_out_limit (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
   congr 1
   ext Ws
   simp only [Set.mem_setOf_eq]
-  rw [(rState_exec (scaleOK_sN c ηu ηW ηv γ s0 σv ε L T Ws) hε ht).1]
+  rw [(rState_exec (scaleOK_sN c ηu ηW ηv γ s0 σv ε L T Ws) (scalePos_of_eps hε) ht).1]
 
 /-- The mean square of the executed stream x_l^t (the norm's input, l < L) converges in probability to the limit moment
     M*(l,t). -/
@@ -65,7 +65,7 @@ theorem preExec_ms_limit (ha : Lip act) (hd : Lip dact) (hB : ∀ x, |dact x| �
   ext Ws
   simp only [Set.mem_setOf_eq]
   have hS := scaleOK_sN (act := act) (dact := dact) (dl := dl) c ηu ηW ηv γ s0 σv ε L T Ws
-  have hX := (rState_exec hS hε ht).2.1 l hlL.le
+  have hX := (rState_exec hS (scalePos_of_eps hε) ht).2.1 l hlL.le
   have hM := rMo_M act dact dl SC c ηu ηW ηv γ s0 σv L T Ws hlL ht
   have hms : Ops.meanSquare n (netX act ε γ c (rState act dact dl SC ε c ηu ηW ηv γ s0 σv L T Ws t).2.1
         (rState act dact dl SC ε c ηu ηW ηv γ s0 σv L T Ws t).1 l)
@@ -86,7 +86,7 @@ theorem preExec_norm_output_ms {n : ℕ} (Ws : Idx (L + 3) n → ℝ) (hε : 0 <
       = γ ^ 2 * (rMo act dact dl SC c ηu ηW ηv γ s0 σv L T Ws (iM L T l t)
           / (rMo act dact dl SC c ηu ηW ηv γ s0 σv L T Ws (iM L T l t) + ε)) := by
   have hS := scaleOK_sN (act := act) (dact := dact) (dl := dl) c ηu ηW ηv γ s0 σv ε L T Ws
-  have hX := (rState_exec hS hε ht).2.1 l hlL.le
+  have hX := (rState_exec hS (scalePos_of_eps hε) ht).2.1 l hlL.le
   have hx : netX act ε γ c (rState act dact dl SC ε c ηu ηW ηv γ s0 σv L T Ws t).2.1
       (rState act dact dl SC ε c ηu ηW ηv γ s0 σv L T Ws t).1 l
       = fun j => val act dact dl SC c ηu ηW ηv γ L T (rRw act dact dl SC c ηu ηW ηv γ s0 σv L T Ws j)

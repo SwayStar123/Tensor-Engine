@@ -6,7 +6,9 @@ material"):
   elementwise, updates, calculus, schedules, solver, composition, steps, gaussian, limits, programs, stability,
   nonsmooth, adam_limit, muon_limit, rates, rulecheck, positivity, act_lower, pairing, coefficients, dropout; round 4:
   batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit, attention_limit, stable_degree,
-  training_noatom, rates_pair, erf_bridge; round 5: trained_deep, trained_attention, prenorm_limit, attention_heads;
+  training_noatom, rates_pair, erf_bridge; round 5: trained_deep, trained_attention, prenorm_limit, attention_heads; round 6 (cloud wave 1): new areas
+  AdamPositions and TrainedStack, new claims in PreNormLimit, TrainedDeep, TrainedAttention, AttentionLimit, AdamBatch, MuonBatch,
+  Coefficients;
   registry in `claims/__init__.py`);
 - the rules compute from it;
 - the Lean statements are generated from it (`python -m tensor_engine.claims --write` writes
@@ -137,6 +139,19 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   part ~ P_eff^-1/2 (findings: "Theory of Adam's update coherence"). Round 3, beyond step 1: for a gradient direction
   fixed across steps the executed Adam step is ρ_t sign(G) (ε = 0), so the identity holds with ρ_t² (ρ = 1 for a
   constant scale). Not covered: directions changing between steps (that this acts like a larger P_eff is a hypothesis)
+- [x] Round 6 (T3), the sign / Adam update at K > 1 positions (`claims/adam_positions.py`, `Proofs/AdamPositions/`), in a Gaussian
+  leave-one-out model (the K uses' inputs at one coordinate are <A_k, Z_j> with iid Gaussian Z_j; the row's backward signals
+  sum into G_j): Stein's identity for linear functionals of standard Gaussians (`positions_stein`); the exact second moment of
+  the action, the per-coordinate coherence (the hypothesis of `sign_row_action` met with equality, P = (π/2) P_eff), and the
+  mean-square error of the coordinate average (`positions_sign_action`); any bounded step, with the sign the maximally
+  coherent one (`positions_step_bound`, Adam with damping eps); P_eff = S_qq w / γ² as a functional of the covariance and
+  the backward signals: ≥ 1 by Cauchy-Schwarz, K for independent equal uses, K/(1+(K-1)ρ) ≤ 1/ρ for equally correlated uses,
+  the π-factor size certificate of the gain (`positions_effective`); witness on the product Gaussian space
+  (`positions_witness`: the headline identity for two independent uses, n(n-1)/π + n, for every n). What this says: the
+  engine's law holds exactly in the Gaussian leave-one-out model. P_eff is defined in the model as S_qq w / γ², so the
+  agreement is close to definitional; the P_eff of a trained network is not addressed. Not covered: directions changing
+  between steps, non-Gaussian inputs, trained networks beyond the TP step (engine finding 6 narrows to this), the linear
+  regime (unbounded step) as a Lean theorem.
 - [x] flat / orthogonal (Muon): ‖Qx‖² = ‖x‖² − ‖x − QᵀQx‖² (rows orthonormal), the maximum gain on the row space (`flat_update_action`)
 - [x] calculus entries (`tensor_engine/calculus.py` computes them from `claims/calculus.py`; statements are about
   the mathematical transforms, with numeric checks against the executed `torch_optim` / `torch_precond` code in
@@ -181,6 +196,28 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   probability ≤ exp(−4.5 D_eff/D) per check (e^−4.5 ≈ 0.011 for equal variances), D_eff the executed statistic's
   participation ratio (HyperP D_eff/D ≈ 0.82–0.86); Chebyshev upper tail for misses. These assume an unbiased reference;
   the measured −0.44% calibration bias dominates (engine finding 4)
+- Round 6 candidates (T6; nothing new proved, no claim added or changed, `sde.py` untouched; all elementary, none started):
+  - [ ] the exact finite-size noise cost of polynomial averaging: Σ_s w_{s,T}² = ((r+1)² / (2r+1)) / T up to the rising-factorial
+    correction (builds on `polynomial_average_power_law`; r natural);
+  - [ ] the identity behind the scaling form: for L(S, T) = B S^-ν + K S^p / T, the minimum over S has L* ∝ B^(p/(p+ν)) K^(ν/(p+ν)), and
+    φ(x) = (p x^-ν + ν x^p) / (p + ν) ≥ 1 with equality only at x = 1 (one-variable calculus, `claims/calculus.py`);
+  - [ ] the exponent bookkeeping γ = 1 − 1/(p + ν), e*(T) ~ T^(α−γ) as an LP / solver certificate (`claims/solver_certificates.py`);
+  - not formalisable cheaply: the exactness of the per-mode second-moment recursion (needs probability for the linear Gaussian
+    system); it is checked by sampling and by the dense sum in `tests/test_averaging_theory.py`.
+- Round 6 candidates (T7; none done in Lean; `Rotated(decay=...)` computes its spread from `gradient_spectrum.spread_exponent`, which is not a
+  claim, so `tests/test_claims*.py` are unaffected):
+  - [ ] majorisation of the overlaps (exact, finite size; easy): for an orthogonal O and any λ, Σ_i (Σ_j O_ij² λ_j)² ≤ Σ_j λ_j² (Jensen per row
+    plus doubly stochastic columns); the theorem behind "a sample eigenbasis never has a smaller PR";
+  - [ ] quadratic-form moments (exact): E[(zᵀAz)²] = (tr A)² + 2 tr A² for z ~ N(0, I), and E (tr A)² = t1² + 2 t2 / P, E tr A² = t1² / P +
+    (1 + 1/P) t2 for A = X Xᵀ / P (likely derivable from the existing Gaussian-moment claims);
+  - [ ] the exponent rule spread = clip(2 (1 − a), 0, 1): power sums Σ_{i ≤ n} i^-a and Σ i^-2a as `Rules.SizeTheta` bounds on a growing ray
+    (a < 1 / 1/2 cases; non-vacuity witness with a = 5/8);
+  - [ ] Adam's early second moment: N_00 = 1 (a sign), the Laplace identity E[m_i m_k e^{-s v_i - s' v_k}] = Π (1 + 2 l_j)^(-1/2) Σ a_ij a_kj /
+    (1 + 2 l_j) (a Gaussian-integral lemma), and the second-order closed form (Wick identities E g_a g_b (g_j² − 1) = 2 δ_ab δ_aj,
+    E g_a² (g_j² − 1)(g_l² − 1) = 2 δ_jl + 8 δ_aj δ_al);
+  - [ ] claim `confinement_null_spread` (above) is still stated as sqrt(2 / D); the detector's actual spread is the per-matrix first-order
+    Wishart one (todo P1.11a), now also checked for sign steps. State that instead;
+  - not formalizable as exact statements: the deterministic equivalent (a limit in n, N → ∞ at fixed ratio) and the Gaussian assumption on gradients.
 
 ## L2 — frontier primitives (2026-10-03, branch `frontier-arch`; areas Routing, StreamMix, Recurrence, Compression, DepthMix, UpdateNorms)
 
@@ -292,7 +329,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (`adam_direction_bound`, sup 1 uniform in t for β1 = β2); the sign gain n²/P + n under a coherence hypothesis
   (`sign_row_action`, `sign_gaussian_model`); `update_gains_cover`. Witnesses (one real Adam / Newton–Schulz step, sizes
   ⌈N⌉) on a growing ray. Not covered: weight decay, retraction, per-group lr rescaling, duration-scaled betas; SGD needs
-  an a.s. gradient-scale bound; sign coherence for positions > 1 is a hypothesis (engine finding 6)
+  an a.s. gradient-scale bound; sign coherence for positions > 1 is a hypothesis (engine finding 6; round 6 meets it with equality in a Gaussian positions model, L2 update response)
 - [x] Round 4, the TRAINED network without gradient independence (`claims/trained_rules.py`): an init matrix's action on
   ANY vector (however it depends on W0) is bounded by its operator norm, ms(kWu) ≤ k²C(n + n²/m)ms(u)
   (`trained_opnorm_gain`), which is the engine's 'spectral' propagation reading, an upper bound for every shape unless
@@ -307,7 +344,9 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   (it drops ΔW·dx_L, ΔW·dx_P, G·x). Remaining hypotheses (`Mlp2TBase`): the forward claims at the base point incl. its
   row independence (needed: a grown-bias base point breaks it at the readout, engine finding 7), sizes (Θ), scales, L²
   entries, integrability. Witness: widths ⌈N⌉+1, Gaussian init, zero history (`trained_nonvacuous`). Not covered:
-  rank-capped Muon, attention and graphs beyond the MLP, a nonzero-history witness
+  rank-capped Muon, attention and graphs beyond the MLP, a nonzero-history witness (round 6, T3: `muon_rank_cap` bounds the
+  executed direction's own Frobenius norm / entry scale for any rank cap, the missing per-step fact; it does not by itself close
+  the trained-network bound with a rank-capped Muon, not attempted)
 - [x] Round 4, the bundles (`claims/rule_bundles.py`): `AttendClaims` and `ResidualClaims` derived for a real attention
   row / residual stack (`attend_claims_real`, `residual_claims_real`, worst-case `attend_coherent_bound`, value
   independence as a token-Gram condition `attend_linear_values`, depth sums coherent L² / orthogonal L
@@ -369,7 +408,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
     (frozen-gradient, init-independent) Adam history (`prenorm_trained_nonvacuous`, `_history`).
   - Numerics: propagated-change cross terms across blocks ≈ 0 for independent blocks, ≈ L − 1 for tied blocks. Scope: the
     model's channel decomposition at the base point (not the executed activations); constants carry 1/ε. Not covered:
-    norms with a gain, attention in the stack, Muon, α = ½ with a nonzero history, HDEPTH derived from structure
+    norms with a gain, attention in the stack, Muon, α = ½ with a nonzero history, HDEPTH derived from structure (round 6, T1: gains, Muon, a
+    sublayer stack and α = ½ under a sign symmetry, below; HDEPTH for gradient-based histories is still a hypothesis)
 - [x] Round 5, the TRAINED attention block without GIA (`claims/trained_attention.py`; `Attn.ops` = attn_plain, heads
   growing at fixed head_dim, and `AttnHd.ops` (`Rules/AttnHeadDim.lean`, `attn_head_dim_adam` in the differential test),
   head_dim growing at a bounded number of heads; tokens → embed (trained column lookup) → ln → W_q, W_k, W_v → scores →
@@ -399,10 +439,20 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   - witness (`trained_attention_nonvacuous`): width ray, V = 1, H = 1, D = ⌈N⌉, T = 2, a one-point space, nonzero Adam
     history of the embedding and gains; WEAK: not Gaussian, attention / output / unembedding weights zero
   - Not covered: a Gaussian witness with nonzero attention weights (needs the Gaussian moments of fS / fZ / fU), the
-    probability of `LowEv`, seq growing, Muon, attention inside the depth stack
+    probability of `LowEv`, seq growing, Muon, attention inside the depth stack (round 6: the Gaussian witness and `LowEv`'s probability, T2;
+    attention inside the depth stack only under hypotheses, T1)
 - Open: graphs beyond the MLP without GIA (attention, residual, norms: their change channels need no independence, their
   forward values at a grown base point do; round 5 covers the pre-norm MLP stack and an attention block, above); nGPT's Σ c_l = O(1) and the embedding path's
   change lower bound (checked separately / assumed, not engine checks)
+- [ ] Round 6 (T5), rule-model drift in the forward rule: Python `rules.forward` now adds a term for a weight with sigma, no mu and a grown
+  part (a pretrained random weight). The Lean model and its soundness / lower-bound theorems (`Proofs/RuleCheck/{Forward,Lower}.lean`:
+  `forward_linear_init_*` for any `some sigma`, any mu, any grown) do not have it, and the differential test does not see it (no dumped graph
+  has a pretrained weight with a random part). To close: add a dumped graph that exercises it (the differential test then fails), add the
+  case to the model's `forward` (`ParamScales.mu = none && grown.isSome && sigma.isSome` adds `delta` of `⟨none, grown, none⟩` with no input
+  change), restate the three theorems with the extra hypothesis. Todo P0.8.5.
+- [ ] Round 6 (T5), pinned multipliers / per-parameter structures: `derive`'s overrides (`pinned_factors`, the structures and rank caps taken from
+  the pretraining derivation) are solver-level (Python only). Certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter
+  stack with the residual multiplier frozen.
 - Findings acted on (round 2, dump unchanged): norm delta no longer takes a componentwise min of power laws (it
   under-estimates on rays where both axes grow; now the saturated bound unless ordered); lerp backward to the start is
   max(g, g + σ) (was g); dead `gradient_sum_gain` removed
@@ -445,7 +495,29 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   readout_term_noncancellation (the certified term is the source-only bias / gain change through W_out(0), not the
   total change of its input; non-cancellation is not certified). Adam readout bounds valid but loose (1e-9 vs 1e-4
   measured). Not certified: silu / gelu readouts (non-monotone), 16 deep-transformer targets (summed gradients 11, norm
-  backward 3, qk-norm 2)
+  backward 3, qk-norm 2) (round 6 certifies most of these, below)
+- [x] Round 6 (T4), the remaining coefficients (`coefficient_certificates.py`, `Proofs/Coefficients/FixedNorm.lean`,
+  `SmoothShift.lean`, claims `fixed_norm_output_lower`, `smooth_shift_lower`): 74 → **83 of 92** coefficients have kernel-checked
+  interval certificates under stated readings. The kernel checks interval arithmetic of Python-built expression trees, not that
+  the number is the network's limiting coefficient, and some lower enclosures are tiny (e.g. `mu[W_o]` ≥ 2.9e-25).
+  - **Proved in Lean (new):** `fixed_norm_output_lower` (E[ms/(ms+ε)] ≥ (1−δ)(1 − √(2dt/(πv))) when one of d coordinates is
+    N(0,v); uses `gaussianReal_Icc_le`: a centred Gaussian puts mass ≤ 2a/√(2πv) on [−a, a]); `smooth_shift_lower` (Taylor with
+    Lipschitz derivative, `taylor_second_order`; the pointwise SGD / Adam bias-shift inequalities `sgd_shift_lower`,
+    `adam_shift_lower`); both with axiom scan = propext, Classical.choice, Quot.sound only.
+  - **Interval certificates (arithmetic) for:** the deep transformer's `sigma[q_norm]`, `sigma[k_norm]`, `mu[ln_mlp]`, `mu[W_up]`,
+    `mu[W_down]`, `mu[W_o]`, `alpha[scores]`; the silu / SGD and gelu / Adam readouts (box: base lr ≤ 1/4).
+  - **Readings of the new rows (named in each generated file, not proved):** `qk_independence`, `smooth_shift_taylor`,
+    `elementary_sup_bounds` (now incl. |silu''|, |gelu''|; grid-checked, not proved), and the width / depth LIMIT steps of the
+    norm backward (Gaussian u/r), the stream's upper bound (`residual_forward` is proved, the depth limit is not) and the
+    dominance rule. `qk_independence` is cited as the hypotheses of `contract_init_forward`, which assumes unconditional
+    independence of the query and key rows and so fails for the self score (same token): to be reconciled (todo P0.3).
+  - **Not certified (9):** the 7 behind attention backward (and sums over positions), `alpha[res_attn]`, `alpha[res_mlp]`
+    (depth-alignment assumption).
+  - New checker features: `boxes_override` / `BOX_OVERRIDES` (a certificate may narrow a constant's box, here the base lr);
+    `_combine_uses`; requirement-row coefficients.
+- [x] Round 6 (T4), quadrature (`constants.py`): composite Gauss–Legendre with a stated error bound, validated against mpmath and
+  QUADPACK (python tests only; no Lean claim: the Lean side uses rational brackets, `act_gaussian_brackets`, which these constants
+  now satisfy at every variance up to 10⁶).
 
 ## L3 — composition (research; hypotheses stated)
 - [x] Two-layer MLP at init (`mlp_init_forward`, `mlp_init_backward`). Assumed: x fixed; entries within each row of
@@ -666,8 +738,12 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   DIAGONAL batches x_b = λ_b e_σ(b) (σ injective, so d ≥ B): every pivot proved, hypothesis-free limit
   (`adam_batch_diag_pivots`, `adam_batch_tanh_diag`); any batch with a NONSINGULAR input Gram (d ≥ B): every pivot proved
   by a first-order argument (Adam's update has a positive derivative in its newest gradient entry), hypothesis-free limit
-  for tanh + logistic, witness on a growing B ray (`adam_batch_gram_pivots`, `adam_batch_tanh_gram`). Open: singular-Gram
-  batches (repeated or dependent inputs: forward pivots can be 0); U_t as a selectable quantity
+  for tanh + logistic, witness on a growing B ray (`adam_batch_gram_pivots`, `adam_batch_tanh_gram`). Open: dependent
+  distinct inputs and B > d with distinct inputs (forward pivots can be 0; repeated inputs: round 6 below); U_t as a selectable quantity
+- [x] Round 6 (T3), repeated inputs (`adam_batch_dedup`, `adam_batch_tanh_repeated`): a batch with repeated inputs trains exactly like
+  the batch of distinct inputs with aggregated loss derivatives (gradients, runs, outputs; every width); the infinite-width limit
+  transfers (initial arrays and marginal of the Gaussian family); tanh + logistic with each of B' nonsingular-Gram samples repeated m
+  times converges for every T, m, although the repeated batch's Gram matrix is singular for m ≥ 2. Open: dependent distinct inputs and B > d.
 - [x] Round 4, relu with Adam: `claims/adam_relu.py` (L4 — non-smooth activations, above)
 - Open: initial-weight law in network form; ε → 0; that the limit moves (checked numerically)
 
@@ -684,8 +760,15 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
   every width (`muon_batch_executed`; `muon_orthogonalise_core` with (w+1)B columns), gradients (`muon_batch_gradient`);
   limit under round 3's act conditions, η ≠ 0, ε0 ≥ 0, μ ≠ −1 and a NONSINGULAR input Gram (so d ≥ B): τ*_w > 0, moments,
   averages and outputs converge (`muon_batch_limit`; new generic pivot lemmas `pivot_ne_of_shift`, `exists_coords`);
-  witness for every B, T (`muon_batch_witness`). Not covered: B > d, repeated or dependent inputs (the second forward
-  pivot is 0 for identical inputs). Newton–Schulz band caveat as above
+  witness for every B, T (`muon_batch_witness`). Not covered: B > d, dependent distinct inputs (repeated inputs and
+  the rank cap: round 6 below). Newton–Schulz band caveat as above
+- [x] Round 6 (T3), repeated inputs (`muon_batch_repeated`): the m-fold repeated batch has the executed state of the distinct batch
+  (every width) and inherits the output limit; its Gram matrix is singular for m ≥ 2 (witnessed for every batch size). Not covered: B > d
+  with distinct inputs, dependent inputs, unequal multiplicities.
+- [x] Round 6 (T3), rank-capped Muon (`muon_rank_cap`, `Proofs/MuonBatch/RankCap.lean`): rank g ≤ R implies ‖orthogonalise g‖_F² ≤ (121/100)² R
+  for every shape / step count / eps ≥ 0; after ≥ 5 steps the band lower bound (17/25)² #{normalised singular values ≥ 7/2500}; exact trace
+  identity Σ_j φ^k(d_j). Closes "rank-capped Muon" for the finite-size action / entry scale; the Tensor Programs regime is
+  `muon_batch_limit`'s (w+1)B columns.
 - Open: initial-weight law in network form (U and v take SGD steps here)
 
 ## L4 — rates (`claims/rates.py`)
@@ -760,7 +843,8 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
     `prenorm_step_alpha1_uniform`, K = 2|γ|/√ε) are formally valid but numerically useless at the engine's ε.
   - Not covered: α ∈ [½, 1) uniformity (the spectral bound grows like exp(c0 L^(1−α)); needs the propagated-change
     orthogonality of engine finding 8 and a typical rather than worst-case norm Jacobian), ε = 0 in training, trained gain,
-    final norm, Adam / Muon, depth growing with width (no statement lets L grow, so no SizeTheta witness is needed)
+    final norm, Adam / Muon, depth growing with width (no statement lets L grow, so no SizeTheta witness is needed) (round 6, T1: the
+    α ∈ [½, 1) one-step bound conditional on κ and D, and ε = 0 under HPOS, below)
 - [x] Several heads and a trained one-hot embedding (`claims/attention_heads.py`; H heads of head_dim n, per-head
   W_Q, W_K, W_V, W_O, causal softmax, scores 1/n, embedding E (n × d) TRAINED with lr η n, μP SGD, S, d, H, T fixed):
   the engine's merge + output linear is the sum of per-head projections (`heads_merge_projection`); exact executed
@@ -775,8 +859,73 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   uniform. Proof via the frozen program (`Fz.momStar_cvp_frozen`, a generic lemma: a limit moment is the limit of the frozen
   forms' product average) and two sign flips (v_0's fresh block; W_Q → −W_Q). That the scores are nonzero after two steps
   is numerical only (|score_2| ≈ 1.0 vs |score_1| ≈ 0.01)
-- Not covered: S → ∞, H → ∞, Adam with attention, steps ≥ 2 for the scores, a Float differential of the heads network
+- Not covered: S → ∞, H → ∞, Adam with attention, steps ≥ 2 for the scores, a Float differential of the heads network (round 6, T2: Adam's
+  first-update calculus and the algebra of the step-2 closed form, `attention_adam_first_step`, `attention_step2_closed_form`, below; neither
+  is a statement about the limit `attnMomStar` or Adam inside the attention program)
   (validated by a Python mirror against torch autograd to 1e-9)
+
+## L4 — round 6 (cloud wave 1, PR #2, 2026-10-03): depth α on both sides, the attention witness, limits with fixed-dimension fluctuations
+Lean: only propext / Classical.choice / Quot.sound, no sorry, no native_decide; claims regenerated. T3's and T4's items are in the sections they
+extend (L2 update response, Adam batch, Muon batch, Nondegeneracy).
+
+T1 (pre-norm relu-MLP stack, `tests/models.py: prenorm_mlp_stack`):
+- [x] Area `PreNormLimit`, 3 new claims (`Proofs/PreNormLimit/{DepthTheta,Eps0,StepIncoherent}.lean`; edited `ExecInv`, `ExecLimit`, `InitLimit`
+  with `ScalePos`):
+  - `prenorm_init_depth_theta`: the stream's mean-square increment is Θ(L^(1-2α)) with explicit constants (relu, ε = 0: exactly
+    (c0² γ² / 2) L^(1-2α)); α = ½ depth-independent; α > ½: q_L → s0². A statement about the n → ∞ recursion at each L, not a double limit;
+  - `prenorm_t_steps_eps0`: the executed ε = 0 stream obeys the training limit on the event that every norm moment stays above δ > 0 (hypothesis
+    HPOS), discharged only at t = 0, so there is no nonzero-lr Lean instance;
+  - `prenorm_depth_incoherence`: one SGD step, an exact decomposition Δ_j = Δ_0 + c Σ_l P_l + Σ_l own_l plus a depth-uniform bound conditional on the
+    incoherence hypothesis INC_κ (α = 1 needs none, by Cauchy-Schwarz) and on a backward bound D (a hypothesis at α = 1 too); the constant
+    exp(128 κ0 c0² A² 4γ²/ε) is numerically void at the default ε = 1e-12; ray corollary.
+- [x] Area `TrainedDeep`, 3 new claims (`Proofs/TrainedDeep/{Sym,ThmHalfSym,Witness6}.lean`):
+  - `prenorm_hdepth_from_symmetry`: HORTH (exact orthogonality `E_ms_Sw`) and an aggregate bound (`agg_bound_at`) under `BSym`, a measure-preserving
+    flip that negates W0_B,l and fixes the event, the input and every step and grown part. HDEPTH / HORTH hold for weight-independent histories; every
+    gradient-based history violates the symmetry at step 1, so for gradient-based training HDEPTH remains a hypothesis (measured κ ≈ 1.0-1.5);
+  - `prenorm_adam_trained_alpha_half_sym`: the α = ½ trained theorem with HDEPTH / HORTH replaced by `PNMeas` and `BSym`;
+  - `prenorm_trained_nonvacuous_history_half`: a nonzero deterministic Adam history (frozen gradient 1); the only nonzero witness of the `*_half_sym`
+    theorems.
+- [x] New area `TrainedStack` (11 claims; `Proofs/TrainedStack/{Muon,CoreC,Witness,Gain,GainThm,WitnessGain,SubStack,MixedStack,SubWitness}.lean`):
+  - Muon: `muon_step_opbound`, `prenorm_muon_trained_alpha_one` (any matrices d), `prenorm_muon_trained_alpha_half_sym`,
+    `prenorm_muon_trained_nonvacuous` (the witness is the ZERO history, `Witness.lean` `muon_zero`); `gs_of_muon` supplies `Gs` from a Muon history;
+  - learned norm gains, absorbed into the reading layer (`PNNet.absorb`): `prenorm_gain_adam_trained_alpha_one`, `prenorm_gain_adam_trained_alpha_half_sym`,
+    `prenorm_gain_muon_trained` (a MIXED statement: Muon matrices + Adam gains), `prenorm_gain_trained_nonvacuous` (the Muon matrices of the mixed
+    statement have the zero history). The statement bounds the ABSORBED model's own channels by the exponents of the gain-free table; the engine's gain
+    graph attributes the gain's change to the norm's shared channel, so it is not an equality with the engine's per-channel table;
+  - the sublayer stack: `substack_stream_bound`, `prenorm_attn_mixed_stream`, `substack_nonvacuous`. The depth recursion for arbitrary sublayers (`Sub` /
+    `substate`) from four pointwise bounds (output F, shared U0, local U1, prop-Lipschitz Λ) with the MLP sublayer's bounds PROVED and the attention
+    sublayer's a stated hypothesis (not proved: that attention satisfies them with O(1) constants).
+- Still hypotheses or assumptions: HDEPTH for gradient-based histories; HPOS for t ≥ 1; the readout's forward claim (`hindO`, true at init, false for a
+  readout trained through its own init weights); the model's channel decomposition, not the executed activations (second-order terms not bounded); the
+  Muon learning-rate scales are the engine's (hypothesis `PNMuon` flat gains; checked numerically against the engine, not in Lean). Not done: the
+  attention sublayer's own bounds, mixed optimizers beyond Muon matrices + Adam gains, a nonzero Muon witness, the full-limit-object Θ(L^e) at training step 1.
+- Checklist tick "Depth α on both sides": forward (done), one step (done, conditional on κ and D), trained α = 1 (done, Adam / Muon / gains), trained α = ½ (done
+  for weight-independent histories, open for gradient-based ones), ε = 0 training (under HPOS), attention in the stack (PARTIAL).
+- Verification: a full `lake build` of the integration branch (9765 jobs) completed with no error; every new theorem's axiom list is
+  [propext, Classical.choice, Quot.sound].
+
+T2 (attention):
+- [x] The Gaussian attention witness (`claims/trained_attention.py`: `trained_attention_gaussian_witness`, `_chi_lower`, `_glin`, `_lower_event`;
+  `Proofs/TrainedAttention/Gauss*.lean`, namespace `Rules.TrainedAttn.Gw`): V = H = T = 2, D = ⌈N⌉ + 1, six independent Gaussian arrays at the engine's
+  scales, nonzero Adam history on every matrix and gain; every hypothesis of `rule_model_attn_hd_adam_trained_natural` proved (`Scales`, `Struct`, `AdamNet`,
+  `GaussInit`, measurability, `BaseOnly` with the scores' / logits' CLT bounds from `glin`, `fZ` by Jensen with T = 2). The event's probability
+  `P(E^c) ≤ 6 (9 e^-8)^d + 2 (e^(1/4)/√2)^d + 2^20 (V + d)/N²` → 0 is proved but vacuous at realistic widths (below ½ only for N of order 2^24). The round-5
+  witness stays. Not covered: H or T growing, the 1/T value independence, a trajectory history, a tight constant.
+- [ ] Step-2 scores of the μP attention limit (`claims/attention_limit.py`: `attention_step2_closed_form`, `Proofs/AttentionLimit/Step2.lean`): proved is the
+  closed-form arithmetic of the hand-derived step-2 formula (`simp; ring` on hand-defined polynomials, `Step2.lean:24-58`: the closed form
+  (3η²/2) y_0 [...], antisymmetry, vanishing first row, leading order, nonvanishing). Tie to `attnMomStar`: open (numerical validation only: the limit's Monte
+  Carlo within 0.4-4.4%, finite width off by 9-15% at η = 1.0). The checklist line "nonzero scores at step 2 remain numerical" stays true for `attnMomStar`.
+- [x] Adam's first update on a zero-limit gradient (`attention_adam_first_step`, `Proofs/AttentionLimit/AdamFirst.lean`): `adamDir b1 b2 eps g 1 = g_0/(|g_0| + eps)`,
+  the sign regime (scale invariance, coherent gain sum |b_j| of a rank-one gradient) and the eps regime (≤ |g_0|/eps). Not covered: Adam inside the NETSOR-plus
+  attention program (still SGD only).
+
+T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level verification, above):
+- [ ] Limit with fixed-dimension fluctuations: nothing in Lean covers a rank-r CLT bottleneck (A x with r fixed) feeding a zero-init B. Candidate claim (`claims/programs.py`
+  family): the width limit of the two-step LoRA program (u0 Gaussian, B_1 = −lr sign(g u0), d = Bᵀ g, A_2 step sign structure) and its first two steps' adapter
+  output (hand derivation in findings: Θ(n^(1/2-s-b)) at step 1, Θ(n^(1-a-b)) at step 2); the existing NETSOR-transpose development assumes every intermediate has a
+  growing dimension.
+- [ ] The orders the engine claims for the adapter stack from step 2 (not step 1) are an engine property the Lean statements do not carry (`first_steps` in
+  `provenance.py` handles exact zeros only).
 
 ## Engine findings (round 3)
 Recorded in `docs/findings.md`; listed here so each is traceable to the claim that found it.

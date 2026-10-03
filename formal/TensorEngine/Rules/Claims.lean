@@ -87,6 +87,10 @@ def ACT_TANH_LOWER : Claim :=
 def ADAM_ACTIONS : Claim :=
   { name := "adam_actions", terms := [], constants := [] }
 
+/-- `adam_batch_dedup` -/
+def ADAM_BATCH_DEDUP : Claim :=
+  { name := "adam_batch_dedup", terms := [], constants := [] }
+
 /-- `adam_batch_diag_pivots` -/
 def ADAM_BATCH_DIAG_PIVOTS : Claim :=
   { name := "adam_batch_diag_pivots", terms := [], constants := [] }
@@ -126,6 +130,10 @@ def ADAM_BATCH_TANH_GRAM : Claim :=
 /-- `adam_batch_tanh_logistic` -/
 def ADAM_BATCH_TANH_LOGISTIC : Claim :=
   { name := "adam_batch_tanh_logistic", terms := [], constants := [] }
+
+/-- `adam_batch_tanh_repeated` -/
+def ADAM_BATCH_TANH_REPEATED : Claim :=
+  { name := "adam_batch_tanh_repeated", terms := [], constants := [] }
 
 /-- `adam_damping` -/
 def ADAM_DAMPING : Claim :=
@@ -295,6 +303,10 @@ def ATTEND_RANDOM_WEIGHTS : Claim :=
 def ATTEND_SPREAD_PRODUCT : Claim :=
   { name := "attend_spread_product", terms := [], constants := [] }
 
+/-- `attention_adam_first_step` -/
+def ATTENTION_ADAM_FIRST_STEP : Claim :=
+  { name := "attention_adam_first_step", terms := [], constants := [] }
+
 /-- `attention_backward_is_gradient` -/
 def ATTENTION_BACKWARD_IS_GRADIENT : Claim :=
   { name := "attention_backward_is_gradient", terms := [], constants := [] }
@@ -306,6 +318,10 @@ def ATTENTION_INIT_UNIFORM : Claim :=
 /-- `attention_limit` -/
 def ATTENTION_LIMIT : Claim :=
   { name := "attention_limit", terms := [], constants := [] }
+
+/-- `attention_step2_closed_form` -/
+def ATTENTION_STEP2_CLOSED_FORM : Claim :=
+  { name := "attention_step2_closed_form", terms := [], constants := [] }
 
 /-- `attention_t_steps_executed` -/
 def ATTENTION_T_STEPS_EXECUTED : Claim :=
@@ -562,6 +578,10 @@ def EXPAND_FORWARD : Claim :=
 /-- `first_step_descent` -/
 def FIRST_STEP_DESCENT : Claim :=
   { name := "first_step_descent", terms := [], constants := [] }
+
+/-- `fixed_norm_output_lower` -/
+def FIXED_NORM_OUTPUT_LOWER : Claim :=
+  { name := "fixed_norm_output_lower", terms := [], constants := [] }
 
 /-- `flat_singular_value` -/
 def FLAT_SINGULAR_VALUE : Claim :=
@@ -859,6 +879,10 @@ def MUON_BATCH_GRADIENT : Claim :=
 def MUON_BATCH_LIMIT : Claim :=
   { name := "muon_batch_limit", terms := [], constants := [] }
 
+/-- `muon_batch_repeated` -/
+def MUON_BATCH_REPEATED : Claim :=
+  { name := "muon_batch_repeated", terms := [], constants := [] }
+
 /-- `muon_batch_witness` -/
 def MUON_BATCH_WITNESS : Claim :=
   { name := "muon_batch_witness", terms := [], constants := [] }
@@ -878,6 +902,14 @@ def MUON_OPERATOR_NORM : Claim :=
 /-- `muon_orthogonalise_core` -/
 def MUON_ORTHOGONALISE_CORE : Claim :=
   { name := "muon_orthogonalise_core", terms := [], constants := [] }
+
+/-- `muon_rank_cap` -/
+def MUON_RANK_CAP : Claim :=
+  { name := "muon_rank_cap", terms := [], constants := [] }
+
+/-- `muon_step_opbound` -/
+def MUON_STEP_OPBOUND : Claim :=
+  { name := "muon_step_opbound", terms := [], constants := [] }
 
 /-- `netsor_first_use_pivot` -/
 def NETSOR_FIRST_USE_PIVOT : Claim :=
@@ -1099,21 +1131,89 @@ def POLYNOMIAL_AVERAGE_POWER_LAW : Claim :=
 def POLYNOMIAL_AVERAGE_WEIGHTS : Claim :=
   { name := "polynomial_average_weights", terms := [], constants := [] }
 
+/-- `positions_effective` -/
+def POSITIONS_EFFECTIVE : Claim :=
+  { name := "positions_effective", terms := [], constants := [] }
+
+/-- `positions_sign_action` -/
+def POSITIONS_SIGN_ACTION : Claim :=
+  { name := "positions_sign_action", terms := [], constants := [] }
+
+/-- `positions_stein` -/
+def POSITIONS_STEIN : Claim :=
+  { name := "positions_stein", terms := [], constants := [] }
+
+/-- `positions_step_bound` -/
+def POSITIONS_STEP_BOUND : Claim :=
+  { name := "positions_step_bound", terms := [], constants := [] }
+
+/-- `positions_witness` -/
+def POSITIONS_WITNESS : Claim :=
+  { name := "positions_witness", terms := [], constants := [] }
+
 /-- `prenorm_adam_trained_alpha_half` -/
 def PRENORM_ADAM_TRAINED_ALPHA_HALF : Claim :=
   { name := "prenorm_adam_trained_alpha_half", terms := [], constants := [] }
+
+/-- `prenorm_adam_trained_alpha_half_sym` -/
+def PRENORM_ADAM_TRAINED_ALPHA_HALF_SYM : Claim :=
+  { name := "prenorm_adam_trained_alpha_half_sym", terms := [], constants := [] }
 
 /-- `prenorm_adam_trained_alpha_one` -/
 def PRENORM_ADAM_TRAINED_ALPHA_ONE : Claim :=
   { name := "prenorm_adam_trained_alpha_one", terms := [], constants := [] }
 
+/-- `prenorm_attn_mixed_stream` -/
+def PRENORM_ATTN_MIXED_STREAM : Claim :=
+  { name := "prenorm_attn_mixed_stream", terms := [], constants := [] }
+
+/-- `prenorm_depth_incoherence` -/
+def PRENORM_DEPTH_INCOHERENCE : Claim :=
+  { name := "prenorm_depth_incoherence", terms := [], constants := [] }
+
+/-- `prenorm_gain_adam_trained_alpha_half_sym` -/
+def PRENORM_GAIN_ADAM_TRAINED_ALPHA_HALF_SYM : Claim :=
+  { name := "prenorm_gain_adam_trained_alpha_half_sym", terms := [], constants := [] }
+
+/-- `prenorm_gain_adam_trained_alpha_one` -/
+def PRENORM_GAIN_ADAM_TRAINED_ALPHA_ONE : Claim :=
+  { name := "prenorm_gain_adam_trained_alpha_one", terms := [], constants := [] }
+
+/-- `prenorm_gain_muon_trained` -/
+def PRENORM_GAIN_MUON_TRAINED : Claim :=
+  { name := "prenorm_gain_muon_trained", terms := [], constants := [] }
+
+/-- `prenorm_gain_trained_nonvacuous` -/
+def PRENORM_GAIN_TRAINED_NONVACUOUS : Claim :=
+  { name := "prenorm_gain_trained_nonvacuous", terms := [], constants := [] }
+
+/-- `prenorm_hdepth_from_symmetry` -/
+def PRENORM_HDEPTH_FROM_SYMMETRY : Claim :=
+  { name := "prenorm_hdepth_from_symmetry", terms := [], constants := [] }
+
 /-- `prenorm_init_depth` -/
 def PRENORM_INIT_DEPTH : Claim :=
   { name := "prenorm_init_depth", terms := [], constants := [] }
 
+/-- `prenorm_init_depth_theta` -/
+def PRENORM_INIT_DEPTH_THETA : Claim :=
+  { name := "prenorm_init_depth_theta", terms := [], constants := [] }
+
 /-- `prenorm_init_limit` -/
 def PRENORM_INIT_LIMIT : Claim :=
   { name := "prenorm_init_limit", terms := [], constants := [] }
+
+/-- `prenorm_muon_trained_alpha_half_sym` -/
+def PRENORM_MUON_TRAINED_ALPHA_HALF_SYM : Claim :=
+  { name := "prenorm_muon_trained_alpha_half_sym", terms := [], constants := [] }
+
+/-- `prenorm_muon_trained_alpha_one` -/
+def PRENORM_MUON_TRAINED_ALPHA_ONE : Claim :=
+  { name := "prenorm_muon_trained_alpha_one", terms := [], constants := [] }
+
+/-- `prenorm_muon_trained_nonvacuous` -/
+def PRENORM_MUON_TRAINED_NONVACUOUS : Claim :=
+  { name := "prenorm_muon_trained_nonvacuous", terms := [], constants := [] }
 
 /-- `prenorm_prop_alpha` -/
 def PRENORM_PROP_ALPHA : Claim :=
@@ -1154,6 +1254,14 @@ def PRENORM_TRAINED_NONVACUOUS : Claim :=
 /-- `prenorm_trained_nonvacuous_history` -/
 def PRENORM_TRAINED_NONVACUOUS_HISTORY : Claim :=
   { name := "prenorm_trained_nonvacuous_history", terms := [], constants := [] }
+
+/-- `prenorm_trained_nonvacuous_history_half` -/
+def PRENORM_TRAINED_NONVACUOUS_HISTORY_HALF : Claim :=
+  { name := "prenorm_trained_nonvacuous_history_half", terms := [], constants := [] }
+
+/-- `prenorm_t_steps_eps0` -/
+def PRENORM_T_STEPS_EPS0 : Claim :=
+  { name := "prenorm_t_steps_eps0", terms := [], constants := [] }
 
 /-- `prenorm_t_steps_executed` -/
 def PRENORM_T_STEPS_EXECUTED : Claim :=
@@ -1475,6 +1583,10 @@ def SINKHORN_STEP_DERIVATIVE : Claim :=
 def SINK_SOFTMAX_NORMALISATION : Claim :=
   { name := "sink_softmax_normalisation", terms := [[("keys", (-1 : Rat))]], constants := [] }
 
+/-- `smooth_shift_lower` -/
+def SMOOTH_SHIFT_LOWER : Claim :=
+  { name := "smooth_shift_lower", terms := [], constants := [] }
+
 /-- `softmax_backward_lower_init` -/
 def SOFTMAX_BACKWARD_LOWER_INIT : Claim :=
   { name := "softmax_backward_lower_init", terms := [[("v", (1 : Rat)), ("keys", (-1 : Rat))]], constants := [] }
@@ -1519,6 +1631,14 @@ def SPHERE_WALK_COSINE : Claim :=
 def STABLE_MASTER_DEGREE : Claim :=
   { name := "stable_master_degree", terms := [], constants := [] }
 
+/-- `substack_nonvacuous` -/
+def SUBSTACK_NONVACUOUS : Claim :=
+  { name := "substack_nonvacuous", terms := [], constants := [] }
+
+/-- `substack_stream_bound` -/
+def SUBSTACK_STREAM_BOUND : Claim :=
+  { name := "substack_stream_bound", terms := [], constants := [] }
+
 /-- `sum_of_mean_plus_noise` -/
 def SUM_OF_MEAN_PLUS_NOISE : Claim :=
   { name := "sum_of_mean_plus_noise", terms := [[("size", (1 : Rat)), ("mean", (1 : Rat))], [("size", (1 / 2 : Rat)), ("noise", (1 : Rat))]], constants := [] }
@@ -1527,13 +1647,29 @@ def SUM_OF_MEAN_PLUS_NOISE : Claim :=
 def TRAINED_ATTENTION_ADAM_ENTRIES : Claim :=
   { name := "trained_attention_adam_entries", terms := [], constants := [] }
 
+/-- `trained_attention_chi_lower` -/
+def TRAINED_ATTENTION_CHI_LOWER : Claim :=
+  { name := "trained_attention_chi_lower", terms := [], constants := [] }
+
 /-- `trained_attention_gaussian_event` -/
 def TRAINED_ATTENTION_GAUSSIAN_EVENT : Claim :=
   { name := "trained_attention_gaussian_event", terms := [], constants := [] }
 
+/-- `trained_attention_gaussian_witness` -/
+def TRAINED_ATTENTION_GAUSSIAN_WITNESS : Claim :=
+  { name := "trained_attention_gaussian_witness", terms := [], constants := [] }
+
+/-- `trained_attention_glin` -/
+def TRAINED_ATTENTION_GLIN : Claim :=
+  { name := "trained_attention_glin", terms := [], constants := [] }
+
 /-- `trained_attention_heads_finding` -/
 def TRAINED_ATTENTION_HEADS_FINDING : Claim :=
   { name := "trained_attention_heads_finding", terms := [], constants := [] }
+
+/-- `trained_attention_lower_event` -/
+def TRAINED_ATTENTION_LOWER_EVENT : Claim :=
+  { name := "trained_attention_lower_event", terms := [], constants := [] }
 
 /-- `trained_attention_nonvacuous` -/
 def TRAINED_ATTENTION_NONVACUOUS : Claim :=

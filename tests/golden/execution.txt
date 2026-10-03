@@ -1897,29 +1897,29 @@
   rec unembed sum=14.54110286384821 abs=290.34199291840196 head=[1.7237281799316406 0.20201872289180756 -0.5141835808753967 0.004352152347564697 -0.1794883757829666 0.514625608921051]
   rms embed (1.0,0.03125)
   rms stream (1.0,0.03125)
-  rms ln_attn (1.0,0.03125) (1.0,0.09986238747263132) (1.0,0.1541672396212505)
-  rms W_q (1.0000000000000002,0.03125) (1.0000000000000002,0.09986238747263132) (1.0000000000000002,0.1541672396212505)
-  rms W_k (1.0000000000000002,0.03125) (1.0000000000000002,0.09986238747263132) (1.0000000000000002,0.1541672396212505)
-  rms W_v (1.0000000000000002,0.03125) (1.0000000000000002,0.09986238747263132) (1.0000000000000002,0.1541672396212505)
-  rms q_norm (1.0,0.03125) (1.0,0.09986238747263132) (1.0,0.1541672396212505)
-  rms k_norm (1.0,0.03125) (1.0,0.09986238747263132) (1.0,0.1541672396212505)
+  rms ln_attn (1.0,0.03125) (1.0,0.09986238747263133) (1.0,0.1541672396212505)
+  rms W_q (1.0000000000000002,0.03125) (1.0000000000000002,0.09986238747263133) (1.0000000000000002,0.1541672396212505)
+  rms W_k (1.0000000000000002,0.03125) (1.0000000000000002,0.09986238747263133) (1.0000000000000002,0.1541672396212505)
+  rms W_v (1.0000000000000002,0.03125) (1.0000000000000002,0.09986238747263133) (1.0000000000000002,0.1541672396212505)
+  rms q_norm (1.0,0.03125) (1.0,0.09986238747263133) (1.0,0.1541672396212505)
+  rms k_norm (1.0,0.03125) (1.0,0.09986238747263133) (1.0,0.1541672396212505)
   rms q_rope (1.0,0.0) (1.0,0.0) (1.0,0.0)
   rms k_rope (1.0,0.0) (1.0,0.0) (1.0,0.0)
   rms scores (1.0,0.0) (1.0,0.0) (1.0,0.0)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
-  rms attn (0.6857180271556257,0.4871327575401905) (0.7125531636191177,0.5632334493429195) (0.7330963733755044,0.6137373919072563)
-  rms merge (0.6857180271556257,0.4871327575401905) (0.7125531636191177,0.5632334493429195) (0.7330963733755044,0.6137373919072563)
-  rms W_o (0.6857180271556258,0.4871327575401905) (0.7125531636191177,0.5632334493429195) (0.7330963733755045,0.6137373919072563)
-  rms res_attn (1.0995371173091588,0.11005286248963703) (1.2620471453717426,0.1655116387694377) (1.410582630773672,0.20933614601787998)
-  rms ln_mlp (1.0,0.11005286248963703) (1.0,0.1655116387694377) (1.0,0.20933614601787998)
-  rms W_gate (1.0000000000000002,0.11005286248963703) (1.0000000000000002,0.1655116387694377) (1.0000000000000002,0.20933614601787998)
-  rms gate (0.5964692111227138,0.1994265204885786) (0.5964692111227138,0.2410430367082514) (0.5964692111227138,0.2746846359449605)
-  rms W_up (1.0000000000000002,0.11005286248963703) (1.0000000000000002,0.1655116387694377) (1.0000000000000002,0.20933614601787998)
-  rms act (0.5964692111227139,0.02194745943611632) (0.5964692111227139,0.03989542801954441) (0.5964692111227139,0.057501423059042454)
-  rms W_down (0.5964692111227139,0.02194745943611632) (0.5964692111227139,0.03989542801954441) (0.5964692111227139,0.057501423059042454)
-  rms res_mlp (1.1692323659532744,0.09986238747263132) (1.323210282000983,0.1541672396212505) (1.4655598969310433,0.19815831602745348)
-  rms ln_f (1.0,0.19815831602745348)
-  rms unembed (0.7071067811865476,0.19815831602745348)
+  rms attn (0.6857180271556257,0.4871327575401905) (0.7125531636191177,0.5632334493429194) (0.7330963733755044,0.6137373919072563)
+  rms merge (0.6857180271556257,0.4871327575401905) (0.7125531636191177,0.5632334493429194) (0.7330963733755044,0.6137373919072563)
+  rms W_o (0.6857180271556258,0.4871327575401905) (0.7125531636191177,0.5632334493429194) (0.7330963733755045,0.6137373919072563)
+  rms res_attn (1.0995371173091588,0.11005286248963703) (1.2620471453717423,0.16551163876943767) (1.4105826307736715,0.20933614601788003)
+  rms ln_mlp (1.0,0.11005286248963703) (1.0,0.16551163876943767) (1.0,0.20933614601788003)
+  rms W_gate (1.0000000000000002,0.11005286248963703) (1.0000000000000002,0.16551163876943767) (1.0000000000000002,0.20933614601788003)
+  rms gate (0.5964692111227137,0.1994265204885786) (0.5964692111227137,0.2410430367082514) (0.5964692111227137,0.2746846359449605)
+  rms W_up (1.0000000000000002,0.11005286248963703) (1.0000000000000002,0.16551163876943767) (1.0000000000000002,0.20933614601788003)
+  rms act (0.5964692111227138,0.02194745943611632) (0.5964692111227138,0.03989542801954441) (0.5964692111227138,0.05750142305904247)
+  rms W_down (0.5964692111227138,0.02194745943611632) (0.5964692111227138,0.03989542801954441) (0.5964692111227138,0.05750142305904247)
+  rms res_mlp (1.1692323659532742,0.09986238747263133) (1.3232102820009828,0.1541672396212505) (1.4655598969310428,0.19815831602745354)
+  rms ln_f (1.0,0.19815831602745354)
+  rms unembed (0.7071067811865476,0.19815831602745354)
   train losses 3.379909038543701 2.4513497352600098 1.831233024597168
   param embed__0 sum=32.84743339807028 abs=828.63973888912
   param ln_attn__0 sum=31.83877819776535 abs=31.83877819776535
@@ -1995,11 +1995,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale gate@0 1.6765324703310904
+  op_scale gate@0 1.6765324703310907
   op_scale attn@1 1.3732545201291302
-  op_scale gate@1 1.6765324703310904
+  op_scale gate@1 1.6765324703310907
   op_scale attn@2 1.3314604613876335
-  op_scale gate@2 1.6765324703310904
+  op_scale gate@2 1.6765324703310907
   logits sum=12.531224038510118 abs=295.33135685900925 head=[1.7046771049499512 0.05603599175810814 -0.3889845907688141 -0.14174310863018036 -0.20157548785209656 0.4565620422363281]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
   rec stream sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
@@ -2464,42 +2464,42 @@
   param ln_f__0 sum=32.028625428676605 abs=32.028625428676605
   param unembed__0 sum=90.72816633339971 abs=16280.593759001233
 --- deep_modern/soap/mup
-  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_attn__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_attn__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_attn__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='q_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='q_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='q_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_mlp__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_mlp__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_mlp__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_gate__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_gate__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_gate__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_gate__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_gate__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_gate__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=14.54110286384821 abs=290.34199291840196 head=[1.7237281799316406 0.20201872289180756 -0.5141835808753967 0.004352152347564697 -0.1794883757829666 0.514625608921051]
   train losses 3.379909038543701 3.115084409713745 2.612464189529419
   param embed__0 sum=32.94834171567345 abs=828.0723022712045
@@ -2653,11 +2653,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale gate@0 1.6765324703310904
+  op_scale gate@0 1.6765324703310907
   op_scale attn@1 1.3732545201291302
-  op_scale gate@1 1.6765324703310904
+  op_scale gate@1 1.6765324703310907
   op_scale attn@2 1.3314604613876335
-  op_scale gate@2 1.6765324703310904
+  op_scale gate@2 1.6765324703310907
   logits sum=12.531224038510118 abs=295.33135685900925 head=[1.7046771049499512 0.05603599175810814 -0.3889845907688141 -0.14174310863018036 -0.20157548785209656 0.4565620422363281]
   train losses 3.351501703262329 2.861478328704834 2.4671499729156494
   param embed__0 sum=33.275436592055485 abs=829.2096457963344
@@ -2884,11 +2884,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale gate@0 1.6765324703310904
+  op_scale gate@0 1.6765324703310907
   op_scale attn@1 1.3732545201291302
-  op_scale gate@1 1.6765324703310904
+  op_scale gate@1 1.6765324703310907
   op_scale attn@2 1.3314604613876335
-  op_scale gate@2 1.6765324703310904
+  op_scale gate@2 1.6765324703310907
   logits sum=12.531224038510118 abs=295.33135685900925 head=[1.7046771049499512 0.05603599175810814 -0.3889845907688141 -0.14174310863018036 -0.20157548785209656 0.4565620422363281]
   train losses 3.351501703262329 2.8439273834228516 2.438997507095337
   param embed__0 sum=33.48221037135227 abs=829.2006981686573
@@ -3308,29 +3308,29 @@
   rms pos_embed (1.0,0.0)
   rms embed+pos (1.4142135623730951,0.015625)
   rms stream (1.4142135623730951,0.015625)
-  rms ln_attn (1.0,0.015625) (1.0,0.07319727488432017) (1.0,0.12441628994430869)
-  rms W_q (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432017) (1.0000000000000002,0.12441628994430869)
-  rms b_q (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432017) (1.0000000000000002,0.12441628994430869)
-  rms W_k (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432017) (1.0000000000000002,0.12441628994430869)
-  rms b_k (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432017) (1.0000000000000002,0.12441628994430869)
-  rms W_v (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432017) (1.0000000000000002,0.12441628994430869)
-  rms b_v (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432017) (1.0000000000000002,0.12441628994430869)
+  rms ln_attn (1.0,0.015625) (1.0,0.07319727488432018) (1.0,0.12441628994430873)
+  rms W_q (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432018) (1.0000000000000002,0.12441628994430873)
+  rms b_q (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432018) (1.0000000000000002,0.12441628994430873)
+  rms W_k (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432018) (1.0000000000000002,0.12441628994430873)
+  rms b_k (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432018) (1.0000000000000002,0.12441628994430873)
+  rms W_v (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432018) (1.0000000000000002,0.12441628994430873)
+  rms b_v (1.0000000000000002,0.015625) (1.0000000000000002,0.07319727488432018) (1.0000000000000002,0.12441628994430873)
   rms scores (0.7071067811865478,0.0) (0.7071067811865478,0.0) (0.7071067811865478,0.0)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
   rms attn (0.642927238627796,0.5455429015318416) (0.6690784699477352,0.6089820832769266) (0.6915130497481505,0.6551592491587571)
   rms merge (0.642927238627796,0.5455429015318416) (0.6690784699477352,0.6089820832769266) (0.6915130497481505,0.6551592491587571)
   rms W_o (0.6429272386277961,0.5455429015318416) (0.6690784699477352,0.6089820832769266) (0.6915130497481506,0.6551592491587571)
   rms b_o (0.6429272386277961,0.5455429015318416) (0.6690784699477352,0.6089820832769266) (0.6915130497481506,0.6551592491587571)
-  rms res_attn (1.4777393296172312,0.06020643669773815) (1.6036407072917918,0.11464949957743589) (1.7242911195592818,0.1623548899674653)
-  rms ln_mlp (1.0,0.06020643669773815) (1.0,0.11464949957743589) (1.0,0.1623548899674653)
-  rms W_up (1.0000000000000002,0.06020643669773815) (1.0000000000000002,0.11464949957743589) (1.0000000000000002,0.1623548899674653)
-  rms b_up (1.0000000000000002,0.06020643669773815) (1.0000000000000002,0.11464949957743589) (1.0000000000000002,0.1623548899674653)
-  rms act (0.65209008777185,0.2233040028244072) (0.65209008777185,0.2573188451673491) (0.65209008777185,0.2881547687400361)
-  rms W_down (0.65209008777185,0.2233040028244072) (0.65209008777185,0.2573188451673491) (0.65209008777185,0.2881547687400361)
-  rms b_down (0.65209008777185,0.2233040028244072) (0.65209008777185,0.2573188451673491) (0.65209008777185,0.2881547687400361)
-  rms res_mlp (1.5403573779757682,0.07319727488432017) (1.6615206419632944,0.12441628994430869) (1.7782483489596723,0.16987333577235889)
-  rms ln_f (1.0,0.16987333577235889)
-  rms unembed (0.7071067811865476,0.16987333577235889)
+  rms res_attn (1.4777393296172312,0.06020643669773815) (1.6036407072917915,0.11464949957743592) (1.7242911195592816,0.16235488996746536)
+  rms ln_mlp (1.0,0.06020643669773815) (1.0,0.11464949957743592) (1.0,0.16235488996746536)
+  rms W_up (1.0000000000000002,0.06020643669773815) (1.0000000000000002,0.11464949957743592) (1.0000000000000002,0.16235488996746536)
+  rms b_up (1.0000000000000002,0.06020643669773815) (1.0000000000000002,0.11464949957743592) (1.0000000000000002,0.16235488996746536)
+  rms act (0.6520900877718498,0.2233040028244072) (0.6520900877718498,0.25731884516734915) (0.6520900877718498,0.2881547687400361)
+  rms W_down (0.6520900877718498,0.2233040028244072) (0.6520900877718498,0.25731884516734915) (0.6520900877718498,0.2881547687400361)
+  rms b_down (0.6520900877718498,0.2233040028244072) (0.6520900877718498,0.25731884516734915) (0.6520900877718498,0.2881547687400361)
+  rms res_mlp (1.540357377975768,0.07319727488432018) (1.6615206419632942,0.12441628994430873) (1.778248348959672,0.16987333577235894)
+  rms ln_f (1.0,0.16987333577235894)
+  rms unembed (0.7071067811865476,0.16987333577235894)
   train losses 3.710092544555664 2.9728591442108154 2.4216997623443604
   param embed__0 sum=33.265224831935484 abs=829.6032924305764
   param pos_embed__0 sum=32.17142696818337 abs=416.9757557301782
@@ -3426,11 +3426,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.5553859595905546
-  op_scale act@0 1.5335304411955346
+  op_scale act@0 1.5335304411955348
   op_scale attn@1 1.4374803791023567
-  op_scale act@1 1.5335304411955346
+  op_scale act@1 1.5335304411955348
   op_scale attn@2 1.3686992406835927
-  op_scale act@2 1.5335304411955346
+  op_scale act@2 1.5335304411955348
   logits sum=18.495102224405855 abs=275.95793830929324 head=[-0.6399708390235901 1.015939712524414 -0.4504270851612091 -0.30371394753456116 0.2548292279243469 0.28072911500930786]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
   rec pos_embed sum=27.791147015988827 abs=430.5775102600455 head=[-1.0840824842453003 0.6288650035858154 -0.5619034767150879 -0.5914515256881714 -1.1229814291000366 -0.20580410957336426]
@@ -3480,9 +3480,9 @@
   rms ln_mlp (1.0,0.11197370936942574) (1.0,0.20460165788703188) (1.0,0.27092096386722436)
   rms W_up (1.0000000000000002,0.11197370936942574) (1.0000000000000002,0.20460165788703188) (1.0000000000000002,0.27092096386722436)
   rms b_up (1.0000000000000002,0.11197370936942574) (1.0000000000000002,0.20460165788703188) (1.0000000000000002,0.27092096386722436)
-  rms act (1.0,0.2556178119320896) (1.0,0.3162697404621622) (1.0,0.361945199100145)
-  rms W_down (1.0,0.2556178119320896) (1.0,0.3162697404621622) (1.0,0.361945199100145)
-  rms b_down (1.0,0.2556178119320896) (1.0,0.3162697404621622) (1.0,0.361945199100145)
+  rms act (0.9999999999999999,0.2556178119320896) (0.9999999999999999,0.3162697404621622) (0.9999999999999999,0.361945199100145)
+  rms W_down (0.9999999999999999,0.2556178119320896) (0.9999999999999999,0.3162697404621622) (0.9999999999999999,0.361945199100145)
+  rms b_down (0.9999999999999999,0.2556178119320896) (0.9999999999999999,0.3162697404621622) (0.9999999999999999,0.361945199100145)
   rms res_mlp (1.699673171197595,0.134072802071374) (1.9436506316151,0.217739079366459) (2.160246899469287,0.279589938651312)
   rms ln_f (1.0,0.279589938651312)
   rms unembed (0.7071067811865476,0.279589938651312)
@@ -4009,52 +4009,52 @@
   param ln_f__0 sum=31.71459722518921 abs=31.71459722518921
   param unembed__0 sum=-14.839931357651949 abs=14932.895282700658
 --- deep_pos_bias/soap/mup
-  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='pos_embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='pos_embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_attn__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_attn__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_attn__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_q__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_q__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_q__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_k__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_k__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_k__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_v__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_v__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='b_v__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='b_o__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_o__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_o__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_mlp__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_mlp__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_mlp__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_up__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_up__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_up__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='b_down__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_down__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_down__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=15.63695157179609 abs=269.1724641500041 head=[-0.41865283250808716 0.8759195804595947 -0.3453717827796936 -0.23260511457920074 0.3563864529132843 -0.04009983316063881]
   train losses 3.710092544555664 3.488309621810913 3.134822368621826
   param embed__0 sum=32.872039432040765 abs=828.0775646477559
@@ -4248,11 +4248,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.5553859595905546
-  op_scale act@0 1.5335304411955346
+  op_scale act@0 1.5335304411955348
   op_scale attn@1 1.4374803791023567
-  op_scale act@1 1.5335304411955346
+  op_scale act@1 1.5335304411955348
   op_scale attn@2 1.3686992406835927
-  op_scale act@2 1.5335304411955346
+  op_scale act@2 1.5335304411955348
   logits sum=18.495102224405855 abs=275.95793830929324 head=[-0.6399708390235901 1.015939712524414 -0.4504270851612091 -0.30371394753456116 0.2548292279243469 0.28072911500930786]
   train losses 3.7239739894866943 3.36844539642334 3.054058313369751
   param embed__0 sum=33.225054472044576 abs=829.8020897496608
@@ -4539,11 +4539,11 @@
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   op_scale attn@0 1.5553859595905546
-  op_scale act@0 1.5335304411955346
+  op_scale act@0 1.5335304411955348
   op_scale attn@1 1.4374803791023567
-  op_scale act@1 1.5335304411955346
+  op_scale act@1 1.5335304411955348
   op_scale attn@2 1.3686992406835927
-  op_scale act@2 1.5335304411955346
+  op_scale act@2 1.5335304411955348
   logits sum=18.495102224405855 abs=275.95793830929324 head=[-0.6399708390235901 1.015939712524414 -0.4504270851612091 -0.30371394753456116 0.2548292279243469 0.28072911500930786]
   train losses 3.7239739894866943 3.3506710529327393 3.020888566970825
   param embed__0 sum=33.42432859685505 abs=830.1483687344589
@@ -4989,10 +4989,10 @@
   rms res_attn_norm (1.0,0.4871327575401905) (1.0,0.6274044122956285) (1.0,0.7115265982097867)
   rms res_attn (1.0,0.25919137877009524) (1.0,0.39883158877712366) (1.0,0.4981334841029855)
   rms W_gate (1.0000000000000002,0.25919137877009524) (1.0000000000000002,0.39883158877712366) (1.0000000000000002,0.4981334841029855)
-  rms gate (0.5964692111227138,0.3137687377298126) (0.5964692111227138,0.4278727062178816) (0.5964692111227138,0.5132084706536859)
+  rms gate (0.5964692111227137,0.3137687377298126) (0.5964692111227137,0.4278727062178816) (0.5964692111227137,0.5132084706536859)
   rms W_up (1.0000000000000002,0.25919137877009524) (1.0000000000000002,0.39883158877712366) (1.0000000000000002,0.4981334841029855)
-  rms act (0.5964692111227139,0.08132615174714254) (0.5964692111227139,0.17064915121524518) (0.5964692111227139,0.25564632355788536)
-  rms W_down (0.5964692111227139,0.08132615174714254) (0.5964692111227139,0.17064915121524518) (0.5964692111227139,0.25564632355788536)
+  rms act (0.5964692111227138,0.08132615174714254) (0.5964692111227138,0.17064915121524518) (0.5964692111227138,0.25564632355788536)
+  rms W_down (0.5964692111227138,0.08132615174714254) (0.5964692111227138,0.17064915121524518) (0.5964692111227138,0.25564632355788536)
   rms res_mlp_norm (1.0,0.08132615174714254) (1.0,0.17064915121524518) (1.0,0.25564632355788536)
   rms res_mlp (1.0,0.17025876525861888) (1.0,0.2847403699961844) (1.0,0.3768899038304354)
   rms unembed (0.7071067811865476,0.3768899038304354)
@@ -5072,11 +5072,11 @@
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale gate@0 1.6765324703310904
+  op_scale gate@0 1.6765324703310907
   op_scale attn@1 1.353044408858825
-  op_scale gate@1 1.6765324703310904
+  op_scale gate@1 1.6765324703310907
   op_scale attn@2 1.2815897986941287
-  op_scale gate@2 1.6765324703310904
+  op_scale gate@2 1.6765324703310907
   logits sum=21.370956951286644 abs=284.32172587746754 head=[1.711266040802002 0.3088889718055725 -0.6497355103492737 -0.1448371857404709 -0.09262888878583908 0.4965217411518097]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
   rec embed_norm sum=15.026798519073054 abs=413.72173070465215 head=[0.6299528479576111 0.10233065485954285 2.33701491355896 -1.5443421602249146 0.42501550912857056 -0.45399224758148193]
@@ -5543,41 +5543,41 @@
   param unembed__0 sum=39.27386480476707 abs=8930.088270078413
   param logit_scale__0 sum=31.672622203826904 abs=31.672622203826904
 --- deep_normalized/soap/mup
-  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='q_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='q_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='q_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='step_attn__0' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='step_attn__1' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='step_attn__2' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_gate__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_gate__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_gate__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_gate__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_gate__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_gate__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='step_mlp__0' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='step_mlp__1' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='step_mlp__2' lr='0.006666666666666666' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=21.370957986917347 abs=284.3217256986536 head=[1.7112661600112915 0.3088889718055725 -0.6497353911399841 -0.14483720064163208 -0.09262894839048386 0.49652180075645447]
   train losses 3.5236384868621826 3.287656307220459 2.9109017848968506
@@ -5732,11 +5732,11 @@
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale gate@0 1.6765324703310904
+  op_scale gate@0 1.6765324703310907
   op_scale attn@1 1.353044408858825
-  op_scale gate@1 1.6765324703310904
+  op_scale gate@1 1.6765324703310907
   op_scale attn@2 1.2815897986941287
-  op_scale gate@2 1.6765324703310904
+  op_scale gate@2 1.6765324703310907
   logits sum=21.370956951286644 abs=284.32172587746754 head=[1.711266040802002 0.3088889718055725 -0.6497355103492737 -0.1448371857404709 -0.09262888878583908 0.4965217411518097]
   train losses 3.5236384868621826 3.1861636638641357 2.870434045791626
   param embed__0 sum=33.018126461305656 abs=829.0394738740288
@@ -5963,11 +5963,11 @@
   group name='unembed__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=True per='matrix' step='normalized' side='in' out_ndim=1
   group name='logit_scale__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale gate@0 1.6765324703310904
+  op_scale gate@0 1.6765324703310907
   op_scale attn@1 1.353044408858825
-  op_scale gate@1 1.6765324703310904
+  op_scale gate@1 1.6765324703310907
   op_scale attn@2 1.2815897986941287
-  op_scale gate@2 1.6765324703310904
+  op_scale gate@2 1.6765324703310907
   logits sum=21.370956951286644 abs=284.32172587746754 head=[1.711266040802002 0.3088889718055725 -0.6497355103492737 -0.1448371857404709 -0.09262888878583908 0.4965217411518097]
   train losses 3.5236384868621826 3.166799545288086 2.834174156188965
   param embed__0 sum=33.04570376733318 abs=828.6056842473336
@@ -6323,25 +6323,25 @@
   rec unembed sum=5.6724257953464985 abs=1343.4990495126694 head=[-3.6039531230926514 -2.966675043106079 -4.24333381652832 -0.7451993227005005 1.584241271018982 12.112462997436523]
   rms embed (1.0,0.03125)
   rms stream (1.0,0.03125)
-  rms ln_attn (1.0,0.03125) (1.0,0.12956653258289424) (1.0,0.20746847072440033)
-  rms W_q (1.0000000000000002,0.03125) (1.0000000000000002,0.12956653258289424) (1.0000000000000002,0.20746847072440033)
-  rms W_k (1.0000000000000002,0.03125) (1.0000000000000002,0.12956653258289424) (1.0000000000000002,0.20746847072440033)
-  rms W_v (1.0000000000000002,0.03125) (1.0000000000000002,0.12956653258289424) (1.0000000000000002,0.20746847072440033)
-  rms q_norm (1.0,0.03125) (1.0,0.12956653258289424) (1.0,0.20746847072440033)
-  rms k_norm (1.0,0.03125) (1.0,0.12956653258289424) (1.0,0.20746847072440033)
+  rms ln_attn (1.0,0.03125) (1.0,0.12956653258289422) (1.0,0.20746847072440033)
+  rms W_q (1.0000000000000002,0.03125) (1.0000000000000002,0.12956653258289422) (1.0000000000000002,0.20746847072440033)
+  rms W_k (1.0000000000000002,0.03125) (1.0000000000000002,0.12956653258289422) (1.0000000000000002,0.20746847072440033)
+  rms W_v (1.0000000000000002,0.03125) (1.0000000000000002,0.12956653258289422) (1.0000000000000002,0.20746847072440033)
+  rms q_norm (1.0,0.03125) (1.0,0.12956653258289422) (1.0,0.20746847072440033)
+  rms k_norm (1.0,0.03125) (1.0,0.12956653258289422) (1.0,0.20746847072440033)
   rms scores (1.0,0.0) (1.0,0.0) (1.0,0.0)
   rms probs (nan,0.0) (nan,0.0) (nan,0.0)
-  rms attn (0.6857180271556257,0.4871327575401905) (0.7238623059670579,0.5917509398416284) (0.7527148950539665,0.657081770286296)
-  rms merge (0.6857180271556257,0.4871327575401905) (0.7238623059670579,0.5917509398416284) (0.7527148950539665,0.657081770286296)
-  rms W_o (0.6857180271556258,0.4871327575401905) (0.723862305967058,0.5917509398416284) (0.7527148950539666,0.657081770286296)
-  rms res_attn (1.0995371173091588,0.11005286248963703) (1.2770464767208312,0.19556461070610726) (1.4393221443355204,0.2621199141730722)
-  rms ln_mlp (1.0,0.11005286248963703) (1.0,0.19556461070610726) (1.0,0.2621199141730722)
-  rms W_up (1.0000000000000002,0.11005286248963703) (1.0000000000000002,0.19556461070610726) (1.0000000000000002,0.2621199141730722)
-  rms act (0.65209008777185,0.2543985726804522) (0.65209008777185,0.31019167036639844) (0.65209008777185,0.3557748614860641)
-  rms W_down (0.65209008777185,0.2543985726804522) (0.65209008777185,0.31019167036639844) (0.65209008777185,0.3557748614860641)
-  rms res_mlp (1.1823574746781678,0.12956653258289424) (1.3490126127252806,0.20746847072440033) (1.5035410073427997,0.26994939289484077)
-  rms ln_f (1.0,0.26994939289484077)
-  rms unembed (2.8284271247461903,0.26994939289484077)
+  rms attn (0.6857180271556257,0.4871327575401905) (0.7238623059670579,0.5917509398416281) (0.7527148950539665,0.657081770286296)
+  rms merge (0.6857180271556257,0.4871327575401905) (0.7238623059670579,0.5917509398416281) (0.7527148950539665,0.657081770286296)
+  rms W_o (0.6857180271556258,0.4871327575401905) (0.723862305967058,0.5917509398416281) (0.7527148950539666,0.657081770286296)
+  rms res_attn (1.0995371173091588,0.11005286248963703) (1.2770464767208312,0.19556461070610723) (1.4393221443355204,0.2621199141730722)
+  rms ln_mlp (1.0,0.11005286248963703) (1.0,0.19556461070610723) (1.0,0.2621199141730722)
+  rms W_up (1.0000000000000002,0.11005286248963703) (1.0000000000000002,0.19556461070610723) (1.0000000000000002,0.2621199141730722)
+  rms act (0.6520900877718498,0.2543985726804522) (0.6520900877718498,0.31019167036639844) (0.6520900877718498,0.3557748614860641)
+  rms W_down (0.6520900877718498,0.2543985726804522) (0.6520900877718498,0.31019167036639844) (0.6520900877718498,0.3557748614860641)
+  rms res_mlp (1.1823574746781678,0.12956653258289422) (1.3490126127252806,0.20746847072440033) (1.5035410073427995,0.2699493928948408)
+  rms ln_f (1.0,0.2699493928948408)
+  rms unembed (2.8284271247461903,0.2699493928948408)
   train losses 0.10782849788665771 0.008117430843412876 0.008058987557888031
   param embed__0 sum=33.89794719358906 abs=828.6724363113753
   param ln_attn__0 sum=31.67769545316696 abs=31.67769545316696
@@ -6409,11 +6409,11 @@
   group name='W_down__2' lr='0.007071067811865476' eps='2.3570226039551585e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale act@0 1.5335304411955346
+  op_scale act@0 1.5335304411955348
   op_scale attn@1 1.333089430998106
-  op_scale act@1 1.5335304411955346
+  op_scale act@1 1.5335304411955348
   op_scale attn@2 1.2727970943631115
-  op_scale act@2 1.5335304411955346
+  op_scale act@2 1.5335304411955348
   logits sum=-12.719958575500641 abs=336.5938944127993 head=[-1.0358134508132935 -0.9140025973320007 -1.2224684953689575 -0.4165816009044647 0.3674376904964447 2.563791513442993]
   rec embed sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
   rec stream sum=21.05362588504795 abs=411.3151007028064 head=[0.6920091509819031 0.11241118609905243 2.567232847213745 -1.6964744329452515 0.4668835401535034 -0.49871477484703064]
@@ -6452,8 +6452,8 @@
   rms res_attn (1.2018504251546631,0.171521617704674) (1.5275252316519468,0.2863355579774353) (1.7950549357115013,0.3582781974611792)
   rms ln_mlp (1.0,0.171521617704674) (1.0,0.2863355579774353) (1.0,0.3582781974611792)
   rms W_up (1.0000000000000002,0.171521617704674) (1.0000000000000002,0.2863355579774353) (1.0000000000000002,0.3582781974611792)
-  rms act (1.0,0.2941906044090424) (1.0,0.37283291538065877) (1.0,0.4250154816527521)
-  rms W_down (1.0,0.2941906044090424) (1.0,0.37283291538065877) (1.0,0.4250154816527521)
+  rms act (0.9999999999999999,0.2941906044090424) (0.9999999999999999,0.37283291538065877) (0.9999999999999999,0.4250154816527521)
+  rms W_down (0.9999999999999999,0.2941906044090424) (0.9999999999999999,0.37283291538065877) (0.9999999999999999,0.4250154816527521)
   rms res_mlp (1.3743685418725535,0.20038490869393713) (1.6666666666666667,0.3001751351619511) (1.9148542155126762,0.36636756524197595)
   rms ln_f (1.0,0.36636756524197595)
   rms unembed (0.7071067811865476,0.36636756524197595)
@@ -6826,37 +6826,37 @@
   param W_down__2 sum=-225.8734686076641 abs=82827.3007877469
   param ln_f__0 sum=32.175746977329254 abs=32.175746977329254
 --- deep_tied/soap/mup
-  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_attn__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_attn__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_attn__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_q__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
   group name='q_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='q_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='q_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__0' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__1' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='k_norm__2' lr='0.01' eps='6.666666666666667e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_o__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_mlp__0' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_mlp__1' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='ln_mlp__2' lr='0.01' eps='3.3333333333333334e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
-  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_up__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_up__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_down__0' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__1' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_down__2' lr='0.01' eps='6.666666666666667e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=5.6724257953464985 abs=1343.4990495126694 head=[-3.6039531230926514 -2.966675043106079 -4.24333381652832 -0.7451993227005005 1.584241271018982 12.112462997436523]
   train losses 0.10782849788665771 0.03895462304353714 0.014872503466904163
@@ -6995,11 +6995,11 @@
   group name='W_down__2' lr='0.01' eps='4.714045207910317e-09' transform=Orthogonal(rank='full', momentum=0.95) sphere=True per='matrix' step='normalized' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale act@0 1.5335304411955346
+  op_scale act@0 1.5335304411955348
   op_scale attn@1 1.333089430998106
-  op_scale act@1 1.5335304411955346
+  op_scale act@1 1.5335304411955348
   op_scale attn@2 1.2727970943631115
-  op_scale act@2 1.5335304411955346
+  op_scale act@2 1.5335304411955348
   logits sum=-12.719958575500641 abs=336.5938944127993 head=[-1.0358134508132935 -0.9140025973320007 -1.2224684953689575 -0.4165816009044647 0.3674376904964447 2.563791513442993]
   train losses 1.8151509761810303 1.4800786972045898 1.2103227376937866
   param embed__0 sum=32.62164579262026 abs=832.8238568457309
@@ -7202,11 +7202,11 @@
   group name='W_down__2' lr='0.01' eps='4.714045207910317e-09' transform=Orthogonal(rank='full', momentum=0.95) sphere=True per='matrix' step='normalized' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   op_scale attn@0 1.4583253763183437
-  op_scale act@0 1.5335304411955346
+  op_scale act@0 1.5335304411955348
   op_scale attn@1 1.333089430998106
-  op_scale act@1 1.5335304411955346
+  op_scale act@1 1.5335304411955348
   op_scale attn@2 1.2727970943631115
-  op_scale act@2 1.5335304411955346
+  op_scale act@2 1.5335304411955348
   logits sum=-12.719958575500641 abs=336.5938944127993 head=[-1.0358134508132935 -0.9140025973320007 -1.2224684953689575 -0.4165816009044647 0.3674376904964447 2.563791513442993]
   train losses 1.8151509761810303 1.4825000762939453 1.213761329650879
   param embed__0 sum=32.45820032217307 abs=829.0968876489787
@@ -7552,11 +7552,11 @@
   param W_out__0 sum=-1.7976757279830053 abs=79.01492627419066
   param b_out__0 sum=0.10342040844261646 abs=0.22285774536430836
 --- mlp/soap/mup
-  group name='W_in__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_in__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_in__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_h1__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_h1__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_h1__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_out__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='W_out__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   group name='b_out__0' lr='0.01' eps='1e-08' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=-10.58365273848176 abs=42.82011982426047 head=[-0.37239712476730347 -0.6417294144630432 -0.5549343228340149 -0.13653254508972168 0.7409562468528748 0.20144686102867126]
   train losses 2.2029330730438232 2.1486315727233887 2.0871469974517822
@@ -7918,14 +7918,14 @@
   param ln_f__0 sum=31.738966941833496 abs=31.738966941833496
   param unembed__0 sum=-84.84353079670109 abs=7533.426753873238
 --- attn_unit/soap/mup
-  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='embed__0' lr='0.014142135623730952' eps='7.071067811865476e-09' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='W_q__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_k__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_v__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
-  group name='W_o__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
+  group name='W_q__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_k__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_v__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=2
+  group name='W_o__0' lr='0.01' eps='1e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='out' out_ndim=1
   group name='ln_f__0' lr='0.01' eps='5e-09' transform=Elementwise(power=1, damped=True) sphere=False per='matrix' step='raw' side='in' out_ndim=1
-  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
+  group name='unembed__0' lr='0.007071067811865476' eps='1.4142135623730952e-08' transform=Rotated(left=True, right=True, block=None, rank='one', spread=Fraction(0, 1), decay=None, stat_beta=0.99, every=10) sphere=False per='matrix' step='raw' side='in' out_ndim=1
   logits sum=52.710937930532964 abs=294.1682660819206 head=[0.19324031472206116 -1.8845696449279785 1.0906959772109985 -0.466246098279953 -0.2700846195220947 0.5759701728820801]
   train losses 3.6289377212524414 3.5031869411468506 3.333376169204712
   param embed__0 sum=33.316184189985506 abs=828.5939146204619
@@ -8333,12 +8333,12 @@ engine muon free momentum:
   p0 -0.4623914361000061 -0.6201466917991638 -0.07203200459480286 -0.18302519619464874 0.5147063136100769 0.34909960627555847 -0.160748690366745 -1.0790010690689087 0.2220560610294342 -0.005582680460065603 0.7290467619895935 0.09606669843196869 0.1131594255566597 0.49742695689201355 -0.07490047067403793 -0.1043674424290657 0.47318217158317566 0.5500916838645935 0.923486053943634 -0.059479787945747375 0.30691760778427124 -0.22148874402046204 -0.4967637062072754 -1.2479923963546753
   p1 -0.08419021964073181 -0.32000476121902466 0.3448113799095154 0.17683418095111847 -0.059568457305431366 -0.29176387190818787 0.46347126364707947 0.2988626956939697 -0.2886394262313843 0.4797952473163605 0.563236653804779 0.6431152820587158 -0.7553532719612122 1.2945884466171265 -0.2745768129825592 0.17940281331539154 -0.863646924495697 -0.27999147772789 -0.30872270464897156 -0.24102789163589478 -0.5495737791061401 0.5507747530937195 -0.08722792565822601 0.35938337445259094
   p2 0.07199344038963318 0.1279653161764145 0.08782993257045746 -0.0718267410993576 -0.20574547350406647
-lrfree muon+adam: walk(1,10,100)=0.9099175653065359 7.768040096180756 42.533424326938174 window=60 check_every=20 windows=46.74234752777813 37.85944159048264
-  angles 0.010990006547055908 0.005714763114525532 0.004473500641631258 0.004216303855187609 0.003893903825744035 0.0036360426228344302 0.003415505054706654 0.0032819717978972117 0.003197915247877555 0.003142829158122911 0.003087962890797183 0.0029857700097236065
-  r_max=0.028614647686481476 displacement=0.028614647686481476
-  p0 -0.5262656807899475 -0.5812119841575623 -0.11970546841621399 -0.20348148047924042 0.4412589371204376 0.36209627985954285 -0.1412661373615265 -1.0656276941299438 0.2427912950515747 -0.0529802106320858 0.7212182283401489 0.12423451244831085 0.08826130628585815 0.4404773414134979 -0.07481206953525543 -0.0656466856598854 0.4682677388191223 0.5915670394897461 0.9784424901008606 0.0016128465067595243 0.31463274359703064 -0.20023119449615479 -0.43894699215888977 -1.1902765035629272
-  p1 -0.08820008486509323 -0.3522224426269531 0.28954488039016724 0.141966313123703 -0.07034627348184586 -0.3220636546611786 0.4663171172142029 0.2514829933643341 -0.2851024568080902 0.4710693955421448 0.551154375076294 0.6441553831100464 -0.7383533120155334 1.2934744358062744 -0.2344186007976532 0.16954410076141357 -0.8163893222808838 -0.2827586233615875 -0.2473568618297577 -0.2570405602455139 -0.5376749634742737 0.5439515113830566 -0.07068703323602676 0.39022210240364075
-  p2 0.07433220744132996 0.11784709990024567 0.08170396089553833 -0.09337025880813599 -0.20692934095859528
+lrfree muon+adam: walk(1,10,100)=0.9062140197371048 7.736369940094539 42.32288616909373 window=60 check_every=20 windows=46.358559833335676 37.85944159048264
+  angles 0.011034920871011274 0.005737463707833506 0.00450839556788515 0.0042542485379661555 0.003930811525172968 0.0036707203620503235 0.0034511681620900503 0.0033169822643903074 0.003233463490746096 0.003178338310750323 0.0031250464603323393 0.003021612918020607
+  r_max=0.02885117195546627 displacement=0.02885117195546627
+  p0 -0.5259293913841248 -0.5812052488327026 -0.11965442448854446 -0.20336416363716125 0.4413554072380066 0.3622608482837677 -0.14114311337471008 -1.0656932592391968 0.242853045463562 -0.052823588252067566 0.7212774157524109 0.12415426224470139 0.08835657685995102 0.44044867157936096 -0.07481802999973297 -0.0656866505742073 0.468254029750824 0.5912536382675171 0.9782214760780334 0.0014385598478838801 0.31470566987991333 -0.20021747052669525 -0.4390687942504883 -1.1905723810195923
+  p1 -0.08802857995033264 -0.3520606756210327 0.2896188199520111 0.14206746220588684 -0.07020964473485947 -0.321924090385437 0.46628645062446594 0.25153619050979614 -0.28509557247161865 0.4711576998233795 0.5511130690574646 0.6441601514816284 -0.7383387684822083 1.2935436964035034 -0.23441140353679657 0.16954712569713593 -0.816400408744812 -0.2828732430934906 -0.24742336571216583 -0.25709232687950134 -0.5377278923988342 0.5438385009765625 -0.07069987803697586 0.3901077210903168
+  p2 0.07494696229696274 0.11852983385324478 0.08232960104942322 -0.09361031651496887 -0.20771877467632294
 lrfree adam: walk(1,10,100)=0.9789450103725607 8.350470899930334 40.59972801848113 window=30 check_every=10 windows=40.59972801848113 40.59972801848113
   angles 0.010215078369104985 0.005240224635777517 0.003945172604687876 0.003757946442237022 0.003611040127978236 0.003434552831937149 0.0032547019218939236 0.003135586887970399 0.003060470174113859 0.0030126229400000613 0.0029695093498035177 0.0029279282747714493
   r_max=0.03017529286444187 displacement=0.03017529286444187
@@ -8351,15 +8351,15 @@ lrfree lion+soap: walk(1,10,100)=0.8309593119528913 6.334683349125575 38.5453168
   p0 -0.5391587615013123 -0.5705416202545166 -0.11415526270866394 -0.20745432376861572 0.4422402083873749 0.34859806299209595 -0.14132940769195557 -1.0704351663589478 0.22916245460510254 -0.059728413820266724 0.7278569936752319 0.13191601634025574 0.08180341124534607 0.4388771057128906 -0.07083701342344284 -0.06273907423019409 0.4628743529319763 0.6095067262649536 0.9793551564216614 0.01002174150198698 0.30876174569129944 -0.20299972593784332 -0.43069013953208923 -1.1841756105422974
   p1 -0.10505599528551102 -0.36678507924079895 0.28837597370147705 0.12953892350196838 -0.08413606882095337 -0.33006593585014343 0.47252896428108215 0.2515261471271515 -0.28386190533638 0.46291235089302063 0.5543042421340942 0.6441279053688049 -0.7476405501365662 1.277333378791809 -0.24496351182460785 0.1657586693763733 -0.8108694553375244 -0.2790263891220093 -0.2536394000053406 -0.2439529150724411 -0.538872241973877 0.5611156225204468 -0.07612436264753342 0.3893742263317108
   p2 0.07491981238126755 0.119081512093544 0.08298177272081375 -0.08650907874107361 -0.20701178908348083
-lrfree anytime muon+adam: walk(1,10,100)=0.9524594216299814 8.13088826342978 44.28348313683766 window=10 check_every=5 windows=7.905208640774573 8.350470899930334
-  angles 0.01049913494780345 0.005455745433828618 0.00415390557860358 0.0039039209091207604 0.0036042439135444606 0.003362905975700182 0.003162269760317612 0.003036130146244457 0.002951093101154714 0.002888387469518188 0.002830336312918982 0.0027333086902771547 0.002680263789357682 0.0026446164029067425 0.0026164800992982693 0.002576693666864645 0.0025444899108939666 0.0025217401803427904 0.002510755119071315 0.0024918951039786075 0.002471739705621418 0.0024559155686593934 0.002452856676724774 0.002437854176213165 0.0024243740914309396 0.0024349105593547394 0.0024294534788339662 0.002436368807930224 0.0024429159445620166 0.0024490877911333485 0.002448512786812563 0.002457351152044708 0.002457478933062393 0.0024474365940695512 0.002442111720034568 0.002448708619766767 0.0024457547200385735 0.0024492469484601437 0.0024491867225891893 0.0024487010363040693
-  r_max=0.061345044523477554 displacement=0.061345044523477554
+lrfree anytime muon+adam: walk(1,10,100)=0.950211251037775 8.111662699227493 44.15501320425639 window=10 check_every=5 windows=7.8656073663445705 8.350470899930334
+  angles 0.01052397557814484 0.005468275260988749 0.0041723310873542745 0.003922694059191407 0.003622635365841195 0.003381107449213371 0.003180692089044846 0.0030536197462750917 0.002968908059120041 0.0029069437213789955 0.002849088691394192 0.002751398055499762 0.002698691531797052 0.002663344231904789 0.002635318487350678 0.002595390583388396 0.002563537569570059 0.0025413089450193717 0.0025303548489686084 0.002511583079200562 0.0024915497225984798 0.0024758113841830084 0.0024730557300349327 0.0024582600486677915 0.0024447510082653686 0.002455636787388878 0.0024504225746359884 0.0024574734003693396 0.0024644548389415326 0.002470918248928097 0.0024704786396329316 0.0024795659362636772 0.0024799189364544177 0.0024698646930086843 0.0024647777107820843 0.002471499112816778 0.0024688046196394446 0.0024723580370174885 0.002472573154232991 0.0024722026661506825
+  r_max=0.061770886182785034 displacement=0.061770886182785034
   t0=None eta0=None
-  avg8.0 -0.4831528663635254 -0.5403197407722473 -0.11775121092796326 -0.19639407098293304 0.4526200592517853 0.38394895195961 -0.12723709642887115 -1.0775973796844482 0.27100440859794617 -0.07178744673728943 0.7263594269752502 0.13566218316555023 0.07857141643762589 0.4393499195575714 -0.07908423244953156 -0.07989054173231125 0.46198955178260803 0.5931151509284973 0.9392528533935547 -0.00041187851456925273 0.3292187452316284 -0.20921024680137634 -0.47257018089294434 -1.212090015411377
-  avg2.0 -0.49477553367614746 -0.5501431226730347 -0.11885229498147964 -0.1955992877483368 0.44766637682914734 0.38028112053871155 -0.12915988266468048 -1.0765928030014038 0.26708200573921204 -0.07023721933364868 0.7254795432090759 0.13214072585105896 0.08018849045038223 0.43875741958618164 -0.07514577358961105 -0.08027534186840057 0.46338674426078796 0.5923522710800171 0.9496985077857971 0.0008400958031415939 0.3267652988433838 -0.2063109427690506 -0.4657993018627167 -1.2043572664260864
-  p0 -0.4772329330444336 -0.5323094129562378 -0.11677221208810806 -0.1995755285024643 0.45935726165771484 0.3819598853588104 -0.12789081037044525 -1.0758798122406006 0.2729363739490509 -0.07299172133207321 0.7297033071517944 0.1345631629228592 0.07845582813024521 0.4394996464252472 -0.08250942081212997 -0.07951869815587997 0.4600299596786499 0.5922943949699402 0.9330865740776062 -0.000848581490572542 0.32983162999153137 -0.2124759405851364 -0.47508111596107483 -1.2186384201049805
-  p1 -0.06822099536657333 -0.33280476927757263 0.317378431558609 0.16983795166015625 -0.052339643239974976 -0.3102611303329468 0.4881640076637268 0.25491705536842346 -0.27158695459365845 0.47374629974365234 0.5718148350715637 0.638767659664154 -0.7426222562789917 1.2711718082427979 -0.23508408665657043 0.1578601598739624 -0.8292677998542786 -0.2916926443576813 -0.26990580558776855 -0.2646562159061432 -0.5565613508224487 0.5209967494010925 -0.09611209481954575 0.3617555499076843
-  p2 0.1843007206916809 0.21478481590747833 0.06843739748001099 -0.15719109773635864 -0.3054904043674469
+  avg8.0 -0.48259666562080383 -0.5399762392044067 -0.11770099401473999 -0.19627906382083893 0.45277491211891174 0.38421177864074707 -0.1270551234483719 -1.077713966369629 0.27125826478004456 -0.07183647155761719 0.7264198660850525 0.13571731746196747 0.07854296267032623 0.43932947516441345 -0.07913654297590256 -0.0800146758556366 0.46192967891693115 0.5929470658302307 0.9387912154197693 -0.0005333317676559091 0.32937106490135193 -0.20927594602108002 -0.472908079624176 -1.2124354839324951
+  avg2.0 -0.4943217635154724 -0.5498875975608826 -0.1188121885061264 -0.1954754889011383 0.4477774202823639 0.3805159330368042 -0.128993421792984 -1.0767062902450562 0.26730507612228394 -0.07027462869882584 0.7255347371101379 0.13216546177864075 0.08017381280660629 0.4387330114841461 -0.07516177743673325 -0.08040573447942734 0.46334126591682434 0.5921780467033386 0.9493308067321777 0.0007294180686585605 0.32689857482910156 -0.20635157823562622 -0.4660809338092804 -1.2046387195587158
+  p0 -0.4766218960285187 -0.531890332698822 -0.11671259999275208 -0.19949044287204742 0.4595744013786316 0.3822018802165985 -0.12771539390087128 -1.0759772062301636 0.27320730686187744 -0.07305203378200531 0.729793906211853 0.1346067488193512 0.07842625677585602 0.43947967886924744 -0.0825934037566185 -0.07963918894529343 0.4599508047103882 0.5921171307563782 0.9325664043426514 -0.0009737317450344563 0.3299884498119354 -0.21257184445858002 -0.4754403531551361 -1.2190418243408203
+  p1 -0.06794571876525879 -0.332540899515152 0.31761983036994934 0.17011608183383942 -0.0520976223051548 -0.31007033586502075 0.48829570412635803 0.25497081875801086 -0.27146071195602417 0.4738418459892273 0.571926474571228 0.6387364864349365 -0.7426224946975708 1.2710645198822021 -0.23507097363471985 0.15775905549526215 -0.8293567299842834 -0.29183611273765564 -0.2701035141944885 -0.26474499702453613 -0.5567373037338257 0.5207399725914001 -0.0963333398103714 0.36147525906562805
+  p2 0.18559564650058746 0.21601144969463348 0.06868843734264374 -0.15785349905490875 -0.30678480863571167
 engine sgd settings [] betas=(0.9, 0.99):
   p0 -0.01473300065845251 -0.7718182802200317 0.2039661407470703 -0.28062739968299866 0.8644695281982422 0.33682695031166077 0.0890526995062828 -1.147692322731018 0.24846595525741577 0.5383349657058716 0.5774563550949097 0.05009228363633156 0.17867423593997955 0.7410447597503662 -0.11605408787727356 -0.2591971457004547 0.4902937412261963 -0.00013685226440429688 0.6116906404495239 -0.5359271168708801 0.3117070198059082 -0.0805283859372139 -0.8447814583778381 -1.7311993837356567
   p1 0.11111343652009964 0.3143955171108246 1.0398211479187012 0.5529977083206177 0.22875793278217316 0.19742855429649353 0.5605048537254333 0.7028332352638245 -0.36968711018562317 0.5207439661026001 0.6987047791481018 0.5897953510284424 -0.8748340010643005 1.2655378580093384 -0.42335188388824463 0.2164924293756485 -1.2437713146209717 -0.3688923716545105 -0.8121632933616638 -0.35439789295196533 -0.6063194274902344 0.4504760503768921 -0.2879790663719177 0.0442793071269989
@@ -8459,18 +8459,18 @@ walk lion (8, 32) row/out sf=True: 1:0.9354143466934853 2:1.3228756555322954 10:
 filter muon sf=False: 1.95 0.95 0.95 lag=0.8395908036279265 0.95
 filter muon sf=True: 1.0 0.0 0.0 lag=0.0 0.0
 map muon (16, 16): -0.3929140526499285 0.0 0.07638825077322274 0.3929140526499285 0.8043470266538889 0.9673879417687112
-walk muon (16, 16) matrix/in sf=False: 1:0.998044963916957 2:1.82738774833039 10:7.856587989141597 100:45.98962758277127
+walk muon (16, 16) matrix/in sf=False: 1:0.998044963916957 2:1.8131858367612468 10:7.7407917847775405 100:45.349147202038935
 walk muon (16, 16) matrix/in sf=True: 1:0.998044963916957 2:1.4114487238295268 10:3.1560952932381494 100:9.98044963916957
-walk muon (16, 16) row/in sf=False: 1:0.9682458365518543 2:1.7728265189001933 10:7.622009914397615 100:44.61649228390243
+walk muon (16, 16) row/in sf=False: 1:0.9682458365518543 2:1.7589000570723343 10:7.508651079042823 100:43.99116558284158
 walk muon (16, 16) row/in sf=True: 1:0.9682458365518543 2:1.3693063937629153 10:3.0618621784789726 100:9.682458365518542
-walk muon (16, 16) row/out sf=False: 1:0.9682458365518543 2:1.7728265189001933 10:7.622009914397615 100:44.61649228390243
+walk muon (16, 16) row/out sf=False: 1:0.9682458365518543 2:1.7589000570723343 10:7.508651079042823 100:43.99116558284158
 walk muon (16, 16) row/out sf=True: 1:0.9682458365518543 2:1.3693063937629153 10:3.0618621784789726 100:9.682458365518542
 map muon (8, 32): -0.476240375348249 0.0 0.09476115855644877 0.476240375348249 0.8787770589907751 0.9849829643433733
-walk muon (8, 32) matrix/in sf=False: 1:0.998044963916957 2:1.8781699111404597 10:8.383256330193298 100:50.27928853324367
+walk muon (8, 32) matrix/in sf=False: 1:0.998044963916957 2:1.8792844876952073 10:8.385588819915489 100:50.16024886924196
 walk muon (8, 32) matrix/in sf=True: 1:0.998044963916957 2:1.4114487238295268 10:3.1560952932381494 100:9.98044963916957
-walk muon (8, 32) row/in sf=False: 1:0.9842509842514764 2:1.8522117243861156 10:8.267391342612619 100:49.584378475383694
+walk muon (8, 32) row/in sf=False: 1:0.9842509842514764 2:1.8533925092756998 10:8.270626421804351 100:49.496208719752964
 walk muon (8, 32) row/in sf=True: 1:0.9842509842514764 2:1.3919410907075054 10:3.112474899497183 100:9.842509842514763
-walk muon (8, 32) row/out sf=False: 1:0.9354143466934853 2:1.760308547135754 10:7.85717931233835 100:47.12409714583832
+walk muon (8, 32) row/out sf=False: 1:0.9354143466934853 2:1.761432958161287 10:7.860290930937314 100:47.04184143718837
 walk muon (8, 32) row/out sf=True: 1:0.9354143466934853 2:1.3228756555322954 10:2.958039891549808 100:9.354143466934854
 filter shampoo sf=False: 0.09999999999999998 0.09999999999999998 0.9 lag=1.0 0.9
 filter shampoo sf=True: 1.0 0.0 0.0 lag=0.0 0.0
@@ -8507,34 +8507,34 @@ walk soap (8, 32) row/out sf=True: 1:0.9354143466934853 2:1.3228756555322954 10:
 filter muon_rms sf=False: 1.95 0.95 0.95 lag=0.8395908036279265 0.95
 filter muon_rms sf=True: 1.0 0.0 0.0 lag=0.0 0.0
 map muon_rms (16, 16): -0.3929140526499285 0.0 0.07638825077322274 0.3929140526499285 0.8043470266538889 0.9673879417687112
-walk muon_rms (16, 16) matrix/in sf=False: 1:0.998044963916957 2:1.82738774833039 10:7.856587989141597 100:45.98962758277127
+walk muon_rms (16, 16) matrix/in sf=False: 1:0.998044963916957 2:1.8131858367612468 10:7.7407917847775405 100:45.349147202038935
 walk muon_rms (16, 16) matrix/in sf=True: 1:0.998044963916957 2:1.4114487238295268 10:3.1560952932381494 100:9.98044963916957
-walk muon_rms (16, 16) row/in sf=False: 1:0.9682458365518543 2:1.7728265189001933 10:7.622009914397615 100:44.61649228390243
+walk muon_rms (16, 16) row/in sf=False: 1:0.9682458365518543 2:1.7589000570723343 10:7.508651079042823 100:43.99116558284158
 walk muon_rms (16, 16) row/in sf=True: 1:0.9682458365518543 2:1.3693063937629153 10:3.0618621784789726 100:9.682458365518542
-walk muon_rms (16, 16) row/out sf=False: 1:0.9682458365518543 2:1.7728265189001933 10:7.622009914397615 100:44.61649228390243
+walk muon_rms (16, 16) row/out sf=False: 1:0.9682458365518543 2:1.7589000570723343 10:7.508651079042823 100:43.99116558284158
 walk muon_rms (16, 16) row/out sf=True: 1:0.9682458365518543 2:1.3693063937629153 10:3.0618621784789726 100:9.682458365518542
 map muon_rms (8, 32): -0.476240375348249 0.0 0.09476115855644877 0.476240375348249 0.8787770589907751 0.9849829643433733
-walk muon_rms (8, 32) matrix/in sf=False: 1:0.998044963916957 2:1.8781699111404597 10:8.383256330193298 100:50.27928853324367
+walk muon_rms (8, 32) matrix/in sf=False: 1:0.998044963916957 2:1.8792844876952073 10:8.385588819915489 100:50.16024886924196
 walk muon_rms (8, 32) matrix/in sf=True: 1:0.998044963916957 2:1.4114487238295268 10:3.1560952932381494 100:9.98044963916957
-walk muon_rms (8, 32) row/in sf=False: 1:0.9842509842514764 2:1.8522117243861156 10:8.267391342612619 100:49.584378475383694
+walk muon_rms (8, 32) row/in sf=False: 1:0.9842509842514764 2:1.8533925092756998 10:8.270626421804351 100:49.496208719752964
 walk muon_rms (8, 32) row/in sf=True: 1:0.9842509842514764 2:1.3919410907075054 10:3.112474899497183 100:9.842509842514763
-walk muon_rms (8, 32) row/out sf=False: 1:0.9354143466934853 2:1.760308547135754 10:7.85717931233835 100:47.12409714583832
+walk muon_rms (8, 32) row/out sf=False: 1:0.9354143466934853 2:1.761432958161287 10:7.860290930937314 100:47.04184143718837
 walk muon_rms (8, 32) row/out sf=True: 1:0.9354143466934853 2:1.3228756555322954 10:2.958039891549808 100:9.354143466934854
 filter balanced sf=False: 0.09750000000000003 0.04750000000000004 0.95 lag=0.8395908036279268 0.95
 filter balanced sf=True: 1.0 0.0 0.0 lag=0.0 0.0
 map balanced (16, 16): -0.5 0.0 0.1 0.5 0.9 0.99
-walk balanced (16, 16) matrix/in sf=False: 1:0.998044963916957 2:1.892400245428378 10:8.527472549788255 100:51.4369356080016
+walk balanced (16, 16) matrix/in sf=False: 1:0.998044963916957 2:1.881778141710456 10:8.406587032236601 100:50.30067071930795
 walk balanced (16, 16) matrix/in sf=True: 1:0.998044963916957 2:1.4114487238295268 10:3.1560952932381494 100:9.98044963916957
-walk balanced (16, 16) row/in sf=False: 1:0.9682458365518543 2:1.8358979053755262 10:8.272863539372265 100:49.90115731056112
+walk balanced (16, 16) row/in sf=False: 1:0.9682458365518543 2:1.8255909744118732 10:8.15531700675729 100:48.78187475321077
 walk balanced (16, 16) row/in sf=True: 1:0.9682458365518543 2:1.3693063937629153 10:3.0618621784789726 100:9.682458365518542
-walk balanced (16, 16) row/out sf=False: 1:0.9682458365518543 2:1.8358979053755262 10:8.272863539372265 100:49.90115731056112
+walk balanced (16, 16) row/out sf=False: 1:0.9682458365518543 2:1.825592624467301 10:8.155330187468689 100:48.781658776414496
 walk balanced (16, 16) row/out sf=True: 1:0.9682458365518543 2:1.3693063937629153 10:3.0618621784789726 100:9.682458365518542
 map balanced (8, 32): -0.5 0.0 0.1 0.5 0.9 0.99
-walk balanced (8, 32) matrix/in sf=False: 1:0.998044963916957 2:1.892400245428378 10:8.527472549788255 100:51.4369356080016
+walk balanced (8, 32) matrix/in sf=False: 1:0.998044963916957 2:1.8787507338833216 10:8.373891554971216 100:50.051865630353305
 walk balanced (8, 32) matrix/in sf=True: 1:0.998044963916957 2:1.4114487238295268 10:3.1560952932381494 100:9.98044963916957
-walk balanced (8, 32) row/in sf=False: 1:0.9842509842514764 2:1.8662453812207151 10:8.409614349804881 100:50.72602570966715
+walk balanced (8, 32) row/in sf=False: 1:0.9842509842514764 2:1.8527266241273017 10:8.25719728913264 100:49.325228752703204
 walk balanced (8, 32) row/in sf=True: 1:0.9842509842514764 2:1.3919410907075054 10:3.112474899497183 100:9.842509842514763
-walk balanced (8, 32) row/out sf=False: 1:0.9354143466934853 2:1.7736458809557867 10:7.992345487923847 100:48.20909804388043
+walk balanced (8, 32) row/out sf=False: 1:0.9354143466934853 2:1.7607978985438002 10:7.84749106815195 100:46.87780593311343
 walk balanced (8, 32) row/out sf=True: 1:0.9354143466934853 2:1.3228756555322954 10:2.958039891549808 100:9.354143466934854
 linear fraction (16, 16): 0.7619783344074873
 linear fraction (8, 32): 0.947189098351298

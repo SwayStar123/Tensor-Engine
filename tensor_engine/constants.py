@@ -23,27 +23,86 @@ from . import claims
 from .activations import ACTIVATIONS as REGISTRY
 from .activations import numpy_functions
 
-_NODES, _WEIGHTS = np.polynomial.hermite_e.hermegauss(120)     # probabilists' Hermite: E over N(0, 1)
-_WEIGHTS = _WEIGHTS / _WEIGHTS.sum()
+# Gaussian expectations: composite Gauss-Legendre over panels that resolve the integrand's own length scale, not a fixed
+# set of nodes in z. `GL_ORDER` nodes per panel of width `PANEL` (in units of the length scale of f), on [-TAIL, TAIL],
+# panel boundaries also at the declared kinks.
+GL_ORDER = 24
+PANEL = 1.0
+TAIL = 10.0
+_GL_NODES, _GL_WEIGHTS = np.polynomial.legendre.leggauss(GL_ORDER)
+_INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
 
 ACTIVATIONS = numpy_functions()      # name -> numpy function (`activations.ACTIVATIONS`)
 
 
-def gaussian_mean(f) -> float:
-    """E[f(z)] for z ~ N(0, 1), by Gauss-Hermite quadrature."""
-    return float(np.dot(_WEIGHTS, f(_NODES)))
+def _panel_edges(feature: float, breaks) -> np.ndarray:
+    """Panel boundaries on [-TAIL, TAIL]: uniform of width PANEL min(1, feature) (a multiple of the grid through 0, so 0 is
+    a boundary), plus the given kink locations."""
+    width = PANEL * min(1.0, feature)
+    half = max(1, math.ceil(TAIL / width))
+    edges = np.linspace(-TAIL, TAIL, 2 * half + 1)
+    inside = [b for b in breaks if -TAIL < b < TAIL]
+    return np.unique(np.concatenate([edges, np.array(inside, dtype=float)])) if inside else edges
+
+
+def _panel_mean(f, edges: np.ndarray, chunk: int = 4096) -> float:
+    """The sum of the panels' Gauss-Legendre rules against the standard normal density, a chunk of panels at a time."""
+    total = 0.0
+    panels = len(edges) - 1
+    for start in range(0, panels, chunk):
+        stop = min(start + chunk, panels)
+        a, b = edges[start:stop, None], edges[start + 1:stop + 1, None]
+        z = 0.5 * (b - a) * _GL_NODES[None, :] + 0.5 * (a + b)
+        w = 0.5 * (b - a) * _GL_WEIGHTS[None, :] * np.exp(-0.5 * z * z) * _INV_SQRT_2PI
+        with np.errstate(over="ignore", invalid="ignore"):
+            values = np.asarray(f(z), dtype=float)
+        total += float(np.sum(w * values))
+    return total
+
+
+def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
+    """E[f(z)] for z ~ N(0, 1), by composite Gauss-Legendre quadrature that is accurate at every scale of f.
+
+    ``feature``: the length scale, in z, on which f varies (a kink or a transition of width 1/r in z has feature 1/r;
+    e.g. f(z) = phi(r z)^2 for an activation phi with O(1) features has feature 1/r). The panels have width
+    PANEL min(1, feature), so a kink or transition is always resolved, whatever the scale. ``breaks``: locations of
+    kinks of f (they become panel boundaries; a kink at 0 always is one).
+
+    Error bound (stated; tested against high-precision references in tests/test_constants.py). (1) Truncation to
+    [-TAIL, TAIL]: P(|z| > 10) = 1.5e-23, so for |f(z)| <= C (1 + |z|)^q (the activations' squares: q <= 2) the omitted
+    part is below 1e-20 C. (2) Each panel of half-width a (in the units of f's length scale) integrates a function
+    analytic with distance d to its nearest complex singularity with GL_ORDER = 24 nodes to the Bernstein-ellipse bound
+    (64/15) M rho^(-2 GL_ORDER) a / (rho^2 - 1), rho = d/a + sqrt((d/a)^2 + 1), M the maximum of the integrand on the
+    ellipse: with a <= 1/2 and d >= pi/2 (tanh, sigmoid, silu; the entire functions gelu and sin have none)
+    rho >= 6.4, so rho^-48 < 1e-38 and the quadrature error is far below the double-precision rounding of the sum
+    (~1e-16 relative). (3) Nothing is assumed about f beyond this: ``error=True`` also returns the a-posteriori estimate
+    |Q(h) - Q(h/2)|, the difference with the rule on panels of half the width (an estimate, not a bound).
+    The 120-node Gauss-Hermite rule this replaces has no such guarantee: its nodes are ~0.6 apart in z at the
+    centre and ~3 / sqrt(120) at most, so a feature of width 1/r < 0.3 is under-resolved (r >~ 4; finding in
+    tests/test_claims_act_lower.py).
+    """
+    if not feature > 0:
+        raise ValueError(f"feature must be positive, got {feature}")
+    value = _panel_mean(f, _panel_edges(feature, breaks))
+    if not error:
+        return value
+    return value, abs(value - _panel_mean(f, _panel_edges(feature / 2, breaks)))
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
     """RMS of fn(x) for x ~ N(0, input_rms^2). Exact for an activation that declares its second moment
     (`Activation.second_moment_claim`, e.g. relu: claims.ACT_RELU_FORWARD, E[relu(z)^2] = 1 / 2); the others by
-    quadrature."""
+    composite Gauss-Legendre quadrature at the activation's own length scale (O(1) in x, so 1 / input_rms in z):
+    accurate at every input scale (`gaussian_mean`)."""
     claim = REGISTRY[fn].second_moment_claim
     if claim is not None:
         return input_rms * math.sqrt(float(getattr(claims, claim).value("second_moment")))
+    r = abs(input_rms)
+    if r == 0:
+        return 0.0
     f = ACTIVATIONS[fn]
-    return math.sqrt(gaussian_mean(lambda z: f(input_rms * z) ** 2))
+    return math.sqrt(gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r))
 
 
 @lru_cache(maxsize=None)

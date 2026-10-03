@@ -90,8 +90,8 @@ def _broadcast_dims(out_axes, in_axes) -> list:
 
 
 class Tape:
-    def __init__(self, layout: Layout, dtype=torch.float64):
-        self.layout, self.dtype = layout, dtype
+    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True):
+        self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
         self.recording = True
 
@@ -160,9 +160,14 @@ class Tape:
 
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "") -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
-        sum is base * mean (one power of r each); odd integrands vanish exactly."""
+        sum is base * mean (one power of r each); odd integrands vanish exactly in the LLN limit, and with a fixed-size
+        output their CLT fluctuation (a random variable of the limit, `series.bilinear`) is kept instead."""
         coef, power = self.layout.sum_factor(moment)
-        value = series_bilinear(fn, a.value, b.value, shift=Fraction(shift) + power, rescale=coef, moment=bool(moment))
+        fixed_output = not any(self.layout.grows(d) for d in axes if isinstance(d, Dim))
+        fluctuation = (Fraction(shift) + Fraction(power, 2), math.sqrt(coef)) \
+            if moment and fixed_output and self.fluctuations else None
+        value = series_bilinear(fn, a.value, b.value, shift=Fraction(shift) + power, rescale=coef, moment=bool(moment),
+                                fluctuation=fluctuation)
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
 

@@ -10,6 +10,15 @@ namespace TensorEngine
 #print axioms attention_limit_identity_holds
 #print axioms attention_t_steps_limit_identity_holds
 #print axioms attention_init_uniform_identity_holds
+#print axioms attention_step2_closed_form_identity_holds
+#print axioms attention_adam_first_step_identity_holds
+#print axioms Programs.AttnNet.Step2.score2_closed
+#print axioms Programs.AttnNet.Step2.score2_ne_zero
+#print axioms Programs.AttnNet.Step2.score2_leading
+#print axioms Programs.AttnNet.Step2.score2_example
+#print axioms Rules.Actions.adamDir_one_step
+#print axioms Rules.Actions.row_sign
+#print axioms Rules.Actions.row_small
 #print axioms Programs.AttnNet.linprog_limit
 #print axioms Programs.AttnNet.attn_wellOrdered
 #print axioms Programs.AttnNet.attn_regular

@@ -10,8 +10,10 @@ Orders: the leading term is the limit after dividing by r^lead; lower terms are 
 ``WINDOW`` below the leading order (enough to see a change that is up to r^-1 smaller than the
 value). Smooth nonlinear maps expand to second order around their base point, which keeps every
 kept order exact up to fluctuation corrections. Fluctuation (CLT) corrections of moments, relative
-size r^-1/2, are *not* part of the Master Theorem limit and are not represented (see `program.py` for
-the one place they are reported, moments at init).
+size r^-1/2, are *not* part of the Master Theorem limit and are not represented, with one exception: a
+moment whose LLN limit is exactly zero and whose output has fixed dimension (a LoRA's A x, a readout's
+logits) *is* its fluctuation, a Gaussian random variable of the limit, kept as a term (`bilinear`,
+``fluctuation``; `LimitModel(fluctuations=False)` drops it again).
 
 Parity (Tensor Programs bookkeeping, used to find exact zeros): every init random object (a Gaussian
 matrix, a set of initial vectors) is a *source*; flipping its sign is a symmetry of the init
@@ -166,11 +168,25 @@ class Scalar:
 
 # ----- products and smooth maps -----------------------------------------------------------------
 
-def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bool = False) -> Series:
+def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bool = False,
+             fluctuation: tuple | None = None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over a width-growing dim (an inner product): pairs whose integrand is odd
-    under a source vanish exactly in the limit and are skipped."""
+    under a source vanish exactly in the limit (their LLN limit is zero).
+
+    ``fluctuation`` = (shift, rescale), only with ``moment``: such a pair is then not dropped but kept as its
+    CLT fluctuation, a Gaussian of order r^(e_a + e_b + shift) with variance rescale^2 E[a^2 b^2] over the summed
+    particles (the same sum, the n-term sum replaced in law by sqrt(n / V) times the V-particle sum). Its randomness
+    is that of the particles, so every use of the same sum sees the same sample, with the joint covariances of the
+    particles (A x and A x' are jointly Gaussian with covariance E[x x'] a^2).
+
+    It is a *global* variable (a function of all the particles it sums over), so a later law of large numbers over
+    other coordinates sees it as a constant, and no flip of a source it depends on is a symmetry of that conditional
+    experiment: its parity is mixed in every source of the pair. Odd would wrongly zero e.g.
+    sum_i sign(g_i u) g_i = sign(u) sum_i |g_i|. Only odd pairs get it: for any other pair the fluctuation is a
+    relative r^-1/2 correction to a nonzero LLN term (not represented, see the module docstring). For an output of
+    fixed dimension (a LoRA's rank, a head's logits) it is the leading behaviour of the product."""
     out = Series()
     shift = Fraction(shift)
     for ea, ta in a.terms.items():
@@ -182,6 +198,9 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
                 for cb, pb in tb.parts():
                     if not odd_product(pa, pb):
                         out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb))
+                    elif fluctuation is not None:
+                        out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1],
+                                     par_generic(par_mul(pa, pb)))
     return out.prune()
 
 

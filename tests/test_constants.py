@@ -2,9 +2,10 @@
 import math
 
 import numpy as np
+import pytest
 import torch
 
-from tensor_engine import derive_for, parameterize
+from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms, attend_out
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape
@@ -27,6 +28,105 @@ def test_activation_constants_match_closed_forms():
         assert abs(act_rms("sin", s) - math.sqrt((1 - math.exp(-2 * s * s)) / 2)) < 1e-6
         ms = (1 - math.exp(-2 * s * s)) / 2
         assert abs(act_corr("sin", s, 0.5) - math.exp(-s * s) * math.sinh(0.5 * s * s) / ms) < 1e-4
+
+
+# ----- gaussian_mean / act_rms: composite Gauss-Legendre, accurate at every input scale -------------------------------
+
+ACTIVATIONS_BY_QUADRATURE = ("tanh", "sigmoid", "silu", "gelu", "sin")
+
+
+def _legacy_act_rms(fn, input_rms):
+    """The 120-node Gauss-Hermite act_rms that composite Gauss-Legendre replaced (kept to compare)."""
+    from tensor_engine.constants import ACTIVATIONS
+    nodes, weights = np.polynomial.hermite_e.hermegauss(120)
+    weights = weights / weights.sum()
+    return math.sqrt(float(np.dot(weights, ACTIVATIONS[fn](input_rms * nodes) ** 2)))
+
+
+def _mpmath_act_rms(fn, r, tail=12):
+    """RMS of fn(r Z) at 30 digits (mpmath tanh-sinh quadrature, breakpoints every min(1, 1/r) in z)."""
+    mp = pytest.importorskip("mpmath")
+    mp.mp.dps = 30
+    f = {"tanh": mp.tanh, "sigmoid": lambda x: 1 / (1 + mp.exp(-x)), "silu": lambda x: x / (1 + mp.exp(-x)),
+         "gelu": lambda x: x * (1 + mp.erf(x / mp.sqrt(2))) / 2, "sin": mp.sin}[fn]
+    r = mp.mpf(r)
+    n = int(mp.ceil(2 * tail * max(1, r)))
+    points = [-tail + 2 * tail * mp.mpf(k) / n for k in range(n + 1)]
+    return float(mp.sqrt(mp.quad(lambda z: f(r * z) ** 2 * mp.exp(-z * z / 2) / mp.sqrt(2 * mp.pi), points)))
+
+
+@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
+@pytest.mark.parametrize("r", [0.01, 0.3, 1.0, 4.0, 10.0])
+def test_act_rms_matches_a_high_precision_reference_at_every_scale(fn, r):
+    """Error bound of `gaussian_mean` (relative ~1e-16 here, asserted 1e-13): against mpmath at 30 digits, from a tiny input
+    scale to one where the activation is a step (r = 10: tanh(10 z) is within 1e-8 of sign(z) beyond |z| = 1.3)."""
+    assert constants.act_rms(fn, r) == pytest.approx(_mpmath_act_rms(fn, r), rel=1e-13)
+
+
+@pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])
+@pytest.mark.parametrize("r", [100.0, 1000.0])
+def test_act_rms_matches_adaptive_quadrature_at_large_scale(fn, r):
+    """r = 100 and 1000: scipy's adaptive QUADPACK with a breakpoint every 1/r (the same integral, different algorithm)."""
+    from scipy.integrate import quad
+    f = constants.ACTIVATIONS[fn]
+    n = int(24 * r)
+    points = [-12 + 24 * k / n for k in range(1, n)]
+    with np.errstate(over="ignore"):
+        value, _ = quad(lambda z: float(f(r * z)) ** 2 * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -12, 12,
+                        points=points, limit=2 * n + 10, epsabs=0, epsrel=1e-13)
+    assert constants.act_rms(fn, r) == pytest.approx(math.sqrt(value), rel=1e-11)
+
+
+def test_act_rms_sin_has_a_closed_form_at_every_scale():
+    for r in (0.5, 3.0, 50.0, 800.0):
+        assert constants.act_rms("sin", r) == pytest.approx(math.sqrt((1 - math.exp(-2 * r * r)) / 2), rel=1e-13)
+
+
+def test_the_legacy_rule_was_wrong_beyond_a_few_and_the_new_one_is_not():
+    """tanh at r = 10: Gauss-Hermite with 120 nodes was off by 1.7e-2 (relative 1.8%); the composite rule is exact."""
+    reference = _mpmath_act_rms("tanh", 10.0)
+    assert abs(_legacy_act_rms("tanh", 10.0) - reference) > 1e-2
+    assert abs(constants.act_rms("tanh", 10.0) - reference) < 1e-13
+    # sin at r = 10: the legacy rule returned 0.757 for a quantity that is 1 / sqrt(2) = 0.7071 to 1e-9
+    assert abs(_legacy_act_rms("sin", 10.0) - 0.5 ** 0.5) > 0.04
+    assert abs(constants.act_rms("sin", 10.0) - 0.5 ** 0.5) < 1e-13
+
+
+@pytest.mark.parametrize("fn", ACTIVATIONS_BY_QUADRATURE)
+def test_unit_scaling_constants_at_unit_input_rms_do_not_change(fn):
+    """Unit scaling evaluates act_rms at input_rms ~ 1. There the legacy rule was accurate to ~1e-10: the new constants
+    agree with it to 1e-10 (and with the reference to 1e-13), so no derived constant changes."""
+    for r in (1.0, 0.9, 1.1):
+        assert abs(constants.act_rms(fn, r) - _legacy_act_rms(fn, r)) < 1e-10, (fn, r)
+
+
+def test_kinks_are_resolved_by_declared_breaks():
+    """f(z) = |z - c|: E f = c (2 Phi(c) - 1) + 2 phi(c). A kink away from 0 is a panel boundary when declared (``breaks``)
+    and then exact; undeclared it costs accuracy, and the a-posteriori estimate (``error=True``) says so."""
+    c = 0.7
+    exact = c * math.erf(c / math.sqrt(2)) + 2 * math.exp(-c * c / 2) / math.sqrt(2 * math.pi)
+    f = lambda z: np.abs(z - c)         # noqa: E731
+    with_break, estimate = constants.gaussian_mean(f, breaks=(c,), error=True)
+    assert abs(with_break - exact) < 1e-14 and estimate < 1e-14
+    without, estimate = constants.gaussian_mean(f, error=True)
+    assert 1e-12 < abs(without - exact) < 1e-3
+    assert estimate > 0.1 * abs(without - exact)
+
+
+def test_error_estimate_is_tiny_for_smooth_integrands():
+    f = constants.ACTIVATIONS["tanh"]
+    for r in (0.1, 1.0, 30.0):
+        value, estimate = constants.gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r, error=True)
+        assert estimate < 1e-13 * max(1.0, value)
+
+
+def test_gaussian_mean_moments():
+    """E z^2 = 1, E z^4 = 3, E cos(z) = exp(-1/2): polynomial and oscillatory checks of the weights and the tail."""
+    assert constants.gaussian_mean(lambda z: z ** 2) == pytest.approx(1.0, rel=1e-14)
+    assert constants.gaussian_mean(lambda z: z ** 4) == pytest.approx(3.0, rel=1e-14)
+    assert constants.gaussian_mean(lambda z: np.cos(z)) == pytest.approx(math.exp(-0.5), rel=1e-14)
+    with pytest.raises(ValueError):
+        constants.gaussian_mean(lambda z: z, feature=0.0)
 
 
 def test_attention_output_scale_and_correlation():

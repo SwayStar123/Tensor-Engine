@@ -1,0 +1,221 @@
+"""Area AdamPositions (tensor_engine/claims/adam_positions.py): Adam / sign updates of a weight used at K > 1 positions.
+
+The Lean theorems are exact for the Gaussian positions model; these tests check, float64 on CPU with the shipped Adam
+direction (`torch_precond._adam`, the function `calculus.Elementwise.execute` calls):
+  * the exact second moment E (Sum_j x_qj sign G_j)^2 = n (n - 1) (2/pi) gamma^2/w + n S_qq for general covariances
+    (independent, unequal backward signals, equally correlated, random mixing), three seeds, and the mean-square error
+    of the average over coordinates (S_qq - mu^2)/n;
+  * Adam with damping eps stays below the sign's value and matches its exact form (coherent mean by quadrature);
+  * P_eff = S_qq w/gamma^2 of equally correlated positions saturates at 1/rho (measured through the coherent mean);
+  * the engine's exponent reading max(fan_in - p/2, fan_in/2) of `rules.update_gains('sign')` against the measured gain
+    along rays n = N, P_eff = N^p;
+  * Cauchy-Schwarz (P_eff >= 1) and the size certificate numerically.
+"""
+from __future__ import annotations
+
+import math
+from fractions import Fraction as F
+
+import numpy as np
+import pytest
+import torch
+from scipy import integrate
+
+from tensor_engine import Mono, rules
+from tensor_engine.claims import AREAS
+from tensor_engine.torch_precond import _adam
+
+D = torch.float64
+BETAS = (0.9, 0.999)
+SEEDS = (0, 1, 2)
+
+
+# ----- the model's quantities (mirrors Proofs/AdamPositions/Defs.lean) ---------------------------------------------
+
+def gram(A):
+    return A @ A.T
+
+
+def pos_gamma(A, g, q):
+    return float(gram(A)[q] @ g)
+
+
+def pos_var(A, g):
+    return float(g @ gram(A) @ g)
+
+
+def sign_second_moment(A, g, q, n):
+    S, gam, w = gram(A)[q, q], pos_gamma(A, g, q), pos_var(A, g)
+    return n * (n - 1) * (2 / math.pi) * gam ** 2 / w + n * S
+
+
+def peff(A, g, q):
+    return gram(A)[q, q] * pos_var(A, g) / pos_gamma(A, g, q) ** 2
+
+
+def equicorr(K, rho):
+    """x_k = sqrt(rho) Z_last + sqrt(1 - rho) Z_k (`equiMat`)."""
+    A = np.zeros((K, K + 1))
+    A[:, K] = math.sqrt(rho)
+    A[np.arange(K), np.arange(K)] = math.sqrt(1 - rho)
+    return A
+
+
+def model(kind, K=6, seed=0):
+    """(A, g rows (m x K), q)."""
+    rng = np.random.default_rng(100 + seed)
+    if kind == "independent_equal":
+        return np.eye(K), np.ones((4, K)), 0
+    if kind == "independent_unequal":
+        return np.eye(K), np.abs(rng.normal(size=(4, K))) + 0.2, 1
+    if kind == "equicorrelated":
+        return equicorr(K, 0.2), np.ones((4, K)), 2
+    if kind == "random_mixing":
+        return rng.normal(size=(K, K + 3)) / math.sqrt(K + 3), rng.normal(size=(4, K)), 3
+    raise ValueError(kind)
+
+
+def run_actions(A, gs, q, n, trials, eps, seed, chunk=250):
+    """Per trial and row: Sum_j x_qj dW_ij for dW = the shipped Adam's first step on G_ij = Sum_k g_ik x_kj."""
+    gen = torch.Generator().manual_seed(seed)
+    At, gt = torch.tensor(A, dtype=D), torch.tensor(gs, dtype=D)
+    out, ss_terms = [], []
+    for start in range(0, trials, chunk):
+        c = min(chunk, trials - start)
+        Z = torch.randn(c, n, A.shape[1], generator=gen, dtype=D)
+        X = Z @ At.T                                          # (c, n, K)
+        G = X @ gt.T                                          # (c, n, m)
+        acts, terms = [], []
+        for t in range(c):
+            step = _adam(G[t], {}, 1, BETAS, eps, False)      # first step: g / (|g| + eps), (n, m)
+            acts.append(X[t, :, q] @ step)                    # (m,)
+            terms.append(((X[t, :, q:q + 1] * step) ** 2).mean(0))      # E (x s)^2 per row, averaged over j
+        out.append(torch.stack(acts))
+        ss_terms.append(torch.stack(terms))
+    return torch.cat(out).numpy(), torch.cat(ss_terms).numpy()
+
+
+# ----- the exact second moment of the sign update ------------------------------------------------------------------
+
+@pytest.mark.parametrize("kind", ["independent_equal", "independent_unequal", "equicorrelated", "random_mixing"])
+@pytest.mark.parametrize("n", [64, 256])
+def test_sign_second_moment_matches_exact_formula(kind, n):
+    ratios = []
+    for seed in SEEDS:
+        A, gs, q = model(kind)
+        acts, _ = run_actions(A, gs, q, n, trials=2000, eps=1e-13, seed=seed)
+        want = np.array([sign_second_moment(A, g, q, n) for g in gs])
+        ratios.append((acts ** 2).mean(0) / want)
+    ratios = np.array(ratios)                                 # (seeds, rows)
+    assert np.abs(ratios.mean() - 1) < 0.04, ratios.mean()    # three seeds pooled
+    assert np.abs(ratios - 1).max() < 0.15, ratios            # every seed and row (the noise is ~ sqrt(2/trials) = 3%)
+
+
+@pytest.mark.parametrize("kind", ["independent_equal", "equicorrelated"])
+def test_average_over_coordinates_converges_with_the_exact_error(kind):
+    """E (action/n - mu)^2 = (S_qq - mu^2)/n, mu = sqrt(2/pi) gamma/sqrt(w)."""
+    n = 128
+    A, gs, q = model(kind)
+    errs = []
+    for seed in SEEDS:
+        acts, _ = run_actions(A, gs, q, n, trials=3000, eps=1e-13, seed=seed)
+        mu = np.array([math.sqrt(2 / math.pi) * pos_gamma(A, g, q) / math.sqrt(pos_var(A, g)) for g in gs])
+        want = (gram(A)[q, q] - mu ** 2) / n
+        errs.append((((acts / n - mu) ** 2).mean(0) / want).mean())
+    assert abs(np.mean(errs) - 1) < 0.06, errs
+
+
+# ----- Adam with damping ---------------------------------------------------------------------------------------------
+
+def coherent_mean(eps, w):
+    f = lambda x: x * x / (abs(x) + eps) * math.exp(-x * x / (2 * w)) / math.sqrt(2 * math.pi * w)
+    return integrate.quad(f, -12 * math.sqrt(w), 12 * math.sqrt(w), points=[0.0], limit=200)[0]
+
+
+@pytest.mark.parametrize("eps_rel", [0.1, 1.0, 5.0])
+def test_damped_adam_is_below_the_sign_and_matches_its_exact_form(eps_rel):
+    A, gs, q = model("equicorrelated")
+    n = 128
+    g = gs[0]
+    w, gam, S = pos_var(A, g), pos_gamma(A, g, q), gram(A)[q, q]
+    eps = eps_rel * math.sqrt(w)
+    ratios = []
+    for seed in SEEDS:
+        acts, terms = run_actions(A, g[None, :], q, n, trials=3000, eps=eps, seed=seed)
+        mu = gam / w * coherent_mean(eps, w)
+        want = n * (n - 1) * mu ** 2 + n * terms.mean()       # exact form with the measured E (x s)^2
+        ratios.append((acts ** 2).mean() / want)
+        assert (acts ** 2).mean() <= 1.04 * sign_second_moment(A, g, q, n)         # the sign is the most coherent
+        assert mu >= 0 and abs(mu) <= math.sqrt(2 / math.pi) * abs(gam) / math.sqrt(w) + 1e-12
+    assert abs(np.mean(ratios) - 1) < 0.06, ratios
+
+
+# ----- P_eff of equally correlated positions saturates at 1/rho ---------------------------------------------------
+
+def test_equicorrelated_peff_saturates():
+    rho, n = 0.1, 256
+    measured, formula = [], []
+    for K in (2, 8, 32, 128):
+        A = equicorr(K, rho)
+        g = np.ones((1, K))
+        mus = []
+        for seed in SEEDS:
+            acts, _ = run_actions(A, g, 0, n, trials=1500, eps=1e-13, seed=seed, chunk=100)
+            mus.append(acts.mean() / n)
+        mu = np.mean(mus)
+        measured.append((2 / math.pi) * gram(A)[0, 0] / mu ** 2)      # P_eff = (2/pi) S_qq / mu^2
+        formula.append(K / (1 + (K - 1) * rho))
+        assert abs(peff(A, g[0], 0) - formula[-1]) < 1e-9
+    assert np.allclose(measured, formula, rtol=0.12), (measured, formula)
+    assert formula[-1] < 1 / rho and formula[-1] > 0.9 / rho * (1 - 0.1)       # K = 128 is within ~7% of the cap
+
+
+# ----- the engine's exponent reading against the measured gain along rays ---------------------------------------
+
+@pytest.mark.parametrize("p", [F(0), F(1, 2), F(1)])
+def test_engine_exponent_reading_matches_measured_gain(p):
+    """rules.update_gains('sign') = max(fan_in - p/2, fan_in/2) for P_eff = N^p, against the measured RMS gain slope of
+    independent equal positions (K = P_eff = n^p) with n = N."""
+    widths = [64, 256, 1024]
+    fi = Mono.of(width=1)
+    terms = rules.update_gains(fi, fi, "sign", Mono.of(width=p))
+    engine = max(t.get("width") for t in terms)
+    rms = []
+    for n in widths:
+        K = max(1, round(n ** float(p)))
+        A, gs = np.eye(K), np.ones((2, K))
+        acts, _ = run_actions(A, gs, 0, n, trials=400, eps=1e-13, seed=0, chunk=100)
+        rms.append(math.sqrt((acts ** 2).mean()))
+    slope = np.polyfit(np.log(widths), np.log(rms), 1)[0]
+    assert abs(slope - float(engine)) < 0.12, (slope, engine)
+
+
+# ----- structure: Cauchy-Schwarz and the size certificate ---------------------------------------------------------
+
+def test_cauchy_schwarz_and_peff_at_least_one():
+    rng = np.random.default_rng(0)
+    for _ in range(200):
+        K, R = rng.integers(1, 9), rng.integers(1, 9)
+        A, g = rng.normal(size=(K, R)), rng.normal(size=K)
+        q = int(rng.integers(K))
+        assert pos_gamma(A, g, q) ** 2 <= gram(A)[q, q] * pos_var(A, g) * (1 + 1e-12)
+        if abs(pos_gamma(A, g, q)) > 1e-8:
+            assert peff(A, g, q) >= 1 - 1e-9
+
+
+def test_size_certificate_and_independent_positions():
+    rng = np.random.default_rng(1)
+    for _ in range(200):
+        n, S, c = int(rng.integers(2, 5000)), rng.uniform(0, 3), rng.uniform(0, 3)
+        exact = n * (n - 1) * (2 / math.pi) * c + n * S
+        assert (n * S + n * n * c) / math.pi <= exact <= n * S + n * n * c
+    for K in (1, 3, 17):                                          # independent equal positions: P_eff = K
+        assert peff(np.eye(K), np.ones(K), 0) == pytest.approx(K)
+    A = equicorr(10, 0.3)
+    assert peff(A, np.ones(10), 0) == pytest.approx(10 / (1 + 9 * 0.3))
+
+
+def test_area_is_registered_with_its_theorems():
+    area = AREAS["AdamPositions"]
+    assert [c.name for c in area.CLAIMS] == ["positions_stein", "positions_sign_action", "positions_step_bound",
+                                             "positions_effective", "positions_witness"]

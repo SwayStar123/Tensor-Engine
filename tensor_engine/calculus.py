@@ -16,8 +16,10 @@ that uses it, `solve.derive_for`), ``vectors`` (the transform its vector paramet
 `transform_named`, the behaviour dump and the conformance tests read them), ``execute`` (the update direction on
 torch tensors; the torch code is in `torch_precond`, imported only when executing), its execution settings as
 fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh interval), ``momentum_filter`` and
-``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`) and ``limit_rule`` (its update in
-the Tensor Programs limit, `tp.limits`, where one exists).
+``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`), ``null_from_start`` / ``early_steps``
+(whether, and how, the confinement null follows its steps from step 0: a preconditioner that is not stationary in the
+first steps states its early correlations, `adam_noise`) and ``limit_rule`` (its update in the Tensor Programs limit,
+`tp.limits`, where one exists).
 
 `Chain` turns a transform into an engine optimizer descriptor; SGD, ADAM, MUON, ... are chains. An
 `Assignment` (data) gives parameters a chain and, optionally, a `Manifold` (a fixed-radius sphere) by predicates on
@@ -40,6 +42,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
                      SPECTRAL_ENTRY_SCALE)
 from .exponents import ONE, Envelope, Mono
+from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
 
 if TYPE_CHECKING:
@@ -114,6 +117,7 @@ class Transform:
     executable = False      # whether `execute` runs this instance on torch tensors
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
+    null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -142,6 +146,11 @@ class Transform:
         """This transform for the matrix stored transposed (rows = fan-in); the same unless it is sided."""
         return self
 
+    def resolved(self, geometry: ParamGeometry) -> Transform:
+        """This transform with the settings that are read off the parameter's geometry filled in (the same unless
+        it has such settings: `Orthogonal(rank="auto")`)."""
+        return self
+
     def execute(self, g, state: dict, t: int, betas, eps: float, schedule_free: bool):
         """The update direction per unit lr for the (rows, cols) torch gradient g at step t (1-based), updating
         ``state`` (`torch_precond`). ``betas``, ``eps``: the param group's; ``schedule_free``: no first moment
@@ -160,6 +169,14 @@ class Transform:
     def correlation_map(self, rows: int, cols: int) -> Callable:
         """f: the executed direction's correlation as a function of its input's (`walk.py`)."""
         raise NotImplementedError(f"no torch execution for transform {self}")
+
+    def early_steps(self, betas) -> tuple[Callable[[int, int], "np.ndarray"], float] | None:
+        """When the direction's preconditioner is not stationary in the first steps: (gram, remainder), ``gram(start,
+        stop)`` the correlation matrix of the unit steps taken at steps start .. stop - 1 (counted from the first) on pure
+        Gaussian noise, ``remainder`` the error left in it (`walk.step_gram`, `walk.confinement_floor`). None: the
+        stated correlation map is the whole story. A transform whose steps depend on state that is not modelled
+        keeps ``null_from_start`` False, and the null's first window starts after one filter memory."""
+        return None
 
     def null_map_sampler(self) -> Callable | None:
         """When ``correlation_map`` is only approximate at some shapes: the direction's stateless form (one
@@ -186,6 +203,7 @@ class Transform:
 class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
+    null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
 
     @property
     def name(self):
@@ -227,6 +245,7 @@ class Elementwise(Transform):
     power: int = 1
     damped: bool = True
     structure = Structure.SIGN
+    null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     @property
     def name(self):
@@ -279,6 +298,17 @@ class Elementwise(Transform):
         import numpy as np
         return lambda rho: 2 / math.pi * np.arcsin(np.clip(rho, -1.0, 1.0))     # sign, exact
 
+    def early_steps(self, betas):
+        """Adam's second moment averages k + 1 squared gradients at step k, and step 0 is a sign: the steps' correlations
+        from the executed bias-corrected EMAs, exactly for the first steps (`adam_noise`). Lion has no second
+        moment: its stationary map is exact from step 0."""
+        self._executed()
+        if not self.damped:
+            return None
+        from . import adam_noise
+        betas = (float(betas[0]), float(betas[1]))
+        return (lambda start, stop: adam_noise.step_gram(betas, start, stop)), adam_noise.remainder(betas)
+
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
@@ -307,19 +337,25 @@ class Orthogonal(Transform):
     ``rank``: R. "full" (default): R >= every fan (many positions per step: r = min(fan_in, fan_out), entries
     1/sqrt(max(fan_in, fan_out))); "one": R = 1 (a step on O(1) examples; also the Tensor Programs limit, a fixed
     batch as width grows: entries 1/sqrt(fan_in fan_out)); a Mono: R grows like it, and the regime follows from
-    min(R, fan_in, fan_out). The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with
-    r). Its damping normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
+    min(R, fan_in, fan_out); "auto": R = the parameter's ``uses`` (`ParamGeometry.uses`: the per-step independent
+    terms, batch x positions, its gradient sums over, read off the graph), so the regime is derived: R << width is
+    rank one-like (entries sqrt(R) / n for a square matrix, a sum of R outer products), R >> width the flat
+    full-rank one (entries 1/sqrt(n)), with the switch where R reaches min(fan_in, fan_out). `resolved(geometry)`
+    makes it a Mono ("one" if R is fixed); until then (a bare transform with no parameter) it is uncapped, like
+    "full". The lr is sqrt(fan_out / fan_in) in every regime (the stored update size moves with r). Its damping
+    normalises G by ||G||_F + eps. Vectors run Adam. Executed as Nesterov momentum, then
     Newton-Schulz (`newton_schulz.py`, which also holds its correlation map)."""
     rank: str | Mono = "full"
     momentum: float = 0.95      # executed Nesterov momentum
     executable = True
+    null_from_start = True      # stateless given the momentum filter (no preconditioner statistics)
 
     def __post_init__(self):
         if isinstance(self.rank, Mono):
             if not ONE.le(self.rank):     # a rank is at least 1: no axis may shrink it
                 raise ValueError(f"Orthogonal rank {self.rank}: a rank cannot shrink along an axis (exponents >= 0)")
-        elif self.rank not in ("full", "one"):
-            raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one' or a Mono")
+        elif self.rank not in ("full", "one", "auto"):
+            raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
     @property
     def name(self):
@@ -333,10 +369,16 @@ class Orthogonal(Transform):
     def variants(cls):
         return (cls(),)
 
+    def resolved(self, geometry: ParamGeometry) -> Transform:
+        if self.rank != "auto":
+            return self
+        uses = ONE.max(geometry.uses)         # a rank is at least 1
+        return dataclasses.replace(self, rank="one" if uses == ONE else uses)
+
     @property
     def cap(self) -> Mono | None:
-        """R as an exponent; None for "full" (R >= every fan)."""
-        return None if self.rank == "full" else ONE if self.rank == "one" else self.rank
+        """R as an exponent; None for "full" (R >= every fan) and an unresolved "auto"."""
+        return None if self.rank in ("full", "auto") else ONE if self.rank == "one" else self.rank
 
     @property
     def structure(self):
@@ -522,16 +564,26 @@ class Rotated(Transform):
     One value for both sides, or (left, right): the output side (backward signals) spreads far more
     than the input side (measured ~0.75 vs ~0.2, `experiments/soap_spectrum.py`); the hidden lr is
     n^-(left + right)/2. The theory does not fix it; it is a structural input like P_eff.
+    ``decay`` derives it instead: the eigenvalue decay exponent a (lam_i ~ i^-a, one value or (left, right)) of the
+    gradient's covariance on each rotated side, from which the rotated energy's participation ratio grows like
+    fan^clip(2 (1 - a), 0, 1) (`gradient_spectrum`, a random-matrix derivation under `GAUSSIAN_GRADIENT`). The decay is
+    still a structural input (probe-measured), one level below the spread. Give ``spread`` or ``decay``, not both.
+    ``spread`` is the exponent over scaling axes (asymptotic); a participation ratio measured over a narrow range of
+    widths is a local slope, which for decays a >~ 0.7 is well above it (a = 1: ~0.33 over 128-512, asymptote 0;
+    `gradient_spectrum.participation` gives the finite-width value).
     Vectors run Adam. Executed two-sided and unblocked."""
     left: bool = True
     right: bool = True
     block: tuple[Mono, Mono] | None = None       # (b_in, b_out): blocked SOAP rotates within blocks
     rank: str = "one"        # "full": many positions; two-sided SOAP then normalises the singular values
     spread: Fraction | tuple[Fraction, Fraction] = Fraction(0)
+    decay: Fraction | tuple[Fraction, Fraction] | None = None    # covariance spectrum decay a: spread from it
     stat_beta: float = 0.99  # executed: EMA of the statistics L, R
     every: int = 10          # executed: steps between eigenbasis refreshes
 
     def __post_init__(self):
+        if self.decay is not None and self.spread != 0:
+            raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
 
@@ -543,9 +595,10 @@ class Rotated(Transform):
     def assumes(self):
         if self.rank == "full" and self.left and self.right:     # Adam on flat singular values, giving U V^T
             return FLAT_GRADIENT_SPECTRUM, FLAT_SPECTRUM
+        derived = () if self.decay is None else (GAUSSIAN_GRADIENT,)
         if self.left and self.right and self._spreads == (0, 0):  # rank one: one nonzero rotated coordinate
-            return (DAMPING_ABOVE_ROUNDOFF,)
-        return ()
+            return derived + (DAMPING_ABOVE_ROUNDOFF,)
+        return derived
 
     @property
     def executable(self):
@@ -557,6 +610,9 @@ class Rotated(Transform):
 
     @property
     def _spreads(self) -> tuple[Fraction, Fraction]:
+        if self.decay is not None:                # derived: the participation ratio of a power-law spectrum
+            a = self.decay if isinstance(self.decay, tuple) else (self.decay, self.decay)
+            return spread_exponent(a[0]), spread_exponent(a[1])
         s = self.spread if isinstance(self.spread, tuple) else (self.spread, self.spread)
         return Fraction(s[0]), Fraction(s[1])
 
@@ -597,9 +653,10 @@ class Rotated(Transform):
         return Elementwise()
 
     def transposed(self):
-        s_left, s_right = self._spreads
-        spread = self.spread if not isinstance(self.spread, tuple) else (s_right, s_left)
-        return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread)
+        spread = self.spread if not isinstance(self.spread, tuple) else self.spread[::-1]
+        decay = self.decay if not isinstance(self.decay, tuple) else self.decay[::-1]
+        return dataclasses.replace(self, left=self.right, right=self.left, block=_swapped(self.block), spread=spread,
+                                   decay=decay)
 
     def execute(self, g, state, t, betas, eps, schedule_free):
         self._executed()
@@ -642,6 +699,9 @@ class Grafted(Transform):
 
     def transposed(self):
         return Grafted(self.norm.transposed(), self.direction.transposed())
+
+    def resolved(self, geometry):
+        return Grafted(self.norm.resolved(geometry), self.direction.resolved(geometry))
 
     def entry(self, g, fi, fo):
         (out,) = GRAFT_NORM.exponent(norm_entry=self.norm.entry(g, fi, fo))
@@ -722,22 +782,23 @@ class Chain(Optimizer):
         probe = Mono.of(gradient=1)
         self.normalises_gradient = transform.entry(probe, ONE, ONE).get("gradient") == 0
 
-    def _for(self, param) -> Transform:
-        """The transform for matrices, its vector rule for vectors (the geometry does not matter to a chain)."""
-        return self.transform if param.is_matrix else self.vectors
+    def _for(self, param, geometry: ParamGeometry) -> Transform:
+        """The transform for matrices, its vector rule for vectors, with the settings the parameter's geometry
+        decides (`Transform.resolved`: a derived Muon rank)."""
+        return (self.transform if param.is_matrix else self.vectors).resolved(geometry)
 
     def transform_for(self, param, geometry: ParamGeometry) -> Transform:
-        return self._for(param)
+        return self._for(param, geometry)
 
     def structure_for(self, param, geometry: ParamGeometry) -> str:
-        return self._for(param).structure
+        return self._for(param, geometry).structure
 
     def rank_for(self, param, geometry: ParamGeometry) -> Mono | None:
-        transform = self._for(param)
+        transform = self._for(param, geometry)
         return transform.cap if transform.structure == Structure.FLAT else None
 
     def noise_powers(self, param, geometry: ParamGeometry) -> tuple:
-        transform, probe = self._for(param), Mono.of(gradient=1)
+        transform, probe = self._for(param, geometry), Mono.of(gradient=1)
         damping = transform.eps(probe, ONE, ONE)
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
@@ -748,10 +809,10 @@ class Chain(Optimizer):
         return alpha + r.grad, r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        return _difference(r.mu - alpha, self._for(r.param).entry(*self._stored(r, alpha)))
+        return _difference(r.mu - alpha, self._for(r.param, r.geometry).entry(*self._stored(r, alpha)))
 
     def eps(self, r, alpha):
-        return self._for(r.param).eps(*self._stored(r, alpha))
+        return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))
 
 
 SGD = Chain(Identity(), "sgd")

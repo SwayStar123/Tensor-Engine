@@ -199,6 +199,11 @@ standard modern-transformer parameterizations. So:
 - Depth α: CompleteP (only α=1 transfers) vs Complete(d)P (α=½ also works).
   Measured (findings): blocks' own updates add coherently (c^2 ~ 0.5 after one step, 0.15-0.37 after five), so α=1 is the maximal-update
   exponent; propagated changes (incoherent, ~L^-1/2) dominate the total by a constant until ~64 blocks.
+  Theory (formalization rounds 5-6, uniqueness certificates):
+  - α = 1 holds for any training history.
+  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). This is
+    proved only for weight-independent histories, so it is still a hypothesis for real training.
+  - The solver's choice between them is its priority order, which encodes a "blocks are not lazy" desideratum.
 - Embedding LR: u-μP (1/√fan_out) vs μS (constant).
 - HyperP unembedding multiplier may let logits grow as √width — verify.
 - **Engine finding:** Complete(d)P's table gives the final (pre-unembedding) norm gain a
@@ -211,7 +216,8 @@ standard modern-transformer parameterizations. So:
   gains 0.04-0.06 while schedule-free gains ~0 (Euclidean scale-invariant training decays the angle
   implicitly as ||W|| grows). Why averaging cannot replace that annealing is open (findings).
 - SOAP's lr drift is the rotated gradient's spread, a structural input (`Rotated(spread=...)`),
-  measured ~(0.75, 0.2); not yet predicted from theory.
+  measured ~(0.75, 0.2). Theory (cloud task T7): spread = clip(2(1 − a), 0, 1) from the rotated gradient energy's
+  decay exponent a (`Rotated(decay=a)`); a itself is still a structural input, so (0.75, 0.2) is not yet predicted.
 - Depth coherence: the *total* stream change adds incoherently at practical depths because
   propagated changes dominate by a constant; blocks' own updates are coherent as CompleteP assumes
   (see `docs/findings.md`). The crossover is an O(1)-constant question.

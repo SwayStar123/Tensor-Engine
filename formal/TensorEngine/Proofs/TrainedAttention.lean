@@ -11,7 +11,13 @@
      them; `Upk`, `Claims1` ... `Claims6`: the per-op claims for `qAll` from the parameters' scales;
    * `Final`: the theorems `attnHd_adam_trained` (bounded heads, per-head conditions derived) and
      `attn_plain_adam_trained` (heads growing, per-head conditions hypotheses); `Finding`: why; `Natural`: Adam and
-     Gaussian init, `Cond` derived. -/
+     Gaussian init, `Cond` derived;
+   * round 6 (the Gaussian witness, `Gauss*.lean`, namespace `Gw`): `GaussLin` (the second moment of a linear form in
+     independent Gaussians whose coefficients do not depend on them), `GaussChi` (the chi-square lower tail), `GaussNet`
+     (the network: six independent Gaussian arrays, two heads, nonzero history), `GaussMeas` (measurability of every
+     quantity), `GaussScales` (`Scales`, `Struct`, `AdamNet`, `GaussInit`), `GaussBounds` (deterministic bounds),
+     `GaussClt` (E q², E S², E logits² by `glin`), `GaussBase` (the event, `Cond` on it, pointwise bounds), `GaussFwd`
+     (`BaseOnly`), `GaussFinal` (the theorem), `GaussProb` (the probability of the event). -/
 import TensorEngine.Generated.TrainedAttention
 import TensorEngine.Proofs.Common
 
@@ -54,5 +60,23 @@ theorem trained_attention_nonvacuous_identity_holds : trained_attention_nonvacuo
   ⟨Rules.TrainedAttn.Witness.scales, Rules.TrainedAttn.Witness.randBase, Rules.TrainedAttn.Witness.struct,
     Rules.TrainedAttn.Witness.adamNet, Rules.TrainedAttn.Witness.hH, Rules.TrainedAttn.Witness.sizeTheta_D,
     by rw [Rules.TrainedAttn.Witness.val_w]; norm_num, Rules.TrainedAttn.Witness.witness_conclusion⟩
+
+theorem trained_attention_chi_lower_identity_holds : trained_attention_chi_lower_identity := by
+  intro Ω _ μ _ n Z hind hmeas hlaw
+  exact Rules.TrainedAttn.Chi.chi_lower hind hmeas hlaw
+
+theorem trained_attention_glin_identity_holds : trained_attention_glin_identity := by
+  intro ι _ _ α _ _ idx hinj c hm h2 hdep
+  exact Rules.TrainedAttn.Gw.glin idx hinj c hm h2 hdep
+
+theorem trained_attention_gaussian_witness_identity_holds : trained_attention_gaussian_witness_identity :=
+  ⟨Rules.TrainedAttn.Gw.scales, Rules.TrainedAttn.Gw.struct, Rules.TrainedAttn.Gw.adamNet,
+    Rules.TrainedAttn.Gw.gaussInit, fun N i j => Rules.Trained.Witness.hasLaw_coord _,
+    Rules.TrainedAttn.Gw.measurableSet_Ev, Rules.TrainedAttn.Gw.baseOnly, Rules.TrainedAttn.Gw.hH_le,
+    Rules.TrainedAttn.Gw.witness_natural⟩
+
+theorem trained_attention_lower_event_identity_holds : trained_attention_lower_event_identity :=
+  ⟨fun N hN => Rules.TrainedAttn.Gw.ev_compl_le N hN, Rules.TrainedAttn.Gw.probBound_tendsto,
+    Rules.TrainedAttn.Gw.ev_prob_pos⟩
 
 end TensorEngine

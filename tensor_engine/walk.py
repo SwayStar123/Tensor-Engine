@@ -14,12 +14,14 @@ units, is
   moment: rho_d = 0, walk = sqrt(W).
 * ``f``: the transform's correlation map (`calculus.Transform.correlation_map`), E<u(A), u(B)> / E|u|^2 for
   jointly Gaussian A, B of entry correlation rho (Mehler: a power series in rho with nonnegative coefficients,
-  f(0) = 0, f(1) = 1); each transform states its own, with its approximation.
+  f(0) = 0, f(1) = 1); each transform states its own, with its approximation. Where the stated map is only
+  adequate at some shapes (orthogonalisation) it is measured at the matrix's own shape (`_per_shape_map`).
 * ``1 - 1/D``: the step's radial part (1/D of an isotropic step on a sphere of dimension D: the matrix,
   or one row / column) is removed by the retraction.
 
-Approximations, so a mismatch with simulation can be traced: orthogonalisation's map (`newton_schulz`);
-preconditioner statistics are constant; the walk is stationary (the filter has settled) and on a flat
+Approximations, so a mismatch with simulation can be traced: orthogonalisation's map is measured at the shape, to
+`WALK_MAP_ERROR`; preconditioner statistics are constant (Adam's first steps are modelled in the confinement null,
+`adam_noise`, not here: DoG's walk is calibrated at 100 steps); the walk is stationary (the filter has settled) and on a flat
 sphere (`EngineOptimizer` corrects for curvature). The simulator `tests/walk_simulation.noise_walk` is the
 test oracle.
 """
@@ -67,6 +69,19 @@ def sphere_dim(rows: int, cols: int, per: str, side: str) -> int:
     return cols if side == "in" else rows
 
 
+WALK_MAP_ERROR = 5e-4      # standard error of a measured per-shape map: ~0.2% of the walk (map sensitivity ~4)
+
+
+def _per_shape_map(transform, rows: int, cols: int) -> Callable[[np.ndarray], np.ndarray]:
+    """The transform's correlation map at this shape: its stated map, or, where it names a stateless direction
+    (`calculus.Transform.null_map_sampler`: orthogonalisation, whose stated higher-chaos table is for one shape and
+    off by 1-3% at 32 x 32 .. 128 x 344), that direction measured on Gaussian pairs at the shape (`sampled_map`),
+    to ``WALK_MAP_ERROR``. The same map the confinement null uses."""
+    from .sampled_map import null_correlation_map
+    f = null_correlation_map(transform, rows, cols)
+    return f.refine(WALK_MAP_ERROR) if hasattr(f, "refine") else f
+
+
 def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99),
                schedule_free: bool = False) -> dict[int, float]:
     """Derived angle moved over each window of steps, in units of the step angle, by a sphere matrix
@@ -76,7 +91,7 @@ def noise_walk(rows: int, cols: int, group: dict, windows, betas=(0.9, 0.99),
         raise ValueError("the derived walk is in step-angle units: normalised steps on a sphere only")
     transform = group_transform(group)
     kappa, r = lag_correlation(*momentum_filter(transform, betas, schedule_free))
-    f = transform.correlation_map(rows, cols)
+    f = _per_shape_map(transform, rows, cols)
     tangent = 1 - 1 / sphere_dim(rows, cols, group.get("per", "matrix"), group.get("side", "in"))
     out = {}
     for w in windows:
@@ -120,8 +135,12 @@ def filter_gram(filt: tuple[float, float, float], start: int, stop: int) -> np.n
 def step_gram(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], start: int,
               stop: int) -> np.ndarray:
     """E<u_i, u_k> for the unit steps taken on pure noise at steps start..stop-1: the transform's
-    correlation map f (`correlation_map`) applied to its inputs' correlations (`filter_gram`)."""
-    gram = np.array(f(filter_gram(filt, start, stop)), dtype=float)
+    correlation map f (`correlation_map`) applied to its inputs' correlations (`filter_gram`). A map with a ``gram``
+    method (`sampled_map.EarlyMap`: a transform whose preconditioner is not stationary in the first steps,
+    `calculus.Transform.early_steps`) gives the steps' Gram itself."""
+    early = getattr(f, "gram", None)
+    gram = early(filter_gram(filt, start, stop), start) if early else f(filter_gram(filt, start, stop))
+    gram = np.array(gram, dtype=float)
     np.fill_diagonal(gram, 1.0)
     return gram
 
@@ -224,18 +243,42 @@ def confinement_schedule(r: float) -> tuple[int, int]:
     * A check every m steps: successive statistics share 2/3 of their steps and a later check adds steps
       decorrelated from the earlier ones by e^-1, so the onset is localised to within m, and the 3-sigma
       threshold applies per check (nominal false-trigger rate per check).
-    * The first window starts at step m, not 0. The null follows the momentum filter exactly from step 0
-      (`filter_gram`), but takes the preconditioner's statistics as constant, and in the first steps they are
-      not (Adam's second moment averages t squared gradients; step 0 is a sign): measured on pure noise, a
-      window from 0 moves 1.7% less than its null for the Adam head and 0.1% for Muon matrices (statistic -0.36%,
-      about -1 sd: a 2% false-trigger rate at that one check instead of 0.135%); from step 10, 0.2% and 0.03%;
-      from 20, 0.05% (findings, 2026-10-02). The error per step falls as 1 / t, so after one memory it is
-      below the statistic's sd.
+    * The first window starts at step 0 when every transform's null is exact from the init
+      (`first_window_start`). The null follows the momentum filter exactly from step 0 (`filter_gram`); what it
+      took as constant, the preconditioner's statistics, is not in the first steps (Adam's second moment averages
+      t squared gradients; step 0 is a sign: measured on pure noise, a window from 0 moved 1.7% less than the
+      stationary null for the Adam head, statistic -0.36%, about -1 sd, a 2% false-trigger rate at that one
+      check instead of 0.135%). Adam's early steps are now modelled (`adam_noise`, through
+      `calculus.Transform.early_steps`), so the window may start at 0. A transform that does not model its
+      state (Shampoo, SOAP) keeps one filter memory (the error per step falls as 1 / t).
 
-    Hence with Muon momentum 0.95 (m = 20): window 60, a check every 20 steps, the first at t = 80, where the
-    fixed 100 / 25 with a settling delay first checked at 175."""
+    Hence with Muon momentum 0.95 (m = 20) and Adam: window 60, a check every 20 steps, the first at t = 60 (80 with
+    a transform whose early steps are not modelled), where the fixed 100 / 25 with a settling delay first checked
+    at 175."""
     memory = math.ceil(1 / (1 - r) - 1e-9) if r > 0 else 1                # (1 / (1 - 0.9) is 10.000000000000002)
     return 3 * memory, memory
+
+
+def first_window_start(check_every: int, transforms) -> int:
+    """The step the first confinement window may start at: 0 if every transform's null is exact from the init
+    (`calculus.Transform.null_from_start`: stateless given the momentum filter, or its early steps modelled),
+    else one filter memory, ``check_every``."""
+    return 0 if all(t.null_from_start for t in transforms) else check_every
+
+
+def confinement_floor(weights, sensitivities, map_errors) -> float:
+    """The null's own systematic accuracy, as a relative error of the statistic: the bound on the error of each
+    matrix's step-correlation map (``map_errors``: `adam_noise.remainder` for Adam's early steps,
+    `sampled_map.SampledMap.interpolation_error` for a measured map; stated exact maps 0), times that matrix's
+    map sensitivity (`sphere_walk_null`'s third value: the relative change of its null per unit map error), averaged
+    with the statistic's weights. The detector's sd shrinks as sqrt(2 / D) with the model's size; this does not, so a
+    threshold of 3 sd alone would tighten below what the null can resolve and fire on its own error. The
+    threshold uses sqrt(sd^2 + floor^2) (`torch_optim.EngineOptimizer.confinement_threshold`); real confinement
+    moves the statistic by 2-15%. Not included: the O(1/D) finite-size term of the null's mean (relative size
+    ~ Theta^2 / D against the sd sqrt(2 / D): it shrinks faster) and the preconditioner states the transforms do
+    not model."""
+    total = sum(weights)
+    return sum(w * s * e for w, s, e in zip(weights, sensitivities, map_errors)) / total
 
 
 def window_null(filt: tuple[float, float, float], f: Callable[[np.ndarray], np.ndarray], angles, window: int,
