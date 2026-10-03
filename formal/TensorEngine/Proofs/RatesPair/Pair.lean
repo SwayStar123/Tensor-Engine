@@ -44,9 +44,6 @@ theorem gaussK_pair (S : Rates.Cov2) (ha : 0 < S.a) (hd : 0 ≤ S.b - S.c ^ 2 / 
   refine integral_congr_ae (Filter.Eventually.of_forall fun z => ?_)
   simp [Matrix.mulVec, dotProduct, Fin.sum_univ_two, cholMat, Rates.chol]
 
-lemma covMat_symm' (S : Rates.Cov2) (i j : Fin 2) : covMat S i j = covMat S j i := by
-  fin_cases i <;> fin_cases j <;> simp [covMat]
-
 /-- The smallest-eigenvalue bound: vᵀ [[a, c], [c, b]] v ≥ det/(a + b) |v|². -/
 lemma pairLam_le (S : Rates.Cov2) (ha : 0 < S.a) (hd : 0 < S.b - S.c ^ 2 / S.a) (v : Fin 2 → ℝ) :
     pairLam S * ∑ a, v a ^ 2 ≤ quad (covMat S) v := by

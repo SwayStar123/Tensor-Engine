@@ -26,20 +26,6 @@ lemma pd_self (T : ℕ) (θ : ℕ → ℝ) : pd T θ θ = 0 := by
   have : (fun s : Fin T => θ s - θ s) = 0 := funext fun s => by simp
   rw [pd, this, norm_zero]
 
-lemma pd_comm (T : ℕ) (θ θ' : ℕ → ℝ) : pd T θ θ' = pd T θ' θ := by
-  unfold pd
-  rw [← norm_neg]
-  congr 1
-  funext s
-  simp
-
-lemma pd_triangle (T : ℕ) (θ θ' θ'' : ℕ → ℝ) : pd T θ θ'' ≤ pd T θ θ' + pd T θ' θ'' := by
-  unfold pd
-  refine (norm_add_le _ _).trans_eq' ?_
-  congr 1
-  funext s
-  simp
-
 lemma abs_sub_le_pd {T s : ℕ} (hs : s < T) (θ θ' : ℕ → ℝ) : |θ s - θ' s| ≤ pd T θ θ' := by
   have := norm_le_pi_norm (fun s : Fin T => θ s - θ' s) ⟨s, hs⟩
   simpa [pd, Real.norm_eq_abs] using this

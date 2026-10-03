@@ -142,9 +142,6 @@ end Clip
 
 /-! ### Empirical tails -/
 
-lemma tailPow_nonneg (q : ℕ) (R : ℝ) {n : ℕ} (G : Fin n → Fin k → ℝ) : 0 ≤ tailPow q R G :=
-  div_nonneg (sum_nonneg fun i _ => by split_ifs <;> positivity) (Nat.cast_nonneg n)
-
 /-- The tail is non-increasing in the level. -/
 lemma tailPow_anti (q : ℕ) {R R' : ℝ} (h : R ≤ R') {n : ℕ} (G : Fin n → Fin k → ℝ) :
     tailPow q R' G ≤ tailPow q R G := by

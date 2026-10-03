@@ -90,11 +90,6 @@ lemma meas_h1 (a s : ℕ) : Measurable fun ξ : Fin a → ℝ => h1 c (pRow c T 
   meas_row H0 (q := fun u z => h1 c u z s)
     (pw_h1 H0.hc pw_rv (E := 3 * s) (fun e _ => pw_zv_free H0 e) s le_rfl (fun r _ => nulAt_zero _ _))
 
-lemma meas_vv (a t : ℕ) : Measurable fun ξ : Fin a → ℝ => vv c (pRow c T Fs Gs a ξ)
-    (idealZ c Fs Gs (pRow c T Fs Gs a ξ) (pMom c T Fs Gs a)) t :=
-  meas_row H0 (q := fun u z => vv c u z t)
-    (pw_vv H0.hc pw_rv (E := 3 * t) (fun e _ => pw_zv_free H0 e) le_rfl)
-
 lemma meas_res (u : ℕ) : Measurable (resStar (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs)
     (K T) u) := by
   have h := (pb_resStar (aMat T) aTr (fun _ => 1) (pwF_eφ0 H0) (eψ := eψ0 H0) (K T) u).1
@@ -152,15 +147,6 @@ lemma h1_update {a : ℕ} (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) (s : ℕ) (
         (idealZ c Fs Gs (pRow c T Fs Gs a (Function.update ξ j x)) (pMom c T Fs Gs a)) s
       = h1 c (pRow c T Fs Gs a ξ) (idealZ c Fs Gs (pRow c T Fs Gs a ξ) (pMom c T Fs Gs a)) s :=
   h1_congr _ _ _ _ s (fun i hi => piv_row_update_lt ξ j x (hi.trans_le hj))
-    (fun e he => idealZ_congr Fs Gs _ _ _ _ e
-      (fun b hb => piv_row_update_lt ξ j x (by unfold fI at hj; omega)) (fun _ _ => rfl))
-
-/-- vv_t of a stage-a row does not move when the coordinate j ≥ fI t of the driving row moves. -/
-lemma vv_update {a : ℕ} (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) (t : ℕ) (hj : fI t ≤ (j : ℕ)) :
-    vv c (pRow c T Fs Gs a (Function.update ξ j x))
-        (idealZ c Fs Gs (pRow c T Fs Gs a (Function.update ξ j x)) (pMom c T Fs Gs a)) t
-      = vv c (pRow c T Fs Gs a ξ) (idealZ c Fs Gs (pRow c T Fs Gs a ξ) (pMom c T Fs Gs a)) t :=
-  vv_congr _ _ _ _ t (fun i hi => piv_row_update_lt ξ j x (hi.trans_le hj))
     (fun e he => idealZ_congr Fs Gs _ _ _ _ e
       (fun b hb => piv_row_update_lt ξ j x (by unfold fI at hj; omega)) (fun _ _ => rfl))
 

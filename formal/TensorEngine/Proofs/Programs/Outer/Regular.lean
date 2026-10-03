@@ -100,11 +100,6 @@ lemma outerLim_pl (hΦ : AEMeasurable Φ ν) (hmom : Integrable (fun ξ => (1 + 
   rw [pow_zero, mul_one]
   linarith
 
-/-- The limit map of a regular outer nonlinearity is continuous. -/
-lemma continuous_outerLim (hΦ : AEMeasurable Φ ν) (hmom : Integrable (fun ξ => (1 + ‖Φ ξ‖) ^ 2) ν)
-    (hQ : Regular Q B L) : Continuous (outerLim ν Φ Q) :=
-  (outerLim_pl ν Φ hΦ hmom hQ).continuous
-
 end Limit
 
 /-- Composition: F Lipschitz (pseudo-Lipschitz of degree 0) after g whose coordinates are pseudo-Lipschitz of

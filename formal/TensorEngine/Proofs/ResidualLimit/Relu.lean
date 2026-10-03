@@ -20,8 +20,6 @@ lemma Fsq_relu {q : ℝ} (hq : 0 ≤ q) : Fsq Ops.relu q = q / 2 := by
   rw [TensorEngine.gaussian_relu_sq, Real.coe_toNNReal _ hq]
   ring
 
-lemma Fsq_relu_nonneg (q : ℝ) (hq : 0 ≤ q) : 0 ≤ Fsq Ops.relu q := Fsq_nonneg _ q
-
 /-- relu: the stream's mean square after l blocks is exactly s0² (1 + c² σw²/2)^l. -/
 theorem resQ_relu (s0 σw c : ℝ) (l : ℕ) :
     resQ Ops.relu s0 σw c l = s0 ^ 2 * (1 + c ^ 2 * σw ^ 2 * (1 / 2)) ^ l := by

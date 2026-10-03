@@ -100,14 +100,6 @@ lemma form_eq_sum_prod {n m : ℕ} (α W : Fin n → Fin m → ℝ) :
     form α W = ∑ pq : Fin n × Fin m, α pq.1 pq.2 * W pq.1 pq.2 := by
   rw [form, Fintype.sum_prod_type]
 
-lemma memLp_form {n m : ℕ} (v : NNReal) (α : Fin n → Fin m → ℝ) :
-    MemLp (form α) 2 (law n m v) := by
-  have : form α = fun W => ∑ pq : Fin n × Fin m, α pq.1 pq.2 * W pq.1 pq.2 := by
-    funext W; exact form_eq_sum_prod α W
-  rw [this]
-  exact memLp_finsetSum (f := fun (pq : Fin n × Fin m) (W : Fin n → Fin m → ℝ) => α pq.1 pq.2 * W pq.1 pq.2)
-    _ fun pq _ => (memLp_entry v pq.1 pq.2).const_mul _
-
 /-- Cov(Σ α_pq W_pq, Σ β_pq W_pq) = v Σ α_pq β_pq. -/
 lemma covariance_form {n m : ℕ} (v : NNReal) (α β : Fin n → Fin m → ℝ) :
     cov[form α, form β; law n m v] = v * ∑ p, ∑ q, α p q * β p q := by

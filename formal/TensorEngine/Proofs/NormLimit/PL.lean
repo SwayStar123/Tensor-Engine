@@ -115,19 +115,6 @@ lemma plx_d2N {a : ℕ} (t : ℕ) : Plx fun v : Fin (a + a) → ℝ =>
   unfold d2N
   exact (((plx_eg_left _).comp hl).mul (plx_vN ha hd hl hs t)).mul ((plx_h2N ha hd hl hs t).comp hd)
 
-lemma jointPL_phiN : JointPL (phiN act dact dl s η γ T) := by
-  intro a
-  apply Plx.pl
-  unfold phiN
-  by_cases h1 : 2 ≤ a ∧ poN T a = T + 1
-  · simp only [if_pos h1]
-    exact plx_x1N ha hd hs _
-  · by_cases h2 : 2 ≤ a ∧ poN T a = 2 * T + 3
-    · simp only [if_neg h1, if_pos h2]
-      exact plx_d2N ha hd hl hs _
-    · simp only [if_neg h1, if_neg h2]
-      exact plx_const 1
-
 lemma jointPL_psiN : JointPL (psiN act dact dl s η γ T) := by
   intro a
   apply Plx.pl

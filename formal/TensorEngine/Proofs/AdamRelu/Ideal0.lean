@@ -89,8 +89,6 @@ def eψ0 (k : ℕ) : PExpr (k + k) := Classical.choose (exists_psi0 H0 k)
 
 lemma pwF_eφ0 : PWF (eφ0 H0) := fun k => (Classical.choose_spec (exists_phi0 H0 k)).1
 
-lemma pwF_eψ0 : PWF (eψ0 H0) := fun k => (Classical.choose_spec (exists_psi0 H0 k)).1
-
 lemma pwFun_eφ0 : pwFun (eφ0 H0) = idealPhi c Fs Gs := by
   funext k m u
   unfold pwFun eφ0

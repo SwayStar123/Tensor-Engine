@@ -33,8 +33,6 @@ section Det
 
 variable {n : ℕ}
 
-lemma ms_eq (v : Fin n → ℝ) : ms v = (∑ i, v i ^ 2) / n := rfl
-
 lemma ms_const_mul (a : ℝ) (v : Fin n → ℝ) : ms (fun i => a * v i) = a ^ 2 * ms v := by
   unfold ms; rw [mul_div_assoc', mul_sum]; congr 1; exact sum_congr rfl fun i _ => by ring
 
@@ -145,27 +143,6 @@ lemma close_vec_lip {t : ℕ} {X X' : Fin t → RVec M} (h : ∀ r, Close (X r) 
         div_le_div_of_nonneg_right (sum_le_sum fun i _ => hpt i) (Nat.cast_nonneg n)
     _ = L ^ 2 * ∑ r, (∑ i, (X r n Ws i - X' r n Ws i) ^ 2) / n := by
         rw [← mul_sum, sum_comm, mul_div_assoc, sum_div]
-
-lemma msBdd_of_close {X X' : RVec M} (h : Close X X') (h' : MsBdd X') : MsBdd X := by
-  have h0 : BddInProb (M := M) fun n Ws => ms (fun i => X n Ws i - X' n Ws i) :=
-    bddInProb_of_tendsto 0 fun ε hε => by
-      refine tendsto_measure_zero_of_subset' (fun n Ws (hw : ε ≤ |ms (fun i => X n Ws i - X' n Ws i) - 0|) => ?_) (h ε hε)
-      show ε ≤ ms _
-      rwa [sub_zero, abs_of_nonneg (ms_nonneg _)] at hw
-  refine bddInProb_of_le (fun n Ws => ?_) (bddInProb_add (bddInProb_const_mul h0 (by norm_num : (0 : ℝ) ≤ 2))
-    (bddInProb_const_mul h' (by norm_num : (0 : ℝ) ≤ 2)))
-  have := ms_add_le' (fun i => X n Ws i - X' n Ws i) (X' n Ws)
-  simpa using this
-
-lemma msBdd_of_bound {X : RVec M} {B : ℝ} (h : ∀ n Ws i, |X n Ws i| ≤ B) : MsBdd X := by
-  refine bddInProb_of_le (fun n Ws => ?_) (bddInProb_const (B ^ 2))
-  rcases Nat.eq_zero_or_pos n with hn | hn
-  · subst hn; simp [ms, sq_nonneg]
-  unfold ms
-  rw [div_le_iff₀ (Nat.cast_pos.2 hn)]
-  calc ∑ i, X n Ws i ^ 2 ≤ ∑ _i : Fin n, B ^ 2 := sum_le_sum fun i _ => by
-        rw [← sq_abs]; exact pow_le_pow_left₀ (abs_nonneg _) (h n Ws i) 2
-    _ = B ^ 2 * n := by simp [mul_comm]
 
 lemma ms_mul_sq_le {n : ℕ} (x d : Fin n → ℝ) {B : ℝ} (hd : ∀ i, |d i| ≤ 2 * B) :
     ms (fun i => x i * d i) ^ 2 ≤ (∑ i, x i ^ 4) / n * (4 * B ^ 2 * ms d) := by

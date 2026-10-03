@@ -47,8 +47,6 @@ abbrev tame (c : Cfg) : Cfg := tanhCfg c.η c.β₁ c.β₂ c.ε
 
 lemma RegR.reg (hc : RegR c) : Reg (tame c) := reg_tanhCfg hc.β₂pos hc.β₂lt hc.εpos
 
-lemma adS_tame {t : ℕ} (g : Fin t → ℝ) : adS (tame c) g = adS c g := rfl
-
 lemma Uf_tame (t : ℕ) (p : Fin t → ℝ) : Uf (tame c) t p = Uf c t p := rfl
 
 lemma QF_tame (t : ℕ) : QF (tame c) t = QF c t := rfl

@@ -245,12 +245,6 @@ lemma weakTailUI_of_bdd_moment {q : ℕ}
     field_simp
   linarith [le_abs_self B]
 
-/-- **Degree 1 plus a bounded 2(p+1)-th empirical moment gives degree p.** -/
-theorem convDeg_of_bdd_moment (hZ : ∀ c, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun ξ => Z ξ c) L p)
-    (h1 : ConvDeg 1 G Z) (p : ℕ)
-    (hb : Stab.BddInProb (fun n Ws => (∑ i, ‖G n Ws i‖ ^ (2 * (p + 1))) / n)) : ConvDeg p G Z :=
-  convDeg_of_weakTailUI hZ h1 p (weakTailUI_of_bdd_moment hb)
-
 /-! ### The converse: degree-p convergence gives uniform integrability -/
 
 /-- u ↦ max(‖u‖^(q+1) − R^(q+1), 0) is pseudo-Lipschitz of degree q. -/

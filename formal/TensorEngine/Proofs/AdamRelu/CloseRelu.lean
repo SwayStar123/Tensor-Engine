@@ -83,9 +83,6 @@ variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns} (H : IdealHyp c T Fs Gs)
 
 include H
 
-lemma genPW_dact_h1 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => c.dact (h1 c u z t) :=
-  PW.dact H.hc (genPW_h1 H ht) (nullsK H t (by unfold K; omega) |>.1)
-
 lemma genPW_dact_h2 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => c.dact (h2 c u z t) :=
   PW.dact H.hc (genPW_h2 H ht) (nullsK H t (by unfold K; omega) |>.2)
 

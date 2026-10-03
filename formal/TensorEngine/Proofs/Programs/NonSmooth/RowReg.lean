@@ -214,13 +214,6 @@ theorem locReg_stGM (hφ : PWF eφ) :
       · refine LocReg.congr (fun θ e => ?_) (hS s' q)
         simp only [stG, Fin.snoc_castSucc]
 
-/-- A pseudo-Lipschitz function of the G-var coordinates of the row map is LocReg. -/
-lemma locReg_comp_zGM (hφ : PWF eφ) {k : ℕ} (θ₀ : ParG k) (hK : KinkAt mat tr σ eφ k θ₀)
-    {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ} (hf : PseudoLipschitz f L p) :
-    LocReg (fun θ e => f (zG mat tr σ (pwFun eφ) k θ e)) θ₀ :=
-  LocReg.comp_pl hf (F := fun j θ e => stG mat tr σ (pwFun eφ) k θ e j 0) fun j =>
-    locReg_stGM mat tr σ hφ k θ₀ hK j 0
-
 /-- The inputs of the row map are LocReg (a ≤ k), given the kink condition of φ_a on stage-k rows. -/
 lemma locReg_inp_zGM (hφ : PWF eφ) {k : ℕ} (θ₀ : ParG k) (hK : KinkAt mat tr σ eφ k θ₀) (a : ℕ)
     (ha : ∀ h : a ≤ k, (eφ a).NoKinkAtom (stdPi k) (ptAt mat tr σ eφ θ₀ a h)) :

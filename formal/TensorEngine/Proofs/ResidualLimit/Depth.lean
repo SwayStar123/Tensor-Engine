@@ -56,34 +56,11 @@ lemma pow_le_qrec (hq0 : 0 ≤ q0) (hγ : 0 ≤ γ) (hC : 0 ≤ C) (hF0 : ∀ q,
         _ ≤ qrec q0 γ F l + γ * F (qrec q0 γ F l) := by
             gcongr; exact hF _ hq
 
-/-- Exact form for F(q) = C q: q_l = q0 (1 + γ C)^l. -/
-lemma qrec_linear (hF : ∀ q, F q = C * q) (l : ℕ) : qrec q0 γ F l = q0 * (1 + γ * C) ^ l := by
-  induction l with
-  | zero => simp [qrec_zero]
-  | succ l ih => rw [qrec_succ, ih, hF, pow_succ]; ring
-
 end Rec
 
 section Depth
 
 variable {q0 σ2 C : ℝ} {F : ℝ → ℝ}
-
-/-- Depth-uniform bound: γ = c² σ², l ≤ L, c² L ≤ 1 (the engine's multiplier c = L^-α with α ≥ ½):
-    q_l ≤ q0 exp(σ² C). -/
-lemma qrec_depth_bound (hq0 : 0 ≤ q0) (hσ : 0 ≤ σ2) (hC : 0 ≤ C) (hF0 : ∀ q, 0 ≤ q → 0 ≤ F q)
-    (hF : ∀ q, 0 ≤ q → F q ≤ C * q) {c : ℝ} {L : ℕ} (hcL : c ^ 2 * L ≤ 1) {l : ℕ} (hl : l ≤ L) :
-    qrec q0 (c ^ 2 * σ2) F l ≤ q0 * Real.exp (σ2 * C) := by
-  have hγ : 0 ≤ c ^ 2 * σ2 := mul_nonneg (sq_nonneg c) hσ
-  refine (qrec_le_pow hq0 hγ hC hF0 hF l).trans ?_
-  refine mul_le_mul_of_nonneg_left ?_ hq0
-  calc (1 + c ^ 2 * σ2 * C) ^ l ≤ Real.exp (c ^ 2 * σ2 * C) ^ l :=
-        pow_le_pow_left₀ (by positivity) (by linarith [Real.add_one_le_exp (c ^ 2 * σ2 * C)]) l
-    _ = Real.exp (l * (c ^ 2 * σ2 * C)) := by rw [← Real.exp_nat_mul]
-    _ ≤ Real.exp (σ2 * C) := by
-        apply Real.exp_le_exp.2
-        have hlL : (l : ℝ) ≤ L := by exact_mod_cast hl
-        have h1 : (l : ℝ) * c ^ 2 ≤ 1 := by nlinarith [sq_nonneg c]
-        nlinarith [mul_nonneg hσ hC]
 
 end Depth
 

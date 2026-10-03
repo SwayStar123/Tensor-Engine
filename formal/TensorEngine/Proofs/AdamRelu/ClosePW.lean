@@ -72,8 +72,6 @@ lemma nullsK : NullsAt c Fs Gs (stdPi (K T)) (ptI c T Fs Gs (K T)) := nullsAt_pt
 lemma zv_pw : ∀ e < K T, PW (stdPi (K T)) (ptI c T Fs Gs (K T)) fun v => zv c Fs Gs v e :=
   fun e he => pw_zv H.hc H.hF H.hG (nullsK H) e he.le
 
-lemma genPW_ev {e : ℕ} (he : e ≤ K T) : GenPW c T Fs Gs fun _ z => z e := pw_zv H.hc H.hF H.hG (nullsK H) e he
-
 lemma genPW_h1 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => h1 c u z t :=
   pw_h1 H.hc (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) t
     (by unfold K; omega) (fun r hr => (nullsK H r (by unfold K; omega)).1)
@@ -94,9 +92,6 @@ lemma genPW_dd {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => dd c u z t 
 
 lemma genPW_d1 {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => d1 c u z t :=
   pw_d1 (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) (by unfold K; omega)
-
-lemma genPW_gV {t : ℕ} (ht : t ≤ T) : GenPW c T Fs Gs fun u z => gV c u z t :=
-  pw_gV H.hc (U := fun v => rv v) (Zs := fun v => zv c Fs Gs v) pw_rv (E := K T) (zv_pw H) (by unfold K; omega)
 
 lemma genPW_rowF {t : ℕ} (ht : t ≤ T) (d : Fin (t + t + 1)) : GenPW c T Fs Gs fun u z => rowF c t u z d := by
   unfold rowF

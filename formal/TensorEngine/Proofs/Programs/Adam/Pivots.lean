@@ -144,14 +144,6 @@ theorem pivot_bI_zero (hdact : ∀ x, c.dact x ≠ 0) (hdl : ∀ f, c.dl f ≠ 0
 
 end First
 
-/-- **The pivot of bI 0 for the consistent pair (Fstar, Gstar)**: T = 1 needs no pivot hypothesis. -/
-theorem pivot_bI_zero_star {c : Cfg} (hc : Reg c) {T : ℕ} (hT : 0 < T) (hdact : ∀ x, c.dact x ≠ 0)
-    (hdl : ∀ f, c.dl f ≠ 0) :
-    cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (bI 0)
-      (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (idealPsi c (Fstar c T) (Gstar c T))
-        (K T) (bI 0))) (bI 0) (bI 0) ≠ 0 :=
-  pivot_bI_zero hc (outerPL_star T hc).1 (outerPL_star T hc).2 hdact hdl hT
-
 /-! ### Shifting one G-var of an ideal row -/
 
 section Shift
@@ -262,9 +254,6 @@ lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
       = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) := by
   simp only [eg, dif_pos j.isLt]
   exact zG_update_self _ _ _ _ _ ξ j x
-
-lemma piv_fI_le {s t : ℕ} (h : s ≤ t) : fI s ≤ fI t := by unfold fI; omega
-lemma piv_bI_le {s t : ℕ} (h : s ≤ t) : bI s ≤ bI t := by unfold bI; omega
 
 variable (hc : Reg c) (hF : OuterPL Fs) (hG : OuterPL Gs) (hη : c.η ≠ 0) (hinj : Function.Injective c.act)
   (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2) (hdl : ∀ f, c.dl f ≠ 0)

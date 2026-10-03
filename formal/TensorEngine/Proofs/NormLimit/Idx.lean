@@ -42,14 +42,6 @@ lemma idx_lt_idx_pos {t p p' : ℕ} (h : p < p') : idxN T t p < idxN T t p' := b
   unfold idxN
   omega
 
-lemma idx_le_idx_of_le {s t p p' : ℕ} (hp : p < bzN T) (hs : s ≤ t) (hpp : s = t → p ≤ p') :
-    idxN T s p ≤ idxN T t p' := by
-  rcases hs.lt_or_eq with h | rfl
-  · exact (idx_lt_idx_of_lt T hp h).le
-  · unfold idxN
-    have := hpp rfl
-    omega
-
 /-- Start of block t. -/
 abbrev bSN (t : ℕ) : ℕ := 2 + bzN T * t
 
@@ -66,8 +58,6 @@ lemma idx_lt_bSN {r t p : ℕ} (hp : p < bzN T) (h : r < t) : idxN T r p < bSN T
   have := bzN_mul_lt T h
   unfold idxN bSN
   omega
-
-lemma bzN_val : bzN T = 2 * T + 7 := rfl
 
 lemma idx_lt_kN {p t : ℕ} (hp : p < bzN T) (ht : t ≤ T) : idxN T t p < kN T := by
   have := Nat.mul_le_mul_left (bzN T) (show t + 1 ≤ T + 1 by omega)
@@ -130,23 +120,7 @@ lemma phiN_bI (act dact dl s : ℝ → ℝ) (η γ : ℝ) (t : ℕ) (m u : Fin (
 
 lemma one_lt_fI (t : ℕ) : 1 < fI T t := by unfold fI idxN; omega
 
-lemma idx_lt_bSN_succ {t p : ℕ} (hp : p < bzN T) : idxN T t p < bSN T (t + 1) := idx_lt_bSN T hp (Nat.lt_succ_self t)
-
 lemma bSN_lt_idx_of_pos {t p : ℕ} (hp : 0 < p) : bSN T t < idxN T t p := by unfold bSN idxN; omega
-
-lemma muI_lt_idx {t p : ℕ} (hp : 0 < p) : muI T t < idxN T t p := by rw [muI_eq]; exact bSN_lt_idx_of_pos T hp
-
-lemma bSN_succ_le_fI {r t : ℕ} (h : r < t) : bSN T (r + 1) ≤ fI T t := by
-  have := bzN_mul_lt T (Nat.succ_le_of_lt h)
-  have h2 := bzN_mul_succ T r
-  unfold bSN fI idxN
-  have : bzN T * (r + 1) + bzN T ≤ bzN T * t ∨ r + 1 = t := by
-    rcases Nat.lt_or_ge (r + 1) t with h' | h'
-    · left; exact bzN_mul_lt T h'
-    · right; omega
-  rcases this with h' | h'
-  · omega
-  · subst h'; omega
 
 lemma fI_lt_fI {r t : ℕ} (h : r < t) : fI T r < fI T t := idx_lt_idx_of_lt T (by unfold bzN; omega) h
 lemma oI_lt_fI {r t : ℕ} (h : r < t) : oI T r < fI T t := idx_lt_idx_of_lt T (by unfold bzN; omega) h
@@ -154,14 +128,11 @@ lemma pI_lt_fI {r t : ℕ} (hr : r < T) : pI T r t < fI T t := idx_lt_idx_pos T 
 lemma fI_lt_oI (t : ℕ) : fI T t < oI T t := idx_lt_idx_pos T (by omega)
 lemma fI_lt_bI (t : ℕ) : fI T t < bI T t := idx_lt_idx_pos T (by omega)
 lemma oI_lt_bI (t : ℕ) : oI T t < bI T t := idx_lt_idx_pos T (by omega)
-lemma fI_lt_qI {r : ℕ} (t : ℕ) : fI T t < qI T r t := idx_lt_idx_pos T (by omega)
 lemma oI_lt_qI {r : ℕ} (t : ℕ) : oI T t < qI T r t := idx_lt_idx_pos T (by omega)
 lemma qI_lt_bI {r : ℕ} (t : ℕ) (hr : r < T) : qI T r t < bI T t := idx_lt_idx_pos T (by omega)
 lemma bI_lt_tauI (t : ℕ) : bI T t < tauI T t := idx_lt_idx_pos T (by omega)
 lemma tauI_lt_upI (t : ℕ) : tauI T t < upI T t := idx_lt_idx_pos T (by omega)
 lemma tauI_lt_dI (t : ℕ) : tauI T t < dI T t := idx_lt_idx_pos T (by omega)
-lemma upI_lt_dI (t : ℕ) : upI T t < dI T t := idx_lt_idx_pos T (by omega)
-
 end Idx
 
 end TensorEngine.Programs.NormNet

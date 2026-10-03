@@ -186,16 +186,6 @@ theorem outAfter_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y
     funext r
     rw [stepMap_eq_affine]
 
-/-- f' − f → f̊' (f → 0 at init): the output moves by Θ(1) in one μP step whenever f̊' ≠ 0. -/
-theorem outChange_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|)
-    (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M) (hℓ : ContinuousAt dloss 0) (η : ℝ)
-    (ξ ξ' : Fin d → ℝ) :
-    CvP (fun n => Limits.weightLaw n (d + 1))
-      (fun n E => outAfter φ φ' dloss (1 / n) (η * n) (η * n) (Ue E) (ve E) ξ ξ'
-        - out φ (1 / n) (Ue E) (ve E) ξ')
-      (outLimit φ φ' η (dloss 0) ξ ξ') := by
-  simpa using (outAfter_limit hφ hφ'm hM hℓ η ξ ξ').sub (out_init_limit hφ ξ')
-
 /-! ### The feature change -/
 
 lemma memLp_featSq {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M) (ξ : Fin d → ℝ) :

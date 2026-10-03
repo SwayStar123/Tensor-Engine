@@ -39,19 +39,6 @@ lemma trace_transpose_mul (A B : Mat K) : Matrix.trace (A.transpose * B) = ip A 
 
 /-! ### √S ≥ √lam I -/
 
-lemma quad_sub_smul_one (S : Mat K) (c : ℝ) (v : Fin K → ℝ) :
-    quad (S - c • (1 : Mat K)) v = quad S v - c * ∑ a, v a ^ 2 := by
-  simp only [quad, Matrix.sub_apply, Matrix.smul_apply, Matrix.one_apply, smul_eq_mul, sub_mul, mul_sub,
-    Finset.sum_sub_distrib, mul_ite, mul_one, mul_zero, ite_mul, zero_mul, Finset.sum_ite_eq,
-    Finset.mem_univ, if_true, Finset.mul_sum]
-  congr 1
-  refine Finset.sum_congr rfl fun a _ => ?_
-  ring
-
-lemma symm_of_psd {S : Mat K} (hS : S.PosSemidef) (a b : Fin K) : S a b = S b a := by
-  have h := hS.isHermitian.apply a b
-  simpa using h.symm
-
 /-- **√S ≥ √lam I** when S ≥ lam I (S positive semi-definite). Proof: every eigenvector v (|v| = 1) of
     Q = √S − √lam I is an eigenvector of √S with eigenvalue μ = λ + √lam; μ ≥ 0 (√S is positive semi-definite)
     and μ² = vᵀ S v ≥ lam, hence μ ≥ √lam, i.e. λ ≥ 0. -/
@@ -117,8 +104,6 @@ lemma smul_one_le_rt {S : Mat K} (hS : S.PosSemidef) {lam : ℝ} (hlam : 0 < lam
   exact hfin
 
 /-! ### The Sylvester argument -/
-
-lemma trace_nonneg_of_psd {M : Mat K} (h : M.PosSemidef) : 0 ≤ Matrix.trace M := h.trace_nonneg
 
 lemma transpose_rt_sub (G S : Mat K) : (CFC.sqrt G - CFC.sqrt S).transpose = CFC.sqrt G - CFC.sqrt S := by
   ext a b

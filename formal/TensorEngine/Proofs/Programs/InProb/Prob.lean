@@ -38,9 +38,6 @@ lemma toZero_add {X Y : RV M} (hX : ToZero X) (hY : ToZero Y) : ToZero fun n Ws 
 lemma toZero_neg {X : RV M} (hX : ToZero X) : ToZero fun n Ws => -X n Ws :=
   toZero_of_le (fun n Ws => by rw [abs_neg]) hX
 
-lemma toZero_sub {X Y : RV M} (hX : ToZero X) (hY : ToZero Y) : ToZero fun n Ws => X n Ws - Y n Ws := by
-  simpa [sub_eq_add_neg] using toZero_add hX (toZero_neg hY)
-
 lemma toZero_const_mul {X : RV M} (hX : ToZero X) (a : ℝ) : ToZero fun n Ws => a * X n Ws := by
   intro ε hε
   have ha : 0 < |a| + 1 := by positivity
@@ -169,9 +166,6 @@ lemma bddInProb_pow {Z : RV M} (hZ : BddInProb Z) (h0 : ∀ n Ws, 0 ≤ Z n Ws) 
 
 /-- Convergence in probability to a constant c: Y − c → 0. -/
 def ToConst (Y : RV M) (c : ℝ) : Prop := ToZero fun n Ws => Y n Ws - c
-
-lemma toConst_iff {Y : RV M} {c : ℝ} : ToConst Y c ↔
-    ∀ ε : ℝ, 0 < ε → Tendsto (fun n => matsLaw M n {Ws | ε ≤ |Y n Ws - c|}) atTop (𝓝 0) := Iff.rfl
 
 lemma ToConst.bdd {Y : RV M} {c : ℝ} (h : ToConst Y c) : BddInProb Y := bddInProb_of_tendsto c h
 
