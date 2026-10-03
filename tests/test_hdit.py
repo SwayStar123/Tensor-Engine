@@ -1,4 +1,5 @@
 """HDiT: an exotic architecture through the frontend (width) and as a multi-stack depth graph."""
+import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
@@ -9,6 +10,18 @@ from .models import hdit_graph
 
 n = lambda p: Mono.of(width=p)  # noqa: E731
 DEPTHS = ("depth_outer", "depth_mid")
+
+
+@pytest.fixture(scope="module")
+def hdit_derivation():
+    """The HDiT graph's derivation (alpha = 1 in both stacks); the tests only read it."""
+    return derive(hdit_graph(), init_independent_of=DEPTHS)
+
+
+@pytest.fixture(scope="module")
+def hdit_half_derivation():
+    """The same with alpha = 1/2 in both stacks (each stack's branch scale imposed as depth^-1/2)."""
+    return derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
 
 
 def test_hdit_traces_and_gets_consistent_width_rules():
@@ -29,8 +42,8 @@ def test_hdit_traces_and_gets_consistent_width_rules():
     assert r["split.fac"].lr == Mono()
 
 
-def test_each_stack_derives_its_own_branch_scale():
-    d = derive(hdit_graph(), init_independent_of=DEPTHS)
+def test_each_stack_derives_its_own_branch_scale(hdit_derivation):
+    d = hdit_derivation
     assert d.issues == [] and d.lazy() == {}
     assert d.factors["enc.res_attn"] == d.factors["dec.res_ff"] == Mono.of(depth_outer=-1)
     assert d.factors["mid.res_attn"] == Mono.of(depth_mid=-1)
@@ -40,10 +53,10 @@ def test_each_stack_derives_its_own_branch_scale():
     assert r["time_in"].lr == n(-1)                                   # alpha = 1: no depth factor
 
 
-def test_shared_conditioning_couples_stack_depths():
+def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     """With alpha = 1/2 stacks, the mapping network's output reaches every block of every stack,
     so its lr must shrink with both depths; each stack's own weights see only their own depth."""
-    d = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
+    d = hdit_half_derivation
     r = parameterize(d, ADAM)
     assert d.issues == []
     # min over the two stacks, not the (conservative) product of both depths
@@ -90,11 +103,11 @@ def test_hdit_stacks_found_by_building_two_depths():
             (r_declared[k].init_std, r_declared[k].lr, r_declared[k].eps), k
 
 
-def test_couplings_only_where_a_quantity_feeds_several_stacks():
+def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, hdit_half_derivation):
     from .models import deep_transformer
     assert derive(deep_transformer(branch_scale=Mono.of(depth="-1/2")), init_independent_of=("depth",)).coupled == []
-    assert derive(hdit_graph(), init_independent_of=DEPTHS).coupled == []
-    coupled = derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS).coupled
+    assert hdit_derivation.coupled == []
+    coupled = hdit_half_derivation.coupled
     assert coupled and all(c.startswith(("mu[time_in]", "mu[map", "grad[time_in]", "grad[map")) for c in coupled)
     # its gradient sums over every block of both stacks (read once per block, `solve._repeated_reads`): L blocks of
     # L^-1/2 each add coherently in training, so the deeper stack dominates (one block's contribution, L^-1/2, made
