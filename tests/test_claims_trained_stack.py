@@ -7,7 +7,8 @@ the layers' flat operator-norm gains k^2 (1.21 eta)^2 fan_in / fan_out. Validate
   * the shipped Muon's executed step has operator norm at most 1.21 times its learning rate (`muonStep_opBound`), measured;
   * the model's channel decomposition of the Muon-trained stack (the Lean definitions, as in tests/test_claims_trained_deep.py)
     keeps the stream's change O(1) as width and depth grow, at alpha = 1 and 1/2.
-NOT validated or claimed: learned norm gains and the attention sublayer (not formalised), real-training HDEPTH at alpha = 1/2.
+NOT validated or claimed here: real-training HDEPTH at alpha = 1/2. (Learned gains: tests/test_claims_trained_gain.py; the attention
+sublayer: tests/test_claims_trained_substack.py.)
 """
 from __future__ import annotations
 
@@ -44,8 +45,8 @@ def _rules(alpha: str, opt_name: str):
 def test_claims_registered():
     from tensor_engine.claims import trained_stack
     names = {c.name for c in trained_stack.CLAIMS}
-    assert names == {"muon_step_opbound", "prenorm_muon_trained_alpha_one", "prenorm_muon_trained_alpha_half_sym",
-                     "prenorm_muon_trained_nonvacuous"}
+    assert names >= {"muon_step_opbound", "prenorm_muon_trained_alpha_one", "prenorm_muon_trained_alpha_half_sym",
+                     "prenorm_muon_trained_nonvacuous"}       # the learned-gain and sublayer-stack claims are in the same area
     for c in trained_stack.CLAIMS:
         assert c.lean_identity.strip() and len(c.statement) > 200, c.name
 
@@ -141,7 +142,7 @@ def test_muon_trained_stream_change_is_order_one_in_width_and_depth(alpha):
         assert 1 / 4 < ratio < 4, (alpha, n, L, ratio)
 
 
-# ---- learned norm gains (NOT formalised: numerics and the engine's exponents only) ----
+# ---- learned norm gains (formalised in `Gain.lean` / `GainThm.lean`; this file keeps the engine's rules and the executed run) ----
 
 @functools.lru_cache(maxsize=None)
 def _gain_rules(alpha: str):
@@ -155,7 +156,7 @@ def _gain_rules(alpha: str):
 def test_engine_gain_rules_for_the_stack(alpha, ln_depth):
     """The engine's rules for the learned RMS-norm gains of the stack under Adam: init 1; learning rate width^0 and depth^ln_depth
     (the same as the blocks' depth factor); the final norm's gain width^0 depth^0. The no-gain rules of the other tensors are
-    unchanged. Derived only; the Lean model has no gains."""
+    unchanged. (The Lean statements are about the absorbed model, tests/test_claims_trained_gain.py.)"""
     rules, base = _gain_rules(alpha), _rules(alpha, "adam")
     val = lambda m, n, L: 1.0 if m is None else m.value({"width": float(n), "depth": float(L)})   # noqa: E731
     for name, depth in (("ln", ln_depth), ("ln_f", 0.0)):
