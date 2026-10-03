@@ -250,7 +250,7 @@ def test_propagation_gain_uses_its_claim(monkeypatch):
     changed = _with_terms(TRANSPOSE_REUSE_ACTION, (
         (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1))),
         (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))))
-    patch_claim(monkeypatch, rules, "TRANSPOSE_REUSE_ACTION", changed, raising=False)
+    patch_claim(monkeypatch, rules, "TRANSPOSE_REUSE_ACTION", changed)
     assert rules.propagation_gain(n, m, rules.Assumptions()) == n - m / 4
 
 

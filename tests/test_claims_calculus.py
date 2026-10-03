@@ -394,7 +394,7 @@ def test_one_sided_soap_damping_formula():
 def test_rotated_eps_comes_from_its_claim(monkeypatch):
     g, fi, fo = Mono.of(width=-1), N, Mono.of(width=F(1, 2))
     changed = _with_terms(ROTATED_DAMPING, _coefs(ROTATED_DAMPING, rotated_out=1, rotated_in=F(1, 4)))
-    patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed, raising=False)
+    patch_claim(monkeypatch, calculus, "ROTATED_DAMPING", changed)
     assert Rotated(True, True).eps(g, fi, fo) == g + fo + fi / 4
     assert Rotated(True, False).eps(g, fi, fo) == g + fo
     assert Rotated(True, False).entry(g, fi, fo) == -fo

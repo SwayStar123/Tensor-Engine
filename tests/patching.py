@@ -46,7 +46,7 @@ def patch_everywhere(monkeypatch, name, original, value):
     return holders
 
 
-def patch_claim(monkeypatch, module, name, value, raising=True):
+def patch_claim(monkeypatch, module, name, value):
     """`monkeypatch.setattr(module, name, value)`, but in every module holding `module.name` (see patch_everywhere).
-    `raising` is accepted for drop-in compatibility; the attribute must exist on `module` either way."""
+    The attribute must exist on `module`."""
     return patch_everywhere(monkeypatch, name, getattr(module, name), value)

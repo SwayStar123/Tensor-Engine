@@ -124,7 +124,7 @@ def test_rms_norm_backward_claim_drives_the_rule(monkeypatch):
     op = next(op for op in _norm_ops("rms") if op.param is not None)
     p = _gain(op)
     changed = _with_terms(RMS_NORM_BACKWARD, ((("g", F(2)), ("gain", F(1)), ("x", F(-1))),))
-    patch_claim(monkeypatch, rules, "RMS_NORM_BACKWARD", changed, raising=False)
+    patch_claim(monkeypatch, rules, "RMS_NORM_BACKWARD", changed)
     assert rules.backward(op, [X], G, p, None, A) == [G * 2 + SIGMA - X]
 
 
@@ -133,7 +133,7 @@ def test_l2_norm_backward_claim_drives_the_rule(monkeypatch):
     op = _growing_l2_op()
     size = total_size(op.attrs["over"])
     changed = _with_terms(L2_NORM_BACKWARD, ((("g", F(1)), ("gain", F(1)), ("size", F(-1, 3)), ("x", F(-1))),))
-    patch_claim(monkeypatch, rules, "L2_NORM_BACKWARD", changed, raising=False)
+    patch_claim(monkeypatch, rules, "L2_NORM_BACKWARD", changed)
     assert rules.backward(op, [X], G, None, None, A) == [G - size / 3 - X]
 
 
@@ -142,7 +142,7 @@ def test_l2_norm_output_claim_drives_the_rule(monkeypatch):
     op = _growing_l2_op()
     size = total_size(op.attrs["over"])
     changed = _with_terms(L2_NORM_OUTPUT, ((("gain", F(1)), ("size", F(-1, 3))),))
-    patch_claim(monkeypatch, rules, "L2_NORM_OUTPUT", changed, raising=False)
+    patch_claim(monkeypatch, rules, "L2_NORM_OUTPUT", changed)
     assert _l2_shift(op) == -size / 3
     assert rules.forward(op, [X], None, _Ctx()) == [-size / 3]
 

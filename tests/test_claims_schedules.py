@@ -6,7 +6,7 @@ tensor_engine/claims/schedules.py, and the closed forms behind `torch_optim.py`'
     with the claims' closed forms (momentum walk, polynomial averaging recursion, null spread);
 (b) tests marked ``# needs rule integration`` fail until `sde.py` reads the coefficients from the claims
     (changing a claim's coefficient must change the rule's output); they patch the claim name in the
-    `tensor_engine.sde` namespace (raising=False).
+    `tensor_engine.sde` namespace.
 
 `torch_optim.py` is deliberately NOT routed through the claims (it must not change), so its claims
 (`momentum_walk_*`, `polynomial_average_*`, `confinement_null_spread`) are checked here only against the executed
@@ -311,15 +311,14 @@ def test_sphere_walk_mean_cosine_is_the_product_of_step_cosines_and_below_the_ex
 # needs rule integration
 def test_steps_come_from_the_claim(monkeypatch):
     assert schedule().steps == D - B
-    patch_claim(monkeypatch, sde, "SDE_STEPS", _with_terms(SDE_STEPS, ((("tokens", F(2)), ("batch", F(-1))),)),
-                             raising=False)
+    patch_claim(monkeypatch, sde, "SDE_STEPS", _with_terms(SDE_STEPS, ((("tokens", F(2)), ("batch", F(-1))),)))
     assert schedule().steps == D * 2 - B
 
 
 # needs rule integration
 def test_gradient_noise_exponent_comes_from_the_claim(monkeypatch):
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
-    patch_claim(monkeypatch, sde, "SDE_GRADIENT_NOISE", _scaled(SDE_GRADIENT_NOISE, "batch", 2), raising=False)   # sigma ~ B^-1
+    patch_claim(monkeypatch, sde, "SDE_GRADIENT_NOISE", _scaled(SDE_GRADIENT_NOISE, "batch", 2))   # sigma ~ B^-1
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")          # Adam: -(D - B)/2 - sigma + s, sigma = s
     assert schedule(False).lr == Mono.of(batch="3/2", tokens="-1/2")         # SGD: s = 1, so -sigma = B
     assert schedule(True).eps == Mono.of(batch=-1)                           # eps ~ sigma ~ B^-1
@@ -329,22 +328,21 @@ def test_gradient_noise_exponent_comes_from_the_claim(monkeypatch):
 def test_normaliser_comes_from_the_claim(monkeypatch):
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
     patch_claim(monkeypatch, sde, "SDE_NORMALISER", _with_terms(SDE_NORMALISER, ((("gradient", F(2)),
-                                                                                  ("update_gain", F(-1))),)),
-                             raising=False)
+                                                                                  ("update_gain", F(-1))),)))
     assert schedule(True).lr != Mono.of(batch="1/2", tokens="-1/2")
 
 
 # needs rule integration
 def test_learning_rate_comes_from_the_claim(monkeypatch):
     assert schedule(True).lr == Mono.of(batch="1/2", tokens="-1/2")
-    patch_claim(monkeypatch, sde, "SDE_LEARNING_RATE", _scaled(SDE_LEARNING_RATE, "steps", 2), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_LEARNING_RATE", _scaled(SDE_LEARNING_RATE, "steps", 2))
     assert schedule(True).lr == Mono.of(batch=1, tokens=-1)                  # -(D - B) - sigma + s, sigma = s
 
 
 # needs rule integration
 def test_injected_variance_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    patch_claim(monkeypatch, sde, "SDE_INJECTED_VARIANCE", _scaled(SDE_INJECTED_VARIANCE, "lr", 2), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_INJECTED_VARIANCE", _scaled(SDE_INJECTED_VARIANCE, "lr", 2))
     got = schedule(True)
     assert got.one_minus_beta != base.one_minus_beta
     assert got.weight_decay_decoupled != base.weight_decay_decoupled
@@ -353,14 +351,14 @@ def test_injected_variance_comes_from_the_claim(monkeypatch):
 # needs rule integration
 def test_eps_comes_from_the_claim(monkeypatch):
     assert schedule(True).eps == Mono.of(batch="-1/2")
-    patch_claim(monkeypatch, sde, "SDE_EPS", _scaled(SDE_EPS, "damped", 3), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_EPS", _scaled(SDE_EPS, "damped", 3))
     assert schedule(True).eps == Mono.of(batch="-3/2")
 
 
 # needs rule integration
 def test_weight_decay_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY", _scaled(SDE_WEIGHT_DECAY, "lr", 2), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY", _scaled(SDE_WEIGHT_DECAY, "lr", 2))
     assert schedule(True).weight_decay != base.weight_decay
     assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled
 
@@ -368,8 +366,7 @@ def test_weight_decay_comes_from_the_claim(monkeypatch):
 # needs rule integration
 def test_decoupled_weight_decay_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY_DECOUPLED", _scaled(SDE_WEIGHT_DECAY_DECOUPLED, "tau", 2),
-                             raising=False)
+    patch_claim(monkeypatch, sde, "SDE_WEIGHT_DECAY_DECOUPLED", _scaled(SDE_WEIGHT_DECAY_DECOUPLED, "tau", 2))
     assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled * 2
     assert schedule(True).weight_decay == base.weight_decay
 
@@ -377,7 +374,7 @@ def test_decoupled_weight_decay_comes_from_the_claim(monkeypatch):
 # needs rule integration
 def test_ema_complement_comes_from_the_claim(monkeypatch):
     base = schedule(True)
-    patch_claim(monkeypatch, sde, "SDE_EMA_COMPLEMENT", _scaled(SDE_EMA_COMPLEMENT, "tau", 3), raising=False)
+    patch_claim(monkeypatch, sde, "SDE_EMA_COMPLEMENT", _scaled(SDE_EMA_COMPLEMENT, "tau", 3))
     assert schedule(True).one_minus_beta == base.one_minus_beta * 3
     assert schedule(True).weight_decay_decoupled == base.weight_decay_decoupled
 
@@ -386,7 +383,7 @@ def test_ema_complement_comes_from_the_claim(monkeypatch):
 def test_anytime_exponent_comes_from_the_claim(monkeypatch):
     exps = schedule(True)
     assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.5)
-    patch_claim(monkeypatch, sde, "ANYTIME_RULE", _scaled(ANYTIME_RULE, "tokens", 2), raising=False)
+    patch_claim(monkeypatch, sde, "ANYTIME_RULE", _scaled(ANYTIME_RULE, "tokens", 2))
     assert anytime(exps, 4000, 1000)["lr"] == pytest.approx(0.25)
 
 

@@ -102,7 +102,7 @@ def test_flat_rule_uses_its_claim(monkeypatch):
     assert rules.update_gains(n, m, "flat") == [n - m / 2]
     changed = _with_terms(FLAT_UPDATE_ACTION, ((("update", F(1)), ("fan_in", F(1)), ("rank", F(-1, 4)),
                                                 ("x", F(1))),))
-    patch_claim(monkeypatch, rules, "FLAT_UPDATE_ACTION", changed, raising=False)
+    patch_claim(monkeypatch, rules, "FLAT_UPDATE_ACTION", changed)
     assert rules.update_gains(n, m, "flat") == [n - m / 4]
 
 
@@ -111,7 +111,7 @@ def test_independent_rule_uses_its_claim(monkeypatch):
     n = Mono.of(width=1)
     assert rules.update_gains(n, n, "independent") == [n / 2]
     changed = _with_terms(INDEPENDENT_UPDATE_ACTION, ((("update", F(1)), ("fan_in", F(1, 3)), ("x", F(1))),))
-    patch_claim(monkeypatch, rules, "INDEPENDENT_UPDATE_ACTION", changed, raising=False)
+    patch_claim(monkeypatch, rules, "INDEPENDENT_UPDATE_ACTION", changed)
     assert rules.update_gains(n, n, "independent") == [n / 3]
 
 
@@ -121,7 +121,7 @@ def test_sign_rule_uses_its_claim(monkeypatch):
     assert rules.update_gains(n, n, "sign", p) == [n - p / 2, n / 2]
     changed = _with_terms(SIGN_UPDATE_COHERENCE, ((("fan_in", F(1)), ("positions", F(-1, 4))),
                                                   (("fan_in", F(1, 2)),)))
-    patch_claim(monkeypatch, rules, "SIGN_UPDATE_COHERENCE", changed, raising=False)
+    patch_claim(monkeypatch, rules, "SIGN_UPDATE_COHERENCE", changed)
     assert rules.update_gains(n, n, "sign", p) == [n - p / 4, n / 2]
 
 

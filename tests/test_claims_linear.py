@@ -88,7 +88,7 @@ def test_backward_random_claim_drives_the_rule(monkeypatch):
     a = rules.Assumptions(gradient_scale="init")
     changed = _with_terms(LINEAR_BACKWARD_RANDOM, ((("sigma", F(1)), ("fan_out", F(1, 3)), ("g", F(1)),
                                                     ("factor", F(1))),))
-    patch_claim(monkeypatch, rules, "LINEAR_BACKWARD_RANDOM", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_BACKWARD_RANDOM", changed)
     assert rules.backward(op, [X], G, p, K, a) == [SIGMA + fo / 3 + G + K]
 
 
@@ -99,7 +99,7 @@ def test_backward_aligned_claim_drives_the_rule(monkeypatch):
     p = rules.ParamScales(None, None, GROWN)
     changed = _with_terms(LINEAR_BACKWARD_ALIGNED, ((("grown", F(1)), ("fan_out", F(1, 2)), ("g", F(1)),
                                                      ("factor", F(1))),))
-    patch_claim(monkeypatch, rules, "LINEAR_BACKWARD_ALIGNED", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_BACKWARD_ALIGNED", changed)
     assert rules.backward(op, [X], G, p, K, rules.Assumptions()) == [GROWN + fo / 2 + G + K]
 
 
@@ -170,7 +170,7 @@ def test_zero_init_grown_claim_drives_the_rule(monkeypatch):
     p = rules.ParamScales(None, None, GROWN)
     changed = _with_terms(LINEAR_ZERO_INIT_GROWN, ((("grown", F(1)), ("gain", F(1, 2)), ("x", F(1)),
                                                     ("factor", F(1))),))
-    patch_claim(monkeypatch, rules, "LINEAR_ZERO_INIT_GROWN", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_ZERO_INIT_GROWN", changed)
     assert rules.forward(op, [X], p, _Ctx("aligned")) == [GROWN + fi / 2 + X + K]
 
 
@@ -223,7 +223,7 @@ def test_coherent_init_claim_drives_the_rule(monkeypatch):
     assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi + X + K]
     changed = _with_terms(LINEAR_INIT_COHERENT, ((("sigma", F(1)), ("fan_in", F(3, 4)), ("x", F(1)),
                                                   ("factor", F(1))),))
-    patch_claim(monkeypatch, rules, "LINEAR_INIT_COHERENT", changed, raising=False)
+    patch_claim(monkeypatch, rules, "LINEAR_INIT_COHERENT", changed)
     assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi * F(3, 4) + X + K]
 
 
@@ -382,6 +382,6 @@ def test_lookup_claim_drives_the_rule(monkeypatch):
     fi, _ = Graph.fans(op)
     assert fi == Mono.of(width=1)
     changed = LINEAR_LOOKUP.__class__(**{**LINEAR_LOOKUP.__dict__, "constants": (("fan_in", F(1, 3)),)})
-    patch_claim(monkeypatch, linear_module, "LINEAR_LOOKUP", changed, raising=False)
+    patch_claim(monkeypatch, linear_module, "LINEAR_LOOKUP", changed)
     assert rules.forward(op, [Mono()], rules.ParamScales(SIGMA, None), _Ctx("aligned")) == [SIGMA + fi / 6 + K]
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), _Ctx("aligned")) == [GROWN + fi / 3 + K]
