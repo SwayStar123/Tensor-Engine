@@ -69,22 +69,25 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))
             # stored with extra leading size-1 dims (e.g. a (1, positions, d) table): they carry no
-            # coordinates, so the rows the optimizer sees start after them
+            # coordinates, so the rows the optimizer sees start after them (a stack of matrices: before its members)
             extra = p.dim() - len(graph.params[name].shape)
             if extra > 0 and all(size == 1 for size in p.shape[:extra]):
-                group["out_ndim"] += extra
+                group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
         groups.append(group)
     return groups
 
 
 def _stored_update_config(optimizer, param: Param, geometry: ParamGeometry, side: str, transposed: bool) -> dict:
-    """`torch_optim.update_config` for a parameter as stored, whose ``out_ndim`` leading dims are the
-    rows the optimizer sees. Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps
-    and so does a sided transform (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
+    """`torch_optim.update_config` for a parameter as stored: its ``group_ndim`` leading dims stack independent
+    members (`Param.group_dims`; each member is its own matrix), the next ``out_ndim`` are the rows the optimizer sees.
+    Stored transposed, the rows are its fan-in, so a per-row sphere's side swaps and so does a sided transform
+    (`calculus.Transform.transposed`, e.g. Shampoo's left / right exponents)."""
     from .torch_optim import update_config     # (imports the claims package; only needed here)
-    config = update_config(optimizer, param, geometry, side)
+    config = {**update_config(optimizer, param, geometry, side), "group_ndim": len(param.group_dims)}
     if not transposed:
         return {**config, "out_ndim": len(param.out_dims)}
+    if param.group_dims:
+        raise NotImplementedError(f"{param.name}: a stack of matrices stored transposed")
     side = {"in": "out", "out": "in"}[config["side"]]
     transform = config["transform"].transposed()
     return {**config, "transform": transform, "direction": transform.name, "side": side, "out_ndim": len(param.in_dims)}

@@ -13,9 +13,11 @@ class Act(Primitive):
     kind = "act"
     unit_constant = True
 
-    # and the activations' own forward claims (`Activation.forward_claim`), read from the claims package by name
-    claims = ("ACT_LIPSCHITZ", "ACT_BACKWARD") + tuple(sorted({a.forward_claim for a in ACTIVATIONS.values()
-                                                               if a.forward_claim is not None}))
+    # and the activations' own claims (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``), read from
+    # the claims package by name
+    claims = ("ACT_LIPSCHITZ", "ACT_BACKWARD") + tuple(sorted({
+        name for a in ACTIVATIONS.values() for name in (a.forward_claim, a.lipschitz_claim, a.backward_claim)
+        if name is not None}))
 
     builders = ("act",)
 
@@ -40,10 +42,12 @@ class Act(Primitive):
         dx = dxs[0]
         if dx is not None and ACTIVATIONS[op.attrs["fn"]].scale == "bounded_input":
             rules._bounded(ctx, op, dx, "input change")
-        return rules._present(ACT_LIPSCHITZ, dx=dx)
+        own = ACTIVATIONS[op.attrs["fn"]].lipschitz_claim
+        return rules._present(ACT_LIPSCHITZ if own is None else getattr(all_claims, own), dx=dx)
 
     def backward(self, op, xs, g, p, factor, a):
-        return ACT_BACKWARD.exponent(g=g)
+        own = ACTIVATIONS[op.attrs["fn"]].backward_claim
+        return (ACT_BACKWARD if own is None else getattr(all_claims, own)).exponent(g=g)
 
     def variant(self, op):
         return op.attrs["fn"]

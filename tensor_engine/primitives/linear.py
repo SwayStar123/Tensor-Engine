@@ -6,7 +6,7 @@ import math
 from .. import provenance, rules
 from ..assumptions import GradientScale, Propagation, Structure
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
-                      LINEAR_ZERO_INIT_GROWN)
+                      LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from .base import Primitive, weight_std
@@ -24,7 +24,7 @@ class Linear(Primitive):
     applies_matrix = True
 
     claims = ("LINEAR_ZERO_INIT_GROWN", "LINEAR_INIT_COHERENT", "LINEAR_INIT_FORWARD", "LINEAR_BACKWARD_RANDOM",
-              "LINEAR_BACKWARD_ALIGNED")
+              "LINEAR_BACKWARD_ALIGNED", "SPARSE_ALIGNED_SUM")
 
     builders = ("linear", "conv")
 
@@ -102,9 +102,16 @@ class Linear(Primitive):
         terms = []
         if p.sigma is not None:                     # random part: CLT over fan_out (claims.LINEAR_BACKWARD_RANDOM)
             terms += LINEAR_BACKWARD_RANDOM.exponent(sigma=p.sigma, fan_out=fo, g=g, factor=factor)
+        over = op.attrs.get("support_over")
+        if over not in (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims):
+            over = None                             # not a dim this backward sums over (e.g. a batched group's)
         if p.grown is not None and (a.gradient_scale == GradientScale.TRAINING or p.sigma is None):
             # grown part: acts on g like an update acts on x, with the fans swapped
-            if structure == Structure.ALIGNED:      # claims.LINEAR_BACKWARD_ALIGNED
+            if over is not None and structure != Structure.FLAT:
+                # g vanishes outside the active blocks of a routed dim (`Graph.route`): a sum over the active blocks
+                # (a spectral bound, Muon's flat structure, holds for any g and is kept)
+                terms += sparse_grown(op, g, p, factor, a, fi, fo - over.size, over.size, op.attrs["support"])
+            elif structure == Structure.ALIGNED:      # claims.LINEAR_BACKWARD_ALIGNED
                 terms += LINEAR_BACKWARD_ALIGNED.exponent(grown=p.grown, fan_out=fo, g=g, factor=factor)
             else:
                 terms += [g + factor + p.grown + gain
@@ -199,6 +206,17 @@ class Linear(Primitive):
                 e, c = model.fluctuations[name]
                 model.fluctuations[name] = (e + f.exp, c * abs(f.coef))
         return out
+
+
+def sparse_grown(op, g, p, factor, a, fi, block_fo, blocks, active) -> list:
+    """The grown part's backward when the output gradient g (RMS over all coordinates) is supported on ``active`` of
+    ``blocks`` blocks of ``block_fo`` output coordinates each (a routed dim, `Graph.route`): within a block the grown
+    rows act on its own dense gradient like an update with the fans swapped (`rules.update_gains`), and the blocks'
+    contributions add aligned over the active ones only (claims.SPARSE_ALIGNED_SUM): (active + blocks) / 2, not
+    blocks, over g's RMS."""
+    summed = SPARSE_ALIGNED_SUM.exponent(active=active, total=blocks, x=g)
+    gains = rules.update_gains(block_fo, fi, _structure(op, a), _positions(op), _rank(op, a))
+    return [s + p.grown + factor + gain for s in summed for gain in gains]
 
 
 def _selects(op) -> bool:

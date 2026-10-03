@@ -1,0 +1,271 @@
+"""Area Routing: the claims in tensor_engine/claims/routing.py (stacked matrices, top-k routing, router scores).
+
+(a) the claims' exponent readings;
+(b) the rules compute from the claims: patch a claim, the grouped / route / act rules change with it;
+(c) the identities, numerically (exact finite sums, a Monte Carlo second moment);
+(d) the Lean templates fill without a missing placeholder and the scaling templates are exact power identities.
+"""
+from __future__ import annotations
+
+import math
+import random
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import Assumptions, Graph, Mono, rules
+from tensor_engine.claims.routing import (ACT_SOFTPLUS_BACKWARD, ACT_SOFTPLUS_FORWARD, ACT_SOFTPLUS_LIPSCHITZ, AREA,
+                                          CLAIMS, ROUTE_BACKWARD_VALUES, ROUTE_FORWARD, ROUTE_NORMALIZER,
+                                          ROUTE_WEIGHT_CHANGE, SPARSE_ALIGNED_SUM, SPARSE_RMS)
+from tests.patching import patch_claim
+
+F = Fraction
+S, W, G, V, K, N = (Mono.of(**{a: F(1, 3)}) for a in ("s", "w", "g", "v", "k", "n"))
+
+
+def _with_terms(claim, terms):
+    return claim.__class__(**{**claim.__dict__, "terms": terms})
+
+
+# ---------------------------------------------------------------- (a) exponent readings
+
+def test_area_and_claim_names():
+    assert AREA == "Routing"
+    assert [c.name for c in CLAIMS] == ["route_normalizer", "route_forward", "route_backward_values",
+                                        "route_weight_change", "sparse_rms", "sparse_aligned_sum",
+                                        "act_softplus_forward", "act_softplus_lipschitz", "act_softplus_backward"]
+
+
+def test_readings():
+    top, score = Mono.of(k=1), Mono.of(width=F(-1, 2))
+    assert ROUTE_NORMALIZER.exponent(top=top, score=score) == [top + score]
+    assert ROUTE_FORWARD.exponent(scale=S, weight=-top, top=top, value=V) == [S - top / 2 + V]
+    over = Mono.of(experts=1)
+    assert ROUTE_BACKWARD_VALUES.exponent(scale=S, weight=-top, g=G, top=top, over=over) == [S + G - (top + over) / 2]
+    assert ROUTE_WEIGHT_CHANGE.exponent(dscore=G, normalizer=top + score) == [G - top - score]
+    assert SPARSE_RMS.exponent(x=G, active=top, total=over) == [G + (top - over) / 2]
+    assert SPARSE_ALIGNED_SUM.exponent(active=top, total=over, x=G) == [G + (top + over) / 2]
+    # a dense aligned sum (active = total) is the law of large numbers
+    assert SPARSE_ALIGNED_SUM.exponent(active=over, total=over, x=G) == [G + over]
+    assert ACT_SOFTPLUS_FORWARD.exponent(x=G) == [Mono()]
+    assert ACT_SOFTPLUS_LIPSCHITZ.exponent(dx=G) == [G] and ACT_SOFTPLUS_BACKWARD.exponent(g=G) == [G]
+
+
+# ---------------------------------------------------------------- (b) the rules compute from the claims
+
+def _route_op(normalize=True):
+    g = Graph()
+    e, d = g.dim("experts", experts=1, k=1), g.dim("d", width=1)
+    k = g.dim("topk", k=1)                 # k may not outgrow the group (`Graph.route` checks)
+    s = g.input("s", e, encoding="dense")
+    v = g.input("v", (e, d), encoding="dense")
+    return g.route(s, v, e, k, "out", normalize=normalize).producer
+
+
+class _Ctx:
+    channel = "shared"
+
+    def __init__(self, a=Assumptions()):
+        self.assumptions = a
+
+    def factor(self, op):
+        return S
+
+    def require_le(self, *args):
+        pass
+
+    def emit(self, *args):
+        pass
+
+
+def test_route_forward_reads_its_claims(monkeypatch):
+    op = _route_op()
+    top = op.attrs["top"]
+    assert rules.forward(op, [W, V], None, _Ctx()) == [S - top / 2 + V]
+    patch_claim(monkeypatch, rules, "ROUTE_FORWARD", _with_terms(ROUTE_FORWARD, (
+        (("scale", F(1)), ("weight", F(1)), ("top", F(1, 3)), ("value", F(1))),)))
+    assert rules.forward(op, [W, V], None, _Ctx()) == [S - top * F(2, 3) + V]
+
+
+def test_route_normalizer_drives_the_weights(monkeypatch):
+    op = _route_op()
+    top = op.attrs["top"]
+    patch_claim(monkeypatch, rules, "ROUTE_NORMALIZER", _with_terms(ROUTE_NORMALIZER, (
+        (("top", F(1, 2)), ("score", F(1))),)))
+    assert rules.forward(op, [W, V], None, _Ctx()) == [S + V]          # weight = -top / 2: top / 2 cancels
+
+
+def test_route_backward_reads_its_claims(monkeypatch):
+    op = _route_op()
+    top, over = op.attrs["top"], op.inputs[0].size
+    a = Assumptions(gradient_scale="init")
+    d_scores, d_values = rules.backward(op, [W, V], G, None, S, a)
+    assert d_values == S + G - (top + over) / 2
+    D = op.output.size
+    assert d_scores == S + G + V + D / 2 - top - W + (top - over) / 2
+    patch_claim(monkeypatch, rules, "ROUTE_BACKWARD_VALUES", _with_terms(ROUTE_BACKWARD_VALUES, (
+        (("scale", F(1)), ("weight", F(1)), ("g", F(1)), ("top", F(1, 2)), ("over", F(-1))),)))
+    patch_claim(monkeypatch, rules, "SPARSE_RMS", _with_terms(SPARSE_RMS, (
+        (("x", F(1)), ("active", F(1, 2)), ("total", F(-1))),)))
+    d_scores2, d_values2 = rules.backward(op, [W, V], G, None, S, a)
+    assert d_values2 == d_values - over / 2 and d_scores2 == d_scores - over / 2
+
+
+def test_route_delta_reads_the_weight_change(monkeypatch):
+    op = _route_op()
+    top = op.attrs["top"]
+    dscore = Mono.of(ds=1)
+    terms = rules.delta(op, [W, V], [dscore, None], None, _Ctx())
+    assert terms == [dscore - top - W + V + top + S]                  # aligned over the k selected
+    patch_claim(monkeypatch, rules, "ROUTE_WEIGHT_CHANGE", _with_terms(ROUTE_WEIGHT_CHANGE, (
+        (("dscore", F(1)), ("normalizer", F(-1, 2))),)))
+    assert rules.delta(op, [W, V], [dscore, None], None, _Ctx()) == [dscore - (top + W) / 2 + V + top + S]
+
+
+def test_grouped_backward_reads_the_sparse_sum(monkeypatch):
+    g = Graph()
+    d, e, f = g.dim("d"), g.dim("groups", groups=1), g.dim("f")
+    op = g.grouped(g.input("x", d), e, f, "W").producer
+    k = Mono.of(groups=F(1, 2))
+    op.attrs.update(support_over=e, support=k)
+    grown = Mono.of(width=-1)
+    p = rules.ParamScales(None, None, grown)
+    assert rules.backward(op, [Mono()], G, p, Mono(), Assumptions()) == [grown + (k + e.size) / 2 + G]
+    patch_claim(monkeypatch, rules, "SPARSE_ALIGNED_SUM", _with_terms(SPARSE_ALIGNED_SUM, (
+        (("active", F(1)), ("total", F(0)), ("x", F(1))),)))
+    assert rules.backward(op, [Mono()], G, p, Mono(), Assumptions()) == [grown + k + G]
+
+
+def test_a_routed_linear_reads_the_sparse_sum():
+    """A linear map whose output dim is routed (the router) sums its sparse gradient over the active members only."""
+    g = Graph()
+    d, e = g.dim("d", width=1), g.dim("experts", experts=1)
+    op = g.linear(g.input("x", d), e, "W_r").producer
+    grown = Mono.of(width=-1)
+    p = rules.ParamScales(None, None, grown)
+    dense = rules.backward(op, [Mono()], G, p, Mono(), Assumptions())
+    assert dense == [grown + e.size + G]
+    op.attrs.update(support_over=e, support=Mono())
+    assert rules.backward(op, [Mono()], G, p, Mono(), Assumptions()) == [grown + e.size / 2 + G]
+
+
+def test_softplus_activations_read_their_claims(monkeypatch):
+    g = Graph()
+    h = g.act(g.input("x", g.dim("d", width=1), encoding="dense"), "sqrt_softplus", "h")
+    op = h.producer
+    patch_claim(monkeypatch, rules, "ACT_SOFTPLUS_BACKWARD", _with_terms(ACT_SOFTPLUS_BACKWARD, ((("g", F(2)),),)))
+    patch_claim(monkeypatch, rules, "ACT_SOFTPLUS_LIPSCHITZ", _with_terms(ACT_SOFTPLUS_LIPSCHITZ, ((("dx", F(3)),),)))
+    patch_claim(monkeypatch, rules, "ACT_SOFTPLUS_FORWARD", _with_terms(ACT_SOFTPLUS_FORWARD, ((("x", F(1)),),)))
+    assert rules.backward(op, [Mono()], G, None, None, Assumptions()) == [G * 2]
+    assert rules.delta(op, [Mono()], [G], None, _Ctx()) == [G * 3]
+    assert rules.forward(op, [G], None, _Ctx()) == [G]
+
+
+# ---------------------------------------------------------------- (c) the identities, numerically
+
+def test_normalizer_identity():
+    rng = random.Random(0)
+    for _ in range(50):
+        k = rng.randint(1, 9)
+        a, b = rng.uniform(0.1, 1), rng.uniform(1, 3)
+        s = [rng.uniform(a, b) for _ in range(k)]
+        total = sum(s)
+        assert k * a <= total <= k * b
+        assert math.isclose(sum(1.7 * x / total for x in s), 1.7)
+        assert all(a / (k * b) <= x / total <= b / (k * a) for x in s)
+
+
+def test_weight_change_identity():
+    rng = random.Random(1)
+    for _ in range(50):
+        k = rng.randint(1, 8)
+        s, s2 = [rng.uniform(0.1, 2) for _ in range(k)], [rng.uniform(0.1, 2) for _ in range(k)]
+        v = [rng.gauss(0, 1) for _ in range(k)]
+        u = sum(x / sum(s) * y for x, y in zip(s, v))
+        lhs = sum(x / sum(s2) * y for x, y in zip(s2, v)) - u
+        rhs = sum((b - a) * (y - u) for a, b, y in zip(s, s2, v)) / sum(s2)
+        assert math.isclose(lhs, rhs, abs_tol=1e-12)
+
+
+def test_backward_values_identity():
+    torch.manual_seed(0)
+    n, D, c = 7, 5, 1.3
+    T = [1, 4, 5]
+    w, g, v = torch.randn(n, dtype=torch.float64), torch.randn(D, dtype=torch.float64), torch.randn(n, D, dtype=torch.float64)
+    mask = torch.zeros(n, dtype=torch.float64)
+    mask[T] = 1
+    coef = mask[:, None] * c * w[:, None] * g[None, :]
+    assert math.isclose((g * (c * (w[T, None] * v[T]).sum(0))).sum().item(), (coef * v).sum().item(), rel_tol=1e-12)
+    assert math.isclose(coef.pow(2).mean().item(), c ** 2 * w[T].pow(2).sum().item() / n * g.pow(2).mean().item(),
+                        rel_tol=1e-12)
+
+
+def test_sparse_identities():
+    torch.manual_seed(1)
+    n, T = 9, [0, 3, 7]
+    u = torch.zeros(n, dtype=torch.float64)
+    u[T] = torch.randn(3, dtype=torch.float64)
+    assert math.isclose(u.pow(2).mean().item(), len(T) / n * u[T].pow(2).mean().item(), rel_tol=1e-12)
+    assert u.sum().item() ** 2 <= len(T) * u.pow(2).sum().item() + 1e-12
+    u[T] = 0.7                                                # aligned: equality
+    assert math.isclose(u.sum().item() ** 2, len(T) * u.pow(2).sum().item(), rel_tol=1e-12)
+
+
+def test_forward_identity_monte_carlo():
+    """E[(c sum_j w_j y_j)^2] = c^2 sum_j w_j^2 E[y_j^2] for uncorrelated mean-zero y_j of different scales."""
+    torch.manual_seed(2)
+    k, c, samples = 5, 1.5, 400000
+    w = torch.tensor([0.1, 0.3, 0.2, 0.25, 0.15], dtype=torch.float64)
+    scales = torch.tensor([1.0, 2.0, 0.5, 1.5, 1.0], dtype=torch.float64)
+    y = torch.randn(samples, k, dtype=torch.float64) * scales
+    got = (c * (y * w).sum(1)).pow(2).mean().item()
+    want = c ** 2 * (w.pow(2) * scales.pow(2)).sum().item()
+    assert math.isclose(got, want, rel_tol=0.01)
+
+
+def test_softplus_identities():
+    torch.manual_seed(3)
+    for R in (0.5, 2.0, 6.0):
+        x = (torch.rand(1000, dtype=torch.float64) * 2 - 1) * R
+        sp = torch.nn.functional.softplus(x)
+        lo, hi = math.log1p(math.exp(-R)), math.log1p(math.exp(R))
+        assert lo ** 2 <= sp.pow(2).mean().item() <= hi ** 2
+        assert lo <= sp.sqrt().pow(2).mean().item() <= hi
+    a, b = torch.randn(1000, dtype=torch.float64) * 3, torch.randn(1000, dtype=torch.float64) * 3
+    spa, spb = torch.nn.functional.softplus(a), torch.nn.functional.softplus(b)
+    assert ((spa - spb).abs() <= (a - b).abs() + 1e-12).all()
+    assert ((spa.sqrt() - spb.sqrt()).abs() <= 0.5 * (a - b).abs() + 1e-12).all()
+
+
+# ---------------------------------------------------------------- (d) Lean templates
+
+@pytest.mark.parametrize("claim", CLAIMS, ids=lambda c: c.name)
+def test_lean_templates_fill(claim):
+    templates = [claim.lean_identity] + ([claim.lean_scaling] if claim.lean_scaling is not None else [])
+    for template in templates:
+        filled = claim._fill(template)
+        assert "{c" not in filled and "{k_" not in filled
+    assert "Ops." not in claim.lean_identity                        # self-contained Mathlib statements
+    assert claim.lean_identity.count("(") == claim.lean_identity.count(")")
+    if claim.lean_scaling is not None:
+        for i, term in enumerate(claim.terms):
+            for name, _ in term:
+                assert f"{{c{i}_{name}}}" in claim.lean_scaling
+    text = claim.lean()
+    assert f"def {claim.name}_identity : Prop" in text
+
+
+def test_scaling_templates_are_exact_power_identities():
+    rng = random.Random(4)
+    for _ in range(20):
+        Nb = rng.uniform(1.5, 9.0)
+        s, w, gam, t, nu = (rng.uniform(-1.5, 1.5) for _ in range(5))
+        assert math.isclose(Nb ** t * Nb ** s, Nb ** (t + s))                                     # normalizer
+        assert math.isclose(Nb ** (2 * s) * Nb ** t * Nb ** (2 * w) * Nb ** (2 * nu),
+                            Nb ** (2 * (s + w + t / 2 + nu)))                                      # forward
+        assert math.isclose(Nb ** (2 * s) * (Nb ** t * Nb ** (2 * w) / Nb ** nu) * Nb ** (2 * gam),
+                            Nb ** (2 * (s + w + gam + t / 2 - nu / 2)))                            # backward values
+        assert math.isclose(Nb ** gam / Nb ** s, Nb ** (gam - s))                                  # weight change
+        assert math.isclose(Nb ** (2 * gam) * Nb ** t / Nb ** nu, Nb ** (2 * (gam + t / 2 - nu / 2)))   # sparse rms
+        assert math.isclose(Nb ** t * Nb ** nu * Nb ** (2 * gam), Nb ** (2 * (t / 2 + nu / 2 + gam)))  # aligned
