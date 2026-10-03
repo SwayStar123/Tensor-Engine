@@ -1319,6 +1319,10 @@ def TRANSPOSE_REUSE_SPECTRAL : Claim :=
 def TRANSPOSE_REUSE_UPPER : Claim :=
   { name := "transpose_reuse_upper", terms := [], constants := [] }
 
+/-- `uniqueness_certificate` -/
+def UNIQUENESS_CERTIFICATE : Claim :=
+  { name := "uniqueness_certificate", terms := [], constants := [] }
+
 /-- `update_gains_cover` -/
 def UPDATE_GAINS_COVER : Claim :=
   { name := "update_gains_cover", terms := [], constants := [] }
