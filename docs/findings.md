@@ -3,59 +3,6 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
-## 2026-10-03 — Cross-architecture queue 2: the LoRA gap is not the frozen base; ViT d12; depth transfer
-
-Setup: `results/xarch_queue2.sh`, run from the GPU worktree pinned at b26a56d. 3 seeds, lr selected on
-validation, test loss reported. Full tables: `results/xarch_summary.txt`.
-
-**LoRA under the frozen / pretrained base: rules unchanged, results unchanged.**
-- With the base declared pretrained (`trace(pretrained=...)`, the LoRA task's default since b26a56d), every
-  adapter rule under mup and hyperp is the same as with a freshly frozen base. Rules: A init n^-1, lr n^-1
-  (hyperp: lr 1). B zero init, lr 1, or L^-1 where it writes the residual stream.
-- Training is deterministic, so the reruns reproduce the earlier numbers to 4 digits. The frozen base is
-  therefore **not** why LoRA lags:
-
-| width | anytime | gap to best tuned (sp) | gap to best engine-tuned (mup) |
-|---|---|---|---|
-| 256 | 1.706 | +0.208 | +0.198 |
-| 1024 | 1.613 | +0.222 | +0.199 |
-
-- **Tuned geometry:** sp 1.392 ≈ mup 1.414 < hyperp 1.490 at w1024. Here the sphere geometry hurts, unlike
-  on ViT and ResNet. Lr-free costs a further ~0.12 against tuned hyperp, versus 0.00-0.04 on the other tasks.
-- **η_B / η_A = n** matches LoRA+ (Hayou et al. 2024). **A's init differs:** the engine gives A std n^-1,
-  because A has a fixed fan-out (rank 8), the readout geometry. Reference LoRA uses Kaiming, std ~ n^-1/2.
-  So the engine's A x is Θ(n^-1/2) at init, and the adapter path starts weaker as width grows.
-- **Coordinate check** (`results/xarch_coord_lora_frozen.txt`, 10 steps): under mup and hyperp the adapters'
-  output changes *shrink* with width (slopes -0.1 to -0.5; median |slope| 0.24 / 0.30). Under sp they grow
-  (+0.54).
-  - Hypothesis, untested: within 10 steps the init term A x ~ n^-1/2 still outweighs ΔA x, so this is a
-    transient of the readout-style init. The rules would then be maximal only asymptotically.
-  - Test: the coordinate check at 100+ steps, and engine rules with A at Kaiming init.
-- **The μP width-transfer "break" at 1024 is the stability edge, not a moved optimum.** At widths 128-512
-  the best lr 2^-4 sits next to a diverging 2^-3. At 1024, 2^-4 diverges (val 2.58), while 2^-4.5 is near the
-  best (1.414). The regret of +1.18 comes from picking a diverging lr. The fitted optimum drifts only -0.26
-  octaves per doubling (hyperp +0.09). The divergence edge does move down about ½ octave at 1024; that is
-  unexplained.
-
-**ViT w128 d12 (tuned baselines finished):** hyperp 0.7174 ± 0.0023, anytime 0.7147 ± 0.0005. Anytime
-matches the best tuned baseline (gap -0.003). Prodigy 1.057-1.085, AdamG 1.13-1.20.
-
-**LR transfer along depth** (blocks 2-16; drift in octaves per doubling of depth, regret against the lr chosen
-at depth 2):
-
-| | sp | mup | hyperp |
-|---|---|---|---|
-| ViT w128 | -0.52 (regret +0.13 at 16) | -0.28 (+0.16 at 16) | -0.19 (≤ +0.04) |
-| ResNet | -0.57 (+0.03 at 16) | -0.98 (fits at the grid edge; best at depth 2 is the unrun 2^-4) | -0.25 (≤ +0.03) |
-
-**LR transfer along width on ResNet:** sp -1.35, hyperp -0.18 (regret ≤ +0.017). The mup fits sit at the
-grid edge (regret ≈ +0.03).
-
-**Pattern:** HyperP's optimum drifts by a small negative amount on every vision task, along both width and
-depth (-0.18 to -0.28 octaves per doubling). It is consistent across tasks, so it looks systematic, not
-noise. Its regret is small at these sizes, but it would compound. Open; the per-group constants (head angle)
-are a candidate.
-
 ## Current beliefs (summary; updated 2026-10-01, after the audit and hardening)
 
 The dated log below is the record; this section is what is currently believed, and how firmly.
@@ -111,6 +58,200 @@ fixed" reading of anytime (the injected noise grows ~ log t, proved).
   parameters are now derived as such, rerun pending).
 - Rerun of the key pre-fix results with 3 seeds.
 
+
+## 2026-10-03 — Is the derived parameterization unique? The priority order decides two things: hidden-tensor scale and α
+
+From PR #1 (cloud agent). Code: `tensor_engine/uniqueness.py`,
+`claims/solver_certificates.py` (`certify_uniqueness`, `verify_uniqueness`), Lean `Solver.uniqueOk` /
+`uniqueness_certificate_identity_holds` (Proofs/Solver/Check.lean, Proofs/Solver.lean), per derivation
+`Solver.<Name>.unique` (Proofs/Solver/<Name>.lean, generated). Tests: `tests/test_uniqueness.py`.
+
+### Question
+
+`solve._solve_axis` maximises the objectives (S, sigma, mu, alpha) lexicographically in graph order ("upstream
+first") under the stability rows, so its answer is unique by construction. Do the constraints determine it, or does
+the order? Per `_solve_axis` call of the final `_solve`:
+
+- (a) **Order independence**: every objective's maximum over the pinned feasible set, the other objectives free,
+  equals its engine value. Certified by a dual step with only the pins fixed. If every objective passes, Lean proves
+  that every priority order has x* as its lexicographic maximum, with the same values. Where an objective fails, it
+  gets a **witness**: the lexicographic optimum of the order that puts it first, an exact feasible point that beats
+  x* on it. Lean proves that any order maximising it first ends above x*. If it is unbounded alone, it also gets a
+  certified **ray** (recession direction).
+- (b) **Face uniqueness**: each reported sigma / mu / alpha has min = max over the lexicographic optimal face (the pins
+  and every objective fixed at x*). Two dual bounds per quantity.
+
+All ten certified derivations are kernel-checked, and every theorem uses only propext, Classical.choice and Quot.sound.
+The Python side verifies every alternative exactly as the lexicographic optimum of its order. In every case the
+engine's own `_solve_axis` solved the reordered problem, so the defensive fallback never fired.
+
+### Results
+
+(b) holds everywhere, but it is **vacuous by construction**: every quantity `derive` reports (sigma, mu, alpha) is
+itself an objective or a pin, so fixing the objectives fixes it (the certificates have empty duals). The derived
+quantities (forward, delta, grad) are functions of these through `evaluate`. So uniqueness is entirely a question
+of (a), and (a) **fails in every certified derivation**. Order independence holds only in the multi-axis ray solves
+that pin sigma and S: the 26 ray solves of MlpPositionsAdam, and NgptAdam's depth+width. A one-linear-layer graph is
+fully determined (a test), as a positive control.
+
+| Derivation | Axis | Objectives | Determined | Competing | Unbounded alone |
+|---|---|---|---|---|---|
+| MlpSgd / MlpAdam / MlpMuon | width | 9 | 5 | 4 | 4 |
+| MlpPositionsAdam | positions, width (each) | 6 | 2 | 4 | 4 |
+| MlpPositionsAdam | 26 ray solves | 3 | 3 | 0 | 0 |
+| DeepTransformerAdam | depth / width / depth+width | 15 / 29 / 15 | 13 / 12 / 13 | 2 / 17 / 2 | 0 / 17 / 0 |
+| TransformerAdam | width | 40 | 12 | 28 | 28 |
+| AttentionScaledAdam | seq / width / seq+width | 17 / 17 / 8 | 6 / 6 / 7 | 11 / 11 / 1 | 11 / 11 / 0 |
+| DeepTiedAdam | depth / width / depth+width | 14 / 28 / 14 | 12 / 12 / 12 | 2 / 16 / 2 | 0 / 16 / 0 |
+| NgptAdam | depth / width / depth+width | 14 / 25 / 12 | 12 / 17 / 12 | 2 / 8 / 0 | 0 / 7 / 0 |
+| DeepGqaAdam | depth / width / depth+width | 15 / 29 / 15 | 14 / 12 / 12 | 1 / 17 / 3 | 0 / 17 / 0 |
+
+The undetermined directions fall into two classes.
+
+#### 1. Rescaling gauge between consecutive layers (width; also depth without `init_independent_of`)
+
+Raising a layer's sigma (or mu) by s lowers the sigma and mu of the layer that feeds it by s (and its biases' mu),
+with no bound. For example, `MlpAdam`'s `sigma[W_h1]` competes with `sigma[W_in]`, `mu[W_in]` and `mu[b_in]`, each at
+-1 per +1, and `mu[W_h1]` comoves +1. In transformers the norm gain trades with every projection it feeds:
+`ln_attn` against W_q, W_k and W_v together, `ln_mlp` against W_up, and `ln_f` against unembed. Each projection
+also trades with its consumer: W_v against W_o, and W_up against W_down. Each free multiplier trades with the weight
+before it: `alpha[scores]` against `k_norm`, `alpha[res_*]` against W_o / W_down on width, `alpha[attn_scale]` against
+W_v on seq, and the tied head's multiplier against `ln_f`.
+
+**Effects** (`Tradeoff.effects`, by re-evaluating the alternative): only the tensors strictly between the competing
+layers move (e.g. `forward[h0]`, `delta[h0]` by -1), along with their gradients. Everything at and after the raised
+layer is invariant, including the loss input. So the stability rows constrain only products along a path. The scale
+of each intermediate tensor is a gauge, and the upstream-first order fixes it at its largest allowed value, Θ(1).
+
+**Why it matters:** the LP cannot see whether a nonlinearity is homogeneous. The trade-off is identical for
+`mlp(act="tanh")` under SGD. For relu (and linear maps, norm gains) the direction is an exact symmetry of
+training, given matching lr and ε. For tanh / GELU / softmax inputs, the alternative's n^-1 pre-activations
+linearise the nonlinearity. So "upstream first" stands in for an **unstated desideratum: hidden tensors are Θ(1),
+not just O(1)** (nondegeneracy of the nonlinearities). The answer is right, but it rests on the order, not on a stated
+constraint. CLAUDE.md "theory-only" asks for that desideratum to be explicit.
+
+With `init_independent_of=("depth",)` (CompleteP's convention) the sigma are pinned on depth and this gauge
+disappears from the depth axis. Without it, the depth axis has the same gauge as width
+(`derive_for(deep_transformer(), ADAM)`: every projection / norm-gain pair competes on depth).
+
+#### 2. Residual multiplier against block learning rates (depth): α = 1 vs α = ½ is an order choice
+
+On depth, in every pre-norm depth model (DeepTransformer, Tied, GQA for the MLP branch): `alpha[res_attn]` is L^-1
+in the engine's order, but L^-1/2 alone. Reaching L^-1/2 lowers every mu of that block's branch by L^-1/2:
+`ln_attn`, W_q, W_k, W_v, q_norm, k_norm and W_o (and `ln_mlp`, W_up and W_down for `alpha[res_mlp]`). nGPT's learned
+step `sigma[step_*]` shows the same trade-off with the branch's mu. The engine orders the block's mu before the
+multiplier (graph order), so it gets α = 1 (CompleteP). Putting the multiplier first gives α = ½ with block updates
+L^-1/2 smaller (Depth-μP's Adam rule). Both are stable and Pareto-optimal for the stated desiderata.
+
+**Effects:** at the exponent level the alternative changes only those parameters' gradient scales, by +1/2 (hence
+Adam's ε). No reported forward or delta exponent changes: the stream's scale is Θ(1) either way, and the branch
+tensor before the multiplier is the same. This is **not** a pure gauge, though. The multiplier lives inside the
+residual op, so no reported tensor carries a block's own contribution to the stream. That contribution differs: at α = 1
+a block's init output and its update both enter at L^-1. At α = ½ the init output enters at L^-1/2 and the
+update at L^-1, so the update is L^-1/2 relative to the block's own init output. That is the laziness CompleteP
+argues against. So the order "mu before alpha" stands in for a **second unstated desideratum: blocks are not lazy**
+(each block's update is Θ(1) relative to its own contribution). The engine's `lazy()` does not check it, because it
+skips stream ops. This lines up with the open question in CLAUDE.md (CompleteP: only α = 1 transfers; Complete(d)P:
+α = ½ works too). At the exponent level the theory does not decide it; the desideratum does. Which desideratum
+matters empirically is what the transfer experiments measure.
+
+**Convergent evidence (main session, 2026-10-03).** Formalization round 5 reached the same split independently, from
+the trained-network side (finding 14, `Assumptions.prop_depth_alignment`). α = 1 is sound for any training history.
+α = ½ is stable only if different blocks' propagated changes add incoherently. Taken together: α = ½ needs two extra
+things, a desideratum that tolerates lazy blocks and an orthogonality assumption on the trained stack. α = 1 needs
+neither.
+
+#### Smaller observations
+
+- **nGPT width:** `sigma[unembed]` has the one bounded width trade-off seen: n^-1 in the engine's order, n^-1/2 alone,
+  competing with `mu[embed]` and with both sigma and mu of `step_attn` and `step_mlp` (each -1/2). Unexplained beyond the LP;
+  worth a look given the open question "HyperP unembedding multiplier may let logits grow as √width".
+- **GQA (K/V heads fixed, repetition ∝ width):** the attention multiplier `alpha[res_attn]` is *determined* on depth
+  (only the MLP branch competes), but on depth+width `mu[W_o]` and both residual multipliers compete again (with
+  `mu[embed]`, `mu[ln_attn]`, `mu[W_v]`; -1/2 each). Why grouped K/V removes the attention branch's depth trade-off on
+  the depth axis alone is not understood yet. K/V get the readout-like rule (sigma = mu = n^-1) that
+  `tests/references.py` KNOWN_DISAGREEMENTS predicts.
+- **Coupled solves (seq+width):** `AttentionScaledAdam` has `mu[W_o]` at n^-1 with order, n^-1/2 alone, competing with
+  the earlier block mu's (-1/2 each): the same multiplier-vs-lr shape as depth, on the coupled ray.
+
+### What is certified and what is not
+
+- **Certified (Lean kernel, no extra axioms):** the classification of every objective (independent, or a competing
+  witness); the independent maxima; for each witness, that any order maximising it first ends above x*; the rays; the
+  face bounds; and, when no objective competes, the order-free corollary.
+- **Python only (exact):** that each alternative is the lexicographic optimum of its order (`sc.verify`); `ranges`
+  (their lower ends are only attained by some order, not a global minimum over orders); and `effects` (via
+  `evaluate`, not an LP).
+- **Negative controls in each generated file:** x* as a witness for its own objective is rejected, and the engine's
+  lexicographic dual offered as an order-independence certificate for a competing objective is rejected.
+- **Cost:** the generated files are 9-137 KB. Lean build is 4-93 s per module, except TransformerAdam at 244 s (40
+  objectives, 28 witnesses).
+
+### Proposed follow-ups (todo)
+
+1. State the two implicit desiderata as constraints, or as derived structure, rather than an order: (i) nondegeneracy
+   (each hidden tensor Θ(1), at least where a non-homogeneous op reads it), which needs a lower bound on a max of terms,
+   a disjunction the LP cannot express directly; (ii) block non-laziness (a branch's own update relative to its own
+   init output). Then re-run the uniqueness certificates. The goal is order independence on every axis, with the
+   remaining freedom reported as a gauge.
+2. Decide α by the desideratum and test it: run the CompleteP vs Depth-μP transfer comparison through
+   `uniqueness.report` (both are this trade-off's two ends).
+3. Explain the GQA depth asymmetry and nGPT's `sigma[unembed]` trade-off.
+4. Make `derive` warn on undetermined objectives (`uniqueness.undetermined`) instead of letting the order decide
+   silently, or record the order's choice in `Derivation.stated`.
+
+## 2026-10-03 — Cross-architecture queue 2: the LoRA gap is not the frozen base; ViT d12; depth transfer
+
+Setup: `results/xarch_queue2.sh`, run from the GPU worktree pinned at b26a56d. 3 seeds, lr selected on
+validation, test loss reported. Full tables: `results/xarch_summary.txt`.
+
+**LoRA under the frozen / pretrained base: rules unchanged, results unchanged.**
+- With the base declared pretrained (`trace(pretrained=...)`, the LoRA task's default since b26a56d), every
+  adapter rule under mup and hyperp is the same as with a freshly frozen base. Rules: A init n^-1, lr n^-1
+  (hyperp: lr 1). B zero init, lr 1, or L^-1 where it writes the residual stream.
+- Training is deterministic, so the reruns reproduce the earlier numbers to 4 digits. The frozen base is
+  therefore **not** why LoRA lags:
+
+| width | anytime | gap to best tuned (sp) | gap to best engine-tuned (mup) |
+|---|---|---|---|
+| 256 | 1.706 | +0.208 | +0.198 |
+| 1024 | 1.613 | +0.222 | +0.199 |
+
+- **Tuned geometry:** sp 1.392 ≈ mup 1.414 < hyperp 1.490 at w1024. Here the sphere geometry hurts, unlike
+  on ViT and ResNet. Lr-free costs a further ~0.12 against tuned hyperp, versus 0.00-0.04 on the other tasks.
+- **η_B / η_A = n** matches LoRA+ (Hayou et al. 2024). **A's init differs:** the engine gives A std n^-1,
+  because A has a fixed fan-out (rank 8), the readout geometry. Reference LoRA uses Kaiming, std ~ n^-1/2.
+  So the engine's A x is Θ(n^-1/2) at init, and the adapter path starts weaker as width grows.
+- **Coordinate check** (`results/xarch_coord_lora_frozen.txt`, 10 steps): under mup and hyperp the adapters'
+  output changes *shrink* with width (slopes -0.1 to -0.5; median |slope| 0.24 / 0.30). Under sp they grow
+  (+0.54).
+  - Hypothesis, untested: within 10 steps the init term A x ~ n^-1/2 still outweighs ΔA x, so this is a
+    transient of the readout-style init. The rules would then be maximal only asymptotically.
+  - Test: the coordinate check at 100+ steps, and engine rules with A at Kaiming init.
+- **The μP width-transfer "break" at 1024 is the stability edge, not a moved optimum.** At widths 128-512
+  the best lr 2^-4 sits next to a diverging 2^-3. At 1024, 2^-4 diverges (val 2.58), while 2^-4.5 is near the
+  best (1.414). The regret of +1.18 comes from picking a diverging lr. The fitted optimum drifts only -0.26
+  octaves per doubling (hyperp +0.09). The divergence edge does move down about ½ octave at 1024; that is
+  unexplained.
+
+**ViT w128 d12 (tuned baselines finished):** hyperp 0.7174 ± 0.0023, anytime 0.7147 ± 0.0005. Anytime
+matches the best tuned baseline (gap -0.003). Prodigy 1.057-1.085, AdamG 1.13-1.20.
+
+**LR transfer along depth** (blocks 2-16; drift in octaves per doubling of depth, regret against the lr chosen
+at depth 2):
+
+| | sp | mup | hyperp |
+|---|---|---|---|
+| ViT w128 | -0.52 (regret +0.13 at 16) | -0.28 (+0.16 at 16) | -0.19 (≤ +0.04) |
+| ResNet | -0.57 (+0.03 at 16) | -0.98 (fits at the grid edge; best at depth 2 is the unrun 2^-4) | -0.25 (≤ +0.03) |
+
+**LR transfer along width on ResNet:** sp -1.35, hyperp -0.18 (regret ≤ +0.017). The mup fits sit at the
+grid edge (regret ≈ +0.03).
+
+**Pattern:** HyperP's optimum drifts by a small negative amount on every vision task, along both width and
+depth (-0.18 to -0.28 octaves per doubling). It is consistent across tasks, so it looks systematic, not
+noise. Its regret is small at these sizes, but it would compound. Open; the per-group constants (head angle)
+are a candidate.
 
 ## 2026-10-03 — Formalization round 5: trained residual / pre-norm / attention theorems, and what they found
 
