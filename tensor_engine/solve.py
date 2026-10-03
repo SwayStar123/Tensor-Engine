@@ -51,7 +51,8 @@ from functools import reduce
 from math import gcd
 
 import numpy as np
-from scipy.optimize import linprog
+from scipy import sparse
+from scipy.optimize import Bounds, LinearConstraint, milp
 
 from . import primitives, rules
 from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
@@ -374,34 +375,41 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
                 pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
     """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given
-    rates (log-sizes proportional to them)."""
+    rates (log-sizes proportional to them).
+
+    One LP per ordered variable over the same constraints (about two nonzeros per row), so the constraint matrix is
+    built once, sparse, and only the objective and the bounds change. `scipy.optimize.milp` without integrality is
+    the same HiGHS LP solve as `linprog(method="highs")` (same status and message) with less per-call overhead."""
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
-    A = np.zeros((len(rows), len(variables)))
-    b = np.zeros(len(rows))
-    for r, (expr, _) in enumerate(rows):
-        for v, c in expr.coeffs:
-            A[r, index[v]] = float(c)
-        b[r] = -float(sum(w * expr.const.get(a) for a, w in weights.items()))
-    bounds = [(None, None)] * len(variables)
+    columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
+    A = sparse.csr_matrix(([x for row in columns for x in row.values()],
+                           [j for row in columns for j in row],
+                           np.cumsum([0] + [len(row) for row in columns])), shape=(len(rows), len(variables)))
+    b = np.array([-float(sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in rows])
+    constraints = LinearConstraint(A, -np.inf, b) if rows else ()
+    lower = np.full(len(variables), -np.inf)
+    upper = np.full(len(variables), np.inf)
     for v, value in pinned.items():
         if v in index:
-            bounds[index[v]] = (float(value), float(value))
+            lower[index[v]] = upper[index[v]] = float(value)
 
     solution = dict(pinned)
+    c = np.zeros(len(variables))
     for v in order:
         if v in pinned:
             continue
-        c = np.zeros(len(variables))
-        c[index[v]] = -1.0
-        res = linprog(c, A_ub=A, b_ub=b, bounds=bounds, method="highs")
+        i = index[v]
+        c[i] = -1.0
+        res = milp(c, constraints=constraints, bounds=Bounds(lower, upper))
+        c[i] = 0.0
         if res.status == 3:
             raise DerivationError(f"[{axis}] {v} is unbounded: it does not affect any constrained tensor")
         if res.status != 0:
             raise DerivationError(f"[{axis}] no stable parameterization exists: {res.message}")
-        value = Fraction(float(res.x[index[v]])).limit_denominator(1000)
+        value = Fraction(float(res.x[i])).limit_denominator(1000)
         solution[v] = value
-        bounds[index[v]] = (float(value), float(value))
+        lower[i] = upper[i] = float(value)
     return solution
 
 
