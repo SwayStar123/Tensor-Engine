@@ -202,7 +202,7 @@ deviations listed in the primitive):
     block's own partial sum.
 
 **Not established / open:**
-- LR transfer: see below.
+- LR transfer along depth and experts (only width was swept, below).
 - The mHC mixing's predicted L^1/2 growth under DeepSeek's constant α.
 - The DepthMix init-depth discrepancy.
 - Heterogeneous source scales in a depth read.
@@ -212,7 +212,34 @@ deviations listed in the primitive):
 - TP limits for all new primitives.
 - No Lean rule model for the new kinds: the rulecheck differential covers the old kinds only.
 
-TRANSFER_PLACEHOLDER
+**LR transfer along width** (DeepSeek-V4 replica: mHC, compressed attention, MoE).
+- Setup: `experiments/frontier_transfer.py`; `results/frontier_transfer.jsonl` (gitignored).
+  - Width 64 / 128 / 256 at depth 2, 4 experts; 300 steps, batch 16 × 64 positions, TinyStories bytes.
+  - Constant lr after a 5% warmup, then cosine; log2 lr grid -9..-5; 3 seeds.
+  - The best lr is chosen on validation and its test loss reported.
+- Both arms use the published optimizer assignment `MOONLIGHT`: RMS-matched Muon with γ = 0.2 where both fans grow,
+  AdamW elsewhere.
+  - `engine`: the engine's inits and per-parameter lr / ε exponents.
+  - `published`: one lr for every parameter at every width, with PyTorch's default init.
+
+| width | engine: val at log2 lr -9 / -8 / -7 / -6 / -5 | best, test | published: val at -9 / -8 / -7 / -6 / -5 | best, test |
+|---|---|---|---|---|
+| 64 | 2.015 / 1.876 / 1.785 / **1.746** / 1.759 | -6, 1.729 | 2.007 / 1.869 / 1.784 / **1.756** / 1.769 | -6, 1.736 ± 0.009 |
+| 128 | 1.903 / 1.751 / 1.660 / **1.629** / 1.671 | -6, 1.611 ± 0.020 | 1.777 / 1.677 / **1.625** / 1.644 / 1.687 | -7, 1.607 ± 0.010 |
+| 256 | 1.801 / 1.645 / 1.551 / **1.533** / 1.571 | -6, 1.513 ± 0.017 | 1.599 / **1.540** / 1.544 / 1.582 / 1.632 | -8, 1.523 ± 0.007 |
+
+- **The engine's optimum stays at 2^-6** at every width, interior to the grid.
+- **The published practice's optimum moves by 2^-2 over 4× width** (-6 → -7 → -8), close to lr ∝ n^-1.
+- At each width's own best lr, the two arms are within seed spread (1.513 ± 0.017 vs 1.523 ± 0.007 at 256).
+- Transferring the width-64 lr to width 256 costs the published arm 0.049 nats (val 1.582 vs 1.533) and the engine
+  arm none.
+- So the engine's exponents for RMS-matched Muon (hidden lr n^-1/2, readout-like projections n^-1, μP inits) make
+  this replica's lr transfer across width; one global lr does not.
+- Caveats:
+  - one replica, one depth, short runs (300 steps);
+  - the engine arm's width-64 cell was run twice with the same seeds (an orphaned queue), so its spread is not
+    independent there;
+  - depth and experts transfer were not swept.
 
 
 ## 2026-10-03 — Formalization round 4: trained-network rule soundness, and what it found about the engine

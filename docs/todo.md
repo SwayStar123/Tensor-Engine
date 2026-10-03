@@ -192,8 +192,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       `WITHOUT_OWN_CASE`).
   - **Validation:**
     - coordinate checks along width / depth / experts are done (findings);
-    - lr transfer along width on the DeepSeek-V4 replica (engine vs one global lr, the published optimizer
-      assignment) — see findings for its state;
+    - lr transfer along width on the DeepSeek-V4 replica is done (3 seeds): the engine's optimum stays put, one
+      global lr drifts as ~n^-1 (findings). Open: depth and experts transfer, the K3 and V4.1 replicas, and longer runs;
     - the readout-like projections' small-width deltas (n^-0.35..-0.6 after 5 steps) should be rechecked with the
       positions as an axis (P_eff ∝ width).
 - `constants.gaussian_mean` / `act_rms` (120-node Gauss–Hermite) are inaccurate for input_rms ≳ 4: kinks at scale 1/r
