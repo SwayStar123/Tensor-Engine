@@ -1,6 +1,7 @@
 # Todo
 
-Prioritised. Each item lands as its own commit with tests and, where it changes what the engine
+Prioritised; open work only (completed items are in `docs/done.md`; item numbers are kept stable because
+other docs cite them). Each item lands as its own commit with tests and, where it changes what the engine
 predicts, a `findings.md` entry. Items should *replace* special cases, not add to them.
 
 **Generality rule (non-negotiable):**
@@ -15,83 +16,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
-1. **Generality audit and refactor.** Find every place the engine names an architecture, a layer role
-   or an optimizer outside its own rule, and remove it. A read-only audit is running. Known so far:
-   - an op registry: a primitive is one class with forward / delta / backward / param_activation /
-     execute / claims, instead of ~60 `kind ==` branches across rules.py, torch_model.py, solve.py,
-     frontend.py and torch_precond.py;
-   - optimizer execution dispatched on the calculus transform (a registry keyed by transform class),
-     with no `direction == "muon"` branches;
-   - assumptions as typed enums, not strings (done: `assumptions.py`);
-   - the nGPT residual-step init heuristic and the normalised-residual exemption in solve.py move into
-     the primitive.
-
-   **Audit done (2026-10-01).** The exponent core (graph, solve, calculus algebra, sde) is general.
-   Violations:
-   - one primitive in ~9 files and ~150 `kind` dispatch sites;
-   - optimizer semantics in 4 places, already drifted;
-   - "hidden" decided by a fan-growth proxy, which breaks for LoRA and routers (resolved 2026-10-02: treatment
-     follows the operator's geometry by design, so a LoRA A or a router is treated by its fans, like a head);
-   - Sphere vectors hardcoded to Adam;
-   - causal attention, one-hot inputs and the residual-stream structure hardwired in execution;
-   - frontend pass-throughs with wrong semantics (cos / sin / log, BatchNorm, pooling);
-   - ~~test fixtures imported by the claims' certificate modules~~ (done: the certified graphs and CLIs are in
-     tools/solver_certificates.py and tools/coefficient_certificates.py; the compatibility shims are gone, only the
-     `python -m` CLI entries remain, delegating to tools/);
-   - bug: `Shape.blocks` ignores the stream's depth Mono.
-
-   Refactor plan:
-   - **Steps 0-5 (running; refactor lead)**, touching execution / frontend / walk:
-     - behaviour-dump golden test, extended to execution;
-     - an optimizer execution registry keyed by transform;
-     - a per-group lr-free walk filter;
-     - execution + structure registries, input encodings, a softmax mask attribute;
-     - frontend correctness and depth detection;
-     - test code moved out of the package.
-   - **Steps 6-11 (wait for the formalization team to free rules.py / calculus / claims):**
-     - ~~a theory registry: one `Primitive` class per op~~ (done 2026-10-02: `tensor_engine/primitives/`, one
-       module per op kind with its theory (rules, claims, stated assumptions), structure (stream role,
-       carried inputs, multiplier parameters, own-component propagation), onset and provenance rules, execution,
-       Tensor Programs limit and its `Graph` builders; `rules.py` keeps the shared helpers and dispatches;
-       findings 2026-10-02 "Generality refactor: fixes (registry)"). Left outside the primitives: see the
-       registry findings entry;
-     - ~~Transforms owning all their semantics (exponents, vector rule, filter, correlation map,
-       execution)~~ (done 2026-10-02: param groups carry the transform; Muon's execution knowledge in
-       `newton_schulz.py`; the TP limit's update rules are a registry keyed by transform class);
-     - ~~`roles.py` (input / hidden / readout from structure) and Sphere split into Manifold +
-       Assignment, with HyperP's assignment as preset data~~ (done 2026-10-02, by design differently: no role
-       labels; `param_geometry` describes each operator (input norm, fans' growth), `calculus.Assignment` is
-       predicates on it, presets in `geometry.py`; findings 2026-10-02). Open: `claims/coefficient_certificates.
-       _transform` still maps optimizer names to "sgd"/"adam"/"muon" (formalization team's module: read
-       `Chain.transform_for` instead);
-     - nGPT residual as norm∘lerp;
-     - typed Assumptions (done 2026-10-02: `tensor_engine/assumptions.py`, one `StrEnum` per vocabulary:
-       `Structure`, `Coherence`, `Propagation`, `GradientScale`, plus `Beta` for a fractional coherence;
-       `rules.Channel`, `sde.Regime`. Strings are still accepted and validated; unknown values raise);
-     - stated assumptions (`assumptions.Stated`, `Derivation.stated`): the softmax primitive (spread attention,
-       K_eff ~ K) and the Orthogonal transform (flat singular spectrum over the update's rank) declare theirs
-       (findings 2026-10-02). Transform side done 2026-10-02: `Transform.assumes`, `calculus.FLAT_SPECTRUM` on
-       Orthogonal, `derive_for` fills `Derivation.stated`, Rotated checks spread in [0, 1]. Primitive side done
-       2026-10-02: `Primitive.assumes` (softmax / attend: spread attention; norm; contract);
-     - ~~per-op keys / positions replacing the global `Graph.seq` / `positions`~~ (done 2026-10-02: builders take
-       ``keys=`` / ``positions=`` / ``dilution=``; the graph's values are only their defaults; `validate` draws
-       inputs from their encodings and needs no tokens or "seq" axis);
-     - ~~claims `used_by` generated from the registry~~ (done 2026-10-02: `tensor_engine/claim_readers.py` finds the
-       functions of the primitives, the rule helpers and the transforms that name each claim; the generated Lean
-       prints them as "Read by (generated)" under the hand-written "Used by", which still names `rules.forward` etc.,
-       now dispatchers); compatibility shims removed (`rules._l2_shift`, the certificate modules').
+1. ~~Generality audit and refactor~~ (done 2026-10-02; `docs/done.md`). New architectures keep testing it: see the
+   primitive hook review (P3).
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
    dump. Both real engine bugs so far were rules applying correct facts wrongly.
-   Round 4 (docs/formalization.md): the trained 2-layer MLP (Adam, Muon) without gradient independence, the update
-   actions and the attention / residual bundles from claims, the size convention fixed. Round 5: the trained pre-norm
-   stack with depth growing (α = 1 unconditional, α = ½ under the explicit HDEPTH hypothesis; `prop_depth_alignment` is
-   now a stated assumption), the trained attention block (head_dim growing; heads growing with per-head bounds as
-   hypotheses), a nonzero-history MLP witness, column lookups with a growing one-hot dim (bug fixed). Open: a Gaussian
-   attention witness with nonzero attention weights and the norm-input lower-bound event's probability; per-head
-   concentration for growing heads; HDEPTH derived from structure and α = ½ with a nonzero history; Muon / norm gains /
-   attention in the trained stack; rank-capped Muon; sign coherence for positions > 1 (engine finding 6).
+   Rounds 1-5 done (`docs/done.md`, `docs/formalization.md`). Open: a Gaussian attention witness with nonzero attention
+   weights and the norm-input lower-bound event's probability; per-head concentration for growing heads; HDEPTH
+   derived from structure and α = ½ with a nonzero history; Muon / norm gains / attention in the trained stack;
+   rank-capped Muon; sign coherence for positions > 1 (engine finding 6). Coverage of new primitives: item 8.
 3. **Nondegeneracy through primitives** (workstream F):
    - positivity lemmas that compose at init;
    - analyticity plus engine-generated interval certificates checked in Lean for training
@@ -101,13 +35,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    2. NETSOR in probability;
    3. NETSOR⊤;
    4. training (TP4).
-   Plus the remaining L2/L3 items in `docs/formalization.md`. Round 4 added batches (SGD, Adam, Muon), Adam + relu,
-   norm, residual, attention programs, degree-p tests, no-atom, rates. Round 5: pre-norm residual programs, several
-   heads with a trained embedding, Adam + relu for any β1, finding 9 proved for steps 0/1. Open: Adam in the attention
-   and norm programs; ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm; scores at step ≥ 2; singular-Gram batches;
-   TailUI for non-rank-stable programs; the initial-weight law in network form.
-5. ~~TP limit calculator + derived alignment~~ (done: `tensor_engine/tp/`, `provenance.py`; findings
-   2026-10-01). Open:
+   Plus the remaining L2/L3 items in `docs/formalization.md`. Rounds 4-5 done (`docs/done.md`). Open: Adam in the
+   attention and norm programs; ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm; scores at step ≥ 2;
+   singular-Gram batches; TailUI for non-rank-stable programs; the initial-weight law in network form.
+5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
    - wire `provenance.init_coherence` into `rules.forward` (tied heads, shared QK: wrong rules under
      unit scaling). Executor side done 2026-10-02: unit scaling's base multiplier is per use, so a tied
      embedding and head both start at unit scale (findings "Generality refactor: fixes (registry)");
@@ -117,10 +48,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - `unit_scores` (independent Q/K, growing head_dim, unit scores): the limit says scores grow ~ r^1/2 at
      step 2, but finite width shows none up to r = 64 over 3 steps (RMS ~1.1-1.4). Either a tiny coefficient
      or the limit is wrong there: investigate.
-6. **Cross-architecture validation** (agent running; the project's end goal):
-   - lr transfer on ViT, MLP-Mixer/CNN and LoRA through the frontend;
-   - lr-free (anytime, DoG) vs Prodigy, AdamG and tuned AdamW;
-   - 3 seeds, held-out selection.
+6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
+   - LoRA: anytime trails tuned SP by ~0.21 and the sphere geometry hurts; not the frozen base. Next: A's init
+     (frozen-parameter item below);
+   - HyperP's small systematic negative lr drift on every vision task (-0.18 to -0.28 octaves per doubling, width
+     and depth; findings 2026-10-03);
+   - the frontier replicas (P2.17a) and larger / longer runs (P2.17b).
 
 7. **Next formalization rounds: general gaps** (from an external review, 2026-10-03, which started from a
    dispute about GQA-μP's rules). Each gap affects the whole engine; GQA is only one test case. Each item lands with
@@ -158,10 +91,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         exponent.
       - First cases: depth for α ∈ [½, 1) (the CompleteP vs Complete(d)P question), then sequence length → ∞
         (listed as uncovered), then groups, heads and experts.
-   5. **Is the parameterization unique? (cheap; first).** The solver's answer is unique by construction, because
-      its priority order breaks ties. Certify per graph which exponents the stability and maximal-update
-      constraints fix on their own, up to the abc gauge (an LP dual certificate). List the free directions that the
-      order resolves, and report them as undetermined (CLAUDE.md "Theory-only engine").
+   5. ~~Is the parameterization unique?~~ (done, `docs/done.md`). Follow-ups: "P0.7.5 follow-ups" below.
    6. **O(1) constants from the limit.** Exponents cannot settle per-group lr constants (open question:
       ~5x spread), unit-scaling constants, or constants such as GQA's.
       - Once 7.2 and 7.3 land, each primitive's step-1 (and step-T) limit is an explicit Gaussian-expectation
@@ -195,21 +125,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    (schedule-free on the sphere, `CurvatureFeedback`) are the user's decision. Runs after `frontier-arch` merges;
    items touching cloud wave-1 files (`docs/cloud_tasks.md`) wait for those PRs.
 
-- ~~Frozen (non-trained) parameters~~ (done 2026-10-02: `Param.trainable` / `Graph.freeze`, frontend reads
-  requires_grad; findings 2026-10-02 "Frozen parameters"). ~~Pretrained frozen parameters~~ (done 2026-10-02:
-  `Graph.freeze(pretrained=True | optimizer)`, `trace(pretrained=...)`; findings 2026-10-02 "Pretrained frozen
-  parameters"). Open:
-  - ~~Solver order for representative blocks~~ (done 2026-10-02: a stream's change is maximised before the block
-    that reads it, `solve._objective_order`; findings 2026-10-02 "Unrolled maximality order").
-  - ~~Re-run the LoRA experiments on GPU~~ (done 2026-10-03: adapter rules are unchanged by the pretrained
-    declaration, so results are identical; the +0.21 lr-free gap is not the frozen base; findings 2026-10-03).
-    Next: the engine gives A init std n^-1 (fixed fan-out, the readout geometry), while reference LoRA uses
-    n^-1/2. Test whether this starves the adapter path early: a coordinate check at 100+ steps, and the same runs
-    with A at Kaiming init. If it does, find what the theory misses rather than overriding A's init.
+- **Frozen / pretrained parameters: open** (done parts in `docs/done.md`):
+  - LoRA's A init: the engine gives std n^-1 (fixed fan-out, the readout geometry), reference LoRA n^-1/2. Test
+    whether this starves the adapter path early: a coordinate check at 100+ steps, and the same runs with A at
+    Kaiming init. If it does, find what the theory misses rather than overriding A's init.
   - The last block's c_out adapter (A and B) changes ~n^-1 slower than predicted in every LoRA arm, including the
     fully trained muP null (coordinate checks, findings 2026-10-02): unexplained.
-  - ~~`solve.MAX_STREAM_ITERATIONS` = 20 can stop a slowly converging stream early~~ (done: 200; the Lean sweep reads
-    the cap from the test; a contrived graph needs ~40 sweeps, `tests/test_stream_sweeps.py`).
   - Free multipliers (`graph.scale(x)` without a factor) are re-derived for a fine-tuning graph although, for a
     pretrained network, they are part of its function: pin them to the pretraining derivation's (none occur in the
     traced models yet).
@@ -218,8 +139,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - The TP limit cannot represent LoRA's adapters: A's CLT init makes A x an O(1) Gaussian fluctuation (LLN limit 0),
     so in the limit the adapters never move. Representing fixed-dim CLT outputs as random variables would close it.
 
-- **Dropout** (done 2026-10-03: `primitives/dropout.py`, noise channels via `rules.noise_assumptions`,
-  `Derivation.noise_ratio` / `noise_target`; findings 2026-10-03 "Dropout scaling derived"). Open:
+- **Dropout: open** (the primitive is done, `docs/done.md`):
   - frontend: trace `nn.Dropout` / `F.dropout` (p > 0) and drop-path as dropout ops instead of the identity (traced
     graphs then gain noise reporting; their rules do not change at a constant rate);
   - the TP limit (`Primitive.limit`) and nondegeneracy rows for dropout graphs;
@@ -228,12 +148,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     the stream's ratio;
   - attention-probability dropout (mask on the softmax output: its noise averages over keys) and its seq-length
     rule.
-- ~~**P0.7.5 Is the parameterization unique?**~~ (done 2026-10-03: `tensor_engine/uniqueness.py` (`report`,
-  `undetermined`), uniqueness certificates in `claims/solver_certificates.py`, Lean `uniqueness_certificate` +
-  `Solver.<Name>.unique` for 10 derivations; draft findings `docs/findings_uniqueness_draft.md`). Answer: no. Face
-  uniqueness holds but is vacuous (every reported exponent is an objective), and order independence fails in every
-  single-axis solve. Width: a rescaling gauge between consecutive layers (upstream first = "hidden tensors Θ(1)").
-  Depth: α = 1 vs α = ½ is the order block-mu-before-multiplier ("blocks not lazy"). Open:
+- **P0.7.5 follow-ups** (uniqueness certificates done, `docs/done.md`; the order decides hidden-tensor scale and α):
   - state both implicit desiderata explicitly (nondegeneracy lower bounds; branch non-laziness) and re-certify;
   - `derive` should flag undetermined objectives (or record the order's choice in `Derivation.stated`);
   - explain GQA's determined attention multiplier on depth alone, and nGPT's bounded `sigma[unembed]` width
@@ -246,12 +161,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval).
-   - The anytime gap to per-length tuned cosine grows with T (≈0 at 2k, 0.008–0.015 at 8k) because the
-     decay exponent should equal gamma, the horizon exponent of the tuned peak lr. gamma is a landscape
-     quantity, estimated ~0.36 vs the engine's 1/2.
-   - Running: the alpha sweep (`anytime_alpha.py`) and the gamma measurement (`peak_horizon.py`).
-   - If confirmed: `sde` reports the D exponent as undetermined / a measured structural input (also in
-     the fixed-horizon rule lr ~ sqrt(B) D^-gamma), and anytime uses alpha = gamma.
+   - The anytime gap to per-length tuned cosine grows with T (≈0 at 2k, 0.008–0.015 at 8k). gamma, the horizon
+     exponent of the tuned peak lr, is ≈ 0.36 (2 seeds) vs the engine's 1/2, but the noisy-quadratic prediction
+     "decay exponent = gamma" is falsified at that value (`docs/done.md`). Why is open: the averaging, the switch
+     transient, gamma varying with T (cloud task T6).
+   - Still to decide: whether `sde` reports the D exponent as undetermined / a measured structural input (also in
+     the fixed-horizon rule lr ~ sqrt(B) D^-gamma).
    - Then: how to measure gamma online from the run itself (structural probe), so it stays lr-free.
 8. **Rerun key pre-fix results with 3 seeds** (everything before commit dc7c72e had embeddings at
    1/sqrt(V)): geometry presets, calculus-derived transfer (incl. SOAP's measured spread), per-group
@@ -263,9 +178,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay)
     are superseded by the anytime recipe. Revisit only if the anytime recipe fails somewhere.
 11a. **Confinement detector follow-ups** (findings 2026-10-02 exact null; 2026-10-03 derived schedule):
-    - Done 2026-10-03: window 3 filter memories, a check per memory, first window after one memory
-      (`walk.confinement_schedule`); it fires at different steps (70-320) across tasks, widths, batch modes and
-      start angles, never at its first check except with a start angle 10x the default (findings). Settling delay removed.
     - **Adam's early-step preconditioner** (the null takes the preconditioner statistics as constant; its first ~10 steps
       are sign-like): the window from step 0 moves 1.75% less than the null for the Adam head. Model it in the
       transform's rule (the calculus), then the first window may start at step 0 (first check 3 m = 60, not 80).
@@ -366,23 +278,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     `calculus.DAMPING_ABOVE_ROUNDOFF` on two-sided rank-one `Rotated`. Open: a dtype-aware damping floor in the
     executor relative to ||G||_F (a numerical constant, not a fitted one; a clean floor needs ~sqrt(n) u ||G||_F,
     which starts to damp genuine dense coordinates near n ~ 4096 in float32): decide with evidence.
-
-## Done (recent)
-
-- Optimizer calculus.
-- Hardening:
-  - conformance tests;
-  - attention backward fix;
-  - embedding-constant fix;
-  - batch rules from the calculus.
-- Honest confinement detector; derived noise walk; one param-group builder.
-- Confinement detector's schedule derived from the walk (2026-10-03; findings): window, cadence, first check; fires at
-  different steps across conditions; validated on the shipped path.
-- Confinement detector's null derived exactly (2026-10-02): the executed walk on each matrix's sphere,
-  per-matrix ratios with inverse-variance weights, the null sd from each matrix's own spread, Muon's
-  correlation map measured at the matrix's shape (findings).
-- Formalization round 1: about 150 theorems, LP certificates, differential tests.
-- Sigmoid rule fix.
 
 ## Open questions (not tasks yet)
 

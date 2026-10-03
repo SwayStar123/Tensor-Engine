@@ -191,7 +191,7 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the
   reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
   order has x* as its lexicographic maximum with the same values. Not covered: the alternatives' optimality for their
-  orders (verified in Python only) and their effects (`evaluate`). Findings: docs/findings_uniqueness_draft.md
+  orders (verified in Python only) and their effects (`evaluate`). Findings: docs/findings.md (2026-10-03, uniqueness)
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
