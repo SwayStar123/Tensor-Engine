@@ -208,7 +208,8 @@ def test_softmax_backward_second_moment_against_autograd():
         for k in range(q + 1):
             predicted = sigma ** 2 * P[q, k] ** 2 * (1 - 2 * P[q, k] + energy)
             assert float(dS[:, q, k].pow(2).mean()) == pytest.approx(float(predicted), rel=0.05, abs=1e-6)
-        assert float(dS[:, q, q + 1:].abs().max()) == 0.0               # masked scores get no gradient
+        if q < T - 1:
+            assert float(dS[:, q, q + 1:].abs().max()) == 0.0           # masked scores get no gradient
 
 
 def test_the_constants_row_moments_match_the_exact_cases():
