@@ -67,6 +67,7 @@ def lp0 : Certificate where
     ⟨[(9, (-1)), (17, 1)], 0⟩  -- 53: h0's own change is not below its init scale
   ]
   pins := []
+  loss := [3, 10, 18]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, 0, 0, 0, (-1/2), 0, (-1), 0, 0, 0, (-1/2), 0, (-1)]
   steps := [
     ⟨28, [(2, 1), (3, 1), (52, 1)]⟩,  -- max sigma[W_in] = 0

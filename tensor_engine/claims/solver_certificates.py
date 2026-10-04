@@ -14,11 +14,15 @@ the solution. It does not rebuild the LPs itself, so the certificate is about ex
 `verify` checks a certificate in exact `Fraction` arithmetic, the same check as Lean's `Solver.check`
 (formal/TensorEngine/Proofs/Solver/Check.lean). `envelope_rules` / `verify_envelope` (claim
 `envelope_certificate`): every mu / alpha rule `derive` reports as an `Envelope` reproduces the certified optimum
-of its variable at every solve (as Lean's `Solver.envelopeOk`). `certify_uniqueness` / `verify_uniqueness` (claim
-`uniqueness_certificate`, analysis in `tensor_engine/uniqueness.py`): which objectives the constraints determine
-(duals with only the pins fixed), which the priority order decides (an alternative point beating x*, a recession
-direction if unbounded alone) and bounds on every reported quantity over the lexicographic optimal face, checked as
-Lean's `Solver.uniqueOk`. `render_lean_file` renders the certificates, envelope rules and uniqueness data of one
+of its variable at every solve (as Lean's `Solver.envelopeOk`). The uniqueness certificate (claim
+`uniqueness_certificate`, analysis in `tensor_engine/uniqueness.py`, checked as Lean's `Solver.uniqueOk`) says that the
+solve is order independent up to gauge: proof trees (dual multipliers at the leaves, Farkas certificates at empty
+cases, case splits over a desideratum's alternatives) that bound each objective by x* with only the pins and a minimal
+set of pivots fixed, the symmetry directions that move each pivot (the gauge), the witnesses of any choices (trade-offs
+the constraints do not decide), and bounds on every reported quantity over the lexicographic optimal face. A solve's
+`desiderata` (nondegenerate reads, non-lazy tensors: disjunctions) enter as rows with their alternatives, relaxed by the
+level x* is held to when the desideratum is forced to fail (`Certificate.levels`). `render_lean_file` renders the
+certificates, envelope rules and uniqueness data of one
 derivation; the kernel evaluates the checkers on them (`decide +kernel`, no extra axiom). The checker's own negative
 controls are in Check.lean (rejected in Python for each derivation by `_uniqueness_controls`).
 
@@ -59,6 +63,7 @@ class LexSolve:
     pinned: dict[Var, Fraction]
     solution: dict[Var, Fraction]
     desiderata: tuple = ()  # the `solve.Desideratum`s of the derivation's final solve (`capture` fills them in)
+    loss: tuple = ()        # names of the tensors the loss reads (`capture` fills them in)
 
 
 @dataclass
@@ -79,6 +84,8 @@ class Certificate:
     disjunction_whys: list[str] = field(default_factory=list)
     # rows built from the previous solve's exact scales (`solve.Frozen`): a symmetry of the derivation moves them
     frozen: list[int] = field(default_factory=list)
+    # the bound variables of the tensors the loss reads: a symmetry of the derivation does not move them (the loss would)
+    loss: list[int] = field(default_factory=list)
 
     @property
     def order(self) -> list[int]:
@@ -117,8 +124,10 @@ def capture(run) -> list[LexSolve]:
             axis = call.axis if isinstance(call.axis, str) else tuple(sorted(call.axis.items()))
             seen.setdefault((axis, tuple(call.pinned.items()), tuple(call.order), tuple(call.solution.items())), call)
     final = state["derivation"].desiderata
+    loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
     for call in seen.values():
         call.desiderata = final        # the requirements the solve's feasible set must also satisfy
+        call.loss = loss
     return list(seen.values())
 
 
@@ -355,8 +364,9 @@ def certify(call: LexSolve, label: str) -> Certificate:
         steps.append((t, y))
         prefix[t] = fixed[t]
     frozen = [r for r, (_, why) in enumerate(call.rows) if isinstance(why, solve.Frozen)]
+    loss = [i for i, v in enumerate(call.variables) if v.owner in call.loss and v.kind not in ("sigma", "mu", "alpha")]
     return Certificate(label, [_name(v) for v in call.variables], [str(why) for _, why in call.rows] + plain_whys, rows,
-                       pins, point, steps, disjunctions, levels, reasons, frozen)
+                       pins, point, steps, disjunctions, levels, reasons, frozen, loss)
 
 
 def verify(cert: Certificate) -> list[str]:
@@ -536,10 +546,12 @@ def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
             value = sum(c * g.dir[i] for i, c in form.items())
             if value > 0 or (len(form) >= 2 and r not in cert.frozen and value != 0):
                 problems.append(f"{what}: row {r} ({cert.whys[r]}) not kept")
-        if any(g.dir[j] != 0 for j in pins | {q for q in u.pivots if q != g.pivot}):
-            problems.append(f"{what}: moves a pin or another pivot")
+        if any(g.dir[j] != 0 for j in pins | set(cert.loss) | {q for q in u.pivots if q != g.pivot}):
+            problems.append(f"{what}: moves a pin, another pivot or the tensors the loss reads")
         if not g.dir[g.pivot] < 0:
             problems.append(f"{what}: does not lower the pivot")
+        if not any(g.dir[i] > 0 for i in cert.order):
+            problems.append(f"{what}: raises no objective (no compensation)")
         for k, d in enumerate(ds):
             if not any(_holds(r, x) and sum(c * g.dir[i] for i, c in r[0].items()) <= 0 for r in d):
                 problems.append(f"{what}: no alternative of disjunction {k} is kept")
@@ -595,6 +607,8 @@ def _lean_cert(cert: Certificate, call: LexSolve) -> str:
     lines.append(f"  pins := [{', '.join(str(i) for i in cert.pins)}]")
     if cert.frozen:
         lines.append(f"  frozen := {cert.frozen}")
+    if cert.loss:
+        lines.append(f"  loss := {cert.loss}")
     lines.append("  point := [" + ", ".join(_q(v) for v in cert.point) + "]")
     lines.append("  steps := [")
     for k, (t, dual) in enumerate(cert.steps):

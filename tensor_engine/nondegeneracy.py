@@ -49,7 +49,7 @@ from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
 # Row classes, easiest to witness first; the penalty of a row in the dual re-solve.
 PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "grown": 20,
-           "stream": 50}
+           "stream": 50, "desideratum": 100}
 
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
 _STREAM = re.compile(r"^change of stream (.*)$")
@@ -471,6 +471,9 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     for k, call in enumerate(calls):
         cert = sc.certify(call, f"lp{k}")
         infos = _row_infos(call, builds[id(call.rows)])
+        # the rows after the engine's own: the solver's single-alternative desiderata (`Assumptions.desiderata`)
+        infos += [RowInfo(r, cert.whys[r], "desideratum", None, None, None, None, False)
+                  for r in range(len(infos), len(cert.rows))]
         weights = [penalty[info.cls] for info in infos]
         fixed = {i: cert.point[i] for i in cert.pins}
         steps, found = [], {}
@@ -518,6 +521,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     """(status, basis) of a witness row, from the attainment table (`attains_table`; the row's direction is
     "forward" for init rows, "delta" for training rows). Status:
     "target":      a stability row (``scale <= 1`` itself; its terms are separate rows);
+    "desideratum": a stated requirement of the solver (nondegenerate reads, non-lazy tensors), not a bound of the scales;
     "requirement": a rule's own bound (e.g. the residual depth sum at init); attained iff the bounded quantity is;
     "assumption":  attained only under a named structural assumption (stream rows: depth coherence);
     "attained":    a cited claim term is exact or has a lower-bound claim (cited terms are alternatives);
@@ -530,6 +534,8 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     direction = "forward" if row.init else "delta"
     found = [(ref, value) for ref in row.cited for value in _entries(table, row, direction, ref)]
     reasons = [f"{ref.claim}#{ref.term}: {detail}" for ref, (how, detail) in found if how == "upper_only"]
+    if row.cls == "desideratum":
+        return "desideratum", [row.why]
     if row.cls == "requirement":
         return "requirement", [f"{ref.claim}#{ref.term}" for ref in row.cited]
     if row.assumption:

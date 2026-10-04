@@ -80,6 +80,15 @@ class Infeasible(DerivationError):
     """No point satisfies the rows (with the pins)."""
 
 
+class Unbounded(DerivationError):
+    """A maximised objective has no upper bound over the rows: it does not affect any constrained tensor. ``ray``: the
+    variables a direction of unbounded increase moves."""
+
+    def __init__(self, message: str, ray: frozenset = frozenset()):
+        super().__init__(message)
+        self.ray = ray
+
+
 class Frozen(str):
     """The reason of an LP row built from the exact forward scales of the previous solve (`ctx.exact`: a norm passes on
     its input's relative change): its constants are the scales of the tensors at x*, so a rescaling that moves such a
@@ -135,10 +144,11 @@ class Derivation:
     derived_with: tuple = ()
     # the names of the tensors read through a saturating op, which `degenerate` checks, and (built on first use,
     # `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
-    reads: tuple[str, ...] = ()
+    reads: tuple[str, ...] | None = None
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
+    uniqueness_report: object = field(default=None, repr=False, compare=False)
 
     @property
     def desiderata(self) -> tuple[Desideratum, ...]:
@@ -172,11 +182,35 @@ class Derivation:
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
 
+    def uniqueness(self):
+        """The uniqueness analysis of this derivation (`uniqueness.report`, computed on first use: it re-runs the final
+        solve's linear programs): which objectives the constraints determine, the gauge that remains (certified
+        symmetry directions) and the choices the priority order makes."""
+        if self.uniqueness_report is None:
+            from . import uniqueness       # (it imports this module)
+            self.uniqueness_report = uniqueness.report(self)
+        return self.uniqueness_report
+
+    def undetermined(self):
+        """The choices the priority order made that the constraints, the desiderata included, do not: trade-offs
+        (`uniqueness.Tradeoff`) between an objective lowered and one raised. Empty: the derivation is order independent
+        up to the gauge on every axis."""
+        return self.uniqueness().undetermined()
+
+    def gauge(self):
+        """The rescaling symmetries the derivation fixes by convention (`uniqueness.GaugeDirection` per axis): the
+        upstream-most scale of each is set at its largest allowed value."""
+        return self.uniqueness().gauge()
+
     def degenerate(self) -> dict[str, Mono]:
         """Tensors read through a saturating op (an op whose rule requires the input to be O(1)) whose init scale
         is below Theta(1) on some axis: the nonlinearity is linearised there. Entries: the init scale. Empty for a
         derived parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
-        return {t: self.forward[t] for t in self.reads if not ONE.le(self.forward[t])}
+        reads = self.reads
+        if reads is None:       # an evaluated parameterization (`evaluate`): read the structure off the graph
+            zero = {name for name, p in self.graph.params.items() if p.zero_init}
+            reads = self.reads = _build(self.graph, resolve_assumptions(self.graph, self.assumptions), {}, zero, {})[2]
+        return {t: self.forward[t] for t in reads if not ONE.le(self.forward[t])}
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
@@ -545,7 +579,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         previous = i
         status = _run(model)
         if status == highspy.HighsModelStatus.kUnbounded:
-            raise DerivationError(f"[{axis}] {v} is unbounded: it does not affect any constrained tensor")
+            raise Unbounded(f"[{axis}] {v} is unbounded: it does not affect any constrained tensor",
+                            _ray(model, variables))
         if status != highspy.HighsModelStatus.kOptimal:
             raise Infeasible(f"[{axis}] no stable parameterization exists: {model.modelStatusToString(status)}")
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
@@ -592,8 +627,17 @@ def _split(rows, variables, order, axis, pinned, pending: list[Desideratum], bud
     if budget[0] < 0:
         raise DerivationError("the case split over the desiderata's alternatives is too large")
     point: list = []
-    solution = _lexicographic_max(rows + plain, variables, order, axis, pinned, point)
-    split = next((d for d in choices if not _holds(d, variables, point, axis)), None)
+    try:
+        solution = _lexicographic_max(rows + plain, variables, order, axis, pinned, point)
+        split = next((d for d in choices if not _holds(d, variables, point, axis)), None)
+    except Unbounded as unbounded:
+        if not choices:
+            raise
+        # an alternative may bound it (the union is unbounded only if every piece is): split on a desideratum that reads
+        # a variable the unbounded direction moves
+        solution = None
+        split = next((d for d in choices if any(v in unbounded.ray for alt in d.alternatives for v, _ in alt.coeffs)),
+                     choices[0])
     if split is None:
         return solution
     rest = [d for d in choices if d is not split]
@@ -609,6 +653,16 @@ def _split(rows, variables, order, axis, pinned, pending: list[Desideratum], bud
     if best is None:
         raise Infeasible(f"[{axis}] no alternative of the desideratum '{split.why}' is attainable")
     return best[1]
+
+
+def _ray(model: highspy.Highs, variables: list[Var]) -> frozenset:
+    """The variables moved by a direction along which the objective is unbounded (solved again without presolve, which
+    HiGHS needs to return a ray)."""
+    model.setOptionValue("presolve", "off")
+    model.run()
+    model.setOptionValue("presolve", "choose")
+    _, has_ray, ray = model.getPrimalRay()
+    return frozenset(v for v, x in zip(variables, ray) if abs(x) > 1e-9) if has_ray else frozenset()
 
 
 def _run(model: highspy.Highs) -> highspy.HighsModelStatus:
@@ -719,6 +773,10 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
                                 couplings=True, pinned_factors=pinned_factors)
             derivation.pretraining = pretraining
             derivation.derived_with = derived_with
+            applies = {"nondegenerate": bool(derivation.reads),
+                       "non_lazy": any(derivation.delta[t.name] is not None for t in graph.tensors.values()
+                                       if t.producer is not None and not _in_stream(t.producer))}
+            derivation.stated += tuple(STATED_DESIDERATA[f] for f in assumptions.desiderata if applies[f])
             return derivation
         known = dict(derivation.forward)
     raise DerivationError(f"forward scales did not settle between solves; last issues: {derivation.issues}")

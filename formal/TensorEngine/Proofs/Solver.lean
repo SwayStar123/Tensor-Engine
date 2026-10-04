@@ -346,7 +346,7 @@ lemma uniqueOk_sound (u : Uniqueness) (hu : uniqueOk u = true) : u.Sound := by
     have h := List.all_eq_true.mp hgauge g hg
     simp only [gaugeOk, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq, beq_iff_eq,
       Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true] at h
-    obtain ⟨⟨⟨⟨hrows, hpins⟩, hpiv⟩, hneg⟩, hdj⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨hrows, hpins⟩, hloss⟩, hpiv⟩, hneg⟩, hcomp⟩, hdj⟩ := h
     have hrow : ∀ i < u.lp.rows.length, evalR (row u.lp.rows i).form (fun j => ((pointAt g.dir j : ℚ) : ℝ)) ≤ 0 := by
       intro i hi
       rw [evalR_cast]
@@ -368,7 +368,9 @@ lemma uniqueOk_sound (u : Uniqueness) (hu : uniqueOk u = true) : u.Sound := by
           rw [evalR_cast]
           exact_mod_cast hr2
         nlinarith
-    refine ⟨hfeas, fun t ht j hj hne => ?_, by exact_mod_cast hneg, fun i hi h2 hnf => ?_⟩
+    obtain ⟨c, hc, hcpos⟩ := hcomp
+    refine ⟨hfeas, fun t ht j hj hne => ?_, by exact_mod_cast hneg, ⟨c, hc, by exact_mod_cast hcpos⟩,
+      fun j hj => by simpa using hloss j hj, fun i hi h2 hnf => ?_⟩
     · have : pointAt g.dir j = 0 := by
         rcases List.mem_append.mp hj with hj | hj
         · exact hpins j hj

@@ -271,9 +271,12 @@ class Space:
 # ----- gauge directions ---------------------------------------------------------------------------------
 
 def _direction(space: Space, pivots: list[int], p: int) -> list[Fraction] | None:
-    """A symmetry that moves pivot ``p``: zero on the pins and the other pivots, negative on ``p``, every row with two
-    or more variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack), one
-    alternative of every disjunction that holds at x* kept, and the smallest l1 norm. None if there is none."""
+    """A symmetry that moves pivot ``p``: zero on the pins, the other pivots and the bound variables of the tensors the
+    loss reads (the loss would see them), negative on ``p``, positive on some
+    other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
+    variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows built
+    from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds at x* kept,
+    and the smallest l1 norm. None if there is none."""
     n, cert, x = space.n, space.cert, space.x
     held = [[row for row in d if sc._holds(row, x)] for d in cert.disjunctions]
     rows: list[Row] = []
@@ -288,21 +291,27 @@ def _direction(space: Space, pivots: list[int], p: int) -> list[Fraction] | None
     for alternatives in held:       # every alternative that holds at x* is kept: sufficient, and mostly necessary
         for form, _ in alternatives:
             rows.append((split(form), Fraction(0)))
-    for i in list(cert.pins) + [k for k in pivots if k != p]:
+    fixed_zero = list(cert.pins) + list(cert.loss) + [k for k in pivots if k != p]
+    for i in fixed_zero:
         rows += [(split({i: Fraction(1)}), Fraction(0)), (split({i: Fraction(-1)}), Fraction(0))]
     rows += [(split({p: Fraction(1)}), Fraction(-1)), (split({p: Fraction(-1)}), Fraction(1))]
     rows += [({k: Fraction(-1)}, Fraction(0)) for k in range(2 * n)]
-    result = Polyhedron(rows, 2 * n).maximize({k: -1.0 for k in range(2 * n)})
-    if not result.optimal:
-        return None
-    d = [sc._rational(result.x[i] - result.x[n + i]) for i in range(n)]
-    fixed_zero = list(cert.pins) + [k for k in pivots if k != p]
-    ok = d[p] < 0 and all(d[i] == 0 for i in fixed_zero)
-    ok = ok and all((sum(c * d[i] for i, c in form.items()) == 0) if len(form) >= 2 and r not in cert.frozen
-                    else (sum(c * d[i] for i, c in form.items()) <= 0) for r, (form, _) in enumerate(cert.rows))
-    ok = ok and all(any(sum(c * d[i] for i, c in form.items()) <= 0 for form, _ in alternatives)
-                    for alternatives in held)
-    return d if ok else None
+    for partner in cert.order:
+        if partner == p or partner in fixed_zero or partner in cert.loss:
+            continue
+        compensated = rows + [(split({partner: Fraction(-1)}), Fraction(-1, 64))]
+        result = Polyhedron(compensated, 2 * n).maximize({k: -1.0 for k in range(2 * n)})
+        if not result.optimal:
+            continue
+        d = [sc._rational(result.x[i] - result.x[n + i]) for i in range(n)]
+        ok = d[p] < 0 and d[partner] > 0 and all(d[i] == 0 for i in fixed_zero)
+        ok = ok and all((sum(c * d[i] for i, c in form.items()) == 0) if len(form) >= 2 and r not in cert.frozen
+                        else (sum(c * d[i] for i, c in form.items()) <= 0) for r, (form, _) in enumerate(cert.rows))
+        ok = ok and all(any(sum(c * d[i] for i, c in form.items()) <= 0 for form, _ in alternatives)
+                        for alternatives in held)
+        if ok:
+            return d
+    return None
 
 
 # ----- the analysis ------------------------------------------------------------------------------------

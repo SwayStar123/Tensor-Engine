@@ -39,6 +39,8 @@ structure Certificate where
   /-- Rows built from the previous solve's exact scales (a norm's input scale): a symmetry of the derivation moves
   them (`gaugeOk` does not ask them to stay exact); `check` ignores this. -/
   frozen : List Nat := []
+  /-- The bound variables of the tensors the loss reads: a symmetry of the derivation does not move them. -/
+  loss : List Nat := []
 
 /-- `x*` as a function of the variable index. -/
 def Certificate.at (c : Certificate) (i : Nat) : Rat := c.point.getD i 0
@@ -227,16 +229,17 @@ def bndOk (u : Uniqueness) (b : Bnd) : Bool :=
   proofOk u.disjunctions u.lp.at (u.lp.pins ++ b.extra) b.form (u.disjunctions.length + 2) u.lp.rows b.proof
 
 /-- The direction keeps every row (`form · d ≤ 0`, exactly `= 0` for a row of two or more variables that is not
-`frozen`), moves no pin and no other pivot, lowers its pivot, and keeps one alternative of every disjunction that holds
+`frozen`), moves no pin, no other pivot and none of the tensors the loss reads (`loss`), lowers its pivot and raises some objective (it is compensated), and keeps one alternative of every disjunction that holds
 at `x*`. -/
 def gaugeOk (u : Uniqueness) (g : Gauge) : Bool :=
   (List.range u.lp.rows.length).all (fun i =>
       decide (eval (row u.lp.rows i).form (pointAt g.dir) ≤ 0) &&
       (decide ((row u.lp.rows i).form.length < 2) || u.lp.frozen.contains i ||
         decide (eval (row u.lp.rows i).form (pointAt g.dir) = 0))) &&
-    u.lp.pins.all (fun j => pointAt g.dir j == 0) &&
+    u.lp.pins.all (fun j => pointAt g.dir j == 0) && u.lp.loss.all (fun j => pointAt g.dir j == 0) &&
     u.pivots.all (fun j => j == g.pivot || pointAt g.dir j == 0) &&
     decide (pointAt g.dir g.pivot < 0) &&
+    u.lp.order.any (fun i => decide (0 < pointAt g.dir i)) &&
     u.disjunctions.all (fun d => d.any (fun r => holdsAt r u.lp.at && decide (eval r.form (pointAt g.dir) ≤ 0)))
 
 /-- The point is in `S`, agrees with `x*` on the pins and the other pivots, raises `partner` and lowers `pivot`. -/
@@ -310,7 +313,7 @@ def Uniqueness.Sound (u : Uniqueness) : Prop :=
   -- of two or more variables that is not frozen keeps its slack exactly
   (∀ g ∈ u.gauge, (∀ t : ℝ, 0 ≤ t → FeasibleS u (fun i => xs i + t * ((pointAt g.dir i : ℚ) : ℝ))) ∧
       (∀ t : ℝ, 0 ≤ t → ∀ j ∈ u.lp.pins ++ u.pivots, j ≠ g.pivot → xs j + t * ((pointAt g.dir j : ℚ) : ℝ) = xs j) ∧
-      pointAt g.dir g.pivot < 0 ∧
+      pointAt g.dir g.pivot < 0 ∧ (∃ i ∈ u.lp.order, 0 < pointAt g.dir i) ∧ (∀ j ∈ u.lp.loss, pointAt g.dir j = 0) ∧
       (∀ i < u.lp.rows.length, 2 ≤ (row u.lp.rows i).form.length → i ∉ u.lp.frozen →
         evalR (row u.lp.rows i).form (fun j => ((pointAt g.dir j : ℚ) : ℝ)) = 0)) ∧
   -- a trade-off: a point of S agreeing with x* on the pins and the other pivots, raising its partner and lowering its

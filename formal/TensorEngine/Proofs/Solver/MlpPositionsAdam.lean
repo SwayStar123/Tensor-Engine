@@ -50,6 +50,7 @@ def lp0 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := []
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
     ⟨17, [(3, 1), (36, 1)]⟩,  -- max sigma[W_in] = 0
@@ -103,6 +104,7 @@ def lp1 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := []
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
   steps := [
     ⟨17, [(3, 1), (36, 1)]⟩,  -- max sigma[W_in] = 0
@@ -156,6 +158,7 @@ def lp2 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -206,6 +209,7 @@ def lp3 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -256,6 +260,7 @@ def lp4 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-9/16), 0, (-9/16), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -306,6 +311,7 @@ def lp5 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-5/8), 0, (-5/8), (-9/16), 0, (-9/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -356,6 +362,7 @@ def lp6 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -406,6 +413,7 @@ def lp7 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-3/2), 0, (-3/2), (-1), 0, (-2)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -456,6 +464,7 @@ def lp8 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-23/16), 0, (-23/16), (-1), 0, (-2)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -506,6 +515,7 @@ def lp9 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1), 0, 0, (-25/16), 0, (-25/16), (-1), 0, (-2)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -556,6 +566,7 @@ def lp10 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-17/16), 0, 0, (-13/8), 0, (-13/8), (-17/16), 0, (-17/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -606,6 +617,7 @@ def lp11 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-15/16), 0, 0, (-11/8), 0, (-11/8), (-15/16), 0, (-15/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -656,6 +668,7 @@ def lp12 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-7/2), 0, (-7/2), (-2), 0, (-4)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -706,6 +719,7 @@ def lp13 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-55/16), 0, (-55/16), (-2), 0, (-4)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -756,6 +770,7 @@ def lp14 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-2), 0, 0, (-57/16), 0, (-57/16), (-2), 0, (-4)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -806,6 +821,7 @@ def lp15 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-33/16), 0, 0, (-29/8), 0, (-29/8), (-33/16), 0, (-33/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -856,6 +872,7 @@ def lp16 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-31/16), 0, 0, (-27/8), 0, (-27/8), (-31/16), 0, (-31/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -906,6 +923,7 @@ def lp17 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -956,6 +974,7 @@ def lp18 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1006,6 +1025,7 @@ def lp19 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1056,6 +1076,7 @@ def lp20 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1106,6 +1127,7 @@ def lp21 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1156,6 +1178,7 @@ def lp22 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1206,6 +1229,7 @@ def lp23 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1256,6 +1280,7 @@ def lp24 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1/2), 0, (-1/2), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1306,6 +1331,7 @@ def lp25 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-9/16), 0, 0, (-9/16), 0, (-9/16), (-9/16), 0, (-9/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1356,6 +1382,7 @@ def lp26 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-7/16), 0, 0, (-7/16), 0, (-7/16), (-7/16), 0, (-7/8)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1406,6 +1433,7 @@ def lp27 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (-1/2), 0, 0, (-1), 0, (-1), (-1/2), 0, (-1)]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0
@@ -1456,6 +1484,7 @@ def lp28 : Certificate where
     ⟨[(4, (-1)), (17, 1)], 0⟩  -- 36: relu(W_in)'s own change is not below its init scale
   ]
   pins := [17, 16, 18]
+  loss := [1, 5, 10]
   point := [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
   steps := [
     ⟨14, [(2, 1), (3, 1)]⟩,  -- max mu[W_in] = 0

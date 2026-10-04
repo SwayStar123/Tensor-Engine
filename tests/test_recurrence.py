@@ -15,7 +15,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR, bounded_decay
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.geometry import HYPERP
@@ -211,7 +211,11 @@ def test_memory_is_an_axis():
     fixed = derive_for(_kda_graph(erase=False), ADAM)
     assert d.issues == []
     assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=Fraction(1, 2))
-    assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
+    # a 1/T on the values: softmax's normalisation, derived. With the default desiderata the decay gate must also learn
+    # (non-lazy), its Theta(1) change is summed over the memory, and the values pay another 1/T (tests/test_desiderata.py).
+    assert d.params["W_v"].sigma.get("seq") == -2
+    pure = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM, Assumptions(desiderata=()))
+    assert pure.params["W_v"].sigma.get("seq") == -1
 
 
 def test_erasure_requires_beta_k_squared_bounded():
