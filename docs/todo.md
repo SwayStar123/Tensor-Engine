@@ -414,6 +414,21 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      r = 2 worse by 0.018; m = 0 predicts averaging worthless. p ≈ 1 fits both observations but is an inference from
      them, not a measurement;
    - GPU prediction P3 (untested): the best r drifts up with T when α > γ.
+9a. **Gradient noise scale as the lr-free schedule's live input** (2026-10-04). B_noise(t) = tr(PΣ) / (Gᵀ P G), in
+    the optimizer's metric P. It grows as the model fits the data, so it absorbs model size, data difficulty and
+    training progress in one measured quantity: a structural input like a shape, not a fitted constant (also P2.12).
+    - **Hypotheses:**
+      - the confinement switch t0 is where B_noise(t) ≈ B;
+      - the post-switch anytime level is a function of B_noise and DoG's distance estimate (T6's P5);
+      - at a fixed loss, B_noise is width-independent under μP (width enters through the loss reached);
+      - per-group B_noise explains the per-group lr constants (~5x spread);
+      - the averaging power r follows the noise / drift ratio.
+    - **Measurement:** the two-micro-batch estimator (|G_small|² vs |G_big|²) from gradient accumulation, overall and
+      per param group, in the preconditioned metric for Adam / Muon. Log it on the ViT and GPT tasks at widths
+      64-512, 3 seeds.
+    - **Then:** if the first two hypotheses hold, an lr-free schedule driven by B_noise (switch and level), with the
+      calculus mapping B / B_noise to each transform's lr rule (SGD linear below the crossover, sign / Adam / Muon
+      ~ √B). That would replace the detector heuristics and the free level.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay) are superseded
     by the anytime recipe. Their code was removed in the maintenance pass (2026-10-04); the findings entries carry the
