@@ -12,6 +12,15 @@ scan); this file validates what they say against executed torch programs, the TP
   * `test_transpose_reuse_rectangular`: the engine's `TRANSPOSE_REUSE_ACTION` ratio m²/p + m (coherent + CLT) against
     the finite Wishart value for expansion and contraction, and its width exponents (a constant ratio does not change
     exponents: the engine is blind to rho only through constants, which the Lean ratio theorem pins down);
+  * `test_class_adjoint_identity_exact_general_program`: the class-level adjoint identity of `block_class_zdot` on an
+    executed block program with dO != dI (forward use of a dense matrix on a nonlinear input, transposed use on a
+    nonlinear input): sum_j sum_b y~_k x~_t = sum_j sum_a x~_k y~_t to 1e-10;
+  * `test_class_zdot_expansion_activation`: `block_class_zdot_expansion`: the executed head average of the transposed
+    output of U^T act(U 1/√m)/√m converges to d E[ξ act(ξ)] = d E[act'(ξ)] (Gauss-Hermite) for several activations and d,
+    and for the identity it is the engine's coherent term k² fan_in s² = d;
+  * `test_mqa_key_groups_random_limit`: multi-query attention with G key heads (`block_mqa_key_groups`): the executed head
+    average equals the AVERAGE over the G key groups of the conditional limits at their own keys, and its spread across key
+    draws is Var(h)/G (so it shrinks like 1/G but is positive for every fixed G);
   * `test_attention_witness_matches_limit`: `Blocks.attnWit`: m heads of fixed head_dim, two positions, deterministic
     orthogonal inputs; the executed head average of (w − 1/2)² equals the one-head Gaussian expectation (and the
     per-head Gaussian rows are iid N(0, 1)), positive for τ ≠ 0 and 0 for τ = 0 (the theorem's hypothesis τ ≠ 0 is sharp);
@@ -41,7 +50,7 @@ from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
                                   BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_MOMENTS, BLOCK_MQA, BLOCK_RESAMPLE_LAW,
-                                  BLOCK_SQUARE_CASE, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
+                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
                                   BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -51,7 +60,7 @@ D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
        BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
-       BLOCK_MOE_GROUP, BLOCK_MOE_NORM)
+       BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -154,6 +163,57 @@ def test_transpose_reuse_rectangular(m, p):
     assert clt == Mono.of(n=Fraction(1, 2))
 
 
+@pytest.mark.parametrize("d_out,d_in", [(3, 2), (2, 5), (4, 4)])
+def test_class_adjoint_identity_exact_general_program(d_out, d_in):
+    m = 7
+    g = gen(31 * d_out + d_in)
+    w = torch.randn(m * d_out, m * d_in, generator=g, dtype=D)
+    k = 1 / math.sqrt(m * d_in)                                  # the fused factor, used in both orientations
+    x_t = torch.tanh(torch.randn(m, d_in, generator=g, dtype=D))  # forward input: a nonlinear function of earlier blocks
+    forward = (k * (w @ x_t.reshape(-1))).reshape(m, d_out)       # x~ at the forward use (output side, dO channels)
+    y_in = torch.sin(torch.randn(m, d_out, generator=g, dtype=D)) # transposed input of the later use
+    backward = (k * (w.T @ y_in.reshape(-1))).reshape(m, d_in)    # y~ at the transposed use (input side, dI channels)
+    left = (backward * x_t).sum().item()
+    right = (y_in * forward).sum().item()
+    assert left == pytest.approx(right, rel=1e-10, abs=1e-12)
+
+
+def _gauss_expect(f) -> float:
+    nodes, weights = np.polynomial.hermite_e.hermegauss(80)
+    weights = weights / weights.sum()
+    return float(np.sum(weights * f(nodes)))
+
+
+@pytest.mark.parametrize("name,act,dact", [
+    ("identity", lambda x: x, lambda x: np.ones_like(x)),
+    ("tanh", np.tanh, lambda x: 1 - np.tanh(x) ** 2),
+    ("silu", lambda x: x / (1 + np.exp(-x)),
+     lambda x: (1 + np.exp(-x) + x * np.exp(-x)) / (1 + np.exp(-x)) ** 2),
+])
+@pytest.mark.parametrize("d", [1, 3])
+def test_class_zdot_expansion_activation(name, act, dact, d):
+    m, trials = 200, 300
+    g = gen(5 + d)
+    avgs = []
+    for _ in range(trials):
+        u = torch.randn(d * m, m, generator=g, dtype=D)
+        g1 = u @ torch.ones(m, dtype=D) / math.sqrt(m)
+        hidden = torch.from_numpy(act(g1.numpy()))
+        g2 = u.T @ hidden / math.sqrt(m)
+        avgs.append(g2.mean().item())
+    avgs = np.array(avgs)
+    stein = d * _gauss_expect(dact)
+    direct = d * _gauss_expect(lambda x: x * act(x))
+    assert stein == pytest.approx(direct, rel=1e-9)               # Stein: E[xi act] = E[act']
+    se = avgs.std(ddof=1) / math.sqrt(trials)
+    assert abs(avgs.mean() - stein) < 4 * se + 0.02 * abs(stein)   # finite-width bias O(1/m)
+    if name == "identity":
+        # the engine's coherent coefficient k² fan_in s² dy at W = U^T (fan_in m d), k² = 1/m: exactly d at every width
+        k2, fan_in, s2 = 1 / m, m * d, 1.0
+        assert k2 * fan_in * s2 == pytest.approx(d, rel=1e-12)
+        assert abs(avgs.mean() - d) < 4 * se
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # per-head attention at fixed head_dim
 
@@ -200,8 +260,9 @@ def test_attention_witness_matches_limit(dh, tau):
     assert float(((pw0[0, 1, 0, :] - 0.5) ** 2).max()) < 1e-30
 
 
-def test_gqa_shared_keys():
-    gsz, dh, m, tau = 2, 4, 250, 1.5
+@pytest.mark.parametrize("gsz", [2, 3])
+def test_gqa_shared_keys(gsz):
+    dh, m, tau = 4, 250, 1.5
     n = m * gsz * dh
     g = gen(21)
     x = torch.randn(2, n, generator=g, dtype=D)                       # iid N(0, 1) stream vector of each position
@@ -332,6 +393,36 @@ def test_mqa_random_limit():
     # tau = 0: all weights exactly 1/2 whatever the keys
     avg0, _ = _mqa_run(dh, m, 0.0, g)
     assert avg0 < 1e-30
+
+
+@pytest.mark.parametrize("groups", [2, 4])
+def test_mqa_key_groups_random_limit(groups):
+    dh, per, tau = 3, 150, 1.5
+    m = groups * per
+    n = m * dh
+    g = gen(60 + groups)
+    x = torch.zeros(2, m, dh, dtype=D)
+    for p in range(2):
+        x[p, :, p] = math.sqrt(dh)
+    x = x.reshape(2, n)
+    avgs, limits = [], []
+    for _ in range(40):
+        wq = torch.randn(n, n, generator=g, dtype=D)
+        q = (x @ wq.T / math.sqrt(n)).reshape(1, 2, m, dh)
+        keys = []
+        for _grp in range(groups):
+            wk = torch.randn(dh, n, generator=g, dtype=D)
+            keys.append((x @ wk.T / math.sqrt(n)).reshape(2, dh))            # the key array of this group
+        kfull = torch.stack([kk for kk in keys for _ in range(per)], dim=1).reshape(1, 2, m, dh)   # head (grp, i)
+        w = _head_weights(q, kfull.contiguous(), tau)[0, 1, 0, :]
+        avgs.append(((w - 0.5) ** 2).mean().item())
+        limits.append(np.mean([_mqa_conditional_limit(kk, tau, 100000, g) for kk in keys]))
+    avgs, limits = np.array(avgs), np.array(limits)
+    assert np.abs(avgs - limits).max() < 0.025                               # the average of the conditional limits
+    assert limits.std() > 0.01 and avgs.std() > 0.01                         # still random for a fixed number of key heads
+    assert avgs.std() == pytest.approx(limits.std(), rel=0.4)
+    single = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(120)])
+    assert limits.std() == pytest.approx(single.std() / math.sqrt(groups), rel=0.4)   # Var(h) / G
 
 
 @pytest.mark.parametrize("opt_name, lr", [("sgd", 0.5), ("adam", 0.02)])

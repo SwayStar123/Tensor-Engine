@@ -17,6 +17,8 @@ import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Blocks.MoeGroup
 import TensorEngine.Proofs.Blocks.ClassExp
+import TensorEngine.Proofs.Blocks.GqaWit
+import TensorEngine.Proofs.Blocks.MqaG
 
 open MeasureTheory ProbabilityTheory
 
@@ -119,5 +121,14 @@ theorem block_class_zdot_expansion_identity_holds : block_class_zdot_expansion_i
     fun act' hder hb => Blocks.class_exp_zdot_stein d hd act Ca hCa ha act' hder hb,
     Blocks.class_exp_zdot_id d hd,
     fun m hm j => Blocks.ea_engine_mean d hd m hm j⟩
+
+theorem block_gqa_witness_identity_holds : block_gqa_witness_identity := by
+  intro dh hdh τ hτ
+  exact Blocks.gqa_witness hdh hτ
+
+theorem block_mqa_key_groups_identity_holds : block_mqa_key_groups_identity := by
+  intro dh hdh G hG
+  exact ⟨fun S hS B hB ε hε => Blocks.mqaG_cvp hdh hG S hS hB hε,
+    fun τ hτ => Blocks.mqaG_no_deterministic_limit hdh hG hτ⟩
 
 end TensorEngine

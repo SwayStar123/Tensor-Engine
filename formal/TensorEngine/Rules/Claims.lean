@@ -399,6 +399,10 @@ def BLOCK_CLASS_ZDOT_EXPANSION : Claim :=
 def BLOCK_EMBEDDING_EXACT : Claim :=
   { name := "block_embedding_exact", terms := [], constants := [] }
 
+/-- `block_gqa_witness` -/
+def BLOCK_GQA_WITNESS : Claim :=
+  { name := "block_gqa_witness", terms := [], constants := [] }
+
 /-- `block_master_free` -/
 def BLOCK_MASTER_FREE : Claim :=
   { name := "block_master_free", terms := [], constants := [] }
@@ -426,6 +430,10 @@ def BLOCK_MOMENTS : Claim :=
 /-- `block_mqa_conditional_limit` -/
 def BLOCK_MQA : Claim :=
   { name := "block_mqa_conditional_limit", terms := [], constants := [] }
+
+/-- `block_mqa_key_groups` -/
+def BLOCK_MQA_KEY_GROUPS : Claim :=
+  { name := "block_mqa_key_groups", terms := [], constants := [] }
 
 /-- `block_resample_law` -/
 def BLOCK_RESAMPLE_LAW : Claim :=

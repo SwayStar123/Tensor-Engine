@@ -9,6 +9,8 @@ import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Blocks.MoeGroup
 import TensorEngine.Proofs.Blocks.ClassExp
+import TensorEngine.Proofs.Blocks.GqaWit
+import TensorEngine.Proofs.Blocks.MqaG
 
 open MeasureTheory ProbabilityTheory
 
@@ -255,5 +257,29 @@ def block_class_zdot_expansion_identity : Prop :=
       ∫ W, Blocks.bvars (Blocks.expActSpec d hd id) m W 2 j ⟨1, by norm_num⟩ ⟨0, hd⟩
           ∂(Blocks.denseLaw (Blocks.expActSpec d hd id) m)
         = (1 / Real.sqrt ((m * 1 : ℕ) : ℝ)) ^ 2 * (((m * d : ℕ) : ℝ) * 1 ^ 2) * 1)
+
+/-- Grouped-query attention with a fixed group size g = 2 and m groups (H = m), fixed head_dim dh >= 2, two positions, the witness `Blocks.attnWit`: every block has six iid N(0, 1) rows (exactly: normalised sums of disjoint sets of m iid weights, `Blocks.attnRows_law`), read as the position-0 and position-1 queries of head 1 (rows 0, 1), the SHARED keys (rows 2, 3) and the queries of head 2 (rows 4, 5): `Blocks.gqaStat` is the squared distance of the executed softmax weight of position 1 on key 0 from 1/2 (`Blocks.gqaW`). The head-pair statistic (w_1 - 1/2)^2 (w_2 - 1/2)^2 has a DETERMINISTIC limit (`block_master_free`: the head average converges in probability to `blockLimit`), and for every logit scale tau != 0 this limit is STRICTLY larger than the product of the two single-head limits: by independence of the two heads' queries and the keys under the product Gaussian (`Blocks.int_pair`: the pair expectation is the key average of the SQUARE of the conditional mean h(K) of one head's statistic given the keys, the product of the single-head limits is the SQUARE of the key average of h) and h is a nonconstant continuous function of the keys (zero at K = 0, positive at K_0 = e_0, K_1 = 0: `Blocks.hq_not_ae_const`), so E h(K)^2 > (E h(K))^2 (`Blocks.hq_sq_gt`). So the independent-heads prediction (separate keys for every head, as for multi-head attention) is wrong for grouped heads, by a Theta(1) amount. Only the group size 2 is a formal object here: for g > 2 the same pair statistic of two heads of a group has the same limit (the rows of a block are iid whatever g is), but the block program with g query heads is not separately formalised.
+    Used by: validation (tests/test_claims_blocks.py::test_gqa_shared_keys, group sizes 2 and 3): grouped-query attention at fixed head_dim with H = m groups: a nondegenerate Lean witness that the heads of a group are NOT independent in the limit. -/
+def block_gqa_witness_identity : Prop :=
+  ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit dh hdh) m
+        {Wd | ε ≤ |(∑ j, (Blocks.gqaStat τ 0 1 (Blocks.bvars (Blocks.attnWit dh hdh) m Wd 6 j)
+              * Blocks.gqaStat τ 4 5 (Blocks.bvars (Blocks.attnWit dh hdh) m Wd 6 j))) / m
+            - Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (fun r => Blocks.gqaStat τ 0 1 r * Blocks.gqaStat τ 4 5 r)|})
+        Filter.atTop (nhds 0)) ∧
+    Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.gqaStat τ 0 1)
+        * Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.gqaStat τ 4 5)
+      < Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (fun r => Blocks.gqaStat τ 0 1 r * Blocks.gqaStat τ 4 5 r)
+
+/-- Multi-query attention with G key heads, each shared by n query heads (G n heads, m = G n), fixed head_dim dh >= 2 (the witness `Blocks.attnWit` for the heads, G independent key readouts `Blocks.mqaK`, head (g, i) reading the keys of group g). For every bounded measurable statistic S of (the executed block rows of a head, the keys of its group), and n -> infinity with G fixed: the head average converges in probability to the AVERAGE over the G key groups of the conditional limit (the Gaussian expectation over ONE head's row at the group's executed keys, `Blocks.mqaLimG`), with the union-Chebyshev rate G B^2 / (n epsilon^2) (`Blocks.mqaG_cvp`). This is a RANDOM limit: for the head-weight statistic (w - 1/2)^2 and tau != 0 it is not a.e. constant (the limit function of the G key arrays is continuous, zero at the zero keys and positive at the keys K_0 = e_0, K_1 = 0, and the key arrays are iid N(0, 1)), so no constant is the in-probability limit (`Blocks.mqaG_no_deterministic_limit`); its spread is Var(h)/G (not proved), shrinking as the number of key heads grows, so a deterministic limit needs G -> infinity. Heads are assigned to groups in contiguous blocks of equal size n; the number of heads is G n only.
+    Used by: validation (tests/test_claims_blocks.py::test_mqa_key_groups_random_limit): multi-query attention with a FIXED number G > 1 of key heads (`block_mqa_conditional_limit` is G = 1); the grouped-query regime with the number of key heads growing with the width is the deterministic one (`block_gqa_witness`, `block_attention_heads`). -/
+def block_mqa_key_groups_identity : Prop :=
+  ∀ (dh : ℕ) (hdh : 2 ≤ dh) (G : ℕ), 0 < G →
+    (∀ (S : Blocks.MqaStat dh), Measurable (fun x : (Fin 2 → Fin dh → ℝ) × (Fin 6 → Fin dh → ℝ) => S x.1 x.2) →
+      ∀ (B : ℝ), (∀ K r, |S K r| ≤ B) → ∀ ε : ℝ, 0 < ε →
+      Filter.Tendsto (fun n => Blocks.mqaGLaw dh hdh G n
+        {w | ε ≤ |Blocks.mqaGAvg dh hdh G n S w - Blocks.mqaGLim dh hdh G n S w|}) Filter.atTop (nhds 0)) ∧
+    (∀ τ : ℝ, τ ≠ 0 → ¬ ∃ c : ℝ, ∀ ε > 0, Filter.Tendsto (fun n => Blocks.mqaGLaw dh hdh G n
+        {w | ε ≤ |Blocks.mqaGAvg dh hdh G n (Blocks.mqaStat dh τ) w - c|}) Filter.atTop (nhds 0))
 
 end TensorEngine
