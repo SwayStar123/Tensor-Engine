@@ -19,27 +19,43 @@ B_noise = noise / signal.
 
 The first two estimates are unbiased when equal independent microbatches have a
 common mean and covariance; their ratio need not be.  A negative finite-sample
-signal is retained and makes the ratio undefined rather than being clipped.
-`variance` is the delete-one jackknife variance of the ratio, making the sampling
-uncertainty visible.
+signal is retained and makes the ratio infinite rather than being clipped.  A
+parameter missing from a microbatch's gradient is read as having zero gradient
+there.  Signal and noise carry delete-one jackknife variances and their
+covariance (three or more microbatches); `variance` is the first-order
+(delta-method) variance of the ratio built from them, so it stays finite whenever
+the signal is positive.  The `"overall"` entry sums the groups' signals and
+noises, each in its own metric, and has its own jackknife.
 
-The quadratic norm uses the optimizer metric `P`: identity for an unpreconditioned
-group, and `diag(1 / (sqrt(v) + eps))` from Adam's live second-moment state.  A
-caller may supply any positive diagonal metric per parameter. The preconditioner itself is the right metric
-only if the loss curvature roughly matches the preconditioner's inverse (H ∝ P⁻¹). Without that assumption the
-update-space noise scale uses P², i.e. tr(PHPΣ) / (G P H P G) with H = I. Supply a custom metric for that case.  Muon's
+The quadratic norm uses the optimizer metric `P` of each group, read from the
+group's engine transform (`calculus.group_transform`, by structure, not by name):
+identity for SGD, and `diag(1 / (sqrt(v_hat) + eps))` for damped Adam from its live
+second moment (bias-corrected with the optimizer's step count).  A plain torch
+`Adam`/`AdamW` is read the same way, and torch `SGD` is Euclidean.  Every other
+update (Muon, Shampoo, SOAP, Lion, Adafactor, an unrecognised torch optimizer) is
+refused with an error: it is not a fixed diagonal quadratic form, so silently
+using the Euclidean metric would give a wrong `B_noise`.  A caller may choose the
+metric explicitly per group (`metric`: `"identity"`, `"adam"`, a tensor, or a
+parameter-to-diagonal mapping).  The preconditioner itself is the right metric
+only if the loss curvature roughly matches the preconditioner's inverse (H ∝ P⁻¹).
+Without that assumption the update-space noise scale uses P², i.e.
+tr(PHPΣ) / (G P H P G) with H = I.  Supply a custom metric for that case.  Muon's
 orthogonalisation is nonlinear in the gradient and therefore is not a fixed
-quadratic metric; its `B_noise` is explicitly undefined rather than silently
-substituting Euclidean geometry.  The result is emitted per parameter group and
-overall.  This feeds todo P1.9a's proposed noise/signal crossover and schedule
-level; those schedule hypotheses remain hypotheses.
+quadratic metric; its `B_noise` is undefined rather than silently substituting
+Euclidean geometry.  This feeds todo P1.9a's proposed noise/signal crossover and
+schedule level; those schedule hypotheses remain hypotheses.
 
-`OnlineNoiseScale` applies an EWMA with new-observation weight `alpha`.  It
-propagates the jackknife uncertainty as
-`V_t = (1-alpha)² V_(t-1) + alpha² Vhat_t`.  For independent stationary inputs of
-variance `V`, its asymptotic variance is `alpha/(2-alpha) V`.  Serially correlated
-training observations violate that latter simplification, so the recurrence is
-reported rather than claiming extra effective samples.
+`OnlineNoiseScale` does not average the ratio: one estimate with a non-positive
+signal has an infinite ratio, which would poison the average for good.  It keeps
+exponential averages (new-observation weight `alpha`) of the signal, the noise and
+their (co)variances separately, and reports the ratio of the averaged noise to the
+averaged signal.  Each variance is propagated as
+`V_t = (1-alpha)² V_(t-1) + alpha² Vhat_t` (for the signal, the noise and their
+covariance), and `variance` is the delta-method variance of the ratio of the
+averages.  For independent stationary inputs of variance `V` the averages have
+asymptotic variance `alpha/(2-alpha) V`.  Serially correlated training
+observations violate the independence behind the recurrence, so it is a lower
+bound for the uncertainty rather than a claim of extra effective samples.
 
 ## Reuse and position structure
 
@@ -57,7 +73,9 @@ position correlation probe reports the engine's `Beta` exponent `K_eff = K^beta`
 It identifies `K_eff` from the engine's equicorrelated-sum model
 `||sum g||² / mean||g||² = K + K(K-1)/K_eff`: beta is 1 for orthogonal,
 equal-energy uses and 0 for identical aligned uses.  Negative sampled common
-correlation is assigned to the independent endpoint.  This is a measured
+correlation is assigned to the independent endpoint.  This `K_eff = 1/c` (`c` the
+average pairwise correlation) is the sum model's, not the P_eff above: at finite K
+the equicorrelated P_eff is `K / (1 + (K-1)c)`, and both saturate at `1/c` as K grows.  This is a measured
 finite-size assumption, not an extrapolated width law.
 
 ## Attention
@@ -70,14 +88,19 @@ finding modules by architecture or layer name.
 
 ## Matrix-gradient spectra
 
-`muon_effective_rank` is the participation ratio of singular values,
-`(sum_i s_i)² / sum_i s_i²`.  It measures the rank supporting the Orthogonal
-transform's flat-spectrum assumption; it does not alter or fit Muon's transform.
+`muon_effective_rank` is the energy participation ratio of the singular values,
+`(sum_i s_i²)² / sum_i s_i⁴`.  It is the rank `r` of the Orthogonal transform's
+flat-spectrum assumption (`calculus.FLAT_SPECTRUM`): for `r` equal singular values
+`s` the Frobenius norm is `s sqrt(r)` (`claims.FLAT_SINGULAR_VALUE`) and the
+measure returns `r`, and it is the same participation ratio SOAP's spread uses
+below.  It does not model the executed Newton-Schulz map, which lifts only singular
+values above a threshold to about 1, and it does not alter or fit Muon's transform.
 
 For SOAP, the caller supplies the live left and right rotation bases.
 `soap_rotated_spread` rotates the gradient, sums squared entries over the opposite
 side, and reports both the energy participation ratio and the least-squares decay
-`a` in `e_i ~ i^-a` after sorting.  This `a` feeds T7's structural
+`a` in `e_i ~ i^-a` after sorting (exactly zero energies, from a rank-deficient gradient, have
+no logarithm and are dropped).  This `a` feeds T7's structural
 `Rotated(decay=a)` input, from which the theory derives
 `spread = clip(2(1-a), 0, 1)`.  A slope from one width is a local spectral
 description, not a fitted scaling exponent across model-training results.
@@ -89,5 +112,5 @@ uncertainty is sampling uncertainty, so microbatches should be independent and
 loss normalization must be identical.  Per-use gradients can be obtained by
 backwarding individual positions (or with a vectorized per-sample-gradient
 facility); no architecture-specific hooks are installed.  Degenerate zero energy,
-an uninitialized Adam state, and an undefined Muon metric are reported rather than
+an uninitialized Adam state, and an undefined (non-diagonal or nonlinear) metric are reported rather than
 filled with empirical constants.

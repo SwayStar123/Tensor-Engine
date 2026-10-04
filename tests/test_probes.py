@@ -4,7 +4,9 @@ import pytest
 import torch
 from torch import nn
 
+from tensor_engine.calculus import transform_named
 from tensor_engine.probes import (
+    NoiseScaleEstimate,
     OnlineNoiseScale,
     attention_effective_keys,
     capture_gradients,
@@ -14,6 +16,22 @@ from tensor_engine.probes import (
     position_correlation_beta,
     soap_rotated_spread,
 )
+from tensor_engine.torch_optim import EngineOptimizer
+
+
+def _mccandlish(gradients, diagonal, b=1):
+    """Signal and noise from the textbook formulas, written independently of the probe."""
+    n = len(gradients)
+    small = sum(float((g.square() * diagonal).sum()) for g in gradients) / n
+    mean = sum(gradients) / n
+    big = float((mean.square() * diagonal).sum())
+    total = b * n
+    return (total * big - b * small) / (total - b), b * total * (small - big) / (total - b)
+
+
+def _estimate(signal, noise, variances=(0.5, 2.0, 0.1)):
+    ratio = noise / signal if signal > 0 else math.inf
+    return NoiseScaleEstimate(ratio, signal, noise, math.nan, 1, 4, *variances)
 
 
 def test_capture_from_real_forward_backward_and_groups():
@@ -31,6 +49,24 @@ def test_capture_from_real_forward_backward_and_groups():
     result = gradient_noise_scale(model, snapshots, groups, small_batch_size=2)
     assert set(result) == {"first", "last", "overall"}
     assert result["overall"].big_batch_size == 8
+    # the overall estimate is the sum of the groups', and has its own finite uncertainty
+    assert result["overall"].signal == pytest.approx(result["first"].signal + result["last"].signal)
+    assert result["overall"].noise == pytest.approx(result["first"].noise + result["last"].noise)
+    assert math.isfinite(result["overall"].noise_variance)
+    for group in ("first", "last"):
+        flat = [torch.cat([g[p].flatten() for p in groups[0 if group == "first" else 1]["params"]])
+                for g in snapshots]
+        signal, noise = _mccandlish(flat, 1.0, b=2)
+        assert result[group].signal == pytest.approx(signal)
+        assert result[group].noise == pytest.approx(noise)
+
+
+def test_group_names_must_be_distinct():
+    model = nn.Linear(2, 1, bias=False)
+    gradients = [{model.weight: torch.ones(1, 2)}] * 3
+    groups = [{"name": "overall", "params": [model.weight], "metric": "identity"}]
+    with pytest.raises(ValueError, match="unique"):
+        gradient_noise_scale(model, gradients, groups)
 
 
 def test_noise_scale_gaussian_known_covariance():
@@ -47,20 +83,88 @@ def test_noise_scale_gaussian_known_covariance():
     assert estimate.variance >= 0
 
 
+def test_reported_variance_matches_the_estimators_spread():
+    torch.manual_seed(7)
+    model = nn.Linear(16, 1, bias=False).double()
+    parameter = model.weight
+    mean = torch.ones_like(parameter)
+    estimates = [gradient_noise_scale(model, [{parameter: mean + torch.randn_like(mean)} for _ in range(40)])["all"]
+                 for _ in range(60)]
+    spread = torch.tensor([e.noise_scale for e in estimates], dtype=torch.float64).std()
+    reported = math.sqrt(sum(e.variance for e in estimates) / len(estimates))
+    assert 0.6 < reported / float(spread) < 1.6
+
+
 def test_adam_metric_uses_second_moment_state():
     model = nn.Linear(2, 1, bias=False).double()
     optimizer = torch.optim.Adam(model.parameters(), eps=0.0)
     parameter = model.weight
     optimizer.state[parameter]["exp_avg_sq"] = torch.tensor([[1.0, 16.0]], dtype=torch.float64)
     gradients = [
-        {parameter: torch.tensor([[2.0, 0.0]], dtype=torch.float64)},
-        {parameter: torch.tensor([[0.0, 8.0]], dtype=torch.float64)},
+        {parameter: torch.tensor([[2.0, 2.0]], dtype=torch.float64)},
+        {parameter: torch.tensor([[2.0, -2.0]], dtype=torch.float64)},
     ]
     result = gradient_noise_scale(model, gradients, optimizer)["0"]
-    # P=diag(1, 1/4): small norm=10, big norm=5 -> signal=0,
-    # noise=10.  A nonpositive signal honestly produces undefined (+inf) ratio.
-    assert result.noise == pytest.approx(10.0)
-    assert math.isinf(result.noise_scale)
+    # P = diag(1, 1/4): small norm = 5, big norm = 4 -> signal 3, noise 2.  The Euclidean metric would
+    # give small norm 8 against big norm 4 and a vanishing signal.
+    assert result.signal == pytest.approx(3.0)
+    assert result.noise == pytest.approx(2.0)
+    assert result.noise_scale == pytest.approx(2 / 3)
+
+
+def test_engine_optimizer_adam_metric_is_bias_corrected():
+    torch.manual_seed(0)
+    model = nn.Linear(4, 3, bias=False).double()
+    weight = model.weight
+    optimizer = EngineOptimizer([{"params": [weight], "lr": 0.1, "direction": "adam"}], betas=(0.9, 0.99))
+    for _ in range(5):
+        weight.grad = torch.randn_like(weight)
+        optimizer.step()
+    gradients = [{weight: torch.randn_like(weight)} for _ in range(6)]
+    state, group = optimizer.state[weight], optimizer.param_groups[0]
+    corrected = state["v"] / (1 - 0.99 ** state["t"])
+    diagonal = 1 / (corrected.sqrt() + group["eps"])
+    signal, noise = _mccandlish([g[weight] for g in gradients], diagonal)
+    result = gradient_noise_scale(model, gradients, optimizer)["0"]
+    assert result.signal == pytest.approx(signal)
+    assert result.noise == pytest.approx(noise)
+
+
+def test_sgd_transform_and_torch_sgd_are_euclidean():
+    model = nn.Linear(3, 1, bias=False).double()
+    gradients = [{model.weight: torch.randn(1, 3, dtype=torch.float64)} for _ in range(5)]
+    reference = gradient_noise_scale(model, gradients)["all"]
+    sgd = torch.optim.SGD(model.parameters(), lr=0.1)
+    assert gradient_noise_scale(model, gradients, sgd)["0"].noise == pytest.approx(reference.noise)
+    group = [{"params": [model.weight], "direction": "sgd"}]
+    assert gradient_noise_scale(model, gradients, group)["0"].noise == pytest.approx(reference.noise)
+
+
+@pytest.mark.parametrize("direction", ["muon", "shampoo", "soap", "lion"])
+def test_non_diagonal_or_nonlinear_transforms_are_refused(direction):
+    model = nn.Linear(2, 2, bias=False)
+    gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}, {model.weight: -torch.eye(2)}]
+    group = {"params": [model.weight], "transform": transform_named(direction)}
+    with pytest.raises(ValueError, match="not a fixed diagonal quadratic metric"):
+        gradient_noise_scale(model, gradients, [group])
+    # a caller may choose the metric explicitly
+    result = gradient_noise_scale(model, gradients, [dict(group, metric="identity")])
+    assert math.isfinite(result["0"].noise)
+
+
+def test_engine_optimizer_muon_is_refused():
+    model = nn.Linear(2, 2, bias=False)
+    optimizer = EngineOptimizer([{"params": [model.weight], "lr": 0.1, "direction": "muon"}])
+    gradients = [{model.weight: torch.eye(2)}, {model.weight: torch.ones(2, 2)}]
+    with pytest.raises(ValueError, match="muon update is not a fixed diagonal quadratic metric"):
+        gradient_noise_scale(model, gradients, optimizer)
+
+
+def test_unrecognised_torch_optimizer_is_refused():
+    model = nn.Linear(2, 1, bias=False)
+    gradients = [{model.weight: torch.ones(1, 2)}, {model.weight: -torch.ones(1, 2)}]
+    with pytest.raises(ValueError, match="cannot infer the metric"):
+        gradient_noise_scale(model, gradients, torch.optim.Adagrad(model.parameters()))
 
 
 def test_muon_metric_is_explicitly_undefined():
@@ -70,17 +174,44 @@ def test_muon_metric_is_explicitly_undefined():
         gradient_noise_scale(model, gradients, [{"params": model.parameters(), "metric": "muon"}])
 
 
-def test_online_noise_variance():
-    model = nn.Linear(4, 1, bias=False).double()
-    parameter = model.weight
-    gradients = [{parameter: torch.ones_like(parameter) + 0.2 * torch.randn_like(parameter)} for _ in range(8)]
-    estimate = gradient_noise_scale(model, gradients)["all"]
+def test_adam_metric_needs_state():
+    model = nn.Linear(2, 1, bias=False)
+    optimizer = torch.optim.Adam(model.parameters())
+    gradients = [{model.weight: torch.ones(1, 2)}, {model.weight: -torch.ones(1, 2)}]
+    with pytest.raises(ValueError, match="second-moment state"):
+        gradient_noise_scale(model, gradients, optimizer)
+
+
+def test_online_noise_scale_survives_a_negative_signal_estimate():
     online = OnlineNoiseScale(0.2)
-    online.update(estimate)
-    first_variance = online.variance
-    online.update(estimate)
-    assert online.variance == pytest.approx(((0.8**2) + 0.2**2) * first_variance)
-    assert online.stationary_variance_factor == pytest.approx(1 / 9)
+    for _ in range(5):
+        online.update(_estimate(4.0, 8.0))
+    assert online.noise_scale == pytest.approx(2.0)
+    online.update(_estimate(-1.0, 8.0))      # the ratio of this one estimate is infinite
+    assert math.isfinite(online.noise_scale)
+    assert math.isfinite(online.variance)
+    assert online.noise_scale == pytest.approx(8.0 / (0.8 * 4.0 - 0.2))
+    for _ in range(30):
+        online.update(_estimate(4.0, 8.0))
+    assert online.noise_scale == pytest.approx(2.0, rel=1e-2)
+
+
+def test_online_noise_scale_is_the_ratio_of_the_averages_and_propagates_variance():
+    a = 0.2
+    online = OnlineNoiseScale(a)
+    online.update(_estimate(4.0, 8.0, (0.5, 2.0, 0.1)))
+    first = online.variance
+    assert first == pytest.approx((2.0 + 4.0 * 0.5 - 2 * 2.0 * 0.1) / 16)
+    online.update(_estimate(4.0, 8.0, (0.5, 2.0, 0.1)))
+    # every (co)variance obeys V <- (1-a)^2 V + a^2 V_hat, here (0.64 + 0.04) V
+    assert online.variance == pytest.approx(((1 - a) ** 2 + a**2) * first)
+    online.update(_estimate(2.0, 6.0))
+    assert online.noise_scale == pytest.approx((0.8 * 8.0 + 0.2 * 6.0) / (0.8 * 4.0 + 0.2 * 2.0))
+
+
+def test_online_noise_scale_requires_an_estimate():
+    with pytest.raises(ValueError, match="no estimate"):
+        OnlineNoiseScale().noise_scale
 
 
 def test_effective_positions_known_cases():
@@ -90,14 +221,47 @@ def test_effective_positions_known_cases():
     assert effective_positions(aligned) == pytest.approx(1.0)
 
 
+def test_effective_positions_of_one_use_follows_its_definition():
+    # G = (2, 1), w = 5.  Use 0 = (1, 0): S_qq = 1, gamma = 2.  Use 1 = (1, 1): S_qq = 2, gamma = 3.
+    uses = [torch.tensor([1.0, 0.0]), torch.tensor([1.0, 1.0])]
+    assert effective_positions(uses, query=0) == pytest.approx(5 / 4)
+    assert effective_positions(uses, query=1) == pytest.approx(10 / 9)
+    assert effective_positions(uses) == pytest.approx((5 / 4 + 10 / 9) / 2)
+
+
 def test_uniform_attention_has_all_keys_effective_per_head():
     probabilities = torch.full((2, 3, 5, 7), 1 / 7)
     assert torch.allclose(attention_effective_keys(probabilities), torch.full((3,), 7.0, dtype=torch.float64))
 
 
+def test_attention_effective_keys_separates_heads():
+    probabilities = torch.zeros(2, 2, 4, 5)
+    probabilities[:, 0, :, 0] = 1.0                      # head 0 retrieves one key
+    probabilities[:, 1, :, :4] = 0.25                    # head 1 spreads over four keys
+    result = attention_effective_keys(probabilities)
+    assert torch.allclose(result, torch.tensor([1.0, 4.0], dtype=torch.float64))
+    with pytest.raises(ValueError, match="key dimension"):
+        attention_effective_keys(probabilities, head_dim=-1)
+
+
 def test_muon_rank_r_gradient():
     gradient = torch.diag(torch.tensor([3.0, 3.0, 3.0, 0.0, 0.0]))
     assert muon_effective_rank(gradient) == pytest.approx(3.0)
+
+
+def test_muon_rank_is_the_energy_participation_ratio():
+    # unequal singular values (2, 1): (sum s^2)^2 / sum s^4 = 25 / 17, not (sum s)^2 / sum s^2 = 9 / 5
+    assert muon_effective_rank(torch.diag(torch.tensor([2.0, 1.0]))) == pytest.approx(25 / 17)
+    with pytest.raises(ValueError, match="matrix"):
+        muon_effective_rank(torch.ones(3))
+
+
+def test_muon_rank_agrees_with_soap_participation_in_the_singular_basis():
+    torch.manual_seed(1)
+    gradient = torch.randn(6, 4, dtype=torch.float64)
+    u, _, vh = torch.linalg.svd(gradient, full_matrices=False)
+    left, _ = soap_rotated_spread(gradient, u, vh.T)
+    assert float(muon_effective_rank(gradient)) == pytest.approx(left.participation)
 
 
 def test_soap_rotated_decay_known_power_law():
@@ -111,8 +275,32 @@ def test_soap_rotated_decay_known_power_law():
     assert left.participation == pytest.approx(float(energy.sum().square() / energy.square().sum()))
 
 
+def test_soap_rotated_decay_ignores_exact_zeros():
+    n, decay = 8, 1.0
+    energy = torch.arange(1, n + 1, dtype=torch.float64).pow(-decay)
+    gradient = torch.diag(torch.cat([energy.sqrt(), torch.zeros(4, dtype=torch.float64)]))
+    basis = torch.eye(n + 4, dtype=torch.float64)
+    left, _ = soap_rotated_spread(gradient, basis, basis)
+    assert left.decay == pytest.approx(decay, abs=1e-12)
+    with pytest.raises(ValueError, match="two nonzero"):
+        soap_rotated_spread(torch.diag(torch.tensor([1.0, 0.0])), torch.eye(2), torch.eye(2))
+
+
 def test_position_beta_independent_and_aligned():
     independent = list(torch.eye(8, dtype=torch.float64))
     aligned = [torch.ones(4, dtype=torch.float64) for _ in range(8)]
     assert position_correlation_beta(independent) == pytest.approx(1.0)
     assert position_correlation_beta(aligned) == pytest.approx(0.0)
+
+
+def test_position_beta_follows_the_equicorrelated_sum_model():
+    # K = 4 unit vectors with pairwise correlation c = 1/3 have ||sum||^2 / mean = 4 + 12 c = 8
+    # = K + K(K-1)/K_eff, so K_eff = 3 and beta = log 3 / log 4.
+    k, c = 4, 1 / 3
+    gram = torch.full((k, k), c, dtype=torch.float64) + (1 - c) * torch.eye(k, dtype=torch.float64)
+    uses = list(torch.linalg.cholesky(gram))
+    assert position_correlation_beta(uses) == pytest.approx(math.log(3) / math.log(4))
+    # anticorrelated uses are the independent endpoint
+    assert position_correlation_beta([torch.tensor([1.0, 0.0]), torch.tensor([-1.0, 0.0])]) == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="two positions"):
+        position_correlation_beta([torch.ones(3)])
