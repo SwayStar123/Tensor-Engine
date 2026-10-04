@@ -147,3 +147,30 @@ width). Not tested: whether the base's pretraining geometry matters (the bases a
 was not run). Open: a theory-derived value for the radius / B constant (e.g. A's trained norm predicted from the
 alignment of its gradient, or B's lr from its own measured displacement, since B has no angle); whether a B-aware level
 estimate in DoG (distance of B's output, not of A's direction) gives the factor without a sweep.
+
+## 2026-10-04 — Frontier replicas in training: width transfer at 2x the length, experts, V4.1, K3, mHC along depth
+
+Code: `experiments/frontier_transfer.py` (now any axis: `--axis width|depth|experts`, resumable), report
+`experiments/frontier_transfer_report.py`; `experiments/frontier_mhc_depth.py` (mHC coordinate check along depth). Same
+arms as the first pass: the published optimizer assignment `MOONLIGHT` (update-RMS-matched Muon, gamma 0.2, on matrices whose
+fans both grow; AdamW elsewhere) with the engine's inits and per-parameter lr / eps (`engine`), or with PyTorch's init and one
+lr for everything (`published`). Best lr on validation, test reported, 3 seeds. NB: from ~midnight the GPU was shared with
+another heavy workload (a game at 99% GPU, plus Lean builds on the CPU), so wall times are inflated 2-5x.
+
+**(a) DeepSeek-V4 replica, width 64 / 128 / 256, 600 steps** (the first pass was 300):
+
+| width | engine: val at log2 lr -8 / -7 / -6 / -5 | best, test | published: val at -9 / -8 / -7 / -6 | best, test |
+|---|---|---|---|---|
+| 64 | 1.666 / 1.592 / **1.553** / 1.580 | -6, 1.539 ± .015 | 1.767 / 1.656 / 1.581 / **1.573** (edge) | -6, 1.559 ± .009 |
+| 128 | 1.513 / 1.437 / **1.420** / 1.477 | -6, 1.397 ± .017 | 1.553 / 1.462 / **1.417** / 1.456 | -7, 1.406 ± .007 |
+| 256 | 1.392 / **1.318** / 1.321 / 1.385 | -7, 1.304 ± .009 | 1.374 / **1.322** / 1.337 / 1.405 | -8, 1.305 ± .006 |
+
+- Fitted optimum (quadratic through the best point): engine -5.91 / -6.27 / -6.54, a drift of **-0.31 octaves per
+  doubling**; published (edge) / -6.96 / -7.73, **-0.77 per doubling** (grid best -1.0).
+- Regret of the width-64 lr at width 256: engine **+0.003**, published **+0.083** nats (val).
+- Each width's best: engine better at 64 (0.02), equal at 128 and 256 (within seed sd).
+- **Prediction (engine: hidden matrices' Muon lr ~ n^-1/2 under RMS matching, readout-like and AdamW groups n^-1, so one shared
+  lr must move between -1/2 and -1 per doubling): held** (-0.77). **The engine's own rules transfer with a small residual
+  drift at 600 steps** (-0.31 per doubling, regret 0.003; at 300 steps it was 0): not exact transfer at longer training. The
+  same order as HyperP's -0.18 to -0.28 on the vision tasks (2026-10-03): a residual constant-level drift that grows with
+  training length is now seen on four architectures.
