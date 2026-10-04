@@ -207,3 +207,41 @@ emit a standalone module that imports only torch and provides:
 - P3.19 codegen: done (2026-10-04, `tensor_engine/codegen.py`).
 - New (P2 or P3, frontend): `Traced` should apply the `free` modules' derived factors itself (as codegen's
   `apply_factors` does), and the unused `multiplier_names` / marker path should be either wired into `trace` or removed.
+
+## 5. TorchLean / FloatLib spike (todo P3)
+
+Scratch directory outside the repo (`D:\Scratch\te_torchlean_spike`, Windows, native). The project's `lean-toolchain`
+was v4.34.1; it required `mathlib` v4.34.1 and FloatLib / TorchLean as path dependencies.
+
+- **FloatLib builds** (main @ 1e83f09, 2026-09-30) against Lean 4.34.1 / Mathlib v4.34.1.
+  - FloatLib pins v4.34.0 with `fixedToolchain`. Lake warns about the two toolchain candidates, and the root's
+    Mathlib v4.34.1 wins.
+  - `lake build FloatLib`: 4178 jobs, success, 0 warnings.
+  - Building TorchLean's closure also built the transcendental-enclosure modules (`Transcendentals.Certified`,
+    `Enclosure.Proof`) cleanly.
+  - So FloatLib is usable as a dependency of `formal/` today, for certified interval evaluation (P0.3).
+- **TorchLean does not build here as a dependency** (b062b9a, 2026-09-30).
+  - Every `NN` module fails before elaboration: the package declares `dynlibs := #[torchlean_tensor_cpu_shared]`, a C
+    library compiled with `nativeCompilerJob "cc"`.
+  - This Windows machine has no `cc` that Lake finds. Lake ignores `CC`, and a `cc.exe` copy of LLVM clang on `PATH` is
+    not found either. Lean's bundled `clang.exe` does not run standalone (exit 53).
+  - Lake resolution itself works: doc-gen4 and its dependencies are fetched, and Mathlib v4.34.1 wins.
+  - TorchLean documents Windows support through WSL. Under WSL or Linux (with `cc`), the next step is
+    `lake build NN` against v4.34.1; it also builds with `warningAsError`, so v4.34.1 deprecations may fail it.
+- **Recommendation:**
+  - FloatLib: adopt for interval certificates when P0.3 needs them (add it to `formal/lakefile.toml`; the main session
+    decides).
+  - TorchLean: re-run the spike under WSL; its native-library coupling (`dynlibs`) makes it heavy to depend on even
+    for its specs.
+
+## 6. README
+
+- New section "MoE and frontier architectures": the six claim areas and their primitives, experts as an axis, and
+  the k/N data-exposure rule.
+- Updated:
+  - the covered axes (experts; the regime from a measured noise scale);
+  - primitives (frontier), optimizers (update-RMS matching, QK-Clip; wd from the equilibrium claim);
+  - codegen;
+  - the layout (codegen, `formalization_map.py`);
+  - `docs/` (findings.md is now current beliefs plus an index, with `findings_log.md`; the formalization map);
+  - a pointer to the map with its headline.
