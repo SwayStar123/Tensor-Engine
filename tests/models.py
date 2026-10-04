@@ -377,3 +377,21 @@ def dropout_attention(p: float = 0.1, per: str = "coordinate", dropout: bool = T
     h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res")
     g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g
+
+
+def copy_sum(trainable: bool = True) -> Graph:
+    """A shared value read by r copies (``expand`` into ``heads``, which grows with width), each copy meeting its own block of
+    one weight W_c (the copies' dim is among its in dims: independent per copy) before the copies are merged and read out.
+    The gradient of the shared value sums the r copies' gradients. With everything after the copies frozen
+    (``trainable=False``) no weight downstream is ever updated and nothing common is built: the sum stays a CLT one; with
+    them trainable, training builds a common part."""
+    g = Graph()
+    d_in, slot, heads = g.dim("in"), g.dim("slot"), g.dim("heads", width=1)
+    n, d_out = g.dim("hidden", width=1), g.dim("out")
+    v = g.linear(g.input("x", d_in), slot, "V")
+    vr = g.expand(v, (heads, slot), "v_rep")
+    z = g.act(g.linear(vr, n, "W_c"), "relu", name="z")
+    g.loss(g.linear(z, d_out, "W_out"))
+    if not trainable:
+        g.freeze("W_c", "W_out")
+    return g

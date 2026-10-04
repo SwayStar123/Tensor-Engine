@@ -765,19 +765,20 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
     ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
-    ``prop_depth_alignment`` None -> ALIGNED for a graph with a depth-tied stream (`roles.depth_tied_streams`), else
-    INDEPENDENT."""
+    ``depth_tied`` None -> the residuals of the streams whose block shares every weight across depth
+    (`roles.depth_tied_residuals`); ``copy_common`` None -> the sums over copies whose gradients have a common part
+    (`provenance.copy_common`)."""
     from dataclasses import replace
 
     from . import roles
-    from .assumptions import Coherence
-    if assumptions.prop_depth_alignment is None:
-        assumptions = replace(assumptions, prop_depth_alignment=(
-            Coherence.ALIGNED if roles.depth_tied_streams(graph) else Coherence.INDEPENDENT))
-    if assumptions.init_coherent is not None:
-        return assumptions
-    from .provenance import init_coherence
-    return replace(assumptions, init_coherent=tuple(c.op for c in init_coherence(graph) if c.coherent))
+    from .provenance import copy_common, init_coherence
+    if assumptions.depth_tied is None:
+        assumptions = replace(assumptions, depth_tied=tuple(roles.depth_tied_residuals(graph)))
+    if assumptions.copy_common is None:
+        assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
+    if assumptions.init_coherent is None:
+        assumptions = replace(assumptions, init_coherent=tuple(c.op for c in init_coherence(graph) if c.coherent))
+    return assumptions
 
 
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> Assumptions:
@@ -1208,6 +1209,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
     params = {}
     geometry = param_geometry(graph)
     uses: dict[str, list[Mono]] = {}   # gradient entry scale contributed by each use of a parameter
+    tied = _tied_gradient_gains(graph, assumptions)
     for op in graph.ops:
         if op.param is None:
             continue
@@ -1215,7 +1217,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         if g is not None:
             uses.setdefault(op.param.name, []).append(
                 g + rules.param_activation(op, [acts[t] for t in op.inputs], assumptions,
-                                           ctx.factor(op) if op.has_factor else ONE))
+                                           ctx.factor(op) if op.has_factor else ONE) + tied.get(op.param.name, ONE))
     for name, param in graph.params.items():
         if name not in uses:
             ctx.issues.append(f"parameter {name} does not affect the loss")
@@ -1232,10 +1234,54 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, factors=factors, stated=_stated(graph),
+                      issues=ctx.issues, factors=factors, stated=_stated(graph) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       scales=scales, evaluated_factors=dict(factors))
+
+
+def _tied_gradient_gains(graph: Graph, a: Assumptions) -> dict[str, Mono]:
+    """Parameter name -> the gain of the sum over layers of its gradient, for a weight shared by every layer of a depth-tied
+    block (`Assumptions.depth_tied`): the L layers' contributions g_l x_l^T read the same weights and near-identical inputs,
+    so they are the same matrix and add coherently (L). A weight shared across depth in a block that is not wholly tied sums
+    contributions that differ through the block's independent weights: a CLT sum (sqrt L)."""
+    from . import roles
+    tied = set(a.depth_tied or ())
+    gains = {}
+    for name, block in roles.blocks(graph).items():
+        residuals = {op.output.name for op in block.ops if primitives.of(op).stream_role == "update"}
+        start = block.stream.producer
+        depth, dilution = primitives.of(start).stream_depth(start), start.attrs.get("dilution", graph.depth_dilution)
+        how = Coherence.ALIGNED if residuals and residuals <= tied else Coherence.INDEPENDENT
+        for op in block.ops:
+            if op.param is not None and op.param.name in graph.depth_tied:
+                gains[op.param.name] = mono_max(rules.sum_gains(depth, how, dilution))
+    return gains
+
+
+def _tied_stated(graph: Graph, a: Assumptions) -> tuple:
+    """What the derivation reads for a depth-tied stream without deriving it, stated (never silently)."""
+    from . import roles
+    names = [n for n in roles.depth_tied_streams(graph) if a.depth_tied]
+    if not names:
+        return ()
+    return (Stated("depth-tied blocks", f"stream {', '.join(names)}: the layers share every weight, and their inputs are taken "
+                   "as near-identical (the stream is dominated by what precedes the blocks' writes), so the branch outputs at "
+                   "init, the propagated and rotated changes and the tied weights' gradient contributions are read as "
+                   "coherent sums over depth (L, not sqrt L: claims.RESIDUAL_DEPTH_SUMS' worst case); how near-identical "
+                   "the inputs are is not derived"),)
+
+
+def _copy_stated(a: Assumptions) -> tuple:
+    """What the derivation reads for the sums over copies it takes as having a common part, stated (never silently)."""
+    if not a.copy_common:
+        return ()
+    return (Stated("common part of copy sums", f"{', '.join(a.copy_common)}: a trainable weight on or after the copies' consumers "
+                   "(`provenance.copy_common`) is taken to build a part of the copies' gradients that they share, so the sum "
+                   "is read as coherent at the training gradient scale. The criterion is structural and necessary, not "
+                   "sufficient: it holds for per-copy nonlinear consumers with a trained readout (measured, and the Tensor "
+                   "Programs limit agrees) but the limit's SGD runs of a shared K / V attended by growing heads give "
+                   "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
 def _stated(graph: Graph) -> tuple:

@@ -256,26 +256,6 @@ theorem nodeRun_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSca
         exact ⟨forwardNode_localSound hr hfwd [] (vs.map (·.1)) f' hnode (forall₂_map_fst hvs),
           hdel vs hvs _ _ _ de hd⟩
 
-/-- From a sum of terms to any exponent above all of them. -/
-theorem upper_of_upperSum_le (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {ts : List Exp} {m : Exp}
-    (h : UpperSum A r q ts) (hle : ∀ t ∈ ts, ∀ x, get t x ≤ get m x) : Upper A r q m := by
-  obtain ⟨C, hC⟩ := h
-  refine ⟨max C 0 * ts.length, fun N hN => ?_⟩
-  have hN0 : 0 < N := by linarith
-  have hle' : (ts.map fun t => N ^ (2 * val A r t)).sum ≤ ts.length * N ^ (2 * val A r m) := by
-    have : ∀ x ∈ ts.map (fun t => N ^ (2 * val A r t)), x ≤ N ^ (2 * val A r m) := by
-      intro x hx
-      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
-      exact Real.rpow_le_rpow_of_exponent_le hN (by linarith [val_mono A r hr (hle t ht)])
-    simpa using List.sum_le_length_nsmul _ _ this
-  have hsum0 : 0 ≤ (ts.map fun t => N ^ (2 * val A r t)).sum := List.sum_nonneg fun x hx => by
-    obtain ⟨u, _, rfl⟩ := List.mem_map.mp hx
-    exact Real.rpow_nonneg hN0.le _
-  calc q N ≤ C * (ts.map fun t => N ^ (2 * val A r t)).sum := hC N hN
-    _ ≤ max C 0 * (ts.map fun t => N ^ (2 * val A r t)).sum := mul_le_mul_of_nonneg_right (le_max_left _ _) hsum0
-    _ ≤ max C 0 * (ts.length * N ^ (2 * val A r m)) := mul_le_mul_of_nonneg_left hle' (le_max_right _ _)
-    _ = max C 0 * ts.length * N ^ (2 * val A r m) := by ring
-
 /-- What a stream op's output needs: its own change per channel (`qv`, from its per-op delta theorem, `DeltaHyp`),
     and the stream's real change, all of it carried in the "prop" channel (none in shared / local), at most a constant
     times the sum of those channels (the stream's input change plus the blocks' branch changes over depth). -/

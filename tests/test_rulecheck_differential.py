@@ -74,6 +74,12 @@ GRAPHS = {
                                                        depth_dilution=Mono.of(positions=1)),
     "deep_normalized_logit": lambda: M.deep_transformer(stream="normalized", logit_scale=True),
     "deep_biases_posembed": lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
+    # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
+    # (the `cc` assumption: common part present / absent)
+    "deep_tied": lambda: M.deep_transformer(tied_depth=True),
+    "deep_tied_modern": lambda: M.deep_transformer(modern=True, tied_depth=True),
+    "copy_sum_trainable": lambda: M.copy_sum(),
+    "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "attn_plain": lambda: M.attention_block(),
     "attn_scaled": lambda: M.attention_block("scaled"),
     "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
@@ -151,7 +157,9 @@ def _assumption_fields(a: Assumptions) -> dict:
             "aa": a.activation_alignment, "gs": a.gradient_scale,
             "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": rules.prop_depth_alignment(a),
             "vi": a.value_independence,
-            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.update_ranks) or "-", "ic": ic}
+            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.update_ranks) or "-", "ic": ic,
+            "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
+            "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-"}
 
 
 def _dims(d) -> tuple:
@@ -580,6 +588,27 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     for gname in ("attn_norm_unit", "structural"):
         _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
     assert _mismatches(queries), bug
+
+
+def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
+    """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
+    and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
+    def queries() -> dict:
+        found: dict = {}
+        for gname in ("deep_tied", "copy_sum_trainable", "copy_sum_frozen"):
+            _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), found)
+        return found
+    assert not _mismatches(queries())
+    assert any(" dt=" in q and " dt=- " not in q for q in queries()), "no tied stream among the queries"
+    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in queries())
+    assert any(" cc=- " in q and " kind=expand " in q for q in queries()), "no copy sum without a common part"
+    with monkeypatch.context() as m:
+        m.setattr(rules, "pick_copy_sum", lambda terms, a, name: terms[0])       # every sum read as having a common part
+        assert _mismatches(queries())
+    from tensor_engine.primitives import residual
+    with monkeypatch.context() as m:
+        m.setattr(residual, "_tied", lambda op, a: False)                        # every stream read as untied
+        assert _mismatches(queries())
 
 
 def _dropout_queries() -> dict:

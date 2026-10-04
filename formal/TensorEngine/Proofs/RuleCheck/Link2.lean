@@ -84,7 +84,8 @@ theorem forward_mul_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     requirement the rule records. -/
 theorem forward_residual_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
-    (hf : ctx.factor = some k) (hd : op.depth = some d) (ts : List Exp) (s' : Effects)
+    (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
+    (ts : List Exp) (s' : Effects)
     (h : (forward op (x :: y :: rest) p ctx).run {} = .ok (ts, s')) (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (L : ℝ → ℕ) (a x0 : ℝ → ℝ) (b : ∀ N, Fin (L N) → Ω N → ℝ) (hb2 : ∀ N l, MemLp (b N l) 2)
@@ -95,7 +96,7 @@ theorem forward_residual_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
       Upper A r (fun N => ∫ ω, (Ops.residualStack (a N) (x0 N) (fun l => b N l ω)) ^ 2) m := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hL.ratio_bounds
   have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r L d N := fun N hN => (hL.ratio_pos hN).le
-  refine forward_residual_sound hr op hk hn x y k d rest p ctx hf hd ts s' h hreq _ _ _ _ (fun N => N ^ val A r d) hx hy
+  refine forward_residual_sound hr op hk hn x y k d rest p ctx hu hf hd ts s' h hreq _ _ _ _ (fun N => N ^ val A r d) hx hy
     (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2) (fun N _ => rfl)
     ⟨fun N _ => sq_nonneg _, fun N _ => div_nonneg (Finset.sum_nonneg fun l _ =>
       integral_nonneg fun ω => sq_nonneg _) (Nat.cast_nonneg _),

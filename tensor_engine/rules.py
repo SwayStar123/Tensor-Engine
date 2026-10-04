@@ -258,6 +258,14 @@ def _pick(terms: list, a: "Assumptions"):
     return terms[0] if a.gradient_scale == GradientScale.TRAINING else terms[1]
 
 
+def pick_copy_sum(terms: list, a: "Assumptions", name: str):
+    """A sum over copies (``Primitive.sums_copies``): the coherent term when training has built a part of the copies' gradients
+    that they share (``name`` in `Assumptions.copy_common`; underived assumptions read every sum as having one) and the
+    gradient scale is the training one, else the CLT term."""
+    common = a.copy_common is None or name in a.copy_common
+    return terms[0] if common and a.gradient_scale == GradientScale.TRAINING else terms[1]
+
+
 def _product_delta(a, da, b, db, gain: Mono) -> list:
     """Change of a bilinear product a*b (summed over `gain`): da*b + a*db + da*db (claims.MUL_DELTA)."""
     return [term + gain for term in _present(MUL_DELTA, a=a, da=da, b=b, db=db)]

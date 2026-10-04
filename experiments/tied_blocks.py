@@ -11,6 +11,13 @@ slope along depth of |change of the final stream| / |change of the stream's inpu
 
 `Assumptions.prop_depth_alignment` is then derived (`roles.depth_tied_streams`): aligned for the tied graph, independent for
 the untied one.
+
+The other two sums over depth that a tie makes coherent, measured the same way (L = 2 .. 32, executor, init):
+  (a) the forward sum of the branches: RMS of (final stream - stream input) at branch multiplier L^-alpha,
+  (b) the tied weight's gradient accumulation: the RMS gradient of the one shared W_q divided by the RMS gradient of one layer's
+      independent W_q (the same graph untied): L for a coherent sum over layers, L^1/2 for a CLT sum.
+`solve._tied_gradient_gains` and `residual._tied` render the coherent readings, stated (`Derivation.stated`: the layers'
+inputs are taken as near-identical); these are the measurements that read how near that is.
 """
 from __future__ import annotations
 
@@ -65,6 +72,53 @@ def response(alpha: str, tied: bool, seeds: int, eps: float = 1e-3):
     return gains
 
 
+def _setup(alpha: str, tied: bool, depth: int, seed: int, rules_d):
+    graph = M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied)
+    torch.manual_seed(seed)
+    shape = Shape(BASE, _ratios("depth", depth / DEPTHS[0]), {"stream": DEPTHS[0]})
+    model = GraphModel(graph, rules_d[0], rules_d[1], shape)
+    return graph, shape, model
+
+
+def forward_sum(alpha: str, tied: bool, seeds: int):
+    """Per depth: RMS of (final stream - embedding output) at init, the sum of the L branches' writes (mean over seeds)."""
+    d = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=alpha)), ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    out = []
+    for depth in DEPTHS:
+        acc = []
+        for seed in range(seeds):
+            graph, shape, model = _setup(alpha, tied, depth, seed, (d, rules))
+            with torch.no_grad():
+                _, rec = model(None, record=True, inputs=_inputs(graph, shape, 2, 8))
+            acc.append((rec["res_mlp"][-1] - rec["embed"][0]).pow(2).mean().sqrt().item())
+        out.append(float(np.mean(acc)))
+    return out
+
+
+def gradient_accumulation(alpha: str, seeds: int, weight: str = "W_q"):
+    """Per depth: RMS gradient of the shared ``weight`` of the tied stack / RMS gradient of one layer's independent copy in the
+    untied stack (mean over that stack's layers and over seeds), at init on one batch."""
+    from tensor_engine.validate import _objective
+    d = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=alpha)), ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    out = []
+    for depth in DEPTHS:
+        ratios = []
+        for seed in range(seeds):
+            rms = {}
+            for tied in (True, False):
+                graph, shape, model = _setup(alpha, tied, depth, seed, (d, rules))
+                targets = torch.randint(0, BASE["vocab"], (2, 8))
+                logits, _ = model(None, inputs=_inputs(graph, shape, 2, 8))
+                sum(_objective(t, y, targets, 2) for t, y in zip(graph.loss_inputs, logits)).backward()
+                grads = [p.grad.pow(2).mean().sqrt().item() for k, p in model.params.items() if k.startswith(weight + "__")]
+                rms[tied] = float(np.mean(grads))
+            ratios.append(rms[True] / rms[False])
+        out.append(float(np.mean(ratios)))
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, default=3)
@@ -77,6 +131,15 @@ def main() -> None:
             slope = float(np.polyfit(x, np.log(gains), 1)[0])
             print(f"branch L^{alpha:5s} {'tied  ' if tied else 'untied'} derived {str(reading):11s} ({status}); measured "
                   f"response {[round(g, 2) for g in gains]} slope along depth {slope:+.2f}")
+    for alpha in ("-1", "-1/2"):
+        for tied in (False, True):
+            sums = forward_sum(alpha, tied, args.seeds)
+            print(f"(a) branch L^{alpha:5s} {'tied  ' if tied else 'untied'} forward sum of the branches "
+                  f"{[round(v, 2) for v in sums]} slope along depth {np.polyfit(x, np.log(sums), 1)[0]:+.2f}")
+    for alpha in ("-1", "-1/2"):
+        ratios = gradient_accumulation(alpha, args.seeds)
+        print(f"(b) branch L^{alpha:5s} tied / one untied layer's gradient of W_q {[round(v, 2) for v in ratios]} "
+              f"slope along depth {np.polyfit(x, np.log(ratios), 1)[0]:+.2f} (coherent 1, CLT 1/2)")
 
 
 if __name__ == "__main__":

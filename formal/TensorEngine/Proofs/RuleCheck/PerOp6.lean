@@ -177,7 +177,8 @@ theorem keep_ownTerms (m x y : Exp) (l : List Exp) :
 theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (ctx : Ctx) (k d σs : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : (ctx.channel = "shared" ∧ how = ctx.assumptions.depthAlignment) ∨
-      (ctx.channel = "local" ∧ how = ctx.assumptions.localDepthAlignment) ∨ (ctx.channel = "prop" ∧ how = ctx.assumptions.propDepthAlignment))
+      (ctx.channel = "local" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.localDepthAlignment)) ∨
+      (ctx.channel = "prop" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.propDepthAlignment)))
     (ods : List Exp) (hsg : sumGains d how (op.dilution.getD one) = pure ods)
     (x y : Exp) (dx dy mu gr : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op [x, y] (dx :: dy :: dr) (some ⟨some σs, mu, gr⟩) ctx).run s = .ok (ts, s'))
@@ -191,6 +192,7 @@ theorem delta_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual"
   have hts : ts = keep (dx :: (ods.map (fun gain => sumOpt [some (k.add σs), some gain, dy]) ++
       ownTerms mu ods x y)) := by
     rcases hhow with ⟨hc, rfl⟩ | ⟨hc, rfl⟩ | ⟨hc, rfl⟩ <;>
+    (try simp only [List.contains_iff_mem] at hsg) <;>
     simp [delta, hk, hn, hf, hd, hc, hsg, nth, need, ctxFactor, residualFactor] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> cases mu <;> rfl
   subst hts
