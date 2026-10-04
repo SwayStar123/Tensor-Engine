@@ -15,6 +15,7 @@ import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.FixedKV
 import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.Blocks.TrainWit
+import TensorEngine.Proofs.Blocks.MoeGroup
 
 open MeasureTheory ProbabilityTheory
 
@@ -95,5 +96,15 @@ theorem block_train_limit_identity_holds : block_train_limit_identity := by
 theorem block_train_witness_identity_holds : block_train_witness_identity := by
   intro S dh T hdh hS hSd τ η ys hη hℓ
   exact Blocks.twit_step_positive hdh hS T τ η ys hSd hη hℓ
+
+theorem block_moe_group_softmax_identity_holds : block_moe_group_softmax_identity := by
+  intro ds df N act hds hdf hN Ca hCa ha
+  exact ⟨Blocks.moeGroupSpec_blockPL ds df N act hds hdf hN Ca hCa ha, Blocks.moeGroupSpec_momentFree ds df N act hds hdf hN,
+    fun K f hf ε hε => Blocks.block_master_free _ (Blocks.moeGroupSpec_blockPL ds df N act hds hdf hN Ca hCa ha)
+      (Blocks.moeGroupSpec_momentFree ds df N act hds hdf hN) K f hf ε hε⟩
+
+theorem block_moe_normalised_gate_identity_holds : block_moe_normalised_gate_identity := by
+  intro ds df act gate hds hdf Ca Cg hCa hCg ha hg c hM
+  exact Blocks.moe_norm_energy ds df act gate hds hdf Ca Cg hCa hCg ha hg c hM
 
 end TensorEngine

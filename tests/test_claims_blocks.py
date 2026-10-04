@@ -39,10 +39,10 @@ import torch
 
 from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
-                                  BLOCK_EMBEDDING_EXACT,
-                                  BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS, BLOCK_MOMENTS, BLOCK_MQA,
-                                  BLOCK_RESAMPLE_LAW, BLOCK_SQUARE_CASE, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO, BLOCK_ZDOT_STEIN,
-                                  TRANSPOSE_REUSE_ACTION)
+                                  BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
+                                  BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_MOMENTS, BLOCK_MQA, BLOCK_RESAMPLE_LAW,
+                                  BLOCK_SQUARE_CASE, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
+                                  BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
@@ -50,7 +50,8 @@ torch.set_num_threads(1)
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
-       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS)
+       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
+       BLOCK_MOE_GROUP, BLOCK_MOE_NORM)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -562,3 +563,55 @@ def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
         true = (p ** 2).sum(1).mean()
         eng = _mean_sum_p2(keys, 1.0, samples=150000)
         assert abs(true / eng - 1) < tol, (dh, keys, true, eng)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# MoE: gate normalised by a moment (growing number of experts) and softmax gates over a fixed group of N experts per block
+
+
+def _moe_executed(ds, df, m, gen_, gate, act):
+    """Executed MoE layer of `Blocks.moeSpec`: stream x (iid N(0, 1)), router logit r_j (one per expert block), hidden
+    u_(j, c), y = W_down (gate(r) act(u)) with the fused factors 1/sqrt(fan-in); returns r (m,), u (m, df), y (m, ds)."""
+    n = m * ds
+    x = torch.randn(n, m, generator=gen_, dtype=D).sum(-1) / math.sqrt(m)
+    router = torch.randn(m, n, generator=gen_, dtype=D)
+    up = torch.randn(m * df, n, generator=gen_, dtype=D)
+    down = torch.randn(n, m * df, generator=gen_, dtype=D)
+    r = router @ x / math.sqrt(n)
+    u = (up @ x / math.sqrt(n)).reshape(m, df)
+    h = gate(r)[:, None] * act(u)
+    y = (down @ h.reshape(-1) / math.sqrt(m * df)).reshape(m, ds)
+    return r, u, y
+
+
+def test_moe_normalised_gate_energy():
+    """Gates normalised by their mean (sigmoid gates divided by their sum, a moment): the head average of the normalised output
+    energy (y_c / M)^2 tends to A* / M*^2 (`Blocks.moe_norm_energy`), with A* = E[gate(r)^2] E[act(u)^2] and M* = E gate(r)
+    for iid N(0, 1) r, u (the limit row of the unit-variance stream)."""
+    ds, df = 2, 3
+    gate, act = torch.sigmoid, torch.tanh
+    vals = []
+    for s in range(6):
+        r, u, y = _moe_executed(ds, df, 1500, gen(90 + s), gate, act)
+        vals.append(((y[:, 0] ** 2).mean() / gate(r).mean() ** 2).item())
+    z = torch.randn(400000, generator=gen(91), dtype=D)
+    w = torch.randn(400000, generator=gen(92), dtype=D)
+    lim = (gate(z) ** 2).mean() * (act(w) ** 2).mean() / gate(z).mean() ** 2
+    assert np.mean(vals) == pytest.approx(lim.item(), rel=0.1)
+    assert np.std(vals) / np.mean(vals) < 0.2
+
+
+def test_moe_group_softmax_gate_average():
+    """Softmax gates over a fixed number N of experts per block (`Blocks.moeGroupSpec`): the executed average over m groups of
+    a per-group statistic equals the one-group Gaussian expectation (here E sum_e softmax_e(r)^2 over iid N(0, 1) logits)."""
+    N, ds, m = 3, 2, 4000
+    n = m * ds
+    g = gen(95)
+    x = torch.randn(n, m, generator=g, dtype=D).sum(-1) / math.sqrt(m)
+    router = torch.randn(m * N, n, generator=g, dtype=D)
+    r = (router @ x / math.sqrt(n)).reshape(m, N)
+    stat = (torch.softmax(r, dim=-1) ** 2).sum(-1)
+    z = torch.randn(300000, N, generator=gen(96), dtype=D)
+    lim = (torch.softmax(z, dim=-1) ** 2).sum(-1)
+    se = math.sqrt(stat.var().item() / m + lim.var().item() / 300000)
+    assert abs(stat.mean().item() - lim.mean().item()) < 5 * se

@@ -403,6 +403,14 @@ def BLOCK_MASTER_THEOREM : Claim :=
 def BLOCK_MOE_EXPERTS : Claim :=
   { name := "block_moe_experts", terms := [], constants := [] }
 
+/-- `block_moe_group_softmax` -/
+def BLOCK_MOE_GROUP : Claim :=
+  { name := "block_moe_group_softmax", terms := [], constants := [] }
+
+/-- `block_moe_normalised_gate` -/
+def BLOCK_MOE_NORM : Claim :=
+  { name := "block_moe_normalised_gate", terms := [], constants := [] }
+
 /-- `block_moments` -/
 def BLOCK_MOMENTS : Claim :=
   { name := "block_moments", terms := [], constants := [] }

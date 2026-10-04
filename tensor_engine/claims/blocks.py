@@ -20,7 +20,7 @@ from .core import Claim
 AREA = "Blocks"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness",
                 "TensorEngine.Proofs.Blocks.FixedKV", "TensorEngine.Proofs.Blocks.Backward",
-                "TensorEngine.Proofs.Blocks.TrainWit")
+                "TensorEngine.Proofs.Blocks.TrainWit", "TensorEngine.Proofs.Blocks.MoeGroup")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -561,10 +561,73 @@ BLOCK_TRAIN_WITNESS = Claim(
 """,
 )
 
+BLOCK_MOE_GROUP = Claim(
+    name="block_moe_group_softmax",
+    used_by=("validation (tests/test_claims_blocks.py::test_moe_group_softmax_gate_average): mixture of experts whose gate is "
+             "the SOFTMAX over a fixed number N of experts, a per-block (pseudo-Lipschitz) nonlinearity; complements "
+             "`block_moe_experts` (gate a Lipschitz function of the expert's own logit)"),
+    statement=("Mixture of experts with a softmax gate over a FIXED number N of experts per block (`Blocks.moeGroupSpec`; "
+               "one block = one group of N experts with their own router: N router logits per block, router N x ds, up "
+               "(N df) x ds, down ds x (N df) dense matrices, m groups, the token's stream vector iid N(0, 1)). The input "
+               "of the dense down projection at block j, channel (e, c), is softmax_e(r_j) act(u_(e, c)): the softmax is "
+               "over the block's N logits (`Ops.causalSoftmaxRow` of the last query: all keys visible), bounded and "
+               "2-Lipschitz, a per-block pseudo-Lipschitz nonlinearity (`Blocks.plx_mgGate`). Hypothesis: act Lipschitz. "
+               "Then BlockPL and the moment-free conclusion of `block_master_free` hold: every pseudo-Lipschitz per-group "
+               "statistic converges. This is the regime of a number of EXPERTS PER GROUP held fixed while the number of "
+               "groups (the width) grows. NOT covered: a single router over a fixed number N of experts shared by the "
+               "whole layer, whose logits are a fixed-dimensional random vector (a random limit, as multi-query attention, "
+               "`block_mqa_conditional_limit`); top-k routing over the N logits (a discontinuous selection: the limit "
+               "theorem for piecewise nonlinearities `netsor_piecewise_master_theorem` would need the block embedding of "
+               "its piecewise expressions and the no-tie (no atom) hypothesis, which holds for Gaussian logits; not done)."),
+    terms=(),
+    lean_identity="""
+∀ (ds df N : ℕ) (act : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (hN : 0 < N) (Ca : ℝ), 0 ≤ Ca →
+  (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
+  Blocks.BlockPL (Blocks.moeGroupSpec ds df N act hds hdf hN) ∧
+  Blocks.BlockMomentFree (Blocks.moeGroupSpec ds df N act hds hdf hN) ∧
+  ∀ (K : ℕ) (f : (Fin K → Fin (ds + N * df + N) → ℝ) → ℝ),
+    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeGroupSpec ds df N act hds hdf hN) m
+        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.moeGroupSpec ds df N act hds hdf hN) m Wd K j)) / m
+                    - Blocks.blockLimit (Blocks.moeGroupSpec ds df N act hds hdf hN) K f|})
+      Filter.atTop (nhds 0)
+""",
+)
+
+BLOCK_MOE_NORM = Claim(
+    name="block_moe_normalised_gate",
+    used_by=("validation (tests/test_claims_blocks.py::test_moe_normalised_gate_energy): mixture of experts whose gates are "
+             "normalised by a MOMENT (a growing number of experts: gate_e / sum_e' gate_e', e.g. sigmoid gates normalised by "
+             "their sum, as DeepSeek-V3), covered by the moment-carrying statistics theorem"),
+    statement=("Mixture of experts with m experts (`Blocks.moeSpec`, gate a Lipschitz function of the expert's logit, act "
+               "Lipschitz) whose gates are normalised by their mean M = (1/m) sum_e gate(r_e), a block moment: the "
+               "normalised output is y / M. The matrix inputs of `moeSpec` do not read M (the normalisation acts outside the "
+               "matrix uses), so the program is moment free and needs no rank or pivot hypothesis. If the limit mean gate "
+               "M* = `blockLimit` (gate(r)) is nonzero, the head average of the normalised output energy (y_c / M)² "
+               "converges in probability to A* / M*², A* the limit energy `blockLimit` (y_c²) (continuous mapping of the two "
+               "block averages, `Blocks.bcvp_comp`; more general statistics of y / M need the locally pseudo-Lipschitz "
+               "statistics theorem `Blocks.block_master_stat_loc`, whose slab hypothesis is the user's to check). NOT "
+               "covered: the SOFTMAX normaliser exp(r_e) / sum exp(r_e'): exp is not polynomially bounded, so the "
+               "unnormalised input exp(r) act(u) is not pseudo-Lipschitz and the master theorem's hypothesis fails; the "
+               "hypothesis M* ≠ 0 is stated, not derived (it holds for strictly positive gates)."),
+    terms=(),
+    lean_identity="""
+∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
+  (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) → ∀ (c : ℕ),
+  Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => gate (Blocks.rdc r 1 0)) ≠ 0 →
+  Blocks.BCvP (Blocks.moeSpec ds df act gate hds hdf)
+    (fun m W => ((∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m W 4 j) 3 c) ^ 2) / m)
+      / ((∑ j, gate (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m W 4 j) 1 0)) / m) ^ 2)
+    (Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 c) ^ 2)
+      / (Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => gate (Blocks.rdc r 1 0))) ^ 2)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
-                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS)
+                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
+                             BLOCK_MOE_GROUP, BLOCK_MOE_NORM)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (

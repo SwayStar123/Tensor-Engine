@@ -21,6 +21,8 @@ namespace TensorEngine
 #print axioms block_zdot_stein_identity_holds
 #print axioms block_train_limit_identity_holds
 #print axioms block_train_witness_identity_holds
+#print axioms block_moe_group_softmax_identity_holds
+#print axioms block_moe_normalised_gate_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
