@@ -1,6 +1,6 @@
 """Which engine code reads each claim, generated from the registries: the primitives (`primitives.PRIMITIVES`, with
-their declared ``claims``), the shared rule helpers (`rules`) and the optimizer transforms (`calculus`, and the modules
-defining transforms of their own, e.g. `update_norms`).
+their declared ``claims``), the shared rule helpers (`rules`), the optimizer transforms (`calculus`, and the modules
+defining transforms of their own, e.g. `update_norms`) and the batch / duration rules (`sde`, `RULE_MODULES`).
 
 The claims' generated Lean files print it under each claim (`claims.core.Claim.lean`), so the link from a proved claim
 to the code that reads it cannot drift: a reader is a function whose code names the claim (found by parsing it, not by
@@ -44,6 +44,33 @@ def _module_label(module: ModuleType) -> str:
     return module.__name__.removeprefix("tensor_engine.")
 
 
+# engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their functions
+# and the methods of the classes they define)
+RULE_MODULES = ("sde",)
+
+
+def module_functions(module: ModuleType) -> list[tuple[str, FunctionType]]:
+    """(label, function) for a module's own functions and the methods of the classes it defines."""
+    prefix = _module_label(module)
+    out = [(f"{prefix}.{name}", fn) for name, fn in _functions(module)]
+    for cls_name, cls in vars(module).items():
+        if isinstance(cls, type) and cls.__module__ == module.__name__:
+            out += [(f"{prefix}.{cls_name}.{name}", fn) for name, fn in _functions(cls)]
+    return out
+
+
+def claim_names() -> set[str]:
+    """The Python names of every claim (attributes of `tensor_engine.claims`)."""
+    from . import claims
+    from .claims.core import Claim
+    return {name for name, value in vars(claims).items() if isinstance(value, Claim)}
+
+
+def names_used(fn) -> set[str]:
+    """The identifiers a function's code uses (public form of `_names`, for other scanners)."""
+    return _names(fn)
+
+
 @cache
 def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
@@ -82,6 +109,10 @@ def readers() -> dict[str, tuple[str, ...]]:
     for module in transform_modules.values():
         for name, fn in _functions(module):
             scan(f"{_module_label(module)}.{name}", fn)
+    import importlib
+    for name in RULE_MODULES:
+        for label, fn in module_functions(importlib.import_module(f"tensor_engine.{name}")):
+            scan(label, fn)
     by_claim: dict[str, list[str]] = {}       # keyed by the claim's own (Lean) name
     for attr, labels in sorted(found.items()):
         by_claim.setdefault(getattr(claims, attr).name, []).extend(labels)

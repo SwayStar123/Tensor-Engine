@@ -28,6 +28,8 @@ namespace TensorEngine
 #print axioms anytime_rule_scaling_holds
 #print axioms anytime_injected_noise_identity_holds
 #print axioms anytime_injected_noise_scaling_holds
+#print axioms gradient_noise_scale_identity_holds
+#print axioms gradient_noise_scale_scaling_holds
 #print axioms momentum_walk_variance_identity_holds
 #print axioms momentum_walk_ema_covariance_identity_holds
 #print axioms polynomial_average_weights_identity_holds

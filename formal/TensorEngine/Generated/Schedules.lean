@@ -8,7 +8,8 @@ open MeasureTheory ProbabilityTheory
 namespace TensorEngine
 
 /-- The number of optimizer steps K for a budget of D training tokens at B tokens per step is K = D / B (definition of the batch axis). Exponent reading: K = D^1 B^-1.
-    Used by: sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step). -/
+    Used by: sde.schedule (steps = D - B: the number of optimizer steps K = D / B for D tokens at B per step).
+    Read by (generated): sde.schedule. -/
 def sde_steps_identity : Prop :=
   ∀ (B D : ℝ), 0 < B → D / B * B = D
 
@@ -17,7 +18,8 @@ def sde_steps_scaling : Prop :=
   ∀ (N b d : ℝ), 0 < N → N ^ d / N ^ b = N ^ ((1 : ℝ) * d + (-1 : ℝ) * b)
 
 /-- Model assumption of the SDE-matching principle: the minibatch gradient is the mean of n = B per-sample gradients whose noise parts xi_j are independent (as a family), mean zero, with the same second moment s^2 (each in L^2). Then E[(mean_j xi_j)^2] = s^2 / n exactly, so the per-step noise scale is sqrt(s^2 / n) = |s| n^(-1/2) (exponent -1/2 in the batch axis). Correlated samples (e.g. packed documents), non-identical per-sample variance scale across the compared batch sizes, or finite-population effects break the premise; the engine reads only the exponent.
-    Used by: sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2). -/
+    Used by: sde.schedule (sigma = -B/2: the per-step gradient noise is sigma ~ B^-1/2).
+    Read by (generated): sde.schedule. -/
 def sde_gradient_noise_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (s : ℝ) (ξ : Fin n → Ω → ℝ),
@@ -32,7 +34,8 @@ def sde_gradient_noise_scaling : Prop :=
   ∀ (N s b : ℝ), 0 < N → Real.sqrt (s ^ 2 / N ^ b) = |s| * N ^ (((-1 : ℝ) / 2) * b)
 
 /-- An update of degree e in the gradient size g, update = g^e, is the gradient g divided by the normaliser s = g / g^e = g^(1 - e): g / (g^1 (g^e)^-1) = g^e (SGD e = 1: s = 1; Adam / sign / Muon e = 0: s = g; Shampoo^2 e = -1: s = g^2). Exponent reading: with g ~ N^gradient and g^e ~ N^update_gain (= e * gradient), s ~ N^(gradient - update_gain).
-    Used by: sde.schedule (s = noise * (1 - e): the optimizer's normaliser, update = g / s = g^e, where e is the update's degree in the gradient, `Optimizer.noise_powers`). -/
+    Used by: sde.schedule (s = noise * (1 - e): the optimizer's normaliser, update = g / s = g^e, where e is the update's degree in the gradient, `Optimizer.noise_powers`).
+    Read by (generated): sde.schedule. -/
 def sde_normaliser_identity : Prop :=
   ∀ (g e : ℝ), 0 < g → g / (g ^ (1 : ℝ) * (g ^ e) ^ (-1 : ℝ)) = g ^ e
 
@@ -41,7 +44,8 @@ def sde_normaliser_scaling : Prop :=
   ∀ (N γ u : ℝ), 0 < N → N ^ γ / N ^ u = N ^ ((1 : ℝ) * γ + (-1 : ℝ) * u)
 
 /-- Iso-horizon principle, noise regime (exact): a step of learning rate eta and gradient noise scale sigma, normalised by s, injects variance tau = (eta sigma / s)^2 (sde_injected_variance). For K steps, positive eta, sigma, s: the total injected variance K tau equals 1 (the base run's, after normalising to ratios against it) iff eta = K^-1/2 sigma^-1 s. Exponent reading: lr = -(1/2) steps - sigma + s (any exponents steps, sigma, normaliser: K tau = N^0). Assumptions of the principle (not of the algebra): the noise is the only thing that matters over the horizon and every step's noise is injected incoherently.
-    Used by: sde.schedule (lr = -steps/2 - sigma + s: eta = K^-1/2 sigma^-1 s keeps K tau fixed). -/
+    Used by: sde.schedule (lr = -steps/2 - sigma + s: eta = K^-1/2 sigma^-1 s keeps K tau fixed).
+    Read by (generated): sde.schedule. -/
 def sde_learning_rate_identity : Prop :=
   ∀ (K σ s η : ℝ), 0 < K → 0 < σ → 0 < s → 0 < η →
     (K * (η * σ / s) ^ 2 = 1 ↔ η = K ^ ((-1 : ℝ) / 2) * σ ^ (-1 : ℝ) * s ^ (1 : ℝ))
@@ -52,7 +56,8 @@ def sde_learning_rate_scaling : Prop :=
     N ^ k * (N ^ (((-1 : ℝ) / 2) * k + (-1 : ℝ) * σe + (1 : ℝ) * se) * N ^ σe / N ^ se) ^ 2 = 1
 
 /-- A step's noise part is eta sigma / s times a unit-variance xi. For K steps with independent, mean-zero, unit-second-moment xi_k (each in L^2) the total injected variance is exactly K (eta sigma / s)^2 = K tau. Exponent reading: tau = (eta sigma / s)^2 = N^(2 lr + 2 sigma - 2 normaliser).
-    Used by: sde.schedule (tau = 2 (lr + sigma - s): the variance injected per step, which sets SDE time). -/
+    Used by: sde.schedule (tau = 2 (lr + sigma - s): the variance injected per step, which sets SDE time).
+    Read by (generated): sde.schedule. -/
 def sde_injected_variance_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (η σ s : ℝ) (ξ : Fin n → Ω → ℝ),
@@ -68,7 +73,8 @@ def sde_injected_variance_scaling : Prop :=
     (N ^ a * N ^ b / N ^ c) ^ 2 = N ^ ((2 : ℝ) * a + (2 : ℝ) * b + (-2 : ℝ) * c)
 
 /-- Definition of the damping rule: eps = r q with q the damped quantity (Adam's sqrt(v) ~ sigma, p = 1; Adafactor / Shampoo eigenvalues ~ sigma^2, p = 2) and r the fixed ratio, so eps / q = r. This identity is definitional; the content is the value of p, which comes from the optimizer calculus claims (e.g. `adam_damping`). Exponent reading: q = sigma^p ~ N^(sigma p), with the product p * (gradient exponent) passed as the input ``damped``.
-    Used by: sde.schedule (eps = noise * p: the damping eps keeps a fixed ratio to the quantity it is added to, ~ g^p, p from `Optimizer.noise_powers`). -/
+    Used by: sde.schedule (eps = noise * p: the damping eps keeps a fixed ratio to the quantity it is added to, ~ g^p, p from `Optimizer.noise_powers`).
+    Read by (generated): sde.schedule. -/
 def sde_eps_identity : Prop :=
   ∀ (r σ p : ℝ), 0 < σ → r * σ ^ p / σ ^ p = r
 
@@ -77,7 +83,8 @@ def sde_eps_scaling : Prop :=
   ∀ (N σe p : ℝ), 0 < N → (N ^ σe) ^ p = N ^ ((1 : ℝ) * (σe * p))
 
 /-- Coupled weight decay shrinks theta by eta lambda per step; per unit SDE time (per unit tau) that is eta lambda / tau. Holding it fixed (equal to 1 in ratios against the base run) gives lambda = tau / eta. Exponent reading: wd = tau - lr. Definitional given the principle.
-    Used by: sde.schedule (weight_decay = tau - lr: PyTorch-coupled decay, step -eta * lambda * theta, fixed per unit SDE time). -/
+    Used by: sde.schedule (weight_decay = tau - lr: PyTorch-coupled decay, step -eta * lambda * theta, fixed per unit SDE time).
+    Read by (generated): sde.schedule. -/
 def sde_weight_decay_identity : Prop :=
   ∀ (τ η : ℝ), 0 < τ → 0 < η → η * (τ ^ (1 : ℝ) * η ^ (-1 : ℝ)) / τ = 1
 
@@ -86,7 +93,8 @@ def sde_weight_decay_scaling : Prop :=
   ∀ (N t l : ℝ), 0 < N → N ^ l * N ^ ((1 : ℝ) * t + (-1 : ℝ) * l) / N ^ t = 1
 
 /-- Decoupled weight decay shrinks theta by lambda per step; per unit SDE time that is lambda / tau. Held fixed (1 in ratios): lambda = tau. Exponent reading: wd = tau. Definitional given the principle.
-    Used by: sde.schedule (weight_decay_decoupled = tau: original AdamW / AdamLH, step -lambda * theta, fixed per unit SDE time). -/
+    Used by: sde.schedule (weight_decay_decoupled = tau: original AdamW / AdamLH, step -lambda * theta, fixed per unit SDE time).
+    Read by (generated): sde.schedule. -/
 def sde_weight_decay_decoupled_identity : Prop :=
   ∀ (τ : ℝ), 0 < τ → τ ^ (1 : ℝ) / τ = 1
 
@@ -95,7 +103,8 @@ def sde_weight_decay_decoupled_scaling : Prop :=
   ∀ (N t : ℝ), 0 < N → N ^ ((1 : ℝ) * t) / N ^ t = 1
 
 /-- An EMA with coefficient beta in [0, 1) weights the k-th most recent value by (1 - beta) beta^k: the weights sum to 1 and the mean age is beta / (1 - beta) = 1 / (1 - beta) - 1 steps (exact; the horizon in steps is 1 / (1 - beta) up to the O(1) offset). The horizon in SDE time is tau / (1 - beta); fixing it (to 1 in ratios) gives 1 - beta = tau. Exponent reading: 1 - beta = N^(tau).
-    Used by: sde.schedule (one_minus_beta = tau: an EMA's horizon 1 / (1 - beta) steps spans a fixed SDE time). -/
+    Used by: sde.schedule (one_minus_beta = tau: an EMA's horizon 1 / (1 - beta) steps spans a fixed SDE time).
+    Read by (generated): sde.schedule. -/
 def sde_ema_complement_identity : Prop :=
   ∀ (β : ℝ), 0 ≤ β → β < 1 →
     HasSum (fun k : ℕ => (1 - β) * β ^ k) 1 ∧
@@ -106,7 +115,8 @@ def sde_ema_complement_scaling : Prop :=
   ∀ (N t : ℝ), 0 < N → (N ^ ((1 : ℝ) * t))⁻¹ * N ^ t = 1
 
 /-- The anytime rendering is exactly the planned-length power law h(D) = h* D^p evaluated at D = t and anchored at t0: h(t) = h(t0) (t / t0)^p = (h(t0) t0^-p) t^p. Exponent reading: the multiplier of a rule whose tokens exponent is p is (t / t0)^(1 * p). This is a rendering choice (adiabatic: the iterate relaxes much faster than the schedule changes), not a derivation; optimal short-horizon schedules are not prefixes of longer ones.
-    Used by: sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses the hyperparameters of a planned run of length t, anchored at the value h(t0)). -/
+    Used by: sde.anytime (factor = (t / t0)^p with p the rule's tokens exponent: a run stopped at t uses the hyperparameters of a planned run of length t, anchored at the value h(t0)).
+    Read by (generated): sde.anytime. -/
 def anytime_rule_identity : Prop :=
   ∀ (h0 t0 t p : ℝ), 0 < t0 → 0 < t → h0 * (t / t0) ^ p = (h0 * t0 ^ (-p)) * t ^ p
 
@@ -126,6 +136,41 @@ def anytime_injected_noise_identity : Prop :=
 /-- Exponent reading of `anytime_injected_noise_identity` (coefficients generated from the engine). -/
 def anytime_injected_noise_scaling : Prop :=
   ∀ (ρ α : ℝ), 0 < ρ → (ρ ^ α) ^ 2 = ρ ^ ((2 : ℝ) * α)
+
+/-- McCandlish et al. (2018), the quadratic model of one SGD step, proved for the executed step on the model. ASSUMPTIONS: (i) local quadratic: around theta0 the loss is EXACTLY L(theta) = L0 + G^T (theta - theta0) + (1/2) (theta - theta0)^T H (theta - theta0) (a Taylor model; real losses match it only to second order in the step); (ii) SGD: theta1 = theta0 - eps g with the minibatch gradient g = (1/B) sum_b (G + xi_b), B >= 1 per-sample noises xi_b that are independent (as a family of R^d-valued variables), mean zero, coordinates in L^2, with the same covariance E[xi_b xi_b^T] = Sigma (only these moments are used; no Gaussianity, no identical law). (a) EXACTLY E[L(theta1)] - L(theta0) = -eps |G|^2 + (eps^2 / 2) (G^T H G + tr(H Sigma) / B). (b) If the curvature along G is positive, G^T H G > 0, and tr(H Sigma) >= 0 (e.g. H positive semidefinite): the expected change is uniquely minimised over eps at eps* = eps_max / (1 + B_noise / B), with eps_max = |G|^2 / (G^T H G) and the gradient noise scale B_noise = tr(H Sigma) / (G^T H G), and its minimum is Delta L* = Delta L_max / (1 + B_noise / B), Delta L_max = -|G|^4 / (2 G^T H G) (every other eps gives a strictly larger expected loss). (c) Steps / examples trade-off: (iii) B_noise and the best step's expected progress p_max = -Delta L_max are constant over the run, and the number of steps is a real number (the continuum reading McCandlish uses). Then S(B) = Delta / (p_max / (1 + B_noise / B)) steps make expected progress Delta, E(B) = B S(B) examples; with S_min = Delta / p_max and E_min = B_noise S_min, exactly (S / S_min - 1)(E / E_min - 1) = 1 for every B > 0, S > S_min and E > E_min, S -> S_min as B -> infinity and E -> E_min as B -> 0+ (so S_min and E_min are the infima). B_noise varies during real training (it grows as the loss falls), so (c) holds piecewise at best; the per-transform (Adam / sign / Muon) version is not claimed. Exponent reading: the denominator 1 + B_noise / B is within a factor 2 of max(1, B_noise / B) = N^max(0, noise_scale - batch); the regime is NOISE where the batch-reading term dominates (eps* ~ B^1: the SDE rule's SGD learning rate at fixed tokens, `sde_learning_rate`) and SIGNAL where the constant term does (eps* ~ B^0: the stability limit), with the boundary at B = B_noise.
+    Used by: sde.regime (the noise / signal regime boundary from a measured batch B and gradient noise scale B_noise: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) dominates, i.e. B < B_noise; sde.TrainingScale.measured builds a TrainingScale from it).
+    Read by (generated): sde.regime. -/
+def gradient_noise_scale_identity : Prop :=
+  (∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (d B : ℕ) (G θ0 : Fin d → ℝ) (H C : Fin d → Fin d → ℝ) (L0 a c T : ℝ) (L : (Fin d → ℝ) → ℝ)
+    (ξ : Fin B → Ω → Fin d → ℝ) (g : Ω → Fin d → ℝ),
+    0 < B →
+    (∀ θ : Fin d → ℝ, L θ = L0 + ∑ i, G i * (θ i - θ0 i) + 1 / 2 * ∑ i, ∑ j, (θ i - θ0 i) * H i j * (θ j - θ0 j)) →
+    (∀ b i, MemLp (fun ω => ξ b ω i) 2) →
+    iIndepFun ξ →
+    (∀ b i, ∫ ω, ξ b ω i = 0) →
+    (∀ b i j, ∫ ω, ξ b ω i * ξ b ω j = C i j) →
+    (∀ ω i, g ω i = ((B : ℝ))⁻¹ * ∑ b, (G i + ξ b ω i)) →
+    a = ∑ i, G i ^ 2 → c = ∑ i, ∑ j, G i * H i j * G j → T = ∑ i, ∑ j, H i j * C j i →
+    (∀ ε : ℝ, ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0) = -ε * a + ε ^ 2 / 2 * (c + T / B)) ∧
+    (0 < c → 0 ≤ T →
+      (∀ ε : ℝ, ε ≠ a / c / (1 + T / c / B) →
+        ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
+          < ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0)) ∧
+      ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
+        = -(a ^ 2) / (2 * c) / (1 + T / c / B))) ∧
+  ∀ (Δ pmax Bn Smin Emin : ℝ) (S : ℝ → ℝ), 0 < Δ → 0 < pmax → 0 < Bn →
+    (∀ B : ℝ, 0 < B → S B = Δ / (pmax / (1 + Bn / B))) → Smin = Δ / pmax → Emin = Bn * Smin →
+    (∀ B : ℝ, 0 < B →
+      (S B / Smin - 1) * (B * S B / Emin - 1) = 1 ∧ Smin < S B ∧ Emin < B * S B) ∧
+    Filter.Tendsto S Filter.atTop (nhds Smin) ∧
+    Filter.Tendsto (fun B => B * S B) (nhdsWithin 0 (Set.Ioi 0)) (nhds Emin)
+
+/-- Exponent reading of `gradient_noise_scale_identity` (coefficients generated from the engine). -/
+def gradient_noise_scale_scaling : Prop :=
+  ∀ (N b n : ℝ), 0 < N →
+    max 1 (N ^ ((1 : ℝ) * n + (-1 : ℝ) * b)) ≤ 1 + N ^ n / N ^ b ∧
+    1 + N ^ n / N ^ b ≤ 2 * max 1 (N ^ ((1 : ℝ) * n + (-1 : ℝ) * b))
 
 /-- For beta in [0, 1) and t steps: S(t) = sum_{i,j<t} beta^|i-j| = t tau - 2 beta (1 - beta^t) / (1 - beta)^2 with tau = (1 + beta) / (1 - beta) (exact; beta = 0 gives S = t). `momentum_walk(t, beta)` is sqrt(S(t)). Meaning of S: it is the variance of the displacement sum_{i<t} x_i of a STATIONARY unit-variance AR(1) / EMA-filtered noise x with autocovariance beta^|i-j| (see `momentum_walk_ema_covariance`). The docstring's 'EMA momentum filter, in units of the step size' holds only with that normalisation: the step size is the stationary RMS of the filtered sequence (an EMA m = beta m + (1 - beta) xi of unit noise has stationary variance (1 - beta) / (1 + beta) = 1 / tau, so the walk of the EMA itself is sqrt(S / tau)), and the filter is already in its stationary state at step 0 (a zero-initialised EMA, or Adam's bias-corrected m / sqrt(v), is not).
     Used by: torch_optim.momentum_walk (not routed: torch_optim must not change; checked numerically in tests/test_claims_schedules.py). -/
