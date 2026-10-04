@@ -335,8 +335,9 @@ BLOCK_ATTENTION_WITNESS = Claim(
                "number of heads grows. The averaged statistic converges in probability to this positive constant. "
                "Scope: the two-position forward statistic at initialisation with fixed orthogonal inputs; it "
                "witnesses that the fixed-head-dimension limit is a genuine non-trivial Gaussian expectation, not a "
-               "trained or backward-pass limit and not the engine's uniform-attention (SPREAD) constant, which "
-               "this limit contradicts at tau != 0 (docs/drafts/T10.md)."),
+               "trained or backward-pass limit; the nonzero limit says the head weights at init are not uniform in this "
+               "regime (contrast `attention_limit` / `heads_init_uniform`, head_dim = n, where they are), see "
+               "docs/drafts/T10.md for the comparison with the engine's attention constants."),
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →
