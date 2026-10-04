@@ -11,37 +11,36 @@ At scheduled steps (every 10 up to 300, every 50 up to 2000, every 200 after, an
 detector fires, when ``opt.t0`` first becomes non-None) it measures, at the current parameters, per-parameter
 gradients of K = ``--micro`` micro-batches of the training batch size B with a SEPARATE generator (the training
 batch stream is untouched; `torch.autograd.grad`, so no ``.grad`` is written; BatchNorm statistics are restored;
-Dropout is refused). McCandlish et al. App. A with B_small = B, B_big = K B:
+Dropout is refused) and hands them, as parameter -> gradient mappings, to the SHIPPED estimator
+`tensor_engine.probes.gradient_noise_scale(model, gradients, groups, small_batch_size=B)` (McCandlish two-batch-size
+estimate, B_big = K B; per group and overall; jackknife variance of the ratio). The experiment holds no estimator of its
+own. It only builds the groups it passes in (copies; the optimizer's groups are never touched) and each group's metric:
 
-    |G|^2   = (K |G_big|^2 - mean_i |G_i|^2) / (K - 1)
-    tr(Sigma) = B K (mean_i |G_i|^2 - |G_big|^2) / (K - 1)         B_simple = tr(Sigma) / |G|^2   (examples)
+* ``euclid``: ``identity`` everywhere. Exact for SGD groups; a PROXY for Muon / MuonH groups (their orthogonalisation is
+  not a fixed quadratic metric, so the shipped estimator refuses ``metric='muon'``) and for every other non-Adam transform;
+* ``adam``: P = diag(1 / (sqrt(v_hat) + eps)) from the EngineOptimizer's OWN live second moment: for a group whose
+  transform is Adam, ``opt.state[p]["v"]`` (the key `torch_precond._adam` keeps; a stacked parameter, ``group_ndim`` > 0,
+  keeps one ``state[p]["members"][i]`` per member), bias-corrected by 1 - beta2^t with the matrix's own step count
+  ``state["t"]`` and the group's eps, exactly the denominator of the step just executed. Reshaped to the parameter and
+  passed as the group's parameter -> diagonal mapping. Muon (and any other non-Adam, non-SGD) groups use ``identity``
+  ("euclid proxy (<transform> undefined)"); an Adam group with no second moment yet uses ``identity`` ("no second
+  moment yet", only at step 0). With no live second moment at all (step 0) the metric is not recorded. The overall figure
+  is therefore a mixture of metrics, each group in its own (the shipped function's definition);
+* ``adam_sq``: the same groups with P^2 (the diagonal squared): the update-space noise scale tr(P H P Sigma) /
+  (G P H P G) with H = I, which does not assume H ~ P^-1 (`docs/probes.md`).
 
-in four metrics |x|_P^2 = x^T P x. Raw terms S = mean_i |G_i|_P^2 and Bg = |G_big|_P^2 are logged, so analyses can
-pool probes as a ratio of sums:
+Per probe and per metric the record holds ``overall`` (one merged group, so the jackknife variance is the shipped
+one), ``groups`` (one per parameter-group name with block indices stripped, ``W_q__3`` -> ``W_q``, ``blocks.3.fc1.weight``
+-> ``blocks.*.fc1.weight``, split by category and metric kind) and ``cats`` (sums of the groups' signal and noise: the
+quadratic forms are additive over disjoint parameters, so ``noise / signal`` is the category's noise scale). Each carries
+``ns`` (noise_scale; null where signal <= 0, i.e. undefined: never clipped), ``signal``, ``noise`` and ``sd`` (jackknife
+standard deviation of the ratio; null if not computed). Categories are inferred from the group's transform / sphere
+flags and the tensor's shape, not from names: ``vector`` (not a matrix), ``hidden`` (matrix whose transform's update
+structure is "flat": Muon-like), ``head`` (other matrix on a sphere), ``embedding`` (other matrix, free). The names are
+used only as labels. ``kinds`` gives the number of parameter entries per metric kind. The report pools probes as the
+ratio of mean noise to mean signal and counts undefined (signal <= 0) and negative (noise < 0) estimates.
 
-* ``euclid``: P = I;
-* ``adam``: diagonal P = 1 / (sqrt(v_hat) + eps) with v the PROBE'S OWN proxy: an EMA (beta2 0.99, bias-corrected) of
-  the squared training gradient, updated after backward, before ``opt.step()`` (the optimizer's state is not touched;
-  eps is the parameter group's eps). Unavailable at step 0;
-* ``spectral``: for matrices (as the optimizer views them: ``out_ndim`` leading dims are rows, stacks of
-  ``group_ndim`` members are batched) P from the big-batch gradient, |X|_P^2 = tr(X^T (G G^T + delta I)^(-1/2) X),
-  delta = 1e-6 x the mean eigenvalue. Deviation: for tall matrices (rows > cols) the Gram of the SMALLER side is used
-  (P on the right, tr(X (G^T G + delta I)^(-1/2) X^T)), since G G^T is rank deficient there and delta^(-1/2) would
-  weight the null space (where the noise lives) by ~1e3. Vectors (and matrices with a unit side) use ``adam``.
-  CAVEAT: P comes from G_big, which also enters |G_big|_P^2 and (as their mean) the G_i: the estimator's unbiasedness
-  needs P independent of the measured gradients, so ``spectral`` is biased (|G_big|_P^2 contains the noise's nuclear
-  norm). It is the spec'd metric, logged as is;
-* ``spectral_cf``: the cross-fitted version (``--no-crossfit`` disables it): the K micro-batches split in two halves A,
-  B; the half B gradients are measured in P built from half A's mean and vice versa (vectors: ``adam``), so P is
-  independent of what it measures. Same estimator with K_eff = K // 2 per fold (the logged ``k``). Costs a second
-  eigendecomposition per matrix and needs K >= 4.
-
-Reported overall (summed over parameters), per parameter-group name with block indices stripped (``W_q__3`` ->
-``W_q``, ``blocks.3.fc1.weight`` -> ``blocks.*.fc1.weight``), and per coarse category inferred from the group's
-transform / sphere flags and the tensor's shape, not from names: ``vector`` (not a matrix), ``hidden`` (matrix whose
-transform's update structure is "flat": Muon-like), ``head`` (other matrix on a sphere), ``embedding`` (other matrix,
-free). The names are used only as labels. Negative |G|^2 estimates are not clipped: the raw terms are logged, the
-estimate is null (``bn``) when |G|^2 <= 0, a negative ``bn`` (tr < 0) is logged as is, and the report counts both.
+The earlier probe-side reimplementation (own Adam EMA proxy, spectral and cross-fitted spectral metrics) is dropped.
 
 Also logged per probe: the EMA of the training loss (``loss_ema``), the mean loss of the probe's micro-batches
 (``probe_loss``, same parameters as the estimate), ``opt.angle``, ``t0``, ``eta0``, DoG's ``r_max`` and the walk.
@@ -49,9 +48,10 @@ GPT val loss every ``--eval-every`` steps (default 500). One json line per probe
 (resumable: finished runs are skipped).
 
 ``--bnoise-schedule`` (candidate, off by default): after the switch drive the angle by
-eta = eta0 sqrt((1 + Bn(t0) / B) / (1 + Bn(t) / B)), Bn the metric's estimate from EMAs (``--bnoise-decay``) of the
-raw terms over probes (held between probes; held at the last valid value when the EMA's |G|^2 <= 0), by resetting
-``opt.eta0`` before each step so that ``opt.angle`` is the desired value (angle = eta0 * sde.anytime(...)["lr"]).
+eta = eta0 sqrt((1 + Bn(t0) / B) / (1 + Bn(t) / B)), Bn the overall estimate of ``--bnoise-metric`` smoothed by the
+shipped `tensor_engine.probes.OnlineNoiseScale` (smoothing 1 - ``--bnoise-decay``; undefined or negative estimates are
+not fed to it, so Bn is held at its last valid value), by resetting ``opt.eta0`` before each step so that ``opt.angle``
+is the desired value (angle = eta0 * sde.anytime(...)["lr"]).
 
     python -m experiments.noise_probe --task gpt --widths 1,2,4,8 --depth 1 --seeds 0,1,2 --steps 8000 --out results/noise_probe.jsonl
     python -m experiments.noise_probe --task vit --widths 64,128,256,512 --seeds 0,1,2 --steps 8000 --out results/noise_probe.jsonl
@@ -74,20 +74,12 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-METRICS = ("euclid", "adam", "spectral", "spectral_cf")
-ADAM_BETA2 = 0.99
+from tensor_engine.probes import NoiseScaleEstimate, OnlineNoiseScale, gradient_noise_scale
+
+METRICS = ("euclid", "adam", "adam_sq")
+ESTIMATOR = "probes-v1"     # the record schema: estimates from tensor_engine.probes (older files hold a reimplementation)
 LOSS_DECAY = 0.98
 GPT_STEPS = (1000, 2000, 4000, 8000, 16000)
-
-
-# ----- the estimator ----------------------------------------------------------------------------------------------
-
-def estimate(S: float, G: float, K: float, B: float):
-    """(|G|^2, tr Sigma, B_simple) from S = mean_i |G_i|^2 (batch B) and G = |G_big|^2 (batch K B). B_simple is None when
-    the |G|^2 estimate is not positive; it is negative when tr Sigma < 0 (both are logged, never clipped)."""
-    sig = (K * G - S) / (K - 1)
-    tr = B * K * (S - G) / (K - 1)
-    return sig, tr, (tr / sig if sig > 0 else None)
 
 
 def scheduled(step: int, every: int | None = None) -> bool:
@@ -98,51 +90,6 @@ def scheduled(step: int, every: int | None = None) -> bool:
     return step % (50 if step <= 2000 else 200) == 0
 
 
-# ----- metrics (P) ------------------------------------------------------------------------------------------------
-
-def sq(x: torch.Tensor, weight: torch.Tensor | None = None) -> float:
-    x = x.float()
-    return float((x * x if weight is None else x * x * weight).sum(dtype=torch.float64))
-
-
-class Whitener:
-    """|X|_P^2 = tr(X^T (G G^T + delta I)^(-1/2) X) for the rows x cols matrices of a (members, rows, cols) view of G
-    (the smaller side's Gram, see the module docstring); delta = delta_rel x the mean eigenvalue."""
-
-    def __init__(self, g: torch.Tensor, members: int, rows: int, delta_rel: float):
-        self.members, self.rows = members, rows
-        m = g.reshape(members, rows, -1).double()
-        self.left = m.shape[1] <= m.shape[2]
-        gram = m @ m.transpose(1, 2) if self.left else m.transpose(1, 2) @ m
-        lam, self.Q = torch.linalg.eigh(gram)
-        lam = lam.clamp_min(0)
-        delta = (delta_rel * lam.mean(dim=1, keepdim=True)).clamp_min(1e-30)
-        self.scale = (lam + delta).pow(-0.25)
-
-    def __call__(self, x: torch.Tensor) -> float:
-        m = x.reshape(self.members, self.rows, -1).double()
-        y = (self.Q.transpose(1, 2) @ m) * self.scale[:, :, None] if self.left else (m @ self.Q) * self.scale[:, None, :]
-        return float(y.pow(2).sum())
-
-
-class AdamProxy:
-    """The probe's own proxy of Adam's second moment: EMA (beta2) of the squared training gradient, bias-corrected."""
-
-    def __init__(self, params, beta2: float = ADAM_BETA2):
-        self.params, self.beta2, self.n = params, beta2, 0
-        self.v = [torch.zeros_like(p) for p in params]
-
-    @torch.no_grad()
-    def update(self) -> None:
-        grads = [p.grad if p.grad is not None else torch.zeros_like(p) for p in self.params]
-        torch._foreach_mul_(self.v, self.beta2)
-        torch._foreach_addcmul_(self.v, grads, grads, value=1 - self.beta2)
-        self.n += 1
-
-    def weight(self, j: int, eps: float) -> torch.Tensor:
-        return 1 / ((self.v[j] / (1 - self.beta2 ** self.n)).sqrt() + eps)
-
-
 def strip(name: str) -> str:
     return re.sub(r"(?<=\.)\d+(?=\.|$)", "*", re.sub(r"__\d+$", "", name))
 
@@ -150,6 +97,34 @@ def strip(name: str) -> str:
 def structure_of(group) -> str:
     s = group["transform"].structure
     return str(getattr(s, "value", s))
+
+
+def finite(x: float) -> float | None:
+    return float(x) if math.isfinite(x) else None
+
+
+def summarise(e: NoiseScaleEstimate) -> dict:
+    """A json-able NoiseScaleEstimate: ``ns`` is null where the shipped estimate is undefined (signal <= 0 gives inf),
+    ``sd`` the jackknife standard deviation of the ratio (null if not computed)."""
+    return {"ns": finite(e.noise_scale), "signal": float(e.signal), "noise": float(e.noise),
+            "sd": finite(math.sqrt(e.variance)) if math.isfinite(e.variance) else None}
+
+
+def live_adam_diagonal(group: dict, p: torch.Tensor, state: dict) -> torch.Tensor | None:
+    """P = 1 / (sqrt(v_hat) + eps) of the step the EngineOptimizer just executed on ``p``, from its own state: ``v`` (the
+    key `torch_precond._adam` keeps), bias-corrected by 1 - beta2^t with the matrix's step count ``t``; a stacked
+    parameter keeps one such state per member (``state["members"]``). None while there is no second moment."""
+    if "members" in state:
+        parts = state["members"]
+        if not parts or "v" not in parts[0]:
+            return None
+        v, t = torch.stack([m["v"] for m in parts]), parts[0]["t"]
+    elif "v" in state:
+        v, t = state["v"], state["t"]
+    else:
+        return None
+    v_hat = v / (1 - group["betas"][1] ** t)
+    return (1 / (v_hat.sqrt() + group["eps"])).reshape(p.shape)
 
 
 # ----- tasks ------------------------------------------------------------------------------------------------------
@@ -261,16 +236,17 @@ HARNESSES = {"gpt": GptHarness, "vit": VitHarness}
 # ----- the probe --------------------------------------------------------------------------------------------------
 
 class Prober:
-    def __init__(self, harness, K: int, delta_rel: float = 1e-6, crossfit: bool = True):
+    """Micro-batch gradients (own RNG) -> `tensor_engine.probes.gradient_noise_scale` with explicit groups and metrics."""
+
+    def __init__(self, harness, K: int):
         if K < 2:
             raise ValueError("--micro must be >= 2")
-        self.h, self.K, self.delta_rel = harness, K, delta_rel
-        self.crossfit = crossfit and K >= 4
+        self.h, self.K = harness, K
         model, opt = harness.model, harness.opt
         if any(isinstance(m, nn.modules.dropout._DropoutNd) and m.p > 0 for m in model.modules()):
             raise ValueError("the probe assumes no dropout (a probe would consume or perturb RNG state)")
         self.batchnorms = [m for m in model.modules() if isinstance(m, nn.modules.batchnorm._BatchNorm)]
-        self.params, self.meta = [], []
+        self.params, self.entries = [], []
         for i, group in enumerate(opt.param_groups):
             for p in group["params"]:
                 members, rows = opt._members(group, p)
@@ -279,9 +255,8 @@ class Prober:
                 cat = ("vector" if not matrix else "hidden" if structure_of(group) == "flat"
                        else "head" if group["sphere"] else "embedding")
                 self.params.append(p)
-                self.meta.append(dict(name=strip(str(group.get("name", f"group{i}"))), cat=cat, matrix=matrix,
-                                      members=members, rows=rows, eps=group["eps"], numel=p.numel()))
-        self.proxy = AdamProxy(self.params)
+                self.entries.append(dict(p=p, group=group, cat=cat, transform=group["transform"].name,
+                                         name=strip(str(group.get("name", f"group{i}")))))
 
     def gradients(self, step: int):
         rng = self.h.probe_rng(step)
@@ -290,7 +265,7 @@ class Prober:
         for _ in range(self.K):
             loss = self.h.loss(self.h.make(rng))
             g = torch.autograd.grad(loss, self.params, allow_unused=True)
-            grads.append([torch.zeros_like(p) if x is None else x.detach() for p, x in zip(self.params, g)])
+            grads.append({p: torch.zeros_like(p) if x is None else x.detach() for p, x in zip(self.params, g)})
             losses.append(loss.detach())
         with torch.no_grad():
             for m, bufs in zip(self.batchnorms, saved):
@@ -298,86 +273,91 @@ class Prober:
                     b.copy_(s)
         return grads, torch.stack(losses).tolist()
 
-    @staticmethod
-    def mean(gs):
-        out = gs[0].clone()
-        for g in gs[1:]:
-            out += g
-        return out / len(gs)
-
-    def fold_terms(self, gs: list, folds: list) -> tuple[float, float]:
-        """(S, Bg) for ``folds`` = [(indices of micro-batches, norm function)]: S the mean over every micro-batch of its
-        squared norm in its fold's metric, Bg the mean over folds of the squared norm of the fold's mean gradient."""
-        count = sum(len(idx) for idx, _ in folds)
-        S = sum(f(gs[i]) for idx, f in folds for i in idx) / count
-        Bg = sum(f(self.mean([gs[i] for i in idx])) for idx, f in folds) / len(folds)
-        return S, Bg
-
-    def param_terms(self, j: int, gs: list) -> dict:
-        """{metric: (S, Bg)} for parameter j, gs its K micro-batch gradients."""
-        meta, K = self.meta[j], self.K
-        everyone = list(range(K))
-        out = {"euclid": self.fold_terms(gs, [(everyone, sq)])}
-        if self.proxy.n == 0:
-            return out
-        weight = self.proxy.weight(j, meta["eps"])
-        diag = lambda x: sq(x, weight)  # noqa: E731
-        out["adam"] = self.fold_terms(gs, [(everyone, diag)])
-        shape = (meta["members"], meta["rows"], self.delta_rel)
-        out["spectral"] = (self.fold_terms(gs, [(everyone, Whitener(self.mean(gs), *shape))])
-                           if meta["matrix"] else out["adam"])
-        if self.crossfit:
-            a, b = list(range(K // 2)), list(range(K // 2, 2 * (K // 2)))
-            if meta["matrix"]:
-                wa, wb = (Whitener(self.mean([gs[i] for i in half]), *shape) for half in (a, b))
-                out["spectral_cf"] = self.fold_terms(gs, [(a, wb), (b, wa)])
+    def kinds(self, diagonals: dict) -> list[str]:
+        """Per entry, how its group enters the Adam metrics (``diagonals``: the live P of the Adam parameters)."""
+        out = []
+        for e in self.entries:
+            if e["transform"] == "adam":
+                out.append("adam" if e["p"] in diagonals else "identity (adam, no second moment yet)")
+            elif e["transform"] == "sgd":
+                out.append("identity (sgd, exact)")
             else:
-                out["spectral_cf"] = self.fold_terms(gs, [(a, diag), (b, diag)])
+                out.append(f"euclid proxy ({e['transform']} undefined)")
         return out
 
-    def measure(self, step: int) -> dict:
+    def groups(self, kinds: list[str], diagonals: dict | None):
+        """(fine groups, their info, merged group) of explicit dicts for one metric (``diagonals`` None: ``identity``
+        everywhere). Fine groups: one per (stripped name, category, kind). The merged group holds every parameter (the
+        jackknife variance of the overall figure); its mapping returns None, i.e. the identity, where a parameter has no
+        entry."""
+        fine: dict = {}
+        for e, kind in zip(self.entries, kinds):
+            fine.setdefault((e["name"], e["cat"], kind), []).append(e["p"])
+        clash = {k[0] for k in fine if sum(j[0] == k[0] for j in fine) > 1}
+        groups, info = [], []
+        for (name, cat, kind), params in fine.items():
+            label = f"{name} [{cat}, {kind}]" if name in clash else name
+            metric = {p: diagonals[p] for p in params} if diagonals is not None and kind == "adam" else "identity"
+            groups.append({"params": params, "name": label, "metric": metric})
+            info.append(dict(name=label, cat=cat, kind=kind, n=sum(p.numel() for p in params)))
+        merged = {"params": self.params, "name": "overall", "metric": diagonals if diagonals is not None else "identity"}
+        return groups, info, merged
+
+    def measure(self, step: int):
+        """(record, {metric: overall NoiseScaleEstimate}) at the current parameters."""
         grads, losses = self.gradients(step)
-        k = {m: self.K for m in METRICS}
-        k["spectral_cf"] = self.K // 2
-        overall, cats, groups = {}, {}, {}
-        for j, meta in enumerate(self.meta):
-            terms = self.param_terms(j, [g[j] for g in grads])
-            group = groups.setdefault(meta["name"], {"n": 0, "cat": meta["cat"]})
-            group["n"] += meta["numel"]
-            for metric, (S, G) in terms.items():
-                for acc, key in ((overall, None), (cats, meta["cat"])):
-                    slot = acc if key is None else acc.setdefault(key, {})
-                    cur = slot.get(metric, [0.0, 0.0])
-                    slot[metric] = [cur[0] + S, cur[1] + G]
-                cur = group.get(metric, [0.0, 0.0])
-                group[metric] = [cur[0] + S, cur[1] + G]
-        out = {}
-        for metric, (S, G) in overall.items():
-            sig, tr, bn = estimate(S, G, k[metric], self.h.B)
-            out[metric] = {"S": S, "Bg": G, "sig": sig, "tr": tr, "bn": bn}
-        return {"k": k, "overall": out, "cats": cats, "groups": groups, "probe_loss": float(np.mean(losses))}
+        opt, B = self.h.opt, self.h.B
+        diagonals = {}
+        for e in self.entries:
+            if e["transform"] == "adam":
+                d = live_adam_diagonal(e["group"], e["p"], opt.state.get(e["p"], {}))
+                if d is not None:
+                    diagonals[e["p"]] = d
+        kinds = self.kinds(diagonals)
+        variants = {"euclid": None}
+        if diagonals:
+            variants.update(adam=diagonals, adam_sq={p: d * d for p, d in diagonals.items()})
+        metrics, overall = {}, {}
+        for metric, diag in variants.items():
+            groups, info, merged = self.groups(kinds, diag)
+            est = gradient_noise_scale(self.h.model, grads, groups, small_batch_size=B)
+            whole = gradient_noise_scale(self.h.model, grads, [merged], small_batch_size=B)["overall"]
+            cats = {}
+            for g in info:
+                e = est[g["name"]]
+                c = cats.setdefault(g["cat"], {"signal": 0.0, "noise": 0.0})
+                c["signal"] += e.signal
+                c["noise"] += e.noise
+            for c in cats.values():
+                c["ns"] = c["noise"] / c["signal"] if c["signal"] > 0 else None
+            metrics[metric] = {"overall": summarise(whole), "cats": cats,
+                               "groups": {g["name"]: dict(summarise(est[g["name"]]), cat=g["cat"], kind=g["kind"], n=g["n"])
+                                          for g in info}}
+            overall[metric] = whole
+        count: dict = {}
+        for e, kind in zip(self.entries, kinds):
+            count[kind] = count.get(kind, 0) + e["p"].numel()
+        return {"k": self.K, "kinds": count, "metrics": metrics, "probe_loss": float(np.mean(losses))}, overall
 
 
 class BnoiseSchedule:
-    """eta(t) = eta0 sqrt((1 + Bn(t0) / B) / (1 + Bn(t) / B)) after the switch (see the module docstring)."""
+    """eta(t) = eta0 sqrt((1 + Bn(t0) / B) / (1 + Bn(t) / B)) after the switch (see the module docstring); Bn is the shipped
+    `OnlineNoiseScale` of the metric's overall estimates."""
 
     def __init__(self, metric: str, B: int, decay: float):
-        self.metric, self.B, self.decay = metric, B, decay
-        self.S = self.G = self.bn = self.bn0 = self.eta_dog = None
+        self.metric, self.B = metric, B
+        self.online = OnlineNoiseScale(1 - decay)
+        self.bn = self.bn0 = self.eta_dog = None
         self.invalid = 0
 
-    def observe(self, rec: dict, switched: bool) -> None:
-        m = rec["overall"].get(self.metric)
-        if m is None:
+    def observe(self, estimates: dict, switched: bool) -> None:
+        e = estimates.get(self.metric)
+        if e is None:
             return
-        S, G, K = m["S"], m["Bg"], rec["k"][self.metric]
-        self.S, self.G = (S, G) if self.S is None else tuple(self.decay * a + (1 - self.decay) * b
-                                                             for a, b in ((self.S, S), (self.G, G)))
-        sig, tr, bn = estimate(self.S, self.G, K, self.B)
-        if bn is None or bn < 0:
-            self.invalid += 1
+        if not math.isfinite(e.noise_scale) or e.noise_scale < 0:
+            self.invalid += 1      # undefined (signal <= 0) or negative: held at the last valid value
         else:
-            self.bn = bn
+            self.bn = self.online.update(e)
         if switched and self.bn0 is None:
             self.bn0 = self.bn
 
@@ -401,7 +381,8 @@ def write(path, rec):
 
 
 def run_key(r: dict) -> tuple:
-    return (r["task"], r["method"], r["width"], r["depth"], r["seed"], r["steps"], r["schedule"], r["probe"])
+    return (r["task"], r["method"], r["width"], r["depth"], r["seed"], r["steps"], r["schedule"], r["probe"],
+            r.get("estimator"))
 
 
 def load_lines(path) -> list[dict]:
@@ -412,10 +393,10 @@ def load_lines(path) -> list[dict]:
 def run_one(args, task, method, width, depth, seed, probing, schedule_name):
     device = "cuda" if torch.cuda.is_available() else "cpu"
     base = dict(run_id=f"{time.time():.3f}", task=task, method=method, width=width, depth=depth, seed=seed,
-                steps=args.steps, schedule=schedule_name, probe=probing)
+                steps=args.steps, schedule=schedule_name, probe=probing, estimator=ESTIMATOR)
     h = HARNESSES[task](width, depth, seed, method, device)
     opt = h.opt
-    prober = Prober(h, args.micro, args.delta, not args.no_crossfit) if probing else None
+    prober = Prober(h, args.micro) if probing else None
     ctrl = BnoiseSchedule(args.bnoise_metric, h.B, args.bnoise_decay) if schedule_name != "none" else None
     eval_every = args.eval_every if args.eval_every is not None else (500 if task == "gpt" else 0)
     pending, train_losses, ema, diverged = [], [], None, None
@@ -437,15 +418,15 @@ def run_one(args, task, method, width, depth, seed, probing, schedule_name):
         flush()
         sync(device)
         start = time.time()
-        rec = prober.measure(step)
+        rec, estimates = prober.measure(step)
         sync(device)
         t_probe += time.time() - start
         n_probes += 1
-        for metric, m in rec["overall"].items():
+        for metric, m in rec["metrics"].items():
             slot = neg[metric]
             slot[0] += 1
-            slot[1] += m["bn"] is None
-            slot[2] += m["bn"] is not None and m["bn"] < 0
+            slot[1] += m["overall"]["ns"] is None
+            slot[2] += m["overall"]["ns"] is not None and m["overall"]["ns"] < 0
         try:
             walk = opt.walk(opt.t)
         except Exception:  # noqa: BLE001
@@ -454,7 +435,7 @@ def run_one(args, task, method, width, depth, seed, probing, schedule_name):
                    t0=getattr(opt, "t0", None), eta0=getattr(opt, "eta0", None) if ctrl is None else ctrl.eta_dog,
                    r_max=getattr(opt, "r_max", None), walk=walk)
         if ctrl is not None:
-            ctrl.observe(rec, fired)
+            ctrl.observe(estimates, fired)
             rec.update(bn_smooth=ctrl.bn, bn0=ctrl.bn0)
         write(args.out, rec)
 
@@ -468,8 +449,6 @@ def run_one(args, task, method, width, depth, seed, probing, schedule_name):
         pending.append(loss.detach())
         opt.zero_grad(set_to_none=True)
         loss.backward()
-        if probing:
-            prober.proxy.update()
         opt.step()
         step = t + 1
         just_fired = not fired and getattr(opt, "t0", None) is not None
@@ -524,7 +503,7 @@ def train(args):
     for seed in parse_list(args.seeds, int):
         for width in widths:
             probing = not args.no_probe
-            key = (task, args.method, width, depth, seed, args.steps, schedule_name, probing)
+            key = (task, args.method, width, depth, seed, args.steps, schedule_name, probing, ESTIMATOR)
             if key in done:
                 print(f"skip {key}")
                 continue
@@ -539,7 +518,7 @@ def train(args):
 def load_runs(path, task, method, schedule):
     lines = load_lines(path)
     summaries = {r["run_id"]: r for r in lines if r["kind"] == "summary" and r["probe"] and r["task"] == task
-                 and r["method"] == method and r["schedule"] == schedule}
+                 and r["method"] == method and r["schedule"] == schedule and r.get("estimator") == ESTIMATOR}
     runs = []
     for run_id, s in summaries.items():
         probes = sorted((r for r in lines if r["kind"] == "probe" and r["run_id"] == run_id), key=lambda r: r["step"])
@@ -550,20 +529,22 @@ def load_runs(path, task, method, schedule):
 
 
 def term(rec, metric, cat=None):
-    """[S, Bg] of a probe record for a metric, overall or for one category (None if absent)."""
-    if cat is not None:
-        return rec["cats"].get(cat, {}).get(metric)
-    m = rec["overall"].get(metric)
-    return None if m is None else [m["S"], m["Bg"]]
+    """The shipped estimate's {signal, noise, ...} of a probe record for a metric, overall or for one category (None if
+    the metric was not recorded at that probe)."""
+    m = rec["metrics"].get(metric)
+    if m is None:
+        return None
+    return m["overall"] if cat is None else m["cats"].get(cat)
 
 
 def pooled(probes, i, w, metric, cat=None):
-    """(|G|^2, tr Sigma, B_simple) pooled over probes i-w..i+w as a ratio of sums (mean terms)."""
+    """(signal, noise, B_noise) pooled over probes i-w..i+w as noise / signal of the probes' mean signal and noise (the
+    ratio of sums; the quadratic forms are linear in them). B_noise is None where the pooled signal is not positive."""
     terms = [t for r in probes[max(0, i - w):i + w + 1] if (t := term(r, metric, cat)) is not None]
-    k = probes[i]["k"][metric]
-    if not terms or metric not in probes[i]["overall"]:
+    if not terms or term(probes[i], metric) is None:
         return None
-    return estimate(sum(t[0] for t in terms) / len(terms), sum(t[1] for t in terms) / len(terms), k, probes[i]["B"])
+    signal, noise = (sum(t[k] for t in terms) / len(terms) for k in ("signal", "noise"))
+    return signal, noise, (noise / signal if signal > 0 else None)
 
 
 def nearest(probes, step):
@@ -584,18 +565,21 @@ def report(args):
     schedule = f"bnoise-{args.bnoise_metric}" if args.bnoise_schedule else "none"
     runs = load_runs(args.out, args.task, args.method, schedule)
     if not runs:
-        print("no finished probed runs for this task / method / schedule")
+        print("no finished probed runs (estimator probes-v1) for this task / method / schedule")
         return
     w = args.window
     B = runs[0]["probes"][0]["B"]
     widths = sorted({r["s"]["width"] for r in runs})
-    metrics = [m for m in METRICS if m in runs[0]["probes"][-1]["overall"]]
+    metrics = [m for m in METRICS if m in runs[0]["probes"][-1]["metrics"]]
     print(f"== {args.task} / {args.method} / schedule {schedule}: {len(runs)} runs, B = {B}, K = {runs[0]['probes'][0]['K']}, "
           f"pooling +-{w} probes, loss axis {args.loss_key}")
+    print("estimates: tensor_engine.probes.gradient_noise_scale; metric kinds (parameter entries, last probe of the first "
+          "run): " + "; ".join(f"{k} {v}" for k, v in runs[0]["probes"][-1]["kinds"].items()))
 
     print("\n-- 1. the step where pooled B_noise first exceeds B, next to t0 (probe resolution) "
-          "[negative / null estimates: 'bn<0' / 'null' counts in brackets]")
-    print("width seed   t0   " + "  ".join(f"{m:>12s}" for m in metrics) + "   B_noise(t0) per metric")
+          "[undefined (signal <= 0) / negative estimates counted over probes in brackets]")
+    print("B_noise(t0): pooled; (sd): jackknife sd of the single probe nearest t0")
+    print("width seed   t0   " + "  ".join(f"{m:>12s}" for m in metrics) + "   B_noise(t0) (sd) per metric")
     for r in runs:
         row = []
         for m in metrics:
@@ -603,10 +587,15 @@ def report(args):
             row.append(f"{cross if cross is not None else '-':>12}")
         t0 = r["s"]["t0"]
         i0 = nearest(r["probes"], t0) if t0 else None
-        at0 = "  ".join(fmt(pooled(r["probes"], i0, w, m)[2] if i0 is not None and pooled(r["probes"], i0, w, m) else None, "7.1f") for m in metrics)
+        cells = []
+        for m in metrics:
+            e = pooled(r["probes"], i0, w, m) if i0 is not None else None
+            single = term(r["probes"][i0], m) if i0 is not None else None
+            sd = single["sd"] if single else None
+            cells.append(f"{fmt(e[2] if e else None)} ({fmt(sd, '.0f').strip()})")
         est = r["s"]["estimates"]
         counts = " ".join(f"{m[:3]}[{est[m]['bn_negative']}/{est[m]['bn_null']}]" for m in metrics if m in est)
-        print(f"{r['s']['width']:>5} {r['s']['seed']:>4} {str(t0):>5}   " + "  ".join(row) + f"   {at0}   {counts}")
+        print(f"{r['s']['width']:>5} {r['s']['seed']:>4} {str(t0):>5}   " + "  ".join(row) + "   " + "  ".join(cells) + f"   {counts}")
 
     print("\n-- 2. B_noise vs loss per width (geometric mean over seeds of pooled B_noise, interpolated at common losses)")
     for m in metrics:
@@ -642,7 +631,7 @@ def report(args):
     print("\n-- 3. per-category B_noise / overall B_noise (median over seeds), at t0, step 1000, last probe")
     for m in metrics:
         print(f"[{m}]")
-        cats = sorted({c for r in runs for p in r["probes"] for c in p["cats"]})
+        cats = sorted({c for r in runs for p in r["probes"] for c in p["metrics"].get(m, {}).get("cats", {})})
         for wd in widths:
             cells = []
             for cat in cats:
@@ -693,7 +682,7 @@ def report(args):
                         preds.append(math.sqrt((1 + a[2] / B) / (1 + b[2] / B)))
                         scheds.append(math.sqrt(r["s"]["t0"] / T))
                 if preds:
-                    print(f"[{m:11s}] T={T:5d}: eta_pred {statistics.mean(preds):.3f} "
+                    print(f"[{m:8s}] T={T:5d}: eta_pred {statistics.mean(preds):.3f} "
                           f"(seeds {', '.join(f'{x:.3f}' for x in preds)})   anytime (t0/T)^1/2 {statistics.mean(scheds):.3f}")
 
 
@@ -708,13 +697,11 @@ def main():
     ap.add_argument("--micro", type=int, default=8, help="K: micro-batches of the training batch size per probe")
     ap.add_argument("--probe-every", type=int, default=None, help="constant interval instead of the 10 / 50 / 200 schedule")
     ap.add_argument("--no-probe", action="store_true", help="train only (identity check): summary line with train_losses")
-    ap.add_argument("--delta", type=float, default=1e-6, help="spectral metric's delta, relative to the mean eigenvalue")
-    ap.add_argument("--no-crossfit", action="store_true", help="skip the spectral_cf metric")
     ap.add_argument("--eval-every", type=int, default=None, help="val loss every N steps (default: gpt 500, vit never)")
     ap.add_argument("--log-losses", type=int, default=50, help="training losses kept in the summary line")
     ap.add_argument("--bnoise-schedule", action="store_true", help="candidate arm: drive the angle by B_noise(t) after the switch")
-    ap.add_argument("--bnoise-metric", default="adam", choices=("euclid", "adam"))
-    ap.add_argument("--bnoise-decay", type=float, default=0.5, help="EMA decay of the raw terms over probes")
+    ap.add_argument("--bnoise-metric", default="adam", choices=METRICS)
+    ap.add_argument("--bnoise-decay", type=float, default=0.5, help="OnlineNoiseScale smoothing is 1 - this")
     ap.add_argument("--out", default="results/noise_probe.jsonl")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--window", type=int, default=2, help="report: pool +-N probes")
