@@ -387,6 +387,14 @@ def BLOCK_ATTENTION_HEADS : Claim :=
 def BLOCK_ATTENTION_WITNESS : Claim :=
   { name := "block_attention_witness", terms := [], constants := [] }
 
+/-- `block_class_zdot` -/
+def BLOCK_CLASS_ZDOT : Claim :=
+  { name := "block_class_zdot", terms := [], constants := [] }
+
+/-- `block_class_zdot_expansion` -/
+def BLOCK_CLASS_ZDOT_EXPANSION : Claim :=
+  { name := "block_class_zdot_expansion", terms := [], constants := [] }
+
 /-- `block_embedding_exact` -/
 def BLOCK_EMBEDDING_EXACT : Claim :=
   { name := "block_embedding_exact", terms := [], constants := [] }

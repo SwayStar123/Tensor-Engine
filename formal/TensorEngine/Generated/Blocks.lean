@@ -8,6 +8,7 @@ import TensorEngine.Proofs.Blocks.FixedKV
 import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Blocks.MoeGroup
+import TensorEngine.Proofs.Blocks.ClassExp
 
 open MeasureTheory ProbabilityTheory
 
@@ -223,5 +224,36 @@ def block_moe_normalised_gate_identity : Prop :=
         / ((∑ j, gate (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m W 4 j) 1 0)) / m) ^ 2)
       (Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 c) ^ 2)
         / (Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => gate (Blocks.rdc r 1 0))) ^ 2)
+
+/-- Class-level Ż identity for ANY block program (`Blocks.Spec`, any dimension classes dO, dI, any nonlinearities, any number of uses; no hypothesis): a forward use t and a later transposed use k of the same dense matrix W ((m dO) x (m dI), both executed with the same fused factor 1/√(m dI)). EXACTLY at every width and for every weight array, sum_j sum_(b < dI) y~_k(j, b) x~_t(j, b) = sum_j sum_(a < dO) x~_k(j, a) y~_t(j, a): the transposed output against the forward input over the dI input-side channels equals the transposed input against the forward output over the dO output-side channels (the adjoint identity <W^T y, x> = <y, W x>; the ratio dO / dI appears only through the channel counts). Under BlockPL and BlockMomentFree (inputs do not read moments) the two block averages converge (`block_master_free`) to the same limit: `blockLimit` of the left test function equals `blockLimit` of the right one. This is the general class-level statement; it is an identity between the two sides, not a closed-form coefficient. The CLOSED FORM ρ-weighted recursion for a general program is NOT proved (it would need the Gram-Schmidt recursion at the embedded level); the explicit closed form is proved for the activation-expansion family `block_class_zdot_expansion`.
+    Used by: validation (tests/test_claims_blocks.py::test_class_adjoint_identity_exact_general_program, test_class_zdot_expansion_activation): the Ż coefficient of a block program at the DIMENSION-CLASS level, for any program and any pair of a forward and a transposed use of one matrix, tied to the engine's `TRANSPOSE_REUSE_ACTION` coherent term k² fan_in s². -/
+def block_class_zdot_identity : Prop :=
+  ∀ {D : ℕ} (S : Blocks.Spec D) (m : ℕ) (W : Blocks.DIdx S m → ℝ) {t k K : ℕ} (htK : t < K) (hkK : k < K),
+    S.mat t = S.mat k → S.tr t = false → S.tr k = true →
+    (∑ j : Fin m, ∑ b : Fin (S.dI (S.mat k)), Blocks.bvars S m W K j ⟨k, hkK⟩ (Fin.castLE (S.hI (S.mat k)) b)
+          * Blocks.binp S m (Blocks.bvars S m W t) j (Fin.castLE (S.hI (S.mat k)) b)
+        = ∑ j : Fin m, ∑ a : Fin (S.dO (S.mat k)), Blocks.binp S m (Blocks.bvars S m W k) j (Fin.castLE (S.hO (S.mat k)) a)
+          * Blocks.bvars S m W K j ⟨t, htK⟩ (Fin.castLE (S.hO (S.mat k)) a)) ∧
+    (Blocks.BlockPL S → Blocks.BlockMomentFree S →
+      Blocks.blockLimit S K (Blocks.zLeft (S := S) t k htK.le hkK)
+        = Blocks.blockLimit S K (Blocks.zRight (S := S) t k htK hkK.le))
+
+/-- The explicit class-level Ż coefficient with the dimension ratio (`Blocks.expActSpec`): one dense matrix U ((m d) x m, iid N(0, 1)) used forward on the constant 1 (hidden layer g1 = U 1/√m, whose entries are EXACTLY iid N(0, 1): normalised sums of disjoint sets of m iid weights, `Blocks.eaRows_law`), the activation act (Lipschitz) applied channelwise, and U used TRANSPOSED on act(g1) (the backward pass through the up projection, dI = 1, dO = d). The limit of the head average of the transposed output g2 (`Blocks.zLeft`) is d E[ξ act(ξ)] (ξ ~ N(0, 1)): the class-level adjoint identity (`block_class_zdot`) moves it to sum_a act(g1_a) g1_a, whose block average is a row average of an exactly iid array (law of large numbers, `Blocks.ea_cvp`). By Stein's lemma (act differentiable, derivative bounded) it is d E[act'(ξ)] = (dO / dI) E[act']: the Ż coefficient is the ratio times the Stein coefficient. For the identity activation it is d, and then the program is exactly the engine's pattern z = k² W W^T dy of `transpose_reuse_action` with W = U^T (fan_in m d, fan_out m, k = 1/√m, dy = 1): the mean of g2 is, at EVERY width, k² fan_in s² dy = (1/m)(m d) = d (`transpose_reuse_mean` at the dense weights), so the engine's coherent coefficient is the class-level one with ρ = dO / dI read as fan_in(W) k² (in the unnormalised engine form the ratio is m²/p for the squared RMS gain, `transpose_reuse_rectangular`). NOT covered: a general (non-exchangeable) program in closed form, several transposed uses, or an activation that is not Lipschitz.
+    Used by: validation (tests/test_claims_blocks.py::test_class_zdot_expansion_activation, test_transpose_reuse_rectangular): the class-level Ż / Stein coefficient d E[act'] in closed form, and its identity with the engine's coherent term (`transpose_reuse_action`: E[z_i] = k² fan_in s² dy_i). -/
+def block_class_zdot_expansion_identity : Prop :=
+  ∀ (d : ℕ) (hd : 0 < d) (act : ℝ → ℝ) (Ca : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
+    (Blocks.blockLimit (Blocks.expActSpec d hd act) 2
+        (Blocks.zLeft (S := Blocks.expActSpec d hd act) 0 1 (by norm_num) (by norm_num))
+      = d * ∫ x, act x * x ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
+    (∀ act' : ℝ → ℝ, (∀ x, HasDerivAt act (act' x) x) → (∀ x, |act' x| ≤ Ca) →
+      Blocks.blockLimit (Blocks.expActSpec d hd act) 2
+        (Blocks.zLeft (S := Blocks.expActSpec d hd act) 0 1 (by norm_num) (by norm_num))
+      = d * ∫ x, act' x ∂(ProbabilityTheory.gaussianReal 0 1)) ∧
+    Blocks.blockLimit (Blocks.expActSpec d hd id) 2
+        (Blocks.zLeft (S := Blocks.expActSpec d hd id) 0 1 (by norm_num) (by norm_num)) = d ∧
+    (∀ m : ℕ, 0 < m → ∀ j : Fin m,
+      ∫ W, Blocks.bvars (Blocks.expActSpec d hd id) m W 2 j ⟨1, by norm_num⟩ ⟨0, hd⟩
+          ∂(Blocks.denseLaw (Blocks.expActSpec d hd id) m)
+        = (1 / Real.sqrt ((m * 1 : ℕ) : ℝ)) ^ 2 * (((m * d : ℕ) : ℝ) * 1 ^ 2) * 1)
 
 end TensorEngine

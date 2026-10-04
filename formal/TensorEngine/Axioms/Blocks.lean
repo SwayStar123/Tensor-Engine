@@ -23,6 +23,8 @@ namespace TensorEngine
 #print axioms block_train_witness_identity_holds
 #print axioms block_moe_group_softmax_identity_holds
 #print axioms block_moe_normalised_gate_identity_holds
+#print axioms block_class_zdot_identity_holds
+#print axioms block_class_zdot_expansion_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
@@ -69,5 +71,10 @@ namespace TensorEngine
 #print axioms Blocks.map_sel_sum_var
 #print axioms Blocks.condMean_pos
 #print axioms Blocks.mqaLaw_lim_set
+#print axioms Blocks.class_adjoint
+#print axioms Blocks.class_zdot_limit
+#print axioms Blocks.ea_blockLimit_zRight
+#print axioms Blocks.eaRows_law
+#print axioms Blocks.stdG_coord_mul
 
 end TensorEngine

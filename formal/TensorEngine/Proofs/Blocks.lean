@@ -16,6 +16,7 @@ import TensorEngine.Proofs.Blocks.FixedKV
 import TensorEngine.Proofs.Blocks.Backward
 import TensorEngine.Proofs.Blocks.TrainWit
 import TensorEngine.Proofs.Blocks.MoeGroup
+import TensorEngine.Proofs.Blocks.ClassExp
 
 open MeasureTheory ProbabilityTheory
 
@@ -106,5 +107,17 @@ theorem block_moe_group_softmax_identity_holds : block_moe_group_softmax_identit
 theorem block_moe_normalised_gate_identity_holds : block_moe_normalised_gate_identity := by
   intro ds df act gate hds hdf Ca Cg hCa hCg ha hg c hM
   exact Blocks.moe_norm_energy ds df act gate hds hdf Ca Cg hCa hCg ha hg c hM
+
+theorem block_class_zdot_identity_holds : block_class_zdot_identity := by
+  intro D S m W t k K htK hkK hmat htf hkt
+  exact ⟨Blocks.class_adjoint m W htK hkK hmat htf hkt,
+    fun hPL hMF => Blocks.class_zdot_limit hPL hMF htK hkK hmat htf hkt⟩
+
+theorem block_class_zdot_expansion_identity_holds : block_class_zdot_expansion_identity := by
+  intro d hd act Ca hCa ha
+  exact ⟨Blocks.class_exp_zdot d hd act Ca hCa ha,
+    fun act' hder hb => Blocks.class_exp_zdot_stein d hd act Ca hCa ha act' hder hb,
+    Blocks.class_exp_zdot_id d hd,
+    fun m hm j => Blocks.ea_engine_mean d hd m hm j⟩
 
 end TensorEngine
