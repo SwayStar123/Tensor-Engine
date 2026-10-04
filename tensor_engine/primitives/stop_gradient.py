@@ -68,6 +68,11 @@ class StopGradient(Primitive):
     def predict(self, op, xs, ctx):
         return xs[0]
 
+    limit_masked = True
+
+    def limit(self, op, model, xs, layer, name):
+        return model.tape.detach(xs[0], name)       # the same series; nothing is recorded, so no gradient reaches xs[0]
+
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):
         return (stop_gradient,)

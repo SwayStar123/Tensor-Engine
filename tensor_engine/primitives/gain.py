@@ -8,6 +8,19 @@ from ..graph import Dim, Graph, Tensor
 from .base import Primitive
 
 
+def aligned(op, w):
+    """The parameter ``w`` (its dims in order) laid out against the trailing feature dims of the op's output, size 1
+    where it does not vary: a per-head gain of a (heads, features) tensor is not a suffix of it."""
+    own = list(op.param.out_dims) + list(op.param.in_dims)
+    dims = list(op.output.dims)
+    if own == dims[len(dims) - len(own):]:
+        return w
+    varying = [d for d in dims if d in own]
+    w = w.permute([own.index(d) for d in varying])
+    sizes = iter(w.shape)
+    return w.reshape([next(sizes) if d in own else 1 for d in dims])
+
+
 class Gain(Primitive):
     kind = "gain"
 
@@ -63,7 +76,7 @@ class Gain(Primitive):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
-        return torch_ops.gain(xs[0], w)
+        return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
         return xs[0][0] * ctx.init_scale(op), xs[0][1]

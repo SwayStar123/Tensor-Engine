@@ -123,7 +123,7 @@ theorem muQ_scale' {qmu : ℝ → ℝ} {mu : Option Exp} (h : OptScale A r qmu m
 theorem deltaChannels_linear_sound_none (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg)
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ : Exp) (mu gr dL dP : Option Exp) (xr : List Exp) (dr1 dr2 dr3 : List (Option Exp)) (s : Effects)
     (tS tL tP : List Exp) (s' : Effects)
     (h : (deltaChannels op (x :: xr) (none :: dr1) (dL :: dr2) (dP :: dr3) (some ⟨some σ, mu, gr⟩) ctx).run s
@@ -193,7 +193,7 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg) (hmu : OptScale A r qmu mu)
+    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
     (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
     (hGq : UpperSum A r Gq gs)
     (hn : Nonneg q1.1 ∧ Nonneg (chq q1 0) ∧ Nonneg (chq q1 1) ∧ Nonneg (chq q1 2) ∧ Nonneg qmu ∧ Nonneg qG ∧
@@ -507,7 +507,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
       (hrank : rankOf op ctx.assumptions = pure rk)
       (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-      (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg) (hmu : OptScale A r qmu mu)
+      (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
       (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
       (hGq : UpperSum A r Gq gs)
       (hn : Nonneg q1.1 ∧ Nonneg (chq q1 0) ∧ Nonneg (chq q1 1) ∧ Nonneg (chq q1 2) ∧ Nonneg qmu ∧ Nonneg qG ∧

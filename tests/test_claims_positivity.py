@@ -18,7 +18,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Assumptions, Graph, Mono, primitives, rules
+from tensor_engine import Assumptions, Graph, Mono, Propagation, primitives, rules
 from tensor_engine.claims import (ADD_FORWARD, ATTEND_MEAN_PLUS_NOISE, CLAIMS, CONTRACT_SELF_DIAGONAL, L2_NORM_BACKWARD,
                                   L2_NORM_OUTPUT, LERP_FORWARD, MUL_FORWARD, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT,
                                   SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT, positivity)
@@ -268,7 +268,7 @@ def _role(t: Mono, signs: dict, rec: _Recorder) -> str:
         else:
             name = axis[len(_SYM):]
             p = F(p) / signs.get(name, 1)
-        parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{p:+}*{name}")
+        parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{'+' if p > 0 else ''}{p}*{name}")
     return "".join(parts).lstrip("+") or "1"
 
 
@@ -314,7 +314,7 @@ class _SymCtx:
         self.emitted.append((channel, term))
 
 
-SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", delta_propagation="independent"),
+SYM_ASSUMPTIONS = ([Assumptions(), Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
                     Assumptions(activation_alignment="independent", value_independence="1/2"),
                     Assumptions(depth_alignment="aligned", local_depth_alignment="independent")]
                    + [Assumptions(update_alignment=s, gradient_scale=gs) for s in ("flat", "sign", "independent", "1/2")
@@ -431,7 +431,8 @@ GRAPHS = [lambda: M.mlp(2), lambda: M.mlp(3, "tanh", biases=False), lambda: M.ml
           lambda: M.attention_block(), lambda: M.attention_block("scaled"), lambda: M.attention_block("norm", unit=True),
           lambda: _attention_graph(self_contract=True), M.hdit_graph, _structural, _l2_gained,
           # dropout: the noise source (per coordinate / per example) and its neighbours in a stack
-          lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1)]
+          lambda: M.dropout_mlp(), lambda: M.dropout_mlp(per="example"), lambda: M.dropout_stack(1),
+          lambda: M.dropout_attention()]
 # every primitive's conformance graph (`Primitive.conformance_case`): a new primitive's terms are instrumented
 GRAPHS += [case.graph for case in primitives.conformance_cases().values()]
 

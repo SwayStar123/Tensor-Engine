@@ -42,7 +42,7 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # ======================================================================================================
 
 def derivation() -> str:
-    from tensor_engine import Assumptions, Mono, MultiplierFree, TrainingScale, UnitInit, derive_for, format_table, parameterize
+    from tensor_engine import Assumptions, Mono, MultiplierFree, Propagation, TrainingScale, UnitInit, derive_for, format_table, parameterize
     from tensor_engine import rules, sde
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
@@ -70,7 +70,7 @@ def derivation() -> str:
                   "ngpt": Sphere(ADAM, per="row", step="raw")}
     assumption_sets = {
         "default": Assumptions(),
-        "init_grads": Assumptions(gradient_scale="init", delta_propagation="independent"),
+        "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
         "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
         "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
     }

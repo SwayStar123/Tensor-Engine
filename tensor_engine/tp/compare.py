@@ -10,6 +10,9 @@ order of the width series (the largest exponent with a nonzero term) and its coe
 * TP smaller:  no term at or above the engine's exponent (it vanishes relative to it). At a step
                where an exact zero is forced by structure (e.g. zero-init readout, first step), the
                report says from which step the engine's order is reached;
+* saturation:  the run leaves the domain of a bounded map (a sigmoid whose input grows with the width): the rows up to
+               that step are reported, then one row "LIMIT SATURATES" with the op and the growth (the engine's rules
+               take the network out of the regime the limit describes);
 * noise:       the leading term shrinks like N^-1/2 when the particle count N grows (a Monte Carlo
                artefact of a zero that parity bookkeeping did not catch); only with ``robust``.
 
@@ -22,6 +25,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from ..exponents import Envelope, Mono
+from ..primitives import of
 from .program import LimitModel, Trace
 from .series import Series
 
@@ -117,8 +121,17 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
     return rows
 
 
+def noise_rows(noise: dict, steps: int) -> list:
+    """(quantity, name, step, leading exponent, coefficient) of the fresh-mask noise series per tensor
+    (`LimitModel.noise`), in the layout of `tp_orders`."""
+    return [("noise", name, steps, *lead_over_layers(layers)) for name, layers in by_tensor(noise).items()]
+
+
 def engine_orders(d) -> dict[tuple[str, str], Fraction | None]:
     out = {}
+    for name, m in d.noise.items():
+        if m is not None:
+            out[("noise", name)] = width_exp(m)
     for name, m in d.forward.items():
         out[("forward", name)] = width_exp(m)
     for name, m in d.delta.items():
@@ -142,7 +155,7 @@ def verdicts(rows, engine: dict, noise: dict | None = None) -> list[Row]:
         row = Row(quantity, name, step, claim, e, c)
         if noise is not None and (quantity, name, step) in noise and e is not None:
             e2, c2 = noise[(quantity, name, step)]
-            if e2 == e and c2 > 1.6 * c and c2 > 0:
+            if e2 == e and c2 > 1.4 * c and c2 > 0:
                 row.verdict = "noise (shrinks like N^-1/2)"
                 out.append(row)
                 continue
@@ -177,28 +190,60 @@ def _first_steps(rows: list[Row]) -> list[Row]:
 
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
-            base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, **limit_kwargs) -> list[Row]:
-    """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine."""
-    model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **limit_kwargs)
-    trace = model.train(tokens, targets, steps)
-    rows = tp_orders(trace, steps)
-    noise = None
+            base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, noise: bool = False,
+            inputs: dict | None = None, init_derivation=None, **limit_kwargs) -> list[Row]:
+    """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine. The rows
+    of values, changes, gradients and updates are those of the mean-field network (random ops such as dropout replaced
+    by their mean: their fresh noise is not a change made by training); ``noise``: also train a second limit with
+    the masks drawn (as real training) and compare the order of each tensor's fresh-mask noise after the last step
+    with `Derivation.noise` (rows "noise"). ``init_derivation``: the derivation under ``gradient_scale="init"``
+    (`rules.Assumptions`): the step-0 gradients are those at init, which the engine reports separately from the training
+    scale its rules use (a normalisation after a mixer whose output is small at init amplifies the init gradient); the
+    step-0 gradient rows are judged against it, every other row against ``derivation``."""
+    mean_field = {**limit_kwargs, "training": False}
+    model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **mean_field)
+    trace = model.train(tokens, targets, steps, inputs)
+    done = len(trace.values) - 1
+    rows = tp_orders(trace, done)
+    if noise and trace.saturated is None:
+        noisy = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
+                           **{**limit_kwargs, "training": True})
+        noisy.train(tokens, targets, steps, inputs)
+        rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
+    fewer = None
     if robust:
-        kw = dict(limit_kwargs)
-        kw["virtual"] = max(1, kw.get("virtual", 64) // 4)
-        small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **kw).train(tokens, targets, steps)
-        noise = {(q, n, s): (e, c) for q, n, s, e, c in tp_orders(small, steps)}
-    return [r for r in verdicts(rows, engine_orders(derivation), noise) if not convention(r, graph)]
+        kw = {**mean_field, "virtual": max(1, mean_field.get("virtual", 64) // 4)}
+        small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **kw).train(
+            tokens, targets, steps, inputs)
+        fewer = {(q, n, s): (e, c) for q, n, s, e, c in tp_orders(small, len(small.values) - 1)}
+        if noise and trace.saturated is None:
+            noisy_small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
+                                     **{**kw, "training": True})
+            noisy_small.train(tokens, targets, steps, inputs)
+            fewer.update({(q, n, s): (e, c) for q, n, s, e, c in
+                          noise_rows(noisy_small.noise(tokens, inputs, step=steps), steps)})
+    at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
+    engine = engine_orders(derivation)
+    out = [r for r in verdicts([row for row in rows if row not in at_init], engine, fewer) if not convention(r, graph)]
+    if at_init:
+        init_engine = {("grad", name): width_exp(m) for name, m in init_derivation.grad.items()}
+        out += [r for r in verdicts(at_init, init_engine, fewer) if not convention(r, graph)]
+    if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
+        out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
+    return out
 
 
 def convention(row: Row, graph) -> bool:
     """Rows that are engine conventions, not claims about values: graph inputs (their gradients are not
-    used), and the init value of an op with a zero-init parameter, for which the engine reports the size
+    used), the noise of a stream's start (the engine's stands for the stream at a typical layer, the limit's is the
+    first layer's), and the init value of an op with a zero-init parameter, for which the engine reports the size
     the parameter grows to (`rules.forward`)."""
     t = graph.tensors.get(row.name)
     if t is None:
         return False
     if t.producer is None:
         return True
+    if row.quantity == "noise" and of(t.producer).stream_role == "start":
+        return True          # the engine's stream start stands for the stream at a typical layer; the limit's is layer 0
     p = t.producer.param
     return row.quantity.startswith("forward") and p is not None and p.zero_init

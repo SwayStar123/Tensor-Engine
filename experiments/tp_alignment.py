@@ -5,7 +5,7 @@ For every graph of the `tp_engine_check` zoo, prints what `tensor_engine.provena
 * init coherence of every contraction over a growing dim (the engine assumes CLT except contract(a, a));
 * TP's Z-dot sites (a Gaussian matrix applied to an input that passed through its transpose);
 * how fixed init weights and attention operands act on changes during training (the engine's
-  ``delta_propagation`` / ``activation_alignment``);
+  ``propagation`` / ``activation_alignment``);
 * each matrix's update structure in the TP limit vs the optimizer's configured structure;
 * from which step quantities stop being exactly zero (e.g. zero-init readout).
 

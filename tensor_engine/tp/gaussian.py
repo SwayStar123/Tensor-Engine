@@ -90,6 +90,17 @@ class GaussianMatrix:
         return self._apply(y, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in)
 
     def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int):
+        """W-hat x with every column of x scaled to unit RMS first (W-hat acts linearly on each column, and the Gaussian
+        conditioning is invariant to a consistent rescaling of the vectors it sees: a Z-dot term y c has y and c scaling
+        inversely), the result scaled back. Orders of a series differ by many powers of ten in coefficient at low orders
+        (an expansion in r^-1/2 of a quantity that is huge there), and one such column would otherwise make the Gram
+        matrices of the conditioning ill-conditioned."""
+        scale = x.pow(2).mean(0).sqrt()
+        scale = torch.where(scale > 0, scale, torch.ones_like(scale))
+        z, par = self._apply_unit(x / scale, parity, same, other, var, s2, n_out)
+        return z * scale, par
+
+    def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int):
         m = x.shape[1]
         n_in = x.shape[0]
         # the exact flips of x's sources flip W-hat x too; their own-values flips (key~) do not: W-hat x is a leaf of

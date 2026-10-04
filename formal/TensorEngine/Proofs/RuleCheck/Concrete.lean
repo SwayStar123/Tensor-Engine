@@ -58,9 +58,9 @@ macro "pl_tac" : tactic => `(tactic| repeat' (first
   | exact pureLike_pure _ | exact pureLike_throw _ | exact pureLike_need _ _ | exact pureLike_lift _
   | refine pureLike_bind ?_ (fun _ => ?_) | refine pureLike_ite _ ?_ ?_ | split | dsimp only))
 
-theorem pureLike_propagationGain (fi fo : Exp) (a : Assumptions) : PureLike (propagationGain fi fo a) := by
+theorem pureLike_propagationGain (fi fo : Exp) (s : Option Exp) : PureLike (propagationGain fi fo s) := by
   unfold propagationGain maxOf Claim.exponent
-  pl_tac
+  cases s <;> pl_tac
 
 theorem pureLike_value (c : Claim) (n : String) : PureLike (c.value n) := by
   unfold Claim.value
@@ -143,7 +143,7 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
     (hk : op.kind = "linear") (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (hst : structureOf op ctx.assumptions = pure st) (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs)
-    (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg)
+    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (hc : LinearInitClaims A r (q i) qy σ μ gr k (fans op).1 pg gs) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨s2, kk, n, qmu, qG, P, Gq, K, hs2, hkk, hn, hmu, hG, hP, hGq, ⟨ns2, nkk, nmu, nG, nP, nGq⟩,

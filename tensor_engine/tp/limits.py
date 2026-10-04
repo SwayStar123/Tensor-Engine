@@ -121,23 +121,28 @@ class Orthogonal(LimitRule):
         term = u.terms[e]
         p = model.graph.params[key.rsplit("__", 1)[0]]
         rows = math.prod(model.layout.vsize(d) for d in p.out_dims)
-        mat = term.coef.reshape(rows, -1)
+        members = math.prod(model.layout.vsize(d) for d in p.group_dims)      # each member of a stack on its own
         eps = _stored_eps(h)
-        if any(model.layout.grows(d) for d in p.out_dims):
-            _, base_out, _ = model.layout.space(p.out_dims)
-            eye = torch.eye(mat.shape[1], dtype=mat.dtype)
-            k, k_exp = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype), 1.0, base_out,
-                                 0, 1, eps)
-            orth = mat @ k
-        elif any(model.layout.grows(d) for d in p.in_dims):
-            _, base_in, _ = model.layout.space(p.in_dims)
-            eye = torch.eye(mat.shape[0], dtype=mat.dtype)
-            k, k_exp = muon_core(eye, mat.T, Fraction(0), e, torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0,
-                                 1, 0, eps)
-            orth = k @ mat
-        else:
+
+        def member(mat):
+            if any(model.layout.grows(d) for d in p.out_dims):
+                _, base_out, _ = model.layout.space(p.out_dims)
+                eye = torch.eye(mat.shape[1], dtype=mat.dtype)
+                k, k_exp = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype), 1.0, base_out,
+                                     0, 1, eps)
+                return mat @ k, k_exp
+            if any(model.layout.grows(d) for d in p.in_dims):
+                _, base_in, _ = model.layout.space(p.in_dims)
+                eye = torch.eye(mat.shape[0], dtype=mat.dtype)
+                k, k_exp = muon_core(eye, mat.T, Fraction(0), e, torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0,
+                                     1, 0, eps)
+                return k @ mat, k_exp
             from ..newton_schulz import orthogonalise
-            orth, k_exp = orthogonalise(mat, eps=0.0 if eps is None else eps.coef), -e
+            return orthogonalise(mat, eps=0.0 if eps is None else eps.coef), -e
+
+        done = [member(mat) for mat in term.coef.reshape(members, rows, -1)]
+        k_exp = done[0][1]
+        orth = torch.stack([o for o, _ in done])
         return Series.of(orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef),
                          h.lr.exp + h.mult.exp + e + k_exp, term.parity)
 
@@ -161,9 +166,10 @@ class AdamEntrywise(LimitRule):
             gs.append(None if item is None else item[0][rows] @ item[1][cols].T)
             exps.append(None if item is None else item[2])
         psi = adam_direction(gs, exps, h.betas, ad._stored_eps())[t - 1]
-        if psi is None:
+        if not psi:
             return None
-        return ad.exp, abs(h.lr.coef * h.mult.coef) * psi.pow(2).mean().sqrt().item()
+        shift = max(psi)
+        return ad.exp + shift, abs(h.lr.coef * h.mult.coef) * psi[shift].pow(2).mean().sqrt().item()
 
     def new_state(self):
         return {"hist": [], "exps": [], "par": None}
@@ -175,9 +181,11 @@ class AdamEntrywise(LimitRule):
         if lead is not None:
             par = g.terms[lead].parity
             state["par"] = par if state["par"] is None else par_merge(state["par"], par)
-        psi = adam_direction(state["hist"], state["exps"], h.betas, _stored_eps(h))[-1]
-        return Series() if psi is None else Series.of(psi * (-h.lr.coef * h.mult.coef), h.lr.exp + h.mult.exp,
-                                                      state["par"] or {})
+        steps = adam_direction(state["hist"], state["exps"], h.betas, _stored_eps(h))[-1]
+        out = Series()
+        for shift, psi in (steps or {}).items():
+            out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {})
+        return out.prune()
 
 
 LINEAR = Linear()

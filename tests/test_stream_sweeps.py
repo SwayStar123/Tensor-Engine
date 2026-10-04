@@ -1,15 +1,18 @@
 """`solve.evaluate`'s stream loop: a slowly converging stream is reported as unconverged, not as divergent."""
-from tensor_engine import Graph, Mono
+from tensor_engine import Assumptions, Graph, Mono, Propagation
 from tensor_engine import solve
 from tensor_engine.rules import ParamScales
 
 n = Mono.of
+WHOLE_CHANGE_BUILT = Assumptions(propagation=Propagation())
 
 
 def slow_stream() -> tuple[Graph, dict]:
     """A stream at scale n^-1/4 (embedding init) whose embedding moves it by n^-5 per step, and one block
     norm -> W_in (n -> fixed fan-out) -> W_out (fixed fan-in -> n) -> residual. The norm passes the stream's relative
-    change (S + 1/4, saturating at 0), W_in's random part acts on it with spectral gain n (fan_in > fan_out), so with
+    change (S + 1/4, saturating at 0), W_in's random part acts on it with the operator-norm gain n (fan_in > fan_out: the whole change
+    built through W_in^T, `Propagation()`; the derived share of this hand-written parameterization is smaller and converges
+    faster), so with
     the inits below each sweep raises the stream's change by n^1/8 until the norm saturates: the fixed point n^-1/8 is
     reached after ~40 sweeps (hand-specified scales, every check satisfied)."""
     g = Graph()
@@ -27,7 +30,7 @@ def slow_stream() -> tuple[Graph, dict]:
 def test_the_slow_stream_converges_within_the_cap():
     """It needs ~40 sweeps, which the default cap allows."""
     g, scales = slow_stream()
-    d = solve.evaluate(g, scales)
+    d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
     assert d.issues == []
     assert d.delta["stream"] == n(width="-1/8")
 
@@ -36,7 +39,7 @@ def test_a_slow_stream_is_reported_unconverged_not_divergent(monkeypatch):
     """Below the sweeps it needs, evaluate reports no fixed point within the cap, not divergence."""
     monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 20)
     g, scales = slow_stream()
-    d = solve.evaluate(g, scales)
+    d = solve.evaluate(g, scales, WHOLE_CHANGE_BUILT)
     message = [i for i in d.issues if "fixed point" in i]
     assert message and "within 20 sweeps" in message[0]
     assert not any("without bound" in i for i in d.issues)

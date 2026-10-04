@@ -84,7 +84,7 @@ class GraphModel(torch.nn.Module):
                 continue
             copies = shape.blocks(graph, self.in_block[op]) if op in self.in_block else 1
             for layer in range(copies):
-                key = self.key(op.param.name, layer)
+                key = self._key(op, layer)
                 if key not in self.params:   # shared parameters are created at their first use
                     self.params[key] = self._init(op)
         if unit and seq_len is not None:
@@ -167,6 +167,11 @@ class GraphModel(torch.nn.Module):
     def key(name: str, layer: int) -> str:
         return f"{name}__{layer}"
 
+    def _key(self, op: Op, layer: int) -> str:
+        """The stored parameter ``op`` reads at ``layer``: its layer's own copy, or the one shared by every layer
+        (`Graph.tie_depth`)."""
+        return self.key(op.param.name, 0 if op.param.name in self.graph.depth_tied else layer)
+
     def _init(self, op: Op) -> torch.nn.Parameter:
         """A parameter at its engine init; a frozen one (`Param.trainable`) does not require gradients."""
         shape = [self.shape.size(self.graph, d.name) for d in op.param.shape]
@@ -242,7 +247,7 @@ class GraphModel(torch.nn.Module):
         xs = [values[t] for t in op.inputs]
         w = None
         if op.param is not None:
-            w = self.params[self.key(op.param.name, layer)] * self.use_multiplier(op)
+            w = self.params[self._key(op, layer)] * self.use_multiplier(op)
         out = of(op).run(op, xs, w, self.ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]

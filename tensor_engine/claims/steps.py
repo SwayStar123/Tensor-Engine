@@ -54,9 +54,9 @@ SGD_STEP_TWO_LAYER = Claim(
 
 TRANSPOSE_REUSE_ACTION = Claim(
     name="transpose_reuse_action",
-    used_by=("rules.propagation_gain (delta_propagation 'spectral': a random init W acting on an input change built "
-             "by backprop through W itself, dx = W^T dy; 'independent' keeps the CLT term alone, "
-             "`linear_init_forward`)"),
+    used_by=("validation of rules.propagation_gain (its coherent term, attained by a change built by backprop through W "
+             "itself, dx = W^T dy; the rule reads `propagation_split`, which carries this term for the built part of a "
+             "change and `linear_init_forward`'s CLT term for the rest)"),
     statement=("A random p x m matrix W (fan_in m, fan_out p) acting (`Ops.linear` k) on the change "
                "dx = `Ops.linearT` k W dy that backprop through W produces, z = k^2 W W^T dy. Hypotheses: ALL "
                "entries independent (iIndepFun over (i, j)), in L^4, mean zero, second moment s^2, fourth "
@@ -119,9 +119,9 @@ TRANSPOSE_REUSE_ACTION = Claim(
 
 SGD_STEP_CORRELATION = Claim(
     name="sgd_step_correlation",
-    used_by=("validation (not routed; no exponent reading): justifies rules.Assumptions.delta_propagation = "
-             "'spectral' in rules.delta (linear): after one step the input change is correlated with W, so the "
-             "init CLT lemma does not apply"),
+    used_by=("validation (not routed; no exponent reading): justifies the part of an input change built through W^T "
+             "(`Assumptions.propagation`, rules.delta (linear)): after one step the input change is correlated with W, "
+             "so the init CLT lemma does not apply to it"),
     statement=("The precise point where independence fails. Two-layer linear net as in `sgd_step_two_layer`, "
                "W1 and x fixed, W2 random with (for the entries used) E[W2_ij] = 0, E[W2_ij^2] = s^2, "
                "E[W2_ij W2_aj] = 0 for a != i, in L^2; dy fixed (independent of W2: the gradient-independence "
@@ -133,7 +133,7 @@ SGD_STEP_CORRELATION = Claim(
                "(`linear_init_forward`, which assumes W independent of its input) cannot be applied to the init "
                "part of W2 acting on h': its mean E[(linear k2 W2 h')_i] = -eta1 k1^2 k2^2 |x|^2 m s^2 dy_i is "
                "nonzero and grows like fan_in m (LLN; the CLT lemma would predict mean 0). Tensor Programs' "
-               "Netsor-transpose handles exactly this; the engine handles it by delta_propagation = 'spectral' "
+               "Netsor-transpose handles exactly this; the engine handles it by the coherent term for the built part of the change "
                "(`transpose_reuse_action`). Holds for any loss as long as dy is treated as fixed."),
     terms=(),
     lean_identity=PROBABILITY + """

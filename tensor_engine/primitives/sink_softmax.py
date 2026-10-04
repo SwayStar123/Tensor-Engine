@@ -116,6 +116,18 @@ class SinkSoftmax(Primitive):
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
 
+    limit_masked = True
+
+    def limit(self, op, model, xs, layer, name):
+        """A smooth map of the scores (bounded) and the sink logit (bounded), expanded in the width; the scores' key mask
+        sets those entries to -inf inside the map."""
+        x, plain = xs[0], model.fn(op)
+        fn = plain
+        if x.mask is not None:
+            masked = x.mask
+            fn = lambda s, w: plain(s.masked_fill(masked, float("-inf")), w)
+        return model.tape.smooth(fn, [x, model.param(op, layer)], [None, None], x.axes, name=name)
+
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "classes": 8}

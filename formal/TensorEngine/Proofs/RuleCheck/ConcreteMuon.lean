@@ -61,10 +61,10 @@ def MlpMuon.Side (rk : Option Exp) (gs0 gsH gs6 : List Exp) : Prop :=
   (updateGains one (Ex.width 1) "flat" one rk).run {} = .ok (gs0, {}) ∧
   (updateGains (Ex.width 1) (Ex.width 1) "flat" one rk).run {} = .ok (gsH, {}) ∧
   (updateGains (Ex.width 1) one "flat" one rk).run {} = .ok (gs6, {}) ∧
-  propagationGain one (Ex.width 1) (Ex.assume "flat" MlpMuon.structures (MlpMuon.ranks rk)) = pure one ∧
-  propagationGain (Ex.width 1) (Ex.width 1) (Ex.assume "flat" MlpMuon.structures (MlpMuon.ranks rk))
+  propagationGain one (Ex.width 1) (some Exp.one) = pure one ∧
+  propagationGain (Ex.width 1) (Ex.width 1) (some Exp.one)
     = pure (Ex.width (1/2)) ∧
-  propagationGain (Ex.width 1) one (Ex.assume "flat" MlpMuon.structures (MlpMuon.ranks rk)) = pure (Ex.width 1)
+  propagationGain (Ex.width 1) one (some Exp.one) = pure (Ex.width 1)
 
 theorem MlpMuon.rankOf_net (rk : Option Exp) (name : String) (hn : name = "W_in" ∨ name = "W_h1" ∨ name = "W_out")
     (op : OpInfo) (hop : op.paramName = some name) :

@@ -27,6 +27,10 @@ From that the module derives what the engine otherwise configures:
   which the TP limit is not in.
 * `first_steps`: exact-zero dataflow over steps: from which step each tensor changes and each
   parameter updates (e.g. a zero-init readout leaves the hidden layers' first update exactly zero).
+* `built_parts` / `derive_propagation`: for every contraction (a linear use with fan_in > fan_out), the SIZE of the part
+  of its input's change that was built through its own weight's transpose (the Z-dot term of a product W x), which
+  gets the coherent gain while the rest gets the CLT gain (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). It
+  replaces the `delta_propagation` choice.
 
 The numerical limit (`tensor_engine.tp`) uses the same parity algebra and checks these predictions.
 """
@@ -34,7 +38,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from .assumptions import Structure
+from .assumptions import Propagation, Structure
+from .exponents import ONE, Mono, mono_max
 from .graph import Graph, Param
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -281,7 +286,7 @@ def first_steps(graph: Graph, steps: int = 4) -> dict[str, dict[str, int]]:
     return {"delta": within(on.change), "grad": within(on.grad), "update": within(on.update)}
 
 
-# ----- training-time coherence (delta_propagation, activation_alignment) ----------------------------
+# ----- training-time coherence (activation_alignment; the propagation reading is `built_parts`) -------
 
 @dataclass
 class ChangeCoherence:
@@ -323,3 +328,180 @@ def change_coherence(graph: Graph, assumptions=None) -> list[ChangeCoherence]:
         if c is not None:
             out.append(c)
     return out
+
+
+# ----- the built part of a change: how a fixed init weight acts on it (`Assumptions.propagation`) -------------------
+
+@dataclass
+class BuiltPart:
+    """The part of one contraction's input change that was built through the weight's transpose."""
+    use: str                 # the use (its output tensor's name)
+    param: str
+    input: str
+    change: Mono | None      # the input's change per step (None: it does not change)
+    built: Mono | None       # the exponent of its built part (None: no part is built through this weight)
+
+    @property
+    def share(self) -> Mono | None:
+        """The built part relative to the change: 0 (all of it, the operator-norm bound), negative (a vanishing part),
+        None (no built part, or no change)."""
+        if self.change is None or self.built is None:
+            return None
+        return (self.built - self.change).min(ONE)
+
+    def __str__(self) -> str:
+        share = "none" if self.share is None else str(self.share)
+        return f"{self.use:14s} {self.param:12s} input {self.input:12s} change {self.change}  built share {share}"
+
+
+def contractions(graph: Graph) -> list:
+    """The linear uses whose weight has more fan-in than fan-out on some axis (readouts, tied heads, a shared K / V
+    projection into fixed kv heads, LoRA's A, routers). Only they can act faster on a coherent (W^T-built) change than on
+    an independent one: the coherent gain fan_in - fan_out/2 exceeds the CLT gain fan_in/2 exactly where fan_in >
+    fan_out."""
+    from .primitives import of
+    from .primitives.linear import read_fans
+    out = []
+    for op in graph.ops:
+        if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
+            fan_in, fan_out = read_fans(op)
+            if not fan_in.le(fan_out):
+                out.append(op)
+    return out
+
+
+def _size(channels: dict) -> Mono | None:
+    return mono_max(v for v in channels.values() if v is not None)
+
+
+def built_parts(d) -> list[BuiltPart]:
+    """The built part of every contraction's input change, for the parameterization of a `solve.Derivation` ``d``.
+
+    A change of the input x of a use u of weight W is the sum of the changes the upstream updates cause. An update of a
+    parameter V is built from the gradient at V's output; the part of that gradient that came through u (u's own
+    backward, the INIT matrix W0^T applied to the gradient of u's output, then carried back to V's output: the grown
+    part of W is built from data and does not involve W0) depends on W0, so the change it causes does too (the Z-dot
+    term of W x, claims.NETSOR_YANG_ZDOT; the rest of the gradient came by other paths and does not). Optimizers that
+    act on a gradient by its direction (Adam, sign, Muon) and SGD alike respond to a part of a gradient in proportion
+    to its relative size, so the size of V's update that is built through u is V's update scaled by s_V = (u's part of
+    the gradient at V's output) - (the whole gradient there) (<= 0). The built part of x's change is the change of x
+    with every update scaled by its s_V (a source with no u-part dropped): the same change rules, re-evaluated, so
+    every primitive propagates it by its own delta rule (no primitive needs to know about it).
+
+    Uses of the same weight in the same orientation all send W^T-built gradients (every one of them builds a change
+    W acts on coherently), and a use in the opposite orientation builds one by its forward pass
+    (`_built_through_opposite_uses`). Two approximations, both in the direction of the old operator-norm reading: a built
+    part that passes a pooling or an inner product (an attention score, a norm's RMS) keeps its size here (its dependence
+    on W^T y through such a scalar vanishes in the Tensor Programs limit: Z-dot sums coordinatewise functions), and the
+    built part of a change built through another weight's transpose is counted for this one too."""
+    from . import rules, solve
+    from .primitives import of
+    graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
+    uses = contractions(graph)
+    if not uses:
+        return []
+    ctx, fwd, change, _ = solve._sweep(graph, scales, a, factors)
+    acts = solve._activations(a, fwd, change)
+    grad = solve._backward(graph, acts, scales, ctx)
+    parts = []
+    for use in uses:
+        x = use.inputs[0]
+        whole = _size(change[x])
+        if whole is None:
+            parts.append(BuiltPart(use.output.name, use.param.name, x.name, None, None))
+            continue
+        seeds = {}
+        for v in graph.ops:
+            if v.param is use.param and of(v).param_transposed(v) == of(use).param_transposed(use) \
+                    and grad[v.output] is not None:
+                factor = ctx.factor(v) if v.has_factor else None
+                init_part = replace(scales[v.param.name], grown=None)       # W0^T g: the grown part does not involve W0
+                (gx, *_) = rules.backward(v, [acts[t] for t in v.inputs], grad[v.output], init_part, factor, a)
+                seeds.setdefault(v.inputs[0], []).append(gx)
+        through = solve._backward(graph, acts, scales, ctx, seeds)
+        scaled = {}
+        for name, s in scales.items():
+            built = mono_max((through[o.output] - grad[o.output]).min(ONE) for o in graph.ops
+                             if o.param is graph.params[name] and through[o.output] is not None
+                             and grad[o.output] is not None)
+            scaled[name] = s if s.mu is None else replace(s, mu=None if built is None else s.mu + built)
+        _, _, built_change, _ = solve._sweep(graph, scaled, a, factors)
+        built = _size(built_change[x])
+        forward = _built_through_opposite_uses(d, use, ctx, fwd, change)
+        parts.append(BuiltPart(use.output.name, use.param.name, x.name, whole, mono_max(v for v in (built, forward)
+                                                                                   if v is not None)))
+    return parts
+
+
+def _built_through_opposite_uses(d, use, ctx, fwd, change) -> Mono | None:
+    """The size of the change of ``use``'s input built by the forward pass through the weight's OTHER orientation.
+
+    A use v of the same weight in the opposite orientation (W^T z where ``use`` applies W) rotates every change of its
+    input by the transposed matrix, and what it outputs then meets W in ``use``: W W^T z is the coherent sum, however the
+    change z was made. So the random part of v acting on the whole change of its input is a built source (injected at v's
+    output, with every update off), and the size it reaches ``use``'s input with is the forward built part. (The
+    backward pass through such a v applies W, the same family as ``use``'s: it is no built source.)"""
+    from dataclasses import replace
+
+    from . import solve
+    from .primitives import of
+    graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors
+    injected = {}
+    for v in graph.ops:
+        if v.param is not use.param or of(v).param_transposed(v) == of(use).param_transposed(use):
+            continue
+        if all(m is None for m in change[v.inputs[0]].values()):
+            continue
+        random = replace(scales[v.param.name], mu=None, grown=None)
+        local = solve._EvalContext(a, factors)
+        terms = solve._delta_terms(v, [fwd[t] for t in v.inputs], change, random, random, local)
+        size = _size({c: m for c, ms in terms.items() for m in [mono_max(ms) if ms else None]})
+        if size is not None:
+            injected[v.output] = size
+    if not injected:
+        return None
+    off = {name: replace(s, mu=None, grown=None) for name, s in scales.items()}
+    _, _, via_forward, _ = solve._sweep(graph, off, a, factors, injected)
+    return _size(via_forward[use.inputs[0]])
+
+
+def derive_propagation(d) -> Propagation:
+    """The `Propagation` a derivation implies: the built share of every contraction's input change (`built_parts`), the
+    whole change built (0) for every use not listed."""
+    shares = tuple((p.use, p.share) for p in built_parts(d) if p.change is not None and p.share != ONE)
+    return Propagation(shares)
+
+
+def damp_propagation(old: Propagation, new: Propagation, weight) -> Propagation:
+    """``old`` moved the fraction ``weight`` of the way to ``new``, per use (exponents are averaged exactly; a use with no
+    built part on either side takes ``new``)."""
+    uses = [u for u, _ in old.shares] + [u for u, _ in new.shares if u not in dict(old.shares)]
+    shares = []
+    for use in uses:
+        a, b = old.share(use), new.share(use)
+        value = b if a is None or b is None else a + (b - a) * weight
+        if value != ONE:
+            shares.append((use, value))
+    return Propagation(tuple(shares))
+
+
+def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
+    """Aitken's extrapolation of three successive damped iterates to their limit, per use and per axis: exact when the
+    shares move along one linear piece of the (piecewise linear) map, where the damped sequence is geometric. A use whose
+    share is None in any of the three, or does not move, keeps its latest value. None if nothing moves."""
+    a, b, c = trail[-3:]
+    uses = sorted({u for p in (a, b, c) for u, _ in p.shares})
+    shares = []
+    for use in uses:
+        x0, x1, x2 = a.share(use), b.share(use), c.share(use)
+        if x0 is None or x1 is None or x2 is None:
+            shares.append((use, x2))
+            continue
+        d1, d2 = x1 - x0, x2 - x1
+        limit = {}
+        for axis in x2.axes | d1.axes | d2.axes:
+            e1, e2 = d1.get(axis), d2.get(axis)
+            limit[axis] = x2.get(axis) if e1 == e2 else x2.get(axis) - e2 * e2 / (e2 - e1)
+        shares.append((use, Mono.from_dict(limit).min(ONE)))
+    out = Propagation(tuple((u, m) for u, m in shares if m != c.default), c.default)
+    return None if out == c else out

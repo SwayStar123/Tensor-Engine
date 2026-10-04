@@ -270,3 +270,220 @@ def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
         slopes[label] = {n: float(np.mean([s[n] for s in per_seed])) for n in ("h0", "h1")}
     assert all(-0.65 < v < -0.3 for v in slopes["pure"].values()), slopes
     assert all(-0.2 < v < 0.25 for v in slopes["default"].values()), slopes
+
+
+# ----- the frontend traces dropout --------------------------------------------------------------------------------------
+import torch.nn as nn
+import torch.nn.functional as F
+
+from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.primitives.dropout import drop_path
+
+
+class _Mlp(nn.Module):
+    def __init__(self, width, p=0.1, train=True, functional=None):
+        super().__init__()
+        self.embed, self.up, self.down = nn.Embedding(32, width), nn.Linear(width, width, bias=False), nn.Linear(width, 32)
+        self.drop, self.functional = nn.Dropout(p), functional
+        self.train(train)
+
+    def forward(self, idx):
+        h = self.drop(F.gelu(self.up(self.embed(idx))))
+        if self.functional is not None:
+            h = F.dropout(h, self.functional, training=self.training)
+        return self.down(h)
+
+
+def _trace_mlp(**kwargs):
+    return trace(lambda w: _Mlp(w, **kwargs), lambda m: (torch.randint(0, 32, (2, 8)),), (16, 32), {"idx": "BT"})
+
+
+def _dropouts(t):
+    return [(op.output.name, op.attrs["p"], op.attrs["per"]) for op in t.graph.ops if op.kind == "dropout"]
+
+
+def test_nn_dropout_and_f_dropout_trace_as_dropout_ops():
+    t = _trace_mlp(p=0.1, functional=0.25)
+    assert _dropouts(t) == [("drop", 0.1, "coordinate"), ("dropout", 0.25, "coordinate")]
+    d = derive_for(t.graph, ADAM)
+    assert d.issues == [] and set(d.noise_ratio()) >= {"drop", "dropout"}        # traced graphs report noise
+
+
+def test_dropout_in_eval_mode_or_at_rate_zero_is_the_identity():
+    assert _dropouts(_trace_mlp(p=0.1, train=False)) == []
+    assert _dropouts(_trace_mlp(p=0.0)) == []
+    t = _trace_mlp(p=0.1, train=False, functional=0.0)          # F.dropout(training=False): also nothing
+    assert _dropouts(t) == []
+
+
+def test_a_rate_that_scales_with_width_gives_the_ratio_an_exponent():
+    """p differs between the two builds: the noise ratio sqrt(p / (1 - p)) follows as a power of the width."""
+    r16 = (0.2 / 0.8) ** 0.5
+    r32 = r16 / 2 ** 0.5                                          # the ratio shrinks like width^-1/2
+    p32 = r32 ** 2 / (1 + r32 ** 2)
+    t = trace(lambda w: _Mlp(w, p=0.2 if w == 16 else p32), lambda m: (torch.randint(0, 32, (2, 8)),), (16, 32),
+              {"idx": "BT"})
+    (op,) = [op for op in t.graph.ops if op.kind == "dropout"]
+    assert op.attrs["factor"] == Mono.of(width=-HALF) and op.attrs["p"] == pytest.approx(0.2)
+
+
+class _Stack(nn.Module):
+    def __init__(self, width, depth, make):
+        super().__init__()
+        self.embed, self.out = nn.Embedding(32, width), nn.Linear(width, 32, bias=False)
+        self.blocks = nn.ModuleList([_Branch(width, make()) for _ in range(depth)])
+
+    def forward(self, idx):
+        h = self.embed(idx)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+
+class _Branch(nn.Module):
+    def __init__(self, width, drop):
+        super().__init__()
+        self.ln, self.up, self.down, self.drop = nn.LayerNorm(width), nn.Linear(width, 2 * width, bias=False), \
+            nn.Linear(2 * width, width, bias=False), drop
+
+    def forward(self, x):
+        return x + self.drop(self.down(F.gelu(self.up(self.ln(x)))))
+
+
+class _EngineDropPath(nn.Module):
+    def forward(self, x):
+        return drop_path(x, 0.1, self.training)
+
+
+def _trace_stack(make):
+    return trace(lambda width, depth: _Stack(width, depth, make), lambda m: (torch.randint(0, 32, (2, 8)),), None,
+                 {"idx": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+
+
+def _branch_dropout(t):
+    (op,) = [op for op in t.graph.ops if op.kind == "dropout"]
+    (res,) = [o for o in t.graph.ops if o.kind == "residual"]
+    assert res.inputs[1] is op.output                         # the branch is dropped before it joins the stream
+    return op
+
+
+@pytest.mark.parametrize("name", ["engine", "timm", "torchvision", "torchvision_class"])
+def test_drop_path_traces_as_per_example_dropout_on_the_branch(name):
+    """Stochastic depth: the engine's `drop_path`, timm's `DropPath` / `drop_path`, torchvision's
+    `StochasticDepth` / `stochastic_depth` (mode "row"): a per-example mask on the residual branch, so the stream's
+    noise ratio is the depth rule's (`test_stack_noise_ratio_exponents`)."""
+    if name == "engine":
+        make = _EngineDropPath
+    elif name == "timm":
+        make = lambda: pytest.importorskip("timm.layers").DropPath(0.1)      # noqa: E731
+    else:
+        make = lambda: pytest.importorskip("torchvision.ops").StochasticDepth(0.1, "row")      # noqa: E731
+    t = _trace_stack(make)
+    op = _branch_dropout(t)
+    assert (op.attrs["p"], op.attrs["per"]) == (pytest.approx(0.1), "example")
+    d = derive_for(t.graph, ADAM)
+    assert d.issues == [] and d.noise_ratio()[op.output.name].get("depth") == 0
+
+
+def test_drop_path_that_is_not_per_example_inverted_dropout_is_refused():
+    tv = pytest.importorskip("torchvision.ops")
+    with pytest.raises(FrontendError, match="mode 'batch'"):
+        _trace_stack(lambda: tv.StochasticDepth(0.1, "batch"))
+    timm = pytest.importorskip("timm.layers")
+    with pytest.raises(FrontendError, match="scale_by_keep"):
+        _trace_stack(lambda: timm.DropPath(0.1, scale_by_keep=False))
+
+
+def test_a_hand_written_mask_names_the_supported_dropouts():
+    class Hand(nn.Module):
+        def forward(self, x):
+            shape = (x.shape[0],) + (1,) * (x.ndim - 1)
+            return x * torch.rand(shape, dtype=x.dtype).floor()
+    with pytest.raises(FrontendError, match="hand-written random mask"):
+        _trace_stack(Hand)
+
+
+def test_traced_dropout_changes_no_rule():
+    """As for a built graph (`test_dropout_changes_no_parameterization`): a traced dropout leaves every rule alone."""
+    with_ = _trace_mlp(p=0.2)
+    without = _trace_mlp(p=0.0)
+    a, b = (derive_for(t.graph, ADAM) for t in (with_, without))
+    assert parameterize(a, ADAM) == parameterize(b, ADAM)
+
+
+# ----- the mask on the attention probabilities: its sequence-length rule ----------------------------------------------------
+# Row t of the attention output is sum_k m_k p_k v_k / q (m_k the keep mask of the probability p_k, independent over
+# keys). Its mean over masks is the unmasked output sum_k p_k v_k (the signal); its fluctuation is a sum of independent
+# terms, so its variance is rho^2 sum_k p_k^2 |v_k|^2 (rho^2 = (1 - q) / q, the mask's noise ratio squared). What scales is
+# sum_k p_k^2 with K keys: K * K^-2 = 1/K for spread weights (every p_k ~ 1/K: the engine's SPREAD_ATTENTION) and ~ 1 for
+# sharp ones (a few keys carry the weight). With values common to the keys (what training builds) the signal is |v|,
+# so noise / signal = rho K^-1/2 (spread) or rho (sharp): the engine's noise exponent for the output, seq^-1/2 against a
+# trained scale of 1, composed from `DROPOUT_NOISE` (relative size rho on p), the attend's incoherent sum over keys
+# (sqrt K) and the weights' scale (1/K).
+
+def probs_noise(T: int, score_scale: float, p: float = 0.2, rows: int = 256, draws: int = 64, seed: int = 0):
+    """(measured noise RMS, predicted rho sqrt(mean sum p^2), signal RMS) of the output of dropout(softmax(s)) @ v for
+    values common to the T keys (|v| = 1) and i.i.d. Gaussian scores of std ``score_scale``, rows of T keys each."""
+    gen = torch.Generator().manual_seed(seed)
+    probs = torch.softmax(torch.randn(rows, T, generator=gen, dtype=torch.double) * score_scale, -1)
+    v = torch.ones(T, dtype=torch.double)
+    outs = []
+    for _ in range(draws):
+        keep = (torch.rand(probs.shape, generator=gen, dtype=torch.double) >= p).double() / (1 - p)
+        outs.append((keep * probs) @ v)
+    outs = torch.stack(outs)                                   # (draws, rows)
+    noise = outs.std(0, unbiased=True).pow(2).mean().sqrt().item()
+    rho = (p / (1 - p)) ** 0.5
+    return noise, rho * probs.pow(2).sum(-1).mean().sqrt().item(), outs.mean(0).pow(2).mean().sqrt().item()
+
+
+@pytest.mark.parametrize("score_scale", [0.5, 30.0], ids=["spread", "sharp"])
+def test_attention_probability_noise_is_rho_sqrt_sum_of_squared_weights(score_scale):
+    for T in (16, 64, 256):
+        noise, predicted, signal = probs_noise(T, score_scale)
+        assert noise == pytest.approx(predicted, rel=0.06)
+        assert signal == pytest.approx(1.0, rel=0.02)           # (the mean of the draws) the mask's mean passes: sum_k p_k v_k = |v|
+
+
+def test_attention_probability_noise_ratio_scales_as_the_inverse_square_root_of_the_keys_when_spread():
+    lengths = (16, 64, 256, 1024)
+    spread = [probs_noise(T, 0.5)[0] / probs_noise(T, 0.5)[2] for T in lengths]
+    sharp = [probs_noise(T, 30.0)[0] / probs_noise(T, 30.0)[2] for T in lengths]
+    assert slope(lengths, spread) == pytest.approx(-0.5, abs=0.05)
+    assert slope(lengths, sharp) == pytest.approx(0.0, abs=0.08)        # O(1) keys carry the weight: no averaging
+
+
+def test_engine_derives_the_attention_probability_rule_from_the_primitive_rules():
+    """No rule of its own: DROPOUT_NOISE on the probabilities (relative size rho: noise = p's scale, seq^-1), the attend's
+    independent sum over the keys (x seq^1/2) and the trained output scale 1: noise ratio seq^-1/2 at the attention
+    output and everything downstream; a per-example mask on the probabilities too (its noise is the signal's)."""
+    from .models import dropout_attention
+    d = derive_for(dropout_attention(), ADAM)
+    assert d.issues == []
+    assert d.noise["probs_drop"] == Mono.of(seq=-1) and d.noise["attn"] == Mono.of(seq=-HALF)
+    got = ratios(d, "seq")
+    assert got["probs_drop"] == 0 and got["attn"] == got["res"] == -HALF
+    assert derive_for(dropout_attention(dropout=False), ADAM).noise == {}
+    assert {"spread attention"} <= {s.name for s in d.stated}          # the assumption the rule rests on is reported
+
+
+def test_attention_probability_noise_conformance_along_the_sequence():
+    """Through the shipped path (derive_for -> parameterize -> GraphModel): the output's noise / signal vs the number of
+    keys at init, where the engine's noise and forward exponents are both seq^-1/2 (ratio 0; the measured signal falls a
+    little slower, the values of nearby positions being correlated: `Assumptions.value_independence`)."""
+    from .models import dropout_attention
+    g = dropout_attention(p=0.2)
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    base, lengths, ratio = {"vocab": 32, "d_model": 64, "heads": 4, "head_dim": 16}, (16, 32, 64, 128), []
+    for T in lengths:
+        per_seed = []
+        for seed in range(3):
+            torch.manual_seed(seed)
+            model = GraphModel(g, d, rules, Shape(base, {"width": 1.0, "seq": T / 16}, {}))
+            tokens = F.one_hot(torch.randint(0, 32, (16, T)), 32).float()
+            noise, signal = measure_noise(model, {"tokens": tokens}, ["attn"], pairs=4)["attn"]
+            per_seed.append(noise / signal)
+        ratio.append(float(np.mean(per_seed)))
+    expected = float(d.noise["attn"].get("seq") - d.forward["attn"].get("seq"))
+    assert expected == 0 and abs(slope(lengths, ratio) - expected) < TOL

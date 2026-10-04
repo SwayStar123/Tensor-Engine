@@ -8,7 +8,7 @@ from tensor_engine import ADAM, MUON, SGD, Graph, derive, derive_for, rules, sol
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import solver_certificates as sc
 
-from tests.models import deep_transformer, mlp
+from tests.models import deep_transformer, dropout_attention, dropout_mlp, dropout_stack, mlp
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -152,10 +152,11 @@ def test_mup_readout_witnesses(results):
     assert mu[-2].why == "term of Dshared[W_out]"
     assert [(c.claim, c.term) for c in mu[-2].cited] == [("sign_update_coherence", 0)]
     sigma = _path(ws, "sigma[W_out]")
-    # sigma = -1 binds through W_out's random part acting on a feature change (transpose reuse)
+    # sigma = -1 binds through W_out's random part acting on a feature change built through W_out^T (the propagation
+    # split's coherent term: a readout's input change is all built through its own transpose)
     local = [r for r in sigma if r.cls == "local"]
     assert [r.why for r in local] == ["term of Dlocal[W_out]"]
-    assert [(c.claim, c.term) for c in local[0].cited] == [("transpose_reuse_action", 0)]
+    assert [(c.claim, c.term) for c in local[0].cited] == [("propagation_split", 0)]
 
 
 @pytest.mark.parametrize("name, claim", [("MlpSgd", "aligned_update_action"), ("MlpMuon", "flat_update_action")])
@@ -306,3 +307,23 @@ def test_traced_biases_keep_their_actual_init():
     assert zeroed.graph.params["fc2.bias"].zero_init
     with pytest.raises(nd.DegenerateInit):
         derive(zeroed.graph)
+
+
+# ----- dropout graphs: the noise channels' rows -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("graph", [dropout_mlp, lambda: dropout_stack(Fraction(1)), dropout_attention],
+                         ids=["mlp", "stack", "attention"])
+def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph):
+    """A graph with a mask source gets the noise channels' rows ("noise <= 1" at every tensor the noise reaches): each is
+    a "noise" row of its own channel citing the claims its op's noise rule used (the mask's own injection cites
+    claims.DROPOUT_NOISE, attained exactly), and the report still verifies as exact dual certificates."""
+    g = graph()
+    derivation, on, sets, reports = nd.nondegeneracy(lambda: derive_for(g, ADAM, init_independent_of=("depth",)))
+    rows = [r for s in sets for r in s.rows if r.channel is not None and r.channel.startswith("N")]
+    assert rows and {r.cls for r in rows} == {"noise"}
+    injected = [r for r in rows if any(c.claim == "dropout_noise" and c.how == "term" for c in r.claims)]
+    assert injected and all(nd.row_status(r)[0] == "attained" for r in injected)
+    sources = {r.owner for r in injected}
+    assert sources == {op.output.name for op in g.ops if op.kind == "dropout"}
+    for s in sets:
+        assert sc.verify(s.certificate) == []

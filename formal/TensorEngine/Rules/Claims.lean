@@ -1283,6 +1283,18 @@ def PROGRAM_STABILITY_INPUTS : Claim :=
 def PROGRAM_STABILITY_QUANTITATIVE : Claim :=
   { name := "program_stability_quantitative", terms := [], constants := [] }
 
+/-- `propagation_split` -/
+def PROPAGATION_SPLIT : Claim :=
+  { name := "propagation_split", terms := [[("sigma", (1 : Rat)), ("fan_in", (1 : Rat)), ("fan_out", (-1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat)), ("share", (1 : Rat))], [("sigma", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `propagation_split_nonvacuous` -/
+def PROPAGATION_SPLIT_NONVACUOUS : Claim :=
+  { name := "propagation_split_nonvacuous", terms := [], constants := [] }
+
+/-- `propagation_zdot` -/
+def PROPAGATION_ZDOT : Claim :=
+  { name := "propagation_zdot", terms := [], constants := [] }
+
 /-- `qk_clip` -/
 def QK_CLIP : Claim :=
   { name := "qk_clip", terms := [[("score", (0 : Rat))], [("score", (1 : Rat))]], constants := [] }

@@ -38,10 +38,34 @@ class Coherence(Choice):
     DILUTED = "diluted"           # a shared direction diluted by a given count K_eff: max(K / sqrt(K_eff), sqrt(K))
 
 
-class Propagation(Choice):
-    """How a fixed init weight W acts on a *change* of its input (`rules.propagation_gain`)."""
-    SPECTRAL = "spectral"         # bounded by W's operator norm (attained by changes backpropagated through W^T)
-    INDEPENDENT = "independent"   # CLT, as at init
+@dataclass(frozen=True)
+class Propagation:
+    """How each linear use's fixed init weight W acts on a *change* of its input, derived from the graph
+    (`provenance.derive_propagation`): the size of the part of the input's change that was built through W^T, relative
+    to the change.
+
+    A change dx decomposes into a part built through W^T (by backpropagation: the gradient of an upstream update passed
+    through this use's own transpose, so it depends on W) and an independent rest. W acts on the rest with the CLT gain
+    and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
+    (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``shares`` maps a use (its output tensor's name) to the built
+    part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
+    vanishing share, e.g. a use that is one of many consumers of the gradient), or None (nothing is built: the change is
+    independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the
+    worst case). Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not
+    exceed the CLT one)."""
+    shares: tuple[tuple[str, Mono | None], ...] = ()
+    default: Mono | None = Mono()
+
+    def __post_init__(self):
+        # one entry per use (the last given wins), in name order: equal assumptions compare equal
+        object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
+
+    def share(self, use: str) -> Mono | None:
+        return dict(self.shares).get(use, self.default)
+
+    def __str__(self) -> str:
+        parts = [f"{use}: {'-' if share is None else share}" for use, share in self.shares]
+        return f"Propagation({', '.join(parts)}; default {'-' if self.default is None else self.default})"
 
 
 class GradientScale(Choice):
@@ -159,10 +183,10 @@ class Assumptions:
         (see `solve.derive_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon, MuonH), whose
         same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a random
         matrix. ``structures``: per-parameter overrides.
-    delta_propagation: how a fixed initial W acts on a *change* of its input (`Propagation`).
-        SPECTRAL: worst case, bounded by W's operator norm. This covers the correlation created by backprop
-        through W^T (e.g. readout weights and feature updates), and is what the spectral condition for
-        feature learning uses. INDEPENDENT: CLT, as at initialisation.
+    propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
+        was built through W^T, per use. None (default): derived from the graph and the parameterization by
+        `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
+        (`Propagation()`: the operator-norm bound). An explicit value overrides the derivation.
     activation_alignment: how the *change* of one activation contracts with another (e.g. dq . k in
         attention), a `Coherence`: ALIGNED (training correlates them, LLN, which is why muP uses 1/d
         attention) or INDEPENDENT (CLT).
@@ -181,12 +205,14 @@ class Assumptions:
     local_depth_alignment: the same for the "local" channel (update-driven change that passed through a
         block's own random init matrix).
     prop_depth_alignment: the same for the "prop" channel (a stream change carried through each block's
-        Jacobian). INDEPENDENT (default): the blocks' propagated changes are orthogonal, so they add like a
-        random sum (L); this holds when each block's last matrix is independent of the earlier changes (init,
-        independently initialised blocks) and is measured near-orthogonal in trained stacks, but it is an
-        assumption: blocks sharing a matrix add coherently. ALIGNED is the worst case (L^2), which holds for
-        any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth multiplier L^-1 both readings give the
-        same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
+        Jacobian). None (default): derived from the graph (`roles.depth_tied_streams`): ALIGNED when a stream's block has
+        the same weights at every layer (`Graph.tie_depth`: the layers' Jacobians coincide, so what they propagate adds
+        coherently), else INDEPENDENT: each block's last matrix is independent of the earlier changes, so the blocks'
+        propagated changes are orthogonal and add like a random sum (L) (also measured near-orthogonal in trained stacks).
+        ALIGNED is the worst case (L^2), which holds for any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth
+        multiplier L^-1 both readings give the same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
+        Given explicitly, it overrides the derivation. (One value for the whole graph: with several streams it is
+        ALIGNED if any is tied, the conservative reading.)
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
@@ -210,12 +236,12 @@ class Assumptions:
 
     update_alignment: Structure | Beta = Structure.ALIGNED
     structures: tuple[tuple[str, Structure | Beta], ...] = ()
-    delta_propagation: Propagation = Propagation.SPECTRAL
+    propagation: Propagation | None = None
     activation_alignment: Coherence = Coherence.ALIGNED
     gradient_scale: GradientScale = GradientScale.TRAINING
     depth_alignment: Coherence | Beta = Coherence.DILUTED
     local_depth_alignment: Coherence | Beta = Coherence.DILUTED
-    prop_depth_alignment: Coherence | Beta = Coherence.INDEPENDENT
+    prop_depth_alignment: Coherence | Beta | None = None
     value_independence: Beta = Beta("1")
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[str, ...] | None = None
@@ -228,7 +254,8 @@ class Assumptions:
         put("update_alignment", _unit(structure(self.update_alignment), "update_alignment"))
         put("structures", tuple((name, _unit(structure(how), f"structure of {name}"))
                                 for name, how in self.structures))
-        put("delta_propagation", _parse(self.delta_propagation, Propagation, False, "delta_propagation"))
+        if self.propagation is not None and not isinstance(self.propagation, Propagation):
+            raise ValueError(f"propagation must be a Propagation or None, not {self.propagation!r}")
         activation = _parse(self.activation_alignment, Coherence, False, "activation_alignment")
         if activation == Coherence.DILUTED:
             raise ValueError("activation_alignment must be 'aligned' or 'independent'")
@@ -236,7 +263,8 @@ class Assumptions:
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
         put("depth_alignment", _unit(coherence(self.depth_alignment), "depth_alignment"))
         put("local_depth_alignment", _unit(coherence(self.local_depth_alignment), "local_depth_alignment"))
-        put("prop_depth_alignment", _unit(coherence(self.prop_depth_alignment), "prop_depth_alignment"))
+        if self.prop_depth_alignment is not None:
+            put("prop_depth_alignment", _unit(coherence(self.prop_depth_alignment), "prop_depth_alignment"))
         try:
             beta = Beta(self.value_independence)
         except ValueError:

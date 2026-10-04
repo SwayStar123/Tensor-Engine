@@ -8,6 +8,10 @@ namespace TensorEngine
 
 #print axioms trained_opnorm_gain_identity_holds
 #print axioms trained_gaussian_event_identity_holds
+#print axioms propagation_split_identity_holds
+#print axioms propagation_split_scaling_holds
+#print axioms propagation_split_nonvacuous_identity_holds
+#print axioms propagation_zdot_identity_holds
 #print axioms trained_propagation_gain_identity_holds
 #print axioms trained_conditioning_identity_holds
 #print axioms trained_in_probability_identity_holds
@@ -24,6 +28,12 @@ namespace TensorEngine
 #print axioms Rules.Trained.nodeHyp_linear_trained
 #print axioms Rules.Trained.EQ_linRV_le_opBound
 #print axioms Rules.Trained.upper_spectral_gain
+#print axioms Rules.Trained.nodeHyp_linear_split
+#print axioms Rules.Trained.EQ_linRV_split_le
+#print axioms Rules.Trained.upper_split_gain
+#print axioms Programs.GenX.bessel_coords
+#print axioms propagation_split_tight
+#print axioms Rules.Trained.SplitNode.node_split_has_instances
 #print axioms Rules.Trained.mlp2Hop_of_gauss
 #print axioms Rules.Trained.mlp2Trunc_agree
 #print axioms Rules.Trained.mlp2Trunc_vanish

@@ -1,6 +1,8 @@
-"""offset: x + c with a fixed nonzero constant c (``value``), or a fixed table of O(1) entries (``table``). Not
-executed (yet)."""
+"""offset: x + c with a fixed nonzero constant c (``value``), or a fixed table of O(1) entries (``table``). Executed
+for a constant; a table is a buffer of the traced model, which the graph does not hold."""
 from __future__ import annotations
+
+import math
 
 from .. import provenance, rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
@@ -59,3 +61,28 @@ class Offset(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})
+
+    # ----- execution -------------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        return xs[0] + _constant(op)
+
+    def predict(self, op, xs, ctx):
+        """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
+        (rms, rho), c = xs[0], _constant(op)
+        power = rms * rms + c * c
+        return math.sqrt(power), (rho * rms * rms + c * c) / power
+
+    def limit(self, op, model, xs, layer, name):
+        import torch
+        from ..tp.series import Series
+        from ..tp.tape import Node
+        shape = (1,) * len(xs[0].shape)
+        constant = Node(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
+        return model.tape.add(xs[0], constant, name)
+
+
+def _constant(op) -> float:
+    """The constant an executed offset adds (a table is a buffer of the traced model, not held by the graph)."""
+    if "value" not in op.attrs:
+        raise NotImplementedError(f"offset {op.output.name}: a fixed table (a buffer) is not executed")
+    return float(op.attrs["value"])

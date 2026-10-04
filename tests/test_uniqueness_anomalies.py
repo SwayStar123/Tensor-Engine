@@ -14,8 +14,8 @@ Run without the desiderata (`Assumptions(desiderata=())`: the pure upstream-firs
    width slack +1/2 (the attention output carries V's scale n^-1/2), which the combined variable spends: the
    trade-off returns, on a ray whose depth part is still determined.
 2. nGPT's bounded sigma[unembed]: logits at init need sigma[unembed] <= -1/2 (the normalised stream is exactly unit
-   scale), and the readout reads the stream's change coherently (`delta_propagation` "spectral"): Dprop[unembed] =
-   S + sigma[unembed] + 1 <= 0 with S the stream's change, which the embedding and the steps' updates set. The order
+   scale), and the readout reads the stream's change coherently (its derived built share is 0,
+   `Assumptions.propagation`): Dprop[unembed] = S + sigma[unembed] + 1 <= 0 with S the stream's change, which the embedding and the steps' updates set. The order
    maximises those first (S = 0), leaving sigma[unembed] = -1; lowering them all by 1/2 buys sigma[unembed] = -1/2.
    The alternative keeps every tensor O(1): logits start Theta(1) instead of n^-1/2, the stream, embedding and blocks
    move n^-1/2 less per step, the gradients of the embedding and the steps are n^1/2 larger.
@@ -28,6 +28,7 @@ import pytest
 from tensor_engine import ADAM, Assumptions, Mono, derive_for, solve
 from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
+from tensor_engine.assumptions import Propagation
 from tensor_engine.exponents import ONE
 from tests.models import deep_transformer
 
@@ -164,9 +165,9 @@ def test_ngpts_binding_rows():
 
 
 def test_the_readouts_coherent_reading_of_the_stream_change_is_what_binds():
-    """Read the readout's propagated change as a CLT sum instead (`delta_propagation` independent): the trade-off is
+    """Read the readout's propagated change as a CLT sum instead (nothing built: `Propagation(default=None)`): the trade-off is
     gone and sigma[unembed] = -1/2, logits Theta(1) at init, with the stream moving by Theta(1)."""
-    d = derive_for(_ngpt(), ADAM, Assumptions(desiderata=(), delta_propagation="independent"),
+    d = derive_for(_ngpt(), ADAM, Assumptions(desiderata=(), propagation=Propagation(default=None)),
                    init_independent_of=("depth",))
     assert d.params["unembed"].sigma == Mono.of(width="-1/2") and d.forward["unembed"] == ONE
     assert all(("mu[embed]", "sigma[unembed]") not in c for c in _choices(_ngpt(), d.assumptions).values())

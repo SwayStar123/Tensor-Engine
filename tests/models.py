@@ -61,7 +61,7 @@ def transformer(n_layers: int = 2, scale_heads: bool = False, qk_norm: bool = Fa
 def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool = True, biases: bool = False,
                      tied: bool = False, positions=None, depth_dilution=None, stream: str = "prenorm",
                      logit_scale: bool = False, pos_embed: bool = False, modern: bool = False,
-                     kv_groups: bool = False) -> Graph:
+                     kv_groups: bool = False, tied_depth: bool = False) -> Graph:
     """Width- and depth-scaled pre-norm transformer: one representative layer repeated L times.
 
     ``branch_scale=None`` lets the engine derive the residual branch multiplier;
@@ -78,6 +78,7 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     ``kv_groups``: grouped-query attention: K and V are projected to a fixed number of kv heads and repeated to the
     query heads (``Graph.expand``, as `repeat_interleave` in tests/torch_models.py `LlamaBlock`). With ``scale_heads``
     (the default) the repetition factor grows with width (GQA-muP's growing-repetition case, tests/references.py).
+    ``tied_depth``: every block weight is shared by all L layers (`Graph.tie_depth`: a looped / universal transformer).
     """
     from tensor_engine import Mono
     g = Graph(positions=positions or Mono(), depth_dilution=depth_dilution or Mono())
@@ -132,6 +133,9 @@ def deep_transformer(branch_scale=None, qk_norm: bool = True, scale_heads: bool 
     else:
         logits = g.linear(final, vocab, "unembed")
         g.loss(g.gain(logits, "logit_scale", dims=(vocab,)) if logit_scale else logits)
+    if tied_depth:
+        from tensor_engine import roles
+        g.tie_depth(*{op.param.name for b in roles.blocks(g).values() for op in b.ops if op.param is not None})
     return g
 
 
@@ -314,6 +318,37 @@ def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = 
     return g
 
 
+def two_heads(detach: bool = False) -> Graph:
+    """A hidden layer feeding two contractions to the output: W_main and W_side (n -> fixed out), the side one reading
+    the hidden state through a stop-gradient if ``detach``."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
+    h = g.act(g.linear(h, n, "W_h"), "relu", name="h1")
+    side_in = g.stop_gradient(h, "h1_detached") if detach else h
+    g.loss(g.add(g.linear(h, d_out, "W_main"), g.linear(side_in, d_out, "W_side"), "logits"))
+    return g
+
+
+def tied_roundtrip(tied: bool = True) -> Graph:
+    """One matrix W (n -> a fixed code size) used in both orientations: forward on a stop-gradient copy (use C), and
+    transposed (use B) on a code that trained layers move. The input of C is W^T applied to a trained change, so W acts on
+    it coherently, though no gradient reaches that input through a use of W in C's own orientation (it is detached).
+    ``tied=False``: B is its own weight (the control: the input of C is not built through W's transpose)."""
+    g = Graph()
+    d_in, n, code = g.dim("in"), g.dim("hidden", width=1), g.dim("code")
+    x = g.input("x", d_in)
+    h = g.act(g.linear(x, n, "V0"), "relu", name="h0")
+    g.freeze("V0")                                               # h never changes: nothing is built through W on it
+    z1 = g.linear(h, code, "W")                                  # creates W (n -> code): a contraction
+    c = g.linear(x, code, "V1")
+    a = g.linear(c, n, "Wt", shared="W" if tied else None)       # W^T c: the opposite orientation
+    z2 = g.linear(g.stop_gradient(a, "a_detached"), code, "Wf", shared="W")   # W on a detached W^T c
+    z3 = g.linear(a, code, "R")                                  # trains V1 (a's change flows to the loss)
+    g.loss(g.add(g.add(z1, z2, "s12"), z3, "logits"))
+    return g
+
+
 def prenorm_tanh_stack(alpha) -> Graph:
     """A pre-norm residual stack with a tanh MLP block: a dense-free input -> U -> stream -> [RMS norm (no gain) -> tanh ->
     W] added to the stream with the imposed multiplier L^-alpha over L = depth blocks -> v (fixed output)."""
@@ -346,4 +381,23 @@ def gpt(n_layers: int = 2) -> Graph:
         u = g.act(g.bias(g.linear(m, d_ff, f"W_up{i}"), f"b_up{i}"), "gelu", name=f"act{i}")
         x = g.add(x, g.bias(g.linear(u, d, f"W_down{i}"), f"b_down{i}"), f"res_mlp{i}")
     g.loss(g.linear(g.bias(g.norm(x, "ln_f"), "ln_f_b"), vocab, "head"))
+    return g
+
+
+def dropout_attention(p: float = 0.1, per: str = "coordinate", dropout: bool = True, seq: bool = True) -> Graph:
+    """A pre-norm attention layer with dropout on the attention probabilities (the mask on the softmax output, per
+    (query, key, head); ``dropout=False``: none). ``seq``: the number of keys grows (the sequence-length axis)."""
+    from tensor_engine import Mono
+    g = Graph(seq=Mono.of(seq=1) if seq else Mono())
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",)), "probs")
+    if dropout:
+        probs = g.dropout(probs, p, name="probs_drop", per=per)
+    o = g.attend(probs, v, "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
     return g

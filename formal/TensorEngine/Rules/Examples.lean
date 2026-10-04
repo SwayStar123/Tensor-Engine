@@ -15,7 +15,7 @@ def assumptions : Assumptions :=
   { updateAlignment := "sign",
     structures := [("W_in", "sign"), ("b_in", "sign"), ("W_h1", "sign"), ("b_h1", "sign"), ("W_out", "sign"),
                    ("b_out", "sign")],
-    deltaPropagation := "spectral", activationAlignment := "aligned", gradientScale := "training",
+    activationAlignment := "aligned", gradientScale := "training",
     depthAlignment := "diluted", localDepthAlignment := "diluted", valueIndependence := "1", updateRanks := [],
     initCoherent := some [] }
 
@@ -63,7 +63,7 @@ def assumptions : Assumptions :=
   { updateAlignment := "sign",
     structures := [("embed", "sign"), ("ln", "sign"), ("W_q", "sign"), ("W_k", "sign"), ("W_v", "sign"),
                    ("W_o", "sign"), ("ln_f", "sign"), ("unembed", "sign")],
-    deltaPropagation := "spectral", activationAlignment := "aligned", gradientScale := "training",
+    activationAlignment := "aligned", gradientScale := "training",
     depthAlignment := "diluted", localDepthAlignment := "diluted", valueIndependence := "1", updateRanks := [],
     initCoherent := some [] }
 
@@ -123,7 +123,7 @@ def assumptions : Assumptions :=
     structures := [("embed", "sign"), ("ln_attn", "sign"), ("W_q", "sign"), ("W_k", "sign"), ("W_v", "sign"),
                    ("q_norm", "sign"), ("k_norm", "sign"), ("W_o", "sign"), ("ln_mlp", "sign"), ("W_up", "sign"),
                    ("W_down", "sign"), ("ln_f", "sign"), ("unembed", "sign")],
-    deltaPropagation := "spectral", activationAlignment := "aligned", gradientScale := "training",
+    activationAlignment := "aligned", gradientScale := "training",
     depthAlignment := "diluted", localDepthAlignment := "diluted", valueIndependence := "1", updateRanks := [],
     initCoherent := some [] }
 

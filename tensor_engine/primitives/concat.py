@@ -98,6 +98,23 @@ class Concat(Primitive):
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
 
+    limit_masked = True
+
+    def limit(self, op, model, xs, layer, name):
+        """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
+        parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
+        if op.attrs.get("along") != "positions":
+            raise NotImplementedError(f"concat {op.output.name} along features is not executed")
+        import torch
+        pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
+        dim = 2 if pairwise else 1
+        axes = (("B", "P", "K") if pairwise else ("B", "P")) + tuple(op.output.dims)
+        out = model.tape.concat(xs, dim, axes, name)
+        if any(x.mask is not None for x in xs):
+            out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
+                                 dim)
+        return out
+
 
 def _scale(op, parts: list) -> list:
     """Scale of a concatenation (or of its change): the size-weighted mean square, ms = sum_i size_i ms_i / total

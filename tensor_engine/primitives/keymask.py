@@ -141,6 +141,38 @@ class Keymask(Primitive):
                                           within=within if isinstance(within, Visibility) else None)
         return xs[0]
 
+    limit_masked = True
+
+    def limit(self, op, model, xs, layer, name):
+        """The visible scores' series (an entry-wise multiplication by a fixed 0 / 1 array: linear, so every order
+        passes), the masked entries recorded as the node's mask. A window or block mask is a function of positions; a
+        top-k mask ranks the selector's series in the limit's lexicographic order (`tp.select`), among its visible
+        entries, held fixed over the pass; the selector gets no gradient (its input is not recorded)."""
+        from ..tp.select import topk_mask
+        scores = xs[0]
+        mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
+        if isinstance(count, Dim):
+            count = model.ctx.size(count)
+        block = None if block is None else model.ctx.size(block)
+        extra = len(scores.shape) - 3
+        if mode == "topk":
+            selector = xs[1]
+            allowed = None if selector.mask is None else ~selector.mask
+            chosen, ties = topk_mask(selector.value, count, 2, selector.shape, allowed)
+            if ties:
+                model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} rows (broken by key "
+                            "position)")
+            keep = chosen.reshape(chosen.shape + (1,) * (len(scores.shape) - len(selector.shape)))
+        else:
+            keep = visible(mode, scores.shape[1], scores.shape[2], count, block).reshape(
+                1, scores.shape[1], scores.shape[2], *([1] * extra))
+        if scores.mask is not None:
+            keep = keep & ~scores.mask
+        axes = ("B", "P", "K") + tuple(op.output.dims)
+        out = model.tape.linear_map(scores, lambda a: a * keep, axes, name)
+        out.mask = ~keep.expand(out.shape)
+        return out
+
     def conformance_case(self):
         from ..validate import ConformanceCase
         base = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}

@@ -18,11 +18,18 @@ namespace TensorEngine.Rules
 
 open Claims
 
+/-- `assumptions.Propagation`: the exponent of the part of each linear use's input change that was built through the
+    weight's transpose, relative to the change (`none`: no part is built; `Exp.one` is the exponent 0, the whole change
+    built), per use (its output tensor's name), and the value of the uses not listed. -/
+structure Propagation where
+  shares : List (String × Option Exp) := []
+  default : Option Exp := some Exp.one
+
 /-- `rules.Assumptions` (the same fields and defaults). -/
 structure Assumptions where
   updateAlignment : String := "aligned"
   structures : List (String × String) := []
-  deltaPropagation : String := "spectral"
+  propagation : Propagation := {}   -- Python: None (not derived) reads as `Propagation()`
   activationAlignment : String := "aligned"
   gradientScale : String := "training"
   depthAlignment : String := "diluted"
@@ -158,12 +165,20 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
 /-- `op.output.name in (a.init_coherent or ())`. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
 
-/-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input
-    (claims.LINEAR_INIT_FORWARD for a change independent of W; claims.TRANSPOSE_REUSE_ACTION otherwise). -/
-def propagationGain (fi fo : Exp) (a : Assumptions) : RuleM Exp := do
-  if a.deltaPropagation == "independent" then return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
-  maxOf (← TRANSPOSE_REUSE_ACTION.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
-                                            ("factor", Exp.one)])
+/-- `rules.built_share`: the share of the change that op's input has built through its weight's transpose. -/
+def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
+  match a.propagation.shares.find? (·.1 == op.outputName) with
+  | some (_, s) => s
+  | none => a.propagation.default
+
+/-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input, relative to the change:
+    max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or the CLT gain alone (claims.LINEAR_INIT_FORWARD)
+    when no part of the change is built through W^T (`none`). -/
+def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
+  match share with
+  | none => return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
+  | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
+                                                   ("factor", Exp.one), ("share", t)])
 
 /-- claims.LINEAR_LOOKUP's `fan_in` constant: the exponent of the number of nonzero terms of a lookup's sum. -/
 def lookupFanIn : Rat := ((LINEAR_LOOKUP.constants.find? (·.1 == "fan_in")).map (·.2)).getD 0
@@ -340,7 +355,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let k ← ctxFactor ctx
     let p ← need p "op.param"
     let updates := (← updateGains fi fo (← structureOf op a) (positionsOf op) (← rankOf op a)).map (·.add k)
-    let mut random := sumOpt [p.sigma, some (← propagationGain fi fo a), dx, some k]
+    let mut random := sumOpt [p.sigma, some (← propagationGain fi fo (shareOf op a)), dx, some k]
     if ctx.channel == "shared" then
       if let some r := random then
         emit "local" r

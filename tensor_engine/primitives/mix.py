@@ -160,6 +160,23 @@ class Mix(Primitive):
         (rw, pw), (rx, px) = xs
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
 
+    # ----- the infinite-width limit ----------------------------------------------------------------------------------
+    def limit(self, op, model, xs, layer, name):
+        """Bilinear in the weights and values; a sum over a growing dim is a moment (as a contraction's: an odd
+        integrand is exactly zero in the LLN limit and, for a fixed-size output, kept as its CLT fluctuation)."""
+        weights, values = xs
+        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
+        pairs = op.attrs.get("keys") is not None
+        axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output.dims)
+        fn = model.fn(op)
+        node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name)
+        f = model.factor(op)
+        if grows and model.at_init and node.value.is_zero:
+            best = model.moment_fluctuation(fn, weights.value, values.value, grows)
+            if best is not None:
+                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
+        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
+
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
         return (mix,)

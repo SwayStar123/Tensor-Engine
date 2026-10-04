@@ -33,7 +33,7 @@ from .assumptions import Assumptions, Choice, Coherence, GradientScale, Propagat
 from . import claims
 from .claims import (ALIGNED_UPDATE_ACTION, EQUICORRELATED_SUM, FLAT_UPDATE_ACTION, INDEPENDENT_UPDATE_ACTION,
                      LINEAR_INIT_FORWARD, MUL_DELTA, SIGN_UPDATE_COHERENCE, SUM_OF_MEAN_PLUS_NOISE,
-                     TRANSPOSE_REUSE_ACTION)
+                     PROPAGATION_SPLIT)
 from .exponents import ONE, Affine, Mono, frac, mono_max
 from .graph import Op
 
@@ -60,13 +60,13 @@ def noise_assumptions(a: Assumptions, channel: Channel) -> Assumptions:
     of its own for it.
 
     A mask is drawn fresh every step and independently per block, so the noise is independent of every init weight
-    (CLT, `Propagation.INDEPENDENT`: claims.LINEAR_INIT_FORWARD's hypothesis) and the noises of different blocks are
-    independent (depth sums are random sums). A per-coordinate mask (``NOISE``) is also independent of every grown
+    (CLT, nothing built through any W^T, `Propagation(default=None)`: claims.LINEAR_INIT_FORWARD's hypothesis) and the
+    noises of different blocks are independent (depth sums are random sums). A per-coordinate mask (``NOISE``) is also independent of every grown
     part and every other activation, so every update structure and activation contraction is read as independent:
     even a sum aligned with the signal adds the noise incoherently (claims.DROPOUT_NOISE_SUM). A per-example mask
     (``EXAMPLE_NOISE``) multiplies the signal by one random scalar, so within a block it sums exactly as the signal
     does (the assumptions' own update structures and activation alignment)."""
-    independent = dict(delta_propagation=Propagation.INDEPENDENT, depth_alignment=Coherence.INDEPENDENT,
+    independent = dict(propagation=Propagation(default=None), depth_alignment=Coherence.INDEPENDENT,
                        local_depth_alignment=Coherence.INDEPENDENT, prop_depth_alignment=Coherence.INDEPENDENT)
     if channel == Channel.NOISE:
         independent.update(update_alignment=Structure.INDEPENDENT, activation_alignment=Coherence.INDEPENDENT,
@@ -194,17 +194,33 @@ def update_gains(fi: Mono, fo: Mono, how: Structure | str, positions: Mono = ONE
     return sum_gains(fi, how, positions)   # fractional coherences ("1/2", ...); validates ``how``
 
 
-def propagation_gain(fi: Mono, fo: Mono, a: Assumptions) -> Mono:
-    """RMS-to-RMS gain of a Gaussian W (entry scale 1) acting on a change of its input.
+def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
+    """RMS-to-RMS gain of a Gaussian W (entry scale 1) acting on a change of its input, relative to the change's size.
 
-    Spectral: ||W||_op ~ sqrt(fi) + sqrt(fo), and RMS gain = ||W||_op * sqrt(fi / fo).
-    """
-    if a.delta_propagation == Propagation.INDEPENDENT:             # claims.LINEAR_INIT_FORWARD (input independent of W)
-        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
-    # claims.TRANSPOSE_REUSE_ACTION: attained by a change built by backprop through W itself, dx = W^T dy; applied to
-    # every input change of W (for other dx an operator-norm upper bound, proved w.h.p. for Gaussian W:
-    # claims.TRANSPOSE_REUSE_SPECTRAL)
-    return mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE))
+    The change splits into a part independent of W and a part built through W^T (`Propagation`): W acts on the first with
+    the CLT gain fan_in/2 and on the second with the coherent gain fan_in - fan_out/2 (a change dx = W^T dy:
+    W W^T dy is a coherent sum over fan_in). The built part has the relative size ``share`` (<= 0; 0: the whole change
+    is built, the operator-norm bound, ||W||_op ~ sqrt(fi) + sqrt(fo), RMS gain ||W||_op sqrt(fi / fo); None: nothing is
+    built). The gain exponent is the max of the two terms, so exponent(W dx) = max(CLT gain + |dx|, coherent gain +
+    |built part|) (claims.PROPAGATION_SPLIT: proved sound for any dependence of the built part on W, by the operator norm,
+    and independence of the rest)."""
+    # claims.PROPAGATION_SPLIT: term 0 for the built part (attained by dx = W^T dy, claims.TRANSPOSE_REUSE_ACTION; for
+    # any other built part an operator-norm upper bound), term 1 the CLT term of the rest
+    if share is None:
+        return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")             # claims.LINEAR_INIT_FORWARD (input independent of W)
+    return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
+
+
+def prop_depth_alignment(a: Assumptions):
+    """The depth coherence of a residual's propagated changes (`Assumptions.prop_depth_alignment`; underived assumptions
+    read it as independent blocks, the default of a graph without depth-tied blocks)."""
+    return Coherence.INDEPENDENT if a.prop_depth_alignment is None else a.prop_depth_alignment
+
+
+def built_share(a: Assumptions, op: Op) -> Mono | None:
+    """The exponent of the part of op's input change that was built through its weight's transpose, relative to the
+    change (`Assumptions.propagation`; underived assumptions read it as the whole change, `Propagation`'s default)."""
+    return (a.propagation or Propagation()).share(op.output.name)
 
 
 def _broadcast(op: Op) -> Mono:
@@ -305,7 +321,7 @@ def param_activation(op: Op, xs: list[Mono], a: Assumptions, factor: Mono = ONE)
 
 # The claims the shared helpers above read (imported above); each primitive declares its own (`Primitive.claims`).
 HELPER_CLAIMS = ("SUM_OF_MEAN_PLUS_NOISE", "EQUICORRELATED_SUM", "FLAT_UPDATE_ACTION", "ALIGNED_UPDATE_ACTION",
-                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "TRANSPOSE_REUSE_ACTION",
+                 "SIGN_UPDATE_COHERENCE", "INDEPENDENT_UPDATE_ACTION", "LINEAR_INIT_FORWARD", "PROPAGATION_SPLIT",
                  "MUL_DELTA")
 
 

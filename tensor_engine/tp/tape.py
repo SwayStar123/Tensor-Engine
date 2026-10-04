@@ -19,9 +19,14 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, par_even,
-                     par_generic, par_mul, smooth as series_smooth)
+from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
+                     par_even, par_generic, par_mul, smooth as series_smooth)
 from ..graph import Dim, Graph
+
+
+# Orders kept below a gradient's leading one: the updates read only the leading order of a gradient (the module docstring),
+# and each kept order is one more vector every Gaussian matrix on the way back is conditioned on
+BACKWARD_WINDOW = Fraction(1, 2)
 
 
 class Layout:
@@ -63,10 +68,13 @@ class Layout:
 
 
 class Node:
-    __slots__ = ("value", "axes", "shape", "grad", "name")
+    """A value on the tape: its series, the axes of its arrays, and (for scores a key mask restricted) ``mask``, the
+    boolean array of entries that are exactly -inf, whose series entries are 0 (a -inf is not a number a series can
+    carry across orders; ops that read a masked tensor take the mask, `Primitive.limit_masked`)."""
+    __slots__ = ("value", "axes", "shape", "grad", "name", "mask")
 
-    def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = ""):
-        self.value, self.axes, self.shape, self.name = value, tuple(axes), tuple(shape), name
+    def __init__(self, value: Series, axes: tuple, shape: tuple, name: str = "", mask: torch.Tensor | None = None):
+        self.value, self.axes, self.shape, self.name, self.mask = value, tuple(axes), tuple(shape), name, mask
         self.grad: Series | None = None
 
     def zeros(self, dtype) -> torch.Tensor:
@@ -110,8 +118,9 @@ class Tape:
             g = entry.out.grad
             if g is None or g.is_zero:
                 continue
+            reference = float(g.terms[g.lead].coef.abs().max())      # the scale of the leading order (lower ones may be huge)
             for node, gi in zip(entry.inputs, entry.vjp(g)):
-                if node is None or gi is None or gi.is_zero:
+                if node is None or gi is None or gi.flush(reference).prune(BACKWARD_WINDOW).is_zero:
                     continue
                 node.grad = gi if node.grad is None else node.grad + gi
 
@@ -125,8 +134,23 @@ class Tape:
         return g
 
     def _rescale_broadcast(self, gs: Series, out: Node, inp: Node) -> Series:
-        coef, power = self.layout.sum_factor(_broadcast_dims(out.axes, inp.axes))
-        return gs if power == 0 and coef == 1.0 else gs.scale(coef, power)
+        return self._summed(gs, _broadcast_dims(out.axes, inp.axes))
+
+    def _summed(self, gs: Series, dims) -> Series:
+        """``gs``, a sum over the particles of ``dims``, as the true sum over their n = base r coordinates: a growing dim
+        is a law of large numbers (base * mean, one power of r) for an even order, and for an order that is odd under
+        some source (exactly zero mean in the limit) its CLT fluctuation sqrt(n) x rms, a random variable of the limit
+        (the particles' sum scaled by sqrt(base / V) is the same Gaussian in law)."""
+        coef, power = self.layout.sum_factor(dims)
+        if power == 0 and coef == 1.0:
+            return gs
+        out = Series()
+        for e, t in gs.terms.items():
+            if odd_product(t.parity, {}):
+                out.add_term(e + Fraction(power, 2), t.coef * math.sqrt(coef), par_generic(t.parity))
+            else:
+                out.add_term(e + power, t.coef * coef, t.parity)
+        return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
     def add(self, a: Node, b: Node, name: str = "") -> Node:
@@ -147,16 +171,37 @@ class Tape:
         node = Node(x.value.times(s), x.axes, x.shape, name)
         return self.record(node, [x], lambda g: [g.times(s)])
 
-    def linear_map(self, x: Node, fn, axes: tuple, name: str = "") -> Node:
-        """A fixed linear map of the arrays (reshape, rope, ...)."""
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = ()) -> Node:
+        """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
+        into (new axes of copies), which its gradient sums over (`_summed`)."""
         out = x.value.map(fn)
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         node = Node(out, axes, shape, name)
 
         def vjp(g: Series):
             _, back = torch.func.vjp(fn, x.zeros(self.dtype))
-            return [g.map(lambda c: back(c)[0])]
+            return [self._summed(g.map(lambda c: back(c)[0]), sums)]
         return self.record(node, [x], vjp)
+
+    def detach(self, x: Node, name: str = "") -> Node:
+        """The same value with no gradient flowing back through it (the executor's ``detach``)."""
+        return Node(x.value, x.axes, x.shape, name, x.mask)
+
+    def concat(self, xs: list[Node], dim: int, axes: tuple, name: str = "") -> Node:
+        """Concatenation along array dimension ``dim``: the sum of each part placed in its slot of zeros (linear in
+        every part, so every order is the parts' orders placed side by side)."""
+        total = sum(x.shape[dim] for x in xs)
+        out, start = None, 0
+        for x in xs:
+            def place(a, start=start, n=x.shape[dim]):
+                before, after = list(a.shape), list(a.shape)
+                before[dim], after[dim] = start, total - start - n
+                return torch.cat([a.new_zeros(before), a, a.new_zeros(after)], dim)
+            part = self.linear_map(x, place, axes)
+            out = part if out is None else self.add(out, part)
+            start += x.shape[dim]
+        out.name = name
+        return out
 
     def bilinear(self, fn, a: Node, b: Node, axes: tuple, moment: tuple = (), shift=0, name: str = "") -> Node:
         """``fn(A, B)`` bilinear. ``moment``: the growing dims fn sums over (an inner product): the true
@@ -176,18 +221,35 @@ class Tape:
             for eg, tg in g.terms.items():
                 for eb, tb in b.value.terms.items():
                     _, back = torch.func.vjp(lambda u: fn(u, tb.coef), a.zeros(self.dtype))
-                    ga.add_term(eg + eb + shift, back(tg.coef)[0], par_mul(tg.parity, tb.parity))
+                    self._add_gradient(ga, node, a, eg + eb + shift, back(tg.coef)[0], tg.parity, tb.parity)
                 for ea, ta in a.value.terms.items():
                     _, back = torch.func.vjp(lambda u: fn(ta.coef, u), b.zeros(self.dtype))
-                    gb.add_term(eg + ea + shift, back(tg.coef)[0], par_mul(tg.parity, ta.parity))
-            return [self._rescale_broadcast(ga.prune(), node, a), self._rescale_broadcast(gb.prune(), node, b)]
+                    self._add_gradient(gb, node, b, eg + ea + shift, back(tg.coef)[0], tg.parity, ta.parity)
+            return [ga.prune(), gb.prune()]
         return self.record(node, [a, b], vjp)
 
+    def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
+                      par_other: dict) -> None:
+        """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along).
+        A growing broadcast dim is a sum over n = base r coordinates of products g x other: with an even integrand a law
+        of large numbers, base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: the
+        output gradient and the other operand are independent mean-zero programs) its CLT fluctuation sqrt(n) x rms, a
+        random variable of the limit (the particles' sum scaled by sqrt(base / V) is the same Gaussian in law)."""
+        coef, power = self.layout.sum_factor(_broadcast_dims(node.axes, inp.axes))
+        parity = par_mul(par_g, par_other)
+        if power == 0:
+            out.add_term(exponent, array, parity)
+        elif odd_product(par_g, par_other):
+            out.add_term(exponent + Fraction(power, 2), array * math.sqrt(coef), par_generic(parity))
+        else:
+            out.add_term(exponent + power, array * coef, parity)
+
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
-               name: str = "") -> Node:
-        """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`)."""
+               name: str = "", linear: int | None = None) -> Node:
+        """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
+        the input fn is linear in (parities)."""
         likes = [x.zeros(self.dtype) for x in inputs]
-        value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes)
+        value = series_smooth(fn, [x.value for x in inputs], degrees, shift=shift, odd=odd, like=likes, linear=linear)
         shape = tuple(fn(*likes).shape)
         node = Node(value, axes, shape, name)
         bases = base_points([x.value for x in inputs], degrees)
@@ -195,14 +257,18 @@ class Tape:
         pars = [t.parity if t is not None else {} for _, t in bases]
         out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None),
                                       Fraction(0))
-        jac_par = par_even(pars[0]) if (odd and len(inputs) == 1) else par_generic(*pars)
+        if linear is None:
+            jac_pars = [par_even(pars[0]) if (odd and len(inputs) == 1) else par_generic(*pars)] * len(inputs)
+        else:       # d fn / d (the linear input) has no part in it; the others' derivatives are linear in it
+            rest = par_generic(*(p for j, p in enumerate(pars) if j != linear))
+            jac_pars = [rest if i == linear else par_mul(pars[linear], rest) for i in range(len(inputs))]
 
         def vjp(g: Series):
             _, back = torch.func.vjp(fn, *arrays)
             outs = [Series() for _ in inputs]
             for eg, tg in g.terms.items():
                 for i, gi in enumerate(back(tg.coef)):
-                    outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(tg.parity, jac_par))
+                    outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(tg.parity, jac_pars[i]))
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 
