@@ -45,3 +45,26 @@ def test_every_claim_appears_in_generated_claim_list():
     for area, module in AREAS.items():
         for claim in module.CLAIMS:
             assert f"`{area}.{claim.name}`" in doc
+
+
+def test_a_claim_whose_theorem_statement_is_about_the_rule_model_is_rule_model_bridged():
+    from tensor_engine.claims import MOMENTUM_WALK_VARIANCE
+    claim = MOMENTUM_WALK_VARIANCE
+    assert fm.claim_bridge(claim, "Schedules", set(), set()) == "cited"
+    about_model = {f"TensorEngine.{t}" for t in claim.theorems()[:1]}
+    assert fm.claim_bridge(claim, "Schedules", set(), about_model) == "rule model"
+    # evidence never downgrades a better bridge
+    from tensor_engine.claims import LINEAR_INIT_FORWARD
+    readers = fm.claim_readers()[LINEAR_INIT_FORWARD.name]
+    all_roots = {f"TensorEngine.{t}" for t in LINEAR_INIT_FORWARD.theorems()}
+    assert fm.claim_bridge(LINEAR_INIT_FORWARD, "Linear", readers, all_roots) == "rule"
+
+
+def test_model_roots_are_read_from_the_dump():
+    import tempfile
+    from pathlib import Path
+    dump = Path(tempfile.gettempdir()) / "te_test_model_roots_dump.txt"
+    dump.write_text("TensorEngine.Rules.Model 1 5 rule_model\nmodel-root TensorEngine.Proofs.A.t\n", encoding="utf-8")
+    assert fm.read_model_roots(dump) == {"TensorEngine.Proofs.A.t"}
+    assert fm.read_deps(dump) == [("TensorEngine.Rules.Model", 1, 5, ["rule model"])]
+    dump.unlink()

@@ -16,14 +16,17 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    `solve`, `constants`, ...): claims -> rule, single-source.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
-   (`tests/test_rulecheck_differential.py`).
+   (`tests/test_rulecheck_differential.py`). A declaration counts for it when it is reachable from the model's
+   module (`Rules.Protocol`) or from a theorem root whose *statement* uses a constant defined in the model's modules
+   (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
+   are filed under any area, and the statement, not the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
 5. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
    comparison (`tp/compare.py`) checks against the engine's exponents: validation, not the engine.
 6. ``cited``: a claim no code reads, but whose ``used_by`` names live engine code (the link is prose plus, at best, a
    numeric test).
-7. ``extra``: an area's extra theorems (checked for axioms) that no claim uses, where the area's claims have mixed
-   bridges (otherwise they share the area's bridge).
+7. ``extra``: an area's extra theorems (checked for axioms) that no claim uses and whose statements are not about the
+   rule model.
 8. ``research``: a claim nothing reads or cites.
 9. ``unreached``: declarations no root uses.
 
@@ -50,23 +53,25 @@ DOC = ROOT / "docs" / "formalization_map.md"
 BEGIN, END = "<!-- BEGIN GENERATED (tools/formalization_map.py) -->", "<!-- END GENERATED -->"
 
 ORDER = ("rule", "executor", "rule model", "ops", "TP", "cited", "extra", "research", "unreached")
+MODEL_ENTRY = "TensorEngine.Rules.Protocol"      # the rule model's module; its import closure is the model
+MODEL_BRIDGE = "rule model"
 ENGINE = ("rule", "executor", "rule model", "ops")          # verifies something the engine computes
 EXECUTOR_MODULES = ("torch_optim", "torch_precond", "torch_model", "torch_ops", "torch_bridge", "walk", "adam_noise",
                     "newton_schulz", "gradient_spectrum")
 VALIDATION_MODULES = ("tp", "validate")
 DIFFERENTIAL_MODULES = {          # module roots -> bridge (what the differential tests execute)
-    "TensorEngine.Rules.Protocol": "rule model",
+    MODEL_ENTRY: MODEL_BRIDGE,
     "TensorEngine.Ops": "ops", "TensorEngine.Ops.Norm": "ops", "TensorEngine.Ops.Attention": "ops",
     "TensorEngine.Ops.Elementwise": "ops", "TensorEngine.Ops.Gelu": "ops", "TensorEngine.Ops.Updates": "ops",
 }
 BRIDGE_TEXT = {
     "rule": "claims -> rule (single-source; the rule computes from the claim)",
     "executor": "claims -> executor (the training code reads the claim)",
-    "rule model": "Lean rule model + differential test against `rules.py`",
+    "rule model": "Lean rule model (and theorems whose statements are about it) + differential test against `rules.py`",
     "ops": "executable ops + differential test against `torch_ops.py`",
     "TP": "TP comparison (`tp/compare.py`): validation tooling, not the engine",
     "cited": "cited in `used_by` only (no code reads it; at best a numeric test)",
-    "extra": "axiom-checked lemmas no claim uses, in an area with mixed bridges",
+    "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
     "research": "none (research)",
     "unreached": "none (no root uses it)",
 }
@@ -114,6 +119,16 @@ def claim_category(claim, area: str, readers: set[str]) -> str:
     return "research"
 
 
+def claim_bridge(claim, area: str, readers: set[str], model_roots: set[str]) -> str:
+    """The claim's bridge: `claim_category`, upgraded to the rule model when a `_holds` theorem's statement is about
+    the model (Lean's `model-root` evidence) and the category is below it."""
+    category = claim_category(claim, area, readers)
+    if ORDER.index(category) > ORDER.index(MODEL_BRIDGE) and any(f"TensorEngine.{t}" in model_roots
+                                                                 for t in claim.theorems()):
+        return MODEL_BRIDGE
+    return category
+
+
 def _cites_live_code(used_by: str) -> bool:
     """Whether ``used_by`` starts by naming an attribute of a tensor_engine module that exists (e.g. ``rules.backward``,
     ``torch_optim.momentum_walk``)."""
@@ -158,7 +173,8 @@ def run_lean(root_list: list[tuple[str, str, str]], out: Path) -> None:
         raise SystemExit("lake not found: the map needs the built formal/ tree")
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8", newline="\n") as f:
         f.write("\n".join(f"{category.replace(' ', '_')} {r}" for r, category, _ in root_list) + "\n")
-    env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out))
+    env = dict(os.environ, TE_ROOTS=f.name, TE_OUT=str(out), TE_MODEL_ENTRY=MODEL_ENTRY,
+               TE_MODEL_GROUP=MODEL_BRIDGE.replace(" ", "_"))
     proc = subprocess.run([lake, "env", "lean", str(ROOT / "tools" / "lean_decl_deps.lean")], cwd=FORMAL, env=env,
                           capture_output=True, text=True, encoding="utf-8")
     if proc.returncode != 0 or not out.exists() or "missing root" in proc.stderr + proc.stdout:
@@ -173,6 +189,12 @@ def read_deps(path: Path) -> list[tuple[str, int, int, list[str]]]:
         if len(parts) >= 3:
             rows.append((parts[0], int(parts[1]), int(parts[2]), [p.replace("_", " ") for p in parts[3:]]))
     return rows
+
+
+def read_model_roots(path: Path) -> set[str]:
+    """The theorem roots whose statement is about the rule model (the dump's `model-root <name>` lines)."""
+    return {line.split()[1] for line in path.read_text(encoding="utf-8").splitlines()
+            if line.startswith("model-root ")}
 
 
 # ------------------------------------------------------------------------------------------------ attribution
@@ -251,6 +273,7 @@ def report(deps_file: Path | None = None) -> str:
         deps_file = Path(tempfile.gettempdir()) / "te_lean_decl_deps.txt"
         run_lean(root_list, deps_file)
     deps = read_deps(deps_file)
+    model_roots = read_model_roots(deps_file)
     lines = line_categories(deps)
     areas = file_areas()
     readers = claim_readers()
@@ -271,13 +294,17 @@ def report(deps_file: Path | None = None) -> str:
     engine = sum(v[c] for v in table.values() for c in ENGINE)
     with_tp = engine + sum(v["TP"] for v in table.values())
     claims = [c for module in AREAS.values() for c in module.CLAIMS]
+    def bridge(area, c):
+        return claim_bridge(c, area, readers.get(c.name, set()), model_roots)
+
     read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS
-                   if claim_category(c, area, readers.get(c.name, set())) in ("rule", "executor")]
+                   if bridge(area, c) in ("rule", "executor")]
     out = [f"**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
            f"- **single-source (claims the engine reads): {100 * single_source / total:.0f}%** "
            f"({single_source} of {total} lines); **claim-count share: {100 * len(read_claims) / len(claims):.0f}%** "
            f"({len(read_claims)} of {len(claims)} claims).",
-           f"- **rule model, tied to `rules.py` by a differential test (sampled, not proved): "
+           f"- **rule model (the Lean model and the theorems whose statements are about it), tied to `rules.py` by a "
+           f"differential test (sampled, not proved): "
            f"{100 * rule_model / total:.0f}%** ({rule_model} of {total} lines).",
            f"The line volume is dominated by a few large files. All bridge figures describe code reachable from "
            f"roots, not a fraction of engine behavior proved. The four engine-related bridges total "
@@ -303,8 +330,7 @@ def report(deps_file: Path | None = None) -> str:
         main = max(ORDER, key=lambda c: (counts[c], -ORDER.index(c)))
         module = AREAS.get(area)
         if module is not None:
-            read = [c for c in module.CLAIMS
-                    if claim_category(c, area, readers.get(c.name, set())) in ("rule", "executor")]
+            read = [c for c in module.CLAIMS if bridge(area, c) in ("rule", "executor")]
             claims_read = f"{len(read)} / {len(module.CLAIMS)}"
             tops = sorted({_top(r) for c in module.CLAIMS for r in readers.get(c.name, set())})
             reader_text = ", ".join(tops) if tops else "-"
@@ -320,16 +346,45 @@ def report(deps_file: Path | None = None) -> str:
     by_cat: dict[str, list[str]] = defaultdict(list)
     for area, module in AREAS.items():
         for c in module.CLAIMS:
-            by_cat[claim_category(c, area, readers.get(c.name, set()))].append(f"{area}.{c.name}")
+            by_cat[bridge(area, c)].append(f"{area}.{c.name}")
     for c in ORDER:
         if by_cat.get(c):
             out.append(f"- **{c}** ({len(by_cat[c])}): " + ", ".join(f"`{n}`" for n in by_cat[c]))
     out.append("")
-    out += flags(readers)
+    out += model_statement_section(root_list, model_roots)
+    out += flags(readers, lambda area, c: bridge(area, c))
     return "\n".join(out) + "\n"
 
 
-def flags(readers) -> list[str]:
+def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
+    """Which theorem roots the statement test (`lean_decl_deps.lean`) found to be about the rule model, by area."""
+    from tensor_engine.claims import AREAS
+    kind: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])      # (area, kind) -> [about the model, all]
+    for root, category, area in root_list:
+        if area == "-":
+            continue
+        key = (area, "extra theorems" if category == "extra" else "claim theorems")
+        kind[key][1] += 1
+        kind[key][0] += root in model_roots
+    out = ["### Theorems whose statement is about the rule model", "",
+           "Found by Lean, not by area name: a theorem root counts when its statement (through the definitions it "
+           "mentions) uses a constant defined in the rule model's modules (the import closure of `Rules.Protocol`). "
+           "What such a root uses counts as rule model too. Areas with at least one such root:", "",
+           "| area | claim theorems about the model | extra theorems about the model |", "|---|---:|---:|"]
+    for area in AREAS:
+        cells = []
+        for k in ("claim theorems", "extra theorems"):
+            hit, total = kind[(area, k)]
+            cells.append(f"{hit} / {total}")
+        if any(kind[(area, k)][0] for k in ("claim theorems", "extra theorems")):
+            out.append(f"| {area} | {cells[0]} | {cells[1]} |")
+    hit = sum(1 for r, _, a in root_list if a != "-" and r in model_roots)
+    total = sum(1 for _, _, a in root_list if a != "-")
+    out += ["", f"{hit} of {total} theorem roots.", ""]
+    return out
+
+
+def flags(readers, bridge=None) -> list[str]:
     """Things the engine relies on that nothing proves: stated assumptions, primitives / transforms whose rule code
     reads no claim. And proved areas nothing relies on."""
     import tensor_engine
@@ -398,7 +453,8 @@ def flags(readers) -> list[str]:
             "Areas none of whose claims verifies an engine computation (rule, executor or rule model), with where "
             "their claims are used instead:", ""]
     for area, module in AREAS.items():
-        cats = [claim_category(c, area, readers.get(c.name, set())) for c in module.CLAIMS]
+        cats = [bridge(area, c) if bridge else claim_category(c, area, readers.get(c.name, set()))
+                for c in module.CLAIMS]
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
             out.append(f"- **{area}** ({len(cats)} claims: {summary})")
