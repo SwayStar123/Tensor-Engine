@@ -231,7 +231,7 @@ class Linear(Primitive):
             uses = sc.uses(op)
             columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
             return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
-                               not selects)
+                               not selects, 0.0 if selects else sc.pair_correlation(x))
         return StepRule(backward, gradient=gradient)
 
     def limit(self, op, model, xs, layer, name):

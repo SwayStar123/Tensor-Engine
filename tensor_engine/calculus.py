@@ -159,6 +159,12 @@ class Transform:
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
         raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
 
+    def action_ratio(self, law) -> float:
+        """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
+        correlation over distinct uses is ``law.corr`` (a shared component of the inputs, which G's row space contains, is
+        acted on coherently); 1 for inputs without one. A transform without a rule reads the step as isotropic."""
+        return 1.0
+
     def first_step(self, law) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
@@ -237,6 +243,15 @@ class Identity(Transform):
         gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
         return StepResponse(gain, math.sqrt(gain))
 
+    def action_ratio(self, law):
+        """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
+        with E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian inputs of pair correlation rho): the isotropic
+        value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1)."""
+        if law.x is None or law.uses <= 1:
+            return 1.0
+        n, k, rho = law.cols, law.uses, law.corr
+        return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
+
     def momentum_filter(self, betas):
         return 1.0, 1.0, betas[0]                          # heavy ball: m <- beta1 m + g
 
@@ -303,6 +318,16 @@ class Elementwise(Transform):
             raise NotImplementedError(f"first-step coefficients of transform {self}")
         from .step_constants import StepResponse
         return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
+
+    def action_ratio(self, law):
+        """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
+        sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average over
+        independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) / K) (a lookup: 1;
+        a damped Adam step only lowers it)."""
+        if law.x is None:
+            return 1.0
+        n, k, rho = law.cols, law.uses, law.corr
+        return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
 
     def momentum_filter(self, betas):
         self._executed()
@@ -437,6 +462,15 @@ class Orthogonal(Transform):
         from .newton_schulz import NEWTON_SCHULZ_STEPS
         from .step_constants import muon_spectrum_response
         return muon_spectrum_response(law, NEWTON_SCHULZ_STEPS)
+
+    def action_ratio(self, law):
+        """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
+        rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
+        1 + rho (n - r) / r."""
+        if law.x is None:
+            return 1.0
+        r = min(law.rows, law.cols)
+        return 1.0 + law.corr * (law.cols - r) / r
 
     def momentum_filter(self, betas):
         mu = self.momentum

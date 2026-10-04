@@ -147,7 +147,8 @@ class Norm(Primitive):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
             xhat = Stat(math.sqrt(r), kurt=x.kurt)
-            return GradientLaw(rows, dense_columns(1, uses, xhat), ctx.multiplier(op), g, uses, False, xhat)
+            return GradientLaw(rows, dense_columns(1, uses, xhat), ctx.multiplier(op), g, uses, False, xhat,
+                               corr=sc.pair_correlation(x))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt)
 
     def limit(self, op, model, xs, layer, name):

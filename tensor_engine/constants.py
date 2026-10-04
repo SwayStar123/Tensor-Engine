@@ -270,3 +270,14 @@ def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     d = lambda z: (f(r * z + h) - f(r * z - h)) / (2 * h)  # noqa: E731
     m2 = gaussian_mean(lambda z: d(z) ** 2, feature=1.0 / r)
     return gaussian_mean(lambda z: d(z) ** 4, feature=1.0 / r) / m2 ** 2 if m2 > 0 else 1.0
+
+
+def attend_across(seq_len: int, score_rms: float, value_rho: float, mask: str = "causal") -> float:
+    """The correlation of the attention outputs at two positions of two DIFFERENT sequences, averaged over the positions: the
+    weights of each sum to 1, so the shared part of the values (their correlation ``value_rho`` between the sequences) is kept
+    while the independent part shrinks with each query's weight energy S_t: E<o_t, o'_t'> = rho r^2 and E|o_t|^2 =
+    r^2 ((1 - rho) S_t + rho), so the cosine is rho / sqrt(power_t power_t')."""
+    S, _ = attend_moments(seq_len, round(score_rms, 3), mask)
+    power = (1 - value_rho) * S + value_rho
+    cos = value_rho / np.sqrt(power[:, None] * power[None, :])
+    return float(cos.mean())

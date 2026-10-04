@@ -57,11 +57,13 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
-    `Primitive.predict`), mean absolute value and kurtosis (fourth moment over squared second moment)."""
+    `Primitive.predict`: within one sequence; ``rho_across``: between two sequences, the shared-mean part only),
+    mean absolute value and kurtosis (fourth moment over squared second moment)."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
     kurt: float = 3.0           # E x^4 / (E x^2)^2: 3 for a Gaussian; a Gamma-matched energy needs it (`gamma_root`)
+    rho_across: float | None = None     # correlation of two uses in different sequences (None: as ``rho``)
 
     @property
     def abs(self) -> float:
@@ -195,6 +197,7 @@ class GradientLaw:
     x: Stat | None = None
     stored_std: float = 0.0
     dense: bool = True
+    corr: float = 0.0                       # the average correlation of the input over two distinct uses (`StepContext.pair_correlation`)
 
     @property
     def delta_ms(self) -> float:
@@ -262,6 +265,7 @@ class StepRule:
     abs_mean: float | None = None
     gradient: Callable[[Stat], GradientLaw] | None = None
     kurt: float = 3.0
+    rho_across: float | None = None     # correlation of its output between two sequences where the primitive knows it
 
 
 @dataclass
@@ -276,6 +280,16 @@ class StepContext:
     def uses(self, op) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
         return float(self.batch * self.seq_len)
+
+    def pair_correlation(self, x: Stat) -> float:
+        """The average correlation of a tensor's values over two distinct uses of the batch: within one sequence for the fraction
+        (T - 1) / (K - 1) of the pairs (`Stat.rho`), the shared-mean part between sequences for the rest."""
+        k = self.batch * self.seq_len
+        if k <= 1:
+            return 0.0
+        within = (self.seq_len - 1) / (k - 1)
+        across = x.rho if x.rho_across is None else x.rho_across
+        return within * x.rho + (1 - within) * across
 
     def lookup_columns(self, tensor, uses: float, delta: Stat) -> tuple[Column, ...]:
         """The columns of a one-hot input tensor read by a lookup (`GradientLaw`): its encoding gives which index each position
@@ -340,7 +354,9 @@ def default_first_step(transform, law: GradientLaw) -> StepResponse:
 @dataclass(frozen=True)
 class ParamStep:
     """One parameter's first step per unit BASE lr: ``lr`` the engine's per-parameter lr factor, ``response`` its transform's
-    step on its gradient law, ``sphere`` whether it is kept on a normalised sphere (the step then has length lr ||W||_F)."""
+    step on its gradient law, ``sphere`` whether it is kept on a normalised sphere (the step then has length lr ||W||_F),
+    ``jacobian_ms``: sigma_J^2, the mean square of the loss-gradient-to-parameter-output Jacobian per unit loss gradient
+    (so a backward signal has mean square sigma_J^2 |l|^2)."""
     name: str
     layer: int
     law: GradientLaw
@@ -348,6 +364,8 @@ class ParamStep:
     lr: float
     sphere: bool
     transform: str
+    jacobian_ms: float = 0.0
+    action_ratio: float = 1.0
 
     @property
     def gain(self) -> float:
@@ -361,26 +379,80 @@ class ParamStep:
         """||step||_F per unit base lr."""
         return self.lr * (self.law.radius if self.sphere else self.response.fro)
 
+    @property
+    def input_energy(self) -> float:
+        """E ||dW x||^2 / ||dW||_F^2 for an update dW independent of the input x of one use: the input's mean square for a dense
+        input, 1 / (selected columns) for a lookup (the use reads one column of the step)."""
+        return self.law.x.rms ** 2 if self.law.x is not None else 1.0 / max(self.law.active_cols(), 1.0)
+
+    def incoherent(self, classes: int) -> float:
+        """The part of the step's function-space change that is not aligned with the loss gradient, summed over the V logits
+        of one use and per unit base lr squared: V sigma_J^2 k^2 ||step||_F^2 E ||dW x||^2 / ||dW||_F^2. The update is read as
+        independent of a use's input beyond its aligned share (isotropic: for the sign step exactly claim
+        `positions_sign_action`'s second term n S_qq per output), and the logit Jacobian as independent of it (claim
+        `step_function_space_sign`'s second term m sigma^2 per logit)."""
+        return (classes * self.jacobian_ms * self.law.multiplier ** 2 * self.step_fro ** 2 * self.input_energy
+                * self.action_ratio)
+
 
 @dataclass
 class StepConstants:
-    """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's norm."""
+    """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
+    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (loss summed over positions, averaged
+    over the batch), ``classes`` the logits V, ``probability_energy`` E sum_v p_v^2."""
     params: dict[tuple[str, int], ParamStep]
     forward: dict[str, list[Stat]] = field(default_factory=dict)
     backward: dict[str, list[float]] = field(default_factory=dict)
     loss_gradient_ms: float = 0.0
     batch: int = 1
     seq_len: int = 1
+    classes: int = 1
+    probability_energy: float = 0.0
+
+    @property
+    def uses(self) -> float:
+        return float(self.batch * self.seq_len)
+
+    def _selected(self, names):
+        return [p for key, p in self.params.items() if names is None or key[0] in names]
 
     def gain(self, names=None) -> float:
         """Total first-order loss decrease per unit base lr of the parameters ``names`` (default all)."""
-        return sum(p.gain for key, p in self.params.items() if names is None or key[0] in names)
+        return sum(p.gain for p in self._selected(names))
 
-    def group_constants(self, groups: Mapping[str, Sequence[str]], reference: str) -> dict[str, float]:
-        """The lr multiplier of each group (relative to ``reference``) that equalises the groups' first-order function-space
-        steps: m_g = gain_ref / gain_g (a group with twice the gain needs half the lr). Groups are lists of parameter names."""
-        gains = {g: self.gain(set(names)) for g, names in groups.items()}
-        return {g: gains[reference] / gains[g] for g in gains}
+    def function_space(self, names=None) -> dict[str, float]:
+        """The function-space step of the parameters ``names`` stepped together, per unit base lr, over the K uses and V logits
+        of the batch: ``aligned`` = gain / ||loss gradient|| (the part along -dL/df: exact to first order), ``rms`` = the RMS of
+        the whole change over uses and logits (aligned plus the incoherent parts of independent parameters,
+        `ParamStep.incoherent`), ``curvature`` = Q, the loss's second-order coefficient (1/2) Q eta^2 of the step
+        (the softmax Hessian at the predicted logits, trace (1 - E|p|^2) / V per logit, on the whole change), and ``greedy_lr`` =
+        gain / Q, the lr that minimises the quadratic model of the loss along the step."""
+        params = self._selected(names)
+        k, v = self.uses, self.classes
+        gain = sum(p.gain for p in params)
+        grad_sq = k * v * self.loss_gradient_ms                          # ||dL/df||^2 over the batch (per unit |l|^2 scaling)
+        aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
+        incoherent = k * sum(p.incoherent(v) for p in params)
+        total = aligned_sq + incoherent
+        hessian = (1.0 - self.probability_energy) / v                   # E tr H / V: the loss's curvature per unit |df|^2
+        curvature = hessian * total
+        return dict(gain=gain, aligned=gain / math.sqrt(grad_sq) if grad_sq else 0.0,
+                    rms=math.sqrt(total / (k * v)), curvature=curvature,
+                    greedy_lr=gain / curvature if curvature else float("inf"))
+
+    def group_constants(self, groups: Mapping[str, Sequence[str]], reference: str, by: str = "gain") -> dict[str, float]:
+        """The lr multiplier of each group (relative to ``reference``) under a criterion on its function-space step
+        (`function_space`): ``by="gain"``: equal aligned step (m_g = gain_ref / gain_g); ``"rms"``: equal RMS step
+        (the inverse ratio of the RMS steps); ``"greedy"``: each group at the lr that minimises its own quadratic model
+        (the ratio of the greedy lrs)."""
+        fs = {g: self.function_space(set(names)) for g, names in groups.items()}
+        if by == "gain":
+            return {g: fs[reference]["gain"] / fs[g]["gain"] for g in fs}
+        if by == "rms":
+            return {g: fs[reference]["rms"] / fs[g]["rms"] for g in fs}
+        if by == "greedy":
+            return {g: fs[g]["greedy_lr"] / fs[reference]["greedy_lr"] for g in fs}
+        raise ValueError(f"unknown criterion {by!r}: gain, rms or greedy")
 
 
 def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_probs: Sequence[float] | None = None,
@@ -412,24 +484,30 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
     rules_: list[StepRule] = []
     inputs = {t: _input_stat(t, ctx) for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
+    ctx1 = _replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
+        y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
         rule = of(op).first_step(op, xs, y, sc)
-        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt)
+        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across)
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
     grads: list[list[Stat]] = [[] for _ in instances]
-    loss_ms = 0.0
+    loss_ms, classes, energy = 0.0, 0, 0.0
     for t in graph.loss_inputs:
+        if classes:
+            raise NotImplementedError("first-step coefficients of a graph with several loss inputs")
         classes = ctx.numel(t.dims)
         ms = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms) / batch ** 2
+        energy = ms * batch ** 2 * classes - 1.0 + 2.0 / classes
         # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
         grads[state[t]].append(_loss_stat(classes, ms, batch))
-        loss_ms += ms * classes
+        loss_ms = ms
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
+    loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     groups = {g["name"]: g for g in param_groups(model, base_lr, None, optimizer=optimizer)}
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
@@ -450,9 +528,11 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
                 continue
             law = rule.gradient(g)
             transform = group["transform"]
+            jacobian = g.rms ** 2 / loss_unit if loss_unit else 0.0
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,
-                                 bool(group["sphere"]) and group["step"] == "normalized", transform.name)
-    return StepConstants(out, forward, backward, loss_ms, batch, seq_len)
+                                 bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
+                                 transform.action_ratio(law))
+    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, energy)
 
 
 def _loss_stat(classes: int, ms: float, batch: int) -> Stat:
