@@ -77,6 +77,19 @@ CASES: tuple[Case, ...] = (
 )
 
 
+def moe_granularity():
+    from tensor_engine.primitives.route import moe_block
+    return moe_block()
+
+
+# found by the test suite after the rule changed, not pre-registered: its old values were computed afterwards on the
+# unchanged engine (commit 558202d's tree) and are recorded as "old_posthoc"
+POSTHOC: tuple[Case, ...] = (
+    Case("moe_granularity", moe_granularity,
+         "fine-grained MoE: gate / up narrow along granularity, beside a shared expert and a router"),
+)
+
+
 def frontier_graph(model: str):
     """A frontier replica's traced graph (routers, MLA's down projections, hyper-connection mixers, indexers)."""
     import torch

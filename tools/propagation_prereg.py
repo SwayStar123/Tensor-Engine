@@ -3,6 +3,8 @@ tests/golden/propagation_preregistered.json.
 
     python tools/propagation_prereg.py old      # BEFORE the reading is derived: both Assumptions.delta_propagation readings
     python tools/propagation_prereg.py old-frontier  # redo the frontier entries of "old" (old engine only)
+    python tools/propagation_prereg.py old-posthoc  # the cases found after the rule changed (old engine only; post hoc)
+    python tools/propagation_prereg.py derived-posthoc
     python tools/propagation_prereg.py derived-frontier  # the frontier entries of "derived" only
     python tools/propagation_prereg.py derived  # the derived reading (adds the "derived" section; "old" is never touched)
 
@@ -118,6 +120,25 @@ def derived() -> dict:
     return out
 
 
+POSTHOC_OPTIMIZERS = ("adam", "sgd", "muon")
+
+
+def old_posthoc() -> dict:
+    """The post-hoc cases under both readings, on the old engine only (it passes `Assumptions.delta_propagation`)."""
+    out = {}
+    for case in P.POSTHOC:
+        for opt in POSTHOC_OPTIMIZERS:
+            out[f"{case.name}/{opt}"] = {"why": case.why, "readings": {
+                reading: {"engine": P.snapshot(case.build(), P.OPTIMIZERS[opt], derived_assumptions(case, reading), ())}
+                for reading in ("spectral", "independent")}}
+    return out
+
+
+def derived_posthoc() -> dict:
+    return {f"{case.name}/{opt}": {"engine": P.snapshot(case.build(), P.OPTIMIZERS[opt], Assumptions(**case.assumptions), ())}
+            for case in P.POSTHOC for opt in POSTHOC_OPTIMIZERS}
+
+
 def derived_frontier() -> dict:
     out = {}
     for model in P.FRONTIER:
@@ -138,6 +159,10 @@ def main() -> None:
         # the first pre-registration derived the replicas with the test graphs' depth-independence requirement, under which
         # no reading is feasible for three of them (errors recorded); this redoes only those entries, on the old engine
         data["old"].update(old_frontier())
+    elif mode == "old-posthoc":
+        data["old_posthoc"] = old_posthoc()
+    elif mode == "derived-posthoc":
+        data["derived_posthoc"] = derived_posthoc()
     elif mode == "derived-frontier":
         data["derived"].update(derived_frontier())
     elif mode == "derived":

@@ -10041,6 +10041,287 @@
    ]
   }
  },
+ "derived_posthoc": {
+  "moe_granularity/adam": {
+   "engine": {
+    "issues": [],
+    "params": {
+     "W_down": [
+      "granularity^(1/2) n^(-1/2)",
+      "min(granularity^(1/2) n^(-1/2), granularity n^-1)"
+     ],
+     "W_gate": [
+      "n^(-1/2)",
+      "n^-1"
+     ],
+     "W_router": [
+      "n^-1",
+      "n^-1"
+     ],
+     "W_shared_down": [
+      "n^(-1/2)",
+      "n^-1"
+     ],
+     "W_shared_up": [
+      "n^(-1/2)",
+      "n^-1"
+     ],
+     "W_up": [
+      "n^(-1/2)",
+      "n^-1"
+     ],
+     "embed": [
+      "1",
+      "1"
+     ],
+     "ln": [
+      "1",
+      "1"
+     ],
+     "ln_f": [
+      "1",
+      "1"
+     ],
+     "unembed": [
+      "n^-1",
+      "n^-1"
+     ]
+    },
+    "uses": {
+     "W_gate": {
+      "fan_in": "n",
+      "fan_out": "granularity^-1 n",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W_gate",
+      "sigma": "n^(-1/2)"
+     },
+     "W_router": {
+      "fan_in": "n",
+      "fan_out": "experts granularity",
+      "grad": "experts^(-1/2) granularity^-1",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W_router",
+      "sigma": "n^-1"
+     },
+     "W_up": {
+      "fan_in": "n",
+      "fan_out": "granularity^-1 n",
+      "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W_up",
+      "sigma": "n^(-1/2)"
+     },
+     "unembed": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "ln_f",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "unembed",
+      "sigma": "n^-1"
+     }
+    }
+   }
+  },
+  "moe_granularity/muon": {
+   "engine": {
+    "issues": [],
+    "params": {
+     "W_down": [
+      "granularity^(1/2) n^(-1/2)",
+      "granularity^(1/2) n^(-1/2)"
+     ],
+     "W_gate": [
+      "granularity^(-1/4) n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)"
+     ],
+     "W_router": [
+      "n^-1",
+      "n^-1"
+     ],
+     "W_shared_down": [
+      "n^(-1/2)",
+      "n^(-1/2)"
+     ],
+     "W_shared_up": [
+      "n^(-1/2)",
+      "n^(-1/2)"
+     ],
+     "W_up": [
+      "granularity^(-1/4) n^(-1/2)",
+      "granularity^(-1/2) n^(-1/2)"
+     ],
+     "embed": [
+      "1",
+      "1"
+     ],
+     "ln": [
+      "1",
+      "1"
+     ],
+     "ln_f": [
+      "1",
+      "1"
+     ],
+     "unembed": [
+      "n^-1",
+      "n^-1"
+     ]
+    },
+    "uses": {
+     "W_gate": {
+      "fan_in": "n",
+      "fan_out": "granularity^-1 n",
+      "grad": "experts^(-1/2) n^-1",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "granularity^(-1/2) n^(-1/2)",
+      "output_delta": "1",
+      "param": "W_gate",
+      "sigma": "granularity^(-1/4) n^(-1/2)"
+     },
+     "W_router": {
+      "fan_in": "n",
+      "fan_out": "experts granularity",
+      "grad": "experts^(-1/2) granularity^-1",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W_router",
+      "sigma": "n^-1"
+     },
+     "W_up": {
+      "fan_in": "n",
+      "fan_out": "granularity^-1 n",
+      "grad": "experts^(-1/2) n^-1",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "granularity^(-1/2) n^(-1/2)",
+      "output_delta": "1",
+      "param": "W_up",
+      "sigma": "granularity^(-1/4) n^(-1/2)"
+     },
+     "unembed": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "ln_f",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "unembed",
+      "sigma": "n^-1"
+     }
+    }
+   }
+  },
+  "moe_granularity/sgd": {
+   "engine": {
+    "issues": [],
+    "params": {
+     "W_down": [
+      "granularity^(1/2) n^(-1/2)",
+      "granularity n^-1"
+     ],
+     "W_gate": [
+      "granularity^(-1/4) n^(-1/2)",
+      "n^-1"
+     ],
+     "W_router": [
+      "n^-1",
+      "n^-1"
+     ],
+     "W_shared_down": [
+      "n^(-1/2)",
+      "n^-1"
+     ],
+     "W_shared_up": [
+      "n^(-1/2)",
+      "n^-1"
+     ],
+     "W_up": [
+      "granularity^(-1/4) n^(-1/2)",
+      "n^-1"
+     ],
+     "embed": [
+      "1",
+      "1"
+     ],
+     "ln": [
+      "1",
+      "1"
+     ],
+     "ln_f": [
+      "1",
+      "1"
+     ],
+     "unembed": [
+      "n^-1",
+      "n^-1"
+     ]
+    },
+    "uses": {
+     "W_gate": {
+      "fan_in": "n",
+      "fan_out": "granularity^-1 n",
+      "grad": "experts^(-1/2) n^-1",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W_gate",
+      "sigma": "granularity^(-1/4) n^(-1/2)"
+     },
+     "W_router": {
+      "fan_in": "n",
+      "fan_out": "experts granularity",
+      "grad": "experts^(-1/2) granularity^-1",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W_router",
+      "sigma": "n^-1"
+     },
+     "W_up": {
+      "fan_in": "n",
+      "fan_out": "granularity^-1 n",
+      "grad": "experts^(-1/2) n^-1",
+      "input": "ln",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W_up",
+      "sigma": "granularity^(-1/4) n^(-1/2)"
+     },
+     "unembed": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "ln_f",
+      "input_delta": "1",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "unembed",
+      "sigma": "n^-1"
+     }
+    }
+   }
+  }
+ },
  "old": {
   "deepseek_v4/adam": {
    "readings": {
@@ -27897,6 +28178,581 @@
     }
    },
    "why": "a readout of a stop-gradient copy of the hidden state: its weight's transpose carries no gradient"
+  }
+ },
+ "old_posthoc": {
+  "moe_granularity/adam": {
+   "readings": {
+    "independent": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "W_down": [
+        "granularity^(1/2) n^(-1/2)",
+        "min(granularity^(1/2) n^(-1/2), granularity n^-1)"
+       ],
+       "W_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_router": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_shared_down": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_shared_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "embed": [
+        "1",
+        "1"
+       ],
+       "ln": [
+        "1",
+        "1"
+       ],
+       "ln_f": [
+        "1",
+        "1"
+       ],
+       "unembed": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "W_gate": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "min(experts^(-1/2) granularity^(-1/2), experts^(-1/2) n^(-1/2))",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_gate",
+        "sigma": "n^(-1/2)"
+       },
+       "W_router": {
+        "fan_in": "n",
+        "fan_out": "experts granularity",
+        "grad": "experts^(-1/2) granularity^-1 n^(1/2)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_router",
+        "sigma": "n^(-1/2)"
+       },
+       "W_up": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "min(experts^(-1/2) granularity^(-1/2), experts^(-1/2) n^(-1/2))",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_up",
+        "sigma": "n^(-1/2)"
+       },
+       "unembed": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "ln_f",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "unembed",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    },
+    "spectral": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "W_down": [
+        "granularity^(1/2) n^(-1/2)",
+        "min(granularity^(1/2) n^(-1/2), granularity n^-1)"
+       ],
+       "W_gate": [
+        "granularity^(-1/2) n^(-1/2)",
+        "n^-1"
+       ],
+       "W_router": [
+        "n^-1",
+        "n^-1"
+       ],
+       "W_shared_down": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_shared_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_up": [
+        "granularity^(-1/2) n^(-1/2)",
+        "n^-1"
+       ],
+       "embed": [
+        "1",
+        "1"
+       ],
+       "ln": [
+        "1",
+        "1"
+       ],
+       "ln_f": [
+        "1",
+        "1"
+       ],
+       "unembed": [
+        "n^-1",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "W_gate": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_gate",
+        "sigma": "granularity^(-1/2) n^(-1/2)"
+       },
+       "W_router": {
+        "fan_in": "n",
+        "fan_out": "experts granularity",
+        "grad": "experts^(-1/2) granularity^-1",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_router",
+        "sigma": "n^-1"
+       },
+       "W_up": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "min(experts^(-1/2) granularity^(-1/2) n^(-1/2), experts^(-1/2) n^-1)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_up",
+        "sigma": "granularity^(-1/2) n^(-1/2)"
+       },
+       "unembed": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "ln_f",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "unembed",
+        "sigma": "n^-1"
+       }
+      }
+     }
+    }
+   },
+   "why": "fine-grained MoE: gate / up narrow along granularity, beside a shared expert and a router"
+  },
+  "moe_granularity/muon": {
+   "readings": {
+    "independent": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "W_down": [
+        "granularity^(1/2) n^(-1/2)",
+        "granularity^(1/2) n^(-1/2)"
+       ],
+       "W_gate": [
+        "n^(-1/2)",
+        "granularity^(-1/2) n^(-1/2)"
+       ],
+       "W_router": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_shared_down": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "W_shared_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "W_up": [
+        "n^(-1/2)",
+        "granularity^(-1/2) n^(-1/2)"
+       ],
+       "embed": [
+        "1",
+        "1"
+       ],
+       "ln": [
+        "1",
+        "1"
+       ],
+       "ln_f": [
+        "1",
+        "1"
+       ],
+       "unembed": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "W_gate": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^(-1/2)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "granularity^(-1/2) n^(-1/2)",
+        "output_delta": "1",
+        "param": "W_gate",
+        "sigma": "n^(-1/2)"
+       },
+       "W_router": {
+        "fan_in": "n",
+        "fan_out": "experts granularity",
+        "grad": "experts^(-1/2) granularity^-1 n^(1/2)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_router",
+        "sigma": "n^(-1/2)"
+       },
+       "W_up": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^(-1/2)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "granularity^(-1/2) n^(-1/2)",
+        "output_delta": "1",
+        "param": "W_up",
+        "sigma": "n^(-1/2)"
+       },
+       "unembed": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "ln_f",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "unembed",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    },
+    "spectral": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "W_down": [
+        "granularity^(1/2) n^(-1/2)",
+        "granularity^(1/2) n^(-1/2)"
+       ],
+       "W_gate": [
+        "granularity^(-1/2) n^(-1/2)",
+        "granularity^(-1/2) n^(-1/2)"
+       ],
+       "W_router": [
+        "n^-1",
+        "n^-1"
+       ],
+       "W_shared_down": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "W_shared_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "W_up": [
+        "granularity^(-1/2) n^(-1/2)",
+        "granularity^(-1/2) n^(-1/2)"
+       ],
+       "embed": [
+        "1",
+        "1"
+       ],
+       "ln": [
+        "1",
+        "1"
+       ],
+       "ln_f": [
+        "1",
+        "1"
+       ],
+       "unembed": [
+        "n^-1",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "W_gate": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^-1",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "granularity^(-1/2) n^(-1/2)",
+        "output_delta": "1",
+        "param": "W_gate",
+        "sigma": "granularity^(-1/2) n^(-1/2)"
+       },
+       "W_router": {
+        "fan_in": "n",
+        "fan_out": "experts granularity",
+        "grad": "experts^(-1/2) granularity^-1",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_router",
+        "sigma": "n^-1"
+       },
+       "W_up": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^-1",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "granularity^(-1/2) n^(-1/2)",
+        "output_delta": "1",
+        "param": "W_up",
+        "sigma": "granularity^(-1/2) n^(-1/2)"
+       },
+       "unembed": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "ln_f",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "unembed",
+        "sigma": "n^-1"
+       }
+      }
+     }
+    }
+   },
+   "why": "fine-grained MoE: gate / up narrow along granularity, beside a shared expert and a router"
+  },
+  "moe_granularity/sgd": {
+   "readings": {
+    "independent": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "W_down": [
+        "granularity^(1/2) n^(-1/2)",
+        "granularity n^-1"
+       ],
+       "W_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_router": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_shared_down": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_shared_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "embed": [
+        "1",
+        "1"
+       ],
+       "ln": [
+        "1",
+        "1"
+       ],
+       "ln_f": [
+        "1",
+        "1"
+       ],
+       "unembed": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "W_gate": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^(-1/2)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_gate",
+        "sigma": "n^(-1/2)"
+       },
+       "W_router": {
+        "fan_in": "n",
+        "fan_out": "experts granularity",
+        "grad": "experts^(-1/2) granularity^-1 n^(1/2)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_router",
+        "sigma": "n^(-1/2)"
+       },
+       "W_up": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^(-1/2)",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_up",
+        "sigma": "n^(-1/2)"
+       },
+       "unembed": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "ln_f",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "unembed",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    },
+    "spectral": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "W_down": [
+        "granularity^(1/2) n^(-1/2)",
+        "granularity n^-1"
+       ],
+       "W_gate": [
+        "granularity^(-1/2) n^(-1/2)",
+        "n^-1"
+       ],
+       "W_router": [
+        "n^-1",
+        "n^-1"
+       ],
+       "W_shared_down": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_shared_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "W_up": [
+        "granularity^(-1/2) n^(-1/2)",
+        "n^-1"
+       ],
+       "embed": [
+        "1",
+        "1"
+       ],
+       "ln": [
+        "1",
+        "1"
+       ],
+       "ln_f": [
+        "1",
+        "1"
+       ],
+       "unembed": [
+        "n^-1",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "W_gate": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^-1",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_gate",
+        "sigma": "granularity^(-1/2) n^(-1/2)"
+       },
+       "W_router": {
+        "fan_in": "n",
+        "fan_out": "experts granularity",
+        "grad": "experts^(-1/2) granularity^-1",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_router",
+        "sigma": "n^-1"
+       },
+       "W_up": {
+        "fan_in": "n",
+        "fan_out": "granularity^-1 n",
+        "grad": "experts^(-1/2) n^-1",
+        "input": "ln",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W_up",
+        "sigma": "granularity^(-1/2) n^(-1/2)"
+       },
+       "unembed": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "ln_f",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "unembed",
+        "sigma": "n^-1"
+       }
+      }
+     }
+    }
+   },
+   "why": "fine-grained MoE: gate / up narrow along granularity, beside a shared expert and a router"
   }
  }
 }

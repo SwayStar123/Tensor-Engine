@@ -83,3 +83,29 @@ def test_tensor_programs_limit_verdicts_are_the_defaults(key):
     independent = OLD[key]["readings"]["independent"]["tp"]
     if independent != DERIVED[key]["tp"]:
         assert any("grow like r^1/2" in str(row) or "limit of op kind" in str(row) for row in independent), key
+
+
+# ----- found after the rule changed (post hoc): a fine-grained MoE ----------------------------------------------------
+# The test suite caught it (`tests/test_routing.py`): not pre-registered, so its old values were computed afterwards on the
+# unchanged engine (`old_posthoc`).
+
+POSTHOC_OLD, POSTHOC_DERIVED = DATA["old_posthoc"], DATA["derived_posthoc"]
+NARROW_EXPERTS = ("gate / up narrow along granularity (fan_in > fan_out there); the derived share of the stream's change "
+                  "built through their transposes is g^-1/2 (Adam) or g^-1/4 (SGD, Muon), not the whole change, so they "
+                  "take a larger init (the other readers of the stream's gradient, the shared expert's up-projection, "
+                  "carry more of it)")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
+def test_posthoc_derived_predictions_are_frozen(key):
+    from tensor_engine import Assumptions
+    case = {c.name: c for c in P.POSTHOC}[key.split("/")[0]]
+    assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
+
+
+@pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
+def test_posthoc_changes_are_the_narrow_experts(key):
+    old = POSTHOC_OLD[key]["readings"]["spectral"]["engine"]["params"]
+    new = POSTHOC_DERIVED[key]["engine"]["params"]
+    assert {name for name in new if old[name] != new[name]} == {"W_gate", "W_up"}, NARROW_EXPERTS
