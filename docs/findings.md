@@ -35,8 +35,9 @@ before they are relied on.
     default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
     wd-transfer test (open) validates a prediction, not a constant.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
-    kinds. A coverage gate lists the 14 frontier kinds and 3 activations that are not modelled yet. One known
-    rule-branch drift exists (pretrained random weights, cloud task T5).
+    kinds, about 85k queries. A coverage gate, per primitive and per rule branch (128 arms, reviewed exceptions),
+    lists the 14 frontier kinds and 3 activations that are not modelled yet. The pretrained-weight drift from cloud
+    task T5 was closed in T14.
   - **Trained networks without the gradient-independence assumption:** the derived exponents bound
     - the 2-layer relu MLP (Adam, Muon);
     - the pre-norm residual stack at α = 1, for any Adam history;
