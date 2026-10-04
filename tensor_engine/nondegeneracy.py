@@ -224,11 +224,12 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         rec.reset()
         rec.building = True
         try:
-            rows = build(*args, **kwargs)
+            built = build(*args, **kwargs)
         finally:
             rec.building = False
+        rows = built[0]
         rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted))
-        return rows
+        return built
 
     patches = [(claims_core.Claim, "exponent", rec_exponent), (claims_core.Claim, "coef", rec_coef),
                (claims_core.Claim, "value", rec_value), (rules, "forward", rec_forward), (rules, "delta", rec_delta),

@@ -17,6 +17,7 @@ shallow transformer, and an attention block over a growing sequence.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -25,8 +26,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from tensor_engine.claims.solver_certificates import (  # noqa: E402
-    CERT_DIR, capture, certify, certify_uniqueness, render_lean_file)
+from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify, render_lean_file  # noqa: E402
 from tensor_engine.uniqueness import analyse  # noqa: E402
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
@@ -79,9 +79,7 @@ def analyses(name: str) -> tuple:
 @lru_cache(maxsize=None)
 def uniqueness(name: str) -> tuple:
     """The uniqueness certificates of one certified derivation (one per solve, from `analyses(name)`)."""
-    _, _, calls, certs = certificates(name)
-    return tuple(certify_uniqueness(call, cert, f"u{k}", analysis)
-                 for k, (call, cert, analysis) in enumerate(zip(calls, certs, analyses(name))))
+    return tuple(dataclasses.replace(a.certificate, label=f"u{k}") for k, a in enumerate(analyses(name)))
 
 
 def lean_file(name: str) -> str:

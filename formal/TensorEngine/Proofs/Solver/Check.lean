@@ -36,6 +36,9 @@ structure Certificate where
   pins : List Nat
   point : List Rat
   steps : List Step
+  /-- Rows built from the previous solve's exact scales (a norm's input scale): a symmetry of the derivation moves
+  them (`gaugeOk` does not ask them to stay exact); `check` ignores this. -/
+  frozen : List Nat := []
 
 /-- `x*` as a function of the variable index. -/
 def Certificate.at (c : Certificate) (i : Nat) : Rat := c.point.getD i 0
@@ -124,39 +127,25 @@ def envelopeOk (cs : List Certificate) (e : EnvelopeRule) : Bool :=
     | some c => c.order.contains s.2.1 && envValue e s.2.2 == c.at s.2.1
     | none => false
 
-/-! ### Uniqueness (`claims.solver_certificates`: order independence and face uniqueness)
+/-! ### Uniqueness (`claims.solver_certificates`: order independence up to gauge, face uniqueness)
 
-The engine's priority order picks `x*` among the points of one solve (`lp`). Does the order matter?
-`independent`: objectives whose maximum over the pinned feasible set, the other objectives free, is their value in
-`x*` (a `Step` checked with only the pins fixed); if every objective is one, no priority order gives a different
-answer. `witnesses`: the other objectives compete with some earlier one: a feasible point agreeing with `x*` on the
-pins beats `x*` on the target, so an order maximising it first ends above `x*`. `rays`: some of those are unbounded
-alone (a recession direction). `face`: bounds on linear forms over the lexicographic optimal face (the pins and
-every objective fixed at `x*`), two per reported quantity (its form and the negation): min = max there. Soundness:
-`uniqueness_certificate_identity_holds` (Proofs/Solver.lean). -/
-
-/-- Objective `target` can exceed `x*`: a point (by variable index; missing entries are 0). -/
-structure Witness where
-  target : Nat
-  point : List Rat
-
-/-- Objective `target` is unbounded with only the pins fixed: a direction (by variable index). -/
-structure Ray where
-  target : Nat
-  dir : List Rat
+The engine's priority order picks `x*` among the points of one solve (`lp`), a feasible set `S` that is the rows and
+the desiderata (`disjunctions`: at least one alternative of each holds; the single-alternative desiderata are rows).
+Does the order matter? Some objectives are at their maximum over `S` with only the pins fixed (`bounds` with no
+`extra`): no order can change them. The others are tied to each other by *gauge* symmetries: a layer's scale raised
+while its neighbour's is lowered. `pivots` fix the gauge (one objective per direction): with the pivots fixed at `x*`
+every other objective is at its maximum (`bounds` with `extra = pivots`), and each pivot is at its maximum given the
+pivots before it. A pivot is *moved by a symmetry* (`gauge`: a direction that lowers it, keeps every row, every row of
+two or more variables exactly, and the desiderata), or is *determined both ways* by the earlier pivots (a lower bound),
+or is a *trade-off* (`tradeoffs`: lowering it lets a later objective rise, a point of `S` shows it): the order decides
+those. No trade-off: order independent up to the gauge. `face`: bounds on linear forms over the lexicographic optimal
+face (the pins and every objective fixed at `x*`), two per reported quantity (its form and the negation): min = max
+there. Soundness: `uniqueness_certificate_identity_holds` (Proofs/Solver.lean). -/
 
 /-- An upper bound on a linear form, certified by dual multipliers (row index, `y_r ≥ 0`). -/
 structure Bound where
   form : Form
   dual : List (Nat × Rat)
-
-/-- The uniqueness data of one lexicographic solve. -/
-structure Uniqueness where
-  lp : Certificate
-  independent : List Step
-  witnesses : List Witness
-  rays : List Ray
-  face : List Bound
 
 /-- A point given as a list, as a function of the variable index. -/
 def pointAt (p : List Rat) (i : Nat) : Rat := p.getD i 0
@@ -168,30 +157,113 @@ def boundOk (rows : List Row) (fixed : List Nat) (x : Nat → Rat) (b : Bound) :
     f.all (fun e => fixed.contains e.1 || e.2 == 0) &&
     decide (dualBound rows b.dual - eval f x ≤ eval b.form x)
 
-/-- The witness point satisfies every row, agrees with `x*` on the pins, and beats `x*` on its target. -/
-def witnessOk (c : Certificate) (w : Witness) : Bool :=
-  c.rows.all (fun r => decide (eval r.form (pointAt w.point) ≤ r.bound)) &&
-    c.pins.all (fun j => pointAt w.point j == c.at j) &&
-    decide (c.at w.target < pointAt w.point w.target)
+/-- The row holds at the rational point `x`. -/
+def holdsAt (r : Row) (x : Nat → Rat) : Bool := decide (eval r.form x ≤ r.bound)
 
-/-- The direction keeps every row (`form · d ≤ 0`), moves no pin, and raises its target. -/
-def rayOk (c : Certificate) (r : Ray) : Bool :=
-  c.rows.all (fun row => decide (eval row.form (pointAt r.dir) ≤ 0)) &&
-    c.pins.all (fun j => pointAt r.dir j == 0) &&
-    decide (0 < pointAt r.dir r.target)
+/-- Some alternative of every disjunction holds at `x`. -/
+def disjOk (ds : List (List Row)) (x : Nat → Rat) : Bool := ds.all fun d => d.any (holdsAt · x)
 
-/-- `lp` checks; every independent step holds with only the pins fixed; every witness, ray and face bound checks;
-and every objective of `lp` is classified (independent or witnessed). -/
+/-- A bound proof: multipliers over the rows reached so far (`leaf`), an inconsistency of them (`empty`: the case
+is impossible), or a case split over the alternatives of a disjunction (`split`: one child per alternative, each with
+that alternative's row added). -/
+inductive Proof where
+  | leaf (dual : List (Nat × Rat))
+  | empty (dual : List (Nat × Rat))
+  | split (disj : Nat) (children : List Proof)
+
+/-- `Σ y_r row_r` has zero coefficients off `fixed` and its bound is below its value at `x`: no point of the rows
+agrees with `x` on `fixed`. -/
+def emptyOk (rows : List Row) (fixed : List Nat) (x : Nat → Rat) (dual : List (Nat × Rat)) : Bool :=
+  let f := normalize (combine rows dual)
+  dual.all (fun d => decide (0 ≤ d.2)) &&
+    f.all (fun e => fixed.contains e.1 || e.2 == 0) &&
+    decide (dualBound rows dual - eval f x < 0)
+
+/-- The proof bounds ``form`` by its value at `x` over the points of the rows (grown by the alternatives the
+splits chose) that agree with `x` on `fixed`, with ``fuel`` levels of splits. -/
+def proofOk (ds : List (List Row)) (x : Nat → Rat) (fixed : List Nat) (form : Form) :
+    Nat → List Row → Proof → Bool
+  | 0, _, _ => false
+  | _ + 1, rows, .leaf dual => boundOk rows fixed x ⟨form, dual⟩
+  | _ + 1, rows, .empty dual => emptyOk rows fixed x dual
+  | fuel + 1, rows, .split d children =>
+    match ds[d]? with
+    | none => false
+    | some alts => children.length == alts.length &&
+        (List.range alts.length).all fun i =>
+          match alts[i]?, children[i]? with
+          | some a, some c => proofOk ds x fixed form fuel (rows ++ [a]) c
+          | _, _ => false
+
+/-- Over the points of `S` that agree with `x*` on the pins and `extra`, `form` is at most its value at `x*`. -/
+structure Bnd where
+  form : Form
+  extra : List Nat
+  proof : Proof
+
+/-- A symmetry that lowers `pivot`: a direction (by variable index; missing entries are 0). -/
+structure Gauge where
+  pivot : Nat
+  dir : List Rat
+
+/-- Lowering `pivot` lets `partner` rise: a point of `S` (by variable index; missing entries are 0). -/
+structure Tradeoff where
+  pivot : Nat
+  partner : Nat
+  point : List Rat
+
+/-- The uniqueness data of one lexicographic solve. -/
+structure Uniqueness where
+  lp : Certificate
+  disjunctions : List (List Row)
+  pivots : List Nat
+  bounds : List Bnd
+  gauge : List Gauge
+  tradeoffs : List Tradeoff
+  face : List Bound
+
+/-- The bound's proof checks, with the pins and `extra` fixed. -/
+def bndOk (u : Uniqueness) (b : Bnd) : Bool :=
+  proofOk u.disjunctions u.lp.at (u.lp.pins ++ b.extra) b.form (u.disjunctions.length + 2) u.lp.rows b.proof
+
+/-- The direction keeps every row (`form · d ≤ 0`, exactly `= 0` for a row of two or more variables that is not
+`frozen`), moves no pin and no other pivot, lowers its pivot, and keeps one alternative of every disjunction that holds
+at `x*`. -/
+def gaugeOk (u : Uniqueness) (g : Gauge) : Bool :=
+  (List.range u.lp.rows.length).all (fun i =>
+      decide (eval (row u.lp.rows i).form (pointAt g.dir) ≤ 0) &&
+      (decide ((row u.lp.rows i).form.length < 2) || u.lp.frozen.contains i ||
+        decide (eval (row u.lp.rows i).form (pointAt g.dir) = 0))) &&
+    u.lp.pins.all (fun j => pointAt g.dir j == 0) &&
+    u.pivots.all (fun j => j == g.pivot || pointAt g.dir j == 0) &&
+    decide (pointAt g.dir g.pivot < 0) &&
+    u.disjunctions.all (fun d => d.any (fun r => holdsAt r u.lp.at && decide (eval r.form (pointAt g.dir) ≤ 0)))
+
+/-- The point is in `S`, agrees with `x*` on the pins and the other pivots, raises `partner` and lowers `pivot`. -/
+def tradeoffOk (u : Uniqueness) (w : Tradeoff) : Bool :=
+  u.lp.rows.all (fun r => holdsAt r (pointAt w.point)) && disjOk u.disjunctions (pointAt w.point) &&
+    u.lp.pins.all (fun j => pointAt w.point j == u.lp.at j) &&
+    u.pivots.all (fun j => j == w.pivot || pointAt w.point j == u.lp.at j) &&
+    decide (u.lp.at w.partner < pointAt w.point w.partner) &&
+    decide (pointAt w.point w.pivot < u.lp.at w.pivot)
+
+/-- `lp` checks; `x*` satisfies the desiderata; every bound proves; every objective has its bound (with no extra
+fixing, or with the pivots before it fixed: all of them for a non-pivot); every pivot is moved by a symmetry, has a
+lower bound too, or is a trade-off; the symmetries and trade-offs check; the face bounds check. -/
 def uniqueOk (u : Uniqueness) : Bool :=
-  check u.lp &&
-    u.independent.all (stepOk u.lp.rows u.lp.pins u.lp.at) &&
-    u.witnesses.all (witnessOk u.lp) &&
-    u.rays.all (rayOk u.lp) &&
-    u.face.all (boundOk u.lp.rows (u.lp.pins ++ u.lp.order) u.lp.at) &&
-    u.lp.order.all (fun t => u.independent.any (·.target == t) || u.witnesses.any (·.target == t))
+  check u.lp && disjOk u.disjunctions u.lp.at &&
+    u.bounds.all (bndOk u) &&
+    u.lp.order.all (fun t => u.bounds.any (fun b => b.form == [(t, 1)] &&
+      (b.extra == [] || b.extra == u.pivots.take (u.pivots.idxOf t)))) &&
+    u.pivots.all (fun p => u.lp.order.contains p) &&
+    u.pivots.all (fun p => u.gauge.any (·.pivot == p) ||
+      u.bounds.any (fun b => b.form == [(p, -1)] && b.extra == u.pivots.take (u.pivots.idxOf p)) ||
+      u.tradeoffs.any (·.pivot == p)) &&
+    u.gauge.all (gaugeOk u) && u.tradeoffs.all (tradeoffOk u) &&
+    u.face.all (boundOk u.lp.rows (u.lp.pins ++ u.lp.order) u.lp.at)
 
-/-- A point of `n` variables from its non-zero entries `(index, value)` (the generated files state witnesses and
-rays this way: they have a handful of non-zero entries among hundreds of variables). -/
+/-- A point of `n` variables from its non-zero entries `(index, value)` (the generated files state directions and
+points this way: they have a handful of non-zero entries among hundreds of variables). -/
 def dense (n : Nat) (entries : List (Nat × Rat)) : List Rat :=
   (List.range n).map fun i => (entries.lookup i).getD 0
 
@@ -199,7 +271,7 @@ def dense (n : Nat) (entries : List (Nat × Rat)) : List Rat :=
 theorem uniqueOk_check (u : Uniqueness) (h : uniqueOk u = true) : check u.lp = true := by
   unfold uniqueOk at h
   simp only [Bool.and_eq_true] at h
-  exact h.1.1.1.1.1
+  exact h.1.1.1.1.1.1.1.1
 
 /-- If `cs` are the `lp`s of `us`, the uniqueness check of all of `us` checks all of `cs`: the generated files check
 each certificate once, through `uniqueOk`. -/
@@ -208,37 +280,63 @@ theorem all_check_of_unique {us : List Uniqueness} {cs : List Certificate} (hlp 
   rw [← hlp, List.all_map]
   exact List.all_eq_true.mpr fun u hu => uniqueOk_check u (List.all_eq_true.mp h u hu)
 
+/-- A point of `S`: the rows and some alternative of every disjunction (over the reals). -/
+def DisjOk (ds : List (List Row)) (x : Nat → ℝ) : Prop := ∀ d ∈ ds, ∃ r ∈ d, evalR r.form x ≤ (r.bound : ℝ)
+
+def FeasibleS (u : Uniqueness) (x : Nat → ℝ) : Prop := Feasible u.lp.rows x ∧ DisjOk u.disjunctions x
+
+/-- `y` is a lexicographic maximum over `S` for `order`, the variables `fixed` held at `y`'s values. -/
+def LexMaxS (u : Uniqueness) (fixed order : List Nat) (y : Nat → ℝ) : Prop :=
+  FeasibleS u y ∧ ∀ (k : Nat) (hk : k < order.length) (x : Nat → ℝ), FeasibleS u x →
+    (∀ j ∈ fixed ++ order.take k, x j = y j) → x order[k] ≤ y order[k]
+
 /-- What `uniqueOk` certifies (over the reals; `xs` is `x*`). -/
 def Uniqueness.Sound (u : Uniqueness) : Prop :=
   let xs : Nat → ℝ := fun i => ((u.lp.at i : ℚ) : ℝ)
-  -- the engine's point is the lexicographic maximum in its order
-  LexMax u.lp.rows u.lp.pins u.lp.order xs ∧
-  -- (a) each independent objective: its maximum with only the pins fixed is its value in x*
-  (∀ s ∈ u.independent, ∀ x : Nat → ℝ, Feasible u.lp.rows x → (∀ j ∈ u.lp.pins, x j = xs j) →
-      x s.target ≤ xs s.target) ∧
-  -- (a) fails for each witness: any order maximising its target first ends above x*
-  (∀ w ∈ u.witnesses, ∀ (rest : List Nat) (y : Nat → ℝ), LexMax u.lp.rows u.lp.pins (w.target :: rest) y →
-      (∀ j ∈ u.lp.pins, y j = xs j) → xs w.target < y w.target) ∧
-  -- each ray: its target is unbounded with only the pins fixed
-  (∀ r ∈ u.rays, ∀ M : ℝ, ∃ x : Nat → ℝ, Feasible u.lp.rows x ∧ (∀ j ∈ u.lp.pins, x j = xs j) ∧
-      M < x r.target) ∧
-  -- (b) each face bound holds over the lexicographic optimal face
+  -- the engine's point is the lexicographic maximum over the rows in its order, and satisfies the desiderata
+  LexMax u.lp.rows u.lp.pins u.lp.order xs ∧ DisjOk u.disjunctions xs ∧
+  -- every bound: over the points of S agreeing with x* on the pins and `extra`, the form is at most its value at x*
+  (∀ b ∈ u.bounds, ∀ x : Nat → ℝ, FeasibleS u x → (∀ j ∈ u.lp.pins ++ b.extra, x j = xs j) →
+      evalR b.form x ≤ evalR b.form xs) ∧
+  -- every objective has such a bound with no extra fixing or with the pivots before it fixed
+  (∀ t ∈ u.lp.order, ∃ b ∈ u.bounds, b.form = [(t, 1)] ∧
+      (b.extra = [] ∨ b.extra = u.pivots.take (u.pivots.idxOf t))) ∧
+  (∀ p ∈ u.pivots, p ∈ u.lp.order) ∧
+  -- every pivot is moved by a symmetry, determined from below too, or a trade-off
+  (∀ p ∈ u.pivots, (∃ g ∈ u.gauge, g.pivot = p) ∨
+      (∃ b ∈ u.bounds, b.form = [(p, -1)] ∧ b.extra = u.pivots.take (u.pivots.idxOf p)) ∨
+      (∃ w ∈ u.tradeoffs, w.pivot = p)) ∧
+  -- a symmetry: moving along it stays in S, with the pins and the other pivots fixed and its pivot lowered; every row
+  -- of two or more variables that is not frozen keeps its slack exactly
+  (∀ g ∈ u.gauge, (∀ t : ℝ, 0 ≤ t → FeasibleS u (fun i => xs i + t * ((pointAt g.dir i : ℚ) : ℝ))) ∧
+      (∀ t : ℝ, 0 ≤ t → ∀ j ∈ u.lp.pins ++ u.pivots, j ≠ g.pivot → xs j + t * ((pointAt g.dir j : ℚ) : ℝ) = xs j) ∧
+      pointAt g.dir g.pivot < 0 ∧
+      (∀ i < u.lp.rows.length, 2 ≤ (row u.lp.rows i).form.length → i ∉ u.lp.frozen →
+        evalR (row u.lp.rows i).form (fun j => ((pointAt g.dir j : ℚ) : ℝ)) = 0)) ∧
+  -- a trade-off: a point of S agreeing with x* on the pins and the other pivots, raising its partner and lowering its
+  -- pivot; so every order maximising the partner first (with only the pins fixed) ends above x*
+  (∀ w ∈ u.tradeoffs,
+      (∃ y : Nat → ℝ, FeasibleS u y ∧ (∀ j ∈ u.lp.pins ++ u.pivots.filter (· ≠ w.pivot), y j = xs j) ∧
+        xs w.partner < y w.partner ∧ y w.pivot < xs w.pivot) ∧
+      (∀ (rest : List Nat) (z : Nat → ℝ), LexMaxS u u.lp.pins (w.partner :: rest) z →
+        (∀ j ∈ u.lp.pins, z j = xs j) → xs w.partner < z w.partner)) ∧
+  -- each face bound holds over the lexicographic optimal face
   (∀ b ∈ u.face, ∀ x : Nat → ℝ, Feasible u.lp.rows x → (∀ j ∈ u.lp.pins ++ u.lp.order, x j = xs j) →
       evalR b.form x ≤ evalR b.form xs) ∧
-  -- every objective is classified
-  (∀ t ∈ u.lp.order, (∃ s ∈ u.independent, s.target = t) ∨ (∃ w ∈ u.witnesses, w.target = t)) ∧
-  -- (a) for every objective: every priority order over them has x* as its lexicographic maximum, and every
-  -- lexicographic maximum agreeing with x* on the pins has x*'s values
-  (u.witnesses = [] → ∀ order : List Nat, (∀ t ∈ order, t ∈ u.lp.order) →
-      LexMax u.lp.rows u.lp.pins order xs ∧
-        ∀ y : Nat → ℝ, LexMax u.lp.rows u.lp.pins order y → (∀ j ∈ u.lp.pins, y j = xs j) →
+  -- gauge-fixed order independence: with the pivots fixed at x*, every priority order over the other objectives has x*
+  -- as its lexicographic maximum over S, and every lexicographic maximum agreeing with x* there has x*'s values
+  (∀ order : List Nat, (∀ t ∈ order, t ∈ u.lp.order ∧ t ∉ u.pivots) →
+      LexMaxS u (u.lp.pins ++ u.pivots) order xs ∧
+        ∀ y : Nat → ℝ, LexMaxS u (u.lp.pins ++ u.pivots) order y → (∀ j ∈ u.lp.pins ++ u.pivots, y j = xs j) →
           ∀ t ∈ order, y t = xs t)
 
 /-! ### Negative controls of the checkers
 
-`max x₀` then `max x₁` over `x₀ ≤ 1`, `x₀ + x₁ ≤ 2` (no pins): `x* = (1, 1)`. The checkers accept it, and reject
-each way of making the data wrong. (The generated files hold only the data of their derivations; the controls are
-run here once, on the generic checkers.) -/
+`max x₀` then `max x₁` over `x₀ ≤ 1`, `x₀ + x₁ ≤ 2` (no pins): `x* = (1, 1)`. The checker of a certificate accepts it, and
+rejects each way of making the data wrong. Two small solves for the uniqueness checker: one with a gauge (a chain
+`x₀ ≤ 0`, `x₀ + x₁ ≤ 0`: `x₁` is unbounded alone, but not once the pivot `x₀` is fixed) and one that needs a case split
+(`x₀ ≤ 0`, `x₀ + x₁ ≤ 0`, and `x₀ ≥ 0` or `x₁ ≤ 0`: `x₁` is at most 0 in each case). (The generated files hold only the
+data of their derivations; the controls are run here once, on the generic checkers.) -/
 
 namespace Controls
 
@@ -250,17 +348,7 @@ def lp : Certificate where
   point := [1, 1]
   steps := [⟨0, [(0, 1)]⟩, ⟨1, [(1, 1)]⟩]
 
-/-- `x₀` is determined by the constraints alone; `x₁` is decided by the order: `(0, 2)` beats `x*` on it. -/
-def uniq : Uniqueness where
-  lp := lp
-  independent := [⟨0, [(0, 1)]⟩]
-  witnesses := [⟨1, dense 2 [(1, 2)]⟩]
-  rays := []
-  face := []
-
 theorem accepts_certificate : check lp = true := by decide +kernel
-
-theorem accepts_uniqueness : uniqueOk uniq = true := by decide +kernel
 
 /-- Raising `x*` makes it violate a row. -/
 theorem rejects_raised : check { lp with point := lp.point.set 1 (5/4) } = false := by decide +kernel
@@ -268,13 +356,68 @@ theorem rejects_raised : check { lp with point := lp.point.set 1 (5/4) } = false
 /-- Lowering `x*` leaves the step's dual bound above it (not the maximum). -/
 theorem rejects_lowered : check { lp with point := lp.point.set 1 (3/4) } = false := by decide +kernel
 
-/-- `x*` as a witness for `x₁` does not beat itself. -/
-theorem rejects_self_witness :
-    uniqueOk { uniq with witnesses := ⟨1, lp.point⟩ :: uniq.witnesses } = false := by decide +kernel
+/-- The chain `x₀ ≤ 0`, `x₀ + x₁ ≤ 0`, `x* = (0, 0)`. -/
+def chain : Certificate where
+  names := ["x0", "x1"]
+  rows := [⟨[(0, 1)], 0⟩, ⟨[(0, 1), (1, 1)], 0⟩]
+  pins := []
+  point := [0, 0]
+  steps := [⟨0, [(0, 1)]⟩, ⟨1, [(1, 1)]⟩]
 
-/-- The lexicographic dual of `x₁` (it relies on `x₀` being fixed) does not certify that the order is irrelevant. -/
-theorem rejects_lex_dual :
-    uniqueOk { uniq with independent := ⟨1, [(1, 1)]⟩ :: uniq.independent } = false := by decide +kernel
+/-- `x₀` is at its maximum alone; `x₁` only once `x₀` is fixed, which a gauge direction `(-1, 1)` frees: `x₀` is the
+pivot. -/
+def gauged : Uniqueness where
+  lp := chain
+  disjunctions := []
+  pivots := [0]
+  bounds := [⟨[(0, 1)], [], .leaf [(0, 1)]⟩, ⟨[(1, 1)], [0], .leaf [(1, 1)]⟩]
+  gauge := [⟨0, dense 2 [(0, -1), (1, 1)]⟩]
+  tradeoffs := []
+  face := []
+
+theorem accepts_gauge : uniqueOk gauged = true := by decide +kernel
+
+/-- Without the pivot fixed, `x₁` is unbounded: the multipliers leave a free coefficient on `x₀`. -/
+theorem rejects_unfixed_bound :
+    uniqueOk { gauged with bounds := ⟨[(0, 1)], [], .leaf [(0, 1)]⟩ :: ⟨[(1, 1)], [], .leaf [(1, 1)]⟩ :: [] } = false := by
+  decide +kernel
+
+/-- A direction that lowers `x₀` but does not move `x₁` changes the slack of `x₀ + x₁ ≤ 0`: not a symmetry. -/
+theorem rejects_non_symmetry :
+    uniqueOk { gauged with gauge := [⟨0, dense 2 [(0, -1)]⟩] } = false := by decide +kernel
+
+/-- A pivot that nothing explains. -/
+theorem rejects_unexplained_pivot : uniqueOk { gauged with gauge := [] } = false := by decide +kernel
+
+/-- An objective without a bound. -/
+theorem rejects_missing_bound : uniqueOk { gauged with bounds := gauged.bounds.take 1 } = false := by decide +kernel
+
+/-- `x₁` at most 0 needs a case split: `x₀ ≥ 0` (then `x₀ = 0`) or `x₁ ≤ 0`. -/
+def split : Uniqueness where
+  lp := chain
+  disjunctions := [[⟨[(0, -1)], 0⟩, ⟨[(1, 1)], 0⟩]]
+  pivots := []
+  bounds := [⟨[(0, 1)], [], .leaf [(0, 1)]⟩,
+    ⟨[(1, 1)], [], .split 0 [.leaf [(1, 1), (2, 1)], .leaf [(2, 1)]]⟩]
+  gauge := []
+  tradeoffs := []
+  face := []
+
+theorem accepts_split : uniqueOk split = true := by decide +kernel
+
+/-- A split that leaves an alternative uncovered. -/
+theorem rejects_missing_case :
+    uniqueOk { split with bounds := [⟨[(0, 1)], [], .leaf [(0, 1)]⟩,
+      ⟨[(1, 1)], [], .split 0 [.leaf [(1, 1), (2, 1)]]⟩] } = false := by decide +kernel
+
+/-- Multipliers of the wrong case. -/
+theorem rejects_wrong_case :
+    uniqueOk { split with bounds := [⟨[(0, 1)], [], .leaf [(0, 1)]⟩,
+      ⟨[(1, 1)], [], .split 0 [.leaf [(2, 1)], .leaf [(1, 1), (2, 1)]]⟩] } = false := by decide +kernel
+
+/-- `x*` as a trade-off point does not raise its partner. -/
+theorem rejects_self_tradeoff :
+    uniqueOk { gauged with tradeoffs := [⟨0, 1, chain.point⟩] } = false := by decide +kernel
 
 end Controls
 

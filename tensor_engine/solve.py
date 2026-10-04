@@ -5,7 +5,11 @@ Desiderata, applied to every tensor the graph computes:
 * stability at init:     forward scale  <= 1 (entries O(1));
 * stability in training: delta scale    <= 1 (an update changes entries by O(1));
 * maximality:            every sigma, mu and free multiplier as large as allowed,
-                         upstream first.
+                         upstream first;
+* nondegeneracy, non-laziness (`Assumptions.desiderata`): tensors read by saturating ops are Theta(1) at init, and
+                         no computed tensor is lazy. Lower bounds on scales, which the upper-bound variables
+                         cannot express as rows; each is a disjunction over the terms of a max (`Desideratum`),
+                         enforced by case split where the pure order violates it (`_enforce`).
 
 The constraints are linear in the exponents, so this is a linear program, solved
 separately per scaling axis. Each tensor gets auxiliary upper-bound variables for
@@ -46,6 +50,7 @@ from __future__ import annotations
 
 import itertools
 from contextvars import ContextVar
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import reduce
@@ -56,7 +61,7 @@ import numpy as np
 from scipy import sparse
 
 from . import primitives, rules
-from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
+from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Stated, Structure
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .param_geometry import ParamGeometry, param_geometry
@@ -69,6 +74,26 @@ NO_CHANGE = {c: None for c in CHANNELS}
 
 class DerivationError(RuntimeError):
     pass
+
+
+class Infeasible(DerivationError):
+    """No point satisfies the rows (with the pins)."""
+
+
+class Frozen(str):
+    """The reason of an LP row built from the exact forward scales of the previous solve (`ctx.exact`: a norm passes on
+    its input's relative change): its constants are the scales of the tensors at x*, so a rescaling that moves such a
+    tensor's scale is a symmetry of the derivation (`derive` re-solves its fixed point) but changes these rows."""
+
+
+@dataclass(frozen=True)
+class Desideratum:
+    """A requirement beyond stability: at least one of ``alternatives`` holds (each an `Affine` that must be <= 0, as
+    the rows are). A lower bound on the scale of a tensor is a lower bound on a max of terms, which is true as soon
+    as any term attains it; the alternatives are those terms. One alternative is a plain row."""
+    family: str                 # an entry of `assumptions.DESIDERATA`
+    alternatives: tuple[Affine, ...]
+    why: str
 
 
 @dataclass
@@ -108,6 +133,20 @@ class Derivation:
     noise: dict[str, Mono | None] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    # the names of the tensors read through a saturating op, which `degenerate` checks, and (built on first use,
+    # `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
+    reads: tuple[str, ...] = ()
+    enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
+    desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
+    desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def desiderata(self) -> tuple[Desideratum, ...]:
+        """The requirements beyond stability (`Assumptions.desiderata`) over the final solve's LP variables: the LP
+        rows of `uniqueness` are the final solve's; these are what its solutions must also satisfy."""
+        if self.desiderata_built is None:
+            self.desiderata_built = self.desiderata_builder() if self.desiderata_builder else ()
+        return self.desiderata_built
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -132,6 +171,18 @@ class Derivation:
     def vanishing(self) -> dict[str, Mono]:
         """Tensors that go to zero with scale at init (fine for logits, suspicious elsewhere)."""
         return {t: s for t, s in self.forward.items() if s != ONE and s.le(ONE)}
+
+    def degenerate(self) -> dict[str, Mono]:
+        """Tensors read through a saturating op (an op whose rule requires the input to be O(1)) whose init scale
+        is below Theta(1) on some axis: the nonlinearity is linearised there. Entries: the init scale. Empty for a
+        derived parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
+        return {t: self.forward[t] for t in self.reads if not ONE.le(self.forward[t])}
+
+    def unmet(self) -> dict[str, dict]:
+        """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
+        ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated."""
+        found = {"nondegenerate": self.degenerate(), "non_lazy": self.lazy()}
+        return {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
 
     def lazy(self) -> dict[str, Mono | None]:
         """Computed tensors that do not learn: their change per step is small relative to their
@@ -179,17 +230,26 @@ class _LPContext(_Channels):
         self.assumptions = assumptions
         self.known = known   # exact forward scales from the previous solve, by tensor name
         self.rows: list[tuple[Affine, str]] = []   # each row means: expr <= 0
+        # for the op being built: id of each input's scale object -> its tensor, and the tensors its rule requires
+        # to be O(1) (it passes the input's own scale object to `require_le`: a saturating op, `rules._bounded`)
+        self.operands: dict[int, Tensor] = {}
+        self.reads: list[Tensor] = []
+        self.used_known = False        # the rule being built read `exact` (the previous solve's scales)
+        self.frozen = False            # rows being added come from such rules
 
     def le(self, expr, bound: Mono, why: str) -> None:
         if isinstance(expr, Mono):
             expr = Affine(expr)
-        self.rows.append((expr - bound, why))
+        elif bound == ONE and id(expr) in self.operands:
+            self.reads.append(self.operands[id(expr)])
+        self.rows.append((expr - bound, Frozen(why) if self.frozen else why))
 
     require_le = le
 
     def exact(self, op: Op, x):
         # Only an upper bound is known while building the LP; use the scale found by the
         # previous solve (unit at first). derive() iterates this to a fixed point.
+        self.used_known = True
         return self.known.get(op.inputs[0].name, ONE)
 
     def factor(self, op: Op):
@@ -208,8 +268,22 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
     return v
 
 
-def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono]):
+def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
+           with_desiderata: bool = False):
+    """The stability rows (each ``expr <= 0``), the desiderata the assumptions ask for (`Desideratum`; only if
+    ``with_desiderata``: they cost as much as the rows), and the names of the tensors read through a saturating op,
+    for the LP of `_solve`.
+
+    Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
+    tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
+    expression the unit-scale rows use), and its terms otherwise. Its change is the max of the change terms of the
+    op, computed at the inputs' exact forward scales where they exist and at the change bound variables otherwise: a
+    bound variable can sit above the change it bounds, so these rows are a relaxation of the exact requirement
+    (`Derivation.degenerate` / `lazy` check the exact one on the derived point)."""
     ctx = _LPContext(a, known)
+    desiderata: list[Desideratum] = []
+    reads: list[str] = []
+    forward_terms_of: dict[Tensor, list] = {}
     live = {}
     for name, p in graph.params.items():
         mu = Affine.var(Var("mu", name)) if p.trainable else None      # a frozen parameter has no updates
@@ -231,10 +305,20 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         out = op.output
         name = op.param.name if op.param else None
         xs = [fwd[t] for t in op.inputs]
+        ctx.operands, ctx.reads = {id(x): t for t, x in zip(op.inputs, xs)}, []
         forward_terms = rules.forward(op, xs, live.get(name), ctx)
+        forward_terms_of[out] = forward_terms
         exact_inputs = [exact[t] for t in op.inputs]
         exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
         exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
+        for t in dict.fromkeys(ctx.reads):
+            if t.producer is None:
+                continue                      # a graph input has scale exactly 1
+            reads.append(t.name)
+            init = [exact[t]] if exact[t] is not None else forward_terms_of[t]
+            if with_desiderata and "nondegenerate" in a.desiderata and init:
+                desiderata.append(Desideratum("nondegenerate", tuple(Affine(ONE) - term for term in init),
+                                              f"{t.name} is Theta(1) at init (read by {out.name})"))
         if out in graph.unit_tensors:
             # "Exactly unit" is also a lower bound, which upper-bound variables cannot express.
             # Use the exact expression when there is one, else the previous solve's exact scales.
@@ -242,11 +326,24 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                 fallback = rules.forward(op, [known.get(t.name, x) for t, x in zip(op.inputs, xs)], live.get(name), ctx)
                 if len(fallback) != 1:
                     raise DerivationError(f"unit scale of {out.name} needs a single-term forward rule")
+                ctx.frozen = True               # built from the previous solve's scales
                 ctx.le(-fallback[0], ONE, f"{out.name} is exactly unit scale at init")
+                ctx.frozen = False
             else:
                 ctx.le(-exact[out], ONE, f"{out.name} is exactly unit scale at init")
         fwd[out] = _bound_var(ctx, forward_terms, Var("F", out.name), f"{out.name} is O(1) at init")
+        ctx.used_known = False
         terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
+        ctx.frozen = ctx.used_known
+        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op):
+            scratch = _LPContext(a, known)
+            at_exact = terms if None in exact_inputs else _delta_terms(
+                op, exact_inputs, change, live.get(name), frozen.get(name), scratch)
+            own = at_exact[Channel.SHARED] + at_exact[Channel.LOCAL] or at_exact[Channel.PROP]
+            init = [exact[out]] if exact[out] is not None else forward_terms
+            for f in init if own else ():
+                desiderata.append(Desideratum("non_lazy", tuple(Affine(ONE) + f - o for o in own),
+                                              f"{out.name}'s own change is not below its init scale"))
 
         if _in_stream(op):
             stream = graph.stream_of(out).name
@@ -258,6 +355,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         else:
             change[out] = {c: _bound_var(ctx, terms[c], Var("D" + c, out.name), f"{out.name} changes by O(1) per step")
                            for c in CHANNELS}
+        ctx.frozen = False
         if noisy:
             scales = [fwd[out]] + [change[out][c] for c in CHANNELS if change[out][c] is not None]
             trained[out] = _bound_var(ctx, scales, Var("T", out.name), f"{out.name} is O(1) in training")
@@ -274,7 +372,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     noise[out][c] = N
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
-    return ctx.rows
+    return ctx.rows, tuple(desiderata), tuple(reads)
 
 
 def _noise_channels(graph: Graph) -> tuple:
@@ -376,34 +474,41 @@ _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
-                pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
+                pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...] = ()) -> dict[Var, Fraction]:
     """Maximise lexicographically as ``axis`` grows, or several axes grow together at the given
-    rates (log-sizes proportional to them).
+    rates (log-sizes proportional to them). With ``desiderata`` the maximum is over the points that also satisfy each
+    of them (`_enforce`).
 
     Within one `derive` call, a solve whose inputs equal an earlier one's (`derive` solves, then solves the same
     problem again with ``couplings=True``) returns that solution: the key is the exact content of every input (rows,
-    variables, order, axis, pins: frozen dataclasses of Fractions), so a hit is the same LP, and a copy is returned
-    (callers add entries to the solution). The memo lives for the one `derive` call (`_solve_memo`); outside
+    variables, order, axis, pins, desiderata: frozen dataclasses of Fractions), so a hit is the same LP, and a copy is
+    returned (callers add entries to the solution). The memo lives for the one `derive` call (`_solve_memo`); outside
     `derive`, nothing is remembered.
     """
+    def run() -> dict[Var, Fraction]:
+        if desiderata:
+            return _enforce(rows, variables, order, axis, pinned, desiderata)
+        return _lexicographic_max(rows, variables, order, axis, pinned)
+
     memo = _solve_memo.get()
     if memo is None:
-        return _lexicographic_max(rows, variables, order, axis, pinned)
+        return run()
     key = (tuple(expr for expr, _ in rows), tuple(variables), tuple(order),
-           axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()))
+           axis if isinstance(axis, str) else tuple(sorted(axis.items())), tuple(pinned.items()), desiderata)
     if key not in memo:
-        memo[key] = _lexicographic_max(rows, variables, order, axis, pinned)
+        memo[key] = run()
     return dict(memo[key])
 
 
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
-                       pinned: dict[Var, Fraction]) -> dict[Var, Fraction]:
+                       pinned: dict[Var, Fraction], point: list | None = None) -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`.
 
     One LP per ordered variable over the same constraints (about two nonzeros per row): one persistent HiGHS model
     (`highspy`) is built per call, and between solves only the objective changes (one column) and the solved variable's
     bounds are fixed, so each solve restarts from the previous basis. (Through scipy's `linprog` / `milp` every solve
-    re-marshals the whole model, which was most of the time.)"""
+    re-marshals the whole model, which was most of the time.) ``point``: a list that receives the last solve's
+    values of all variables (the bound variables included), for the checks of `_enforce`."""
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
@@ -442,11 +547,68 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         if status == highspy.HighsModelStatus.kUnbounded:
             raise DerivationError(f"[{axis}] {v} is unbounded: it does not affect any constrained tensor")
         if status != highspy.HighsModelStatus.kOptimal:
-            raise DerivationError(f"[{axis}] no stable parameterization exists: {model.modelStatusToString(status)}")
+            raise Infeasible(f"[{axis}] no stable parameterization exists: {model.modelStatusToString(status)}")
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
+        if point is not None:
+            point[:] = list(model.getSolution().col_value)
         model.changeColBounds(i, float(value), float(value))
     return solution
+
+
+MAX_CASES = 500       # LP solves a desideratum case split may spend (`_enforce`) before giving up
+
+
+def _holds(desideratum: Desideratum, variables: list[Var], point: list, axis) -> bool:
+    """Whether some alternative of the desideratum holds at ``point`` (values of ``variables``), along ``axis``."""
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+    index = {v: i for i, v in enumerate(variables)}
+    for alt in desideratum.alternatives:
+        const = float(sum(w * alt.const.get(a) for a, w in weights.items()))
+        if const + sum(float(c) * point[index[v]] for v, c in alt.coeffs) <= 1e-9:
+            return True
+    return False
+
+
+def _enforce(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
+             pinned: dict[Var, Fraction], desiderata: tuple[Desideratum, ...]) -> dict[Var, Fraction]:
+    """The lexicographic maximum over the rows and the desiderata (at least one alternative of each holds).
+
+    The feasible set is a union of polyhedra, one per choice of alternatives, and the lexicographic maximum over a
+    union is the lexicographically largest of the maxima over the pieces. So: solve over the rows with the
+    single-alternative desiderata as rows; if some other desideratum has no alternative holding at the solution, split
+    on it (one subproblem per alternative, each a row) and keep the lexicographically largest feasible result.
+
+    The alternatives read the LP's bound variables where no exact expression exists, so the set is a relaxation of the
+    exact requirement: its maximum is the exact one only if it satisfies the exact check (`_violates`), which the
+    caller makes."""
+    return _split(rows, variables, order, axis, pinned, list(desiderata), [MAX_CASES])
+
+
+def _split(rows, variables, order, axis, pinned, pending: list[Desideratum], budget: list[int]):
+    plain = [(d.alternatives[0], d.why) for d in pending if len(d.alternatives) == 1]
+    choices = [d for d in pending if len(d.alternatives) > 1]
+    budget[0] -= 1
+    if budget[0] < 0:
+        raise DerivationError("the case split over the desiderata's alternatives is too large")
+    point: list = []
+    solution = _lexicographic_max(rows + plain, variables, order, axis, pinned, point)
+    split = next((d for d in choices if not _holds(d, variables, point, axis)), None)
+    if split is None:
+        return solution
+    rest = [d for d in choices if d is not split]
+    best = None
+    for alt in split.alternatives:
+        try:
+            result = _split(rows + plain + [(alt, split.why)], variables, order, axis, pinned, rest, budget)
+        except Infeasible:
+            continue
+        key = [result[v] for v in order if v not in pinned]
+        if best is None or key > best[0]:
+            best = (key, result)
+    if best is None:
+        raise Infeasible(f"[{axis}] no alternative of the desideratum '{split.why}' is attainable")
+    return best[1]
 
 
 def _run(model: highspy.Highs) -> highspy.HighsModelStatus:
@@ -654,7 +816,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows = _build(graph, assumptions, known, zero, grown)
+    rows, _, reads = _build(graph, assumptions, known, zero, grown)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
@@ -702,14 +864,43 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         factors = {op.output.name: Mono.from_dict(solution[Var("alpha", op.output.name)]) for op in g.free_scales}
         return evaluate(g, solved, a, factors)
 
+    def violated(d: Derivation, weights: dict[str, Fraction]) -> bool:
+        return _violates(d, reads, assumptions, weights)
+
+    # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
+    # Such an axis is solved again with them (`_enforce`), and the new solution kept only if it satisfies them exactly
+    # (a relaxation's maximum need not): so a derivation the order already makes nondegenerate and non-lazy is the
+    # order's, unchanged, and where nothing better is found the order's solution stays and `Derivation.unmet` says
+    # which desideratum it violates.
+    mode = {axis: "order" for axis in axes}      # "order" -> "enforced" -> "rejected"
+    wanted: list = []
+
+    def desiderata() -> tuple[Desideratum, ...]:
+        if not wanted:
+            wanted.append(_build(graph, assumptions, known, zero, grown, True)[1])
+        return wanted[0]
+
+    def attempt(axis) -> dict[Var, Fraction]:
+        try:
+            return _solve_axis(rows, variables, order, axis, pins(axis), desiderata() if mode[axis] == "enforced" else ())
+        except DerivationError:
+            if mode[axis] != "enforced":
+                raise
+            mode[axis] = "rejected"
+            return _solve_axis(rows, variables, order, axis, pins(axis))
+
     # a stream's maximised change (`_objective_order`) is an upper bound its own update terms need not attain (e.g.
     # nothing in its blocks is trained): lower it to the attained change, or stop maximising it if it has none
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         for axis in axes:
-            for v, x in _solve_axis(rows, variables, order, axis, pins(axis)).items():
+            for v, x in attempt(axis).items():
                 values[v][axis] = x
         derivation = evaluate_at(values)
         lowered = False
+        for axis in axes:
+            if assumptions.desiderata and mode[axis] != "rejected" and violated(derivation, {axis: Fraction(1)}):
+                mode[axis] = "enforced" if mode[axis] == "order" else "rejected"
+                lowered = True
         for v in [v for v in order if v.kind == "S"]:
             change = derivation.delta.get(v.owner)
             if change is None:
@@ -724,11 +915,15 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             break
     else:
         raise DerivationError("stream changes did not settle at their attained values")
+    derivation.reads = reads
+    derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
+    derivation.desiderata_builder = lambda: desiderata()
     if not couplings:
         return derivation
     for name, r in derivation.params.items():
         values[Var("grad", name)] = dict(r.grad.powers)
-    envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at)
+    envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
+                                    desiderata if assumptions.desiderata else None, violated)
     # Report envelope rules where the per-axis monomial is only a conservative product. Stability
     # was checked with the product; the envelope is at least as large on every combination of axes,
     # and each of its sampled directions was solved (hence feasible) as a whole.
@@ -756,7 +951,28 @@ def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
     return sorted(rays)
 
 
-def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at):
+def _violates(d: Derivation, reads: tuple[str, ...], a: Assumptions, weights: dict[str, Fraction]) -> bool:
+    """Whether the evaluated derivation ``d`` violates an enabled desideratum (`Assumptions.desiderata`) along
+    ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
+    def at(m: Mono) -> Fraction:
+        return sum((w * m.get(axis) for axis, w in weights.items()), Fraction(0))
+
+    if "nondegenerate" in a.desiderata and any(at(d.forward[t]) < 0 for t in reads):
+        return True
+    if "non_lazy" in a.desiderata:
+        for t in d.graph.tensors.values():
+            if t.producer is None or _in_stream(t.producer):
+                continue
+            total, own = d.delta[t.name], d.own[t.name]
+            if total is None:
+                continue
+            natural = min(at(d.forward[t.name]), Fraction(0))
+            if at(total) < natural or (own is not None and at(own) < natural):
+                return True
+    return False
+
+
+def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, desiderata=None, violated=None):
     """Learning-rate, multiplier and gradient rules that are not a single power law.
 
     The optimal exponent of a variable, as a function of how fast the axes grow (log-size rates
@@ -782,6 +998,14 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at):
     def solve(w):
         solution = _solve_axis(rows, variables, order, w, pins(w))
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
+        if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
+            try:
+                enforced = _solve_axis(rows, variables, order, w, pins(w), desiderata())
+                e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
+                if not violated(e, {"t": Fraction(1)}):
+                    solution, d = enforced, e
+            except DerivationError:
+                pass
         for name in graph.params:
             solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
         return solution
