@@ -147,11 +147,11 @@ class Residual(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, scaled
+        from ..step_constants import StepRule, scaled, sum_kurtosis
         if _normalized(op):
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
         a = sc.ctx.factor(op)
-        return StepRule(lambda g: (g, scaled(g, abs(a))))                  # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
+        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], scaled(xs[1], a)))                  # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its

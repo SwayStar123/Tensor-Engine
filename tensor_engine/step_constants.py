@@ -25,8 +25,8 @@ backward signals are Gaussian with the predicted second moments (the width limit
 signal at a use is independent of its forward input (gradient independence); (3) the K uses of a weight are independent
 and of equal strength: no cross-position correlation of inputs or backward signals (the engine's P_eff = K; correlated
 uses give a smaller effective K, `AdamPositions`); (4) attention scores are i.i.d. Gaussian across keys with the RMS the
-forward pass predicts; (5) Muon on K uses with K below min(rows, cols) has K equal singular values, above it the
-Marchenko-Pastur spectrum of an i.i.d. matrix (random matrix theory, not proved here); (6) the damping eps is negligible
+forward pass predicts; (5) Muon's gain needs the gradient's singular values: those of one fixed-seed draw of the Gaussian ensemble of its law
+(random matrix theory, not proved here; exact for one use); (6) the damping eps is negligible
 against the gradient (Adam is its sign at step 1).
 """
 from __future__ import annotations
@@ -57,10 +57,11 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Stat:
     """A tensor's statistics at init, over its entries and positions: RMS, cross-position correlation (as
-    `Primitive.predict`) and mean absolute value."""
+    `Primitive.predict`), mean absolute value and kurtosis (fourth moment over squared second moment)."""
     rms: float
     rho: float = 0.0
     abs_mean: float | None = None
+    kurt: float = 3.0           # E x^4 / (E x^2)^2: 3 for a Gaussian; a Gamma-matched energy needs it (`gamma_root`)
 
     @property
     def abs(self) -> float:
@@ -73,9 +74,36 @@ def gaussian(ms: float) -> Stat:
     return Stat(math.sqrt(max(ms, 0.0)))
 
 
+def sum_kurtosis(a: Stat, b: Stat) -> float:
+    """The kurtosis of a sum of independent tensors (odd cross moments dropped: both read as symmetric): (m4_a + 6 ms_a ms_b +
+    m4_b) / (ms_a + ms_b)^2."""
+    ma, mb = a.rms ** 2, b.rms ** 2
+    return (a.kurt * ma ** 2 + 6 * ma * mb + b.kurt * mb ** 2) / (ma + mb) ** 2 if ma + mb > 0 else 3.0
+
+
 def scaled(stat: Stat, factor: float) -> Stat:
-    """``stat`` times a constant factor: RMS and mean absolute value both scale."""
-    return Stat(abs(factor) * stat.rms, stat.rho, abs(factor) * stat.abs)
+    """``stat`` times a constant factor: RMS and mean absolute value scale, the kurtosis does not."""
+    return Stat(abs(factor) * stat.rms, stat.rho, abs(factor) * stat.abs, stat.kurt)
+
+
+def gamma_root_var(k: float, nu: float) -> float:
+    """E sqrt(Sum_{u <= k} w_u) for k i.i.d. positive unit-mean energies w of variance ``nu``: Gamma-matched (shape k / nu, scale
+    nu), sqrt(nu) Gamma(shape + 1/2) / Gamma(shape); sqrt(k) for nu = 0, the chi mean (claim `step_norm_mean`) for
+    nu = 2 (a squared standard Gaussian)."""
+    if nu <= 1e-12:
+        return math.sqrt(k)
+    if abs(nu - 2.0) < 1e-12:
+        return chi_mean(k)
+    shape = k / nu
+    return math.sqrt(nu) * math.exp(math.lgamma(shape + 0.5) - math.lgamma(shape))
+
+
+def gamma_root(k: float, rms: float, kurt: float) -> float:
+    """E sqrt(Sum_{u <= k} z_u^2) for k i.i.d. entries z of RMS ``rms`` and kurtosis ``kurt``: the energy's mean k ms and variance
+    k (kurt - 1) ms^2 are matched by a Gamma law (shape k / (kurt - 1), scale (kurt - 1) ms), whose root mean is
+    sqrt(scale) Gamma(shape + 1/2) / Gamma(shape). For a Gaussian (kurt 3) this IS the chi mean of claim `step_norm_mean`; a
+    heavier-tailed entry (a gelu output: kurtosis 7) has a smaller root mean (measured: within 0.5% at k = 8, Gaussian 7% high)."""
+    return rms * gamma_root_var(k, kurt - 1.0)
 
 
 @dataclass(frozen=True)
@@ -90,35 +118,47 @@ class Column:
 
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
-    """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and
-    E sqrt(X) = E|x| for one use, rms times the chi mean for K (claim `step_norm_mean`)."""
-    root = x.abs if uses == 1 else x.rms * chi_mean(uses)
+    """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and E sqrt(X) = E|x| for
+    one use, the Gamma-matched root mean for K >= 2 (`gamma_root`; the chi mean of claim `step_norm_mean` for a Gaussian)."""
+    root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt)
     return (Column(n, uses * x.rms ** 2, root),)
 
 
-def lookup_columns(counts: Sequence[float]) -> tuple[Column, ...]:
+def sum_root(c: int, delta: Stat) -> float:
+    """E|Sum of c i.i.d. entries of the backward signal delta| / (sqrt(2/pi) sigma): the column root of a lookup's column that
+    c positions select (its input is the constant 1, so the gradient entry is a plain sum of c signals): 0 for none; the
+    exact mean absolute value for one (claim `step_first_order_gain`); sqrt(c) for several, with the first Edgeworth
+    correction for the signals' kurtosis, 1 - (kurtosis - 3) / (24 c) (a sum of c i.i.d. symmetric terms), clipped to [1/2, 3/2]."""
+    if c == 0:
+        return 0.0
+    if c == 1:
+        return delta.abs / (sign_mean() * delta.rms)
+    return math.sqrt(c) * min(1.5, max(0.5, 1.0 - (delta.kurt - 3.0) / (24.0 * c)))
+
+
+def lookup_columns(counts: Sequence[float], delta: Stat) -> tuple[Column, ...]:
     """The columns of a one-hot input: column j has energy equal to the number of positions that select it."""
     counts = np.asarray(counts, dtype=float)
-    return tuple(Column(1, float(c), math.sqrt(c), 1.0 if c > 0 else 0.0) for c in counts)
+    return tuple(Column(1, float(c), sum_root(int(round(c)), delta), 1.0 if c > 0 else 0.0) for c in counts)
 
 
-def uniform_token_columns(n: int, uses: float) -> tuple[Column, ...]:
+def _binomial_column(n: float, k: int, p: float, delta: Stat) -> Column:
+    pmf = np.exp(_log_binom_pmf(k, p))
+    root = float(sum(pmf[c] * sum_root(c, delta) for c in range(k + 1)))
+    return Column(n, k * p, root, 1.0 - float(pmf[0]))
+
+
+def uniform_token_columns(n: int, uses: float, delta: Stat) -> tuple[Column, ...]:
     """The columns of one-hot inputs drawn uniformly over n values at ``uses`` positions: the count of a column is
-    Binomial(K, 1/n), E X = K / n and E sqrt(X) = E sqrt(count) (exact, summed over the binomial)."""
-    k = int(round(uses))
-    pmf = np.exp(_log_binom_pmf(k, 1.0 / n))
-    return (Column(n, k / n, float(np.sum(pmf * np.sqrt(np.arange(k + 1)))), 1.0 - float(pmf[0])),)
+    Binomial(K, 1/n), E X = K / n, and the root is the expectation of `sum_root` over the binomial."""
+    return (_binomial_column(n, int(round(uses)), 1.0 / n, delta),)
 
 
-def token_columns(probs: Sequence[float], uses: float) -> tuple[Column, ...]:
+def token_columns(probs: Sequence[float], uses: float, delta: Stat) -> tuple[Column, ...]:
     """The columns of one-hot inputs drawn with unigram probabilities ``probs`` at ``uses`` positions: column j's count is
     Binomial(K, p_j)."""
     k = int(round(uses))
-    out = []
-    for p in probs:
-        pmf = np.exp(_log_binom_pmf(k, float(p)))
-        out.append(Column(1, k * float(p), float(np.sum(pmf * np.sqrt(np.arange(k + 1)))), 1.0 - float(pmf[0])))
-    return tuple(out)
+    return tuple(_binomial_column(1, k, float(p), delta) for p in probs)
 
 
 def _log_binom_pmf(k: int, p: float) -> np.ndarray:
@@ -142,22 +182,23 @@ class GradientLaw:
 
     ``rows``: m outputs of the matrix (or the coordinates of a vector parameter); ``columns``: the inputs' energies
     (`Column`; a vector parameter has one column holding its own coordinate's energy); ``multiplier``: k, the fused
-    factor times the forward multiplier; ``delta_ms``, ``delta_abs``: the backward signal's mean square and mean absolute
-    value per use at the outputs (``delta_abs`` is the sign gain's factor for ONE use, where G_ij = k delta_i x_j is a product
-    of independent entries; for K >= 2 the sum over uses is Gaussian given the inputs and only ``delta_ms`` enters);
-    ``uses``: K; ``matrix``: whether the transform sees a rows x cols matrix (False: an elementwise vector parameter);
-    ``x_ms``: the input's mean square (dense inputs, for the rank of the gradient); ``stored_std``: the stored weight's init
-    entry std (a normalised sphere's radius is ||W||_F = stored_std sqrt(numel))."""
+    factor times the forward multiplier; ``delta``: the backward signal's statistics per use at the outputs; ``uses``: K;
+    ``matrix``: whether the transform sees a rows x cols matrix (False: an elementwise vector parameter); ``x``: the
+    input's statistics when it is a dense random tensor (None: a one-hot lookup or a constant); ``stored_std``: the stored
+    weight's init entry std (a normalised sphere's radius is ||W||_F = stored_std sqrt(numel))."""
     rows: int
     columns: tuple[Column, ...]
     multiplier: float
-    delta_ms: float
-    delta_abs: float
+    delta: Stat
     uses: float
     matrix: bool = True
-    x_ms: float = 1.0
+    x: Stat | None = None
     stored_std: float = 0.0
     dense: bool = True
+
+    @property
+    def delta_ms(self) -> float:
+        return self.delta.rms ** 2
 
     @property
     def cols(self) -> float:
@@ -173,11 +214,21 @@ class GradientLaw:
         return self.stored_std * math.sqrt(self.numel)
 
     def grad_l1(self) -> float:
-        """E ||G||_1 = m |k| sigma sqrt(2/pi) Sum_j E sqrt(X_j) for K >= 2 uses (claim `step_gain_gaussian`: Gaussian
-        backward signals); for one use G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors, claim
-        `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1)."""
-        per_row = self.delta_abs if self.uses == 1 else sign_mean() * math.sqrt(self.delta_ms)
-        return self.rows * abs(self.multiplier) * per_row * sum(c.count * c.root for c in self.columns)
+        """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
+        `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
+        Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
+        energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
+        whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
+        and sqrt(K) for a constant input; a lookup's inputs are the given counts and the roots carry the signals' law
+        (`sum_root`; claim `step_gain_gaussian`)."""
+        k, d, x = abs(self.multiplier), self.delta, self.x
+        columns = sum(c.count * c.root for c in self.columns)
+        if x is None:
+            return self.rows * k * sign_mean() * d.rms * columns
+        if self.uses == 1:
+            return self.rows * k * d.abs * columns
+        nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
+        return self.rows * self.cols * k * sign_mean() * d.rms * x.rms * gamma_root_var(self.uses, nu)
 
     def grad_f2(self) -> float:
         """E ||G||_F^2 = m k^2 sigma^2 Sum_j E X_j (claim `step_gain_gaussian`)."""
@@ -204,12 +255,13 @@ class StepResponse:
 class StepRule:
     """What one op contributes to the first step's coefficients, from its inputs' statistics (`Primitive.first_step`).
 
-    ``abs_mean``: E|y| of its output when it is not that of a Gaussian of the predicted RMS. ``backward``: the mean
-    square of its output's gradient -> that of each input's gradient. ``gradient``: the same -> the law of its parameter's
-    summed gradient (None for an op without a parameter)."""
-    backward: Callable[[float], Sequence[float]]
+    ``abs_mean`` and ``kurt``: E|y| and the kurtosis of its output where they are not a Gaussian's of the predicted RMS.
+    ``backward``: the statistics of its output's gradient -> those of each input's gradient. ``gradient``: the same -> the
+    law of its parameter's summed gradient (None for an op without a parameter)."""
+    backward: Callable[[Stat], Sequence[Stat]]
     abs_mean: float | None = None
-    gradient: Callable[[float], GradientLaw] | None = None
+    gradient: Callable[[Stat], GradientLaw] | None = None
+    kurt: float = 3.0
 
 
 @dataclass
@@ -225,19 +277,19 @@ class StepContext:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
         return float(self.batch * self.seq_len)
 
-    def lookup_columns(self, tensor, uses: float) -> tuple[Column, ...]:
+    def lookup_columns(self, tensor, uses: float, delta: Stat) -> tuple[Column, ...]:
         """The columns of a one-hot input tensor read by a lookup (`GradientLaw`): its encoding gives which index each position
         selects (tokens: i.i.d. over the unigram law, uniform by default; the position index: each of the first
         ``seq_len`` indices once per sequence)."""
         n = self.ctx.numel(tensor.dims)
         if tensor.encoding == "position_index":
             used = min(self.seq_len, n)
-            return (Column(used, float(self.batch), math.sqrt(self.batch)), Column(n - used, 0.0, 0.0, 0.0))
+            return (Column(used, float(self.batch), sum_root(self.batch, delta)), Column(n - used, 0.0, 0.0, 0.0))
         if self.token_probs is not None:
             if len(self.token_probs) != n:
                 raise ValueError(f"token_probs has {len(self.token_probs)} entries for an input of size {n}")
-            return token_columns(self.token_probs, uses)
-        return uniform_token_columns(n, uses)
+            return token_columns(self.token_probs, uses, delta)
+        return uniform_token_columns(n, uses, delta)
 
 
 # ----- the transforms' first steps ------------------------------------------------------------------------------------
@@ -251,38 +303,31 @@ def ns_iterate(steps: int, t: float) -> float:
     return t
 
 
-def marchenko_pastur_singular_values(rows: int, cols: int, count: int = 4096) -> np.ndarray:
-    """Quantiles of the singular values of a rows x cols matrix with i.i.d. unit-variance entries / sqrt(rows cols) ...
-    scaled so that the mean square singular value is 1 over min(rows, cols) values: s^2 follows the Marchenko-Pastur law with
-    ratio c = min / max (support [(1 - sqrt c)^2, (1 + sqrt c)^2], mean 1), evaluated at ``count`` equally spaced
-    quantiles."""
-    c = min(rows, cols) / max(rows, cols)
-    lo, hi = (1 - math.sqrt(c)) ** 2, (1 + math.sqrt(c)) ** 2
-    x = np.linspace(lo, hi, 20001)[1:-1]
-    density = np.sqrt(np.maximum((hi - x) * (x - lo), 0.0)) / (2 * math.pi * c * x)
-    cdf = np.cumsum(density) * (x[1] - x[0])
-    cdf /= cdf[-1]
-    q = (np.arange(count) + 0.5) / count
-    return np.sqrt(np.interp(q, cdf, x))
-
-
 def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
-    """Muon's first step on a gradient of K uses (assumption 5 of the module): the gradient's singular values s_j and the
-    executed quintic's p^steps(s_j / ||G||_F) give <G, NS(G)> = Sum_j s_j p(t_j) and ||NS(G)||_F^2 = Sum_j p(t_j)^2.
-    One singular value (a rank-one gradient: one use, or one selected column): s = ||G||_F, t = 1 (claim
-    `step_first_order_gain`: p^5(1) = 0.6964). K < min(rows, cols) uses of a dense input: K equal singular values
-    (orthogonal rank-one terms). Otherwise the singular values of an i.i.d. Gaussian rows x (active columns) matrix
-    (Marchenko-Pastur), with the columns' mean energy."""
-    m, n, k = law.rows, law.active_cols(), law.uses
+    """Muon's first step on a gradient of K uses: the gradient's singular values s_j go through the executed quintic, so
+    <G, NS(G)> = Sum_j s_j p^steps(t_j) and ||NS(G)||_F^2 = Sum_j p^steps(t_j)^2 with t_j = s_j / ||G||_F (claim
+    `newton_schulz_spectral`; one use is rank one, t = 1, p^5(1) = 0.6964: claim `step_first_order_gain`). p^5 is not
+    monotone (it oscillates between 0.6 and 1.2), so the spectrum's spread matters, not only its mean: the singular values
+    are those of one fixed-seed draw from the assumed ensemble, G = k Delta X^T with Delta (rows x K) i.i.d. N(0, sigma^2) and X
+    (cols x K) i.i.d. with the input's RMS (a lookup: the active columns with their energies), rescaled to the predicted
+    ||G||_F (random matrix theory: the draw's spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved)."""
+    k, m = int(round(law.uses)), law.rows
+    rng = np.random.default_rng(0)
     frob = math.sqrt(law.grad_f2())
-    r = int(min(m, round(n)))
-    if r <= 1 or (law.dense and k < r):             # equal singular values: rank one, or K orthogonal rank-one terms
-        kk = 1.0 if r <= 1 else k
-        p = ns_iterate(steps, 1.0 / math.sqrt(kk))
-        return StepResponse(frob * math.sqrt(kk) * p, math.sqrt(kk) * abs(p))
-    s = marchenko_pastur_singular_values(m, int(round(n))) * frob / math.sqrt(r)       # mean-square s_j = frob^2 / r
-    p = np.array([ns_iterate(steps, float(x)) for x in s / frob])
-    return StepResponse(float(r * np.mean(s * p)), math.sqrt(float(r * np.mean(p ** 2))))
+    if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
+        cols = [c for c in law.columns for _ in range(int(round(c.count * c.active)))]
+        if not cols:
+            return StepResponse(0.0, 0.0)
+        scale = np.sqrt(np.array([c.energy / c.active for c in cols]))
+        g = rng.standard_normal((m, len(cols))) * scale
+    elif k > 8 * max(m, int(law.cols)):                  # many uses: the sum is an i.i.d. Gaussian matrix
+        g = rng.standard_normal((m, int(law.cols)))
+    else:
+        g = rng.standard_normal((m, k)) @ rng.standard_normal((int(law.cols), k)).T
+    s = np.linalg.svd(g, compute_uv=False)
+    s = s * (frob / np.linalg.norm(s))
+    p = np.array([ns_iterate(steps, float(t)) for t in s / frob])
+    return StepResponse(float(np.sum(s * p)), math.sqrt(float(np.sum(p ** 2))))
 
 
 def default_first_step(transform, law: GradientLaw) -> StepResponse:
@@ -371,7 +416,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         rule = of(op).first_step(op, xs, y, sc)
-        stat = Stat(y[0], y[1], rule.abs_mean)
+        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt)
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -381,7 +426,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
         classes = ctx.numel(t.dims)
         ms = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms) / batch ** 2
         # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
-        grads[state[t]].append(Stat(math.sqrt(ms), 0.0, 2 * (classes - 1) / classes ** 2 / batch))
+        grads[state[t]].append(_loss_stat(classes, ms, batch))
         loss_ms += ms * classes
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
@@ -410,6 +455,15 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len)
 
 
+def _loss_stat(classes: int, ms: float, batch: int) -> Stat:
+    """The cross-entropy gradient's entries (p - onehot(y)) / batch at a uniform p: 1 - 1/V w.p. 1/V and -1/V otherwise (mean
+    |.| 2 (V - 1) / V^2, claim `cross_entropy_uniform_gradient`); its kurtosis is that of this two-point law."""
+    v = classes
+    m2 = ((1 - 1 / v) ** 2 / v + (1 - 1 / v) / v ** 2)
+    m4 = ((1 - 1 / v) ** 4 / v + (1 - 1 / v) / v ** 4)
+    return Stat(math.sqrt(ms), 0.0, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2)
+
+
 def _total(parts: list[Stat]) -> Stat:
     """The gradient of a tensor read by several ops: uncorrelated paths add in mean square (a single path keeps its mean absolute
     value, several are read as Gaussian)."""
@@ -425,4 +479,4 @@ def _input_stat(t, ctx) -> Stat:
     per position (mean absolute value 1 over that entry)."""
     from . import torch_ops as ops
     rms, rho = ops.ENCODINGS[t.encoding].moments(ctx.numel(t.dims), None)
-    return Stat(rms, rho, rms)
+    return Stat(rms, rho, rms, 1.0)

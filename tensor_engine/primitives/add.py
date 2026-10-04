@@ -57,8 +57,8 @@ class Add(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        return StepRule(lambda g: (g, g))                          # claims.ADD_BACKWARD
+        from ..step_constants import StepRule, sum_kurtosis
+        return StepRule(lambda g: (g, g), kurt=sum_kurtosis(xs[0], xs[1]))     # claims.ADD_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

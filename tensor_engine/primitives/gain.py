@@ -81,9 +81,8 @@ class Gain(Primitive):
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op), g.rms ** 2, g.abs, uses, False,
-                               x.rms ** 2)
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient)    # claims.GAIN_BACKWARD
+            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op), g, uses, False, x)
+        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),

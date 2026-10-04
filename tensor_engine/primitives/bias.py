@@ -69,14 +69,15 @@ class Bias(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Column, GradientLaw, StepRule
+        from ..step_constants import Column, GradientLaw, Stat, StepRule
         ctx, p = sc.ctx, op.param
         rows = ctx.numel(p.shape)
         uses = sc.uses(op) * ctx.numel(op.output.dims) / rows       # the bias sums its gradient over its copies too
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
-            return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g.rms ** 2, g.abs, uses, False, 1.0)
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient)      # claims.ADD_BACKWARD
+            return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False,
+                               Stat(1.0, 0.0, 1.0, 1.0))
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt)      # claims.ADD_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], model.param(op, layer), name)

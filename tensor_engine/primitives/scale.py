@@ -68,7 +68,7 @@ class Scale(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule, scaled
         f = sc.ctx.factor(op)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs)
+        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(xs[0], model.factor(op), name)

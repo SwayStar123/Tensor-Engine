@@ -252,3 +252,21 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
         return 0.0
     f, h = ACTIVATIONS[fn], 1e-5
     return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)), feature=1.0 / r)
+
+
+def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
+    """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the identity)."""
+    r = abs(input_rms)
+    f = ACTIVATIONS[fn]
+    m2 = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r)
+    return gaussian_mean(lambda z: f(r * z) ** 4, feature=1.0 / r) / m2 ** 2 if m2 > 0 else 3.0
+
+
+def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
+    """E fn'(x)^4 / (E fn'(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis factor a gradient picks up passing back through
+    an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2)."""
+    r = abs(input_rms)
+    f, h = ACTIVATIONS[fn], 1e-5
+    d = lambda z: (f(r * z + h) - f(r * z - h)) / (2 * h)  # noqa: E731
+    m2 = gaussian_mean(lambda z: d(z) ** 2, feature=1.0 / r)
+    return gaussian_mean(lambda z: d(z) ** 4, feature=1.0 / r) / m2 ** 2 if m2 > 0 else 1.0
