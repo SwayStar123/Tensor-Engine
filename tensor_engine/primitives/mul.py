@@ -62,12 +62,23 @@ class Mul(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import Stat, StepRule
+        from dataclasses import replace
+
+        from ..step_constants import StepRule
+        from ..use_kernels import Uses, mean_offdiagonal
         a, b = xs
+        ua, ub = sc.uses_of(a), sc.uses_of(b)
+        # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
+        out = Uses(ua.within * ub.within, ua.across * ub.across)
+
+        def other(g, x, ux):                # the gradient of one factor: g times the other
+            gu = sc.uses_of(g)
+            within, across = gu.within * ux.within, gu.across * ux.across
+            return replace(g, rms=g.rms * x.rms, abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt, rho=mean_offdiagonal(within),
+                           rho_across=across, uses=Uses(within, across), share=g.share * sc.pair_correlation(x),
+                           rows_sum_zero=False)
         # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|
-        return StepRule(lambda g: (Stat(g.rms * b.rms, 0.0, g.abs * b.abs, g.kurt * b.kurt),
-                                   Stat(g.rms * a.rms, 0.0, g.abs * a.abs, g.kurt * a.kurt)),
-                        abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt)
+        return StepRule(lambda g: (other(g, b, ub), other(g, a, ua)), abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)

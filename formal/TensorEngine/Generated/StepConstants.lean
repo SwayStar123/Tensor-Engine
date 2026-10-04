@@ -97,4 +97,27 @@ def softmax_backward_second_moment_identity : Prop :=
       = σ ^ 2 * (Ops.causalSoftmaxRow q s k) ^ 2 *
           (1 - 2 * Ops.causalSoftmaxRow q s k + ∑ j, (Ops.causalSoftmaxRow q s j) ^ 2)
 
+/-- The change of a logit by a step of a weight with m rows used at K positions, exactly, in the positions model of `positions_sign_action` (T3). Row i has backward signals g_i (a vector over the K positions, any, with w_i = Var G_i != 0), the K positions' inputs at coordinate j are linear images of independent standard Gaussians (covariance S = A A^T across positions, coordinates independent), the Jacobian entries J_i from the row's output to a logit are any reals, and s is the step function (|s| <= 1: the sign, Adam's damped first step). The change of the logit at position q is Sum_j Sum_i J_i x_qj s(G_ij). (1) Its second moment is EXACTLY n (n - 1) (Sum_i J_i mu_i)^2 + Sum_j E (term_j)^2 with mu_i = (gamma_i / w_i) coherentMean s w_i (for the sign sqrt(2/pi) gamma_i / sqrt(w_i), gamma_i = Sum_k g_ik S_qk): the sum over coordinates is a sum of independent terms (`sum_sq_indep`); the first part is the COHERENT energy (the rows' means add before they are squared), the second is nonnegative, so the second moment is at least the coherent part, and each term is at most (Sum_i |J_i|)^2 S_qq. (2) For Jacobian entries W_k,vi (position k, logit v, row i) with covariance E W_k,vi W_k',wi' = sigma^2 rho_kk' [v = w, i = i'] (second moments only) and row signals g_ki = Sum_w W_k,wi l_kw of the loss gradient l, the Jacobian and the row's gamma are correlated: E W_q,vi gamma_qi = sigma^2 Sum_k S_qk rho_qk l_kv (linearity). Consequence used by the engine (stated, not a Lean theorem: the rows' Jacobian entries independent, gamma^2 / w replaced by its mean tr(S Gamma S) / sum(Gamma o S), loss gradients independent across positions): the coherent part of the logit change at q is kappa (l_q + Sum_k r_qk l_k) with r_qk = S_qk rho_qk, its energy over all positions is (aligned energy) (1 + (K - 1) r^2) with r^2 the mean square of the r_qk, and with the uses' correlations S (inputs) and M = the Gram matrix of the Jacobians (M_kk' = Sum_t J_tk^T J_tk', the backward correlation of an i.i.d. loss gradient) it is aligned energy x K tr((S M)^2) / tr(S M)^2. A Jacobian shared between uses with correlation q scales the shared part: 1 + q^2 (R - 1). A readout (Jacobian = identity) has no cross-row coherence: its coherent energy is in the incoherent term. Approximations: Gaussian inputs, Gaussian Jacobian entries independent over rows and logits, the realised Gram matrix of the inputs random with variance (1 + S^2) / n (`use_kernels.finite_width`), one step.
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the function-space energy of a step beyond its aligned part (`ParamStep.shared_factor`, `StepConstants.function_space`). -/
+def step_function_space_coherent_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ)
+    (Z : Fin n → Fin R → Ω → ℝ), (∀ j, AdamPositions.StdNoise (Z j)) →
+    iIndepFun (fun j ω l => Z j l ω) → (∀ i, AdamPositions.posVar A (g i) ≠ 0) →
+    (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
+      (∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
+        = n * (n - 1) * (∑ i, J i * ((AdamPositions.posGamma A (g i) q / AdamPositions.posVar A (g i))
+              * AdamPositions.coherentMean s (AdamPositions.posVar A (g i)))) ^ 2
+          + ∑ j, ∫ ω, (∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2) ∧
+      (n * (n - 1) * (∑ i, J i * ((AdamPositions.posGamma A (g i) q / AdamPositions.posVar A (g i))
+              * AdamPositions.coherentMean s (AdamPositions.posVar A (g i)))) ^ 2
+        ≤ ∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2) ∧
+      (∀ j, ∫ ω, (∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
+        ≤ (∑ i, |J i|) ^ 2 * ∑ l, A q l * A q l)) ∧
+    (∀ {V : ℕ} (W : Fin K → Fin V → Fin m → Ω → ℝ), (∀ k v i, MemLp (W k v i) 2) →
+      ∀ (σ2 : ℝ) (ρ : Fin K → Fin K → ℝ) (S : Fin K → Fin K → ℝ) (l : Fin K → Fin V → ℝ),
+      (∀ k k' v w i i', ∫ ω, W k v i ω * W k' w i' ω = if v = w ∧ i = i' then σ2 * ρ k k' else 0) →
+      ∀ (v : Fin V) (i : Fin m),
+        ∫ ω, W q v i ω * ∑ k, S q k * ∑ w, W k w i ω * l k w = σ2 * ∑ k, S q k * ρ q k * l k v)
+
 end TensorEngine

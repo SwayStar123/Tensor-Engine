@@ -155,6 +155,81 @@ def attend_moments(seq_len: int, score_rms: float, mask: str = "causal") -> tupl
     return S, 1.0 / (np.maximum(t[:, None], t[None, :]) + 1)
 
 
+@lru_cache(maxsize=None)
+def _act_corr_grid(fn: str, input_rms: float, derivative: bool) -> np.ndarray:
+    """h(rho) = E[g(x) g(y)] / E[g(x)^2] on a grid of 41 correlations in [-1, 1], g = fn or its derivative (central difference)."""
+    f = ACTIVATIONS[fn]
+    g = (lambda x: (f(x + 1e-5) - f(x - 1e-5)) / 2e-5) if derivative else f
+    z1, z2 = np.meshgrid(_N2, _N2, indexing="ij")
+    w = np.outer(_W2, _W2)
+    x = input_rms * z1
+    gx = g(x)
+    norm = (w * gx ** 2).sum()
+    out = []
+    for rho in np.linspace(-1.0, 1.0, 41):
+        y = input_rms * (rho * z1 + math.sqrt(max(0.0, 1 - rho * rho)) * z2)
+        out.append((w * gx * g(y)).sum() / norm if norm > 0 else 0.0)
+    return np.array(out)
+
+
+def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
+    """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its backward
+    factor fn'(x)) from its inputs' (Mehler's formula, by 2-D quadrature on a grid of correlations, interpolated; h(1) = 1)."""
+    grid = _act_corr_grid(fn, round(input_rms, 3), derivative)
+    return lambda rho: np.interp(rho, np.linspace(-1.0, 1.0, 41), grid)
+
+
+def _attend_rows(seq_len: int, score_rms: float, mask: str):
+    """Per query row: the allowed keys (boolean), E p^2 of one weight and E p p' of two distinct weights. By exchangeability of
+    the i.i.d. scores E p = 1 / k, E p^2 = S / k and E p p' = (1 - S) / (k (k - 1)) with S = E Sum p^2 over the k allowed keys."""
+    if not isinstance(mask, str):
+        raise NotImplementedError("attention correlations for a key restriction other than causal / none")
+    S, _ = attend_moments(seq_len, round(score_rms, 3), mask)
+    rows = []
+    for t in range(seq_len):
+        allowed = np.arange(seq_len) <= t if mask == "causal" else np.ones(seq_len, dtype=bool)
+        k = int(allowed.sum())
+        rows.append((allowed, S[t] / k, (1.0 - S[t]) / (k * (k - 1)) if k > 1 else 0.0, k))
+    return rows
+
+
+def attend_output_correlation(seq_len: int, score_rms: float, value_corr: np.ndarray, mask: str = "causal") -> np.ndarray:
+    """The correlation matrix (unit diagonal) of attention's outputs at the positions of one sequence, for values whose
+    correlation across positions is ``value_corr``: cov(o_t, o_t') = Sum_ss' E[p_ts p_t's'] C_ss' (different queries' scores
+    independent: E p_ts p_t's' = 1 / (k_t k_t')), the diagonal with the row's own second moments."""
+    rows = _attend_rows(seq_len, score_rms, mask)
+    pbar = np.array([a / k for a, _, _, k in rows], dtype=float)
+    cov = pbar @ value_corr @ pbar.T
+    for t, (allowed, e2, e11, k) in enumerate(rows):
+        c = value_corr[np.ix_(allowed, allowed)]
+        cov[t, t] = e2 * np.trace(c) + e11 * (c.sum() - np.trace(c))
+    d = np.sqrt(np.diag(cov))
+    return cov / d[:, None] / d[None, :]
+
+
+def attend_value_covariance(seq_len: int, score_rms: float, query_corr: np.ndarray, mask: str = "causal") -> np.ndarray:
+    """The covariance matrix (over keys) of the gradient that attention passes to its values, dv_s = Sum_t p_ts g_t, for
+    query gradients g_t of unit energy and correlation ``query_corr`` across positions: cov(dv_s, dv_s') =
+    Sum_tt' E[p_ts p_t's'] G_tt' (its diagonal averages to the position-averaged Sum_t p_ts^2 of `attend_moments`)."""
+    rows = _attend_rows(seq_len, score_rms, mask)
+    pbar = np.array([a / k for a, _, _, k in rows], dtype=float)
+    off = query_corr - np.diag(np.diag(query_corr))
+    cov = pbar.T @ off @ pbar
+    for t, (allowed, e2, e11, k) in enumerate(rows):
+        block = np.outer(allowed, allowed).astype(float)
+        cov += (e2 - e11) * np.diag(allowed.astype(float)) * query_corr[t, t] + e11 * block * query_corr[t, t]
+    return cov
+
+
+def attend_overlap(seq_len: int, score_rms: float, mask: str = "causal") -> float:
+    """The mean correlation of two queries' weight rows over the keys, E Sum_s p_ts p_t's / sqrt(E Sum p_ts^2 E Sum p_t's^2)
+    over distinct pairs: how much two positions' Jacobians through the same attention share."""
+    S, M = attend_moments(seq_len, round(score_rms, 3), mask)
+    cos = M / np.sqrt(S[:, None] * S[None, :])
+    t = len(S)
+    return float((cos.sum() - np.trace(cos)) / (t * (t - 1))) if t > 1 else 0.0
+
+
 def attend_out(seq_len: int, score_rms: float, value_rms: float, value_rho: float,
                mask: str = "causal") -> tuple[float, float]:
     """(RMS, rho) of attention's output (``mask``: see `attend_moments`) for values with RMS value_rms and

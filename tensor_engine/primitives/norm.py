@@ -148,8 +148,8 @@ class Norm(Primitive):
             uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
             xhat = Stat(math.sqrt(r), kurt=x.kurt)
             return GradientLaw(rows, dense_columns(1, uses, xhat), ctx.multiplier(op), g, uses, False, xhat,
-                               corr=sc.pair_correlation(x))
-        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt)
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
+        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing

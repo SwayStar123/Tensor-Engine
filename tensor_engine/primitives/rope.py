@@ -61,8 +61,11 @@ class Rope(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, gaussian
-        return StepRule(lambda g: (gaussian(g.rms ** 2),))                            # a rotation preserves the sum of squares (claim ROPE_ROTATION)
+        from dataclasses import replace
+
+        from ..step_constants import StepRule
+        # a rotation preserves the sum of squares; it differs between positions, so a shared gradient does not stay shared
+        return StepRule(lambda g: (replace(g, abs_mean=None, kurt=3.0, share=0.0),))                            # a rotation preserves the sum of squares (claim ROPE_ROTATION)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map

@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import POSITION, Primitive
 
 
 class Stream(Primitive):
@@ -65,7 +65,7 @@ class Stream(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt)     # the identity
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # the identity
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

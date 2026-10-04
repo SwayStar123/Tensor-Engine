@@ -4,12 +4,13 @@
    The lemmas (`Proofs/StepConstants/`): `Gain` (the exact first-order gains and step sizes of SGD, sign and Muon for a
    rank-one gradient), `Expect` (Gaussian expectations of the gains, the function-space step of a sign update through the
    `AdamPositions` model with the roles of positions and logits exchanged, the norm mean), `Softmax` (the softmax backward
-   map's second moment), `Chi` (the lower side of the norm mean). The numeric enclosure of Muon's p^5(1) is proved here by exact rational arithmetic. -/
+   map's second moment), `Chi` (the lower side of the norm mean), `Coherent` (the coherent energy of a step's change of a logit, and the Jacobian covariance). The numeric enclosure of Muon's p^5(1) is proved here by exact rational arithmetic. -/
 import TensorEngine.Generated.StepConstants
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.StepConstants.Gain
 import TensorEngine.Proofs.StepConstants.Expect
 import TensorEngine.Proofs.StepConstants.Chi
+import TensorEngine.Proofs.StepConstants.Coherent
 import TensorEngine.Proofs.StepConstants.Softmax
 
 open MeasureTheory ProbabilityTheory
@@ -52,5 +53,15 @@ theorem step_norm_mean_identity_holds : step_norm_mean_identity := by
 theorem softmax_backward_second_moment_identity_holds : softmax_backward_second_moment_identity := by
   intro Ω _ _ T q s σ dP hL2 horth hmean hvar k
   exact StepConstants.softmax_backward_moment T q s σ dP hL2 horth hmean hvar k
+
+theorem step_function_space_coherent_identity_holds : step_function_space_coherent_identity := by
+  intro Ω _ _ K R n m A q J g Z hZ hind hw
+  refine ⟨fun s hs hb => ⟨?_, ?_, fun j => ?_⟩, ?_⟩
+  · exact StepConstants.coherent_second_moment A q J g Z hZ hind hw s hs hb
+  · exact StepConstants.coherent_second_moment_ge A q J g Z hZ hind hw s hs hb
+  · simpa [StepConstants.termJ, AdamPositions.sum_lin_comb] using
+      StepConstants.coherent_term_le A q J g s hs hb (hZ j)
+  · intro V W hW σ2 ρ S l hcov v i
+    exact StepConstants.jacobian_gradient_covariance W hW σ2 ρ S l hcov q v i
 
 end TensorEngine

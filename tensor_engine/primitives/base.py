@@ -40,6 +40,10 @@ if TYPE_CHECKING:
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
+POSITION = "position"      # a shift the same at every position (a bias)
+KEYS = "keys"              # a shift constant along the key axis of a (query, key) tensor: softmax's invariance
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -163,6 +167,17 @@ class Primitive:
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
+
+    def null_shifts(self, op: Op, out: str | None) -> list[str | None]:
+        """Invariances of the loss through the op (`onset._null_gradients`): given the kind of additive shift the loss is
+        invariant to at the output (``out``: ``POSITION``, a vector the same at every position, ``KEYS``, constant along the
+        key axis of a pairwise tensor, None: no invariance), the kind at each input. Default: none."""
+        return [None] * len(op.inputs)
+
+    def null_param(self, op: Op, out: str | None) -> bool:
+        """Is the op's parameter an additive shift of its output of kind ``out`` (so the loss does not depend on it and its
+        gradient is identically zero)? Default: no."""
+        return False
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None

@@ -327,3 +327,51 @@ def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph
     assert sources == {op.output.name for op in g.ops if op.kind == "dropout"}
     for s in sets:
         assert sc.verify(s.certificate) == []
+
+
+# ----- invariances: a loss shift-invariant parameter never moves -------------------------------------------------------
+def test_a_key_bias_is_invariant_through_the_softmax():
+    """A bias on the keys adds q . b0 to every score of a query: softmax shift invariance, so its gradient is exactly zero
+    (the executed graph agrees); the query and value biases are not invariant, and neither is a key bias that is rotated
+    (rope) or normalised after the bias."""
+    import torch
+
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.models import gpt
+
+    graph = gpt(2)
+    assert nd.onset(graph).unused == ["b_k0", "b_k1"]
+    d = derive_for(graph, ADAM)
+    base = {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {})).double()
+    ids = torch.randint(0, 16, (3, 8))
+    from tensor_engine.torch_ops import ENCODINGS
+    inputs = {"tokens": ENCODINGS["one_hot"].build(ids, 16).double(),
+              "positions": ENCODINGS["position_index"].build(torch.zeros(3, 8, dtype=torch.long), 8).double()}
+    (logits,), _ = model(None, inputs=inputs)
+    torch.nn.functional.cross_entropy(logits.reshape(-1, 16), torch.randint(0, 16, (24,))).backward()
+    norms = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items() if p.grad is not None}
+    assert norms["b_k0"] < 1e-12 and norms["b_k1"] < 1e-12
+    assert min(norms[n] for n in ("b_q0", "b_v0", "b_q1", "b_v1")) > 1e-6
+
+
+def _attention(keys):
+    """One attention layer whose key path is built by ``keys(graph, k) -> tensor`` from the projected keys."""
+    g = Graph()
+    vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q = g.bias(g.linear(h, (heads, hd), "W_q"), "b_q")
+    k = keys(g, g.bias(g.linear(h, (heads, hd), "W_k"), "b_k"))
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",)), "probs"),
+                 g.linear(h, (heads, hd), "W_v"), "att")
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("keys, null", [(lambda g, k: k, True),
+                                        (lambda g, k: g.rope(k, "rope", over=k.dims[-1]), False),
+                                        (lambda g, k: g.norm(k, "qk_norm", over=(k.dims[-1],)), False)])
+def test_only_a_position_wide_key_shift_is_invariant(keys, null):
+    assert (nd.onset(_attention(keys)).unused == ["b_k"]) is null

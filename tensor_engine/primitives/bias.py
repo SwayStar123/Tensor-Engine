@@ -5,7 +5,7 @@ from .. import rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import POSITION, Primitive
 
 
 class Bias(Primitive):
@@ -42,6 +42,12 @@ class Bias(Primitive):
         return ins[0]
 
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
+    def null_shifts(self, op, out):
+        return [out]                        # a shift of x is a shift of x + b of the same kind
+
+    def null_param(self, op, out):
+        return out == POSITION              # b is a shift the same at every position
+
     def forward_zero(self, op, z, pz):
         return z[0] and pz
 
@@ -71,13 +77,14 @@ class Bias(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import Column, GradientLaw, Stat, StepRule
         ctx, p = sc.ctx, op.param
+        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses())
         rows = ctx.numel(p.shape)
         uses = sc.uses(op) * ctx.numel(op.output.dims) / rows       # the bias sums its gradient over its copies too
 
         def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
-            return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False,
-                               Stat(1.0, 0.0, 1.0, 1.0))
-        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt)      # claims.ADD_BACKWARD
+            return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
+                               coherence=sc.coherence(ones, g))
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], model.param(op, layer), name)

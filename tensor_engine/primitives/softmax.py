@@ -6,7 +6,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import Primitive, visible_keys
+from .base import KEYS, Primitive, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -54,6 +54,9 @@ class Softmax(Primitive):
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
+    def null_shifts(self, op, out):
+        return [KEYS]                       # softmax(s + c) = softmax(s) for any c constant along the keys
+
     def forward_zero(self, op, z, pz):
         return False                        # weights summing to 1
 
@@ -81,14 +84,17 @@ class Softmax(Primitive):
     def first_step(self, op, xs, y, sc):
         from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
         from ..constants import softmax_backward_energy
-        from ..step_constants import StepRule, gaussian
+        from dataclasses import replace
+
+        from ..step_constants import StepRule, mixed_gaussian
         score_rms, mask = sc.ctx.notes[op.output]
         back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
-            # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores)
-            return (gaussian(gp.rms ** 2 * back),)
+            # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores); every row of it sums to zero along
+            # the keys (dS = p (dP - <p, dP>): shifting all of a query's scores leaves the softmax unchanged)
+            return (replace(mixed_gaussian(gp, gp.rms ** 2 * back), rows_sum_zero=True),)
         return StepRule(backward)
 
     limit_masked = True

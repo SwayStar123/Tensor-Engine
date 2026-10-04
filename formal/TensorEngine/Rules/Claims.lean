@@ -1651,6 +1651,10 @@ def STABLE_MASTER_DEGREE : Claim :=
 def STEP_FIRST_ORDER_GAIN : Claim :=
   { name := "step_first_order_gain", terms := [], constants := [("ns_a", (6889 / 2000 : Rat)), ("ns_b", (-191 / 40 : Rat)), ("ns_c", (4063 / 2000 : Rat)), ("ns_lo", (69643 / 100000 : Rat)), ("ns_hi", (17411 / 25000 : Rat))] }
 
+/-- `step_function_space_coherent` -/
+def STEP_FUNCTION_SPACE_COHERENT : Claim :=
+  { name := "step_function_space_coherent", terms := [], constants := [] }
+
 /-- `step_function_space_sign` -/
 def STEP_FUNCTION_SPACE_SIGN : Claim :=
   { name := "step_function_space_sign", terms := [], constants := [] }

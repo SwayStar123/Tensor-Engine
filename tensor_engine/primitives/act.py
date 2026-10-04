@@ -83,14 +83,38 @@ class Act(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..constants import act_abs, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms, act_kurtosis
-        from ..step_constants import Stat, StepRule
+        from dataclasses import replace
+
+        import numpy as np
+
+        from ..constants import (act_abs, act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms,
+                                 act_kurtosis)
+        from ..step_constants import StepRule
+        from ..use_kernels import Uses, mean_offdiagonal
         fn, r = op.attrs["fn"], xs[0].rms
-        # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
-        # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2)
-        return StepRule(lambda g: (Stat(g.rms * act_derivative_rms(fn, r), 0.0, g.abs * act_derivative_abs(fn, r),
-                                        g.kurt * act_derivative_kurtosis(fn, r)),),
-                        abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r))
+        h, hd = act_corr_map(fn, r), act_corr_map(fn, r, derivative=True)
+        z = sc.uses_of(xs[0])
+
+        def with_unit_diagonal(m):
+            m = np.array(m, dtype=float)
+            np.fill_diagonal(m, 1.0)
+            return m
+        # the output's correlation across uses is the activation's Mehler map of its input's; two uses that held the same index
+        # (correlation 1) still do, two that did not now share only the mean of the activation (h(0)): the spread shrinks
+        spread = None if z.spread_within is None else (1.0 - float(h(0.0))) ** 2 * z.spread_within
+        out = Uses(with_unit_diagonal(h(z.within)), float(h(z.across)), spread,
+                   (1.0 - float(h(0.0))) ** 2 * z.spread_across)
+
+        def backward(g):
+            # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
+            # kurtosis x the kurtosis of fn'(z), z ~ N(0, r^2); the correlation of two uses' gradients is multiplied by that of
+            # their fn' factors (Mehler's map of the derivative), so a shared (mean) gradient keeps (E fn')^2 / E fn'^2 = hd(0)
+            gu = sc.uses_of(g)
+            within, across = with_unit_diagonal(gu.within * hd(z.within)), float(gu.across * hd(z.across))
+            return (replace(g, rms=g.rms * act_derivative_rms(fn, r), abs_mean=g.abs * act_derivative_abs(fn, r),
+                            kurt=g.kurt * act_derivative_kurtosis(fn, r), rho=mean_offdiagonal(within), rho_across=across,
+                            uses=Uses(within, across), share=g.share * float(hd(0.0)), rows_sum_zero=False),)
+        return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=out)
 
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)

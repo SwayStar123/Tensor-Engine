@@ -251,6 +251,8 @@ class Identity(Transform):
         if law.x is None or law.uses <= 1:
             return 1.0
         n, k, rho = law.cols, law.uses, law.corr
+        if law.coherence is not None:      # the same with correlated backward signals and any correlation structure of the uses
+            return 1.0 + (n + 1) * law.coherence.sign_action
         return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
@@ -328,6 +330,8 @@ class Elementwise(Transform):
         if law.x is None:
             return 1.0
         n, k, rho = law.cols, law.uses, law.corr
+        if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
+            return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
         return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
 
     def momentum_filter(self, betas):
