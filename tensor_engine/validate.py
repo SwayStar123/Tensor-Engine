@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Mapping, Sequence
 
 import numpy as np
 import torch
@@ -289,4 +290,98 @@ def measure_noise(model: GraphModel, inputs: dict, names=None, pairs: int = 2,
             out[name] = tuple(math.sqrt(np.mean([v[i] ** 2 for v in per_layer])) for i in (0, 1))
         else:
             raise ValueError(f"layers must be 'mean' or 'last', not {layers!r}")
+    return out
+
+
+# ----- first-step response: the measured counterpart of `step_constants` ------------------------------------------------
+
+@dataclass
+class StepMeasure:
+    """One seed's first step, measured: per parameter use (name, layer) the first-order loss decrease per unit base lr
+    (``gain`` = <G, -dW> / eta, exact), the gradient's l1 norm and squared Frobenius norm, the step's Frobenius norm per unit lr;
+    per group of parameters the function-space change of the logits for a step of that group alone: ``aligned`` (the part
+    along -dL/df, per unit lr, divided by |dL/df|), ``rms`` (RMS of the whole change over positions and logits, per unit lr);
+    and the loss gradient's mean square per logit."""
+    gain: dict
+    grad_l1: dict
+    grad_f2: dict
+    step_fro: dict
+    aligned: dict
+    rms: dict
+    loss_gradient_ms: float
+
+
+def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
+                       base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
+                       eta: float = 1e-6, token_probs=None, derivation: Derivation | None = None,
+                       init_independent_of=("depth",)) -> StepMeasure:
+    """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`, `EngineOptimizer`), in
+    float64 with the loss summed over positions and averaged over the batch (as `measure`). ``token_probs``: the unigram
+    law of the one-hot token inputs (default uniform); ``groups``: group name -> engine parameter names, whose
+    function-space steps are measured (one group stepped at a time). ``eta``: the base lr of the measured steps, small
+    enough that the loss is linear in it (the gains are then its first-order coefficients)."""
+    from .parameterize import parameterize
+    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    rules = parameterize(d, optimizer)
+    shape = Shape(base, _ratios_of(ratios), base_depth or {})
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, rules, shape).double()
+    T = seq
+    from .torch_ops import ENCODINGS
+    inputs, tokens = {}, {}
+    for t in (t for t in graph.tensors.values() if t.producer is None):
+        enc = ENCODINGS[t.encoding]
+        size = shape.size(graph, t.dims[0].name)
+        if enc.build is None:
+            inputs[t.name] = torch.randn(batch, T, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
+        elif enc.from_ids:
+            p = None if token_probs is None else torch.as_tensor(token_probs, dtype=torch.float64)
+            ids = (torch.randint(0, size, (batch, T)) if p is None else torch.multinomial(p, batch * T, True).view(batch, T))
+            inputs[t.name] = enc.build(ids, size).double()
+        else:
+            inputs[t.name] = enc.build(torch.zeros(batch, T, dtype=torch.long), size).double()
+    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
+    (t_out,) = graph.loss_inputs
+    targets = torch.randint(0, logits.shape[-1], (batch, T))
+    loss = _objective(t_out, logits, targets, batch)
+    loss.backward()
+    dl = rec[t_out.name][0].grad.detach()
+    keys = {key: p for key, p in model.params.items() if p.grad is not None}
+    grads = {key: p.grad.detach().clone() for key, p in keys.items()}
+
+    def step(active):
+        saved = {key: p.detach().clone() for key, p in keys.items()}
+        pgroups = param_groups(model, eta, None, optimizer=optimizer)
+        for g in pgroups:
+            if g["name"] not in active:
+                g["lr"] = 0.0
+        EngineOptimizer(pgroups).step()
+        with torch.no_grad():
+            (after,), _ = model(None, inputs=inputs)
+        moved = {key: saved[key] - p.detach() for key, p in keys.items()}
+        with torch.no_grad():
+            for key, p in keys.items():
+                p.copy_(saved[key])
+        return moved, after.detach()
+    moved, _ = step(set(keys))
+    split = lambda key: tuple([key.rsplit("__", 1)[0], int(key.rsplit("__", 1)[1])])  # noqa: E731
+    gain = {split(k): float((grads[k] * moved[k]).sum()) / eta for k in keys}
+    l1 = {split(k): float(grads[k].abs().sum()) for k in keys}
+    f2 = {split(k): float(grads[k].pow(2).sum()) for k in keys}
+    fro = {split(k): float(moved[k].norm()) / eta for k in keys}
+    aligned, rms = {}, {}
+    before = logits.detach()
+    dl_norm = float(dl.norm())
+    for name, params in (groups or {}).items():
+        active = {k for k in keys if k.rsplit("__", 1)[0] in set(params)}
+        _, after = step(active)
+        df = (after - before) / eta
+        aligned[name] = float(-(df * dl).sum()) / dl_norm
+        rms[name] = float(df.pow(2).mean().sqrt())
+    return StepMeasure(gain, l1, f2, fro, aligned, rms, float(dl.pow(2).mean()))
+
+
+def _ratios_of(ratios: Mapping) -> dict:
+    out = _Ones()
+    out.update(ratios)
     return out

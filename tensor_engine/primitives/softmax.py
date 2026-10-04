@@ -77,6 +77,19 @@ class Softmax(Primitive):
         ctx.notes[op.output] = (xs[0][0], restricted if hasattr(restricted, "moments") else _mask(op))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..constants import softmax_backward
+        from ..step_constants import StepRule, gaussian
+        score_rms, mask = sc.ctx.notes[op.output]
+        _, back = softmax_backward(sc.seq_len, score_rms, mask)
+
+        def backward(gp):
+            # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim
+            # SOFTMAX_BACKWARD_SECOND_MOMENT, averaged over i.i.d. Gaussian scores)
+            return (gaussian(gp.rms ** 2 * back),)
+        return StepRule(backward)
+
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], xs[0].axes, name)
 

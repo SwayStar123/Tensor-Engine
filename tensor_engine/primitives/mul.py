@@ -60,5 +60,13 @@ class Mul(Primitive):
         (x, rho), (y, sigma) = xs
         return x * y, rho * sigma
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import Stat, StepRule
+        a, b = xs
+        # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; E|ab| = E|a| E|b|
+        return StepRule(lambda g: (Stat(g.rms * b.rms, 0.0, g.abs * b.abs), Stat(g.rms * a.rms, 0.0, g.abs * a.abs)),
+                        abs_mean=a.abs * b.abs)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)

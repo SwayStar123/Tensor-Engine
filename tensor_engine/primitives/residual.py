@@ -145,6 +145,14 @@ class Residual(Primitive):
         base = ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op))
         return torch.ones(shape) * base * scale
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, scaled
+        if _normalized(op):
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
+        a = sc.ctx.factor(op)
+        return StepRule(lambda g: (g, scaled(g, abs(a))))                  # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
+
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its
         `normalized_residual` with a zero step leaves h unchanged before renormalising)."""

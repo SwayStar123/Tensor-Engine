@@ -88,5 +88,21 @@ class Attend(Primitive):
         score_rms, mask = ctx.notes[op.inputs[0]]
         return attend_out(ctx.seq_len, score_rms, xs[1][0], xs[1][1], mask=mask)
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..constants import softmax_backward
+        from ..step_constants import StepRule, gaussian
+        score_rms, mask = sc.ctx.notes[op.inputs[0]]
+        energy, _ = softmax_backward(sc.seq_len, score_rms, mask)
+        probs, v = op.inputs
+        d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
+        ms_v = xs[1].rms ** 2
+
+        def backward(g):
+            # claims.ATTEND_BACKWARD_PROBS: dp_qk = Sum_c g_qc v_kc, ms = d g ms(v) per entry; claims.ATTEND_BACKWARD_VALUES:
+            # dv_k = Sum_q p_qk g_q, ms = (position-averaged Sum_q p_qk^2) g, uncorrelated gradients across queries
+            return (gaussian(d * g.rms ** 2 * ms_v), gaussian(energy * g.rms ** 2))
+        return StepRule(backward)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)

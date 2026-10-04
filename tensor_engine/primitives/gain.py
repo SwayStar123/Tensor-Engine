@@ -72,6 +72,19 @@ class Gain(Primitive):
         import torch
         return torch.ones(shape) * scale        # gains start at their scale
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
+        ctx, x = sc.ctx, xs[0]
+        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
+
+        def gradient(g):
+            rows = ctx.numel(op.param.shape)
+            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT
+            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op), g.rms ** 2, g.abs, uses, False,
+                               x.rms ** 2)
+        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient)    # claims.GAIN_BACKWARD
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
                                    name=name)

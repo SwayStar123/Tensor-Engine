@@ -64,6 +64,12 @@ class Scale(Primitive):
     def predict(self, op, xs, ctx):
         return xs[0][0] * ctx.factor(op), xs[0][1]
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, scaled
+        f = sc.ctx.factor(op)
+        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(xs[0], model.factor(op), name)
 

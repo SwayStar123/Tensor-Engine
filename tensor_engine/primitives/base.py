@@ -229,6 +229,15 @@ class Primitive:
         op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
         return None
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op: Op, xs: list, y: Moments, sc):
+        """The op's `step_constants.StepRule` for the first optimizer step: its output's mean absolute value where it is not
+        a Gaussian's, how a gradient's mean square passes back to each input, and the law of its parameter's summed
+        gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
+        `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
+        exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...)."""
+        raise NotImplementedError(f"first-step coefficients of op kind {self.kind!r}")
+
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:
         """The torch-level functions that trace to this primitive: plain functions a model calls (defined with the

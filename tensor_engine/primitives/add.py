@@ -55,5 +55,10 @@ class Add(Primitive):
     def predict(self, op, xs, ctx):
         return mix(xs[0], xs[1])
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
+        return StepRule(lambda g: (g, g))                          # claims.ADD_BACKWARD
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

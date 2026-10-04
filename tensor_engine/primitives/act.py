@@ -81,5 +81,15 @@ class Act(Primitive):
         x, rho = xs[0]
         return act_rms(op.attrs["fn"], x), act_corr(op.attrs["fn"], x, rho)
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..constants import act_abs, act_derivative_abs, act_derivative_rms
+        from ..step_constants import Stat, StepRule
+        fn, r = op.attrs["fn"], xs[0].rms
+        # the backward map multiplies by fn'(x), independent of the gradient: ms x E fn'(z)^2, mean |.| x E |fn'(z)|,
+        # z ~ N(0, r^2)
+        return StepRule(lambda g: (Stat(g.rms * act_derivative_rms(fn, r), 0.0, g.abs * act_derivative_abs(fn, r)),),
+                        abs_mean=act_abs(fn, r))
+
     def limit(self, op, model, xs, layer, name):
         return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)

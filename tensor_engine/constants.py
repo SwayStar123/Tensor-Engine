@@ -169,3 +169,86 @@ def attend_out(seq_len: int, score_rms: float, value_rms: float, value_rho: floa
     n = len(S)
     rho = float((cos.sum() - np.trace(cos)) / (n * (n - 1))) if n > 1 else 1.0
     return value_rms * math.sqrt(float(power.mean())), rho
+
+
+# ----- first-step coefficients (`step_constants`): the Gaussian expectations a backward pass and a step read -----------------
+
+def act_abs(fn: str, input_rms: float = 1.0) -> float:
+    """E|fn(x)| for x ~ N(0, input_rms^2): the mean absolute value of an activation's output, which a sign step's gain on
+    the next layer's weights reads (`step_constants`). Composite Gauss-Legendre as `act_rms`; silu and gelu equal
+    E|x| / 2 = sqrt(ms / (2 pi)) exactly (claim `act_abs_mean`)."""
+    r = abs(input_rms)
+    if r == 0:
+        return 0.0
+    f = ACTIVATIONS[fn]
+    return gaussian_mean(lambda z: np.abs(f(r * z)), feature=1.0 / r)
+
+
+def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
+    """sqrt(E fn'(x)^2) for x ~ N(0, input_rms^2): the factor by which an activation's backward map (multiplication by
+    fn'(x), independent of the incoming gradient) scales the RMS of a gradient. The derivative is the central difference of
+    the executed function with step 1e-5 (error O(1e-10) relative), integrated as `act_rms`; relu's is exactly
+    sqrt(1/2) (the Gaussian is symmetric)."""
+    r = abs(input_rms)
+    if r == 0:
+        return 0.0
+    f, h = ACTIVATIONS[fn], 1e-5
+    return math.sqrt(gaussian_mean(lambda z: ((f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2, feature=1.0 / r))
+
+
+def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
+    """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
+    target independent of them: (E |p|^2 - 2 / V + 1) / V. At vanishing logits (a muP readout at init: the logit scale tends
+    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 by a
+    fixed-seed Monte Carlo (like `attend_moments`)."""
+    if classes == 1:
+        return 0.0
+    if logit_rms < 1e-6:
+        return (classes - 1) / classes ** 2
+    rng = np.random.default_rng(0)
+    s = rng.standard_normal((samples, classes)) * logit_rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    return (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+
+
+@lru_cache(maxsize=None)
+def softmax_row_moments(keys: int, score_rms: float, samples: int = 20000) -> tuple[float, float]:
+    """(E sum_k p_k^2, E sum_k p_k^2 (1 - 2 p_k + sum_j p_j^2)) for p = softmax of `keys` i.i.d. N(0, score_rms^2) scores: the
+    first is attention's forward weight energy (as `attend_moments`), the second the row's total score-gradient energy per
+    unit variance of the weight gradient (claim `softmax_backward_second_moment`: exact for fixed p, here averaged over
+    the score law by a fixed-seed Monte Carlo; exact at keys = 1 and at vanishing scores, where p is uniform)."""
+    if keys == 1:
+        return 1.0, 0.0
+    if score_rms < 1e-6:
+        return 1.0 / keys, (keys - 1) / keys ** 2
+    rng = np.random.default_rng(0)
+    s = rng.standard_normal((samples, keys)) * score_rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    energy = (p ** 2).sum(axis=1)
+    back = (p ** 2 * (1.0 - 2.0 * p + energy[:, None])).sum(axis=1)
+    return float(energy.mean()), float(back.mean())
+
+
+def softmax_backward(seq_len: int, score_rms: float, mask: str = "causal") -> tuple[float, float]:
+    """Position-averaged (E sum_k p_tk^2, E sum_k dS_tk^2 / sigma_p^2) over the query rows t of a softmax with i.i.d. Gaussian
+    scores (``mask``: as `attend_moments`): the forward weight energy and the row-summed score-gradient energy for
+    weight gradients of mean square sigma_p^2 per entry (`softmax_row_moments`)."""
+    score_rms = round(score_rms, 3)
+    if mask == "none":
+        return softmax_row_moments(seq_len, score_rms)
+    if mask != "causal":
+        raise ValueError(f"unknown softmax mask {mask!r}")
+    rows = [softmax_row_moments(k + 1, score_rms) for k in range(seq_len)]
+    return float(np.mean([r[0] for r in rows])), float(np.mean([r[1] for r in rows]))
+
+
+def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
+    """E|fn'(x)| for x ~ N(0, input_rms^2) (the mean absolute value of an activation's backward factor, as
+    `act_derivative_rms`): the mean |.| of a gradient passed through it is its mean |.| times this (independent factors)."""
+    r = abs(input_rms)
+    if r == 0:
+        return 0.0
+    f, h = ACTIVATIONS[fn], 1e-5
+    return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)), feature=1.0 / r)

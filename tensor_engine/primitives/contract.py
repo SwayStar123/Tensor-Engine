@@ -124,6 +124,16 @@ class Contract(Primitive):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
         return value / math.sqrt(math.prod(ctx.base_size(d) for d in op.attrs["over"]))
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, gaussian
+        f = sc.ctx.factor(op)
+        # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
+        # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
+        # _QUERIES, independent keys); the position average of the row sums is that of the column sums
+        a, b = xs
+        return StepRule(lambda g: (gaussian(f * f * b.rms ** 2 * g.rms ** 2), gaussian(f * f * a.rms ** 2 * g.rms ** 2)))
+
     def limit(self, op, model, xs, layer, name):
         a, b = xs
         axes = ("B", "P", "K") + tuple(op.output.dims)

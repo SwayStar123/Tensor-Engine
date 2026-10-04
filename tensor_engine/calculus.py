@@ -159,6 +159,12 @@ class Transform:
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
         raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
 
+    def first_step(self, law) -> "StepResponse":
+        """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
+        E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
+        the claims of area StepConstants. A transform without a rule says so."""
+        raise NotImplementedError(f"first-step coefficients of transform {self}")
+
     def momentum_filter(self, betas) -> tuple[float, float, float]:
         """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1)
         (`walk.py`)."""
@@ -226,6 +232,11 @@ class Identity(Transform):
         from .tp.limits import LINEAR
         return LINEAR
 
+    def first_step(self, law):
+        from .step_constants import StepResponse
+        gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
+        return StepResponse(gain, math.sqrt(gain))
+
     def momentum_filter(self, betas):
         return 1.0, 1.0, betas[0]                          # heavy ball: m <- beta1 m + g
 
@@ -282,6 +293,16 @@ class Elementwise(Transform):
             raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
+
+    def first_step(self, law):
+        """Adam's first step (m_hat / (sqrt(v_hat) + eps)) is the sign of the gradient at eps = 0 and Lion's always: the gain
+        is ||G||_1 and the step has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the
+        gain's expectation is claims.STEP_GAIN_GAUSSIAN's. A damping that is not small against the gradient only
+        lowers it (claim `positions_step_bound`)."""
+        if self.power != 1:
+            raise NotImplementedError(f"first-step coefficients of transform {self}")
+        from .step_constants import StepResponse
+        return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
 
     def momentum_filter(self, betas):
         self._executed()
@@ -406,6 +427,16 @@ class Orthogonal(Transform):
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
         return ORTHOGONAL
+
+    def first_step(self, law):
+        """Muon's first step orthogonalises (1 + mu) G, which Newton-Schulz normalises by ||G||_F: the singular values
+        s_j / ||G||_F of the gradient go through the executed quintic (claims.STEP_FIRST_ORDER_GAIN: p^5(1) = 0.6964 for
+        one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2)."""
+        if not law.matrix:
+            raise NotImplementedError("first-step coefficients of Muon on a vector")
+        from .newton_schulz import NEWTON_SCHULZ_STEPS
+        from .step_constants import muon_spectrum_response
+        return muon_spectrum_response(law, NEWTON_SCHULZ_STEPS)
 
     def momentum_filter(self, betas):
         mu = self.momentum
