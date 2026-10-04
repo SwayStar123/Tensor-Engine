@@ -21,7 +21,7 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
 * zero-init bias: the identity at init; relu of a Gaussian: ms / 2, E|y| = sqrt(ms / pi) (`act_relu_forward`);
   tanh / silu / sigmoid / gelu of an exact Theta(1) Gaussian of variance v: ms = E phi(sqrt(v) Z)^2, a Gaussian-moment
   atom with rational brackets (`act_gaussian_brackets`; Lean `ActLower.bracketOk`), E|y| >= ms for tanh / sigmoid
-  (|phi| <= 1; assumption-labelled `elementary_sup_bounds`, not a Lean claim); silu / gelu of any centred Gaussian
+  (|phi| <= 1: `act_bounded_forward`, `act_sigmoid_forward`); silu / gelu of any centred Gaussian
   (also a lower-bound reading, any scale): v/4 <= ms <= v/2 (`act_silu_lower`, `act_gelu_lower`), and
   E|y| = E|z|/2 = sqrt(v / (2 pi)) (`act_abs_mean`), both monotone in v;
 * rms norm over a growing dim: ms = g^2 c / (c + eps_norm) (`rms_norm_output`), a lower bound when c is
@@ -44,7 +44,7 @@ of a coordinate where it is known, and the claims and assumptions it rests on):
   strictly below the others' vanishes against them (`_combine_uses`; with nothing dominating, or an unread path, no reading);
   tanh / sigmoid / silu / gelu backward: ms(g) E phi'(z)^2 (`act_backward_lower` / `act_gelu_backward_lower` (1), a
   Gaussian-moment atom; for silu / gelu of any centred Gaussian the v-free brackets [1/8, 9/4], [1/4, 13/16]),
-  E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 11/10: `elementary_sup_bounds`; gelu 5/4: proved, `act_gelu_exact`).
+  E|.| >= E|g| E phi'^2 / sup|phi'| (sup 1, 1/4, 5/4, 5/4: `activation_derivative_sups`, proved).
 
 First-step update coefficients (G = k delta x^T, rank one; lr eta = eta0 N^lr, multiplier k):
 
@@ -107,15 +107,17 @@ import math
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import lru_cache
 from fractions import Fraction
 from pathlib import Path
 
 from ..exponents import Mono
 from ..graph import Graph, Op
 from . import act_lower
+from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
-SQRT_DENOMINATOR = 10 ** 6          # resolution of the sqrt atoms' rational enclosures
+SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
 SIGNIFICANT = 6                     # claimed enclosures: the computed interval rounded outward to this many digits
 PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))
 CDF_TERMS = 30                      # series term pairs of the Phi atoms (`ActLower.cdfOk`: tight to ~1e-12 for |q| <= 4)
@@ -125,10 +127,10 @@ ARCTAN_BOUND = Fraction(15708, 10 ** 4)    # |arctan| <= pi/2 < 1.5708 (Lean's `
 NS_DELTA = Fraction(7, 2500)        # newton_schulz_band
 NS_BAND = (Fraction(17, 25), Fraction(121, 100))
 ONE_HOT = ("one_hot", "position_index")   # input encodings that select one weight column
-# sup |phi'| of the activations with Gaussian derivative brackets (elementary; silu' peaks at ~1.0998; gelu's 5/4 is
-# proved, act_gelu_exact: -1/4 <= gelu' <= 5/4)
-SUP_DERIVATIVE = {"tanh": Fraction(1), "sigmoid": Fraction(1, 4), "silu": Fraction(11, 10), "gelu": Fraction(5, 4)}
-SUP_PROVED = {"gelu": "act_gelu_exact"}     # proved sups (the claim): no `elementary_sup_bounds` assumption
+# sup |phi'| of the activations with Gaussian derivative brackets, from the proved claim `activation_derivative_sups`
+# (upper bounds: tanh 1 and sigmoid 1/4 are attained, silu' peaks at 1.0998 and gelu' at 1.129)
+SUP_DERIVATIVE = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup1") for fn in ("tanh", "sigmoid", "silu", "gelu")}
+SUP_PROVED = {fn: ACTIVATION_DERIVATIVE_SUPS.name for fn in SUP_DERIVATIVE}   # the claim proving each sup
 # activations whose Gaussian moments are bracketed at EVERY variance v (z ~ N(0, v), symmetric): E phi(z)^2 in
 # [lo v, hi v] (act_silu_lower, act_gelu_lower), so a lower / upper bound on the pre-activation's variance gives one
 # on the output's; E|phi(z)| = E|z| / 2 exactly (act_abs_mean); E phi'(z)^2 in [lo', hi'] (act_backward_lower /
@@ -137,12 +139,11 @@ LINEAR_FORWARD = {"silu": ("act_silu_lower", act_lower.ACT_SILU_LOWER.value("low
                            act_lower.ACT_SILU_LOWER.value("upper_coef")),
                   "gelu": ("act_gelu_lower", act_lower.ACT_GELU_LOWER.value("lower_coef"),
                            act_lower.ACT_GELU_LOWER.value("upper_coef"))}
-# sup |phi''| of the monotone smooth activations (elementary: tanh'' = -2 tanh sech^2 peaks at 4 / (3 sqrt 3) = 0.770,
-# sigma'' = sigma' (1 - 2 sigma) at 1 / (6 sqrt 3) = 0.096; assumption-labelled `elementary_sup_bounds`)
-SUP_SECOND = {"tanh": Fraction(4, 5), "sigmoid": Fraction(1, 10)}
-# sup |phi''| of the non-monotone ones (silu'' = sigma' (2 + x (1 - 2 sigma)) peaks at 1/2 at x = 0, gelu'' = phi (2 - x^2)
-# at 2 phi(0) = 0.7979; `elementary_sup_bounds`): only the Taylor derivation below applies to them
-TAYLOR_SECOND = {"silu": Fraction(3, 5), "gelu": Fraction(4, 5)}
+# sup |phi''| (the Lipschitz constant S2 of phi', `activation_derivative_sups`): the monotone smooth activations
+# (tanh'' peaks at 0.770, sigma'' at 0.096) and, for which only the Taylor derivation below applies, the non-monotone
+# ones (silu'' peaks at 1/2, gelu'' at 0.798)
+SUP_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("tanh", "sigmoid")}
+TAYLOR_SECOND = {fn: ACTIVATION_DERIVATIVE_SUPS.value(f"{fn}_sup2") for fn in ("silu", "gelu")}
 FLAT_DERIVATIVE = {"silu": ("act_backward_lower", *act_lower.gaussian_bracket("silu_d", 0)),
                    "gelu": ("act_gelu_backward_lower", *act_lower.gaussian_bracket("gelu_d", 0))}
 
@@ -175,26 +176,86 @@ def _may_vanish(e: Expr) -> bool:
     return e[0] == "theta" and BOXES[kind_of(e[1])][0] <= 0
 
 
+def _positive(e: Expr) -> bool:
+    """e is strictly positive at every point of its default box, by structure and a structural interval evaluation that
+    needs no atom enclosures. The Gaussian-moment atoms E phi(z)^2 / E phi'(z)^2 are positive at a positive variance (phi,
+    phi' are not almost everywhere zero), Phi is positive, arctan of a positive argument is. False where it cannot tell
+    (a difference whose range is not known, an expression whose box contains 0)."""
+    kind = e[0]
+    if kind == "gauss":
+        return _positive(e[2])
+    if kind == "cdf":
+        return True
+    if kind in ("arctan", "sqrt", "inv"):
+        return _positive(e[1])
+    if kind == "mul":
+        return _positive(e[1]) and _positive(e[2])
+    if kind == "add" and ((_positive(e[1]) and _nonnegative(e[2])) or (_nonnegative(e[1]) and _positive(e[2]))):
+        return True
+    iv = _structural_interval(e)
+    return iv is not None and iv[0] > 0
+
+
+def _nonnegative(e: Expr) -> bool:
+    """e is nonnegative over its default box (a constant whose box starts at 0, e.g. eps, or a positive expression)."""
+    return (e[0] == "theta" and BOXES[kind_of(e[1])][0] >= 0) or _positive(e)
+
+
+def _structural_interval(e: Expr):
+    """A (float-free, exact) interval of e over the default boxes, or None where e has an atom without a known range."""
+    kind = e[0]
+    if kind == "lit":
+        return e[1], e[1]
+    if kind == "theta":
+        return BOXES[kind_of(e[1])]
+    if kind == "pi":
+        return PI_INTERVAL
+    if kind in ("add", "mul"):
+        a, b = _structural_interval(e[1]), _structural_interval(e[2])
+        if a is None or b is None:
+            return None
+        return (a[0] + b[0], a[1] + b[1]) if kind == "add" else _imul(a, b)
+    if kind not in ("neg", "inv", "sqrt"):
+        return None
+    a = _structural_interval(e[1])
+    if a is None:
+        return None
+    if kind == "neg":
+        return -a[1], -a[0]
+    if kind == "inv":
+        return (1 / a[1], 1 / a[0]) if _excludes_zero(a) else None
+    return (_sqrt_lo(a[0]), _sqrt_hi(a[1])) if a[0] >= 0 else None
+
+
 def _is_root(e: Expr) -> bool:
-    """sqrt of a constant (before annotation) that cannot vanish: kept as the constant's power 1/2."""
-    return e[0] == "sqrt" and e[1][0] == "theta" and e[2] is None and not _may_vanish(e[1])
+    """sqrt (before annotation) of an expression that is positive over its box: kept as that expression's power 1/2, so
+    that sqrt(x) sqrt(x) = x and sqrt(x y) = sqrt(x) sqrt(y) (x, y > 0) cancel against the other factors of a product
+    (interval arithmetic would not see through an opaque sqrt: the dependency problem)."""
+    return e[0] == "sqrt" and e[2] is None and not _may_vanish(e[1]) and _positive(e[1])
 
 
 def _factors(e: Expr, power: Fraction, coef: list, powers: dict) -> None:
     kind = e[0]
     if kind == "lit" and power.denominator == 1:
         coef[0] *= e[1] ** int(power)
+    elif kind == "lit" and power.denominator == 2 and e[1] > 0 and _rational_root(e[1]) is not None:
+        coef[0] *= _rational_root(e[1]) ** int(2 * power)          # a half power of a perfect square: exact
     elif kind == "mul":
         _factors(e[1], power, coef, powers)
         _factors(e[2], power, coef, powers)
     elif kind == "inv" and _may_vanish(e[1]):
         powers[e] = powers.get(e, Fraction(0)) + power          # (x^-1)^p, kept apart from x^p
-    elif kind == "inv" and (e[1][0] in ("lit", "mul", "inv", "theta") or _is_root(e[1])):
+    elif kind == "inv" and (e[1][0] in ("lit", "mul", "inv", "theta") or _is_root(e[1]) or _positive(e[1])):
         _factors(e[1], -power, coef, powers)
     elif _is_root(e):
         _factors(e[1], power / 2, coef, powers)
     else:
         powers[e] = powers.get(e, Fraction(0)) + power
+
+
+def _rational_root(q: Fraction) -> Fraction | None:
+    n, d = math.isqrt(q.numerator), math.isqrt(q.denominator)
+    return Fraction(n, d) if n * n == q.numerator and d * d == q.denominator else None
 
 
 def _power(e: Expr, p: Fraction) -> Expr:
@@ -224,7 +285,7 @@ def mul(*xs: Expr) -> Expr:
 
 
 def inv(a: Expr) -> Expr:
-    return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) else ("inv", a)
+    return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) or _positive(a) else ("inv", a)
 
 
 def add(a: Expr, b: Expr) -> Expr:
@@ -321,17 +382,23 @@ def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
     raise ValueError(f"unknown expression {kind!r}")
 
 
+def _sqrt_denominator(x: Fraction) -> int:
+    """A power of ten d with sqrt(x) d about 10^SQRT_DIGITS: a relative resolution, so a tiny argument keeps its digits."""
+    exponent = math.floor(math.log10(float(x)) / 2) if x > 0 else 0
+    return 10 ** max(SQRT_DIGITS - exponent, 0)
+
+
 def _sqrt_lo(x: Fraction) -> Fraction:
     if x <= 0:
         return Fraction(0)
-    d = SQRT_DENOMINATOR
+    d = _sqrt_denominator(x)
     return Fraction(math.isqrt(math.floor(x * d * d)), d)
 
 
 def _sqrt_hi(x: Fraction) -> Fraction:
     if x <= 0:
         return Fraction(0)
-    d = SQRT_DENOMINATOR
+    d = _sqrt_denominator(x)
     n = math.ceil(x * d * d)
     r = math.isqrt(n)
     return Fraction(r if r * r == n else r + 1, d)
@@ -403,6 +470,7 @@ def value(e: Expr, point: dict[str, float]) -> float:
     return {"neg": lambda: -x, "inv": lambda: 1 / x, "sqrt": lambda: math.sqrt(x)}[kind]()
 
 
+@lru_cache(maxsize=None)
 def _moment_value(kind: str, v: float) -> float:
     """A Gaussian activation moment at variance v by Gauss-Hermite quadrature (the report's float values only)."""
     import numpy as np
@@ -691,11 +759,12 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         if kind is not None and x.law == "gaussian" and x.exact and x.ms.x == Mono():
             # E phi(z)^2 at the pre-activation's variance: a Gaussian-moment atom (exact value, rational brackets)
             ms = Q(gauss(kind, x.ms.e))
-            # |tanh|, |sigmoid| <= 1, so E|phi| >= E phi^2 (elementary)
+            # |tanh|, |sigmoid| <= 1 (proved: act_bounded_forward, act_sigmoid_forward), so E|phi| >= E phi^2
             abs_ = ms if fn in ("tanh", "sigmoid") else half_abs
-            return Reading(ms, ms, abs_, "other", x.cites + ("act_gaussian_brackets",),
-                           x.assumptions + (("elementary_sup_bounds",) if fn in ("tanh", "sigmoid") else ()),
-                           abs_cites=("act_abs_mean",) if half_abs is not None else ())
+            abs_cites = ({"tanh": ("act_bounded_forward",), "sigmoid": ("act_sigmoid_forward",)}.get(fn, ("act_abs_mean",))
+                         if abs_ is not None else ())
+            return Reading(ms, ms, abs_, "other", x.cites + ("act_gaussian_brackets",), x.assumptions,
+                           abs_cites=abs_cites)
         if fn in LINEAR_FORWARD and x.law == "gaussian":
             # any variance, a lower (upper) bound on it: lo v <= E phi(z)^2 <= hi v
             claim, lo, hi = LINEAR_FORWARD[fn]
@@ -800,7 +869,9 @@ def _norm_ratio(x: Reading) -> Q | Unavailable:
     """ms(x) / (ms(x) + eps_norm) in the limit (a lower bound, from x's lower bound; eps_norm is width independent)."""
     eps = Q(theta("eps_norm"))
     if x.ms.x == Mono():
-        return Q(mul(x.ms.e, inv(add(x.ms.e, theta("eps_norm")))))
+        # c / (c + eps) as 1 - eps / (c + eps): equal wherever c + eps != 0, and the interval does not decorrelate the two
+        # occurrences of c (c / (c + eps) over a wide box of c would be [c_lo / (c_hi + eps), ...])
+        return Q(sub(ONE_E, mul(theta("eps_norm"), inv(add(x.ms.e, theta("eps_norm"))))))
     if _dominated(eps.x, x.ms.x):
         return C(1)
     return Unavailable("norm input vanishes against eps (eps-dominated: rms_norm_output_lower fails)")
@@ -902,8 +973,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
                         g.cites + ("mlp_init_backward",), g.assumptions, exact=g.exact, nz=half * g.nonzero)
     if k == "act" and op.attrs["fn"] in SUP_DERIVATIVE:
         fn, x = op.attrs["fn"], fwd[op.inputs[0].name]
-        sup_assumption = () if fn in SUP_PROVED else ("elementary_sup_bounds",)
-        sup_cite = (SUP_PROVED[fn],) if fn in SUP_PROVED else ()          # the claim proving sup|phi'|
+        sup_cite = (SUP_PROVED[fn],)                                       # the claim proving sup|phi'|
         if isinstance(x, Unavailable) or x.law != "gaussian":
             return Unavailable(f"{fn} backward at {op.output.name}: needs a centred Gaussian pre-activation")
         lower_claim = "act_gelu_backward_lower" if fn == "gelu" else "act_backward_lower"
@@ -913,7 +983,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
             abs_ = None if g.abs is None else g.abs * moment * C(1 / SUP_DERIVATIVE[fn])   # E|phi'| >= E phi'^2 / sup
             return Reading(ms, ms if g.exact else (None if g.ms_hi is None else g.ms_hi * moment), abs_, "other",
                            g.cites + (lower_claim, "act_gaussian_brackets"),
-                           g.assumptions + ("gradient_independence",) + sup_assumption, g.nz,
+                           g.assumptions + ("gradient_independence",), g.nz,
                            g.abs_cites + sup_cite if abs_ is not None else ())
         if fn not in FLAT_DERIVATIVE:
             return Unavailable(f"{fn} backward at {op.output.name}: needs an exact Theta(1) Gaussian pre-activation")
@@ -921,7 +991,7 @@ def _backward(op: Op, i: int, g: Reading, fwd, cfg: Config):
         abs_ = None if g.abs is None else g.abs * C(lo / SUP_DERIVATIVE[fn])
         return Reading(g.ms.scale(lo), None if g.ms_hi is None else g.ms_hi.scale(hi), abs_, "other",
                        g.cites + (claim, "act_gaussian_brackets"),
-                       g.assumptions + ("gradient_independence",) + sup_assumption, g.nz,
+                       g.assumptions + ("gradient_independence",), g.nz,
                        g.abs_cites + sup_cite if abs_ is not None else ())
     if k == "norm":
         return _norm_backward(op, g, fwd, cfg)
@@ -1220,17 +1290,15 @@ ASSUMPTION_TEXT = {
                               "nondecreasing, |m| >= k eta / 2 where |g| >= eps (`adam_step_half`), L the box's lower end "
                               "of k eta / 2; the tail bound is `relu_shift_tail_lower`",
     "monotone_shift_taylor": "increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ "
-                             "(|G| monotone in the step m; Taylor, S2 >= sup |F''|), and E F' >= E F'^2 / sup F'",
-    "smooth_shift_taylor": "the pointwise inequality of `smooth_shift_lower` (Lean) holds with S2 = the elementary sup |F''| "
-                           "(elementary_sup_bounds), and its expectation over the independent Gaussians s (the pre-activation) and u "
+                             "(|G| monotone in the step m; Taylor with S2 = sup |F''|, `activation_derivative_sups`: the sups are Lean-proved, "
+                             "the pointwise inequality and its expectation are not), and E F' >= E F'^2 / sup F'",
+    "smooth_shift_taylor": "the pointwise inequality of `smooth_shift_lower` (Lean) holds with S2 = sup |F''| "
+                           "(`activation_derivative_sups`, Lean), and its expectation over the independent Gaussians s (the pre-activation) and u "
                            "(the gradient of the readout's input) is taken with E u^2 = tau^2, E|u|^3 = 2 sqrt(2/pi) tau^3, "
                            "E|g| = k E|F'(s)| E|u|, E|F'| >= E F'^2 / sup|F'| (init_independence); the first-order term "
                            "exceeds the remainder on average only for a small base lr (the certified side condition)",
     "orthant_probability": "E[w min(w, a) 1[a > 0]] = tau^2 (1/4 + arctan(sqrt(v) / tau) / (2 pi)) for independent "
                            "a ~ N(0, v), w ~ N(0, tau^2) (orthant probability by polar coordinates; not proved in Lean)",
-    "elementary_sup_bounds": "elementary suprema of the activations' derivatives (|tanh'| <= 1, sigma' <= 1/4, "
-                             "|tanh''| <= 4/5, |sigma''| <= 1/10, |silu''| <= 3/5, |gelu''| <= 4/5, silu' <= 11/10), not proved in Lean; |F''| <= S2 "
-                             "makes F' S2-Lipschitz, the hypothesis of `smooth_shift_lower`",
     "gp_limit": "the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)",
     "gradient_independence": "backward weights independent of the forward ones (exact at init)",
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
@@ -1346,8 +1414,8 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                               "first-order term: small base lr)", factor.e, side=True))
             mean = c * ms_u * moment * factor
             exact = False
-            cites = cites + lower_cites + ("smooth_shift_lower",)
-            assumptions = assumptions + ("elementary_sup_bounds", "smooth_shift_taylor")
+            cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name)
+            assumptions = assumptions + ("smooth_shift_taylor",)
         else:
             ratio = pre.ms * (c.sq() * ms_u).inv()                           # v / (c^2 E u^2)
             if ratio.x != Mono():
@@ -1413,8 +1481,8 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
         else:
             if taylor:
                 mean = eta * bracket                                        # eta (k E|u| (...) - eps)
-                cites = cites + lower_cites + ("smooth_shift_lower",)
-                assumptions = assumptions + ("elementary_sup_bounds", "smooth_shift_taylor")
+                cites = cites + lower_cites + ("smooth_shift_lower", ACTIVATION_DERIVATIVE_SUPS.name)
+                assumptions = assumptions + ("smooth_shift_taylor",)
             elif chain == ["relu"]:
                 tail = Q(sub(ONE_E, cdf(mul(lit(low), inv(sqrt(pre.ms.e))))))    # P(s >= L), s ~ N(0, v), v >= pre.ms
                 mean = Q(lit(low)) * tail * bracket * k.inv()
@@ -1422,8 +1490,8 @@ def _readout_coefficient(op: Op, rows, cfg: Config, fwd, bwd, optimizer, onset, 
                 assumptions = assumptions + ("relu_shift_lower_bound",)
             else:
                 mean = Q(lit(low)) * bracket * k.inv()
-                cites = cites + ("act_gaussian_brackets",)
-                assumptions = assumptions + ("elementary_sup_bounds", "monotone_shift_taylor")
+                cites = cites + ("act_gaussian_brackets", ACTIVATION_DERIVATIVE_SUPS.name)
+                assumptions = assumptions + ("monotone_shift_taylor",)
         cites = cites + ("first_step_descent", "adam_first_step_pairing") + u.abs_cites + (
             ("adam_step_lower",) if chain == [] or taylor else ("adam_step_half",))
     else:

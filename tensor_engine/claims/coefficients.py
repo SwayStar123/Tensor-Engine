@@ -18,7 +18,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Coefficients.lean
 and atom enclosures in `Proofs/Coefficients/Atoms.lean`)."""
 from __future__ import annotations
 
-from .core import Claim
+from .core import Claim, F
 
 AREA = "Coefficients"
 # Lean modules the generated statements import: the checker and the real semantics of its expressions
@@ -301,10 +301,49 @@ SMOOTH_SHIFT_LOWER = Claim(
 """,
 )
 
+ACTIVATION_DERIVATIVE_SUPS = Claim(
+    name="activation_derivative_sups",
+    used_by=(f"{_USED_BY}: the elementary suprema behind the smooth-activation readout and backward readings "
+             "(coefficient_certificates: SUP_DERIVATIVE = sup |F'|, in E|F'| >= E F'^2 / sup |F'|, and SUP_SECOND / "
+             "TAYLOR_SECOND = S2 of `smooth_shift_lower`, the Lipschitz constant of F'); they are computed from this "
+             "claim's constants"),
+    statement=("For each of tanh, sigmoid, SiLU and exact GELU as executed (`Ops.tanhAct` / `Ops.sigmoid` / `Ops.silu` / "
+               "`Ops.gelu`, with the executed backward `Ops.<act>Vjp 1 x` as the derivative F'): (a) F' is the derivative "
+               "of F (HasDerivAt); (b) |F'| <= sup1; (c) F' is S2-Lipschitz, |F'(x) - F'(y)| <= S2 |x - y|. Constants "
+               "(sup1, S2): tanh (1, 4/5), sigmoid (1/4, 1/10), silu (5/4, 1/2), gelu (5/4, 4/5). Proved: (c) by the mean "
+               "value theorem from |F''| <= S2, with F'' = -2 t (1 - t^2) for tanh (t = tanh x, |t (1 - t^2)| <= 2/5 on "
+               "[-1, 1]: tangent bound at 4/7), F'' = s (1 - s) (1 - 2 s) for sigmoid (= w (1 - w^2) / 4, w = 1 - 2 s), F'' "
+               "= s' (2 + x (1 - 2 s)) for silu (s' = s (1 - s) <= 1/4; x (1 - 2 s) <= 0 gives F'' <= 2 s' <= 1/2, "
+               "and F'' >= -|x| s' >= -1/2 from s' <= e^-|x| and |x| e^-|x| <= 1/2) and F'' = phi (2 - x^2) for gelu "
+               "(phi <= 2/5 as sqrt(2 pi) >= 5/2, |2 - x^2| e^(-x^2/2) <= 2); (b) from 1 - tanh^2 in (0, 1], s (1 - s) <= 1/4, "
+               "silu' = s + x s' with |x| s' <= 1/4 (s' = (1 - tanh(x/2)^2) / 4 and u (1 - tanh(u)^2) <= 1/2 as cosh^2 >= "
+               "1 + u^2) and gelu' in [-1/4, 5/4] (`act_gelu_exact`). Exact, deterministic; the constants are upper "
+               "bounds, not the true suprema (tanh'' 0.770, sigmoid'' 0.096, silu' 1.0998 and silu'' 1/2, gelu' 1.129 and "
+               "gelu'' 0.798); they replace the grid check the certificates used to assume."),
+    terms=(),
+    constants=(("tanh_sup1", F(1)), ("tanh_sup2", F(4, 5)), ("sigmoid_sup1", F(1, 4)), ("sigmoid_sup2", F(1, 10)),
+               ("silu_sup1", F(5, 4)), ("silu_sup2", F(1, 2)), ("gelu_sup1", F(5, 4)), ("gelu_sup2", F(4, 5))),
+    lean_identity="""
+((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.tanhAct y) (Ops.tanhVjp 1 x) x) ∧
+  (∀ x : ℝ, |Ops.tanhVjp 1 x| ≤ {k_tanh_sup1}) ∧
+  (∀ x y : ℝ, |Ops.tanhVjp 1 x - Ops.tanhVjp 1 y| ≤ {k_tanh_sup2} * |x - y|)) ∧
+((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.sigmoid y) (Ops.sigmoidVjp 1 x) x) ∧
+  (∀ x : ℝ, |Ops.sigmoidVjp 1 x| ≤ {k_sigmoid_sup1}) ∧
+  (∀ x y : ℝ, |Ops.sigmoidVjp 1 x - Ops.sigmoidVjp 1 y| ≤ {k_sigmoid_sup2} * |x - y|)) ∧
+((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.silu y) (Ops.siluVjp 1 x) x) ∧
+  (∀ x : ℝ, |Ops.siluVjp 1 x| ≤ {k_silu_sup1}) ∧
+  (∀ x y : ℝ, |Ops.siluVjp 1 x - Ops.siluVjp 1 y| ≤ {k_silu_sup2} * |x - y|)) ∧
+((∀ x : ℝ, HasDerivAt (fun y : ℝ => Ops.gelu y) (Ops.geluVjp 1 x) x) ∧
+  (∀ x : ℝ, |Ops.geluVjp 1 x| ≤ {k_gelu_sup1}) ∧
+  (∀ x y : ℝ, |Ops.geluVjp 1 x - Ops.geluVjp 1 y| ≤ {k_gelu_sup2} * |x - y|))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (COEFFICIENT_CERTIFICATE, ATOM_SQRT_ENCLOSURE, ATOM_PI_ENCLOSURE, ATOM_GAUSS_ENCLOSURE,
                              ATOM_CDF_ENCLOSURE, ATOM_ARCTAN_ENCLOSURE, COEF_ALGEBRAIC_ANALYTIC,
                              CROSS_ENTROPY_UNIFORM_GRADIENT, RELU_SHIFT_TAIL_LOWER, GAUSSIAN_REGRESSION,
-                             ADAM_STEP_LOWER, ADAM_STEP_HALF, FIXED_NORM_OUTPUT_LOWER, SMOOTH_SHIFT_LOWER)
+                             ADAM_STEP_LOWER, ADAM_STEP_HALF, FIXED_NORM_OUTPUT_LOWER, SMOOTH_SHIFT_LOWER,
+                             ACTIVATION_DERIVATIVE_SUPS)
 
 # further Lean theorems whose axioms the tests check: the certified derivations
 # (claims.coefficient_certificates.CERTIFIED; `Coefficients.<Name>.nonzero` applies `coefficient_certificate` to its

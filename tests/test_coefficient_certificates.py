@@ -30,7 +30,7 @@ def test_certificate_files_are_current(name):
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean"} | {f"{name}.lean" for name in CERTIFIED}
+    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in cc.CERT_DIR.glob("*.lean")} == expected
 
 
@@ -54,6 +54,65 @@ def test_the_box_contains_the_executed_defaults(name):
                 "size": Q(64), "classes": Q(10), "keys": Q(16), "ns_gain": Q(7, 10)}
     for n, (lo, hi) in cert.box.items():
         assert lo <= defaults[cc.kind_of(n)] <= hi, n
+
+
+# ----- the enclosures are tight (the interval arithmetic gives away little) ------------------------------------------
+
+# slack = (smallest value the expression takes at sampled points of its box) / (certified lower end): >= 1 up to sampling,
+# 1 is tight. Before the sqrt normal form and the x / (x + eps) rewrite, 39 of the 83 coefficients had slack above 10 and
+# the worst (mu[ln_mlp], mu[W_o]) 1e12: the interval product decorrelated sqrt(x) sqrt(x), x (x + eps)^-1 and the
+# (1 - 1/V) factors of the loss gradient. The remaining slack is the factor (V - 1) / V^2 over classes in [2, 2^16]
+# (a factor 2) and the Gaussian-moment atoms' brackets over a wide variance range (silu, gelu: up to 13).
+MAX_SLACK = 20
+
+
+@pytest.mark.parametrize("name", CERTIFIED)
+def test_certified_lower_ends_are_close_to_the_sampled_minimum(name):
+    from tools.coefficient_certificates import tightness
+    for label, low, sampled, slack in tightness(name, samples=40):
+        assert low <= sampled * (1 + 1e-6), (label, low, sampled)      # sound against the float value of the same expression
+        assert slack <= MAX_SLACK, (label, slack)
+
+
+def test_enclosures_that_were_astronomically_small_are_meaningful_constants():
+    """Round 6 reported mu[W_o] >= 2.9e-25 (and 5e-22 for mu[ln_mlp]); the box's true minimum is 3.9e-15 (resp. 1.25e-9)."""
+    _, _, tgts, _ = CERTS["DeepTransformerAdam"]
+    main = {t.target: t.intervals[0][0] for t in tgts if t.certified}
+    assert main["mu[W_o]"] > Q(3, 10 ** 15) and main["mu[ln_mlp]"] > Q(1, 10 ** 9)
+    assert main["sigma[unembed]"] > Q(1, 10 ** 14)
+
+
+def test_sqrt_and_inverse_cancel_in_products():
+    """sqrt(x) sqrt(x) = x, sqrt(x y) = sqrt(x) sqrt(y) and x (1 - 1/V) / (1 - 1/V) = x for positive constants and bases
+    (so the interval product keeps the correlation); a base that may be zero or negative (eps, 1 - eps / a) is never
+    merged."""
+    n, std, v = cc.theta("size[a]"), cc.theta("std[w]"), cc.theta("classes[v]")
+    base = cc.add(cc.lit(1), cc.neg(cc.inv(v)))                 # 1 - 1/V > 0 over the box
+    quarter = cc.lit(Q(1, 4))
+    root = cc.sqrt(cc.mul(quarter, base, cc.inv(n), std, std))
+    assert cc.mul(root, root) == cc.mul(quarter, base, cc.inv(n), std, std)
+    assert cc.mul(cc.mul(root, root), cc.inv(base)) == cc.mul(quarter, cc.inv(n), std, std)
+    assert cc.mul(cc.sqrt(quarter), n) == cc.mul(cc.lit(Q(1, 2)), n)
+    eps = cc.theta("eps[w]")
+    assert cc.mul(eps, cc.inv(eps)) != cc.lit(1)               # eps may be 0: x x^-1 = 1 fails there
+    signed = cc.sub(cc.theta("std[w]"), cc.lit(1))             # 0 is in its range [-1/2, 1]: not positive, never merged
+    assert not cc._positive(signed) and cc.mul(signed, cc.inv(signed)) != cc.lit(1)
+    assert cc._positive(base) and cc._positive(cc.add(n, eps)) and not cc._positive(eps)
+
+
+def test_norm_ratio_rewrite_is_the_same_function_with_a_tight_interval():
+    """c / (c + eps) is read as 1 - eps / (c + eps): equal values, and over a wide box of c the interval is within the
+    eps-relative width instead of [c_lo / (c_hi + eps), 1]."""
+    from tensor_engine import Mono
+    c = cc.Q(cc.mul(cc.lit(Q(1, 4)), cc.theta("std[a]"), cc.theta("std[a]")), Mono())
+    reading = cc.Reading(c, c, cc.Q(cc.lit(1)), "gaussian")
+    ratio = cc._norm_ratio(reading)
+    for std, eps in ((0.5, 1e-12), (1.0, 5e-13), (2.0, 0.0)):
+        x = std * std / 4
+        assert cc.value(ratio.e, {"std[a]": std, "eps_norm": eps}) == pytest.approx(x / (x + eps), rel=1e-12)
+    box = cc.box_of(cc.thetas(ratio.e))
+    lo, hi = cc.interval(cc.annotate(ratio.e, box), box)
+    assert lo > Q(999999, 10 ** 6) and hi <= 1
 
 
 # ----- negative controls (the same checks as Lean's `check`; the Lean files carry two kernel-checked ones) ------
@@ -335,7 +394,7 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
         _, lo, hi = cc.FLAT_DERIVATIVE[fn]
         for a, b in ((0, 0), (0, 10 ** 6), (Q(1, 3), 7)):
             assert act_lower.bracket_ok(kind, a, b, lo, hi)
-    assert cc.SUP_DERIVATIVE["gelu"] == Q(5, 4) and "gelu" in cc.SUP_PROVED
+    assert cc.SUP_DERIVATIVE["gelu"] == Q(5, 4) and set(cc.SUP_PROVED) == {"tanh", "sigmoid", "silu", "gelu"}
     gen = torch.Generator().manual_seed(5)
     for v in (0.01, 1.0, 25.0):
         z = torch.randn(2_000_000, generator=gen, dtype=torch.float64) * v ** 0.5
@@ -346,15 +405,15 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
 
 def test_gelu_mlp_uses_the_mean_abs_reading():
     """MlpGeluAdam: Adam's bound on W_out needs E|gelu(z)| (act_abs_mean, cited only where that reading is used), and
-    the gelu backward's mean |.| uses the proved sup |gelu'| <= 5/4 (act_gelu_exact, no elementary assumption)."""
+    the gelu backward's mean |.| uses the proved sup |gelu'| <= 5/4 (`activation_derivative_sups`, no elementary assumption)."""
     _, _, tgts, _ = CERTS["MlpGeluAdam"]
     by = {t.target: t for t in tgts}
     assert "act_abs_mean" in by["mu[W_out]"].cites
     assert "act_abs_mean" not in by["sigma[W_h1]"].cites
-    assert "act_gelu_exact" in by["mu[W_in]"].cites
-    # only the readout's Taylor remainder (sup |gelu''| <= 4/5, elementary) uses an elementary bound
-    assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified and t.target != "sigma[W_out]")
-    assert "elementary_sup_bounds" in by["sigma[W_out]"].assumptions
+    assert "activation_derivative_sups" in by["mu[W_in]"].cites
+    # the elementary suprema (also the readout's Taylor remainder, sup |gelu''| <= 4/5) are proved: no assumption left
+    assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified)
+    assert "activation_derivative_sups" in by["sigma[W_out]"].cites
 
 
 def _reading(ms, law="gaussian", x=None):
