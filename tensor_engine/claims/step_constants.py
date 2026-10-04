@@ -106,7 +106,10 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
     statement=("The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one "
                "gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), "
                "exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so "
-               "this IS the function-space step of the update along the loss. (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 "
+               "this is the first-order loss decrease per unit lr, i.e. the part of the function-space step along the loss "
+               "gradient (the incoherent part of the step is not in it). One use only: a weight used at K positions has a "
+               "gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is "
+               "`step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 "
                "||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = "
                "sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0. "
                "(3) Muon, `steps` Newton-Schulz iterations at damping eps >= 0, delta != 0, x != 0, k != 0: G has the one singular value "
@@ -156,7 +159,10 @@ STEP_GAIN_GAUSSIAN = ConstClaim(
                "So the sign step's gain grows like the square root of the column energy and SGD's like the energy itself: with K "
                "positions the sign gain is sqrt(K) (not K) times the one-use value, and a lookup table's sign gain is "
                "sum over rows of sqrt(uses of the row). Approximations of the use in a network (not of this identity): the "
-               "backward signals of different positions are independent Gaussians, independent of the forward values."),
+               "backward signals of different positions are independent Gaussians, independent of the forward values. Measured "
+               "departures (findings, 2026-10-04, T11): the signals of positions that share a token, or a mean direction through "
+               "attention's averaging, are correlated, which raises the gain of the norm gains and biases (up to 2.7x at "
+               "width 64, 1.4x at 256)."),
     terms=(),
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity=PROBABILITY + """

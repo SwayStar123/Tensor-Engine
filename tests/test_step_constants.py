@@ -105,6 +105,12 @@ def test_group_constants_equalise_the_group_gains():
         assert m[g] * gains[g] == pytest.approx(gains["hidden"], rel=1e-12)
     rms = sc.group_constants(groups, "hidden", by="rms")
     assert rms["hidden"] == 1.0 and all(v > 0 for v in rms.values())
+    greedy = sc.group_constants(groups, "hidden", by="greedy")
+    fs = {g: sc.function_space(set(names)) for g, names in groups.items()}
+    assert greedy["hidden"] == 1.0
+    for g in groups:
+        assert fs[g]["greedy"] == pytest.approx(fs[g]["gain"] / fs[g]["curvature"], rel=1e-12)
+        assert greedy[g] == pytest.approx(fs[g]["greedy"] / fs["hidden"]["greedy"], rel=1e-12)
     with pytest.raises(ValueError):
         sc.group_constants(groups, "hidden", by="loss")
 

@@ -141,6 +141,232 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     return out
 
 
+def greedy_table(optimizer, widths, seeds, vocab, seq, batch, base_width, probs):
+    """The one-step optimum of each class alone, measured on the batch the gradient came from (float64): the lr minimising the
+    loss after one step of that class alone, against the engine's quadratic-model prediction (`function_space`'s ``greedy``).
+    Lr grid: 2^-14 .. 2^4 in steps of 1/4 octave, minimum refined by a parabola in log lr through the best point and its
+    neighbours."""
+    graph = gpt(2)
+    base = base_shape(vocab, seq, base_width)
+    groups = classify(graph)
+    grid = [2.0 ** (k / 4) for k in range(-56, 17)]
+    out = {}
+    for width in widths:
+        ratios = {"width": width / base_width}
+        derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+        rules = parameterize(derivation, optimizer)
+        shape = Shape(base, _ratios_of(ratios), {})
+        predicted = step_constants(GraphModel(graph, derivation, rules, shape), optimizer, batch=batch, seq_len=seq,
+                                   token_probs=probs)
+        measured = {cls: [] for cls in groups}
+        sizes = {t.name: shape.size(graph, t.dims[0].name) for t in graph.tensors.values() if t.producer is None}
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, derivation, rules, shape).double()
+            inputs = {}
+            ids = (torch.randint(0, vocab, (batch, seq)) if probs is None
+                   else torch.multinomial(torch.as_tensor(probs), batch * seq, True).view(batch, seq))
+            for t in graph.tensors.values():
+                if t.producer is None:
+                    enc = ENCODINGS[t.encoding]
+                    inputs[t.name] = enc.build(ids if enc.from_ids else torch.zeros_like(ids), sizes[t.name]).double()
+            targets = torch.randint(0, vocab, (batch, seq))
+
+            def loss_of():
+                (logits,), _ = model(None, inputs=inputs)
+                return F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1), reduction="sum") / batch
+            loss_of().backward()
+            keys = {k: p for k, p in model.params.items() if p.grad is not None}
+            saved = {k: p.detach().clone() for k, p in keys.items()}
+            grads = {k: p.grad.detach().clone() for k, p in keys.items()}
+            for cls, names in groups.items():
+                losses = []
+                for lr in grid:
+                    for k, p in keys.items():
+                        p.grad = grads[k].clone()
+                    pgroups = param_groups(model, lr, None, optimizer=optimizer)
+                    for g in pgroups:
+                        if g["name"].rsplit("__", 1)[0] not in set(names):
+                            g["lr"] = 0.0
+                    EngineOptimizer(pgroups).step()
+                    with torch.no_grad():
+                        losses.append(float(loss_of()))
+                    with torch.no_grad():
+                        for k, p in keys.items():
+                            p.copy_(saved[k])
+                i = int(np.argmin(losses))
+                x = math.log2(grid[i])
+                if 0 < i < len(grid) - 1:
+                    a, b, c = losses[i - 1], losses[i], losses[i + 1]
+                    denominator = a - 2 * b + c
+                    if denominator > 0:
+                        x += 0.25 * 0.5 * (a - c) / denominator
+                measured[cls].append(x if 0 < i < len(grid) - 1 else float("nan"))
+        row = {}
+        for cls, names in groups.items():
+            f = predicted.function_space(set(names))
+            row[cls] = dict(pred_log2=math.log2(f["greedy"]), meas_log2=float(np.nanmean(measured[cls])),
+                            meas_sd=float(np.nanstd(measured[cls])), meas_seeds=measured[cls])
+        out[width] = row
+        print(f"width {width}", flush=True)
+        for cls, r in row.items():
+            print(f"  {cls:8s} best one-step lr  predicted 2^{r['pred_log2']:+.2f}   measured 2^{r['meas_log2']:+.2f} "
+                  f"(sd {r['meas_sd']:.2f}) ", flush=True)
+    return out
+
+
+def coherence_table(optimizer, widths, seeds, vocab, seq, batch, base_width):
+    """Where the RMS function-space step of a class exceeds the independent-uses prediction: the measured change of the
+    logits df (per unit lr, one class stepped alone, float64) split into the part along -dL/df (``aligned``), the part
+    shared by all uses (its mean over uses, ``shared``), and the pairwise correlation of the remaining parts of two uses
+    in the same sequence (``within``) and in different sequences (``across``). The engine's prediction assumes the uses'
+    changes are uncorrelated apart from the aligned part."""
+    graph = gpt(2)
+    base = base_shape(vocab, seq, base_width)
+    groups = classify(graph)
+    out = {}
+    for width in widths:
+        ratios = {"width": width / base_width}
+        derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+        rules = parameterize(derivation, optimizer)
+        shape = Shape(base, _ratios_of(ratios), {})
+        predicted = step_constants(GraphModel(graph, derivation, rules, shape), optimizer, batch=batch, seq_len=seq)
+        sizes = {t.name: shape.size(graph, t.dims[0].name) for t in graph.tensors.values() if t.producer is None}
+        rows = {cls: [] for cls in groups}
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, derivation, rules, shape).double()
+            ids = torch.randint(0, vocab, (batch, seq))
+            inputs = {}
+            for t in graph.tensors.values():
+                if t.producer is None:
+                    enc = ENCODINGS[t.encoding]
+                    inputs[t.name] = enc.build(ids if enc.from_ids else torch.zeros_like(ids), sizes[t.name]).double()
+            targets = torch.randint(0, vocab, (batch, seq))
+            (logits,), rec = model(None, inputs=inputs, record=True, retain_grad=True)
+            (graph_out,) = graph.loss_inputs
+            F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1), reduction="sum").div(batch).backward()
+            dl = rec[graph_out.name][0].grad.detach()
+            keys = {k: p for k, p in model.params.items() if p.grad is not None}
+            saved = {k: p.detach().clone() for k, p in keys.items()}
+            before = logits.detach().clone()
+            eta = 1e-6
+            for cls, names in groups.items():
+                pgroups = param_groups(model, eta, None, optimizer=optimizer)
+                for g in pgroups:
+                    if g["name"].rsplit("__", 1)[0] not in set(names):
+                        g["lr"] = 0.0
+                EngineOptimizer(pgroups).step()
+                with torch.no_grad():
+                    (after,), _ = model(None, inputs=inputs)
+                    for k, p in keys.items():
+                        p.copy_(saved[k])
+                    for k, p in keys.items():
+                        p.grad = None if p.grad is None else p.grad
+                df = (after - before) / eta
+                total = float(df.pow(2).mean())
+                aligned = float(-(df * dl).sum()) / float(dl.norm())
+                aligned_ms = aligned ** 2 / df.numel()
+                rest = df + dl * (aligned / float(dl.norm()))              # df minus its component along -dl
+                shared = rest.mean(dim=(0, 1))
+                shared_ms = float(shared.pow(2).mean())
+                flat = rest.reshape(batch, seq, vocab)
+                within_pairs = across_pairs = 0.0
+                if seq > 1:
+                    sum_seq = flat.sum(1)
+                    within = float((sum_seq.pow(2).sum() - flat.pow(2).sum())) / (seq - 1) / (batch * seq * vocab)
+                    total_sum = flat.sum((0, 1))
+                    across = float(total_sum.pow(2).sum() - sum_seq.pow(2).sum()) / ((batch - 1) * seq) / (batch * seq * vocab) if batch > 1 else 0.0
+                    within_pairs, across_pairs = within, across
+                rest_ms = float(rest.pow(2).mean())
+                rows[cls].append((total, aligned_ms, rest_ms, shared_ms, within_pairs / rest_ms, across_pairs / rest_ms))
+        row = {}
+        for cls, names in groups.items():
+            arr = np.array(rows[cls]).mean(0)
+            f = predicted.function_space(set(names))
+            row[cls] = dict(rms_sq=arr[0], aligned_sq=arr[1], rest_sq=arr[2], shared_sq=arr[3], within_corr=arr[4],
+                            across_corr=arr[5], pred_rms_sq=f["rms"] ** 2,
+                            pred_rest_sq=f["rms"] ** 2 - f["aligned"] ** 2 / (batch * seq * vocab))
+        out[width] = row
+        print(f"width {width}: mean squares of df per unit lr (per use and logit)", flush=True)
+        for cls, r in row.items():
+            print(f"  {cls:8s} total {r['rms_sq']:9.4g} (pred {r['pred_rms_sq']:9.4g})  aligned {r['aligned_sq']:9.4g}  "
+                  f"rest {r['rest_sq']:9.4g} (pred {r['pred_rest_sq']:9.4g})  shared-by-all-uses {r['shared_sq']:9.4g}  "
+                  f"corr within {r['within_corr']:+.3f} across {r['across_corr']:+.3f}", flush=True)
+    return out
+
+
+def fresh_gain_table(optimizer, widths, seeds, seq, batch, base_width, fresh=4):
+    """The first-order gain of a class's first step on its own batch (what `step_constants` predicts: it includes the batch's
+    noise) against the gain on fresh batches from the same data, <E G_fresh, -dW> / eta, which is the gain that learning sees.
+    Data: bytes of this repository's text. For targets independent of the inputs (the synthetic protocol of ``first``) the
+    population gradient is zero and the fresh gain vanishes: the ratio fresh / same is the class's signal-to-noise ratio."""
+    graph = gpt(2)
+    base = base_shape(256, seq, base_width)
+    groups = classify(graph)
+    data = corpus_bytes()
+    rng = np.random.default_rng(0)
+    out = {}
+    for width in widths:
+        ratios = {"width": width / base_width}
+        derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+        rules = parameterize(derivation, optimizer)
+        shape = Shape(base, _ratios_of(ratios), {})
+        sizes = {t.name: shape.size(graph, t.dims[0].name) for t in graph.tensors.values() if t.producer is None}
+        rows = {cls: [] for cls in groups}
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = GraphModel(graph, derivation, rules, shape).double()
+
+            def batch_of():
+                starts = rng.integers(0, len(data) - seq - 1, batch)
+                ids = torch.stack([data[s:s + seq] for s in starts])
+                targets = torch.stack([data[s + 1:s + seq + 1] for s in starts])
+                inputs = {}
+                for t in graph.tensors.values():
+                    if t.producer is None:
+                        enc = ENCODINGS[t.encoding]
+                        inputs[t.name] = enc.build(ids if enc.from_ids else torch.zeros_like(ids), sizes[t.name]).double()
+                return inputs, targets
+
+            def gradient(inputs, targets):
+                model.zero_grad()
+                (logits,), _ = model(None, inputs=inputs)
+                F.cross_entropy(logits.reshape(-1, 256), targets.reshape(-1), reduction="sum").div(batch).backward()
+                return {k: p.grad.detach().clone() for k, p in model.params.items() if p.grad is not None}
+            own = gradient(*batch_of())
+            others = [gradient(*batch_of()) for _ in range(fresh)]
+            saved = {k: p.detach().clone() for k, p in model.params.items() if k in own}
+            eta = 1e-6
+            for cls, names in groups.items():
+                for k, p in model.params.items():
+                    if k in own:
+                        p.grad = own[k].clone()
+                pgroups = param_groups(model, eta, None, optimizer=optimizer)
+                for g in pgroups:
+                    if g["name"].rsplit("__", 1)[0] not in set(names):
+                        g["lr"] = 0.0
+                EngineOptimizer(pgroups).step()
+                moved = {k: saved[k] - model.params[k].detach() for k in own}
+                with torch.no_grad():
+                    for k in own:
+                        model.params[k].copy_(saved[k])
+                same = sum(float((own[k] * moved[k]).sum()) for k in own) / eta
+                fresh_gain = np.mean([sum(float((o[k] * moved[k]).sum()) for k in own) for o in others]) / eta
+                rows[cls].append((same, fresh_gain))
+        row = {}
+        for cls in groups:
+            arr = np.array(rows[cls])
+            row[cls] = dict(same=float(arr[:, 0].mean()), fresh=float(arr[:, 1].mean()), fresh_sd=float(arr[:, 1].std()),
+                            ratio=float(arr[:, 1].mean() / arr[:, 0].mean()))
+        out[width] = row
+        print(f"width {width}: first-step gain per unit lr on the own batch vs fresh batches (bytes of this repository)", flush=True)
+        for cls, r in row.items():
+            print(f"  {cls:8s} same-batch {r['same']:9.4g}  fresh {r['fresh']:9.4g} (sd {r['fresh_sd']:.2g})  "
+                  f"fresh / same {r['ratio']:.3f}", flush=True)
+    return out
+
+
 def corpus_bytes() -> torch.Tensor:
     """Bytes of the repository's own text (docs and sources): a natural-language-like byte stream, nothing downloaded."""
     root = Path(__file__).resolve().parent.parent
@@ -196,7 +422,7 @@ class Trainer:
         eval_rng = np.random.default_rng(12345)
         with torch.no_grad():
             losses = []
-            for _ in range(4):
+            for _ in range(2):
                 ids, targets = self.batch_of(eval_rng, self.batch)
                 (logits,), _ = model(None, inputs=self.inputs(ids))
                 losses.append(F.cross_entropy(logits.reshape(-1, logits.shape[-1]), targets.reshape(-1)).item())
@@ -239,7 +465,7 @@ def horizon_table(optimizer, width, base_width, seq, batch, horizons, seeds, log
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["first", "horizon", "tp"])
+    ap.add_argument("mode", choices=["first", "horizon", "tp", "greedy", "coherence", "fresh"])
     ap.add_argument("--optimizer", default="adam", choices=sorted(OPTIMIZERS))
     ap.add_argument("--widths", default="64,128,256")
     ap.add_argument("--width", type=int, default=64)
@@ -261,6 +487,16 @@ def main():
         probs = zipf(args.vocab) if args.tokens == "zipf" else None
         result = first_step_table(optimizer, [int(w) for w in args.widths.split(",")], args.seeds, args.vocab, args.seq,
                                   args.batch, args.base_width, probs)
+    elif args.mode == "greedy":
+        probs = zipf(args.vocab) if args.tokens == "zipf" else None
+        result = greedy_table(optimizer, [int(w) for w in args.widths.split(",")], args.seeds, args.vocab, args.seq,
+                              args.batch, args.base_width, probs)
+    elif args.mode == "fresh":
+        result = fresh_gain_table(optimizer, [int(w) for w in args.widths.split(",")], args.seeds, args.seq, args.batch,
+                                  args.base_width)
+    elif args.mode == "coherence":
+        result = coherence_table(optimizer, [int(w) for w in args.widths.split(",")], args.seeds, args.vocab, args.seq,
+                                 args.batch, args.base_width)
     elif args.mode == "tp":
         result = tp_limit_table(optimizer, [float(w) for w in args.ratios.split(",")], args.draws)
     else:

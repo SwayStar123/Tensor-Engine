@@ -13,9 +13,11 @@ from the init, by composing per-primitive and per-transform rules (never a fitte
   <G, T(G)> and the step size ||T(G)||_F per unit lr. A parameter on a normalised sphere takes steps of length lr
   ||W||_F, so its gain is rescaled by ||W||_F / ||T(G)||_F.
 
-The gain IS the function-space step along the loss: by `first_step_descent` (area Pairing) the loss changes by -lr
-<G, T(G)> to first order, so each group's loss-aligned function-space learning rate is its total gain over the
-loss gradient's norm, and "equal function-space step per group" means gains set equal (`group_constants`). The constants
+The gain is the first-order loss decrease: by `first_step_descent` (area Pairing) the loss changes by -lr <G, T(G)> to
+first order, so each group's loss-aligned function-space learning rate (`function_space`: ``aligned``) is its total gain over
+the loss gradient's norm, and "equal function-space step per group" means gains set equal (`group_constants`, ``by="gain"``).
+The step's whole size (``rms``) and the quadratic model of the loss along it (``curvature``, ``greedy``) need more than the
+gain; see the measured limits below. The constants
 read from the claims (area StepConstants, proved in Lean): the sign step's sqrt(2/pi) (`step_gaussian_atoms`), the expected
 gains of Gaussian backward signals (`step_gain_gaussian`), Muon's p^5(1) (`step_first_order_gain`), the softmax backward
 second moment (`softmax_backward_second_moment`).
@@ -27,7 +29,19 @@ and of equal strength: no cross-position correlation of inputs or backward signa
 uses give a smaller effective K, `AdamPositions`); (4) attention scores are i.i.d. Gaussian across keys with the RMS the
 forward pass predicts; (5) Muon's gain needs the gradient's singular values: those of one fixed-seed draw of the Gaussian ensemble of its law
 (random matrix theory, not proved here; exact for one use); (6) the damping eps is negligible
-against the gradient (Adam is its sign at step 1).
+against the gradient (Adam is its sign at step 1); (7) the targets are independent of the inputs, so the batch gradient has
+no population part (E dL/df = 0): everything it predicts is the first step's fit of ITS OWN batch. On text the
+population gradient is large (a skewed unigram law of the targets alone gives every use the same logit gradient), and
+measured per class the gain on fresh batches is 0.65-1.0 of the own-batch gain (draft T11, `experiments/step_group_constants.py
+fresh`), the own-batch gain of the vector class is several times the prediction. The data's target law is not derivable from
+the graph: it is an input.
+
+Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
+64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon-on-sphere hidden gain grows to +24% at width 256); the vector class
+(norm gains and biases) is 0.37-0.69 of the measurement at widths 64-256 (assumption 3: the backward signals of different
+positions are correlated); ``rms``, ``curvature`` and ``greedy`` are LOWER bounds on the step's energy: the measured function-space
+change is 2-4x the independent-uses prediction for the hidden and vector classes and 89-93% of it is a change shared by all
+uses (assumption 3 again), so the quadratic one-step optimum is over-predicted by up to 3 octaves for those classes.
 """
 from __future__ import annotations
 
@@ -443,22 +457,31 @@ class StepConstants:
         and logits, from the aligned part and the incoherent parts of the parameters (`ParamStep.incoherent`: independent
         uses; a LOWER bound where the uses are correlated, which they are across positions and for repeated inputs: measured
         up to 3x low for matrices that feed attention or are fed by repeated tokens, 0.9 for the readout and the vector
-        parameters)."""
+        parameters). ``curvature``: the second-order term of the loss along the step, per unit lr squared, at vanishing logits
+        (p = 1/V, so the cross-entropy's Hessian on the logits is (1/B V) (I - 11'/V) per use) for an isotropic change:
+        K (1 - 1/V) rms^2 / B (a lower bound, as rms is). ``greedy``: gain / curvature, the lr that minimises the quadratic model
+        of the loss along the step: the best one-step lr of the group alone, an upper bound (by the lower bound of rms)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)
         grad_sq = k * v * self.loss_gradient_ms                          # ||dL/df||^2 over the batch
         aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
         total = aligned_sq + k * sum(p.incoherent(v) for p in params)
-        return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(total / (k * v)))
+        rms_sq = total / (k * v)
+        curvature = k * (1 - 1 / v) * rms_sq / self.batch if v > 1 else 0.0
+        return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
+                    greedy=gain / curvature if curvature else math.inf)
 
     def group_constants(self, groups: Mapping[str, Sequence[str]], reference: str, by: str = "gain") -> dict[str, float]:
-        """The lr multiplier of each group (relative to ``reference``) that equalises the groups' function-space steps:
-        ``by="gain"``: the aligned step, m_g = gain_ref / gain_g (a group with twice the gain gets half the lr); ``"rms"``:
-        the RMS step (`function_space`, a lower bound)."""
+        """The lr multiplier of each group (relative to ``reference``) under a criterion, from `function_space`:
+        ``by="gain"``: equal aligned step, m_g = gain_ref / gain_g (a group with twice the gain gets half the lr); ``"rms"``:
+        equal RMS step (a lower bound of the step); ``"greedy"``: each group at its own one-step optimum t*_g = gain /
+        curvature, m_g = t*_g / t*_ref (the quadratic model of the loss at init; step 1, not the long horizon)."""
+        if by not in ("gain", "rms", "greedy"):
+            raise ValueError(f"unknown criterion {by!r}: gain, rms or greedy")
         fs = {g: self.function_space(set(names)) for g, names in groups.items()}
-        if by not in ("gain", "rms"):
-            raise ValueError(f"unknown criterion {by!r}: gain or rms")
+        if by == "greedy":
+            return {g: fs[g]["greedy"] / fs[reference]["greedy"] for g in fs}
         return {g: fs[reference][by] / fs[g][by] for g in fs}
 
 
