@@ -4,12 +4,1058 @@
    "readings": {
     "independent": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [
+       "residual stream gradients did not reach a fixed point within 200 sweeps: {'blocks.stream': n^800}"
+      ],
+      "params": {
+       "blocks.0.csa.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.indexer.weights.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wgate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wk.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wq.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.csa.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.wgate_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.hca.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.wgate_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe1.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe1.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe2.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe2.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.norm.weight": [
+        "1",
+        "1"
+       ],
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.csa.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.weights.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.indexer.wgate.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wgate.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.indexer.wk.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wk.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wq.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wgate_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1601/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wgate_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1597/2)",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe1.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^799",
+        "input": "blocks.0.moe1.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe1.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1599/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe2.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^797",
+        "input": "blocks.0.moe2.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe2.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1595/2)",
+        "input": "rms_norm_7",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(1/2)",
+        "input": "rms_norm_8",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^(-1/2)"
+       }
+      }
      }
     },
     "spectral": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [],
+      "params": {
+       "blocks.0.csa.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.indexer.weights.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wgate.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wk.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wq.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.csa.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.wgate_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.hca.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.wgate_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe1.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe1.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe1.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe2.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.moe2.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe2.norm.weight": [
+        "1",
+        "1"
+       ],
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.csa.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.weights.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.indexer.wgate.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wgate.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.indexer.wk.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wk.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wq.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wgate_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wgate_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe1.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.moe1.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe1.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe2.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.moe2.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe2.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_7",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "rms_norm_8",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^-1"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^-1"
+       }
+      }
      }
     }
    },
@@ -19,12 +1065,1058 @@
    "readings": {
     "independent": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [
+       "residual stream gradients did not reach a fixed point within 200 sweeps: {'blocks.stream': n^800}"
+      ],
+      "params": {
+       "blocks.0.csa.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.indexer.weights.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wgate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wk.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wq.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.csa.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.csa.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.wgate_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.csa.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.csa.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.csa.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.hca.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.hca.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.wgate_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.hca.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.hca.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.hca.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe1.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.moe2.norm.weight": [
+        "1",
+        "1"
+       ],
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.csa.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.weights.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.indexer.wgate.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wgate.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.indexer.wk.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wk.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wq.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wgate_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.csa.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1601/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wgate_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.hca.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1597/2)",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe1.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^799",
+        "input": "blocks.0.moe1.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe1.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1599/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe2.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^797",
+        "input": "blocks.0.moe2.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.moe2.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(1595/2)",
+        "input": "rms_norm_7",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(1/2)",
+        "input": "rms_norm_8",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^(-1/2)"
+       }
+      }
      }
     },
     "spectral": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [],
+      "params": {
+       "blocks.0.csa.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.indexer.weights.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wgate.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wk.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.indexer.wq.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.csa.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.csa.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.body.wgate_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wkv_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.csa.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.csa.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.csa.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.csa.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.csa.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.csa.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.ape": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.hca.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.hca.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.body.sink": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.body.wgate_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wkv_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.hca.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.hca.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.hca.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.hca.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.hca.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.hca.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe1.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe1.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe1.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe1.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe1.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe2.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "blocks.0.moe2.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.base_post": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "blocks.0.moe2.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "blocks.0.moe2.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.moe2.norm.weight": [
+        "1",
+        "1"
+       ],
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.csa.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.weights.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.indexer.wgate.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wgate.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.indexer.wk.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_1",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wk.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.indexer.wq.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wgate_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.csa.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.body.wkv_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.csa.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.csa.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wgate_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.hca.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.body.wkv_c.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.hca.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.hca.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe1.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.moe1.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe1.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe1.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe2.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.moe2.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.moe2.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_7",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.moe2.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "rms_norm_8",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^-1"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^-1"
+       }
+      }
      }
     }
    },
@@ -34,12 +2126,1082 @@
    "readings": {
     "independent": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [
+       "residual stream gradients did not reach a fixed point within 200 sweeps: {'enc.stream': n^402, 'dec.stream': n^400}"
+      ],
+      "params": {
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.weights.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.indexer.wq.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "dec.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.attn.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "dec.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "dec.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.moe.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.weights.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.wq.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "enc.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.body.wgate_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "enc.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "enc.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.base": [
+        null,
+        "1"
+       ],
+       "enc_collapse.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc_norm.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "kv_global_norm.weight": [
+        "1",
+        "1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ],
+       "wkv_global.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(1/2)",
+        "input": "rms_norm_11",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.weights.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_3",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.wq.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^400",
+        "input": "dec.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^(801/2)",
+        "input": "rms_norm_6",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^399",
+        "input": "dec.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^(799/2)",
+        "input": "rms_norm_10",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.weights.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.wq.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^402",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wgate_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^402",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^402",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(805/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^401",
+        "input": "enc.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(803/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc_collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(801/2)",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc_collapse.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "wkv_global.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^400",
+        "input": "enc_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "wkv_global.weight",
+        "sigma": "n^(-1/2)"
+       }
+      }
      }
     },
     "spectral": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [],
+      "params": {
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.weights.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.indexer.wq.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "dec.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.attn.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "dec.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "dec.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.moe.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.weights.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.wq.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "enc.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.body.wgate_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "enc.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "enc.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.base": [
+        null,
+        "1"
+       ],
+       "enc_collapse.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc_norm.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "kv_global_norm.weight": [
+        "1",
+        "1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ],
+       "wkv_global.weight": [
+        "n^-1",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "rms_norm_11",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.weights.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_3",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.wq.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "dec.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "rms_norm_6",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "dec.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "rms_norm_10",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.weights.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.wq.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wgate_c.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv_c.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "enc.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "enc_collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc_collapse.fn.weight",
+        "sigma": "n^-1"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^-1"
+       },
+       "wkv_global.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "enc_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "wkv_global.weight",
+        "sigma": "n^-1"
+       }
+      }
      }
     }
    },
@@ -49,12 +3211,1082 @@
    "readings": {
     "independent": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [
+       "residual stream gradients did not reach a fixed point within 200 sweeps: {'enc.stream': n^402, 'dec.stream': n^400}"
+      ],
+      "params": {
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.weights.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.indexer.wq.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "dec.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.attn.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "dec.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "dec.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.moe.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "dec.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.weights.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.wq.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "enc.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.body.wgate_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv_c.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.body.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "enc.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "enc.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.base": [
+        null,
+        "1"
+       ],
+       "enc_collapse.fn.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "enc_norm.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "kv_global_norm.weight": [
+        "1",
+        "1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ],
+       "wkv_global.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(1/2)",
+        "input": "rms_norm_11",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.weights.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_3",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.wq.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^400",
+        "input": "dec.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^(801/2)",
+        "input": "rms_norm_6",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^399",
+        "input": "dec.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "dec.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^(799/2)",
+        "input": "rms_norm_10",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.weights.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.wq.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^402",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wgate_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^402",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^402",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv_c.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(805/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^401",
+        "input": "enc.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.body.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2) n^(803/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.hc.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "enc_collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(801/2)",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc_collapse.fn.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "wkv_global.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^400",
+        "input": "enc_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "wkv_global.weight",
+        "sigma": "n^(-1/2)"
+       }
+      }
      }
     },
     "spectral": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [],
+      "params": {
+       "collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "collapse.base": [
+        null,
+        "1"
+       ],
+       "collapse.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.weights.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.indexer.wq.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "dec.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.attn.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.attn.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.attn.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "dec.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "dec.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "dec.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "dec.0.moe.hc.alpha_res": [
+        "L^-1",
+        "L^-1"
+       ],
+       "dec.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "dec.0.moe.hc.base_res": [
+        null,
+        "L^-1"
+       ],
+       "dec.0.moe.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "dec.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.c_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.weights.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.indexer.wk.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.indexer.wq.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.out.wo_a": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.attn.body.out.wo_b.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "enc.0.attn.body.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.body.sink": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.body.wgate_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wkv_c.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.body.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.attn.body.wq_b.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.attn.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.attn.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.attn.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.attn.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.attn.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.body.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.moe.body.shared_down.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "enc.0.moe.body.shared_gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.body.shared_up.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.body.w_down": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "enc.0.moe.body.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.body.w_up": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "enc.0.moe.hc.alpha_post": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_pre": [
+        "1",
+        "1"
+       ],
+       "enc.0.moe.hc.alpha_res": [
+        "L^(-1/2)",
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.base_post": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_pre": [
+        null,
+        "1"
+       ],
+       "enc.0.moe.hc.base_res": [
+        null,
+        "L^(-1/2)"
+       ],
+       "enc.0.moe.hc.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.alpha": [
+        "1",
+        "1"
+       ],
+       "enc_collapse.base": [
+        null,
+        "1"
+       ],
+       "enc_collapse.fn.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "enc_norm.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "kv_global_norm.weight": [
+        "1",
+        "1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ],
+       "wkv_global.weight": [
+        "n^-1",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "rms_norm_11",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "collapse.fn.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.weights.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_3",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.indexer.wq.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "dec.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "rms_norm_6",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.attn.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "dec.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "dec.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "rms_norm_10",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "dec.0.moe.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.indexer.weights.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach_2",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.weights.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.indexer.wq.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "detach",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.indexer.wq.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.wgate_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wgate_c.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.wkv.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.body.wkv_c.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "enc.0.attn.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.body.wkv_c.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.attn.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.attn.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.moe.body.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "enc.0.moe.norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.body.router.weight",
+        "sigma": "n^-1"
+       },
+       "enc.0.moe.hc.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^(-1/2)",
+        "input": "rms_norm_4",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc.0.moe.hc.fn.weight",
+        "sigma": "n^-1"
+       },
+       "enc_collapse.fn.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "rms_norm_5",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "enc_collapse.fn.weight",
+        "sigma": "n^-1"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^-1"
+       },
+       "wkv_global.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "enc_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "wkv_global.weight",
+        "sigma": "n^-1"
+       }
+      }
      }
     }
    },
@@ -3842,12 +8074,1328 @@
    "readings": {
     "independent": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [
+       "residual stream gradients did not reach a fixed point within 200 sweeps: {'blocks.stream': n^(1599/2)}"
+      ],
+      "params": {
+       "blocks.0.layers.0.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.f_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.wk": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wq": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wv": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.f_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.wk": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wq": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wv": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.f_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.wk": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wq": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wv": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wk_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wkv_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wo.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wq_b": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wv_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.layers.0.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.f_down.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wk",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wq",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wv",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1599/2)",
+        "input": "blocks.0.layers.0.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.f_down.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wk",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wq",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wv",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1597/2)",
+        "input": "blocks.0.layers.1.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.f_down.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wk",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wq",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wv",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1595/2)",
+        "input": "blocks.0.layers.2.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.3.mixer.wkv_a.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.3.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wkv_a.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.3.mixer.wq_b": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^796",
+        "input": "blocks.0.layers.3.mixer.q_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wq_b",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.3.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1593/2)",
+        "input": "blocks.0.layers.3.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^(-1/2)"
+       }
+      }
      }
     },
     "spectral": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [],
+      "params": {
+       "blocks.0.layers.0.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.f_down.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.wk": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wq": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wv": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.0.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.f_down.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.wk": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wq": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wv": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.1.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.f_down.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.wk": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wq": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wv": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.2.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.gate.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wk_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wkv_a.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wo.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wq_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wq_b": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wv_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_gate": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_in": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_out": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^-1"
+       ],
+       "blocks.0.layers.3.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.layers.0.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.f_down.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wk",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wq",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wv",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.0.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.f_down.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wk",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wq",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wv",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.1.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.f_down.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wk",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wq",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wv",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.2.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.3.mixer.wkv_a.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.3.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wkv_a.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.3.mixer.wq_b": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.3.mixer.q_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wq_b",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.3.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.3.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^-1"
+       }
+      }
      }
     }
    },
@@ -3857,12 +9405,1328 @@
    "readings": {
     "independent": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [
+       "residual stream gradients did not reach a fixed point within 200 sweeps: {'blocks.stream': n^(1599/2)}"
+      ],
+      "params": {
+       "blocks.0.layers.0.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.f_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.wk": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wq": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wv": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.f_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.wk": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wq": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wv": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.f_down.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.wk": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wq": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wv": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.mixer.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wk_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wkv_a.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wo.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.mixer.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.mixer.wq_b": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wv_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.router.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^(-1/2)",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.layers.0.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^800",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.f_down.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wk",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wq",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wv",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.0.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1599/2)",
+        "input": "blocks.0.layers.0.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^799",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.f_down.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wk",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wq",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wv",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.1.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1597/2)",
+        "input": "blocks.0.layers.1.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^798",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.f_down.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wk",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wq",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wv",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.2.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1595/2)",
+        "input": "blocks.0.layers.2.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.3.mixer.wkv_a.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^797",
+        "input": "blocks.0.layers.3.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wkv_a.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.3.mixer.wq_b": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^796",
+        "input": "blocks.0.layers.3.mixer.q_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wq_b",
+        "sigma": "n^(-1/2)"
+       },
+       "blocks.0.layers.3.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2) n^(1593/2)",
+        "input": "blocks.0.layers.3.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.moe.router.weight",
+        "sigma": "n^(-1/2)"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^(-1/2)"
+       }
+      }
      }
     },
     "spectral": {
      "engine": {
-      "error": "[depth] no stable parameterization exists: Infeasible"
+      "issues": [],
+      "params": {
+       "blocks.0.layers.0.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.f_down.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.mixer.wk": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wq": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.mixer.wv": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.0.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.0.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.0.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.f_down.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.mixer.wk": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wq": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.mixer.wv": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.1.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.1.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.1.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.A": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.b_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.mixer.f_bias": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.f_down.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.f_up.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.g_proj.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.mixer.k_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.o_proj.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.mixer.q_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.v_conv": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.mixer.wk": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wq": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.mixer.wv": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.2.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.2.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.2.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.gate.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.mixer.kv_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.q_norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wk_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.mixer.wkv_a.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wo.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.mixer.wq_a.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.mixer.wq_b": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.mixer.wv_b": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.norm.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.moe.router.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.0.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w1.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w2.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.shared.1.w3.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_down.weight": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_gate": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_in": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_out": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "blocks.0.layers.3.moe.w_up.weight": [
+        "L^-1 n^(-1/2)",
+        "L^-1 n^(-1/2)"
+       ],
+       "blocks.0.layers.3.norm1.weight": [
+        "1",
+        "1"
+       ],
+       "blocks.0.layers.3.norm2.weight": [
+        "1",
+        "1"
+       ],
+       "embed.weight": [
+        "1",
+        "1"
+       ],
+       "head.weight": [
+        "n^-1",
+        "n^-1"
+       ],
+       "norm.weight": [
+        "1",
+        "1"
+       ]
+      },
+      "uses": {
+       "blocks.0.layers.0.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.f_down.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wk",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wq",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.0.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.mixer.wv",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.0.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.0.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.0.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.f_down.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wk",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wq",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.1.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.mixer.wv",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.1.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.1.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.1.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.f_down.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.f_down.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.wk": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wk",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.wq": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wq",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.mixer.wv": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.2.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.mixer.wv",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.2.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.2.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.2.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.3.mixer.wkv_a.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1",
+        "input": "blocks.0.layers.3.norm1.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wkv_a.weight",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.3.mixer.wq_b": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "L^-1 n^-1",
+        "input": "blocks.0.layers.3.mixer.q_norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.mixer.wq_b",
+        "sigma": "n^-1"
+       },
+       "blocks.0.layers.3.moe.router.weight": {
+        "fan_in": "n",
+        "fan_out": "experts",
+        "grad": "L^-1 experts^(-1/2)",
+        "input": "blocks.0.layers.3.norm2.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "blocks.0.layers.3.moe.router.weight",
+        "sigma": "n^-1"
+       },
+       "head.weight": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "norm.weight",
+        "input_delta": "1",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "head.weight",
+        "sigma": "n^-1"
+       }
+      }
      }
     }
    },

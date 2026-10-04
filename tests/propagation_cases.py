@@ -111,12 +111,12 @@ def text(m) -> str | None:
     return str(m)
 
 
-def snapshot(graph, optimizer, assumptions: Assumptions | None = None) -> dict:
+def snapshot(graph, optimizer, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)) -> dict:
     """The engine's exponents at every contraction of ``graph`` under ``optimizer``: for each use, its fans, the change of
     its input and of its output, and its weight's init scale, update scale and gradient scale; and the issues the
     derivation reported."""
     try:
-        d = derive_for(graph, optimizer, assumptions or Assumptions(), init_independent_of=("depth",))
+        d = derive_for(graph, optimizer, assumptions or Assumptions(), init_independent_of=independent_of)
     except DerivationError as e:             # e.g. a reading under which no stable parameterization exists
         return {"error": str(e)}
     uses = {}
