@@ -206,17 +206,22 @@ STEP_FUNCTION_SPACE_SIGN = ConstClaim(
 STEP_NORM_MEAN = ConstClaim(
     name="step_norm_mean",
     used_by=_USED_BY_SIDE + ": the expected input norm of a weight used at K positions with Gaussian inputs",
-    statement=("The mean of the Euclidean norm of K iid Gaussian inputs, which a sign step's gain on a dense layer reads "
-               "(`step_gain_gaussian` with random x): E||x|| <= |sigma| sqrt(K) (Jensen, E||x||^2 = K sigma^2), with equality up to "
-               "the chi mean sigma sqrt(2) Gamma((K+1)/2) / Gamma(K/2) = sigma sqrt(K) (1 - 1/(4K) + ...); at K = 1 it is exactly "
-               "sqrt(2/pi) |sigma| (`step_gaussian_atoms`). Only the Jensen bound and the K = 1 value are proved; the Gamma "
-               "form is the classical chi distribution, used by the engine as a closed form (its asymptote sigma sqrt(K) is "
-               "the CLT reading: a sum of K independent products of Gaussians is Gaussian)."),
+    statement=("The mean of the Euclidean norm of K iid N(0, sigma^2) inputs, which a sign step's gain on a dense layer reads "
+               "(`step_gain_gaussian` with random x), bracketed exactly: |sigma| K / sqrt(K + 2) <= E||x|| <= |sigma| sqrt(K). "
+               "Upper: Jensen with E||x||^2 = K sigma^2. Lower: pointwise Y >= (3c/2) Y^2 - (c^3/2) Y^4 integrated against "
+               "E||x||^2 = K sigma^2 and E||x||^4 = K (K + 2) sigma^4 (the Gaussian fourth moment 3, by Stein's identity, and "
+               "independence) at c = 1 / (|sigma| sqrt(K + 2)). The interval is tight to relative width 1/K (for K = 8 it is "
+               "[0.894, 1] sigma sqrt(K); the chi mean is 0.969 of it); at K = 1 the value is exactly sqrt(2/pi) |sigma| "
+               "(`step_gaussian_atoms`). The engine uses the chi mean sigma sqrt(2) Gamma((K+1)/2) / Gamma(K/2) = "
+               "sigma sqrt(K) (1 - 1/(4K) + ...), the classical chi distribution; that equality is NOT proved, only that it "
+               "lies in the proved interval (a test), so the engine's constant is certified only to the interval's relative "
+               "width, 10.6% at K = 8, 5.7% at K = 16 and 1.5% at K = 64."),
     terms=(),
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity=PROBABILITY + """
   (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
   (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
+  (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
   (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * {k_sign_mean})
 """,
 )

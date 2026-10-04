@@ -164,8 +164,9 @@ def test_the_function_space_step_of_a_sign_update():
 
 def test_the_norm_mean():
     assert sc.chi_mean(1) == SIGN_MEAN.value
-    for K in (2, 3, 8, 50):
-        assert sc.chi_mean(K) <= math.sqrt(K)
+    assert 1 / math.sqrt(3) <= sc.chi_mean(1) <= 1
+    for K in (2, 3, 8, 50, 1000):
+        assert K / math.sqrt(K + 2) <= sc.chi_mean(K) <= math.sqrt(K)               # the proved bracket
         exact = math.sqrt(2) * math.exp(math.lgamma((K + 1) / 2) - math.lgamma(K / 2))        # the chi mean
         assert sc.chi_mean(K) == pytest.approx(exact, rel=1e-9)
     g = torch.Generator().manual_seed(3)
