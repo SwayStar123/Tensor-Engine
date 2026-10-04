@@ -1,0 +1,91 @@
+# GPU validation (draft entries for docs/findings_log.md, 2026-10-04)
+
+Branch `gpu-validation` (worktree pinned at master 2862127; the noise-scale item ran from `gpu-validation-noise`, the same
+branch merged with master 1a29fa7 for `tensor_engine.probes`). Raw outputs: `results/gpu2/` (gitignored). One job at a time
+on the RTX 3090. Protocol: 3 seeds, every constant selected on validation, losses reported on test, baselines tuned per
+condition.
+
+## 2026-10-04 — Anytime schedule on the transformer: T6's level / decay-exponent predictions (P1-P4)
+
+Code: `experiments/anytime_level.py` (the shipped `EngineOptimizer(lr_free=True, anytime=True)`, HyperP, with two
+overrides applied after the switch only: decay exponent alpha, and eta0 multiplied by `level` at the step the detector
+fires), report `experiments/anytime_level_report.py`. Model and data as `anytime_eval` (d_model 128, depth x1, TinyStories
+bytes, batch 16 x 128). Checkpoints 1k / 2k / 4k / 8k / 16k from one run per arm; averages r in {2, 4, 8, 16, 32}, r chosen
+on validation per (arm, seed, T). Baseline: cosine (5% warmup) to 0 and to 10%, peak tuned per length and seed on a
+half-octave grid on validation (`anytime_eval.tuned_cosine`, cache reused for 2k-8k after an exact reproduction of a cached
+cell: val 0.952646 both times), the floor chosen on validation; to 0 only at 16k. 3 seeds, 18 arms (16 shown).
+GPU time ~9.5 h. **32k was not run**: one 16k arm costs 7-17 min and a tuned 16k cosine 27-40 min per seed, so 32k
+(x2 every cost, 3 seeds) did not fit next to the other items; P2's 32k entry is untested.
+
+The detector fires at **t0 = 160 in all three seeds** (DoG angle 2^-6.09 to 2^-6.11). The current shipped detector
+fires 20 steps later than the 140 of 2026-10-03 (engine changes since; same seeds).
+
+**Gap to per-length tuned cosine** (test, mean ± sd over 3 seeds; shipped schedule = alpha 1/2, level 1):
+
+| alpha | level | 1k | 2k | 4k | 8k | 16k |
+|---|---|---:|---:|---:|---:|---:|
+| 1/3 | 0.5 | +0.017 ± .002 | +0.021 ± .003 | +0.022 ± .004 | +0.026 ± .005 | +0.029 ± .009 |
+| 1/3 | 0.7 | +0.006 ± .002 | +0.009 ± .001 | +0.015 ± .005 | +0.019 ± .005 | +0.021 ± .009 |
+| 1/3 | 1 | +0.006 ± .002 | +0.012 ± .003 | +0.016 ± .006 | +0.021 ± .006 | +0.024 ± .009 |
+| 1/3 | 1.4 | +0.021 ± .003 | +0.024 ± .003 | +0.029 ± .003 | +0.032 ± .003 | +0.034 ± .006 |
+| 1/2 | 0.5 | +0.023 ± .001 | +0.032 ± .003 | +0.035 ± .004 | +0.039 ± .004 | +0.045 ± .007 |
+| 1/2 | 0.7 | +0.007 ± .002 | +0.013 ± .000 | +0.020 ± .003 | +0.025 ± .004 | +0.031 ± .008 |
+| **1/2** | **1** | -0.001 ± .002 | +0.004 ± .002 | +0.009 ± .005 | +0.013 ± .006 | +0.017 ± .009 |
+| 1/2 | 1.4 | +0.003 ± .003 | +0.005 ± .003 | +0.008 ± .004 | +0.011 ± .004 | +0.014 ± .007 |
+| 1/2 | 2 | +0.025 ± .002 | +0.021 ± .002 | +0.018 ± .004 | +0.016 ± .004 | +0.016 ± .008 |
+| 1/2 | 2.8 | +0.058 ± .004 | +0.050 ± .001 | +0.044 ± .002 | +0.035 ± .003 | +0.032 ± .005 |
+| 2/3 | 1 | -0.001 ± .001 | +0.008 ± .001 | +0.015 ± .003 | +0.024 ± .003 | +0.034 ± .008 |
+| **2/3** | **2** | +0.004 ± .000 | +0.002 ± .002 | +0.002 ± .007 | +0.004 ± .006 | +0.008 ± .009 |
+| 2/3 | 2.8 | +0.029 ± .002 | +0.019 ± .002 | +0.015 ± .004 | +0.011 ± .004 | +0.012 ± .007 |
+| 2/3 | 4 | +0.070 ± .004 | +0.053 ± .004 | +0.038 ± .005 | +0.027 ± .006 | +0.025 ± .005 |
+| 0.8 | 2.8 | +0.014 ± .001 | +0.005 ± .003 | +0.002 ± .007 | +0.004 ± .006 | +0.011 ± .011 |
+| 0.8 | 4 | +0.044 ± .003 | +0.023 ± .003 | +0.012 ± .007 | +0.008 ± .006 | +0.011 ± .009 |
+
+Tuned cosine test losses (seeds 0/1/2): 1k 1.022 / 1.023 / 1.018; 8k 0.836 / 0.838 / 0.832; 16k 0.791 / 0.805 / 0.789. The
+seed sd of the 16k gaps (0.007-0.009) is mostly seed 1's cosine (peak 2^-7 there, 2^-6.5 in the other two).
+
+**What this establishes (3 seeds):**
+1. **The shipped schedule's gap grows with length:** -0.001, +0.004, +0.009, +0.013, +0.017 at 1k-16k (every seed).
+2. **No constant level fixes it at alpha = 1/2 or 1/3.** At alpha 1/2 the level is bracketed (1.4 best from 4k on, 2 and
+   2.8 worse at every T) and the best-level gap still grows, +0.003 to +0.014. At alpha 1/3 the best level is 0.7 at every
+   T and its gap grows from +0.006 to +0.021: alpha 1/3 at its best level is worse than alpha 1/2 at its best level at every T.
+3. **A faster decay from a higher level nearly removes it:** alpha 2/3 at level 2 (eta = 2 eta0 (t0 / t)^(2/3)) is within
+   +0.002 to +0.004 of tuned cosine from 1k to 8k and +0.008 ± 0.009 at 16k, about half the shipped gap at 16k. It is the
+   best arm on validation at 2k and 16k; alpha 0.8 at level 2.8 at 4k-8k (within 0.002 of it). Caveat: chosen among 16 arms
+   (validation selection, but a mild multiple-comparison optimism). Paired per seed against the shipped schedule it is
+   better at 2k-16k in every seed (by 0.0005-0.003 at 2k, 0.004-0.010 at 4k, 0.008-0.011 at 8k, 0.006-0.012 at 16k) and
+   worse at 1k (by 0.004-0.007).
+   This schedule starts one octave above DoG's angle (and above the tuned cosine peak, 2^-6 to -6.5, since eta0 ~ 2^-6.1) and
+   crosses the shipped one at t / t0 = 2^6 (step ~10k).
+
+**T6's predictions:**
+- **P1 (level):** *"alpha = 1/3 best at the lowest levels"*: **held** (alpha 1/3 beats 1/2 at levels 0.5 and 0.7 at every T
+  and seed, loses at 1 and 1.4, by 0.006-0.022). *"At alpha = gamma_hat the gap becomes T-independent once eta0 is scaled to
+  ~1/1.5 of DoG's"*: **failed**. At level 0.7 (= 1/1.4) and alpha 1/3 the gap grows +0.006 → +0.021. *The level as the
+  remaining cause*: **partly failed**: the level matters a lot (0.04 between levels 0.5 and 1 at 16k), but the direction is
+  the opposite of T6's fit (it needed DoG's level to be 1.5x too HIGH); the best schedules use a level 1.4-2x HIGHER than
+  DoG's together with a faster decay. Consistent with T6's other statement that averaging raises the best level (1.6-2.4x
+  the last iterate's in the model): the last iterate prefers lower levels here too (e.g. alpha 1/2: last-iterate best at
+  level 0.7-1, the average at 1.4).
+- **e*(T) ~ T^(alpha - gamma)** (T6 item 4): **consistent**. At alpha 1/2 the best level rises with T (1 at 1k, 1.4 from 2k;
+  2 overtakes 1.4 only beyond 16k: their gap difference shrinks 0.022 → 0.002); at alpha 2/3 and 0.8 the best level moves up
+  (2.8 vs 2 gap difference shrinks 0.025 → 0.004), at alpha 1/3 it stays at 0.7.
+- **P2 (best alpha at 8k / 16k / 32k ~ 0.54 / 0.50 / 0.48 at the DoG level):** at level 1, quadratic fit over alpha in {1/3,
+  1/2, 2/3} of the seed-mean validation loss: 0.57 / 0.52 / 0.52 / 0.50 / 0.47 at 1k-16k. **Held to ~0.04** (0.50 and 0.47
+  against 0.54 and 0.50), still falling slowly; 32k untested. At level 2.8 the same fit gives 1.11 / 1.06 / 1.01 / 0.80 / 0.74:
+  the best alpha falls with T at every level tried.
+- **P3 (best r drifts up with T when alpha > gamma):** r = 8 at 1k-2k and 16 from 8k in **every** arm, including alpha 1/3
+  (one arm reaches 32 at 16k). The drift is there, but it does not separate alpha > gamma from alpha ~ gamma: **not
+  confirmed as stated** (powers-of-2 grid; measured gamma itself is uncertain, below).
+- **P4 (the last iterate's best alpha is 0.15-0.3 above the average's):** at level 1, fits 1.01 / 0.79 / 0.75 / 0.62 / 0.58 vs
+  the average's 0.57 / 0.52 / 0.52 / 0.50 / 0.47: differences 0.44 / 0.27 / 0.23 / 0.12 / 0.11. **Held qualitatively**
+  (higher, shrinking with T); smaller than predicted at 8k-16k. The average beats the last iterate by 0.02-0.08 everywhere,
+  less at longer T.
+
+**gamma from the baselines** (seed-mean of the half-octave tuned cosine peaks, log2): -5.33, -6.0, -6.33, -6.5, -6.67 at
+1k-16k: gamma ~0.32 by least squares over 1k-16k, local 0.67 / 0.33 / 0.17 / 0.17 per doubling. Local gamma *falls* with T
+(T6's mechanisms all push it up). The grid is coarse (±0.25 octave per point), so this is suggestive only.
+
+**Open.** 32k; whether alpha 2/3 / level 2 keeps a flat gap beyond 16k (T6: the best alpha keeps falling, so a constant pair
+eventually drifts); a level from measured quantities (P5, see the noise-scale entry below); the same sweep at another width
+(d_model 512) to see whether (2/3, 2) transfers.
