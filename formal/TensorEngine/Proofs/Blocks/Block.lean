@@ -2,6 +2,7 @@
    classes and fixed-size coordinate blocks), by the exact embedding into the square program. -/
 import TensorEngine.Proofs.Blocks.Law
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.Degenerate.Rank
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -97,5 +98,63 @@ theorem block_master (hPL : BlockPL S) (K : ℕ)
     simp only [this]
   · refine (Finset.measurable_sum _ fun j _ => ?_).div_const _
     exact hfm.comp ((measurable_pi_apply j).comp (hbm m K))
+
+
+/-- The limit of the block moment b: the embedded limit moment at stage b D². -/
+def blockMomLimit (K b : ℕ) : ℝ :=
+  ∫ ξ, eψ S (b * (D * D))
+      (fun c : Fin (b * (D * D)) => pg (thetaStarG (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (K * (D * D)) (b * (D * D))) 4 c c)
+      (zG (eMat S) (eTr S) (eσ S) (eφ S) (b * (D * D))
+        (thetaStarG (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (K * (D * D)) (b * (D * D))) ξ) ∂(stdPi (b * (D * D)))
+
+/-- The block moments (block averages of Ψ_b) converge to the limit moments. -/
+theorem block_moments (hPL : BlockPL S) (K : ℕ)
+    (hRS : RankStableG (eMat S) (eTr S) (eσ S) (eφ S) (eψ S) (K * (D * D)))
+    {b : ℕ} (hb : b ≤ K) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun m => denseLaw S m
+        {Wd | ε ≤ |bmom S m (bvars S m Wd K) b - blockMomLimit S K b|}) atTop (𝓝 0) := by
+  have hφ := jointPL_eφ S hPL
+  have hψ := jointPL_eψ S hPL
+  have hX : Meas (xM (eσ S) (eφ S) (eψ S)) := meas_xM (eσ S) hφ hψ
+  have hOK := pivotsOK_of_rankStable (eMat S) (eTr S) (eσ S) hRS (K * (D * D))
+  have hmain := netsorGenM_moments_deg (eMat S) (eTr S) (eσ S) hφ hψ (K * (D * D)) hOK
+    (b := b * (D * D)) (Nat.mul_le_mul_right _ hb) ε hε
+  refine hmain.congr fun m => ?_
+  symm
+  have hbm := measurable_bvars S hX
+  have hmom : ∀ Ws : Idx (S.M * D * D) m → ℝ, momF (eψ S) (emb S m Ws K) (b * (D * D))
+      = bmom S m (bvars S m (restrictW S Ws) K) b := by
+    intro Ws
+    rw [momF_asm S m b K hb (emb S m Ws K), emb_eq_dense]
+  refine dense_event S (fun Wd => bmom S m (bvars S m Wd K) b)
+    (fun Ws => momF (eψ S) (emb S m Ws K) (b * (D * D))) (fun Ws => (hmom Ws).symm) ?_ _ _
+  have e : (fun Wd : DIdx S m → ℝ => bmom S m (bvars S m Wd K) b)
+      = (fun Ws => momF (eψ S) (emb S m Ws K) (b * (D * D))) ∘ extW S := by
+    funext Wd
+    simp only [Function.comp]
+    rw [hmom, restrictW_extW]
+  rw [e]
+  exact (measurable_momF' (jointMeas_of_jointPL hψ) (b * (D * D))).comp
+    ((measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (K * (D * D))).comp (measurable_extW S))
+
+/-- The block program does not read the moments in its inputs (the moments may still be computed). -/
+def BlockMomentFree : Prop := ∀ k (m m' : Fin k → ℝ) (u : Fin k → Fin D → ℝ) (b : Fin D), S.Φ k m u b = S.Φ k m' u b
+
+lemma momentFree_eφ (h : BlockMomentFree S) : MomentFree (eφ S) := by
+  intro a m m' u
+  unfold eφ
+  split_ifs
+  · exact h _ _ _ _ _
+  · rfl
+
+/-- **The master theorem for block programs without any nondegeneracy or rank hypothesis** when the inputs do not
+    read the moments (general NETSOR⊤ with blocks: forward and backward passes at init, any number of uses). -/
+theorem block_master_free (hPL : BlockPL S) (hMF : BlockMomentFree S) (K : ℕ)
+    (f : (Fin K → Fin D → ℝ) → ℝ) (hf : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (blockFlat f) L p)
+    (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun m => denseLaw S m
+        {Wd | ε ≤ |(∑ j, f (bvars S m Wd K j)) / m - blockLimit S K f|}) atTop (𝓝 0) :=
+  block_master S hPL K (rankStableG_of_momentFree (eMat S) (eTr S) (eσ S) (jointPL_eφ S hPL) (jointPL_eψ S hPL)
+    (momentFree_eφ S hMF) (K * (D * D))) f hf ε hε
 
 end TensorEngine.Blocks

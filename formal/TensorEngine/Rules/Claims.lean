@@ -375,6 +375,26 @@ def BATCH_MLP_T_STEPS_FREE : Claim :=
 def BATCH_RELU_MLP_T_STEPS : Claim :=
   { name := "batch_relu_mlp_t_steps", terms := [], constants := [] }
 
+/-- `block_embedding_exact` -/
+def BLOCK_EMBEDDING_EXACT : Claim :=
+  { name := "block_embedding_exact", terms := [], constants := [] }
+
+/-- `block_master_free` -/
+def BLOCK_MASTER_FREE : Claim :=
+  { name := "block_master_free", terms := [], constants := [] }
+
+/-- `block_master_theorem` -/
+def BLOCK_MASTER_THEOREM : Claim :=
+  { name := "block_master_theorem", terms := [], constants := [] }
+
+/-- `block_moments` -/
+def BLOCK_MOMENTS : Claim :=
+  { name := "block_moments", terms := [], constants := [] }
+
+/-- `block_resample_law` -/
+def BLOCK_RESAMPLE_LAW : Claim :=
+  { name := "block_resample_law", terms := [], constants := [] }
+
 /-- `block_softmax_derivative` -/
 def BLOCK_SOFTMAX_DERIVATIVE : Claim :=
   { name := "block_softmax_derivative", terms := [[("v", (1 : Rat)), ("size", (-1 : Rat))]], constants := [] }
