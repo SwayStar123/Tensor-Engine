@@ -463,6 +463,10 @@ def BLOCK_TRAIN_ALL_ONE : Claim :=
 def BLOCK_TRAIN_EXEC : Claim :=
   { name := "block_train_exec", terms := [], constants := [] }
 
+/-- `block_train_grad` -/
+def BLOCK_TRAIN_GRAD : Claim :=
+  { name := "block_train_grad", terms := [], constants := [] }
+
 /-- `block_train_limit` -/
 def BLOCK_TRAIN_LIMIT : Claim :=
   { name := "block_train_limit", terms := [], constants := [] }

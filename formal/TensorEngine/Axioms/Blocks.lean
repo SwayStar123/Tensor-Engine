@@ -22,6 +22,7 @@ namespace TensorEngine
 #print axioms block_train_exec_identity_holds
 #print axioms block_train_limit_identity_holds
 #print axioms block_train_all_one_identity_holds
+#print axioms block_train_grad_identity_holds
 #print axioms block_train_witness_identity_holds
 #print axioms block_moe_group_softmax_identity_holds
 #print axioms block_moe_normalised_gate_identity_holds
@@ -122,5 +123,9 @@ namespace TensorEngine
 #print axioms Blocks.allSpec_blockPL
 #print axioms Blocks.ar_Z
 #print axioms Blocks.ar_B
+#print axioms Blocks.head_hasDerivAt
+#print axioms Blocks.head_adj
+#print axioms Blocks.adjointA
+#print axioms Blocks.adjointE
 
 end TensorEngine

@@ -24,7 +24,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.At
                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
                 "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream",
                 "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2",
-                "TensorEngine.Proofs.Blocks.TrainAllExec")
+                "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -505,8 +505,7 @@ BLOCK_TRAIN_EXEC = Claim(
                "η Σ_p (n ∂L/∂z_p) G_pp' (`Blocks.lin_step`), u' = u − η Σ_p (f_p − y*_p) o_p (`Blocks.eU_step`), and the rows of "
                "`trainSpec` are the executed initial projections (`Blocks.ts_row_x`, `ts_row_proj`, `ts_row_u`), by "
                "induction on t (`Blocks.exec_state`, `Blocks.exec_moments`). The SGD update is defined with the executed "
-               "backward ops; that they are the gradient of the loss is the per-op adjoint property of "
-               "`OpsReal/Attention.lean` (conformance-tested against autograd), not re-proved for this network."),
+               "backward ops, and they ARE the gradient of the loss (`block_train_grad`)."),
     terms=(),
     lean_identity="""
 ∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh) (m : ℕ) (Wd : Blocks.DIdx (Blocks.trainSpec S dh hdh) m → ℝ),
@@ -612,6 +611,28 @@ BLOCK_TRAIN_ALL_ONE = Claim(
     (fun m W => Blocks.aF S dh m τ (Blocks.aW1 S dh τ η ys hdh W) p)
     (Blocks.blockLimit (Blocks.allSpec S dh τ hdh) (Blocks.aK S)
       (fun r => Blocks.aOutStat S dh τ p (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hdh 2) r)))))
+""",
+)
+
+BLOCK_TRAIN_GRAD = Claim(
+    name="block_train_grad",
+    used_by=("the reduction behind `block_train_exec` and `block_train_all_one`: the executed SGD updates are gradient "
+             "descent on the loss, not merely updates built from the executed backward ops"),
+    statement=("For the executed networks of `block_train_exec` (`Blocks.eStep`: W_Q, W_K, W_V, W_O trained, stream x and "
+               "readout r = 1 frozen) and `block_train_all_one` (`Blocks.aStep`: every parameter trained), every width, "
+               "every weight value W and every direction D: d/dt Σ_p (f_p(W + t D) − y*_p)²/2 at t = 0 equals the inner "
+               "product of the gradient used by the SGD step with D (`Blocks.eStep_grad`, `Blocks.aStep_grad`: "
+               "HasDerivAt along the line W + t D). Proof: forward-mode tangents through the executed ops "
+               "(`Blocks.head_hasDerivAt`: the per-head output along curves of queries, keys and values, via the "
+               "softmax derivative) and the adjoint identities (`Blocks.head_adj`: Σ go·(d headOut) = Σ headDQ·dq + "
+               "headDK·dk + headDV·dv, from `AttnNet.back_symm`, `contract_adj`, `attend_adj`; `AttnNet.lin_adj`, "
+               "`sum_outer` for the dense matrices, the embeddings and the readout)."),
+    terms=(),
+    lean_identity="""
+(∀ (S dh m : ℕ) (τ : ℝ) (ys : Fin S → ℝ) (W D : Blocks.TWA S (m * dh)),
+  HasDerivAt (fun t => Blocks.lossA τ ys (W.line D t)) (Blocks.gradDotA τ ys W D) 0) ∧
+(∀ (S dh m : ℕ) (τ : ℝ) (ys : Fin S → ℝ) (x : Fin S → Fin (m * dh) → ℝ) (W D : Blocks.TW (m * dh)),
+  HasDerivAt (fun t => Blocks.lossE τ ys x (W.line D t)) (Blocks.gradDotE τ ys x W D) 0)
 """,
 )
 
@@ -903,7 +924,7 @@ BLOCK_CLASS_ZDOT_EXPANSION = Claim(
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
-                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_WITNESS,
+                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_WITNESS,
                              BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
@@ -927,6 +948,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.twit_value_positive", "Blocks.train_all_program_limit", "Blocks.all_exec_state", "Blocks.all_exec_moments",
     "Blocks.aBX_eq", "Blocks.aQ_step", "Blocks.aU_step", "Blocks.aX_step", "Blocks.aRo_step", "Blocks.headDQ_unit",
     "Blocks.headDK_decomp", "Blocks.headDV_decomp", "Blocks.allSpec_blockPL", "Blocks.ar_Z", "Blocks.ar_B",
+    "Blocks.head_hasDerivAt", "Blocks.head_adj", "Blocks.adjointA", "Blocks.adjointE",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

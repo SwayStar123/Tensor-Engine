@@ -23,6 +23,7 @@ import TensorEngine.Proofs.Blocks.RandStream
 import TensorEngine.Proofs.Blocks.TrainExec
 import TensorEngine.Proofs.Blocks.TrainWit2
 import TensorEngine.Proofs.Blocks.TrainAllExec
+import TensorEngine.Proofs.Blocks.TrainGrad
 
 open MeasureTheory ProbabilityTheory
 
@@ -111,6 +112,9 @@ theorem block_train_all_one_identity_holds : block_train_all_one_identity := by
   rw [(Blocks.all_exec_moments hm).2]
   exact Blocks.all_exec_state hm _ (fun p => Blocks.aExMom_f S dh τ η ys hdh Wd 2 p) (Blocks.aExMom_R S dh τ η ys hdh Wd 2)
     (fun p' p => Blocks.aExMom_G1 S dh τ η ys hdh Wd p' p) j
+
+theorem block_train_grad_identity_holds : block_train_grad_identity :=
+  ⟨fun _ _ _ τ ys W D => Blocks.aStep_grad τ ys W D, fun _ _ _ τ ys x W D => Blocks.eStep_grad τ ys x W D⟩
 
 theorem block_train_witness_identity_holds : block_train_witness_identity := by
   intro S dh T hdh hS hSd τ η ys
