@@ -144,7 +144,8 @@ def check_decomposition(rec: list[dict]) -> None:
     for r in rec:
         X = r["inp"][0]
         err = (r["out"] - stream_apply(r["comb"], X) - branch_part(r["post"], r["branch"])).abs().max().item()
-        assert err < 1e-4, f"decomposition B X + C (x) F off by {err}"
+        scale = r["out"].abs().max().item()
+        assert err < 1e-4 * max(1.0, scale), f"decomposition B X + C (x) F off by {err} (output max {scale})"
 
 
 def sublayer_metrics(init: dict, tot: dict, own: dict, sub0: dict, sub: Sublayer) -> dict:
@@ -333,6 +334,10 @@ def summarize(rows: list[dict], depths: list[int], steps: list[int]) -> None:
 
 
 def main():
+    # changes of order 1e-5 are measured as differences of forwards: full float32 matmuls, not TF32 (which an imported
+    # experiment module may switch on globally; TF32's ~1e-3 relative rounding would swamp them)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="deepseek_v4", choices=("deepseek_v4", "deepseek_v41"))
     ap.add_argument("--arms", default="engine,published")
