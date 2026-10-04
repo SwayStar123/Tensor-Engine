@@ -1,0 +1,217 @@
+"""The Tensor Programs limits of the frontier primitives (`Primitive.limit`) against finite-width execution.
+
+Each case trains a graph that uses the primitives in the width limit (`tp.program.LimitModel`) and at finite widths
+(`tp.finite`), under the engine's rules, and compares every tensor's RMS at every step (`tests/tp_checks.py`: converged
+series only, tolerance from the number of independent entries). The limit of an op is a composition of series
+operations (bilinear moments, smooth maps, fixed linear maps, a selection), so this checks the composition, the tape's
+backward pass through it and the update rules acting on its parameters at once. The widths are two ratios of a base of
+16-32 (the finite side), the particle count of the limit 32 per base unit.
+"""
+import pytest
+import torch
+
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono
+
+from .tp_checks import limit_vs_finite
+from .models import dropout_mlp
+from .tp_models import grouped_heads, lerp_offset
+
+pytestmark = pytest.mark.slow
+
+
+def data(batch=2, positions=8, vocab=16, dense=None, seed=0):
+    gen = torch.Generator().manual_seed(seed)
+    tokens = torch.randint(0, vocab, (batch, positions), generator=gen)
+    targets = torch.randint(0, vocab if dense is None else dense, (batch, positions), generator=gen)
+    inputs = None if dense is None else {"x": torch.randn(batch, positions, 16, generator=gen)}
+    return tokens, targets, inputs
+
+
+def assert_matches(cmp, ratio, names=None, at_least=3, issues=(), slack: float = 0.0):
+    """No converged tensor differs from the limit by more than its sampling tolerance (+ ``slack``); enough tensors
+    were compared."""
+    assert len(cmp.errors(ratio, names)) >= at_least, "too few converged tensors compared"
+    assert [(key, round(err, 3), round(tol + slack, 3)) for key, err, tol in cmp.errors(ratio, names)
+            if abs(err) > tol + slack] == []
+    assert [i for i in cmp.issues if not any(s in i for s in issues)] == []
+
+
+def assert_converges(cmp, names=None):
+    """The finite network approaches the limit with the width: the larger width's mean |error| over the tensors
+    converged at both is no larger than the smaller one's (up to the sampling noise of a few entries)."""
+    small, large = cmp.ratios[0], cmp.ratios[-1]
+    both = {key: (a, b) for (key, a, _), (k2, b, _) in zip(cmp.errors(small, names), cmp.errors(large, names)) if key == k2}
+    if both:
+        mean = lambda i: sum(abs(v[i]) for v in both.values()) / len(both)      # noqa: E731
+        assert mean(1) <= mean(0) + 0.03
+
+
+# ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
+
+def test_sink_softmax_limit():
+    from tensor_engine.primitives.sink_softmax import conformance_graph
+    tokens, targets, inputs = data(positions=8, dense=8)
+    base = {"feats": 16, "d": 16, "heads": 2, "head_dim": 8, "classes": 8}
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
+    assert_matches(cmp, 32, at_least=6)
+    assert_converges(cmp)
+
+
+def test_mix_limit():
+    from tensor_engine.primitives.mix import _conformance_graph
+    tokens, targets, _ = data(positions=6)
+    base = {"vocab": 16, "d": 16, "n": 4, "m": 16}
+    cmp = limit_vs_finite(_conformance_graph(), ADAM, base, tokens, targets, 2)
+    assert_matches(cmp, 32, names={"weights", "mix", "ln_y", "W_v"}, at_least=4)
+
+
+def test_sinkhorn_limit():
+    from tensor_engine.primitives.sinkhorn import _conformance_graph
+    tokens, targets, _ = data(positions=6)
+    base = {"vocab": 16, "d": 16, "n": 4, "m": 16}
+    cmp = limit_vs_finite(_conformance_graph(), ADAM, base, tokens, targets, 2)
+    assert_matches(cmp, 32, names={"B", "read", "ln_y", "W_v"}, at_least=4)
+
+
+def test_shortconv_limit():
+    from tensor_engine.primitives.shortconv import conformance_graph
+    tokens, targets, inputs = data(positions=8, dense=8)
+    base = {"in": 16, "d": 16, "kernel": 4, "out": 8}
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
+    assert_matches(cmp, 32, at_least=4)
+
+
+def test_hyper_residual_limit():
+    """mHC: copies of the embedding in n streams, a sigmoid read, a sigmoid write and a Sinkhorn mixing per block, the
+    streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    tokens, targets, _ = data(positions=6)
+    base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2},
+                          other={"depth": 1.0})
+    assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
+
+
+def test_delta_rule_limit():
+    """The scan unrolled into series operations: a short memory of T = 6 positions, q and k L2-normalised over the
+    growing key dim, a sigmoid write strength and a per-channel bounded decay."""
+    from tensor_engine.primitives.delta_rule import conformance_graph
+    tokens, targets, inputs = data(positions=6, dense=8)
+    base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
+    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4)
+
+
+def test_compressed_attention_limit():
+    """Window and top-k key masks, block softmax pooling, a joint softmax over two key sets and an indexer trained by an
+    objective of its own (stop_gradient, concat, keymask, pool, softmax, attend together)."""
+    from tensor_engine.primitives.keymask import conformance_graph
+    tokens, targets, inputs = data(positions=8, dense=8)
+    base = {"feats": 16, "d": 16, "heads": 4, "head_dim": 8, "index_dim": 8, "block": 2, "classes": 8}
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 1, inputs=inputs)
+    assert_matches(cmp, 32, names={"near", "far", "scores", "probs", "attended", "values", "kv_pooled", "scores_near",
+                                   "scores_far"}, at_least=8)
+
+
+def test_attnres_limit():
+    """Block AttnRes: depth_stack, depth_push and zero-initialised depth_read queries that learn."""
+    from tensor_engine.primitives.depth_read import attnres_graph
+    tokens, targets, _ = data(positions=6)
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    cmp = limit_vs_finite(attnres_graph(layers=1), ADAM, base, tokens, targets, 2, base_depth={"stack": 2},
+                          other={"depth": 1.0})
+    assert_matches(cmp, 32, names={"read_attn0", "read_mlp0", "read_out", "push", "sum_mlp0", "attn0", "ln_f"},
+                   at_least=8)
+
+
+def test_lerp_and_offset_limits():
+    """A learned per-channel interpolation (random weight, bilinear against the difference) and a fixed offset."""
+    tokens, targets, _ = data(positions=6)
+    cmp = limit_vs_finite(lerp_offset(), ADAM, {"vocab": 16, "d": 16}, tokens, targets, 2)
+    assert_matches(cmp, 32, names={"skip", "shifted", "ln_f", "u"}, at_least=4, slack=0.05)
+
+
+@pytest.mark.parametrize("per", ["coordinate", "example"])
+def test_dropout_limit(per):
+    """The mask is a fresh i.i.d. vector of the program every pass (per-example: one value per example): the
+    network's RMS with the masks drawn, through training, against finite width. A per-example mask is a few random
+    numbers (one per example), so its tolerance is the sampling error of that many."""
+    gen = torch.Generator().manual_seed(0)
+    batch = 128 if per == "example" else 4
+    x = torch.randn(batch, 1, 8, generator=gen)
+    tokens, targets = torch.zeros(batch, 1, dtype=torch.long), torch.randint(0, 4, (batch, 1), generator=gen)
+    cmp = limit_vs_finite(dropout_mlp(p=0.3, per=per), ADAM, {"in": 8, "hidden": 16, "out": 4}, tokens, targets, 2,
+                          inputs={"x": x}, finite_seeds=4, limit_seeds=3)
+    assert_matches(cmp, 32, names={"h0", "drop0", "h1", "drop1"}, at_least=8, slack=0.15 if per == "example" else 0.05)
+
+
+# ----- routing and stacks of matrices -----------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_moe_limit(optimizer):
+    """Top-k routing over grouped experts (a broadcast group, a batched group), a shared expert: the selection is made
+    by the router's r^-1/2 fluctuation at init (every score ties to leading order)."""
+    from tensor_engine.primitives.route import moe_block
+    tokens, targets, _ = data(positions=8)
+    base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
+    cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
+    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8)
+    assert_converges(cmp)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
+def test_grouped_stack_limit(optimizer):
+    """A stack of per-member matrices with a fixed number of members (each member a Gaussian matrix of the limit: its own
+    gradient factors and update, per-member Muon), broadcast and batched."""
+    from tensor_engine.primitives.grouped import grouped_block
+    tokens, targets, _ = data(vocab=16, positions=8)
+    base = {"vocab": 16, "d_model": 16, "heads": 3, "head_dim": 8, "merged": 24}
+    cmp = limit_vs_finite(grouped_block(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
+    assert_matches(cmp, 32, at_least=6)
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_grouped_heads_limit(optimizer):
+    """Per-head matrices with the heads growing with the width (a growing group of fixed-size members: an explicit
+    array of the limit, per-member Muon over its fixed side)."""
+    tokens, targets, _ = data(positions=8)
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8}
+    cmp = limit_vs_finite(grouped_heads(), optimizer, base, tokens, targets, 2)
+    assert_matches(cmp, 32, at_least=4)
+
+
+# ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
+
+# primitives whose limit is validated against finite width elsewhere or in the cases above: kind -> where
+VALUE_CHECKED = {
+    "linear": "tests/test_tp_limit.py", "bias": "tests/test_tp_limit.py", "act": "tests/test_tp_limit.py",
+    "norm": "tests/test_tp_limit.py", "add": "tests/test_tp_limit.py", "gain": "tests/test_tp_limit.py",
+    "mul": "tests/test_tp_limit.py", "scale": "tests/test_tp_limit.py", "rope": "tests/test_tp_limit.py",
+    "stream": "tests/test_tp_limit.py", "reshape": "tests/test_tp_limit.py", "contract": "tests/test_tp_limit.py",
+    "softmax": "tests/test_tp_limit.py", "attend": "tests/test_tp_limit.py", "residual": "tests/test_tp_limit.py",
+    "sink_softmax": "test_sink_softmax_limit", "mix": "test_mix_limit", "sinkhorn": "test_sinkhorn_limit",
+    "shortconv": "test_shortconv_limit", "hyper_residual": "test_hyper_residual_limit",
+    "expand": "test_hyper_residual_limit", "delta_rule": "test_delta_rule_limit",
+    "keymask": "test_compressed_attention_limit", "pool": "test_compressed_attention_limit",
+    "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
+    "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",
+    "route": "test_moe_limit", "grouped": "test_grouped_stack_limit", "dropout": "test_dropout_limit",
+    "lerp": "test_lerp_and_offset_limits", "offset": "test_lerp_and_offset_limits",
+}
+# primitives with no limit, with the reason (empty: every registered primitive has one)
+NO_LIMIT: dict[str, str] = {}
+
+
+def test_every_primitive_has_a_limit_or_a_justified_exclusion():
+    from tensor_engine.primitives import PRIMITIVES, Primitive
+    has = {kind for kind, p in PRIMITIVES.items() if type(p).limit is not Primitive.limit}
+    assert sorted(set(PRIMITIVES) - has - set(NO_LIMIT)) == []
+    assert not set(NO_LIMIT) & has, "excluded, but it has a limit"
+    assert all(len(reason) > 20 for reason in NO_LIMIT.values())
+
+
+def test_every_primitive_limit_has_a_value_check():
+    """A new primitive's limit is checked against finite width: name the test that does it."""
+    from tensor_engine.primitives import PRIMITIVES
+    assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED) - set(NO_LIMIT)) == []
+    assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []

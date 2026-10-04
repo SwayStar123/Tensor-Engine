@@ -133,6 +133,13 @@ class Series:
         self.terms = terms
         return self
 
+    def flush(self, reference: float, rtol: float = 1e-10) -> "Series":
+        """Drop the orders whose largest entry is at most ``rtol`` times ``reference``: what an exact cancellation (a
+        derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant gradients) leaves as
+        rounding error, which a sign-like update (Adam) would otherwise normalise to O(1)."""
+        self.terms = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) > rtol * reference}
+        return self
+
     def rms(self) -> dict[Fraction, float]:
         """RMS of each order's coefficient (over particles and all entries)."""
         return {e: t.coef.double().pow(2).mean().sqrt().item() for e, t in self.items()}
@@ -224,19 +231,25 @@ def base_points(xs: list[Series], degrees: list) -> list[tuple[Fraction, Term | 
 
 
 def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like: list | None = None,
-           window: Fraction = WINDOW) -> Series:
+           window: Fraction = WINDOW, linear: int | None = None) -> Series:
     """Second-order expansion of a smooth map ``fn(*arrays)`` of series.
 
     ``degrees[i]``: fn is positively homogeneous of that degree in input i (e.g. relu: 1, a norm: 0),
     so the expansion is around the input's leading order; None: a general map, expanded around order
     0 (its input must stay O(1)). ``shift``: an extra fixed exponent of the output. ``odd``: fn is an
-    odd function of its single input (parity is kept)."""
+    odd function of its single input (parity is kept). ``linear``: fn is linear in that input (odd, degree 1, the
+    others fixed), so a term keeps the parity of that input's part times a generic function of the others'."""
     bases = base_points(xs, degrees)
     like = like or [None] * len(xs)
     arrays = [t.coef if t is not None else torch.zeros_like(_shape_of(x, z)) for (b, t), x, z in zip(bases, xs, like)]
     out_e = Fraction(shift) + sum((Fraction(d) * b for (b, _), d in zip(bases, degrees) if d is not None), Fraction(0))
     pars = [t.parity if t is not None else {} for _, t in bases]
-    zeroth_par = pars[0] if (odd and len(xs) == 1) else par_generic(*pars)
+    def parity(args: list) -> dict:
+        if linear is None:
+            return par_generic(*args)
+        return par_mul(args[linear], par_generic(*(a for j, a in enumerate(args) if j != linear)))
+
+    zeroth_par = pars[0] if (odd and len(xs) == 1) else parity(pars)
     out = Series()
     out.add_term(out_e, fn(*arrays), zeroth_par)
     corrections = []          # (relative order, input index, tangent, parity)
@@ -248,8 +261,12 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
         tangents = [torch.zeros_like(a) for a in arrays]
         tangents[i] = tan
         _, d1 = torch.func.jvp(fn, tuple(arrays), tuple(tangents))
-        out.add_term(out_e + delta, d1, par_generic(par, *pars) if not odd else par_mul(par, par_even(pars[0])))
-    for k, (d_k, i, u, pu) in enumerate(corrections):
+        if linear is not None:
+            term_par = parity([par if j == i else p for j, p in enumerate(pars)])
+        else:
+            term_par = par_generic(par, *pars) if not odd else par_mul(par, par_even(pars[0]))
+        out.add_term(out_e + delta, d1, term_par)
+    for d_k, i, u, pu in corrections:
         for d_l, j, v, pv in corrections:
             if d_k + d_l < -window:
                 continue
@@ -261,7 +278,13 @@ def smooth(fn, xs: list[Series], degrees: list, shift=0, odd: bool = False, like
                 return torch.func.jvp(fn, args, _tu)[1]
 
             _, d2 = torch.func.jvp(first, tuple(arrays), tuple(tv))
-            out.add_term(out_e + d_k + d_l, 0.5 * d2, par_generic(pu, pv, *pars))
+            if linear is None or i == j == linear:      # (the second derivative in a linear input is zero)
+                term_par = par_generic(pu, pv, *pars)
+            elif i == j:
+                term_par = parity([par_generic(pu, pv, pars[i]) if m == i else p for m, p in enumerate(pars)])
+            else:
+                term_par = parity([pu if m == i else pv if m == j else p for m, p in enumerate(pars)])
+            out.add_term(out_e + d_k + d_l, 0.5 * d2, term_par)
     return out.prune(window)
 
 

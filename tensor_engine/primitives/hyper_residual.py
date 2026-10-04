@@ -48,14 +48,23 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
 
+def mix_streams(mixing, stream):
+    """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
+    lead = mixing.dim() - 2                 # the leading dims
+    extra = stream.dim() - lead - 1         # the feature dims *d
+    return (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
+
+
+def write_streams(write, branch):
+    """c_k b into every stream: write (..., n), branch (..., *d) -> (..., n, *d)."""
+    lead = write.dim() - 1
+    return write.reshape(*write.shape, *([1] * (branch.dim() - lead))) * branch.unsqueeze(lead)
+
+
 def hyper_update(stream, mixing, write, branch, factor: float = 1.0):
     """X'_k = sum_j M_jk X_j + factor c_k b: stream (..., n, *d), mixing (..., n, n) [source, target], write (..., n),
     branch (..., *d), the leading dims shared."""
-    extra = stream.dim() - write.dim()      # the feature dims *d
-    lead = write.dim() - 1                  # the stream axis
-    mixed = (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
-    written = write.reshape(*write.shape, *([1] * extra)) * branch.unsqueeze(lead)
-    return mixed + factor * written
+    return mix_streams(mixing, stream) + factor * write_streams(write, branch)
 
 
 def hyper_residual(stream, mixing, write, branch):
@@ -198,6 +207,18 @@ class HyperResidual(Primitive):
         preserves; a contraction otherwise), plus the write (independent)."""
         (rs, ps), _, (rc, pc), (rb, pb) = xs
         return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
+
+    # ----- the infinite-width limit ----------------------------------------------------------------------------------
+    def limit(self, op, model, xs, layer, name):
+        """The mixed stream (bilinear in the mixing and the stream, summed over the n streams: a fixed dim) plus the
+        residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
+        its backward sums over the growing features, which the tape counts)."""
+        stream, mixing, write, branch = xs
+        axes = model.act_axes(op.output.dims)
+        tape = model.tape
+        mixed = tape.bilinear(mix_streams, mixing, stream, axes)
+        written = tape.bilinear(write_streams, write, branch, axes)
+        return tape.add(mixed, tape.scale(written, model.factor(op)), name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

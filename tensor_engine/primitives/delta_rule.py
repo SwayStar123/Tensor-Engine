@@ -209,6 +209,51 @@ class DeltaRule(Primitive):
         s = dict(zip(op.attrs["slots"], xs))
         return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
+    def limit(self, op, model, xs, layer, name):
+        """The scan unrolled exactly (claims.DELTA_RULE_UNROLL) into series operations, so the matrix state (dk x dv, two
+        growing sides) is never formed. o_t = sum_s beta_s c_ts v_s with c_ts = q_t . Phi(t, s) k_s, and the vectors
+        u_s^(t) = Phi(t, s) k_s for all sources s at once (an axis of the array) follow u <- (I - e beta_t k_t k_t^T)
+        Diag(alpha_t) u, then slot t := k_t: a product with the decay (elementwise), a moment over dk (k_t . u), an outer
+        product, and a moment over dk again for the scores. Each is a tape operation, so a sum over a growing key dim
+        is a moment (an odd integrand vanishes in the LLN limit and, as the scores have a fixed size, is kept as its CLT
+        fluctuation) and the backward pass is the tape's, step by step. Exact in the limit; every approximation is the
+        tape's (moments are LLN limits)."""
+        from ..tp.series import Scalar, Series
+        from ..tp.tape import Node
+        tape = model.tape
+        s = dict(zip(op.attrs["slots"], xs))
+        q, k, v = s["q"], s["k"], s["v"]
+        decay, beta, erase = s.get("decay"), s.get("beta"), op.attrs["erase"]
+        T = q.shape[1]
+        lead_axes, dk, dv = tuple(q.axes[2:-1]), q.axes[-1], v.axes[-1]
+        key_moment = (dk,) if model.layout.grows(dk) else ()
+        zero = lambda shape, axes: Node(Series(), axes, shape)       # noqa: E731
+        slot_shape = (q.shape[0], T) + tuple(q.shape[2:])
+        state = zero(slot_shape, ("B", "S") + lead_axes + (dk,))
+
+        def at(x, t):
+            return tape.linear_map(x, lambda a: a[:, t], ("B",) + tuple(x.axes[2:]))
+
+        out = None
+        for t in range(T):
+            qt, kt = at(q, t), at(k, t)
+            if decay is not None:
+                state = tape.bilinear(decay_state, at(decay, t), state, state.axes)
+            if erase:
+                proj = tape.bilinear(key_read, kt, state, ("B", "S") + lead_axes, moment=key_moment)
+                if beta is not None:
+                    proj = tape.bilinear(head_gate, at(beta, t), proj, proj.axes)
+                state = tape.add(state, tape.scale(tape.bilinear(key_write, proj, kt, state.axes), Scalar(-1.0)))
+            state = tape.add(state, tape.linear_map(kt, lambda a, t=t: place_source(a, t, T), state.axes))
+            scores = tape.bilinear(key_read, qt, state, ("B", "S") + lead_axes, moment=key_moment)
+            if beta is not None:
+                scores = tape.bilinear(source_gate, beta, scores, scores.axes)
+            read = tape.bilinear(read_sources, scores, v, ("B",) + lead_axes + (dv,))
+            part = tape.linear_map(read, lambda a, t=t: place_position(a, t, T), model.act_axes(op.output.dims))
+            out = part if out is None else tape.add(out, part)
+        out.name = name
+        return out
+
     def predict(self, op, xs, ctx):
         """Init RMS under the CLT reading with every gate at its RMS (an approximation: the decay and beta are read as
         constants, the erasure is ignored, so this is an upper estimate): E[o^2] = dk q^2 k^2 v^2 beta^2 times the
@@ -302,6 +347,52 @@ def _memory_gain(memory: Mono, how) -> Mono:
     """The gain of the sum over the memory's positions (claims.DELTA_RULE_READOUT_MOMENT): its count when aligned,
     its square root for uncorrelated terms."""
     return memory * DELTA_RULE_READOUT_MOMENT.coef(0 if how == Coherence.ALIGNED else 1, "size")
+
+
+# ----- the scan unrolled over source positions (`DeltaRule.limit`): arrays (B, S sources, *lead, dk), per-position
+# tensors (B, *lead[, dk]) -----------------------------------------------------------------------------------------
+
+def decay_state(alpha, state):
+    """Diag(alpha) u for every source: alpha (B, *lead, dk) per channel or (B, *lead) per head."""
+    alpha = alpha.unsqueeze(1)
+    return (alpha if alpha.dim() == state.dim() else alpha.unsqueeze(-1)) * state
+
+
+def key_read(x, state):
+    """x . u over the key dim for every source: x (B, *lead, dk), state (B, S, *lead, dk) -> (B, S, *lead)."""
+    return (x.unsqueeze(1) * state).sum(-1)
+
+
+def key_write(coef, k):
+    """coef (B, S, *lead) times k (B, *lead, dk), broadcast over the sources: (B, S, *lead, dk)."""
+    return coef.unsqueeze(-1) * k.unsqueeze(1)
+
+
+def head_gate(beta, x):
+    """beta (B, *lead) times x (B, S, *lead)."""
+    return beta.unsqueeze(1) * x
+
+
+def source_gate(beta, scores):
+    """beta_s (B, S, *lead), the sources' own write strengths, times the scores (B, S, *lead)."""
+    return beta * scores
+
+
+def read_sources(weights, v):
+    """sum_s weights_s v_s: weights (B, S, *lead), values (B, S, *lead, dv) -> (B, *lead, dv)."""
+    return (weights.unsqueeze(-1) * v).sum(1)
+
+
+def place_source(x, t: int, T: int):
+    """x (B, *lead, dk) in slot t of the source axis: (B, T, *lead, dk), zeros elsewhere."""
+    out = x.new_zeros(x.shape[0], T, *x.shape[1:])
+    out[:, t] = x
+    return out
+
+
+def place_position(x, t: int, T: int):
+    """x (B, *lead, dv) at position t: (B, T, *lead, dv), zeros elsewhere."""
+    return place_source(x, t, T)
 
 
 # ----- the torch-level function (frontend: autowrapped where a model calls it; executor: `DeltaRule.run`) ------------

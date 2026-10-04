@@ -135,3 +135,30 @@ def lora_stack(pretrained=None) -> Graph:
     g.loss(g.linear(g.norm(h, "ln_f", gain=False), vocab, "unembed"))
     g.freeze("embed", "W_up", "W_down", "unembed", pretrained=pretrained)
     return g
+
+
+def grouped_heads() -> Graph:
+    """Per-head matrices with the heads growing with the width and a fixed head size (Kimi's per-head projections): a
+    broadcast stack (every head reads the stream), an elementwise gate, a batched stack (each head its own block), the
+    heads merged into the stream: the members are fixed-size matrices and the stack's group grows."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim, merged = g.dim("heads", width=1), g.dim("head_dim"), g.dim("merged", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q = g.act(g.grouped(g.norm(h, "ln"), heads, head_dim, "W_q"), "silu", "q_act")
+    o = g.reshape(g.grouped(q, heads, head_dim, "W_block"), (merged,), "merge")
+    h = g.add(h, g.linear(o, d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g
+
+
+def lerp_offset() -> Graph:
+    """An hourglass-style skip: a learned per-channel interpolation between the stream and a tanh branch of it, then a fixed
+    offset (AdaNorm's ``1 + scale``)."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    u = g.act(g.linear(g.norm(h, "ln"), d, "W"), "tanh", "u")
+    y = g.offset(g.lerp(h, u, "skip", "fac", dims=(d,)), "shifted", value=0.5)
+    g.loss(g.linear(g.norm(y, "ln_f"), vocab, "unembed"))
+    return g

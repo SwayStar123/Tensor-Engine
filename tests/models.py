@@ -310,3 +310,22 @@ def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = 
     h = g.residual(h, b, "res", scale=branch_scale)
     g.loss(g.linear(g.norm(h, "ln_f", gain=final_gain), d_out, "W_out"))
     return g
+
+
+def dropout_attention(p: float = 0.1, per: str = "coordinate", dropout: bool = True, seq: bool = True) -> Graph:
+    """A pre-norm attention layer with dropout on the attention probabilities (the mask on the softmax output, per
+    (query, key, head); ``dropout=False``: none). ``seq``: the number of keys grows (the sequence-length axis)."""
+    from tensor_engine import Mono
+    g = Graph(seq=Mono.of(seq=1) if seq else Mono())
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads"), g.dim("head_dim", width=1)
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln")
+    q, k, v = (g.linear(a, (heads, head_dim), name) for name in ("W_q", "W_k", "W_v"))
+    probs = g.softmax(g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",)), "probs")
+    if dropout:
+        probs = g.dropout(probs, p, name="probs_drop", per=per)
+    o = g.attend(probs, v, "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g

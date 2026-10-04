@@ -243,10 +243,10 @@ def _product(op, model, x, layer: int, name: str):
     p = op.param
     transpose = bool(op.attrs.get("transpose"))
     out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
-    axes = model.act_axes(out_dims)
+    axes = model.act_axes(op.output.dims)
     w = model.param(op, layer)
     if model.is_grown(w):
-        return model.grown(w, x, transpose, out_dims, axes, name)
+        return model.grown(w, x, transpose, out_dims, axes, name, op.attrs.get("batched"))
     summed = tuple(d for d in in_dims if model.layout.grows(d))
     fn = model.fn(op)
 

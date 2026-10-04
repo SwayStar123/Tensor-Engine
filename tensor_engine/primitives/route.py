@@ -164,6 +164,31 @@ class Route(Primitive):
         weights = math.sqrt(1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
         return executed_scale(op, ctx) * weights * v, rho
 
+    # ----- the infinite-width limit ----------------------------------------------------------------------------------
+    def limit(self, op, model, xs, layer, name):
+        """The executed routing as a composition of series operations: the selection (the k largest scores per position,
+        ranked in the limit's lexicographic order, `tp.select`: scores that tie to leading order, e.g. all of a
+        router's at init, are separated by their r^-1/2 fluctuation, which the series carries) is a fixed 0 / 1 array
+        within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
+        degree 0, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim), times the
+        route scale."""
+        from ..tp.select import topk_mask
+        from ..tp.series import Scalar
+        scores, values = xs
+        tape = model.tape
+        keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
+        if ties:
+            model.issue(f"{op.output.name}: the selection ties in every kept order at {ties} positions (broken by "
+                        "member index)")
+        selected = tape.linear_map(scores, lambda a: a * keep, scores.axes)
+        if op.attrs["normalize"]:
+            weights = tape.smooth(lambda a: a / a.sum(-1, keepdim=True), [selected], [0], scores.axes)
+        else:
+            weights = selected
+        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output.dims))
+        f = model.factor(op)
+        return tape.scale(out, Scalar(op.attrs["base_scale"] * f.coef, f.exp), name)
+
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):
         return (route,)
@@ -216,6 +241,12 @@ def mark_active(t: Tensor, over: Dim, k: Mono) -> None:
                 raise ValueError(f"{op.output.name} is routed twice with different supports")
             op.attrs["support_over"], op.attrs["support"] = over, k     # a Mono attr: `Graph.along` maps it
         stack.extend(op.inputs)
+
+
+def members_sum(weights, values):
+    """sum_e w_e v_e over the members: weights (..., N), values (..., N, *d) -> (..., *d)."""
+    lead = weights.dim() - 1
+    return (weights.reshape(*weights.shape, *([1] * (values.dim() - weights.dim()))) * values).sum(lead)
 
 
 def executed_k(op, ctx) -> int:

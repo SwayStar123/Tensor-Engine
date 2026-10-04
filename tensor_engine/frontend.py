@@ -58,7 +58,7 @@ from .activations import traced_functions, traced_methods, traced_modules, trace
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Tensor
 from .parameterize import Rule
-from .primitives import of
+from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
@@ -95,9 +95,9 @@ ACTIVATION_MODULES = traced_modules()
 ACTIVATION_FUNCTIONS = traced_functions()
 ACTIVATION_METHODS = traced_methods()
 SHIFTED_FUNCTIONS, SHIFTED_METHODS = traced_shifted()      # e.g. cos(x) = sin(x + pi/2)
-IDENTITY_MODULES = (nn.Dropout,)
-IDENTITY_FUNCTIONS = {F.dropout}
 IDENTITY_METHODS = {"contiguous", "float", "to", "type_as", "clone"}
+RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.randn_like, "bernoulli_", "bernoulli",
+              "new_empty", "uniform_"}
 # a learned linear map over positions (MLP-Mixer's token mixing) would need its own primitive: positions are implicit
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
@@ -126,6 +126,7 @@ class Traced:
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # module prefix -> depth axis
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
+    base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
 
     def engine_name(self, torch_name: str) -> str:
         for prefix in self.stacks:
@@ -328,6 +329,7 @@ class _Builder:
             name = f"{stem}_{i}"
         d = self.g.dim(name, **exps)
         self.dims[sizes] = d
+        self.traced.base_sizes[name] = sizes[0]
         return d
 
     def factor(self, *values: float) -> Mono:
@@ -560,8 +562,10 @@ class _Builder:
             return Value(y, x.axes)
         if type(mod) in ACTIVATION_MODULES:
             return Value(self.g.act(x.tensor, ACTIVATION_MODULES[type(mod)], n.name), x.axes)
-        if isinstance(mod, IDENTITY_MODULES):
-            return x
+        if isinstance(mod, nn.Dropout):
+            rates = [m[path].p for m in self.modules]
+            return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
+                                                 "coordinate")
         if isinstance(mod, POOL_MODULES):
             if [a.role for a in x.axes[1:]].count("feat") != 1 or x.axes[1].role != "feat":
                 raise FrontendError(f"{path}: pooling an input whose channel axis is not its one feature axis")
@@ -612,7 +616,7 @@ class _Builder:
             return Value(self.g.act(args[0].tensor, ACTIVATION_FUNCTIONS[t], n1.name), args[0].axes)
         if n1.op == "call_method" and t in ACTIVATION_METHODS:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
-        if t in IDENTITY_FUNCTIONS or (n1.op == "call_method" and t in IDENTITY_METHODS):
+        if n1.op == "call_method" and t in IDENTITY_METHODS:
             return args[0]
         if (n1.op == "call_method" and t == "detach") or t is torch.detach:
             return Value(self.g.stop_gradient(args[0].tensor, n1.name), list(args[0].axes))   # no gradient through it
@@ -687,6 +691,10 @@ class _Builder:
             return replace(args[0], axes=[Axis("batch") for _ in range(new)] + list(args[0].axes))
         if t is torch.arange:
             return Value(None, [Axis("pos")], "ids", encoding="position_index")
+        if t in RANDOM_OPS:
+            raise FrontendError(f"unsupported op {t!r} at {n1.name}: a hand-written random mask. Dropout traces as "
+                                "nn.Dropout, F.dropout, timm's drop_path / DropPath, torchvision's stochastic_depth / "
+                                "StochasticDepth and tensor_engine.primitives.dropout.drop_path; write the mask with one of them")
         raise FrontendError(f"unsupported op {t!r} at {n1.name}")
 
     def add(self, n, args) -> Value:
@@ -923,6 +931,9 @@ class _Builder:
         scores = self.g.contract(q.tensor, k.tensor, over=over, name=n.name + "_scores",
                                  scale=self.factor(*(float(v) for v in cs)))
         probs = self.g.softmax(scores, n.name + "_probs", mask="causal" if arg("is_causal", 5, False) else "none")
+        rates = self.literal(n, 4, "dropout_p", 0.0)         # the mask on the attention probabilities (always applied)
+        probs = PRIMITIVES["dropout"].dropped(self, n, Value(probs, []), rates, [True] * len(rates), "coordinate",
+                                              n.name + "_probs_drop").tensor
         return Value(self.g.attend(probs, v.tensor, n.name), q.axes[:-1] + [v.axes[-1]])
 
     def reshape(self, n, x: Value) -> Value:

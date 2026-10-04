@@ -117,8 +117,17 @@ def tp_orders(trace: Trace, steps: int) -> list[tuple[str, str, int, Fraction | 
     return rows
 
 
+def noise_rows(noise: dict, steps: int) -> list:
+    """(quantity, name, step, leading exponent, coefficient) of the fresh-mask noise series per tensor
+    (`LimitModel.noise`), in the layout of `tp_orders`."""
+    return [("noise", name, steps, *lead_over_layers(layers)) for name, layers in by_tensor(noise).items()]
+
+
 def engine_orders(d) -> dict[tuple[str, str], Fraction | None]:
     out = {}
+    for name, m in d.noise.items():
+        if m is not None:
+            out[("noise", name)] = width_exp(m)
     for name, m in d.forward.items():
         out[("forward", name)] = width_exp(m)
     for name, m in d.delta.items():
@@ -177,18 +186,29 @@ def _first_steps(rows: list[Row]) -> list[Row]:
 
 
 def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, steps: int = 3, *,
-            base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, **limit_kwargs) -> list[Row]:
-    """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine."""
-    model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **limit_kwargs)
-    trace = model.train(tokens, targets, steps)
+            base_depth: dict | None = None, ratios: dict | None = None, robust: bool = False, noise: bool = False,
+            inputs: dict | None = None, **limit_kwargs) -> list[Row]:
+    """Train ``graph`` in the limit under the engine's ``rules`` and compare every order with the engine. The rows
+    of values, changes, gradients and updates are those of the mean-field network (random ops such as dropout replaced
+    by their mean: their fresh noise is not a change made by training); ``noise``: also train a second limit with
+    the masks drawn (as real training) and compare the order of each tensor's fresh-mask noise after the last step
+    with `Derivation.noise` (rows "noise")."""
+    mean_field = {**limit_kwargs, "training": False}
+    model = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **mean_field)
+    trace = model.train(tokens, targets, steps, inputs)
     rows = tp_orders(trace, steps)
-    noise = None
+    if noise:
+        noisy = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
+                           **{**limit_kwargs, "training": True})
+        noisy.train(tokens, targets, steps, inputs)
+        rows += noise_rows(noisy.noise(tokens, inputs, step=steps), steps)
+    fewer = None
     if robust:
-        kw = dict(limit_kwargs)
-        kw["virtual"] = max(1, kw.get("virtual", 64) // 4)
-        small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **kw).train(tokens, targets, steps)
-        noise = {(q, n, s): (e, c) for q, n, s, e, c in tp_orders(small, steps)}
-    return [r for r in verdicts(rows, engine_orders(derivation), noise) if not convention(r, graph)]
+        kw = {**mean_field, "virtual": max(1, mean_field.get("virtual", 64) // 4)}
+        small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **kw).train(
+            tokens, targets, steps, inputs)
+        fewer = {(q, n, s): (e, c) for q, n, s, e, c in tp_orders(small, steps)}
+    return [r for r in verdicts(rows, engine_orders(derivation), fewer) if not convention(r, graph)]
 
 
 def convention(row: Row, graph) -> bool:

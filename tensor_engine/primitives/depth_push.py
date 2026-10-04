@@ -95,6 +95,14 @@ class DepthPush(Primitive):
         rho = (count * stack * stack * rho_s + entry * entry * rho_e) / power if power > 0 else 0.0
         return rms, rho
 
+    def limit(self, op, model, xs, layer, name):
+        """The entries side by side along the entries axis: the stack, then the new entry in its own slot (a linear sum
+        of the two series)."""
+        stack, entry = xs
+        axes = ("B", "P", "N") + tuple(op.output.dims)
+        new = model.tape.linear_map(entry, lambda a: a.unsqueeze(2), axes)
+        return model.tape.concat([stack, new], 2, axes, name)
+
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
         return (depth_push,)
