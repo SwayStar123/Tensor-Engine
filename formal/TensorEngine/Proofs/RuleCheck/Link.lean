@@ -26,7 +26,7 @@ variable {A : Finset String} {r : String → ℝ}
 theorem forward_linear_init_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = false) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (m nn : ℝ → ℕ) (kf sd : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (xv : ∀ N, Fin (nn N) → Ω N → ℝ)
     (i : ∀ N, Fin (m N)) (hW2 : ∀ N j, MemLp (W N (i N) j) 2) (hx2 : ∀ N j, MemLp (xv N j) 2)
@@ -62,7 +62,7 @@ theorem forward_linear_init_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk :
 theorem forward_linear_coherent_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = true) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (m nn : ℝ → ℕ) (kf c sd m4 : ℝ → ℝ) (W : ∀ N, Fin (m N) → Fin (nn N) → Ω N → ℝ) (z : ∀ N, Fin (nn N) → Ω N → ℝ)
     (i : ∀ N, Fin (m N)) (hW4 : ∀ N j, MemLp (W N (i N) j) 4) (hz2 : ∀ N j, MemLp (z N j) 2)

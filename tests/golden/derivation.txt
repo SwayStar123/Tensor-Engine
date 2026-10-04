@@ -26818,6 +26818,1511 @@ dec.gate              ff0 x w0                n^(-1/2)    1         n^(-1/2)  de
 dec.down              w0 x ff0                n^(-1/2)    1         n^(-1/2)  depth_outer^-1 n^(-3/2)  -   1     
 out_norm              w0                      1           1         1         n^-1                     1   1     
 patch_out             patch_pixels x w0       n^-1        1         1         n^-1                     -   1     
+=== pretrained_mlp / sgd / default
+  param W_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=aligned
+  param b_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=aligned
+  param W_h1: sigma=n^(-1/2) mu=None grad_out=n^-1 act=1 struct=aligned
+  param b_h1: sigma=1 mu=None grad_out=n^-1 act=1 struct=aligned
+  param W_out: sigma=n^-1 mu=None grad_out=1 act=1 struct=aligned
+  param b_out: sigma=1 mu=None grad_out=1 act=1 struct=aligned
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: 1
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  factors={}
+  coupled=[]
+--- rules mup None
+param  shape            multiplier  init std  lr  eps  wd    1-beta
+-----  ---------------  ----------  --------  --  ---  ----  ------
+W_in   hidden x in      1           1         n   -    n^-1  1     
+b_in   hidden           1           1         n   -    n^-1  1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -    -     -     
+b_h1   hidden           1           1         -   -    -     -     
+W_out  out x hidden     1           n^-1      -   -    -     -     
+b_out  out              1           1         -   -    -     -     
+--- rules mup TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr            eps  wd             1-beta
+-----  ---------------  ----------  --------  ------------  ---  -------------  ------
+W_in   hidden x in      1           1         B D^(-1/2) n  -    D^(-1/2) n^-1  B D^-1
+b_in   hidden           1           1         B D^(-1/2) n  -    D^(-1/2) n^-1  B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  -             -    -              -     
+b_h1   hidden           1           1         -             -    -              -     
+W_out  out x hidden     1           n^-1      -             -    -              -     
+b_out  out              1           1         -             -    -              -     
+--- rules mup TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps  wd    1-beta
+-----  ---------------  ----------  --------  --  ---  ----  ------
+W_in   hidden x in      1           1         n   -    n^-1  1     
+b_in   hidden           1           1         n   -    n^-1  1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -    -     -     
+b_h1   hidden           1           1         -   -    -     -     
+W_out  out x hidden     1           n^-1      -   -    -     -     
+b_out  out              1           1         -   -    -     -     
+--- rules unit None
+param  shape            multiplier  init std  lr  eps  wd    1-beta
+-----  ---------------  ----------  --------  --  ---  ----  ------
+W_in   hidden x in      1           1         n   -    n^-1  1     
+b_in   hidden           1           1         n   -    n^-1  1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -    -     -     
+b_h1   hidden           1           1         -   -    -     -     
+W_out  out x hidden     n^-1        1         -   -    -     -     
+b_out  out              1           1         -   -    -     -     
+--- rules unit TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr            eps  wd             1-beta
+-----  ---------------  ----------  --------  ------------  ---  -------------  ------
+W_in   hidden x in      1           1         B D^(-1/2) n  -    D^(-1/2) n^-1  B D^-1
+b_in   hidden           1           1         B D^(-1/2) n  -    D^(-1/2) n^-1  B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         -             -    -              -     
+b_h1   hidden           1           1         -             -    -              -     
+W_out  out x hidden     n^-1        1         -             -    -              -     
+b_out  out              1           1         -             -    -              -     
+--- rules unit TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps  wd    1-beta
+-----  ---------------  ----------  --------  --  ---  ----  ------
+W_in   hidden x in      1           1         n   -    n^-1  1     
+b_in   hidden           1           1         n   -    n^-1  1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -    -     -     
+b_h1   hidden           1           1         -   -    -     -     
+W_out  out x hidden     n^-1        1         -   -    -     -     
+b_out  out              1           1         -   -    -     -     
+=== pretrained_mlp / adam / default
+  param W_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param b_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=None grad_out=n^-1 act=1 struct=sign
+  param b_h1: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param W_out: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
+  param b_out: sigma=1 mu=None grad_out=1 act=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: 1
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  factors={}
+  coupled=[]
+--- rules mup None
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     1           n^-1      -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules mup TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                eps            wd                1-beta
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  -                 -              -                 -     
+b_h1   hidden           1           1         -                 -              -                 -     
+W_out  out x hidden     1           n^-1      -                 -              -                 -     
+b_out  out              1           1         -                 -              -                 -     
+--- rules mup TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     1           n^-1      -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules unit None
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     n^-1        1         -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules unit TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                eps            wd                1-beta
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         -                 -              -                 -     
+b_h1   hidden           1           1         -                 -              -                 -     
+W_out  out x hidden     n^-1        1         -                 -              -                 -     
+b_out  out              1           1         -                 -              -                 -     
+--- rules unit TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     n^-1        1         -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+=== pretrained_mlp / muon / default
+  param W_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=flat
+  param b_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=None grad_out=n^-1 act=1 struct=flat
+  param b_h1: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param W_out: sigma=n^-1 mu=None grad_out=1 act=1 struct=flat
+  param b_out: sigma=1 mu=None grad_out=1 act=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: 1
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  factors={}
+  coupled=[]
+--- rules mup None
+param  shape            multiplier  init std  lr       eps       wd        1-beta
+-----  ---------------  ----------  --------  -------  --------  --------  ------
+W_in   hidden x in      1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+b_in   hidden           1           1         1        n^-1      1         1     
+W_h1   hidden x hidden  1           n^(-1/2)  -        -         -         -     
+b_h1   hidden           1           1         -        -         -         -     
+W_out  out x hidden     1           n^-1      -        -         -         -     
+b_out  out              1           1         -        -         -         -     
+--- rules mup TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                        eps                wd                         1-beta
+-----  ---------------  ----------  --------  ------------------------  -----------------  -------------------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  -                         -                  -                          -     
+b_h1   hidden           1           1         -                         -                  -                          -     
+W_out  out x hidden     1           n^-1      -                         -                  -                          -     
+b_out  out              1           1         -                         -                  -                          -     
+--- rules mup TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr       eps       wd        1-beta
+-----  ---------------  ----------  --------  -------  --------  --------  ------
+W_in   hidden x in      1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+b_in   hidden           1           1         1        n^-1      1         1     
+W_h1   hidden x hidden  1           n^(-1/2)  -        -         -         -     
+b_h1   hidden           1           1         -        -         -         -     
+W_out  out x hidden     1           n^-1      -        -         -         -     
+b_out  out              1           1         -        -         -         -     
+--- rules unit None
+param  shape            multiplier  init std  lr       eps       wd        1-beta
+-----  ---------------  ----------  --------  -------  --------  --------  ------
+W_in   hidden x in      1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+b_in   hidden           1           1         1        n^-1      1         1     
+W_h1   hidden x hidden  n^(-1/2)    1         -        -         -         -     
+b_h1   hidden           1           1         -        -         -         -     
+W_out  out x hidden     n^-1        1         -        -         -         -     
+b_out  out              1           1         -        -         -         -     
+--- rules unit TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                        eps                wd                         1-beta
+-----  ---------------  ----------  --------  ------------------------  -----------------  -------------------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)          B^(-1/2) n^-1      B^(1/2) D^(-1/2)           B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         -                         -                  -                          -     
+b_h1   hidden           1           1         -                         -                  -                          -     
+W_out  out x hidden     n^-1        1         -                         -                  -                          -     
+b_out  out              1           1         -                         -                  -                          -     
+--- rules unit TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr       eps       wd        1-beta
+-----  ---------------  ----------  --------  -------  --------  --------  ------
+W_in   hidden x in      1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+b_in   hidden           1           1         1        n^-1      1         1     
+W_h1   hidden x hidden  n^(-1/2)    1         -        -         -         -     
+b_h1   hidden           1           1         -        -         -         -     
+W_out  out x hidden     n^-1        1         -        -         -         -     
+b_out  out              1           1         -        -         -         -     
+=== pretrained_mlp / hyperp / default
+  param W_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param b_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=None grad_out=n^-1 act=1 struct=flat
+  param b_h1: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param W_out: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
+  param b_out: sigma=1 mu=None grad_out=1 act=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: 1
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  factors={}
+  coupled=[]
+--- rules mup None
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     1           n^-1      -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules mup TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                eps            wd                1-beta
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  -                 -              -                 -     
+b_h1   hidden           1           1         -                 -              -                 -     
+W_out  out x hidden     1           n^-1      -                 -              -                 -     
+b_out  out              1           1         -                 -              -                 -     
+--- rules mup TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     1           n^-1      -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules unit None
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     n^-1        1         -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules unit TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                eps            wd                1-beta
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         -                 -              -                 -     
+b_h1   hidden           1           1         -                 -              -                 -     
+W_out  out x hidden     n^-1        1         -                 -              -                 -     
+b_out  out              1           1         -                 -              -                 -     
+--- rules unit TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  1   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     n^-1        1         -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+=== pretrained_mlp / ngpt / default
+  param W_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param b_in: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param W_h1: sigma=n^(-1/2) mu=None grad_out=n^-1 act=1 struct=sign
+  param b_h1: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param W_out: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
+  param b_out: sigma=1 mu=None grad_out=1 act=1 struct=sign
+  forward x: 1
+  forward W_in: 1
+  forward b_in: 1
+  forward h0: 1
+  forward W_h1: 1
+  forward b_h1: 1
+  forward h1: 1
+  forward W_out: 1
+  forward b_out: 1
+  delta x: None
+  delta W_in: 1
+  delta b_in: 1
+  delta h0: 1
+  delta W_h1: 1
+  delta b_h1: 1
+  delta h1: 1
+  delta W_out: 1
+  delta b_out: 1
+  own x: None
+  own W_in: 1
+  own b_in: 1
+  own h0: 1
+  own W_h1: 1
+  own b_h1: 1
+  own h1: 1
+  own W_out: 1
+  own b_out: 1
+  grad b_out: 1
+  grad W_out: 1
+  grad h1: n^-1
+  grad b_h1: n^-1
+  grad W_h1: n^-1
+  grad h0: n^-1
+  grad b_in: n^-1
+  grad W_in: n^-1
+  grad x: 1
+  issues=[]
+  factors={}
+  coupled=[]
+--- rules mup None
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  -   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     1           n^-1      -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules mup TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                eps            wd                1-beta
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  -                 B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+W_h1   hidden x hidden  1           n^(-1/2)  -                 -              -                 -     
+b_h1   hidden           1           1         -                 -              -                 -     
+W_out  out x hidden     1           n^-1      -                 -              -                 -     
+b_out  out              1           1         -                 -              -                 -     
+--- rules mup TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  -   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  1           n^(-1/2)  -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     1           n^-1      -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules unit None
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  -   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     n^-1        1         -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+--- rules unit TrainingScale(regime='noise')
+param  shape            multiplier  init std  lr                eps            wd                1-beta
+-----  ---------------  ----------  --------  ----------------  -------------  ----------------  ------
+W_in   hidden x in      1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  -                 B D^-1
+b_in   hidden           1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+W_h1   hidden x hidden  n^(-1/2)    1         -                 -              -                 -     
+b_h1   hidden           1           1         -                 -              -                 -     
+W_out  out x hidden     n^-1        1         -                 -              -                 -     
+b_out  out              1           1         -                 -              -                 -     
+--- rules unit TrainingScale(regime='signal')
+param  shape            multiplier  init std  lr  eps   wd  1-beta
+-----  ---------------  ----------  --------  --  ----  --  ------
+W_in   hidden x in      1           1         1   n^-1  -   1     
+b_in   hidden           1           1         1   n^-1  1   1     
+W_h1   hidden x hidden  n^(-1/2)    1         -   -     -   -     
+b_h1   hidden           1           1         -   -     -   -     
+W_out  out x hidden     n^-1        1         -   -     -   -     
+b_out  out              1           1         -   -     -   -     
+=== pretrained_deep / sgd / default
+  param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=aligned
+  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=aligned
+  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=aligned
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=aligned
+  param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=aligned
+  param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=aligned
+  forward tokens: 1
+  forward embed: 1
+  forward stream: 1
+  forward ln_attn: 1
+  forward W_q: 1
+  forward W_k: 1
+  forward W_v: 1
+  forward q_norm: 1
+  forward k_norm: 1
+  forward scores: 1
+  forward probs: 1
+  forward attn: 1
+  forward merge: 1
+  forward W_o: 1
+  forward res_attn: 1
+  forward ln_mlp: 1
+  forward W_up: 1
+  forward act: 1
+  forward W_down: 1
+  forward res_mlp: 1
+  forward ln_f: 1
+  forward unembed: 1
+  delta tokens: None
+  delta embed: 1
+  delta stream: 1
+  delta ln_attn: 1
+  delta W_q: 1
+  delta W_k: 1
+  delta W_v: 1
+  delta q_norm: 1
+  delta k_norm: 1
+  delta scores: 1
+  delta probs: 1
+  delta attn: 1
+  delta merge: 1
+  delta W_o: 1
+  delta res_attn: 1
+  delta ln_mlp: 1
+  delta W_up: 1
+  delta act: 1
+  delta W_down: 1
+  delta res_mlp: 1
+  delta ln_f: 1
+  delta unembed: 1
+  own tokens: None
+  own embed: 1
+  own stream: None
+  own ln_attn: None
+  own W_q: None
+  own W_k: None
+  own W_v: None
+  own q_norm: None
+  own k_norm: None
+  own scores: None
+  own probs: None
+  own attn: None
+  own merge: None
+  own W_o: None
+  own res_attn: None
+  own ln_mlp: None
+  own W_up: None
+  own act: None
+  own W_down: None
+  own res_mlp: None
+  own ln_f: None
+  own unembed: None
+  grad unembed: 1
+  grad ln_f: n^-1
+  grad res_mlp: n^-1
+  grad W_down: L^(-1/2) n^-1
+  grad act: L^(-1/2) n^-1
+  grad W_up: L^(-1/2) n^-1
+  grad ln_mlp: L^(-1/2) n^-1
+  grad res_attn: n^-1
+  grad W_o: L^(-1/2) n^-1
+  grad merge: L^(-1/2) n^-1
+  grad attn: L^(-1/2) n^-1
+  grad probs: L^(-1/2) n^-1
+  grad scores: L^(-1/2) n^-1
+  grad k_norm: L^(-1/2) n^-1
+  grad q_norm: L^(-1/2) n^-1
+  grad W_v: L^(-1/2) n^-1
+  grad W_k: L^(-1/2) n^-1
+  grad W_q: L^(-1/2) n^-1
+  grad ln_attn: L^(-1/2) n^-1
+  grad stream: n^-1
+  grad embed: n^-1
+  grad tokens: 1
+  issues=[]
+  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  coupled=[]
+--- rules mup None
+param    shape                       multiplier  init std  lr  eps  wd    1-beta
+-------  --------------------------  ----------  --------  --  ---  ----  ------
+embed    d_model x vocab             1           1         n   -    n^-1  1     
+ln_attn  d_model                     1           1         -   -    -     -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -    -     -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -    -     -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -    -     -     
+q_norm   head_dim                    1           1         -   -    -     -     
+k_norm   head_dim                    1           1         -   -    -     -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -    -     -     
+ln_mlp   d_model                     1           1         -   -    -     -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -    -     -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -    -     -     
+ln_f     d_model                     1           1         -   -    -     -     
+unembed  vocab x d_model             1           n^-1      -   -    -     -     
+--- rules mup TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr            eps  wd             1-beta
+-------  --------------------------  ----------  --------  ------------  ---  -------------  ------
+embed    d_model x vocab             1           1         B D^(-1/2) n  -    D^(-1/2) n^-1  B D^-1
+ln_attn  d_model                     1           1         -             -    -              -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -             -    -              -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -             -    -              -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -             -    -              -     
+q_norm   head_dim                    1           1         -             -    -              -     
+k_norm   head_dim                    1           1         -             -    -              -     
+W_o      d_model x d_model           1           n^(-1/2)  -             -    -              -     
+ln_mlp   d_model                     1           1         -             -    -              -     
+W_up     d_ff x d_model              1           n^(-1/2)  -             -    -              -     
+W_down   d_model x d_ff              1           n^(-1/2)  -             -    -              -     
+ln_f     d_model                     1           1         -             -    -              -     
+unembed  vocab x d_model             1           n^-1      -             -    -              -     
+--- rules mup TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps  wd    1-beta
+-------  --------------------------  ----------  --------  --  ---  ----  ------
+embed    d_model x vocab             1           1         n   -    n^-1  1     
+ln_attn  d_model                     1           1         -   -    -     -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -    -     -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -    -     -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -    -     -     
+q_norm   head_dim                    1           1         -   -    -     -     
+k_norm   head_dim                    1           1         -   -    -     -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -    -     -     
+ln_mlp   d_model                     1           1         -   -    -     -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -    -     -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -    -     -     
+ln_f     d_model                     1           1         -   -    -     -     
+unembed  vocab x d_model             1           n^-1      -   -    -     -     
+--- rules unit None
+param    shape                       multiplier  init std  lr  eps  wd    1-beta
+-------  --------------------------  ----------  --------  --  ---  ----  ------
+embed    d_model x vocab             1           1         n   -    n^-1  1     
+ln_attn  d_model                     1           1         -   -    -     -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -    -     -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -    -     -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -    -     -     
+q_norm   head_dim                    1           1         -   -    -     -     
+k_norm   head_dim                    1           1         -   -    -     -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -    -     -     
+ln_mlp   d_model                     1           1         -   -    -     -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -    -     -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -    -     -     
+ln_f     d_model                     1           1         -   -    -     -     
+unembed  vocab x d_model             n^-1        1         -   -    -     -     
+--- rules unit TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr            eps  wd             1-beta
+-------  --------------------------  ----------  --------  ------------  ---  -------------  ------
+embed    d_model x vocab             1           1         B D^(-1/2) n  -    D^(-1/2) n^-1  B D^-1
+ln_attn  d_model                     1           1         -             -    -              -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -             -    -              -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -             -    -              -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -             -    -              -     
+q_norm   head_dim                    1           1         -             -    -              -     
+k_norm   head_dim                    1           1         -             -    -              -     
+W_o      d_model x d_model           n^(-1/2)    1         -             -    -              -     
+ln_mlp   d_model                     1           1         -             -    -              -     
+W_up     d_ff x d_model              n^(-1/2)    1         -             -    -              -     
+W_down   d_model x d_ff              n^(-1/2)    1         -             -    -              -     
+ln_f     d_model                     1           1         -             -    -              -     
+unembed  vocab x d_model             n^-1        1         -             -    -              -     
+--- rules unit TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps  wd    1-beta
+-------  --------------------------  ----------  --------  --  ---  ----  ------
+embed    d_model x vocab             1           1         n   -    n^-1  1     
+ln_attn  d_model                     1           1         -   -    -     -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -    -     -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -    -     -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -    -     -     
+q_norm   head_dim                    1           1         -   -    -     -     
+k_norm   head_dim                    1           1         -   -    -     -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -    -     -     
+ln_mlp   d_model                     1           1         -   -    -     -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -    -     -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -    -     -     
+ln_f     d_model                     1           1         -   -    -     -     
+unembed  vocab x d_model             n^-1        1         -   -    -     -     
+=== pretrained_deep / adam / default
+  param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
+  forward tokens: 1
+  forward embed: 1
+  forward stream: 1
+  forward ln_attn: 1
+  forward W_q: 1
+  forward W_k: 1
+  forward W_v: 1
+  forward q_norm: 1
+  forward k_norm: 1
+  forward scores: 1
+  forward probs: 1
+  forward attn: 1
+  forward merge: 1
+  forward W_o: 1
+  forward res_attn: 1
+  forward ln_mlp: 1
+  forward W_up: 1
+  forward act: 1
+  forward W_down: 1
+  forward res_mlp: 1
+  forward ln_f: 1
+  forward unembed: 1
+  delta tokens: None
+  delta embed: 1
+  delta stream: 1
+  delta ln_attn: 1
+  delta W_q: 1
+  delta W_k: 1
+  delta W_v: 1
+  delta q_norm: 1
+  delta k_norm: 1
+  delta scores: 1
+  delta probs: 1
+  delta attn: 1
+  delta merge: 1
+  delta W_o: 1
+  delta res_attn: 1
+  delta ln_mlp: 1
+  delta W_up: 1
+  delta act: 1
+  delta W_down: 1
+  delta res_mlp: 1
+  delta ln_f: 1
+  delta unembed: 1
+  own tokens: None
+  own embed: 1
+  own stream: None
+  own ln_attn: None
+  own W_q: None
+  own W_k: None
+  own W_v: None
+  own q_norm: None
+  own k_norm: None
+  own scores: None
+  own probs: None
+  own attn: None
+  own merge: None
+  own W_o: None
+  own res_attn: None
+  own ln_mlp: None
+  own W_up: None
+  own act: None
+  own W_down: None
+  own res_mlp: None
+  own ln_f: None
+  own unembed: None
+  grad unembed: 1
+  grad ln_f: n^-1
+  grad res_mlp: n^-1
+  grad W_down: L^(-1/2) n^-1
+  grad act: L^(-1/2) n^-1
+  grad W_up: L^(-1/2) n^-1
+  grad ln_mlp: L^(-1/2) n^-1
+  grad res_attn: n^-1
+  grad W_o: L^(-1/2) n^-1
+  grad merge: L^(-1/2) n^-1
+  grad attn: L^(-1/2) n^-1
+  grad probs: L^(-1/2) n^-1
+  grad scores: L^(-1/2) n^-1
+  grad k_norm: L^(-1/2) n^-1
+  grad q_norm: L^(-1/2) n^-1
+  grad W_v: L^(-1/2) n^-1
+  grad W_k: L^(-1/2) n^-1
+  grad W_q: L^(-1/2) n^-1
+  grad ln_attn: L^(-1/2) n^-1
+  grad stream: n^-1
+  grad embed: n^-1
+  grad tokens: 1
+  issues=[]
+  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  coupled=[]
+--- rules mup None
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -     -   -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             1           n^-1      -   -     -   -     
+--- rules mup TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                eps            wd                1-beta
+-------  --------------------------  ----------  --------  ----------------  -------------  ----------------  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+ln_attn  d_model                     1           1         -                 -              -                 -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -                 -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -                 -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -                 -     
+q_norm   head_dim                    1           1         -                 -              -                 -     
+k_norm   head_dim                    1           1         -                 -              -                 -     
+W_o      d_model x d_model           1           n^(-1/2)  -                 -              -                 -     
+ln_mlp   d_model                     1           1         -                 -              -                 -     
+W_up     d_ff x d_model              1           n^(-1/2)  -                 -              -                 -     
+W_down   d_model x d_ff              1           n^(-1/2)  -                 -              -                 -     
+ln_f     d_model                     1           1         -                 -              -                 -     
+unembed  vocab x d_model             1           n^-1      -                 -              -                 -     
+--- rules mup TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -     -   -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             1           n^-1      -   -     -   -     
+--- rules unit None
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -     -   -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             n^-1        1         -   -     -   -     
+--- rules unit TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                eps            wd                1-beta
+-------  --------------------------  ----------  --------  ----------------  -------------  ----------------  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+ln_attn  d_model                     1           1         -                 -              -                 -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -                 -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -                 -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -                 -     
+q_norm   head_dim                    1           1         -                 -              -                 -     
+k_norm   head_dim                    1           1         -                 -              -                 -     
+W_o      d_model x d_model           n^(-1/2)    1         -                 -              -                 -     
+ln_mlp   d_model                     1           1         -                 -              -                 -     
+W_up     d_ff x d_model              n^(-1/2)    1         -                 -              -                 -     
+W_down   d_model x d_ff              n^(-1/2)    1         -                 -              -                 -     
+ln_f     d_model                     1           1         -                 -              -                 -     
+unembed  vocab x d_model             n^-1        1         -                 -              -                 -     
+--- rules unit TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -     -   -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             n^-1        1         -   -     -   -     
+=== pretrained_deep / muon / default
+  param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=flat
+  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=flat
+  forward tokens: 1
+  forward embed: 1
+  forward stream: 1
+  forward ln_attn: 1
+  forward W_q: 1
+  forward W_k: 1
+  forward W_v: 1
+  forward q_norm: 1
+  forward k_norm: 1
+  forward scores: 1
+  forward probs: 1
+  forward attn: 1
+  forward merge: 1
+  forward W_o: 1
+  forward res_attn: 1
+  forward ln_mlp: 1
+  forward W_up: 1
+  forward act: 1
+  forward W_down: 1
+  forward res_mlp: 1
+  forward ln_f: 1
+  forward unembed: 1
+  delta tokens: None
+  delta embed: 1
+  delta stream: 1
+  delta ln_attn: 1
+  delta W_q: 1
+  delta W_k: 1
+  delta W_v: 1
+  delta q_norm: 1
+  delta k_norm: 1
+  delta scores: 1
+  delta probs: 1
+  delta attn: 1
+  delta merge: 1
+  delta W_o: 1
+  delta res_attn: 1
+  delta ln_mlp: 1
+  delta W_up: 1
+  delta act: 1
+  delta W_down: 1
+  delta res_mlp: 1
+  delta ln_f: 1
+  delta unembed: 1
+  own tokens: None
+  own embed: 1
+  own stream: None
+  own ln_attn: None
+  own W_q: None
+  own W_k: None
+  own W_v: None
+  own q_norm: None
+  own k_norm: None
+  own scores: None
+  own probs: None
+  own attn: None
+  own merge: None
+  own W_o: None
+  own res_attn: None
+  own ln_mlp: None
+  own W_up: None
+  own act: None
+  own W_down: None
+  own res_mlp: None
+  own ln_f: None
+  own unembed: None
+  grad unembed: 1
+  grad ln_f: n^-1
+  grad res_mlp: n^-1
+  grad W_down: L^(-1/2) n^-1
+  grad act: L^(-1/2) n^-1
+  grad W_up: L^(-1/2) n^-1
+  grad ln_mlp: L^(-1/2) n^-1
+  grad res_attn: n^-1
+  grad W_o: L^(-1/2) n^-1
+  grad merge: L^(-1/2) n^-1
+  grad attn: L^(-1/2) n^-1
+  grad probs: L^(-1/2) n^-1
+  grad scores: L^(-1/2) n^-1
+  grad k_norm: L^(-1/2) n^-1
+  grad q_norm: L^(-1/2) n^-1
+  grad W_v: L^(-1/2) n^-1
+  grad W_k: L^(-1/2) n^-1
+  grad W_q: L^(-1/2) n^-1
+  grad ln_attn: L^(-1/2) n^-1
+  grad stream: n^-1
+  grad embed: n^-1
+  grad tokens: 1
+  issues=[]
+  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  coupled=[]
+--- rules mup None
+param    shape                       multiplier  init std  lr       eps       wd        1-beta
+-------  --------------------------  ----------  --------  -------  --------  --------  ------
+embed    d_model x vocab             1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+ln_attn  d_model                     1           1         -        -         -         -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -        -         -         -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -        -         -         -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -        -         -         -     
+q_norm   head_dim                    1           1         -        -         -         -     
+k_norm   head_dim                    1           1         -        -         -         -     
+W_o      d_model x d_model           1           n^(-1/2)  -        -         -         -     
+ln_mlp   d_model                     1           1         -        -         -         -     
+W_up     d_ff x d_model              1           n^(-1/2)  -        -         -         -     
+W_down   d_model x d_ff              1           n^(-1/2)  -        -         -         -     
+ln_f     d_model                     1           1         -        -         -         -     
+unembed  vocab x d_model             1           n^-1      -        -         -         -     
+--- rules mup TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                        eps                wd                         1-beta
+-------  --------------------------  ----------  --------  ------------------------  -----------------  -------------------------  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  B D^-1
+ln_attn  d_model                     1           1         -                         -                  -                          -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -                         -                  -                          -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -                         -                  -                          -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -                         -                  -                          -     
+q_norm   head_dim                    1           1         -                         -                  -                          -     
+k_norm   head_dim                    1           1         -                         -                  -                          -     
+W_o      d_model x d_model           1           n^(-1/2)  -                         -                  -                          -     
+ln_mlp   d_model                     1           1         -                         -                  -                          -     
+W_up     d_ff x d_model              1           n^(-1/2)  -                         -                  -                          -     
+W_down   d_model x d_ff              1           n^(-1/2)  -                         -                  -                          -     
+ln_f     d_model                     1           1         -                         -                  -                          -     
+unembed  vocab x d_model             1           n^-1      -                         -                  -                          -     
+--- rules mup TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr       eps       wd        1-beta
+-------  --------------------------  ----------  --------  -------  --------  --------  ------
+embed    d_model x vocab             1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+ln_attn  d_model                     1           1         -        -         -         -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -        -         -         -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -        -         -         -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -        -         -         -     
+q_norm   head_dim                    1           1         -        -         -         -     
+k_norm   head_dim                    1           1         -        -         -         -     
+W_o      d_model x d_model           1           n^(-1/2)  -        -         -         -     
+ln_mlp   d_model                     1           1         -        -         -         -     
+W_up     d_ff x d_model              1           n^(-1/2)  -        -         -         -     
+W_down   d_model x d_ff              1           n^(-1/2)  -        -         -         -     
+ln_f     d_model                     1           1         -        -         -         -     
+unembed  vocab x d_model             1           n^-1      -        -         -         -     
+--- rules unit None
+param    shape                       multiplier  init std  lr       eps       wd        1-beta
+-------  --------------------------  ----------  --------  -------  --------  --------  ------
+embed    d_model x vocab             1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+ln_attn  d_model                     1           1         -        -         -         -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -        -         -         -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -        -         -         -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -        -         -         -     
+q_norm   head_dim                    1           1         -        -         -         -     
+k_norm   head_dim                    1           1         -        -         -         -     
+W_o      d_model x d_model           n^(-1/2)    1         -        -         -         -     
+ln_mlp   d_model                     1           1         -        -         -         -     
+W_up     d_ff x d_model              n^(-1/2)    1         -        -         -         -     
+W_down   d_model x d_ff              n^(-1/2)    1         -        -         -         -     
+ln_f     d_model                     1           1         -        -         -         -     
+unembed  vocab x d_model             n^-1        1         -        -         -         -     
+--- rules unit TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                        eps                wd                         1-beta
+-------  --------------------------  ----------  --------  ------------------------  -----------------  -------------------------  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2) n^(1/2)  B^(-1/2) n^(-1/2)  B^(1/2) D^(-1/2) n^(-1/2)  B D^-1
+ln_attn  d_model                     1           1         -                         -                  -                          -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -                         -                  -                          -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -                         -                  -                          -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -                         -                  -                          -     
+q_norm   head_dim                    1           1         -                         -                  -                          -     
+k_norm   head_dim                    1           1         -                         -                  -                          -     
+W_o      d_model x d_model           n^(-1/2)    1         -                         -                  -                          -     
+ln_mlp   d_model                     1           1         -                         -                  -                          -     
+W_up     d_ff x d_model              n^(-1/2)    1         -                         -                  -                          -     
+W_down   d_model x d_ff              n^(-1/2)    1         -                         -                  -                          -     
+ln_f     d_model                     1           1         -                         -                  -                          -     
+unembed  vocab x d_model             n^-1        1         -                         -                  -                          -     
+--- rules unit TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr       eps       wd        1-beta
+-------  --------------------------  ----------  --------  -------  --------  --------  ------
+embed    d_model x vocab             1           1         n^(1/2)  n^(-1/2)  n^(-1/2)  1     
+ln_attn  d_model                     1           1         -        -         -         -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -        -         -         -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -        -         -         -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -        -         -         -     
+q_norm   head_dim                    1           1         -        -         -         -     
+k_norm   head_dim                    1           1         -        -         -         -     
+W_o      d_model x d_model           n^(-1/2)    1         -        -         -         -     
+ln_mlp   d_model                     1           1         -        -         -         -     
+W_up     d_ff x d_model              n^(-1/2)    1         -        -         -         -     
+W_down   d_model x d_ff              n^(-1/2)    1         -        -         -         -     
+ln_f     d_model                     1           1         -        -         -         -     
+unembed  vocab x d_model             n^-1        1         -        -         -         -     
+=== pretrained_deep / hyperp / default
+  param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=flat
+  param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
+  forward tokens: 1
+  forward embed: 1
+  forward stream: 1
+  forward ln_attn: 1
+  forward W_q: 1
+  forward W_k: 1
+  forward W_v: 1
+  forward q_norm: 1
+  forward k_norm: 1
+  forward scores: 1
+  forward probs: 1
+  forward attn: 1
+  forward merge: 1
+  forward W_o: 1
+  forward res_attn: 1
+  forward ln_mlp: 1
+  forward W_up: 1
+  forward act: 1
+  forward W_down: 1
+  forward res_mlp: 1
+  forward ln_f: 1
+  forward unembed: 1
+  delta tokens: None
+  delta embed: 1
+  delta stream: 1
+  delta ln_attn: 1
+  delta W_q: 1
+  delta W_k: 1
+  delta W_v: 1
+  delta q_norm: 1
+  delta k_norm: 1
+  delta scores: 1
+  delta probs: 1
+  delta attn: 1
+  delta merge: 1
+  delta W_o: 1
+  delta res_attn: 1
+  delta ln_mlp: 1
+  delta W_up: 1
+  delta act: 1
+  delta W_down: 1
+  delta res_mlp: 1
+  delta ln_f: 1
+  delta unembed: 1
+  own tokens: None
+  own embed: 1
+  own stream: None
+  own ln_attn: None
+  own W_q: None
+  own W_k: None
+  own W_v: None
+  own q_norm: None
+  own k_norm: None
+  own scores: None
+  own probs: None
+  own attn: None
+  own merge: None
+  own W_o: None
+  own res_attn: None
+  own ln_mlp: None
+  own W_up: None
+  own act: None
+  own W_down: None
+  own res_mlp: None
+  own ln_f: None
+  own unembed: None
+  grad unembed: 1
+  grad ln_f: n^-1
+  grad res_mlp: n^-1
+  grad W_down: L^(-1/2) n^-1
+  grad act: L^(-1/2) n^-1
+  grad W_up: L^(-1/2) n^-1
+  grad ln_mlp: L^(-1/2) n^-1
+  grad res_attn: n^-1
+  grad W_o: L^(-1/2) n^-1
+  grad merge: L^(-1/2) n^-1
+  grad attn: L^(-1/2) n^-1
+  grad probs: L^(-1/2) n^-1
+  grad scores: L^(-1/2) n^-1
+  grad k_norm: L^(-1/2) n^-1
+  grad q_norm: L^(-1/2) n^-1
+  grad W_v: L^(-1/2) n^-1
+  grad W_k: L^(-1/2) n^-1
+  grad W_q: L^(-1/2) n^-1
+  grad ln_attn: L^(-1/2) n^-1
+  grad stream: n^-1
+  grad embed: n^-1
+  grad tokens: 1
+  issues=[]
+  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  coupled=[]
+--- rules mup None
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -     -   -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             1           n^-1      -   -     -   -     
+--- rules mup TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                eps            wd                1-beta
+-------  --------------------------  ----------  --------  ----------------  -------------  ----------------  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+ln_attn  d_model                     1           1         -                 -              -                 -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -                 -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -                 -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -                 -     
+q_norm   head_dim                    1           1         -                 -              -                 -     
+k_norm   head_dim                    1           1         -                 -              -                 -     
+W_o      d_model x d_model           1           n^(-1/2)  -                 -              -                 -     
+ln_mlp   d_model                     1           1         -                 -              -                 -     
+W_up     d_ff x d_model              1           n^(-1/2)  -                 -              -                 -     
+W_down   d_model x d_ff              1           n^(-1/2)  -                 -              -                 -     
+ln_f     d_model                     1           1         -                 -              -                 -     
+unembed  vocab x d_model             1           n^-1      -                 -              -                 -     
+--- rules mup TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -     -   -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             1           n^-1      -   -     -   -     
+--- rules unit None
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -     -   -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             n^-1        1         -   -     -   -     
+--- rules unit TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                eps            wd                1-beta
+-------  --------------------------  ----------  --------  ----------------  -------------  ----------------  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  B^(1/2) D^(-1/2)  B D^-1
+ln_attn  d_model                     1           1         -                 -              -                 -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -                 -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -                 -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -                 -     
+q_norm   head_dim                    1           1         -                 -              -                 -     
+k_norm   head_dim                    1           1         -                 -              -                 -     
+W_o      d_model x d_model           n^(-1/2)    1         -                 -              -                 -     
+ln_mlp   d_model                     1           1         -                 -              -                 -     
+W_up     d_ff x d_model              n^(-1/2)    1         -                 -              -                 -     
+W_down   d_model x d_ff              n^(-1/2)    1         -                 -              -                 -     
+ln_f     d_model                     1           1         -                 -              -                 -     
+unembed  vocab x d_model             n^-1        1         -                 -              -                 -     
+--- rules unit TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  1   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -     -   -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             n^-1        1         -   -     -   -     
+=== pretrained_deep / ngpt / default
+  param embed: sigma=1 mu=1 grad_out=n^-1 act=1 struct=sign
+  param ln_attn: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_q: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_k: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_v: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param q_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param k_norm: sigma=1 mu=None grad_out=L^(-1/2) act=1 struct=sign
+  param W_o: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param ln_mlp: sigma=1 mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_up: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param W_down: sigma=n^(-1/2) mu=None grad_out=L^(-1/2) n^-1 act=1 struct=sign
+  param ln_f: sigma=1 mu=None grad_out=n^-1 act=1 struct=sign
+  param unembed: sigma=n^-1 mu=None grad_out=1 act=1 struct=sign
+  forward tokens: 1
+  forward embed: 1
+  forward stream: 1
+  forward ln_attn: 1
+  forward W_q: 1
+  forward W_k: 1
+  forward W_v: 1
+  forward q_norm: 1
+  forward k_norm: 1
+  forward scores: 1
+  forward probs: 1
+  forward attn: 1
+  forward merge: 1
+  forward W_o: 1
+  forward res_attn: 1
+  forward ln_mlp: 1
+  forward W_up: 1
+  forward act: 1
+  forward W_down: 1
+  forward res_mlp: 1
+  forward ln_f: 1
+  forward unembed: 1
+  delta tokens: None
+  delta embed: 1
+  delta stream: 1
+  delta ln_attn: 1
+  delta W_q: 1
+  delta W_k: 1
+  delta W_v: 1
+  delta q_norm: 1
+  delta k_norm: 1
+  delta scores: 1
+  delta probs: 1
+  delta attn: 1
+  delta merge: 1
+  delta W_o: 1
+  delta res_attn: 1
+  delta ln_mlp: 1
+  delta W_up: 1
+  delta act: 1
+  delta W_down: 1
+  delta res_mlp: 1
+  delta ln_f: 1
+  delta unembed: 1
+  own tokens: None
+  own embed: 1
+  own stream: None
+  own ln_attn: None
+  own W_q: None
+  own W_k: None
+  own W_v: None
+  own q_norm: None
+  own k_norm: None
+  own scores: None
+  own probs: None
+  own attn: None
+  own merge: None
+  own W_o: None
+  own res_attn: None
+  own ln_mlp: None
+  own W_up: None
+  own act: None
+  own W_down: None
+  own res_mlp: None
+  own ln_f: None
+  own unembed: None
+  grad unembed: 1
+  grad ln_f: n^-1
+  grad res_mlp: n^-1
+  grad W_down: L^(-1/2) n^-1
+  grad act: L^(-1/2) n^-1
+  grad W_up: L^(-1/2) n^-1
+  grad ln_mlp: L^(-1/2) n^-1
+  grad res_attn: n^-1
+  grad W_o: L^(-1/2) n^-1
+  grad merge: L^(-1/2) n^-1
+  grad attn: L^(-1/2) n^-1
+  grad probs: L^(-1/2) n^-1
+  grad scores: L^(-1/2) n^-1
+  grad k_norm: L^(-1/2) n^-1
+  grad q_norm: L^(-1/2) n^-1
+  grad W_v: L^(-1/2) n^-1
+  grad W_k: L^(-1/2) n^-1
+  grad W_q: L^(-1/2) n^-1
+  grad ln_attn: L^(-1/2) n^-1
+  grad stream: n^-1
+  grad embed: n^-1
+  grad tokens: 1
+  issues=[]
+  factors={'scores': 1, 'res_attn': L^(-1/2), 'res_mlp': L^(-1/2)}
+  coupled=[]
+--- rules mup None
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  -   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -     -   -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             1           n^-1      -   -     -   -     
+--- rules mup TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                eps            wd  1-beta
+-------  --------------------------  ----------  --------  ----------------  -------------  --  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  -   B D^-1
+ln_attn  d_model                     1           1         -                 -              -   -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -   -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -   -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -                 -              -   -     
+q_norm   head_dim                    1           1         -                 -              -   -     
+k_norm   head_dim                    1           1         -                 -              -   -     
+W_o      d_model x d_model           1           n^(-1/2)  -                 -              -   -     
+ln_mlp   d_model                     1           1         -                 -              -   -     
+W_up     d_ff x d_model              1           n^(-1/2)  -                 -              -   -     
+W_down   d_model x d_ff              1           n^(-1/2)  -                 -              -   -     
+ln_f     d_model                     1           1         -                 -              -   -     
+unembed  vocab x d_model             1           n^-1      -                 -              -   -     
+--- rules mup TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  -   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_k      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+W_v      heads x head_dim x d_model  1           n^(-1/2)  -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           1           n^(-1/2)  -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              1           n^(-1/2)  -   -     -   -     
+W_down   d_model x d_ff              1           n^(-1/2)  -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             1           n^-1      -   -     -   -     
+--- rules unit None
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  -   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -     -   -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             n^-1        1         -   -     -   -     
+--- rules unit TrainingScale(regime='noise')
+param    shape                       multiplier  init std  lr                eps            wd  1-beta
+-------  --------------------------  ----------  --------  ----------------  -------------  --  ------
+embed    d_model x vocab             1           1         B^(1/2) D^(-1/2)  B^(-1/2) n^-1  -   B D^-1
+ln_attn  d_model                     1           1         -                 -              -   -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -   -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -   -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -                 -              -   -     
+q_norm   head_dim                    1           1         -                 -              -   -     
+k_norm   head_dim                    1           1         -                 -              -   -     
+W_o      d_model x d_model           n^(-1/2)    1         -                 -              -   -     
+ln_mlp   d_model                     1           1         -                 -              -   -     
+W_up     d_ff x d_model              n^(-1/2)    1         -                 -              -   -     
+W_down   d_model x d_ff              n^(-1/2)    1         -                 -              -   -     
+ln_f     d_model                     1           1         -                 -              -   -     
+unembed  vocab x d_model             n^-1        1         -                 -              -   -     
+--- rules unit TrainingScale(regime='signal')
+param    shape                       multiplier  init std  lr  eps   wd  1-beta
+-------  --------------------------  ----------  --------  --  ----  --  ------
+embed    d_model x vocab             1           1         1   n^-1  -   1     
+ln_attn  d_model                     1           1         -   -     -   -     
+W_q      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_k      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+W_v      heads x head_dim x d_model  n^(-1/2)    1         -   -     -   -     
+q_norm   head_dim                    1           1         -   -     -   -     
+k_norm   head_dim                    1           1         -   -     -   -     
+W_o      d_model x d_model           n^(-1/2)    1         -   -     -   -     
+ln_mlp   d_model                     1           1         -   -     -   -     
+W_up     d_ff x d_model              n^(-1/2)    1         -   -     -   -     
+W_down   d_model x d_ff              n^(-1/2)    1         -   -     -   -     
+ln_f     d_model                     1           1         -   -     -   -     
+unembed  vocab x d_model             n^-1        1         -   -     -   -     
 calc id: entry=gradient n^-1 eps=None struct=aligned
 calc adam: entry=1 eps=gradient n^-1 struct=sign
 calc lion: entry=1 eps=None struct=sign

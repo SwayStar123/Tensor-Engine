@@ -148,7 +148,7 @@ theorem nodeHyp_linearInit {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ctx : 
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨s2, kk, n, qmu, qG, P, Gq, K, hs2, hkk, hn, hmu, hG, hP, hGq, ⟨ns2, nkk, nmu, nG, nP, nGq⟩,
     ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hPr⟩ := hc
-  refine ⟨FwdHyp.linearInit hk hf hcoh hs2 hkk hn ⟨ns2, nx, nkk⟩ hF, ?_, nyS, nyL, nyP⟩
+  refine ⟨FwdHyp.prim (FwdHypPrim.linearInit hk hf hcoh hs2 hkk hn ⟨ns2, nx, nkk⟩ hF) rfl, ?_, nyS, nyL, nyP⟩
   exact DeltaHyp.linear hk hst hrank hug hf hpg hmu hG hs2 hkk hP hGq
     ⟨nx, nxS, nxL, nxP, nmu, nG, ns2, nkk, nGq, nP⟩ K hS hL hPr
 
@@ -156,7 +156,7 @@ theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : 
     (hk : op.kind = "bias") (hc : BiasZeroClaims A r (q i) qy μ gr) :
     NodeHyp A r ⟨op, [i], some ⟨none, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨qb, qmu, K, hb, hmu, nb, nmu, ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hP⟩ := hc
-  refine ⟨FwdHyp.biasZero hk hb ⟨nx, nb⟩ K hF, ?_, nyS, nyL, nyP⟩
+  refine ⟨FwdHyp.prim (FwdHypPrim.biasZero hk hb ⟨nx, nb⟩ K hF) rfl, ?_, nyS, nyL, nyP⟩
   refine DeltaHyp.bias hk hmu (fun c => ?_) nmu K (fun c N hN => ?_)
   · match c with
     | 0 => exact nxS
@@ -168,10 +168,10 @@ theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : 
     | 2 => simpa [chq, muQ] using hP N hN
 
 theorem nodeHyp_relu {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
-    {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "relu") (hc : ReluClaims A r (q i) qy) :
+    {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "relu") (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hP⟩ := hc
-  refine ⟨FwdHyp.actRelu hk hf nx K hF, ?_, nyS, nyL, nyP⟩
+  refine ⟨FwdHyp.prim (FwdHypPrim.actRelu hk hf nx K hF) hng, ?_, nyS, nyL, nyP⟩
   refine DeltaHyp.act hk (fun c => ?_) K (fun c N hN => ?_)
   · match c with
     | 0 => exact nxS

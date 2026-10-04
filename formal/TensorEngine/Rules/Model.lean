@@ -11,7 +11,7 @@
    `aligned_gain` ↦ `alignedGain`, `update_gains` ↦ `updateGains`, `propagation_gain` ↦ `propagationGain`,
    `_l2_shift` ↦ `l2Shift`, `_norm_output` ↦ `normOutput`, `_concat` / `concat_total` ↦ `concat` / `concatTotal`,
    `_product_delta` ↦ `productDelta`, `_residual_factor` ↦ `residualFactor`, `forward`, `delta`, `backward`,
-   `param_activation` ↦ `paramActivation`. Lean core only (linked into the `rulecheck` executable). -/
+   `param_activation` ↦ `paramActivation`; `primitive.forward` ↦ `forwardPrim`. Lean core only (linked into the `rulecheck` executable). -/
 import TensorEngine.Rules.Claims
 
 namespace TensorEngine.Rules
@@ -30,6 +30,7 @@ structure Assumptions where
   propDepthAlignment : String := "independent"   -- the "prop" channel's depth sum (stream changes through blocks)
   valueIndependence : String := "1"
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
+  positionsRank : List String := []         -- parameters whose cap is `POSITIONS_RANK` (this use's positions); disjoint from `updateRanks`
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
 
 /-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
@@ -150,9 +151,12 @@ def structureOf (op : OpInfo) (a : Assumptions) : RuleM String := do
 
 def positionsOf (op : OpInfo) : Exp := op.positions.getD Exp.one
 
-/-- `rules._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no cap). -/
+/-- `primitives.linear._rank`: the cap on the rank of the parameter's "flat" updates (`dict(update_ranks).get`; none: no
+    cap; the sentinel `POSITIONS_RANK`: this use's positions, `positionsOf`). A parameter is in one of the two lists
+    (a Python dict has one entry per name; the test serialises it so). -/
 def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
   let name ← need op.paramName "op.param"
+  if a.positionsRank.contains name then return some (positionsOf op)
   return (a.updateRanks.reverse.find? (·.1 == name)).map (·.2)
 
 /-- `op.output.name in (a.init_coherent or ())`. -/
@@ -249,8 +253,10 @@ def noiseChannels : List String := ["noise", "example_noise"]
 def dropoutNoiseChannel (op : OpInfo) : String :=
   if op.per == "coordinate" then "noise" else "example_noise"
 
-/-- `rules.forward`: terms whose max is the output's scale at init. -/
-def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
+/-- `primitive.forward` (the dispatch of `rules.forward` to the op's primitive): terms whose max is the output's scale
+    at init, from the weight's random part (and a zero-init weight's grown part). `forward` adds the grown part of a
+    pretrained weight. -/
+def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
   let x ← nth xs 0 "xs[0]"
   let kind := op.kind
   if kind == "linear" then
@@ -418,6 +424,24 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     -- a change: its mean passes with factor exactly 1 (a fresh mask has mean 1); the masked part is noise
     return keep [dx]
   throw s!"NotImplementedError {kind}"
+
+/-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
+    a grown part and no update. -/
+def pretrainedShape : Option ParamScales → Bool
+  | some ⟨some _, none, some _⟩ => true
+  | _ => false
+
+/-- `rules.forward`: the primitive's forward terms, plus, for a pretrained weight with a random part
+    (`pretrainedShape`), the primitive's change rule for a live update of the grown part's size (`mu = grown`, the
+    random part's `sigma` kept) with no input changing: the grown part acts on the input as an update of that size
+    would. The call is made in the shared channel (a parameter update's), whatever channel `ctx` was left in. -/
+def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) : RuleM (List Exp) := do
+  let terms ← forwardPrim op xs p ctx
+  match p with
+  | some ⟨some σ, none, some g⟩ =>
+    let extra ← delta op xs (xs.map fun _ => none) (some ⟨some σ, some g, none⟩) { ctx with channel := "shared" }
+    pure (terms ++ extra)
+  | _ => pure terms
 
 /-- `solve._delta_terms`: the delta terms of op's output in every channel, in the order solve runs them (shared,
     local, prop); the parameter is live only in "shared" (`frozen`: no step), and each channel's own terms are

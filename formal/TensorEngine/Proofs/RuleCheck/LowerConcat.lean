@@ -81,10 +81,15 @@ theorem lowHypC_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSca
     have hdom := hok.2
     obtain ⟨x, hxs⟩ := forall₂_getElem? hlen j _ hqx
     have hrun : (concat op (xs.map some)).run {} = .ok (ts, eff) := by
+      have hng : pretrainedShape p = false := by
+        have := hok.1
+        simp only [lowerOK, Bool.and_eq_true, beq_iff_eq] at this
+        exact this.1
       have : (forward op xs p ctx).run {} = (concat op (xs.map some)).run {} := by
+        rw [forward_of_noGrown hng]
         cases xs with
         | nil => simp at hxs
-        | cons x0 xs => simp [forward, hk, nth, need]
+        | cons x0 xs => simp [forwardPrim, hk, nth, need]
       rw [← this]; exact h
     have htotr : (concatTotal op).run {} = .ok (tot, {}) := by rw [htot]; rfl
     simp only [concatDom, hrun, htotr, hxs, hsize] at hdom

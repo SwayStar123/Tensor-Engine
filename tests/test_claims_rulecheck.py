@@ -109,3 +109,25 @@ def test_witness_network_scales():
         assert abs(ms["y2"] - 0.5) < 0.1
         assert abs(ms["h2"] - 0.25) < 0.1
         assert abs(ms["y3"] * n - 0.25) < 0.1
+
+
+def test_pretrained_head_witness():
+    """The pretrained head of WitnessGrown.lean (`rule_model_pretrained_head_nonvacuous`): fan-in n = ceil(N) + 1, input 1,
+    weight W0 + G with W0 Rademacher with entries 1/N and G the constant matrix 1/N. Its logits are y = a + Z with
+    a = n/N and Z = (1/N) sum of n signs: E y^2 = (n/N)^2 + n/N^2, between 1 and 10 (the Lean theorems: at least 1, at
+    most a constant), while the random part alone has E Z^2 = n/N^2 <= 3/N. The executed network, torch, float64."""
+    g = torch.Generator().manual_seed(11)
+    for big_n in (4.0, 16.0, 64.0, 256.0):
+        n = _ceil_size(big_n)
+        samples = 20000
+        signs = (torch.randint(0, 2, (samples, n), generator=g, dtype=torch.int64) * 2 - 1).to(torch.float64)
+        w0 = signs / big_n                                       # one output row of W0
+        x = torch.ones(n, dtype=torch.float64)
+        y_random = w0 @ x
+        y = (w0 + 1.0 / big_n) @ x                               # (W0 + G) x
+        exact = (n / big_n) ** 2 + n / big_n ** 2
+        assert 1.0 <= exact <= 10.0
+        assert abs(y.pow(2).mean().item() / exact - 1.0) < 0.05
+        assert abs(y_random.pow(2).mean().item() / (n / big_n ** 2) - 1.0) < 0.05
+        assert n / big_n ** 2 <= 3.0 / big_n
+        assert (y.pow(2).mean().item() - y_random.pow(2).mean().item()) > 0.9    # the grown part carries the Θ(1)

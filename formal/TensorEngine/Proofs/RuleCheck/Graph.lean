@@ -96,6 +96,16 @@ theorem graph_sound (q : Nat → ℝ → ℝ) :
           simp only [List.getElem_cons_succ] at this
           simpa [List.length_append, Nat.add_assoc, Nat.add_comm 1 k] using this
 
+/-- Without a pretrained weight's grown part (`pretrainedShape p = false`: the weight has an update, no random part
+    or no grown part) the model's `forward` is the primitive's forward alone. -/
+theorem forward_of_noGrown {p : Option ParamScales} (h : pretrainedShape p = false) (op : OpInfo) (xs : List Exp)
+    (ctx : Ctx) : forward op xs p ctx = forwardPrim op xs p ctx := by
+  cases p with
+  | none => simp [forward]
+  | some q =>
+    obtain ⟨σ, μ, g⟩ := q
+    cases σ <;> cases μ <;> cases g <;> simp_all [forward, pretrainedShape]
+
 /-- The node of an op's forward rule (the model of `rules.forward`): the max of its terms, provided every
     `require_le` check it made holds (componentwise `≤`). -/
 def forwardNode (op : OpInfo) (inputs : List Nat) (p : Option ParamScales) (ctx : Ctx) : GNode where
@@ -123,12 +133,14 @@ theorem forwardNode_ok {op : OpInfo} {inputs : List Nat} {p : Option ParamScales
     scales and its claim (claims.LINEAR_INIT_FORWARD) holding for the actual quantities, is a sound node. -/
 theorem localSound_linear_init (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (i : Nat)
     (σ k : Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
+    (hng : pretrainedShape (some ⟨some σ, μ, g⟩) = false)
     (hcoh : initCoherent op ctx.assumptions = false) (qx qy s2 kk n : ℝ → ℝ) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg qx ∧ Nonneg kk)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * qx N)) :
     LocalSound A r (forwardNode op [i] (some ⟨some σ, μ, g⟩) ctx) [qx] qy := by
   intro es e he hes
   obtain ⟨ts, eff, hrun, _, hmax⟩ := forwardNode_ok he
+  rw [forward_of_noGrown hng] at hrun
   cases hes with
   | cons hx hrest =>
     cases hrest

@@ -73,14 +73,14 @@ theorem val_max_of_le {a b : Exp} (h : b.le a = true) : val A r (a.max b) = val 
 theorem forward_linear_init_lower (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp) (rest : List Exp)
     (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy s2 qx kk n : ℝ → ℝ) (hs2 : Lower A r s2 σ) (hx : Lower A r qx x) (hkk : Lower A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * qx N)) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  have heq : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
+  have heq : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
       = (LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run s := by
-    simp [forward, hk, hf, hcoh, nth, need, ctxFactor]
+    simp [forwardPrim, hk, hf, hcoh, nth, need, ctxFactor]
   rw [heq] at h
   simp [Claim.exponent, Claim.termValue, LINEAR_INIT_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -94,11 +94,11 @@ theorem forward_linear_init_lower (op : OpInfo) (hk : op.kind = "linear") (x σ 
 
 theorem forward_bias_zero_lower (op : OpInfo) (hk : op.kind = "bias") (x gr : Exp) (rest : List Exp)
     (μ : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (hle : gr.le x = true) (qy qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c)
     (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -112,10 +112,10 @@ theorem forward_bias_zero_lower (op : OpInfo) (hk : op.kind = "bias") (x gr : Ex
 
 theorem forward_act_relu_lower (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "relu") (x : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forward, hk, hf, nth, need, bounded, BOUNDED_INPUT, Claim.exponent, Claim.termValue, ACT_RELU_FORWARD] at h
+  simp [forwardPrim, hk, hf, nth, need, bounded, BOUNDED_INPUT, Claim.exponent, Claim.termValue, ACT_RELU_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -124,10 +124,10 @@ theorem forward_act_relu_lower (op : OpInfo) (hk : op.kind = "act") (hf : op.fn 
 
 theorem forward_norm_rms_lower (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (x σ : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy qg : ℝ → ℝ) (hg : Lower A r qg σ) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forward, hk, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
+  simp [forwardPrim, hk, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -138,10 +138,10 @@ theorem forward_norm_rms_lower (op : OpInfo) (hk : op.kind = "norm") (hl : op.no
     (claims.rms_norm_output_lower / l2_norm_output_lower, `hid`). -/
 theorem forward_norm_lower (op : OpInfo) (hk : op.kind = "norm") (p : Option ParamScales) (g : Exp)
     (hno : normOutput op p = pure g) (x : Exp) (rest : List Exp) (ctx : Ctx) (s : Effects) (ts : List Exp)
-    (s' : Effects) (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qg : ℝ → ℝ) (hg : Lower A r qg g) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qg N ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forward, hk, hno, nth, need] at h
+  simp [forwardPrim, hk, hno, nth, need] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -150,10 +150,10 @@ theorem forward_norm_lower (op : OpInfo) (hk : op.kind = "norm") (p : Option Par
 
 theorem forward_stream_lower (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Lower A r qx x) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forward, hk, nth, need] at h
+  simp [forwardPrim, hk, nth, need] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -163,10 +163,10 @@ theorem forward_stream_lower (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (
 theorem forward_residual_lower (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
     (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some k)
     (hd : op.depth = some d) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by
-  simp [forward, hk, hn, hf, hd, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
+  simp [forwardPrim, hk, hn, hf, hd, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
     RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -177,11 +177,11 @@ theorem forward_residual_lower (op : OpInfo) (hk : op.kind = "residual") (hn : o
 
 theorem forward_gain_lower (op : OpInfo) (hk : op.kind = "gain") (x σ : Exp) (rest : List Exp)
     (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy qw qx : ℝ → ℝ) (hw : Lower A r qw σ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c)
     (hid : ∀ N : ℝ, 1 ≤ N → c * (qw N * qx N) ≤ qy N) :
     ∀ m, maxList ts = some m → Lower A r qy m := by
-  simp [forward, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, GAIN_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -190,11 +190,11 @@ theorem forward_gain_lower (op : OpInfo) (hk : op.kind = "gain") (x σ : Exp) (r
 
 theorem forward_add_lower (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (hle : y.le x = true) (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c)
     (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by
-  simp [forward, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ADD_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   intro m hm
   simp [maxList] at hm
@@ -256,8 +256,14 @@ def biasOK : Option ParamScales → List Exp → Bool
   | some ⟨none, _, some gr⟩, x :: _ => gr.le x
   | _, _ => true
 
-def lowerOK (op : OpInfo) (p : Option ParamScales) (xs : List Exp) : Bool :=
+def lowerOKPrim (op : OpInfo) (p : Option ParamScales) (xs : List Exp) : Bool :=
   (if op.kind == "add" then addOK xs else true) && (if op.kind == "bias" then biasOK p xs else true)
+
+/-- The checks the lower claims need: the dominance checks (`lowerOKPrim`) and no pretrained weight's grown part in the
+    forward rule (`pretrainedShape p = false`): the grown part's terms can only raise the computed exponent, and no claim
+    states that the grown part's action does not cancel the random part's, so the exponent is not claimed attained. -/
+def lowerOK (op : OpInfo) (p : Option ParamScales) (xs : List Exp) : Bool :=
+  (pretrainedShape p == false) && lowerOKPrim op p xs
 
 /-- **Local lower soundness**: given its first input's lower bound (the only one any covered rule needs), the op's
     computed forward exponent is attained. -/
@@ -266,6 +272,15 @@ theorem lowHyp_sound {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : L
     (hx1 : ∀ q x, qIn.head? = some q → xs.head? = some x → Lower A r q x)
     (hok : lowerOK op p xs = true) (ts : List Exp) (eff : Effects) (h : (forward op xs p ctx).run {} = .ok (ts, eff)) :
     ∀ m, maxList ts = some m → Lower A r qOut m := by
+  have hng : pretrainedShape p = false := by
+    have := hok
+    simp only [lowerOK, Bool.and_eq_true, beq_iff_eq] at this
+    exact this.1
+  have hok : lowerOKPrim op p xs = true := by
+    have := hok
+    simp only [lowerOK, Bool.and_eq_true] at this
+    exact this.2
+  rw [forward_of_noGrown hng] at h
   cases hyp with
   | linearInit hk hf hcoh hs2 hkk hn hid =>
     cases hlen with | cons _ _ =>
@@ -273,7 +288,7 @@ theorem lowHyp_sound {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : L
   | biasZero hk c hc hid =>
     cases hlen with | cons _ _ =>
     have hadd : (op.kind == "add") = false := by rw [hk]; decide
-    simp [lowerOK, hadd, hk, biasOK] at hok
+    simp [lowerOKPrim, hadd, hk, biasOK] at hok
     exact forward_bias_zero_lower _ hk _ _ _ _ _ _ ts eff h hok _ _ (hx1 _ _ rfl rfl) c hc hid
   | actRelu hk hf c hc hid =>
     cases hlen with | cons _ _ =>
@@ -296,7 +311,7 @@ theorem lowHyp_sound {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : L
   | add hk c hc hid =>
     cases hlen with | cons _ hlen => cases hlen with | cons _ _ =>
     have hbias : (op.kind == "bias") = false := by rw [hk]; decide
-    simp [lowerOK, hbias, hk, addOK] at hok
+    simp [lowerOKPrim, hbias, hk, addOK] at hok
     exact forward_add_lower _ hk _ _ _ _ _ _ ts eff h hok _ _ (hx1 _ _ rfl rfl) c hc hid
 
 /-! ### through the sweep -/

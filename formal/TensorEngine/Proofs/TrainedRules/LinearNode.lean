@@ -97,7 +97,7 @@ theorem fwdHyp_linearInit_theta {op : OpInfo} (hk : op.kind = "linear") {σ k : 
     (hind : ∀ N i, IndepFun (fun ω j => W N i j ω) (fun ω j => X N ω j))
     (hn : ThetaSize A r nn (fans op).1)
     (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k) :
-    FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω nn X :: rest)
+    FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω nn X :: rest)
       (EQ Ω m fun N ω => Ops.linear (kf N) (fun i j => W N i j ω) (X N ω)) := by
   obtain ⟨cn, hcn, hnu⟩ := hn.upper
   obtain ⟨C, hC⟩ := hk2
@@ -111,7 +111,7 @@ theorem fwdHyp_linearInit_theta {op : OpInfo} (hk : op.kind = "linear") {σ k : 
       _ = cn * kf N ^ 2 := by ring
       _ ≤ cn * (C * N ^ (2 * val A r k)) := mul_le_mul_of_nonneg_left (hC N hN) hcn.le
       _ = _ := by ring
-  refine FwdHyp.linearInit hk hf hcoh hs hkk (n := fun N => N ^ val A r (fans op).1) (fun N _ => rfl)
+  refine FwdHypPrim.linearInit hk hf hcoh hs hkk (n := fun N => N ^ val A r (fans op).1) (fun N _ => rfl)
     ⟨fun N _ => sq_nonneg _, EQ_nonneg nn X, fun N hN => ?_⟩ (fun N hN => ?_)
   · exact mul_nonneg (sq_nonneg _) (div_nonneg (Nat.cast_nonneg _) (hpow N hN).le)
   · rw [EQ_linear_init m nn kf sd W X N (by exact_mod_cast hm N) (hn.pos hN) (hW2 N) (hX2 N) (horth N) (hsd N)
