@@ -12,7 +12,7 @@ import pytest
 import torch
 
 from experiments.dropout_noise import bigram_task, build, measure, mlp_task, slope, train
-from tensor_engine import Graph, Mono
+from tensor_engine import Assumptions, Graph, Mono
 from tensor_engine.calculus import ADAM, SGD
 from tensor_engine.parameterize import parameterize
 from tensor_engine.solve import derive_for
@@ -101,14 +101,19 @@ def ratios(d, axis):
 
 def test_mlp_noise_ratio_exponents():
     """muP readout: the logits' mask noise is a CLT sum over the width, the signal an LLN sum: n^-1/2; hidden tensors:
-    width-independent. Per-example masks keep the logits' ratio, and so does an SP-style init (every matrix at
-    1 / sqrt(fan_in): the logits' signal is then a CLT sum too). Pinning only the readout to n^-1/2 does not: the
+    width-independent. Per-example masks keep the logits' ratio. An SP-style init (every matrix at 1 / sqrt(fan_in)) keeps
+    it only in the lazy regime the pure order derives for it (every layer's change is below its init scale, the logits'
+    signal a CLT sum too); the default non-laziness desideratum raises the learning rates until the layers learn, the
+    readout's update is aligned again and the ratio is n^-1/2, as for muP. Pinning only the readout to n^-1/2 does not: the
     engine then lowers W_h1's init so the logits stay at n^-1/2 at init, and the ratio stays n^-1/2."""
     coordinate = ratios(derive_for(dropout_mlp(per="coordinate"), ADAM), "width")
     assert coordinate == {"drop0": 0, "W_h1": 0, "h1": 0, "drop1": 0, "W_out": -HALF}
     assert ratios(derive_for(dropout_mlp(per="example"), ADAM), "width")["W_out"] == 0
-    sp = derive_for(dropout_mlp(), ADAM, init={"W_out": Mono.of(width=-HALF), "W_h1": Mono.of(width=-HALF)})
-    assert ratios(sp, "width")["W_out"] == 0
+    sp_init = {"W_out": Mono.of(width=-HALF), "W_h1": Mono.of(width=-HALF)}
+    pure = derive_for(dropout_mlp(), ADAM, Assumptions(desiderata=()), init=sp_init)
+    assert ratios(pure, "width")["W_out"] == 0 and set(pure.lazy()) >= {"W_in", "h1"}      # the lazy (kernel) regime
+    sp = derive_for(dropout_mlp(), ADAM, init=sp_init)       # non-lazy by default: the readout's update is aligned
+    assert sp.lazy() == {} and ratios(sp, "width")["W_out"] == -HALF
     readout_only = derive_for(dropout_mlp(), ADAM, init={"W_out": Mono.of(width=-HALF)})
     assert ratios(readout_only, "width")["W_out"] == -HALF
 

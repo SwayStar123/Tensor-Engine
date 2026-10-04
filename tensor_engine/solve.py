@@ -145,6 +145,7 @@ class Derivation:
     # the names of the tensors read through a saturating op, which `degenerate` checks, and (built on first use,
     # `desiderata`) the requirements beyond stability the final solve enforced where the order violated one
     reads: tuple[str, ...] | None = None
+    exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
@@ -206,16 +207,23 @@ class Derivation:
         """Tensors read through a saturating op (an op whose rule requires the input to be O(1)) whose init scale
         is below Theta(1) on some axis: the nonlinearity is linearised there. Entries: the init scale. Empty for a
         derived parameterization unless nothing stable avoids it (`Assumptions.desiderata`)."""
-        reads = self.reads
-        if reads is None:       # an evaluated parameterization (`evaluate`): read the structure off the graph
+        self._structure()
+        return {t: self.forward[t] for t in self.reads if not ONE.le(self.forward[t])}
+
+    def _structure(self) -> None:
+        """Fill `reads` and `exempt` where the derivation was built by `evaluate` (not solved): read them off the
+        graph."""
+        if self.reads is None or self.exempt is None:
             zero = {name for name, p in self.graph.params.items() if p.zero_init}
-            reads = self.reads = _build(self.graph, resolve_assumptions(self.graph, self.assumptions), {}, zero, {})[2]
-        return {t: self.forward[t] for t in reads if not ONE.le(self.forward[t])}
+            _, _, self.reads, self.exempt = _build(
+                self.graph, resolve_assumptions(self.graph, self.assumptions), {}, zero, {})
 
     def unmet(self) -> dict[str, dict]:
         """The stated desiderata (`Assumptions.desiderata`) this derivation violates, as the checks that report them:
         ``{"nondegenerate": degenerate(), "non_lazy": lazy()}`` restricted to the enabled ones and to the violated."""
-        found = {"nondegenerate": self.degenerate(), "non_lazy": self.lazy()}
+        self._structure()
+        found = {"nondegenerate": self.degenerate(),
+                 "non_lazy": {t: c for t, c in self.lazy().items() if t not in self.exempt}}
         return {name: bad for name, bad in found.items() if name in self.assumptions.desiderata and bad}
 
     def lazy(self) -> dict[str, Mono | None]:
@@ -305,8 +313,9 @@ def _bound_var(ctx: _LPContext, terms: list, var: Var, target_why: str):
 def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str], grown: dict[str, Mono],
            with_desiderata: bool = False):
     """The stability rows (each ``expr <= 0``), the desiderata the assumptions ask for (`Desideratum`; only if
-    ``with_desiderata``: they cost as much as the rows), and the names of the tensors read through a saturating op,
-    for the LP of `_solve`.
+    ``with_desiderata``: they cost as much as the rows), the names of the tensors read through a saturating op and the
+    outputs of ops whose bounds are not attained (`Primitive.bounds_attained`: no desideratum applies to them), for
+    the LP of `_solve`.
 
     Desiderata are lower bounds on scales, so they cannot read the upper-bound variables as if they were scales: a
     tensor's init scale is its *exact* affine expression where every rule on its path is a single term (the same
@@ -317,6 +326,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
     ctx = _LPContext(a, known)
     desiderata: list[Desideratum] = []
     reads: list[str] = []
+    exempt: list[str] = []
     forward_terms_of: dict[Tensor, list] = {}
     live = {}
     for name, p in graph.params.items():
@@ -345,7 +355,10 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         exact_inputs = [exact[t] for t in op.inputs]
         exact_terms = rules.forward(op, exact_inputs, live.get(name), ctx) if None not in exact_inputs else []
         exact[out] = exact_terms[0] if len(exact_terms) == 1 else None
-        for t in dict.fromkeys(ctx.reads):
+        attained = primitives.of(op).bounds_attained
+        if not attained:
+            exempt.append(out.name)
+        for t in dict.fromkeys(ctx.reads if attained else ()):
             if t.producer is None:
                 continue                      # a graph input has scale exactly 1
             reads.append(t.name)
@@ -369,7 +382,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
         ctx.used_known = False
         terms = _delta_terms(op, xs, change, live.get(name), frozen.get(name), ctx)
         ctx.frozen = ctx.used_known
-        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op):
+        if with_desiderata and "non_lazy" in a.desiderata and not _in_stream(op) and attained:
             scratch = _LPContext(a, known)
             at_exact = terms if None in exact_inputs else _delta_terms(
                 op, exact_inputs, change, live.get(name), frozen.get(name), scratch)
@@ -406,7 +419,7 @@ def _build(graph: Graph, a: Assumptions, known: dict[str, Mono], zero: set[str],
                     noise[out][c] = N
                 else:
                     noise[out][c] = _bound_var(ctx, noise_terms, Var("N" + c, out.name), f"{out.name}'s {c} is O(1)")
-    return ctx.rows, tuple(desiderata), tuple(reads)
+    return ctx.rows, tuple(desiderata), tuple(reads), tuple(exempt)
 
 
 def _noise_channels(graph: Graph) -> tuple:
@@ -874,7 +887,7 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
            couplings: bool = False, pinned_factors: dict[str, Mono] | None = None) -> Derivation:
-    rows, _, reads = _build(graph, assumptions, known, zero, grown)
+    rows, _, reads, exempt = _build(graph, assumptions, known, zero, grown)
     variables = sorted({v for expr, _ in rows for v, _ in expr.coeffs}, key=lambda v: (v.kind, v.owner))
     order = _objective_order(graph, zero, streams)
     axes = sorted({ax for expr, _ in rows for ax in expr.const.axes})
@@ -923,7 +936,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         return evaluate(g, solved, a, factors)
 
     def violated(d: Derivation, weights: dict[str, Fraction]) -> bool:
-        return _violates(d, reads, assumptions, weights)
+        return _violates(d, reads, exempt, assumptions, weights)
 
     # The desiderata bind only where the pure order violates one (checked exactly on the evaluated solution, per axis).
     # Such an axis is solved again with them (`_enforce`), and the new solution kept only if it satisfies them exactly
@@ -973,7 +986,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
             break
     else:
         raise DerivationError("stream changes did not settle at their attained values")
-    derivation.reads = reads
+    derivation.reads, derivation.exempt = reads, exempt
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
     derivation.desiderata_builder = lambda: desiderata()
     if not couplings:
@@ -1009,7 +1022,8 @@ def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
     return sorted(rays)
 
 
-def _violates(d: Derivation, reads: tuple[str, ...], a: Assumptions, weights: dict[str, Fraction]) -> bool:
+def _violates(d: Derivation, reads: tuple[str, ...], exempt: tuple[str, ...], a: Assumptions,
+              weights: dict[str, Fraction]) -> bool:
     """Whether the evaluated derivation ``d`` violates an enabled desideratum (`Assumptions.desiderata`) along
     ``weights`` (axis -> rate): `Derivation.degenerate` and `lazy` read exactly on those axes' exponents."""
     def at(m: Mono) -> Fraction:
@@ -1019,7 +1033,7 @@ def _violates(d: Derivation, reads: tuple[str, ...], a: Assumptions, weights: di
         return True
     if "non_lazy" in a.desiderata:
         for t in d.graph.tensors.values():
-            if t.producer is None or _in_stream(t.producer):
+            if t.producer is None or _in_stream(t.producer) or t.name in exempt:
                 continue
             total, own = d.delta[t.name], d.own[t.name]
             if total is None:

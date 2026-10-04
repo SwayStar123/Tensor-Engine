@@ -3,10 +3,11 @@
 empty). They are lower bounds on a max of terms, so each is a disjunction over the terms; the solver binds them where the
 pure upstream-first order violates one, by case split, and keeps a solution only if it satisfies them exactly."""
 from fractions import Fraction
+from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, Assumptions, Mono, derive_for, evaluate, solve
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, evaluate, solve
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
@@ -169,3 +170,40 @@ def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
     away = solve.Desideratum("non_lazy", (_alt({B: -1}, 1), _alt({B: -1}, 2)), "b >= -1 or b >= -2")
     with pytest.raises(solve.Unbounded):
         solve._solve_axis(rows, [A, B], [A, B], "width", {}, (away,))
+
+
+def _prenorm_stack(alpha):
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in), n, "U"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.act(g.norm(h, "ln", gain=False), "tanh", name="a"), n, "W")
+    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-F(alpha))), d_out, "v"))
+    return g
+
+
+@pytest.mark.parametrize("alpha", [F(1, 2), F(3, 4), F(1)])
+def test_an_imposed_alpha_below_one_moves_depth_into_the_blocks_init(alpha):
+    """An imposed residual multiplier L^-alpha with alpha < 1 makes the block lazy under the pure order (its own change
+    L^-alpha, its init contribution larger than the change a stable update can make). Non-laziness is met by lowering the
+    block matrix's init to L^(alpha - 1): the block's output, at init and in its change, is L^-1 whatever alpha is imposed
+    (CompleteP's per-block scale); alpha = 1 is untouched."""
+    on = derive_for(_prenorm_stack(alpha), SGD)
+    off = derive_for(_prenorm_stack(alpha), SGD, OFF)
+    assert on.lazy() == {} and on.params["W"].sigma.get("depth") == alpha - 1
+    assert (set(off.lazy()) == {"W"} and off.params["W"].sigma.get("depth") == 0) == (alpha < 1)
+    assert on.enforced == (("depth",) if alpha < 1 else ())
+
+
+def test_no_desideratum_is_imposed_through_an_op_whose_bounds_are_not_attained():
+    """The desiderata are lower bounds. Sinkhorn's gradient and change bounds are not attained for streams that are copies
+    (`Primitive.bounds_attained`; hyper_residual's conformance case lists the deviations), so none is imposed through it:
+    the mixing stays lazy under mHC and its logits are not required to be Theta(1); enforcing them anyway
+    (`bounds_attained = True` here) moves the residual multiplier to L^-3/2, and the measured stream changes then do not follow."""
+    from tensor_engine.primitives import sinkhorn
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
+    assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
+    assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
+    with mock.patch.object(sinkhorn.Sinkhorn, "bounds_attained", True):
+        forced = derive_for(conformance_graph(), ADAM)
+    assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
