@@ -22,6 +22,15 @@ The engine is **theory-only**. A rule comes from the graph, the per-primitive ru
 transform and stated assumptions, never from a training run or a fitted constant. Anything the theory leaves
 open, such as the O(1) base lr, is reported as undetermined. Experiments only validate the rules.
 
+### Structural probes
+
+Some explicit assumptions are properties of a particular training state rather than architecture names.
+`tensor_engine.probes` measures these inputs from ordinary PyTorch forward/backward passes: optimizer-metric
+gradient noise scale (overall and per group), parameter-reuse `P_eff`, position correlation, attention
+`K_eff`, Muon gradient effective rank, and SOAP rotated-gradient spectral decay. These measurements are
+inputs to the theory like shapes; they never fit rules to losses. Estimators, uncertainty, and limitations
+are documented in [`docs/probes.md`](docs/drafts/probes.md).
+
 The end goal is **learning-rate-free training**. Once the engine fixes every *relative* scale, a
 parameter-free method only has to estimate one width-independent O(1) quantity, instead of one global scale
 for tensors whose natural scales differ by powers of the width.
