@@ -494,10 +494,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 17b. **Larger and longer runs.** Every validation so far is width ≤ 1024, ≤ 3000 steps (8000 for anytime), on
     small tasks. Pick one GPT-style run on real text that is as large and long as the single GPU allows. Check that
     transfer, the lr-free gap, and the gap's growth with length hold there.
-17c. **Refresh `findings.md` "Current beliefs"** (dated 2026-10-01; it predates rounds 4-5, the uniqueness
-    certificates, the cross-architecture results, the frontier work and cloud wave 1, T1-T7). It is the one place a reader should be
-    able to trust.
-
+17c. ~~Refresh `findings.md` "Current beliefs"~~ (done 2026-10-04, `docs/done.md`).
 ## P3 — larger refactors
 
 - **TorchLean / FloatLib (later).** github.com/lean-dojo/TorchLean (MIT; arXiv 2602.22631) is a Lean 4

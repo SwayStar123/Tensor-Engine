@@ -3,65 +3,106 @@
 Results the engine or its validation produced that go beyond reproducing published
 rules. Newest first. Each entry says what is established and what is not.
 
-## Current beliefs (summary; updated 2026-10-01, after the audit and hardening)
+## Current beliefs (summary; updated 2026-10-04)
 
-The dated log below is the record; this section is what is currently believed, and how firmly.
-**Note on currency:** entries dated 2026-10-02 and 2026-10-03 (cloud wave 1, formalization rounds 4-6, the frontier work,
-the cross-architecture reruns) exist below and are not reflected in this summary yet; the summary is refreshed separately
-(todo P2.17c). Read the newest entries first where they differ.
-**Note on scale:** experiments before commit dc7c72e (2026-10-01) ran with embeddings at RMS
-1/sqrt(V) (an executor bug, now fixed). Results marked *pre-fix* need a rerun before they are relied on.
+The dated log below is the record; this section is what is currently believed, and how firmly. Where an entry
+below disagrees with this summary, the newer of the two wins. **Scale note:** experiments before commit dc7c72e
+(2026-10-01) ran with embeddings at RMS 1/sqrt(V), an executor bug since fixed. Results marked *pre-fix* need a rerun
+before they are relied on.
 
-**Established** (formal proof, conformance tests, or several seeds):
-- **Engine exponents conform to the real computation.**
-  - MLP: within 0.15 over 16x width for Adam / SGD / Muon.
-  - Modern transformer: width and depth (CompleteP alpha = 1).
-  - Attention sequence-length gradients (after the audit's fix).
-  - Tests: `tests/test_conformance.py`.
-- **The rules compute from proved claims.** About 150 Lean theorems, no sorry; LP certificates
-  for derivations; Lean-vs-torch differential tests (`docs/formalization.md`). Not yet proved: that
-  `rules.py` applies the right claim with the right arguments (rule-level verification, in progress).
-- **Batch and duration exponents follow the optimizer calculus** (e, p from each transform). The
-  D exponent of 1/2 is under question (see Open).
-- **Duration-free lr-free training** (`EngineOptimizer(lr_free=True, anytime=True)`; hardened eval:
-  shipped optimizer, honest detector, cosine tuned per length to 10% and to 0, r on validation):
-  - it matches per-length tuned cosine up to 2000 steps (gaps -0.004 to +0.006, 2 seeds at 512);
-  - it **trails by ~0.008-0.015 at 8000 steps**, and the gap grows with length (2026-10-03, 3 seeds at 128: +0.016 +- 0.005
-    with the derived switch at step 140, +0.013 with the switch at 175; the switch time is not what sets the gap).
-  - Theory (noisy quadratic, power-law spectrum): the gap stays bounded only if the decay exponent
-    equals gamma, the horizon exponent of the tuned peak lr. gamma is a landscape quantity
-    (~0.36 estimated vs the engine's 1/2). **Tested and falsified for alpha = 1/3** (alpha = 1/2 is near-best;
-    the best alpha drifts down with T); gamma itself is being measured.
+**Established** (Lean proof, conformance tests, or 3 seeds):
+- **Engine exponents match the real computation.**
+  - Conformance holds for the MLP (within 0.15 over 16x width; Adam / SGD / Muon), the modern transformer along width
+    and depth, and attention's sequence-length gradients.
+  - Every frontier primitive has a conformance case. The deviations are explained in each primitive; AttnRes along
+    depth at init is whitelisted and unexplained (`tests/test_conformance.py`).
+- **Formal verification** (`docs/formalization.md`). About 1,500 Lean theorems, using only propext /
+  Classical.choice / Quot.sound; the scan enforces it.
+  - **Rules from claims:** the rules compute from single-source claims.
+  - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
+    kinds. A coverage gate lists the 14 frontier kinds and 3 activations that are not modelled yet. One known
+    rule-branch drift exists (pretrained random weights, cloud task T5).
+  - **Trained networks without the gradient-independence assumption:** the derived exponents bound
+    - the 2-layer relu MLP (Adam, Muon);
+    - the pre-norm residual stack at α = 1, for any Adam history;
+    - an attention block with growing head_dim.
 
-**Single seed and/or pre-fix (likely, not established):**
-- nGPT-preset results: per-row spheres normalised W_o (and, without stream ops, embeddings / W_down) along
-  the wrong axis until the stream side was derived from graph structure (commit after 62f68a3).
-- Per-group lr constants (~0.05 nats, transfer across width); HyperP best of the geometry presets;
-  nGPT stream hurts at this scale.
-- Calculus-derived lr transfer (Adam / Muon / Shampoo / Lion); SOAP's drift explained by the
-  measured spread.
-- Schedule-free on the sphere: averaging cannot replace annealing.
-- Curvature feedback; confinement schedule; angular-rate statistics (the kappa values were also
-  confounded by sphere curvature, now corrected).
-- Depth coherence magnitudes (own updates coherent; propagated changes incoherent).
-- "Near-zero embedding init is an lr schedule in disguise": likely tied to the pre-fix embedding
-  scale.
+    Each bound is on the engine's channel decomposition, on a high-probability event; see each entry's witness
+    caveats.
+  - **Infinite-width limits** are proved for MLP, batch, Adam / Muon, relu (any β1), norm, residual, pre-norm, several
+    heads and a trained embedding. In the μP limit, attention learns one step late (proved for steps 0 and 1).
+- **Depth α.**
+  - α = 1 holds for any training history.
+  - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
+    proved only for weight-independent histories.
+  - The solver's priority order is what picks α = 1, by encoding "blocks are not lazy" (uniqueness certificates). So
+    CompleteP vs Complete(d)P comes down to one assumption and one desideratum.
+- **The derived parameterization is order-dependent in exactly two ways:** a rescaling gauge between consecutive
+  layers (the order enforces "hidden tensors Θ(1)") and α. Everything else is fixed by the constraints.
+- **The optimizer calculus.**
+  - Batch and duration exponents follow from each transform.
+  - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
+  - Update-RMS-matched Muon with one shared lr does not transfer across width: the engine wants hidden matrices
+    ∝ n^-½. On the DeepSeek-V4 replica (3 seeds, 300 steps), engine rules keep the optimum fixed over widths 64-256,
+    while one global lr drifts about one octave per doubling.
+- **lr-free training.**
+  - Anytime beats Prodigy and AdamG on every task tested (ViT, ResNet, LoRA), by 0.15-1.6 nats.
+  - It is within 0.01-0.04 of the best tuned baseline on ViT and ResNet (ViT at depth 12: -0.003).
+  - Most of the win over Prodigy comes from the HyperP geometry: tuned HyperP beats tuned AdamW by 0.2-0.3.
+  - Against per-length tuned cosine, anytime matches up to 2000 steps and trails by 0.008-0.015 at 8000. The gap
+    grows with length.
+- **LR transfer** (3 seeds):
+  - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
+  - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
+  - SP drifts as theory predicts.
+- **Disagreements with papers.**
+  - Complete(d)P's final-norm Adam ε should be ∝ 1/n.
+  - Normalised top-k routing shrinks the MoE output by k^-½ at init. DeepSeek's route_scale and K3's norm compensate
+    for it.
+  - A Muon bug that grew stream gradients with the number of experts was found and fixed.
+- **LoRA.**
+  - The engine's A init n^-1 is maximal in the limit (cloud task T5).
+  - The lr-free gap (+0.21) is caused neither by the frozen base nor by A's init.
+- **Dropout:** a constant rate is maximal, and its effect fades in μP logits and in α = 1 streams.
 
-**Retracted or superseded:** depth dilution K; the confinement detector firing at step 250; the
-extrapolated-baseline anytime claims; "edge of coherence" exactness; the old SDE "injected noise held
-fixed" reading of anytime (the injected noise grows ~ log t, proved).
+**Likely, not established** (single seed and/or pre-fix):
+- the nGPT-preset results;
+- per-group lr constants (~0.05 nats; they transfer across width);
+- HyperP is the best geometry preset, and the nGPT stream hurts at this scale;
+- calculus-derived lr transfer (Adam / Muon / Shampoo / Lion);
+- depth-coherence magnitudes (blocks' own updates coherent, propagated changes incoherent);
+- "a near-zero embedding init is an lr schedule in disguise", which is likely tied to the pre-fix embedding scale.
 
-**Open:**
-- The duration exponent (gamma) as a measured input.
-- Parameter gradients summing over positions (unmodelled; overlaps the batch eps rule).
-- Alignment derived from the graph (TP bookkeeping, in progress).
-- Rule-level verification and the Master Theorem (in progress).
-- Cross-architecture (2026-10-02, 3 seeds): anytime beats Prodigy / AdamG everywhere; within 0.01-0.04 of the best
-  tuned baseline on ViT / ResNet; trails by ~0.21 on LoRA. The frozen base was the suspect; **resolved 2026-10-03:** the
-  rerun with frozen parameters derived as such reproduces the gap (+0.208 / +0.222 at widths 256 / 1024), so it is not the
-  frozen base, and not A's init either; the cause is open (see "2026-10-03 — Cross-architecture queue 2: the LoRA gap is
-  not the frozen base" and the LoRA entry of cloud task T5).
-- Rerun of the key pre-fix results with 3 seeds.
+**Theory, not yet tested on GPU** (validation running 2026-10-04):
+- **The long-horizon lr-free gap:** the noisy-quadratic model (cloud task T6) puts it on the anytime lr level after
+  the switch. It is not caused by averaging, the switch transient, or γ varying with T. Predictions P1-P5 are in that
+  entry.
+- **mHC under DeepSeek's constant gate:** the mixing updates grow ~ L^½.
+- **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an
+  unknown reason.
+
+**Retracted or superseded:**
+- depth dilution K;
+- the confinement detector firing at step 250;
+- the extrapolated-baseline anytime claims;
+- "edge of coherence" exactness;
+- the "injected noise held fixed" reading of anytime (the injected noise grows ~ log t, proved);
+- α = γ as the decay exponent at T ≤ 8000.
+
+Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anytime recipe and their code removed
+(2026-10-04); the findings stand, with restore pointers.
+
+**Open** (with the work addressing each):
+- **The propagation reading:** derive it instead of choosing it (cloud task T9).
+- **The master theorem for real transformers:** rectangular weights, per-head blocks (T10).
+- **O(1) per-group constants** from the limit (T11).
+- **State the two implicit desiderata** so the solver's order stops mattering (T8).
+- **Primitive coverage:** TP limits and rule-model coverage for the frontier primitives (T12, todo P0.8).
+- **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
+  certificates (T13, T14).
+- **The LoRA gap, the anytime level, and frontier validation in training** (GPU validation, 2026-10-04).
+- **Parameter gradients summing over positions** (unmodelled; overlaps the batch ε rule).
+- **Rerun the key pre-fix results** with 3 seeds.
 
 
 ## 2026-10-03 — Depth α on both sides: pre-norm limits for α ∈ [½, 1) and the trained stack (cloud task T1)
