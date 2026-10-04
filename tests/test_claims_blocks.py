@@ -417,3 +417,122 @@ def test_backward_head_average_converges():
     assert spreads[2] < 0.3 * spreads[0]
     assert spreads[2] < 0.15
     assert means[2] == pytest.approx(means[1], rel=0.2)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# training at fixed head_dim: T SGD steps of one attention layer as a block program (block_train_limit)
+
+
+def _executed_training(S, dh, m, tau, eta, ys, T, gen_, stream=None):
+    """Dense executed network (float64, torch autograd): stream x_p (frozen, iid N(0, 1) via E_p applied to the constant 1
+    unless `stream` is given), q = Q x / sqrt(n) etc. with iid N(0, 1) W_Q, W_K, W_V, W_O, per-head causal softmax of the
+    scores tau q.k, y_p = W_O o_p / sqrt(n), readout f_p = <1, y_p> / n, loss sum_p (f_p - ys_p)^2 / 2, SGD with learning
+    rate eta n on the parameters. Returns the stream, the initial weights and, per step t = 0..T, f_t, the effective
+    q, k, v at the stream and the readout-adjoint vector u_t = W_O,t^T 1 / sqrt(n) (via autograd-free linear algebra)."""
+    n = m * dh
+    if stream is None:
+        e = torch.randn(S, n, m, generator=gen_, dtype=D)
+        x = e.sum(-1) / math.sqrt(m)
+    else:
+        x = stream
+    w = [torch.randn(n, n, generator=gen_, dtype=D).requires_grad_(True) for _ in range(4)]   # Q, K, V, O
+    w0 = [t.detach().clone() for t in w]
+    r = torch.ones(n, dtype=D)
+    out = []
+    for t in range(T + 1):
+        q = (x @ w[0].T / math.sqrt(n)).reshape(1, S, m, dh)
+        k = (x @ w[1].T / math.sqrt(n)).reshape(1, S, m, dh)
+        v = (x @ w[2].T / math.sqrt(n)).reshape(1, S, m, dh)
+        p = torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+        o = torch_ops.attend(p, v).reshape(S, n)
+        y = o @ w[3].T / math.sqrt(n)
+        f = y @ r / n
+        loss = 0.5 * ((f - ys) ** 2).sum()
+        u = (w[3].T @ r / math.sqrt(n)).detach()
+        out.append(dict(f=f.detach().clone(), q=q.detach().clone(), k=k.detach().clone(), v=v.detach().clone(),
+                        u=u, o=o.detach().clone().reshape(S, m, dh)))
+        grads = torch.autograd.grad(loss, w)
+        with torch.no_grad():
+            for wi, gi in zip(w, grads):
+                wi -= eta * n * gi
+    return x, w0, out
+
+
+def _program_training(x, w0, S, dh, m, tau, eta, ys, T):
+    """The block program of `Blocks.trainSpec` / `Blocks.stateAt`: the initial vectors are the base rows (stream x, Q x, K x,
+    V x, W_O^T r), the moments are block averages (stream Gram G, outputs f_t = <u_t, o_t,p>_n), and every step is the
+    recursion of `stateAt` (the per-head backward is autograd of the head ops on the block, cotangent l_p u)."""
+    n = m * dh
+    q = (x @ w0[0].T / math.sqrt(n)).reshape(S, m, dh)
+    k = (x @ w0[1].T / math.sqrt(n)).reshape(S, m, dh)
+    v = (x @ w0[2].T / math.sqrt(n)).reshape(S, m, dh)
+    u = (w0[3].T @ torch.ones(n, dtype=D) / math.sqrt(n)).reshape(m, dh)
+    xb = x.reshape(S, m, dh)
+    G = torch.einsum("pjc,qjc->pq", xb, xb) / n                                  # block moment: avg_j (1/dh) sum_c x_p x_q
+    res = []
+    for t in range(T + 1):
+        qq, kk, vv = q.clone().requires_grad_(True), k.clone().requires_grad_(True), v.clone().requires_grad_(True)
+        pr = torch_ops.causal_softmax(torch_ops.contract(qq[None].transpose(1, 1), kk[None], 1, factor=tau))
+        o = torch_ops.attend(pr, vv[None])[0]                                      # (S, m, dh)
+        f = torch.einsum("jc,pjc->p", u, o) / n                                    # <u, o_p>_n
+        res.append(dict(f=f.detach().clone(), q=q.clone(), k=k.clone(), v=v.clone(), u=u.clone().reshape(-1)))
+        lam = f - ys
+        go = lam[:, None, None] * u[None]
+        gq, gk, gv = torch.autograd.grad(o, (qq, kk, vv), grad_outputs=go)
+        q = q - eta * torch.einsum("pjc,pq->qjc", gq, G)
+        k = k - eta * torch.einsum("pjc,pq->qjc", gk, G)
+        v = v - eta * torch.einsum("pjc,pq->qjc", gv, G)
+        u = u - eta * torch.einsum("p,pjc->jc", lam, o.detach())
+    return res
+
+
+@pytest.mark.parametrize("S,dh,m,T", [(3, 2, 5, 3), (2, 3, 4, 2)])
+def test_training_program_is_executed_sgd(S, dh, m, T):
+    """The block program (moment-free base rows + moment recursion) reproduces the executed dense SGD run EXACTLY at finite
+    width: outputs f_t, effective q, k, v at the stream and u_t = W_O,t^T r, for every step (torch autograd SGD, learning
+    rate eta n; the adjoint identity f = <u, o> and the outer-product updates are exact)."""
+    g = gen(70 + S)
+    tau, eta = 1.3, 0.6
+    ys = torch.tensor([0.7, -0.4, 1.1][:S], dtype=D)
+    x, w0, ex = _executed_training(S, dh, m, tau, eta, ys, T, g)
+    pr = _program_training(x, w0, S, dh, m, tau, eta, ys, T)
+    for t in range(T + 1):
+        assert torch.allclose(pr[t]["f"], ex[t]["f"], rtol=1e-9, atol=1e-11), (t, pr[t]["f"], ex[t]["f"])
+        assert torch.allclose(pr[t]["q"].reshape(1, S, m, dh), ex[t]["q"], rtol=1e-9, atol=1e-11)
+        assert torch.allclose(pr[t]["k"].reshape(1, S, m, dh), ex[t]["k"], rtol=1e-9, atol=1e-11)
+        assert torch.allclose(pr[t]["v"].reshape(1, S, m, dh), ex[t]["v"], rtol=1e-9, atol=1e-11)
+        assert torch.allclose(pr[t]["u"], ex[t]["u"], rtol=1e-9, atol=1e-10)
+    # training changes the attention at Theta(1): after one step the scores differ from the initial ones
+    assert (pr[1]["q"] - pr[0]["q"]).abs().max() > 1e-3
+
+
+def test_training_limit_numeric_and_nondegenerate():
+    """The witness (deterministic orthogonal stream, G = I): the head average of the squared one-step change of the last
+    position's value channel 0 equals its Gaussian-expectation limit (`Blocks.twit_step_positive`, positive for eta != 0
+    and a nonzero loss gradient): finite-width average vs Monte Carlo of the limit with iid N(0, 1) rows."""
+    S, dh, tau, eta, T = 2, 3, 1.0, 0.8, 0
+    ys = torch.tensor([0.9, -0.6], dtype=D)
+    g = gen(81)
+    vals = []
+    for _ in range(6):
+        m = 600
+        n = m * dh
+        x = torch.zeros(S, m, dh, dtype=D)
+        for p in range(S):
+            x[p, :, p] = math.sqrt(dh)
+        x = x.reshape(S, n)
+        xs, w0, ex = _executed_training(S, dh, m, tau, eta, ys, 1, g, stream=x)
+        vals.append(((ex[1]["v"][0, S - 1, :, 0] - ex[0]["v"][0, S - 1, :, 0]) ** 2).mean().item())
+    # Monte Carlo of the limit: rows iid N(0, 1); f*_p = E <u, o_p>_n = 0 for independent u
+    N = 200000
+    rq, rk, rv_ = (torch.randn(N, S, dh, generator=gen(5 + i), dtype=D) for i in range(3))
+    ru = torch.randn(N, dh, generator=gen(9), dtype=D)
+    s = torch.einsum("npc,nqc->npq", rq, rk) * tau
+    mask = torch.ones(S, S, dtype=torch.bool).tril()
+    pm = torch.softmax(s.masked_fill(~mask, float("-inf")), dim=-1)
+    ell = 0.0 - ys                                                              # f* = 0
+    go = ell[None, :, None] * ru[:, None, :]
+    gv = torch.einsum("npc,npq->nqc", go, pm)                                   # headDV
+    lim = ((eta * gv[:, S - 1, 0]) ** 2).mean().item()
+    assert lim > 1e-3
+    assert np.mean(vals) == pytest.approx(lim, rel=0.2)
