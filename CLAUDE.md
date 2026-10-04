@@ -114,6 +114,14 @@ run, sweep or fitted constant to produce a rule.
   an abstraction or interpreting ambiguous evidence.
 - Every Agent call names its model explicitly. Leads pass these rules on to their workers.
 - At most 3 workers run at once per lead, since each Lean worktree build is heavy.
+- **Every change gets a dedicated review before it merges.** This covers PRs, cloud-task diffs and branches from
+  local leads. A separate subagent, not the author, reviews it for:
+  - **correctness:** bugs, wrong math, silent fallbacks, untested paths;
+  - **code quality:** readability, the generality rule, consistency with the surrounding code;
+  - **bloat:** dead code, duplication, unneeded abstractions, anything that shouldn't exist.
+
+  The reviewer reports findings with file:line evidence, and its must-fix items are fixed before the merge. New Lean
+  theorems also get the adversarial statement review (docs/cloud_tasks.md, "Statement quality bar").
 
 ## Planned architecture (sketch — refine as it's built)
 
