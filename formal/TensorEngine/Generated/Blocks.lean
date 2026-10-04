@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Blocks.MoeGroup
 import TensorEngine.Proofs.Blocks.ClassExp
 import TensorEngine.Proofs.Blocks.GqaWit
 import TensorEngine.Proofs.Blocks.MqaG
+import TensorEngine.Proofs.Blocks.RandStream
 
 open MeasureTheory ProbabilityTheory
 
@@ -281,5 +282,16 @@ def block_mqa_key_groups_identity : Prop :=
         {w | ε ≤ |Blocks.mqaGAvg dh hdh G n S w - Blocks.mqaGLim dh hdh G n S w|}) Filter.atTop (nhds 0)) ∧
     (∀ τ : ℝ, τ ≠ 0 → ¬ ∃ c : ℝ, ∀ ε > 0, Filter.Tendsto (fun n => Blocks.mqaGLaw dh hdh G n
         {w | ε ≤ |Blocks.mqaGAvg dh hdh G n (Blocks.mqaStat dh τ) w - c|}) Filter.atTop (nhds 0))
+
+/-- The initial network of `Blocks.trainSpec` with S = 2 positions (`Blocks.Rs`): the stream vectors x_0, x_1 are rows of the base program (embedding matrices on the constant 1: iid N(0, 1) coordinates, the stream kernel is the identity), the queries q_p = Q x_p and keys k_p = K x_p are fresh dense matrices applied to those RANDOM vectors (not to deterministic inputs). `Blocks.cond_gauss`: for fixed stream vectors with nonsingular Gram G the rows of the queries and keys are EXACTLY Gaussian, the Cholesky factor L of G applied to iid N(0, 1) coordinates (Gram-Schmidt of the stream, orthonormal coefficient rows, `Blocks.map_orth_family`), independent over channels and between queries and keys; the stream coordinates and the Gaussian weights of a head are independent iid N(0, 1) arrays (`Blocks.rs_joint_law`, normalised sums of disjoint sets of the dense iid family); the empirical stream Gram converges to the identity in probability (`Blocks.gram_cvp`); the Gaussian integral is continuous in the Cholesky factor (`Blocks.continuousAt_chol_psi`). Hence (`Blocks.rs_block_limit`) for every bounded continuous H of the query and key rows whose block statistic is pseudo-Lipschitz, the master-theorem limit `blockLimit` of the real random-stream network equals the Gaussian integral of H over iid N(0, 1) coordinates, the limit of a deterministic orthogonal stream with the same (identity) kernel: `Blocks.rs_attention_limit` identifies it with `blockLimit` of `Blocks.attnWit` for the head weight statistic, positive for every tau != 0 (`Blocks.rs_attention_limit_pos`). The proof is by the master theorem (convergence in probability), bounded convergence (the expectations converge to the same limit), and the explicit conditional-Gaussian evaluation of the expectation. NOT covered: a general stream kernel (the identity is the kernel of the base program's iid stream vectors; for a general kernel the same argument gives N(0, G) rows with the Cholesky factor of the limit Gram, validated numerically only), more than two positions (the Gram-Schmidt step is written out for two stream vectors), unbounded statistics (the bounded convergence step needs boundedness), values and the output matrix.
+    Used by: validation (tests/test_claims_blocks.py::test_random_stream_matches_limit): the REAL random-stream attention layer at initialisation (the initial network of `block_train_limit`, S = 2 positions), whose stream vectors are random rows of the base program, evaluated as a deterministic function of the stream kernel. -/
+def block_random_stream_identity : Prop :=
+  ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ),
+    (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.trainSpec 2 dh (by omega)) m
+        {Wd | ε ≤ |(∑ j, Blocks.rsStat dh τ (Blocks.bvars (Blocks.trainSpec 2 dh (by omega)) m Wd 9 j)) / m
+            - Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ)|}) Filter.atTop (nhds 0)) ∧
+    Blocks.blockLimit (Blocks.trainSpec 2 dh (by omega)) 9 (Blocks.rsStat dh τ)
+        = Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ) ∧
+    (τ ≠ 0 → 0 < Blocks.blockLimit (Blocks.trainSpec 2 dh (by omega)) 9 (Blocks.rsStat dh τ))
 
 end TensorEngine

@@ -435,6 +435,10 @@ def BLOCK_MQA : Claim :=
 def BLOCK_MQA_KEY_GROUPS : Claim :=
   { name := "block_mqa_key_groups", terms := [], constants := [] }
 
+/-- `block_random_stream` -/
+def BLOCK_RANDOM_STREAM : Claim :=
+  { name := "block_random_stream", terms := [], constants := [] }
+
 /-- `block_resample_law` -/
 def BLOCK_RESAMPLE_LAW : Claim :=
   { name := "block_resample_law", terms := [], constants := [] }

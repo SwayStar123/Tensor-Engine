@@ -21,6 +21,11 @@ scan); this file validates what they say against executed torch programs, the TP
   * `test_mqa_key_groups_random_limit`: multi-query attention with G key heads (`block_mqa_key_groups`): the executed head
     average equals the AVERAGE over the G key groups of the conditional limits at their own keys, and its spread across key
     draws is Var(h)/G (so it shrinks like 1/G but is positive for every fixed G);
+  * `test_random_stream_matches_limit`: the REAL random-stream layer at initialisation (`block_random_stream`: stream vectors
+    = embedding rows, queries and keys = fresh dense matrices applied to those random vectors): the executed head
+    average of (w - 1/2)^2 equals the Gaussian expectation with the stream kernel (identity: the deterministic-stream
+    value; a correlated stream with kernel [[1, rho], [rho, 1]]: N(0, G) rows with the Cholesky factor, which is the
+    same theorem for a general kernel, validated here only), and the limit is a nonconstant function of the kernel;
   * `test_attention_witness_matches_limit`: `Blocks.attnWit`: m heads of fixed head_dim, two positions, deterministic
     orthogonal inputs; the executed head average of (w − 1/2)² equals the one-head Gaussian expectation (and the
     per-head Gaussian rows are iid N(0, 1)), positive for τ ≠ 0 and 0 for τ = 0 (the theorem's hypothesis τ ≠ 0 is sharp);
@@ -50,7 +55,7 @@ from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
                                   BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_MOMENTS, BLOCK_MQA, BLOCK_RESAMPLE_LAW,
-                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
+                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
                                   BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -60,7 +65,7 @@ D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
        BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
-       BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS)
+       BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -258,6 +263,59 @@ def test_attention_witness_matches_limit(dh, tau):
     # tau = 0: all weights are exactly uniform, the statistic and its limit vanish (so tau != 0 is needed)
     pw0 = _head_weights(q.reshape(1, 2, m, dh), k.reshape(1, 2, m, dh), 0.0)
     assert float(((pw0[0, 1, 0, :] - 0.5) ** 2).max()) < 1e-30
+
+
+def _random_stream_run(dh, m, tau, rho, g):
+    """Executed random-stream attention layer at init: x_0 = E_0 1/sqrt(m), x_1 = rho x_0 + sqrt(1 - rho^2) E_1 1/sqrt(m)
+    (embedding matrices on the constant 1: iid N(0, 1) coordinates), q_p = Q x_p / sqrt(m dh), k_p = K x_p / sqrt(m dh);
+    returns the head average of (w - 1/2)^2 (w: softmax weight of position 1 on key 0) and the empirical stream Gram."""
+    n = m * dh
+    ones = torch.ones(m, dtype=D)
+    x0 = torch.randn(n, m, generator=g, dtype=D) @ ones / math.sqrt(m)
+    x1 = rho * x0 + math.sqrt(1 - rho ** 2) * (torch.randn(n, m, generator=g, dtype=D) @ ones / math.sqrt(m))
+    x = torch.stack([x0, x1])                                             # (2, n)
+    wq = torch.randn(n, n, generator=g, dtype=D)
+    wk = torch.randn(n, n, generator=g, dtype=D)
+    q = (x @ wq.T / math.sqrt(n)).reshape(2, m, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(2, m, dh)
+    s = torch.einsum("mc,kmc->mk", q[1], k) * tau
+    w = torch.softmax(s, dim=-1)[:, 0]
+    return ((w - 0.5) ** 2), (x @ x.T / n)
+
+
+def _random_stream_limit(dh, tau, rho, count, g):
+    """The Gaussian limit: rows (q_0, q_1) and (k_0, k_1) are L zeta with the Cholesky factor of the kernel."""
+    c10, c11 = rho, math.sqrt(1 - rho ** 2)
+    zq = torch.randn(count, 2, dh, generator=g, dtype=D)
+    zk = torch.randn(count, 2, dh, generator=g, dtype=D)
+    q1 = c10 * zq[:, 0] + c11 * zq[:, 1]
+    k0, k1 = zk[:, 0], c10 * zk[:, 0] + c11 * zk[:, 1]
+    s = torch.stack([(q1 * k0).sum(-1), (q1 * k1).sum(-1)], dim=-1) * tau
+    w = torch.softmax(s, dim=-1)[:, 0]
+    return ((w - 0.5) ** 2)
+
+
+@pytest.mark.parametrize("rho", [0.0, 0.8])
+def test_random_stream_matches_limit(rho):
+    dh, m, tau = 3, 400, 1.5
+    g = gen(70 + int(10 * rho))
+    runs = [_random_stream_run(dh, m, tau, rho, g) for _ in range(12)]
+    stat = torch.cat([r[0] for r in runs])
+    gram = torch.stack([r[1] for r in runs]).mean(0)
+    assert gram[0, 1].item() == pytest.approx(rho, abs=0.05) and gram[0, 0].item() == pytest.approx(1.0, abs=0.05)
+    lim = _random_stream_limit(dh, tau, rho, 600000, gen(71))
+    # one run has m heads, but the runs share nothing: the 12 averages are independent
+    avgs = torch.stack([r[0].mean() for r in runs])
+    se = math.sqrt(avgs.var().item() / len(runs) + lim.var().item() / 600000)
+    assert abs(avgs.mean().item() - lim.mean().item()) < 5 * se
+    if rho == 0.0:
+        # the deterministic orthogonal stream (attnWit) has the same limit
+        w_mc, _ = _one_head_samples(dh, tau, 600000, gen(72))
+        det = ((w_mc[:, 0] - 0.5) ** 2)
+        assert abs(det.mean().item() - lim.mean().item()) < 5 * math.sqrt(2 * det.var().item() / 600000)
+    else:
+        lim0 = _random_stream_limit(dh, tau, 0.0, 600000, gen(73))
+        assert lim.mean().item() < 0.7 * lim0.mean().item()              # the limit depends on the kernel
 
 
 @pytest.mark.parametrize("gsz", [2, 3])

@@ -22,7 +22,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.At
                 "TensorEngine.Proofs.Blocks.FixedKV", "TensorEngine.Proofs.Blocks.Backward",
                 "TensorEngine.Proofs.Blocks.TrainWit", "TensorEngine.Proofs.Blocks.MoeGroup",
                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
-                "TensorEngine.Proofs.Blocks.MqaG")
+                "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -689,6 +689,45 @@ BLOCK_MQA_KEY_GROUPS = Claim(
 """,
 )
 
+BLOCK_RANDOM_STREAM = Claim(
+    name="block_random_stream",
+    used_by=("validation (tests/test_claims_blocks.py::test_random_stream_matches_limit): the REAL random-stream attention "
+             "layer at initialisation (the initial network of `block_train_limit`, S = 2 positions), whose stream vectors "
+             "are random rows of the base program, evaluated as a deterministic function of the stream kernel"),
+    statement=("The initial network of `Blocks.trainSpec` with S = 2 positions (`Blocks.Rs`): the stream vectors x_0, x_1 "
+               "are rows of the base program (embedding matrices on the constant 1: iid N(0, 1) coordinates, the stream "
+               "kernel is the identity), the queries q_p = Q x_p and keys k_p = K x_p are fresh dense matrices applied to "
+               "those RANDOM vectors (not to deterministic inputs). `Blocks.cond_gauss`: for fixed stream vectors with "
+               "nonsingular Gram G the rows of the queries and keys are EXACTLY Gaussian, the Cholesky factor L of G "
+               "applied to iid N(0, 1) coordinates (Gram-Schmidt of the stream, orthonormal coefficient rows, "
+               "`Blocks.map_orth_family`), independent over channels and between queries and keys; the stream coordinates "
+               "and the Gaussian weights of a head are independent iid N(0, 1) arrays (`Blocks.rs_joint_law`, normalised "
+               "sums of disjoint sets of the dense iid family); the empirical stream Gram converges to the identity in "
+               "probability (`Blocks.gram_cvp`); the Gaussian integral is continuous in the Cholesky factor "
+               "(`Blocks.continuousAt_chol_psi`). Hence (`Blocks.rs_block_limit`) for every bounded continuous H of the "
+               "query and key rows whose block statistic is pseudo-Lipschitz, the master-theorem limit "
+               "`blockLimit` of the real random-stream network equals the Gaussian integral of H over iid N(0, 1) "
+               "coordinates, the limit of a deterministic orthogonal stream with the same (identity) kernel: "
+               "`Blocks.rs_attention_limit` identifies it with `blockLimit` of `Blocks.attnWit` for the head weight "
+               "statistic, positive for every tau != 0 (`Blocks.rs_attention_limit_pos`). The proof is by the master "
+               "theorem (convergence in probability), bounded convergence (the expectations converge to the same limit), "
+               "and the explicit conditional-Gaussian evaluation of the expectation. NOT covered: a general stream kernel "
+               "(the identity is the kernel of the base program's iid stream vectors; for a general kernel the same "
+               "argument gives N(0, G) rows with the Cholesky factor of the limit Gram, validated numerically only), more "
+               "than two positions (the Gram-Schmidt step is written out for two stream vectors), unbounded statistics "
+               "(the bounded convergence step needs boundedness), values and the output matrix."),
+    terms=(),
+    lean_identity="""
+∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ),
+  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.trainSpec 2 dh (by omega)) m
+      {Wd | ε ≤ |(∑ j, Blocks.rsStat dh τ (Blocks.bvars (Blocks.trainSpec 2 dh (by omega)) m Wd 9 j)) / m
+          - Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ)|}) Filter.atTop (nhds 0)) ∧
+  Blocks.blockLimit (Blocks.trainSpec 2 dh (by omega)) 9 (Blocks.rsStat dh τ)
+      = Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ) ∧
+  (τ ≠ 0 → 0 < Blocks.blockLimit (Blocks.trainSpec 2 dh (by omega)) 9 (Blocks.rsStat dh τ))
+""",
+)
+
 BLOCK_CLASS_ZDOT = Claim(
     name="block_class_zdot",
     used_by=("validation (tests/test_claims_blocks.py::test_class_adjoint_identity_exact_general_program, "
@@ -766,7 +805,7 @@ CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MA
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
                              BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
-                             BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS)
+                             BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -780,6 +819,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.mqaK_eq", "Blocks.mqa_cvp", "Blocks.plx_headDS", "Blocks.plx_headDQ", "Blocks.plx_headDK",
     "Blocks.plx_headDV", "Blocks.plx_dqIn", "Blocks.block_master_stat", "Blocks.momSeq_bcvp", "Blocks.plx_state",
     "Blocks.plx_trPsi", "Blocks.twRows_law", "Blocks.twit_blockLimit", "Blocks.twStat_at", "Blocks.map_sel_sum_var", "Blocks.condMean_pos", "Blocks.mqaLaw_lim_set",
+    "Blocks.cond_gauss", "Blocks.rs_joint_law", "Blocks.rs_block_limit", "Blocks.gram_cvp", "Blocks.map_orth_family",
     "Blocks.pi_map_inj", "Blocks.int_pair", "Blocks.hq_not_ae_const", "Blocks.hq_sq_gt", "Blocks.mqaG_keys_law", "Blocks.group_bound",
     "Blocks.class_adjoint", "Blocks.class_zdot_limit", "Blocks.ea_blockLimit_zRight", "Blocks.eaRows_law", "Blocks.stdG_coord_mul",
 )

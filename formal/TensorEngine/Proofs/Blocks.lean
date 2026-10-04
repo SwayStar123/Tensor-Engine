@@ -19,6 +19,7 @@ import TensorEngine.Proofs.Blocks.MoeGroup
 import TensorEngine.Proofs.Blocks.ClassExp
 import TensorEngine.Proofs.Blocks.GqaWit
 import TensorEngine.Proofs.Blocks.MqaG
+import TensorEngine.Proofs.Blocks.RandStream
 
 open MeasureTheory ProbabilityTheory
 
@@ -130,5 +131,15 @@ theorem block_mqa_key_groups_identity_holds : block_mqa_key_groups_identity := b
   intro dh hdh G hG
   exact ⟨fun S hS B hB ε hε => Blocks.mqaG_cvp hdh hG S hS hB hε,
     fun τ hτ => Blocks.mqaG_no_deterministic_limit hdh hG hτ⟩
+
+theorem block_random_stream_identity_holds : block_random_stream_identity := by
+  intro dh hdh τ
+  refine ⟨fun ε hε => ?_, ?_, fun hτ => ?_⟩
+  · rw [← Blocks.rs_attention_limit hdh τ]
+    exact Blocks.block_master_free (Blocks.trainSpec 2 dh (by omega)) (Blocks.trainSpec_blockPL 2 dh (by omega))
+      (Blocks.trainSpec_momentFree 2 dh (by omega)) 9 (Blocks.rsStat dh τ)
+      (Blocks.plx_attnH τ) ε hε
+  · exact Blocks.rs_attention_limit hdh τ
+  · exact Blocks.rs_attention_limit_pos hdh hτ
 
 end TensorEngine
