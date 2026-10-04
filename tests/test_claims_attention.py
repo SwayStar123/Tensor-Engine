@@ -432,3 +432,139 @@ def test_self_contraction_second_moment_and_cauchy_schwarz():
         Sqq = contract(z, z, 1, factor)[:, 0, 0]
         exact = factor ** 2 * (d ** 2 * s ** 4 + d * (kappa - 1) * s ** 4)
         assert math.isclose(Sqq.pow(2).mean().item(), exact, rel_tol=2e-2), kind
+
+
+# ----- `contract_init_forward`, conditional on the block's input (T14 part C) --------------------------------------
+# The claim holds for independent W_q, W_k GIVEN the input, so it covers the self score (q = W_q x, k = W_k x of the
+# same token). The round-1 hypothesis (the query row independent of the key row) fails there.
+
+def _mean_and_se(values, batches=20):
+    """Mean of i.i.d. draws and its standard error (from batch means)."""
+    chunks = values.reshape(batches, -1).mean(1)
+    return chunks.mean().item(), (chunks.std() / batches ** 0.5).item()
+
+
+def _correlation(u, v):
+    return (((u - u.mean()) * (v - v.mean())).mean() / (u.std(unbiased=False) * v.std(unbiased=False))).item()
+
+
+def _gaussian_scores(n, d, seed, draws=160_000, chunk=20_000, f=0.7, same_input=True):
+    """Executed `torch_ops.contract` on q = W_q x, k = W_k x' (Gaussian W_q, W_k, one fresh pair of matrices per draw,
+    x ~ N(0, I_n); x' = x for the self score, else an independent input). Returns the scores and the squared norms of
+    the two rows."""
+    import torch
+    from tensor_engine.torch_ops import contract
+    gen = torch.Generator().manual_seed(seed)
+    scores, nq, nk = [], [], []
+    for _ in range(draws // chunk):
+        x = torch.randn(chunk, n, generator=gen, dtype=torch.float64)
+        x2 = x if same_input else torch.randn(chunk, n, generator=gen, dtype=torch.float64)
+        wq = torch.randn(chunk, d, n, generator=gen, dtype=torch.float64)
+        wk = torch.randn(chunk, d, n, generator=gen, dtype=torch.float64)
+        q, k = torch.einsum("scj,sj->sc", wq, x), torch.einsum("scj,sj->sc", wk, x2)
+        scores.append(contract(q[:, None, :], k[:, None, :], 1, f)[:, 0, 0])
+        nq.append(q.pow(2).sum(-1))
+        nk.append(k.pow(2).sum(-1))
+    return torch.cat(scores), torch.cat(nq), torch.cat(nk)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("n,d", [(8, 4), (16, 8), (32, 16)])
+def test_conditional_contract_identity_self_score_of_gaussian_projections(n, d, seed):
+    """The self score of Gaussian q = W_q x, k = W_k x: E[S^2] = f^2 d E|x|^4 = f^2 d (n^2 + 2 n) (conditional claim,
+    sa^2 = sb^2 = |x|^2), NOT f^2 d n^2 = f^2 d E|x|^2 E|x|^2 (what the independent-rows formula would give): measured
+    on the executed contract, three seeds, within 4 standard errors of the first and far from the second. The old
+    hypothesis fails: q and k of the same token are dependent (their squared norms are correlated across draws of x,
+    exactly 2 n d^2 / ((n^2 + 2 n)(d^2 + 2 d) - n^2 d^2) for Gaussian x)."""
+    f = 0.7
+    S, nq, nk = _gaussian_scores(n, d, seed, f=f)
+    mean, se = _mean_and_se(S ** 2)
+    conditional, unconditional = f ** 2 * d * (n ** 2 + 2 * n), f ** 2 * d * n ** 2
+    assert abs(mean - conditional) < 4 * se, (mean, conditional, se)
+    assert abs(mean - unconditional) > 8 * se, (mean, unconditional, se)       # the restatement is not cosmetic
+    exact = 2 * n * d ** 2 / ((n ** 2 + 2 * n) * (d ** 2 + 2 * d) - n ** 2 * d ** 2)
+    corr = _correlation(nq, nk)
+    assert abs(corr - exact) < 0.03 and corr > 0.15, (corr, exact)
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_conditional_contract_identity_reduces_to_independent_rows(seed):
+    """Control: for rows reading INDEPENDENT inputs the conditional claim gives the round-1 value f^2 d E|x|^2 E|x'|^2
+    (the unconditional corollary): measured, and the rows' squared norms are uncorrelated."""
+    n, d, f = 16, 8, 0.7
+    S, nq, nk = _gaussian_scores(n, d, seed, f=f, same_input=False)
+    mean, se = _mean_and_se(S ** 2)
+    assert abs(mean - f ** 2 * d * n ** 2) < 4 * se
+    assert abs(_correlation(nq, nk)) < 0.015
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("n,d", [(8, 4), (16, 8)])
+def test_conditional_contract_identity_after_qk_norm_and_rope(n, d, seed):
+    """With an RMS norm (uniform gain, as the claim's rule uses) on both rows and then RoPE at two different
+    positions, the self score keeps both conditional hypotheses: every row has |q'|^2 = d whatever the input's scale,
+    the second-moment matrix given x is the identity (rotation invariance of the Gaussian row, preserved by the
+    equivariant norm and by the orthogonal RoPE), so E[S^2] = f^2 d (sa = sb = 1). Executed `torch_ops.norm`,
+    `torch_ops.rope`, `torch_ops.contract`."""
+    import torch
+    from tensor_engine.torch_ops import contract, norm, rope
+    f, T, tq, tk = 0.7, 8, 5, 2
+    gen = torch.Generator().manual_seed(seed)
+    draws, chunk = 160_000, 20_000
+    scores = []
+    for _ in range(draws // chunk):
+        scale = torch.rand(chunk, 1, generator=gen, dtype=torch.float64) * 3                 # a random input scale
+        x = torch.randn(chunk, n, generator=gen, dtype=torch.float64) * scale
+        wq = torch.randn(chunk, d, n, generator=gen, dtype=torch.float64)
+        wk = torch.randn(chunk, d, n, generator=gen, dtype=torch.float64)
+        q, k = (norm(torch.einsum("scj,sj->sc", w, x), 1) for w in (wq, wk))
+        # the same token at every position, then RoPE (angle = position x frequency)
+        qs, ks = (rope(v[:, None, :].expand(chunk, T, d).contiguous(), 0) for v in (q, k))
+        scores.append(contract(qs[:, tq:tq + 1], ks[:, tk:tk + 1], 1, f)[:, 0, 0])
+    mean, se = _mean_and_se(torch.cat(scores) ** 2)
+    assert abs(mean - f ** 2 * d) < 4 * se, (mean, f ** 2 * d, se)
+    # the second-moment matrix of one row given one input is the identity (sample covariance over 200k weight draws)
+    x0 = torch.randn(n, generator=gen, dtype=torch.float64) * 2.5
+    z = norm(torch.einsum("scj,j->sc", torch.randn(200_000, d, n, generator=gen, dtype=torch.float64), x0), 1)
+    z = rope(z[:, None, :], 0)[:, 0]
+    cov = z.T @ z / z.shape[0]
+    assert (cov - torch.eye(d, dtype=torch.float64)).abs().max().item() < 0.03
+
+
+def test_conditional_contract_identity_exact_on_a_finite_product_space():
+    """The first part of the claim on the executed `torch_ops.contract`, EXACTLY (full enumeration, no sampling): the
+    input x takes 4 values, the query randomness p and the key randomness w range over {-1, 1}^d (d = 3). The query
+    row is A(x, p) = sa(x) p (second-moment matrix sa(x)^2 I), the key row a non-centred row with a non-uniform
+    profile B(x, w) = m(x) + sigma(x) * w, sum_c E_w B_c^2 = d sb(x)^2. Then E[S^2] = f^2 d E_x[sa^2 sb^2]."""
+    import itertools
+    import torch
+    from tensor_engine.torch_ops import contract
+    d, f = 3, 0.8
+    signs = torch.tensor(list(itertools.product([-1.0, 1.0], repeat=d)), dtype=torch.float64)       # (8, d)
+    sa = torch.tensor([0.5, 1.0, 1.5, 2.0], dtype=torch.float64)
+    m = torch.tensor([[0.3, -1.0, 0.2], [1.0, 0.0, 0.5], [-0.4, 0.4, 0.4], [0.0, 0.0, 2.0]], dtype=torch.float64)
+    sig = torch.tensor([[1.0, 0.5, 2.0], [0.3, 0.3, 0.3], [1.0, 1.0, 0.0], [0.5, 0.0, 0.1]], dtype=torch.float64)
+    total, expected = 0.0, 0.0
+    for x in range(4):
+        a = (sa[x] * signs)[:, None, :].expand(8, 8, d).reshape(64, 1, d)                  # every (p, w) pair
+        b = (m[x] + sig[x] * signs)[None, :, :].expand(8, 8, d).reshape(64, 1, d)
+        S = contract(a, b, 1, f)[:, 0, 0]
+        total += (S ** 2).mean().item() / 4                                                # uniform over (p, w), then x
+        sb2 = ((m[x] ** 2 + sig[x] ** 2).sum() / d).item()
+        expected += f ** 2 * d * sa[x].item() ** 2 * sb2 / 4
+    assert abs(total - expected) < 1e-12 * max(1.0, expected)
+
+
+def test_contract_init_forward_statement_is_conditional():
+    """The generated Lean statement is the conditional one (a product space with the input as a factor); its
+    unconditional special case and the Gaussian / RoPE instantiations are theorems whose axioms are checked."""
+    from tensor_engine.claims import attention
+    assert "IndepFun" not in CONTRACT_INIT_FORWARD.lean_identity
+    assert "μX.prod (μP.prod μQ)" in CONTRACT_INIT_FORWARD.lean_identity
+    for name in ("contract_init_forward_unconditional", "rope_isotropy", "rope_trace", "contract_init_forward_gaussian",
+                 "contract_init_forward_gaussian_scale", "contract_gaussian_rows_not_independent",
+                 "gaussian_equivariant_isotropy", "rmsnormGain_equivariant", "rms_gaussian_row_isotropy",
+                 "qknorm_row_isotropy"):
+        assert name in attention.EXTRA_THEOREMS
+    # the exponent reading is unchanged by the restatement
+    assert CONTRACT_INIT_FORWARD.terms == ((("a", F(1)), ("b", F(1)), ("size", F(1, 2)), ("factor", F(1))),)

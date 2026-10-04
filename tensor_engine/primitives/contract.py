@@ -45,9 +45,16 @@ class Contract(Primitive):
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         a, b = op.inputs
-        # Independent activations at init (CLT: claims.CONTRACT_INIT_FORWARD); a tensor with itself, or operands
-        # coherent at init (e.g. shared query / key projections): the diagonal score is a coherent sum
-        # (claims.CONTRACT_SELF_DIAGONAL), the largest entry of a row.
+        # Operands with independent randomness at init: the CLT size (claims.CONTRACT_INIT_FORWARD). That claim is
+        # conditional on the block's input, so it covers the self score of SEPARATE projections (q = W_q x, k = W_k x
+        # of the same token: independent weights given x, though q and k are dependent through x) and any pair of
+        # rows reading the same or correlated inputs. It reads the exponent a + b + d/2 + factor off the operands'
+        # scales when their per-input second moments are bounded by those scales (rows after a norm: the norm
+        # bounds its output for every draw); without that, E_x[sa^2 sb^2] can exceed the product of the means.
+        # A tensor with itself, or operands coherent at init (a SHARED weight matrix, e.g. shared query / key
+        # projections; `provenance.init_coherence` derives this: the product of the operands is even under every
+        # random source's sign flip): the diagonal score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the
+        # largest entry of a row.
         coherent = a is b or op.output.name in (ctx.assumptions.init_coherent or ())
         claim = CONTRACT_SELF_DIAGONAL if coherent else CONTRACT_INIT_FORWARD
         return claim.exponent(a=xs[0], b=xs[1], size=total_size(op.attrs["over"]), factor=ctx.factor(op))

@@ -738,9 +738,17 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
     if k == "reshape":
         return xs[0]
     if k == "contract":
-        # S = factor sum_c a_c b_c over d coordinates of two independent rows with pairwise uncorrelated coordinates
-        # (`contract_init_forward`, exact): E S^2 = factor^2 d sa^2 sb^2; the executed default factor is 1 / sqrt(d)
-        # (`Contract.base_factor`) times the derived multiplier
+        # S = factor sum_c a_c b_c over d coordinates of a query row and a key row built from independent weights
+        # (W_q, W_k) on the block's input x, possibly the same token's (the self score). `contract_init_forward`
+        # (conditional on x, exact): if the query row's second-moment matrix given x is sa(x)^2 I and the key row's
+        # mean square given x is sb(x)^2, E S^2 = factor^2 d E_x[sa^2 sb^2], and if sa^2 lies in [a.ms, a.ms_hi] and
+        # sb^2 in [b.ms, b.ms_hi] for EVERY x then factor^2 d a.ms b.ms <= E S^2 <= factor^2 d a.ms_hi b.ms_hi, which
+        # is what is read below. The executed default factor is 1 / sqrt(d) (`Contract.base_factor`) times the
+        # derived multiplier. Remaining assumption (`qk_independence`): the operands' enclosures bound the second
+        # moment given the input for every input (true for rows leaving an RMS norm: its output's mean square is
+        # bounded for every draw, `rms_norm_output` / `rms_norm_output_lower`; for other rows they are bounds on
+        # the average, and E_x[sa^2 sb^2] can exceed E sa^2 E sb^2), and the query row's second-moment matrix
+        # given x is scalar (proved for Gaussian projections, RoPE and a uniform-gain RMS norm)
         a, b = xs
         if op.inputs[0] is op.inputs[1] or op.output.name in (cfg.d.assumptions.init_coherent or ()):
             return Unavailable(f"{op.output.name}: a coherent (self) contraction has no random-sum reading")
@@ -1228,9 +1236,15 @@ ASSUMPTION_TEXT = {
     "vanishing_logits": "the logit scale tends to 0, so softmax tends to uniform and delta = p - onehot is deterministic",
     "one_sample_one_position": "one sample and one loss position: each weight's gradient is rank one",
     "value_independence": "values at different attended keys are uncorrelated at init",
-    "qk_independence": "the query row and the key row of a score are independent (independent W_q, W_k given the block's input) "
-                       "and each has pairwise uncorrelated coordinates (sign symmetry of the Gaussian projections): the "
-                       "hypotheses of `contract_init_forward`",
+    "qk_independence": "the operands' enclosures bound the second moment of the query row and of the key row GIVEN the "
+                       "block's input, for every input (not only on average), and each row's second-moment matrix given "
+                       "the input is a multiple of the identity (query) / has the stated trace (key): the hypotheses of "
+                       "`contract_init_forward` (conditional on the input, so the self score q = W_q x, k = W_k x is "
+                       "covered; W_q, W_k independent of each other and of the input). The scalar second-moment "
+                       "matrix is proved in Lean for Gaussian projections, with an RMS norm of uniform gain "
+                       "(`qknorm_row_isotropy`) and RoPE (`rope_isotropy`); the per-input enclosures are not proved "
+                       "for rows that do not come out of a norm, and the identification of the executed network "
+                       "with the claim's product space (independent W_q, W_k, input) is a reading",
 }
 
 
