@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+from dataclasses import replace
 from collections import Counter
 
 import torch
@@ -43,6 +44,7 @@ def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, po
     t = traced(model)
     graph, opt = t.graph, OPTIMIZERS[optimizer]
     d = derive_for(graph, opt)
+    at_init = derive_for(graph, opt, replace(d.assumptions, gradient_scale="init"))
     rules = parameterize(d, opt, PRESETS["mup"].gauge)
     base = {name: t.base_sizes[name] for name in graph.dims}
     streams = roles.blocks(graph)
@@ -51,7 +53,7 @@ def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, po
     targets = torch.randint(0, 256, (batch, positions), generator=gen)
     ratios = {axis: depth for axis in set(t.stacks.values())}
     rows = compare(graph, d, rules, opt, base, tokens, targets, steps, base_depth={s: 1 for s in streams},
-                   ratios=ratios, base_lr=base_lr, virtual=virtual, sample=sample, seed=seed, robust=robust, **kwargs)
+                   ratios=ratios, init_derivation=at_init, base_lr=base_lr, virtual=virtual, sample=sample, seed=seed, robust=robust, **kwargs)
     return rows, d
 
 
@@ -70,10 +72,12 @@ def main():
     ap.add_argument("--steps", type=int, default=2)
     ap.add_argument("--virtual", type=int, default=8)
     ap.add_argument("--positions", type=int, default=32)
+    ap.add_argument("--robust", action="store_true", help="re-run with a quarter of the particles and flag residues that "
+                    "shrink like N^-1/2 (Monte Carlo noise of a moment that is exactly zero)")
     args = ap.parse_args()
     for model in args.model or sorted(REPLICAS):
         for name in args.optimizer or ("sgd", "adam"):
-            rows, _ = limit_rows(model, name, args.steps, virtual=args.virtual, positions=args.positions)
+            rows, _ = limit_rows(model, name, args.steps, virtual=args.virtual, positions=args.positions, robust=args.robust)
             print(f"== {model} / {name}\n{report(rows)}\n", flush=True)
 
 

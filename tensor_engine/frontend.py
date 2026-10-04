@@ -973,13 +973,28 @@ class _Builder:
             i, j = i + 1, j + 1
         return self.regroup(n, x, axes)
 
-    def regroup(self, n, x: Value, axes: list[Axis]) -> Value:
+    def regroup(self, n, x: Value, axes: list[Axis], select: dict | None = None) -> Value:
         new = self.feat_dims(axes)
         if new == self.feat_dims(x.axes):
             return replace(x, axes=axes)
-        if sum((d.size for d in new), ONE) == x.tensor.size:
+        if select is None and sum((d.size for d in new), ONE) == x.tensor.size:
             return Value(self.g.reshape(x.tensor, new, n.name), axes)
-        return Value(self.g.slice(x.tensor, new, n.name), axes)   # e.g. positions folded into features
+        return Value(self.g.slice(x.tensor, new, n.name, select), axes)   # e.g. positions folded into features
+
+    def kept_fraction(self, n, src, k: int, starts: tuple, stops: tuple) -> tuple[Fraction, Fraction]:
+        """The part (start, stop) of axis ``k`` of node ``src`` that a slice node ``n`` keeps, as fractions of the axis's
+        size, from the bounds in each build (``starts`` / ``stops``): the same in every build, else the slice is not a
+        fixed part of the axis."""
+        sizes = self.sizes(src, k)
+        fractions = {(Fraction(a, s), Fraction(b, s)) for a, b, s in zip(starts, stops, sizes)}
+        if len(fractions) != 1:
+            raise FrontendError(f"{n.name}: the slice keeps a different part of its axis in different builds "
+                                f"({sorted(fractions)}); only a fixed fraction of the axis is supported")
+        return fractions.pop()
+
+    def standard_layout(self, x: Value) -> bool:
+        """Whether x is laid out as the executor's arrays: (batch, positions, *features)."""
+        return [a.role for a in x.axes[:2]] == ["batch", "pos"] and all(a.role == "feat" for a in x.axes[2:])
 
     def permute(self, n, args) -> Value:
         x = args[0]
@@ -1094,18 +1109,32 @@ class _Builder:
 
     def index(self, n, x: Value, index) -> Value:
         """Tensor indexing: None inserts a (size-1, position) axis, an int drops a position axis,
-        a slice keeps an axis (a sliced feature axis becomes a smaller feature)."""
-        items = list(index) if isinstance(index, tuple) else [index]
-        if Ellipsis in items:
-            k = items.index(Ellipsis)
-            fill = len(x.axes) - sum(1 for it in items if it is not None and it is not Ellipsis)
-            items = items[:k] + [slice(None)] * fill + items[k + 1:]
-        axes, i = [], 0
-        for it in items:
+        a slice keeps an axis (a sliced feature axis becomes a smaller feature; in the executor's layout the part it keeps
+        is recorded, `Reshape.slice`)."""
+        rank = len(x.axes)
+
+        def expand(idx):
+            items = list(idx) if isinstance(idx, tuple) else [idx]
+            if Ellipsis in items:
+                k = items.index(Ellipsis)
+                fill = rank - sum(1 for it in items if it is not None and it is not Ellipsis)
+                items = items[:k] + [slice(None)] * fill + items[k + 1:]
+            return items
+
+        items = expand(index)
+        per_build = [expand(node.args[1]) for node in self.groups[n.name]]
+        axes, i, select = [], 0, {}
+        for j, it in enumerate(items):
             if it is None:
                 axes.append(Axis("pos"))
             elif isinstance(it, slice):
                 axes.append(x.axes[i])
+                if x.axes[i].role == "feat" and self.standard_layout(x) and it != slice(None):
+                    bounds = [b[j].indices(size) for b, size in zip(per_build, self.sizes(n.args[0], i))]
+                    if any(step != 1 for _, _, step in bounds):
+                        raise FrontendError(f"{n.name}: a strided slice of a feature axis is not supported")
+                    select[i - 2] = self.kept_fraction(n, n.args[0], i, tuple(a for a, _, _ in bounds),
+                                                      tuple(b for _, b, _ in bounds))
                 i += 1
             else:
                 if x.axes[i].role == "feat":
@@ -1115,7 +1144,7 @@ class _Builder:
         for k, a in enumerate(axes):
             if a.role == "feat" and self.dims.get(self.sizes(n, k)) is not a.dim:
                 axes[k] = Axis("feat", self.dim(*self.sizes(n, k)))
-        return self.regroup(n, x, axes)
+        return self.regroup(n, x, axes, select or None)
 
     def tuple_value(self, n):
         return ("split", n)
@@ -1131,7 +1160,13 @@ class _Builder:
                 raise FrontendError(f"{n.name}: splitting along positions is not supported")
             axes = list(src.axes)
             axes[dim] = Axis("feat", self.dim(*self.sizes(n, dim)))
-            return Value(self.g.slice(src.tensor, self.feat_dims(axes), n.name), axes)
+            select = None
+            if self.standard_layout(src):
+                parts = [r[split_node.name] for r in self.records]            # each build's tuple of pieces
+                starts = tuple(sum(o.shape[dim] for o in outs[:index]) for outs in parts)
+                stops = tuple(start + outs[index].shape[dim] for start, outs in zip(starts, parts))
+                select = {dim - 2: self.kept_fraction(n, split_node.args[0], dim, starts, stops)}
+            return Value(self.g.slice(src.tensor, self.feat_dims(axes), n.name, select), axes)
         if isinstance(container, Value):
             return self.index(n, container, index)
         if isinstance(container, tuple):

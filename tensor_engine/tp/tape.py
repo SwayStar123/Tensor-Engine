@@ -19,9 +19,14 @@ from fractions import Fraction
 
 import torch
 
-from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, par_even,
-                     par_generic, par_mul, smooth as series_smooth)
+from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
+                     par_even, par_generic, par_mul, smooth as series_smooth)
 from ..graph import Dim, Graph
+
+
+# Orders kept below a gradient's leading one: the updates read only the leading order of a gradient (the module docstring),
+# and each kept order is one more vector every Gaussian matrix on the way back is conditioned on
+BACKWARD_WINDOW = Fraction(1, 2)
 
 
 class Layout:
@@ -113,9 +118,9 @@ class Tape:
             g = entry.out.grad
             if g is None or g.is_zero:
                 continue
-            reference = max(float(t.coef.abs().max()) for t in g.terms.values())
+            reference = float(g.terms[g.lead].coef.abs().max())      # the scale of the leading order (lower ones may be huge)
             for node, gi in zip(entry.inputs, entry.vjp(g)):
-                if node is None or gi is None or gi.flush(reference).is_zero:
+                if node is None or gi is None or gi.flush(reference).prune(BACKWARD_WINDOW).is_zero:
                     continue
                 node.grad = gi if node.grad is None else node.grad + gi
 
@@ -200,12 +205,28 @@ class Tape:
             for eg, tg in g.terms.items():
                 for eb, tb in b.value.terms.items():
                     _, back = torch.func.vjp(lambda u: fn(u, tb.coef), a.zeros(self.dtype))
-                    ga.add_term(eg + eb + shift, back(tg.coef)[0], par_mul(tg.parity, tb.parity))
+                    self._add_gradient(ga, node, a, eg + eb + shift, back(tg.coef)[0], tg.parity, tb.parity)
                 for ea, ta in a.value.terms.items():
                     _, back = torch.func.vjp(lambda u: fn(ta.coef, u), b.zeros(self.dtype))
-                    gb.add_term(eg + ea + shift, back(tg.coef)[0], par_mul(tg.parity, ta.parity))
-            return [self._rescale_broadcast(ga.prune(), node, a), self._rescale_broadcast(gb.prune(), node, b)]
+                    self._add_gradient(gb, node, b, eg + ea + shift, back(tg.coef)[0], tg.parity, ta.parity)
+            return [ga.prune(), gb.prune()]
         return self.record(node, [a, b], vjp)
+
+    def _add_gradient(self, out: Series, node: Node, inp: Node, exponent, array: torch.Tensor, par_g: dict,
+                      par_other: dict) -> None:
+        """One term of the gradient of ``inp`` (``array``: the vjp summed over every dim the input was broadcast along).
+        A growing broadcast dim is a sum over n = base r coordinates of products g x other: with an even integrand a law
+        of large numbers, base * mean (one power of r per dim); with an odd one (exactly zero mean in the limit: the
+        output gradient and the other operand are independent mean-zero programs) its CLT fluctuation sqrt(n) x rms, a
+        random variable of the limit (the particles' sum scaled by sqrt(base / V) is the same Gaussian in law)."""
+        coef, power = self.layout.sum_factor(_broadcast_dims(node.axes, inp.axes))
+        parity = par_mul(par_g, par_other)
+        if power == 0:
+            out.add_term(exponent, array, parity)
+        elif odd_product(par_g, par_other):
+            out.add_term(exponent + Fraction(power, 2), array * math.sqrt(coef), par_generic(parity))
+        else:
+            out.add_term(exponent + power, array * coef, parity)
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
                name: str = "", linear: int | None = None) -> Node:

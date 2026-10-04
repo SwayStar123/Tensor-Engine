@@ -181,6 +181,44 @@ def test_a_size_changing_slice_is_not_executed():
     assert of(part.producer).run(part.producer, [torch.randn(2, 3, 6)], None, ctx).shape == (2, 3, 6)
 
 
+def test_a_slice_that_records_what_it_keeps_is_executed():
+    """A feature slice with ``select`` (the part of each feature dim it keeps, as fractions of the dim's size) is executed
+    as that slice, at any size of the dim; the frontend records it for `x[..., a:b]`, `split` and `chunk`."""
+    from fractions import Fraction
+    g = Graph()
+    a, b = g.dim("a", width=1), g.dim("b", width=1)
+    part = g.slice(g.input("x", a, encoding="dense"), (b,), "part", select={0: (Fraction(1, 4), Fraction(3, 4))})
+    sizes = {"a": 8, "b": 4}
+    ctx = type("Ctx", (), {"size": staticmethod(lambda d: sizes[d.name])})()
+    x = torch.randn(2, 3, 8)
+    assert torch.equal(of(part.producer).run(part.producer, [x], None, ctx), x[..., 2:6])
+    sizes.update(a=16, b=8)                                  # the same fraction at twice the width
+    y = torch.randn(2, 3, 16)
+    assert torch.equal(of(part.producer).run(part.producer, [y], None, ctx), y[..., 4:12])
+
+
+def test_the_frontend_records_the_part_a_slice_keeps():
+    import torch.nn as nn
+    from tensor_engine.frontend import trace
+
+    class Net(nn.Module):
+        def __init__(self, w):
+            super().__init__()
+            self.e, self.fused, self.mix, self.out = (nn.Embedding(32, w), nn.Linear(w, 3 * w, bias=False),
+                                                       nn.Linear(w, 24, bias=False), nn.Linear(w, 32, bias=False))
+            self.small = nn.Linear(4, 32, bias=False)
+
+        def forward(self, idx):
+            h = self.e(idx)
+            q, k, v = self.fused(h).chunk(3, dim=-1)
+            return self.out(q * k + v) + self.small(self.mix(h)[..., 8:12])
+
+    t = trace(lambda w: Net(w), lambda m: (torch.randint(0, 32, (2, 8)),), (16, 32), {"idx": "BT"})
+    from fractions import Fraction as F
+    kept = [op.attrs["select"] for op in t.graph.ops if op.kind == "reshape"]
+    assert kept == [{0: (F(0), F(1, 3))}, {0: (F(1, 3), F(2, 3))}, {0: (F(2, 3), F(1))}, {0: (F(1, 3), F(1, 2))}]
+
+
 def test_a_convolution_is_not_executed():
     """A conv is a linear map over (features x a fixed kernel window) at each spatial position; the executor has no
     spatial layout, so it refuses instead of contracting the kernel window with the positions axis."""
@@ -189,3 +227,23 @@ def test_a_convolution_is_not_executed():
     out = g.conv(g.input("x", g.dim("c"), encoding="dense"), g.dim("d", width=1), g.dim("k"), "conv")
     with pytest.raises(NotImplementedError, match="convolution"):
         of(out.producer).run(out.producer, [torch.randn(2, 3, 4)], torch.randn(5, 4, 3), None)
+
+
+def test_a_gain_over_a_leading_feature_dim_is_not_taken_for_a_suffix():
+    """A per-head gain on a (heads, features) tensor varies along the dim before the last: it is laid out by dim, not
+    broadcast from the right (which silently multiplied the wrong axis, or failed when the sizes differ)."""
+    g = Graph()
+    vocab, heads, feat = g.dim("vocab"), g.dim("heads", width=1), g.dim("feat")
+    x = g.linear(g.input("tokens", vocab), (heads, feat), "embed")
+    y = g.gain(x, "temp", (heads,))
+    g.loss(g.linear(g.norm(y, "ln", gain=False, over=(heads, feat)), vocab, "head"))
+    shape = Shape({"vocab": 8, "heads": 4, "feat": 3}, {"width": 1.0}, {})
+    d = derive_for(g, ADAM)
+    model = GraphModel(g, d, parameterize(d, ADAM), shape)
+    with torch.no_grad():
+        next(v for k, v in model.params.items() if k.startswith("temp")).copy_(torch.arange(1.0, 5.0))
+    (_,), rec = model(torch.randint(0, 8, (2, 5)), record=True)
+    before, after = rec[x.name][0], rec[y.name][0]
+    ratio = (after / before).mean(dim=(0, 1, 3))
+    assert torch.allclose(ratio / ratio[0], torch.arange(1.0, 5.0), atol=1e-5)
+    assert torch.allclose(after / before, ratio.view(1, 1, 4, 1).expand_as(after), atol=1e-5)

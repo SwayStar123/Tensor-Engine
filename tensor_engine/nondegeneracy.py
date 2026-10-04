@@ -48,8 +48,8 @@ from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 # =============================================================================================================
 
 # Row classes, easiest to witness first; the penalty of a row in the dual re-solve.
-PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "grown": 20,
-           "stream": 50}
+PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "noise": 10,
+           "grown": 20, "stream": 50}
 
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
 _STREAM = re.compile(r"^change of stream (.*)$")
@@ -256,6 +256,8 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
         if channel == "Dshared":
             return ("grown" if "mu" in kinds and changes else "update"), channel, owner, None
+        if channel.startswith("N"):                  # a fresh-per-step noise channel (`rules.NOISE_CHANNELS`)
+            return "noise", channel, owner, None
         return ("local" if channel == "Dlocal" else "prop"), channel, owner, None
     m = _STREAM.match(why)
     if m:
@@ -327,6 +329,8 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         elif channel in ("Dshared", "Dlocal", "Dprop"):
             c = channel[1:]
             phases = [c] + [p for p in emitted.get((id(op), c), []) if p != c]
+        elif channel is not None and channel.startswith("N"):
+            phases = [channel[1:]]                   # the noise channel's own delta rule (the op's noise terms)
         elif channel == "S":
             phases = list(solve.CHANNELS)
         elif cls == "requirement":       # a rule's own `require_le(x, 1)`: x is the bounded quantity

@@ -10,7 +10,7 @@ backward pass through it and the update rules acting on its parameters at once. 
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Graph, Mono
+from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 
 from .tp_checks import limit_vs_finite
 from .models import dropout_mlp
@@ -98,8 +98,11 @@ def test_delta_rule_limit():
     from tensor_engine.primitives.delta_rule import conformance_graph
     tokens, targets, inputs = data(positions=6, dense=8)
     base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs)
-    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4)
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, inputs=inputs, limit_seeds=6,
+                          finite_seeds=8)
+    # the read's entries share their few scalar scores (positions x heads of them): its sampling error is that of those
+    # (a step-2 error of 7% at six and eight seeds, 6-38% at two and three, over seeds and particle counts)
+    assert_matches(cmp, 32, names={"o", "merge", "beta", "decay", "q", "k"}, at_least=4, slack=0.12)
 
 
 def test_compressed_attention_limit():
@@ -155,7 +158,8 @@ def test_moe_limit(optimizer):
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}
     cmp = limit_vs_finite(moe_block("sqrt_softplus", shared_act="softplus"), optimizer, base, tokens, targets, 2)
-    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8)
+    # the routed sum picks k of N members per position: its sampling error is that of a few independent positions
+    assert_matches(cmp, 32, names={"scores", "gate", "glu", "W_down", "routed", "moe", "res"}, at_least=8, slack=0.08)
     assert_converges(cmp)
 
 
@@ -170,14 +174,26 @@ def test_grouped_stack_limit(optimizer):
     assert_matches(cmp, 32, at_least=6)
 
 
-@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
 def test_grouped_heads_limit(optimizer):
-    """Per-head matrices with the heads growing with the width (a growing group of fixed-size members: an explicit
-    array of the limit, per-member Muon over its fixed side)."""
+    """Per-head matrices with the heads growing with the width (Kimi's per-head projections): a broadcast stack with a
+    growing group is one Gaussian matrix with the group among its output dims; a batched one is block-diagonal with fixed
+    blocks, an explicit array of the limit."""
     tokens, targets, _ = data(positions=8)
-    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8}
-    cmp = limit_vs_finite(grouped_heads(), optimizer, base, tokens, targets, 2)
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
+    cmp = limit_vs_finite(grouped_heads(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
     assert_matches(cmp, 32, at_least=4)
+
+
+def test_per_member_orthogonalisation_of_a_growing_stack_is_refused():
+    """Muon on a broadcast stack with a growing group orthogonalises each member on its own, which is not the Gaussian
+    matrix's joint update: the limit refuses rather than run the wrong one (stated limitation)."""
+    from tensor_engine.tp.program import LimitModel
+    g = grouped_heads()
+    d = derive_for(g, MUON)
+    with pytest.raises(NotImplementedError, match="per-member orthogonalisation"):
+        LimitModel(g, d, parameterize(d, MUON), MUON, {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8,
+                                                      "merged": 16}, virtual=4)
 
 
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------

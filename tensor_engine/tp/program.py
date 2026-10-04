@@ -48,8 +48,9 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
-from .series import Scalar, Series, par_generic, source
+from .series import Saturated, Scalar, Series, par_generic, source
 from .tape import Layout, Node, Tape
+from .limits import Orthogonal
 from .updates import Hyper
 
 
@@ -120,6 +121,7 @@ class Trace:
     fluctuations: dict = field(default_factory=dict)
     issues: list = field(default_factory=list)
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
+    saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
 
 
 class GrownMatrix:
@@ -179,6 +181,7 @@ class GroupedMatrix:
 
     def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
                  gen: torch.Generator, dtype, sample: int):
+        self.out_dims = out_dims
         self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, scale, hyper, gen, dtype, sample)
                         for g in range(math.prod(layout.vsize(d) for d in group_dims))]
 
@@ -280,19 +283,26 @@ class LimitModel:
         p, h, init = op.param, self.hyper[op.param.name], self.init[op.param.name]
         shape = tuple(self.layout.vsize(d) for d in p.shape)
         axes = tuple(p.shape)
-        grows_out = any(self.layout.grows(d) for d in p.out_dims)
+        group = p.group_dims
+        group_grows = any(self.layout.grows(d) for d in group)
+        # a broadcast stack whose group grows is one Gaussian matrix with the group among its output dims (every member
+        # reads the same input); a stack of a fixed number of members is that many matrices; a batched stack with a
+        # growing group is block-diagonal with fixed blocks, an explicit array
+        stacked = bool(group) and group_grows and not op.attrs.get("batched")
+        out_dims = group + p.out_dims if stacked else p.out_dims
+        grows_out = any(self.layout.grows(d) for d in out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
-        if of(op).applies_matrix and grows_out and grows_in:
+        if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)
                 scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
-            if p.group_dims:
-                if any(self.layout.grows(d) for d in p.group_dims):
-                    raise NotImplementedError(f"{p.name}: a stack with a growing group and growing fans")
-                return GroupedMatrix(key, self.layout, p.group_dims, p.out_dims, p.in_dims, scale, h, self.gen,
-                                     self.dtype, self.sample)
-            return GrownMatrix(key, self.layout, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
+            if stacked and h.transform is not None and isinstance(h.transform.limit_rule(), Orthogonal):
+                raise NotImplementedError(f"{p.name}: per-member orthogonalisation of a stack with a growing group")
+            if group and not stacked:
+                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
+                                     self.sample)
+            return GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
         if init is None:
             return Node(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
@@ -408,7 +418,10 @@ class LimitModel:
         if not primitive.limit_masked and any(x.mask is not None for x in xs):
             raise NotImplementedError(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
                                       "op's limit does not read the mask")
-        out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
+        try:
+            out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
+        except Saturated as e:
+            raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}") from None
         key = (op.output.name, layer)
         if self._fluct_step == 0:
             self.init_values[key] = out.value
@@ -451,7 +464,7 @@ class LimitModel:
         """W x (or W^T x) of a weight whose two sides grow, recording its gradient factors for the update. A stack
         (`GroupedMatrix`) applies each member to the shared input or, ``batched``, to its own slice of it."""
         if isinstance(w, GroupedMatrix):
-            return self._grown_stack(w, x, out_dims, axes, name, bool(batched))
+            return self._grown_stack(w, x, axes, name, bool(batched))
         m = math.prod(x.shape[:2])
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
         out_shape = tuple(x.shape[:2]) + tuple(self.layout.vsize(d) for d in out_dims)
@@ -466,13 +479,13 @@ class LimitModel:
             return [back.map(lambda c: c.T.reshape(x.shape))]
         return self.tape.record(node, [x], vjp)
 
-    def _grown_stack(self, w: GroupedMatrix, x: Node, out_dims, axes, name, batched: bool) -> Node:
+    def _grown_stack(self, w: GroupedMatrix, x: Node, axes, name, batched: bool) -> Node:
         """y[g] = W[g] x (or x[g]) for the members of a stack: member g's columns are the positions' vectors of its
         input; its output and its input's gradient are placed in slot g of (batch x positions, G, features)."""
         members = len(w.members)
         m = math.prod(x.shape[:2])
-        n_out = math.prod(self.layout.vsize(d) for d in out_dims)
-        out_shape = tuple(x.shape[:2]) + (members,) + tuple(self.layout.vsize(d) for d in out_dims)
+        n_out = math.prod(self.layout.vsize(d) for d in w.out_dims)
+        out_shape = tuple(x.shape[:2]) + (members,) + tuple(self.layout.vsize(d) for d in w.out_dims)
 
         def columns(c, g):               # (m, [G,] in) -> (in, m): member g's input vectors
             return (c.reshape(m, members, -1)[:, g] if batched else c.reshape(m, -1)).T
@@ -587,7 +600,12 @@ class LimitModel:
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
         for t in range(steps + 1):
-            values = self.forward(tokens, step=t, inputs=inputs)
+            try:
+                values = self.forward(tokens, step=t, inputs=inputs)
+            except Saturated as e:       # the run left the regime of bounded maps: report it and stop
+                trace.issues.append(f"step {t}: {e}")
+                trace.saturated = t
+                break
             trace.values.append({k: v.value for k, v in values.items()})
             trace.masks.append({k: v.mask for k, v in values.items() if v.mask is not None})
             if t == steps:

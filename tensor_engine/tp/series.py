@@ -134,7 +134,8 @@ class Series:
         return self
 
     def flush(self, reference: float, rtol: float = 1e-10) -> "Series":
-        """Drop the orders whose largest entry is at most ``rtol`` times ``reference``: what an exact cancellation (a
+        """Drop the orders whose largest entry is at most ``rtol`` times ``reference`` (the leading order's scale of the
+        series the result was computed from; lower orders can be orders of magnitude larger): what an exact cancellation (a
         derivative that annihilates its input, e.g. a Sinkhorn projection's on column-constant gradients) leaves as
         rounding error, which a sign-like update (Adam) would otherwise normalise to O(1)."""
         self.terms = {e: t for e, t in self.terms.items() if float(t.coef.abs().max()) > rtol * reference}

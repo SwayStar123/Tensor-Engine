@@ -246,7 +246,7 @@ def _product(op, model, x, layer: int, name: str):
     axes = model.act_axes(op.output.dims)
     w = model.param(op, layer)
     if model.is_grown(w):
-        return model.grown(w, x, transpose, out_dims, axes, name, op.attrs.get("batched"))
+        return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))
     summed = tuple(d for d in in_dims if model.layout.grows(d))
     fn = model.fn(op)
 

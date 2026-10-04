@@ -202,7 +202,7 @@ class Route(Primitive):
         if len(values.axes) < 2 or values.axes[-2].dim != over:
             raise FrontendError(f"{node.name}: route's values must have shape (..., N, d) with N the scores' last axis")
         ks = builder.literal(node, 2, "k")
-        top = builder.factor(*(float(k) for k in ks))
+        top = builder.dim(*(int(k) for k in ks))         # a dim: the executed count k, and how it grows
         normalize = builder.literal(node, 3, "normalize", True)
         if len(set(normalize)) != 1:
             raise FrontendError(f"{node.name}: normalize differs between builds")
