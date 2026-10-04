@@ -17,6 +17,8 @@ f_p = <v, W_O A_p/√n>/n, loss Σ_p (f_p − y_p)²/2, SGD with learning rate �
 Round 6 (T2 part B):
   * `test_step2_closed_form`: the exact second-step score of the limit calculus (`attention_step2_closed_form`, algebra
     checked in Lean) against the Monte Carlo of the limit row map and finite-width runs (3 seeds);
+  * `test_step2_finite_width_bias_is_order_one_over_n`: the finite-width mean of the step-2 score is the closed form up
+    to an O(1/n) correction (the 9-15% gap of the 3-seed run was sampling noise, per-seed sd ~ 5/sqrt(n));
   * `test_unit_gauge_step2`: the unit-scaled-scores variant (the `unit_scores` puzzle): the same formulas with the
     non-uniform P predict the finite-width second-step scores per seed; with the muP lr instead of the compensated one the
     scores move far more;
@@ -568,6 +570,31 @@ def test_step2_closed_form():
     assert abs(closed_form(1 / 3, 1.0, 1.0)["score2"][1, 0]) < 1e-12        # (1 - 3 eta / 2) y_1 = (3 eta / 2) y_0
 
 
+def test_step2_finite_width_bias_is_order_one_over_n():
+    """The 9-15% gap of `experiments/attn_step2.py` (3 seeds) is sampling noise: the per-seed standard deviation of
+    score_2(1, 0) is ~5 / sqrt(n) (eta = 1), so three seeds at n = 4096 have a standard error of ~0.04. The mean over many
+    seeds is the closed form up to an O(1/n) correction: measured (experiments/attn_step2_gap.py, 3000 seeds per width,
+    32..256) bias = +(3.1 +- 0.4) / n at eta = 1, which the step-0 output f_0 - y (the limit takes f_0 = 0) causes, and
+    no significant bias at n >= 512 (200 seeds, 4096 and 8192 included). Here: n = 128 and 256, 600 seeds each."""
+    from experiments.attn_step2_gap import closed_form, step2_score
+    cf = closed_form(1.0)["score2"]
+    means, sds, ses = [], [], []
+    for n in (128, 256):
+        vals = np.array([step2_score(n, 1000 + s, 1.0) for s in range(600)])
+        means.append(vals.mean())
+        sds.append(vals.std(ddof=1))
+        ses.append(vals.std(ddof=1) / math.sqrt(len(vals)))
+        # the mean is the closed form up to the O(1/n) finite-width term (measured coefficient 3.1; allow twice that)
+        assert abs(vals.mean() - cf) < 3 * ses[-1] + 6.0 / n, (n, vals.mean(), cf, ses[-1])
+    # far below the gap of experiments/attn_step2.py (0.08-0.13) at either width, and pooled
+    assert abs(means[1] - cf) < 0.05 and abs(means[0] - cf) < 0.07, (means, cf)
+    w = 1.0 / np.square(ses)
+    assert abs(np.dot(w, np.array(means) - cf) / w.sum()) < 0.04
+    # the fluctuation, not the bias, is what 3 seeds see: sd ~ n^(-1/2), with sd sqrt(n) ~ 5
+    assert 1.2 < sds[0] / sds[1] < 1.7, sds
+    assert all(4.0 < sd * math.sqrt(n) < 6.5 for sd, n in zip(sds, (128, 256))), sds
+
+
 def test_unit_gauge_step2():
     """The `unit_scores` puzzle in the Lean network: with unit-scaled scores (multiplier 1/sqrt n) and the compensated lr
     on W_Q, W_K (eta instead of eta n: abc-symmetry m_u^2 lr_u = m^2 lr) the change of the scores at step 2 is the same
@@ -641,10 +668,44 @@ def test_adam_first_step_regimes():
     assert eps_large < 0.05 * sign_large                                                  # far below the sign regime
 
 
+def test_rowmap_oracle_gram_table_and_step2():
+    """The exact limit row map (every G-var a linear form in the Gaussian row) gives the closed form and the Gram table
+    that the Lean proof of `attention_step2_limit` establishes (round 7, T14 A)."""
+    from experiments.attn_rowmap_oracle import run
+    pm = np.array([[1.0, 0.0], [0.5, 0.5]])
+    mm = pm @ pm.T
+    for eta, y in ((0.37, (0.8, -0.55)), (0.5, (1.0, 1.0)), (1.0, (0.7, -0.4))):
+        prog, m, z, _, _ = run(eta=eta, y=y)
+        idx = prog.idx
+
+        def gt(a, b):
+            return float(z[idx[a]] @ z[idx[b]])
+        cf = 1.5 * eta ** 2 * y[0] * ((1 - 1.5 * eta) * y[1] - 1.5 * eta * y[0])
+        assert abs(m[("sc", 2, 1, 0)] - cf) < 1e-12 and abs(m[("sc", 2, 1, 1)] + cf) < 1e-12
+        assert abs(m[("sc", 2, 0, 0)]) < 1e-12 and abs(m[("sc", 2, 0, 1)]) < 1e-12
+        dl0 = [m[("fm", 0, p)] - y[p] for p in range(2)]
+        dl1 = [m[("fm", 1, p)] - y[p] for p in range(2)]
+        for p in range(2):
+            assert abs(m[("fm", 0, p)]) < 1e-12 and abs(gt(("rd",), ("fo", 0, p))) < 1e-12
+            assert abs(gt(("rd",), ("fo", 1, p)) + eta * sum(mm[p, q] * dl0[q] for q in range(2))) < 1e-12
+            for q in range(2):
+                assert abs(gt(("fo", 0, q), ("fo", 1, p)) - mm[q, p]) < 1e-12
+                assert abs(gt(("bo", 0, p), ("fv", q))) < 1e-12
+                assert abs(gt(("bo", 1, p), ("fv", q))
+                           + eta * dl1[p] * sum(dl0[r] * pm[r, q] for r in range(2))) < 1e-12
+                assert abs(gt(("bo", 1, p), ("bo", 0, q)) - dl0[q] * dl1[p]) < 1e-12
+
+
 def test_round6_claims_say_what_they_do_not_prove():
     from tensor_engine.claims import attention_limit
     assert set(attention_limit.CLAIMS) >= {ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP}
-    assert "NOT a theorem about" in ATTENTION_STEP2_CLOSED_FORM.statement and "attnMomStar" in ATTENTION_STEP2_CLOSED_FORM.statement
+    # round 7 (T14 A): the closed form is only the polynomial algebra; that it is the limit moment is its own claim
+    from tensor_engine.claims.attention_limit import ATTENTION_STEP2_LIMIT
+    assert ATTENTION_STEP2_LIMIT in attention_limit.CLAIMS
+    assert "only" in ATTENTION_STEP2_CLOSED_FORM.statement and "attention_step2_limit" in ATTENTION_STEP2_CLOSED_FORM.statement
+    for needle in ("y_0 != 0", "converges in probability", "no finite-width rate"):
+        assert needle in ATTENTION_STEP2_LIMIT.statement, needle
+    assert "attnMomStar" in ATTENTION_STEP2_LIMIT.lean_identity and "-3 / 16" in ATTENTION_STEP2_LIMIT.lean_identity
     assert "does not extend" in ATTENTION_ADAM_FIRST_STEP.statement
     for c in (ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP):
         assert c.terms == () and c.lean_identity.strip()
