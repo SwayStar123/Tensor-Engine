@@ -236,9 +236,22 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - what exactly it bounds (executed values or the model's decomposition; almost surely or on an event);
       - which hypotheses could fail at Gaussian init;
       - whether the witness is nondegenerate.
-   4. **Formalization map.** For each Lean area, which engine computation or stated assumption it verifies, through
-      which bridge (claims, rule model, differential test, TP comparison). Areas that verify nothing the engine uses
-      are labelled research. Input to the maintenance pass (P0.9).
+   4. ~~Formalization map~~ (done 2026-10-04: `docs/formalization_map.md`, `tools/formalization_map.py`; regenerate after
+      formal changes, ~20 min; `docs/done.md`, findings 2026-10-04 "Noise-scale claim ... (PR #3)"). Headlines: single-source
+      7% of the hand-written lines (26% of the claims), rule model 27% (tied by a sampled differential test, not proved),
+      engine-related 33%, research 34%. Open, from the map:
+      - **(a)** give `tensor_engine/tp/` a claims bridge: the limit calculator reads its rules from the Limits /
+        Programs / limit-area claims. The TP bridge is 0% today; this would move most of the research share (~40k
+        lines) to TP;
+      - **(b)** route the cited trained-network theorems (3.4% cited only) through the rules they justify, or
+        through the rule model;
+      - **(c)** count certificate bridges (Solver's 7.9k generated lines, Coefficients) in the map: tests already tie
+        them to engine outputs;
+      - **(d)** tighten the formalization map's rule-model test to require a rule-model function, not just its data
+        types: today a theorem counts when its statement mentions any constant of the model's modules (`Exp`, the
+        claim table), which is generous;
+      - **(e)** the flags: 30 stated assumptions with no discharging theorem, 2 primitives that read no claim
+        (`stream`, `stop_gradient`), 27 areas none of whose claims an engine computation reads.
    5. **Rule-model drift** (2026-10-03, T5). `rules.forward` now adds a grown-part change term for a pretrained random
       weight (a weight with sigma, no mu and a grown part: a live update of the grown size with the input unchanged). The
       Lean rule model (`Rules/Model.lean`, `Proofs/RuleCheck/{Forward,Lower}.lean`: `forward_linear_init_*`) has no such
@@ -433,11 +446,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       calculus mapping B / B_noise to each transform's lr rule (SGD linear below the crossover, sign / Adam / Muon
       ~ √B). That would replace the detector heuristics and the free level.
     - **Formal side:**
-      1. **Now (cheap):** a claim in the schedules area for McCandlish et al.'s quadratic-model result, which
-         `sde.py`'s noise / signal regime boundary then reads. For one SGD step on a local quadratic,
-         E[ΔL] = −ε|G|² + (ε²/2)(GᵀHG + tr(HΣ)/B), so ε* = ε_max / (1 + B_noise/B) and
-         ΔL* = ΔL_max / (1 + B_noise/B), with B_noise = tr(HΣ)/(GᵀHG). With constant B_noise, the steps / examples
-         hyperbola (S/S_min − 1)(E/E_min − 1) = 1. State the assumptions: local quadratic, B_noise constant, SGD.
+      1. ~~A claim in the schedules area for McCandlish et al.'s quadratic-model result, which `sde.py`'s noise /
+         signal regime boundary then reads~~ (done 2026-10-04: claim `gradient_noise_scale`; `sde.regime` /
+         `TrainingScale.measured` derive the regime from a measured B_noise; `docs/done.md`). It covers SGD on a local
+         quadratic; a metric-weighted B_noise for Adam is an unproved extension (item 2). The measurement itself (the
+         two-micro-batch estimator above) is still the GPU item.
       2. **Only if hypotheses 1-2 hold on GPU:** the per-transform version through the calculus. The lr-vs-B law
          for sign / Adam / Muon (scale-invariant updates, ~√B), stated with each transform's exponents, so a
          measured B_noise sets each optimizer's lr.
@@ -508,8 +521,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - norm backward's radial over-estimate.
 15. Validate the final-norm epsilon finding (large width; low priority) and the batch/token epsilon
     disagreement with Complete(d)P (B and D grown together).
-16. Weight-decay principle: derive it (equilibrium radius = init scale) rather than hardcode
-    lr·wd invariant; validate with a wd-transfer sweep.
+16. **Weight-decay principle.** Theory done (2026-10-04: claim `weight_decay_equilibrium`, `parameterize(decay_radius=...)`;
+    `docs/done.md`). The default reading "update" reproduces the old lr·wd invariant by arithmetic; only "init" carries
+    the equilibrium-radius principle. Open: the **wd-transfer GPU experiment** (spec in findings 2026-10-04 "Noise-scale
+    claim ... (PR #3)", section C: widths 128-1024, arms update / init / no wd, 3 seeds). It validates a prediction (does
+    the tuned wd transfer under each reading?), it does not choose or fit a constant. **Default-reading decision,
+    recorded:** the default stays "update" until it runs; if "init" transfers and "update" drifts, flip the default (one
+    line in `parameterize`, regenerate the golden dumps), otherwise record that the fixed timescale is the principle.
 17. Input norm types (one-hot vs dense RMS) in the IR, with operator norms per layer from them. The
     executor's base constant is fixed; the engine side still assumes O(1) inputs. Vocab as a scaling
     axis; the u-muP vs muS embedding-lr question.
@@ -538,7 +556,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - TorchLean's bound-propagation soundness as the template for rule-level verification (P0.2);
   - its layer specs to replace `formal/.../Ops*.lean` once its API settles (or vendor files).
   First step: a scratch-directory spike checking that FloatLib (then TorchLean) builds as a dependency
-  of `formal/` on this machine.
+  of `formal/` on this machine. Done 2026-10-04 (findings "Noise-scale claim ... (PR #3)", part E): **FloatLib builds**
+  against Lean 4.34.1 / Mathlib v4.34.1 (4178 jobs, no warnings), so it can be added to `formal/lakefile.toml` when
+  P0.3 needs certified intervals. **TorchLean does not build natively on this Windows machine** (its `dynlibs` C
+  library needs a `cc` that Lake finds); it needs Linux / WSL: re-run the spike there with `lake build NN`, which may
+  also hit `warningAsError` deprecations on v4.34.1.
 
 - **Primitive hook review** (at the frontier merge). `frontier-arch` adds base-class hooks: `copy_axes`,
   `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
@@ -547,7 +569,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). Need a theory that includes
     the long horizon, or online estimation of a few per-group scalars.
-19. **Codegen**: emit a patched `nn.Module` + param groups directly.
+19. ~~Codegen~~ (done 2026-10-04: `tensor_engine/codegen.py`, `docs/done.md`). Plain torch param groups only;
+    `EngineOptimizer` update configs (sphere, transform objects) stay with the engine and `generate(optimizer=...)`
+    rejects them.
+19a. **The frontend never applies the derived factors of `free` modules** (found by codegen, 2026-10-04). `Traced`
+    covers only `frontend.multiplier` markers, so a user of `trace(free=...)` applies the factor by hand;
+    codegen's `apply_factors` does. Fix in the frontend (`Traced` applies the factors itself), so codegen and the
+    traced model agree by construction.
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread: derived from the gradient covariance's spectral decay (2026-10-03, T7: `Rotated(decay=...)`,
     `gradient_spectrum`; spread = clip(2 (1 − a), 0, 1), asymptotic: over a 4x range of widths the apparent spread is a

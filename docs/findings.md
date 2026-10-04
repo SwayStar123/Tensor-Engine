@@ -25,6 +25,15 @@ before they are relied on.
 - **Formal verification** (`docs/formalization.md`). About 1,500 Lean theorems, using only propext /
   Classical.choice / Quot.sound; the scan enforces it.
   - **Rules from claims:** the rules compute from single-source claims.
+  - **What the Lean verifies** (`formalization_map.md`, 2026-10-04): of the hand-written lines, 7% are single-source
+    claims the engine reads (26% of the claims), 27% are the rule model and the theorems about it, 33% in all are
+    engine-related, 34% research. The rule-model share is tied to `rules.py` by a sampled differential test, not
+    proved, and its classification by statement evidence is generous.
+  - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim; `sde.regime` derives the noise / signal
+    regime from it. A metric-weighted B_noise for Adam is an unproved extension.
+  - **Weight decay:** one equilibrium-radius principle gives the batch / duration wd and the sphere's no-wd. The
+    default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
+    wd-transfer test (open) validates a prediction, not a constant.
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
     kinds. A coverage gate lists the 14 frontier kinds and 3 activations that are not modelled yet. One known
     rule-branch drift exists (pretrained random weights, cloud task T5).
@@ -114,6 +123,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 **2026-10-04**
 
+- [Noise-scale claim, weight-decay principle, codegen, formalization map (PR #3)](findings_log.md#2026-10-04--noise-scale-claim-weight-decay-principle-codegen-formalization-map-pr-3)
 - [Attention, coefficients and the rule model, strengthened (cloud task T14, five parts)](findings_log.md#2026-10-04--attention-coefficients-and-the-rule-model-strengthened-cloud-task-t14-five-parts)
 
 **2026-10-03**

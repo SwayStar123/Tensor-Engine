@@ -1,5 +1,10 @@
 # Formalization checklist
 
+What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, TP, cited, research), is
+in the generated [`formalization_map.md`](formalization_map.md) (2026-10-04: single-source 7% of the hand-written lines,
+rule model 27% by a sampled differential test, engine-related 33%, research 34%). This file says what is proved; the map
+says what the proofs are for.
+
 Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
 material"):
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
@@ -200,6 +205,16 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
   probability ≤ exp(−4.5 D_eff/D) per check (e^−4.5 ≈ 0.011 for equal variances), D_eff the executed statistic's
   participation ratio (HyperP D_eff/D ≈ 0.82–0.86); Chebyshev upper tail for misses. These assume an unbiased reference;
   the measured −0.44% calibration bias dominates (engine finding 4)
+- [x] gradient noise scale (2026-10-04, PR #3; `Proofs/SchedulesNoise.lean`): `gradient_noise_scale_identity_holds` (one
+  minibatch SGD step on a quadratic: the exact expected change, the unique minimiser ε* = ε_max/(1 + B_noise/B) and its
+  minimum, the steps / examples hyperbola with its limits) and `gradient_noise_scale_scaling_holds` (the denominator
+  within a factor 2 of max(1, B_noise/B)). SGD on a local quadratic only; Adam's metric-weighted B_noise is not claimed.
+  `sde.regime` / `TrainingScale.measured` read it
+- [x] weight decay equilibrium (2026-10-04, PR #3; `Proofs/SchedulesWd.lean`): `weight_decay_equilibrium_identity_holds` (the
+  exact norm recursion of coupled decay with orthogonal constant-norm updates, its limit, the decay that places the
+  equilibrium at a given radius with its two-sided bound, and the sphere lr-rescaling identity) and
+  `weight_decay_equilibrium_scaling_holds`. Assumes ⟨W, u⟩ = 0 and constant |u| (stated in the claim). `Optimizer.weight_decay`
+  and `sde_weight_decay` read it
 - Round 6 candidates (T6; nothing new proved, no claim added or changed, `sde.py` untouched; all elementary, none started):
   - [ ] the exact finite-size noise cost of polynomial averaging: Σ_s w_{s,T}² = ((r+1)² / (2r+1)) / T up to the rising-factorial
     correction (builds on `polynomial_average_power_law`; r natural);
