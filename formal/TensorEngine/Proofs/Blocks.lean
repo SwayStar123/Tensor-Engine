@@ -22,6 +22,7 @@ import TensorEngine.Proofs.Blocks.MqaG
 import TensorEngine.Proofs.Blocks.RandStream
 import TensorEngine.Proofs.Blocks.TrainExec
 import TensorEngine.Proofs.Blocks.TrainWit2
+import TensorEngine.Proofs.Blocks.TrainAllExec
 
 open MeasureTheory ProbabilityTheory
 
@@ -102,6 +103,14 @@ theorem block_train_exec_identity_holds : block_train_exec_identity := by
 theorem block_train_limit_identity_holds : block_train_limit_identity := by
   intro S dh T τ η ys hdh
   exact Blocks.train_exec_limit hdh T τ η ys
+
+theorem block_train_all_one_identity_holds : block_train_all_one_identity := by
+  intro S dh τ η ys hdh
+  obtain ⟨h1, h2, h3⟩ := Blocks.train_all_exec_limit S dh τ η ys hdh
+  refine ⟨fun m Wd hm => ⟨(Blocks.all_exec_moments hm).2, fun j => ?_⟩, h1, h2, h3⟩
+  rw [(Blocks.all_exec_moments hm).2]
+  exact Blocks.all_exec_state hm _ (fun p => Blocks.aExMom_f S dh τ η ys hdh Wd 2 p) (Blocks.aExMom_R S dh τ η ys hdh Wd 2)
+    (fun p' p => Blocks.aExMom_G1 S dh τ η ys hdh Wd p' p) j
 
 theorem block_train_witness_identity_holds : block_train_witness_identity := by
   intro S dh T hdh hS hSd τ η ys

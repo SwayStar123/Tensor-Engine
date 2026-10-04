@@ -55,7 +55,7 @@ from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
                                   BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_MOMENTS, BLOCK_MQA, BLOCK_RESAMPLE_LAW,
-                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
+                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
                                   BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -64,7 +64,7 @@ torch.set_num_threads(1)
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
-       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
+       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_WITNESS,
        BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
 
 
@@ -687,6 +687,151 @@ def test_training_limit_numeric_and_nondegenerate():
     lim = ((eta * gv[:, S - 1, 0]) ** 2).mean().item()
     assert lim > 1e-3
     assert np.mean(vals) == pytest.approx(lim, rel=0.2)
+
+
+def test_training_witness_attention_moves():
+    """`Blocks.twit_attn_positive`: on the witness (deterministic orthogonal stream), one SGD step moves the attention weight
+    of the last query on key 0 by Theta(1): the finite-width head average of (w1 - w0)^2 matches the Monte Carlo of its
+    limit (rows iid N(0, 1), f* = 0 so lambda = -y*), which is clearly positive; and the probe formula of
+    `Blocks.twAttnStat_at` (queries 0, k_0 = v_0 = u = e_0: delta = eta tau^2 y* (S-1)/S^2) is checked on the executed ops."""
+    S, dh, tau, eta = 3, 3, 1.2, 0.9
+    ys = torch.tensor([0.4, -0.7, 1.1], dtype=D)
+    g = gen(83)
+    vals = []
+    for _ in range(5):
+        m = 500
+        n = m * dh
+        x = torch.zeros(S, m, dh, dtype=D)
+        for p in range(S):
+            x[p, :, p] = math.sqrt(dh)
+        x = x.reshape(S, n)
+        _, _, ex = _executed_training(S, dh, m, tau, eta, ys, 1, g, stream=x)
+
+        def last_w(st):
+            sc = torch.einsum("jc,kjc->jk", st["q"][0, S - 1], st["k"][0]) * tau
+            return torch.softmax(sc, dim=-1)[:, 0]
+        vals.append(((last_w(ex[1]) - last_w(ex[0])) ** 2).mean().item())
+    N = 100000
+    rows = {nm: torch.randn(N, S, dh, generator=gen(20 + i), dtype=D) for i, nm in enumerate("qkv")}
+    ru = torch.randn(N, dh, generator=gen(24), dtype=D)
+    mask = torch.ones(S, S, dtype=torch.bool).tril()
+
+    def head(q, k, v):
+        sc = torch.einsum("npc,nqc->npq", q, k) * tau
+        pm = torch.softmax(sc.masked_fill(~mask, float("-inf")), dim=-1)
+        return torch.einsum("npq,nqc->npc", pm, v), pm
+    q0, k0, v0 = (rows[c].clone().requires_grad_(True) for c in "qkv")
+    o, pm0 = head(q0, k0, v0)
+    go = (0.0 - ys)[None, :, None] * ru[:, None, :]
+    gq, gk, gv = torch.autograd.grad(o, (q0, k0, v0), grad_outputs=go)
+    q1, k1 = rows["q"] - eta * gq, rows["k"] - eta * gk                       # identity stream Gram
+    w1 = torch.softmax(torch.einsum("nc,nqc->nq", q1[:, S - 1], k1) * tau, dim=-1)[:, 0]
+    lim = ((w1 - pm0[:, S - 1, 0].detach()) ** 2).mean().item()
+    assert lim > 1e-3
+    assert np.mean(vals) == pytest.approx(lim, rel=0.2)
+    # the probe point of `twAttnStat_at`
+    q = torch.zeros(1, S, dh, dtype=D, requires_grad=True)
+    k = torch.zeros(1, S, dh, dtype=D)
+    k[0, 0, 0] = 1.0
+    k.requires_grad_(True)
+    v = torch.zeros(1, S, dh, dtype=D)
+    v[0, 0, 0] = 1.0
+    v.requires_grad_(True)
+    u = torch.zeros(dh, dtype=D)
+    u[0] = 1.0
+    o, _ = head(q, k, v)
+    gq, gk, _ = torch.autograd.grad(o, (q, k, v), grad_outputs=(0.0 - ys)[None, :, None] * u[None, None, :])
+    q1, k1 = q - eta * gq, k - eta * gk
+    w1 = torch.softmax(torch.einsum("c,qc->q", q1[0, S - 1], k1[0]) * tau, dim=-1)[0].item()
+    delta = eta * tau ** 2 * ys[S - 1].item() * (S - 1) / S ** 2
+    assert w1 == pytest.approx(math.exp(delta) / (math.exp(delta) + S - 1), rel=1e-12)
+    assert torch.allclose(k1, k)                                               # zero queries: the keys do not move
+
+
+def _head_np(q, k, v, tau, S):
+    """One head per block: q, k, v of shape (S, m, dh) -> output (S, m, dh) (executed causal softmax attention)."""
+    sc = torch.einsum("pjc,qjc->jpq", q, k) * tau
+    mask = torch.ones(S, S, dtype=torch.bool).tril()
+    pm = torch.softmax(sc.masked_fill(~mask, float("-inf")), dim=-1)
+    return torch.einsum("jpq,qjc->pjc", pm, v)
+
+
+@pytest.mark.parametrize("S,dh,m", [(2, 2, 5), (3, 2, 4)])
+def test_train_all_one_program_is_executed_step(S, dh, m):
+    """`block_train_all_one`: one SGD step with EVERY parameter trained (embeddings E_p and readout R on the basis input,
+    W_Q, W_K, W_V, W_O; learning rate eta n, torch autograd) equals the program's state formulas (`Blocks.aSt1`): the
+    stream step as lambda_p A_p + sum_p'' lambda_p'' (B + C) of transposed uses on moment-free per-head vectors, the
+    projections of those sources, the cross Gram G01 and u1 = u - eta sum lambda W_O^T y / sqrt(n) - eta <r, r1>_n sum
+    lambda o, to 1e-9 at finite width."""
+    g = gen(90 + S)
+    tau, eta = 1.1, 0.7
+    ys = torch.tensor([0.5, -0.8, 0.3][:S], dtype=D)
+    n = m * dh
+    b = torch.zeros(m, dh, dtype=D)
+    b[:, 0] = math.sqrt(dh)
+    b = b.reshape(n)
+    E = [torch.randn(n, n, generator=g, dtype=D).requires_grad_(True) for _ in range(S)]
+    R, Q, K, V, O = (torch.randn(n, n, generator=g, dtype=D).requires_grad_(True) for _ in range(5))
+    params = E + [R, Q, K, V, O]
+    init = [t.detach().clone() for t in params]
+
+    def forward(E, R, Q, K, V, O):
+        x = torch.stack([e @ b for e in E]) / math.sqrt(n)
+        r = R @ b / math.sqrt(n)
+        q, k, v = (x @ W.T / math.sqrt(n) for W in (Q, K, V))
+        o = _head_np(q.reshape(S, m, dh), k.reshape(S, m, dh), v.reshape(S, m, dh), tau, S).reshape(S, n)
+        y = o @ O.T / math.sqrt(n)
+        f = y @ r / n
+        return x, r, q, k, v, o, y, f
+    x, r, q, k, v, o, y, f = forward(E, R, Q, K, V, O)
+    loss = 0.5 * ((f - ys) ** 2).sum()
+    grads = torch.autograd.grad(loss, params)
+    with torch.no_grad():
+        new = [t - eta * n * gr for t, gr in zip(params, grads)]
+        E1, (R1, Q1, K1, V1, O1) = new[:S], new[S:]
+        x1, r1, q1, k1, v1, _, _, _ = forward(E1, R1, Q1, K1, V1, O1)
+        u1 = O1.T @ r1 / math.sqrt(n)
+    # the program
+    with torch.no_grad():
+        Q0, K0, V0, O0 = init[S + 1:]
+        lam = (f - ys).detach()
+        u = (O0.T @ r.detach() / math.sqrt(n)).reshape(m, dh)
+    qb, kb, vb = (t.detach().reshape(S, m, dh).clone().requires_grad_(True) for t in (q, k, v))
+    ob = _head_np(qb, kb, vb, tau, S)
+    hq = torch.autograd.grad(ob, qb, grad_outputs=u[None].expand(S, m, dh), retain_graph=True)[0]
+    hk, hv = [], []
+    for pp in range(S):
+        go = torch.zeros(S, m, dh, dtype=D)
+        go[pp] = u
+        dk, dv = torch.autograd.grad(ob, (kb, vb), grad_outputs=go, retain_graph=True)
+        hk.append(dk)
+        hv.append(dv)
+    with torch.no_grad():
+        A = hq.reshape(S, n) @ Q0 / math.sqrt(n)                                  # W_Q^T hq_p / sqrt(n)
+        B = [hk[pp].reshape(S, n) @ K0 / math.sqrt(n) for pp in range(S)]
+        C = [hv[pp].reshape(S, n) @ V0 / math.sqrt(n) for pp in range(S)]
+
+        def comb(Ap, Bp, Cp):
+            return lam[:, None] * Ap + sum(lam[pp] * (Bp[pp] + Cp[pp]) for pp in range(S))
+        x0 = x.detach()
+        x1f = x0 - eta * comb(A, B, C)
+        G01 = x0 @ x1f.T / n                                                         # G01[p', p] = <x_p', x1_p>_n
+        gq = lam[:, None] * hq.reshape(S, n)
+        gk = sum(lam[pp] * hk[pp].reshape(S, n) for pp in range(S))
+        gv = sum(lam[pp] * hv[pp].reshape(S, n) for pp in range(S))
+        outs = []
+        for W, gz, z0 in ((Q0, gq, q), (K0, gk, k), (V0, gv, v)):
+            proj = comb(A @ W.T / math.sqrt(n), [Bp @ W.T / math.sqrt(n) for Bp in B],
+                        [Cp @ W.T / math.sqrt(n) for Cp in C])
+            outs.append(z0.detach() - eta * proj - eta * G01.T @ gz)
+        rr1 = (r.detach() @ r.detach()) / n - eta * (lam * f.detach()).sum()
+        oty = y.detach() @ O0 / math.sqrt(n)                                       # W_O^T y_p / sqrt(n)
+        u1f = u.reshape(n) - eta * (lam[:, None] * oty).sum(0) - eta * rr1 * (lam[:, None] * o.detach()).sum(0)
+    assert torch.allclose(x1f, x1, rtol=1e-9, atol=1e-10)
+    for out, ex in zip(outs, (q1, k1, v1)):
+        assert torch.allclose(out, ex, rtol=1e-9, atol=1e-10)
+    assert torch.allclose(u1f, u1, rtol=1e-9, atol=1e-10)
+    assert (x1 - x0).abs().max() > 1e-3 and (u1 - u.reshape(n)).abs().max() > 1e-3   # the step moves stream and readout
 
 
 # ---------------------------------------------------------------------------------------------------------------------

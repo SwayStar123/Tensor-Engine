@@ -23,7 +23,8 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.At
                 "TensorEngine.Proofs.Blocks.TrainWit", "TensorEngine.Proofs.Blocks.MoeGroup",
                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
                 "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream",
-                "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2")
+                "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2",
+                "TensorEngine.Proofs.Blocks.TrainAllExec")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -559,6 +560,61 @@ BLOCK_TRAIN_LIMIT = Claim(
 """,
 )
 
+BLOCK_TRAIN_ALL_ONE = Claim(
+    name="block_train_all_one",
+    used_by=("validation (tests/test_claims_blocks.py::test_train_all_one_program_is_executed_step): one SGD step of "
+             "an attention layer at fixed head_dim with EVERY parameter trained (stream / embedding, readout, W_Q, W_K, "
+             "W_V, W_O), the Ż terms of the trained stream included; complements `block_train_limit` (T steps, stream and "
+             "readout frozen)"),
+    statement=("The executed network (`Blocks.aStep`, `Proofs/Blocks/TrainAllExec.lean`): width n = m dh, H = m heads of "
+               "FIXED head_dim dh, S positions with distinct tokens; stream x_p = `Ops.linear` (1/√n) E_p b and readout "
+               "r = `Ops.linear` (1/√n) R b (E_p, R dense n x n iid N(0, 1), b the basis input √dh e_0 per block, so x_p, r "
+               "are iid N(0, 1) vectors), W_Q, W_K, W_V, W_O dense n x n, per-head causal softmax attention (`headOut`), "
+               "y_p = W_O o_p/√n, f_p = <r, y_p>_n, loss Σ_p (f_p − y*_p)²/2, the executed backward maps (∂L/∂x_p = Σ_Z "
+               "`Ops.linearT` Z ∂L/∂z_p/√n, ∂L/∂r = Σ_p λ_p y_p/n, ...) and SGD with learning rate η n on EVERY parameter "
+               "(the embeddings and the readout included). The reuse of a matrix on a moment-dependent vector (W_Q applied "
+               "to the trained stream x¹_p, W_Oᵀ to the trained readout r¹) is removed by EXACT linearity: the head backward "
+               "is linear in its incoming gradient and the query gradient at p reads only position p's incoming gradient "
+               "(`Blocks.headDQ_unit`, `headDK_decomp`, `headDV_decomp`), so n ∂L/∂x_p = λ_p A_p + Σ_p'' λ_p'' (B^(p'')_p + "
+               "C^(p'')_p) with A_p = W_Qᵀ hq_p/√n, B = W_Kᵀ hk/√n, C = W_Vᵀ hv/√n of MOMENT-FREE per-head vectors "
+               "(`Blocks.aBX_eq`), and W_Q x¹_p = W_Q x_p − η (the same combination of W_Q A_p, W_Q B, W_Q C), "
+               "u¹ = W_O,1ᵀ r¹/√n = u − η Σ_p λ_p W_Oᵀ y_p/√n − η <r, r¹>_n Σ_p λ_p o_p (`Blocks.aQ_step`, `aU_step`): the "
+               "Ż terms W_Q W_Qᵀ hq_p/n, W_Oᵀ W_O o_p/n are instructions of a moment-free block program (`Blocks.allSpec`, "
+               "10 S + 2 + 8 S² instructions), and the moment coefficients (λ_p = f⁰_p − y*_p, the stream Gram, <r, r>_n, the "
+               "cross Gram G⁰¹_p'p = <x_p', x¹_p>_n) are a two-level moment recursion (`Blocks.aPsi`). EXACT identity "
+               "(every width m > 0, every weight value): the program's moments are the executed ones "
+               "(`Blocks.all_exec_moments`) and `Blocks.aSt1` at head j's block rows is the executed per-head state after "
+               "the step (`Blocks.all_exec_state`: stream, queries, keys, values at the stream, W_O,1ᵀ r¹/√n). LIMIT "
+               "(`Blocks.train_all_exec_limit`): the head average of every pseudo-Lipschitz statistic of the executed "
+               "per-head state after the step, the executed outputs f⁰_p before and f¹_p after the step converge in "
+               "probability to the master theorem's limits; no rank, pivot or nondegeneracy hypothesis. NOT covered: T ≥ 2 "
+               "steps with a trained stream (the backward of step 1 needs W_Qᵀ δq¹ with δq¹ a NONLINEAR function of the "
+               "moments λ⁰ through the softmax, so the reuse can no longer be linearised; the available moment-reading "
+               "master theorems need rank stability (`block_master_theorem`) or mean-square stability, which fails for the "
+               "cubic head backward k·(u·v)·w); repeated tokens (x_p = x_p'); no Lean nondegeneracy witness for this "
+               "program (the frozen-stream witness `block_train_witness` covers the Q, K, V, O part)."),
+    terms=(),
+    lean_identity="""
+∀ (S dh : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh),
+  (∀ (m : ℕ) (Wd : Blocks.DIdx (Blocks.allSpec S dh τ hdh) m → ℝ), 0 < m →
+    Blocks.aMomSeq S dh τ η ys hdh 2 m Wd = Blocks.aExMom S dh τ η ys hdh Wd 2 ∧
+    ∀ j : Fin m, Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomSeq S dh τ η ys hdh 2 m Wd)
+        (Blocks.bvars (Blocks.allSpec S dh τ hdh) m Wd (Blocks.aK S) j))
+      = Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hdh Wd) j) ∧
+  (∀ (g : (Fin (S * dh + S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g →
+    Blocks.BCvP (Blocks.allSpec S dh τ hdh)
+      (fun m W => (∑ j, g (Blocks.aVec S dh (Blocks.aState S dh m (Blocks.aW1 S dh τ η ys hdh W) j))) / m)
+      (Blocks.blockLimit (Blocks.allSpec S dh τ hdh) (Blocks.aK S)
+        (fun r => g (Blocks.aVec S dh (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hdh 2) r)))))) ∧
+  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hdh) (fun m W => Blocks.aF S dh m τ (Blocks.aW0 S dh τ hdh W) p)
+    (Blocks.aMomLim S dh τ η ys hdh 2 ⟨p, by simp only [Blocks.aN]; omega⟩)) ∧
+  (∀ p : Fin S, Blocks.BCvP (Blocks.allSpec S dh τ hdh)
+    (fun m W => Blocks.aF S dh m τ (Blocks.aW1 S dh τ η ys hdh W) p)
+    (Blocks.blockLimit (Blocks.allSpec S dh τ hdh) (Blocks.aK S)
+      (fun r => Blocks.aOutStat S dh τ p (Blocks.aSt1 S dh τ η ys (Blocks.joint (Blocks.aMomLim S dh τ η ys hdh 2) r)))))
+""",
+)
+
 BLOCK_TRAIN_WITNESS = Claim(
     name="block_train_witness",
     used_by=("validation (tests/test_claims_blocks.py::test_training_limit_numeric_and_nondegenerate, "
@@ -847,7 +903,7 @@ BLOCK_CLASS_ZDOT_EXPANSION = Claim(
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
-                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
+                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_WITNESS,
                              BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
@@ -868,7 +924,9 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.train_limit", "Blocks.exec_state", "Blocks.exec_moments", "Blocks.eF_eq", "Blocks.lin_step", "Blocks.eU_step",
     "Blocks.headDQ_smul", "Blocks.ts_row_x", "Blocks.ts_row_proj", "Blocks.ts_row_u", "Blocks.train_exec_limit",
     "Blocks.integral_odd_zero", "Blocks.twMom1_f0", "Blocks.twAttnStat_at", "Blocks.twit_attn_positive",
-    "Blocks.twit_value_positive",
+    "Blocks.twit_value_positive", "Blocks.train_all_program_limit", "Blocks.all_exec_state", "Blocks.all_exec_moments",
+    "Blocks.aBX_eq", "Blocks.aQ_step", "Blocks.aU_step", "Blocks.aX_step", "Blocks.aRo_step", "Blocks.headDQ_unit",
+    "Blocks.headDK_decomp", "Blocks.headDV_decomp", "Blocks.allSpec_blockPL", "Blocks.ar_Z", "Blocks.ar_B",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

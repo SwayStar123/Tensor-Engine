@@ -455,6 +455,10 @@ def BLOCK_SOFTMAX_WEIGHTS : Claim :=
 def BLOCK_SQUARE_CASE : Claim :=
   { name := "block_square_case", terms := [], constants := [] }
 
+/-- `block_train_all_one` -/
+def BLOCK_TRAIN_ALL_ONE : Claim :=
+  { name := "block_train_all_one", terms := [], constants := [] }
+
 /-- `block_train_exec` -/
 def BLOCK_TRAIN_EXEC : Claim :=
   { name := "block_train_exec", terms := [], constants := [] }
