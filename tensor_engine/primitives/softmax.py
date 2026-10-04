@@ -15,7 +15,7 @@ class Softmax(Primitive):
     kind = "softmax"
     assumes = (SPREAD_ATTENTION,)
 
-    claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
+    claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE", "SOFTMAX_BACKWARD_SECOND_MOMENT")
 
     builders = ("softmax",)
 

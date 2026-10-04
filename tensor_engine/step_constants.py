@@ -32,13 +32,14 @@ against the gradient (Adam is its sign at step 1).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Callable, Mapping, Sequence
 
 import numpy as np
 
 from . import constants
-from .claims import STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN
+from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS,
+                     STEP_NORM_MEAN)
 
 
 def sign_mean() -> float:
@@ -217,25 +218,12 @@ class GradientLaw:
         return self.stored_std * math.sqrt(self.numel)
 
     def grad_l1(self) -> float:
-        """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
-        `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
-        Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
-        energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
-        whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
-        and sqrt(K) for a constant input; a lookup's inputs are the given counts and the roots carry the signals' law
-        (`sum_root`; claim `step_gain_gaussian`)."""
-        k, d, x = abs(self.multiplier), self.delta, self.x
-        columns = sum(c.count * c.root for c in self.columns)
-        if x is None:
-            return self.rows * k * sign_mean() * d.rms * columns
-        if self.uses == 1:
-            return self.rows * k * d.abs * columns
-        nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
-        return self.rows * self.cols * k * sign_mean() * d.rms * x.rms * gamma_root_var(self.uses, nu)
+        """E ||G||_1 = the sign step's expected gain (`expected_l1`)."""
+        return expected_l1(self)
 
     def grad_f2(self) -> float:
-        """E ||G||_F^2 = m k^2 sigma^2 Sum_j E X_j (claim `step_gain_gaussian`)."""
-        return self.rows * self.multiplier ** 2 * self.delta_ms * sum(c.count * c.energy for c in self.columns)
+        """E ||G||_F^2 = SGD's expected gain (`expected_f2`)."""
+        return expected_f2(self)
 
     def active_cols(self) -> float:
         """The number of input columns that are not identically zero."""
@@ -244,6 +232,41 @@ class GradientLaw:
     def nonzero(self) -> float:
         """The number of entries of G that are not identically zero (columns with no use have none)."""
         return self.rows * self.active_cols()
+
+
+def sign_function_space(rows: float, sigma: float, ell: Sequence[float], v: int) -> tuple[float, float]:
+    """The mean and second moment of a sign step's change of logit ``v`` per unit of the step's input factor (claim
+    `step_function_space_sign`): Jacobian entries i.i.d. N(0, sigma^2) from ``rows`` outputs to the logits, loss gradient ``ell``:
+    E D_v = m sqrt(2/pi) sigma l_v / |l| and E D_v^2 = m (m - 1) (2/pi) sigma^2 l_v^2 / |l|^2 + m sigma^2."""
+    c = STEP_FUNCTION_SPACE_SIGN.value("sign_mean")
+    norm_sq = sum(x * x for x in ell)
+    mean = rows * c * sigma * ell[v] / math.sqrt(norm_sq)
+    return mean, rows * (rows - 1) * c ** 2 * sigma ** 2 * ell[v] ** 2 / norm_sq + rows * sigma ** 2
+
+
+def expected_l1(law: GradientLaw) -> float:
+    """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
+    `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
+    Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
+    energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
+    whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
+    and sqrt(K) for a constant input; a lookup's inputs are the given counts and the roots carry the signals' law
+    (`sum_root`; claim `step_gain_gaussian`)."""
+    k, d, x = abs(law.multiplier), law.delta, law.x
+    c = STEP_GAIN_GAUSSIAN.value("sign_mean")
+    columns = sum(col.count * col.root for col in law.columns)
+    if x is None:
+        return law.rows * k * c * d.rms * columns
+    if law.uses == 1:
+        return law.rows * k * d.abs * columns
+    nu = max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)
+    return law.rows * law.cols * k * c * d.rms * x.rms * gamma_root_var(law.uses, nu)
+
+
+def expected_f2(law: GradientLaw) -> float:
+    """E ||G||_F^2 = m k^2 sigma^2 Sum_j E X_j (claim `step_gain_gaussian`, part 4: uncorrelated uses; the constant 1 of
+    this second moment has nothing to read)."""
+    return law.rows * law.multiplier ** 2 * law.delta_ms * sum(c.count * c.energy for c in law.columns)
 
 
 @dataclass(frozen=True)
@@ -309,9 +332,8 @@ class StepContext:
 # ----- the transforms' first steps ------------------------------------------------------------------------------------
 
 def ns_iterate(steps: int, t: float) -> float:
-    """p^steps(t): Muon's executed quintic (claim `step_first_order_gain` states its coefficients) applied ``steps`` times."""
-    from .claims.step_constants import NS_COEFFICIENTS
-    a, b, c = (float(x) for x in NS_COEFFICIENTS)
+    """p^steps(t): Muon's executed quintic (the coefficients of claim `step_first_order_gain`) applied ``steps`` times."""
+    a, b, c = (float(STEP_FIRST_ORDER_GAIN.value(name)) for name in ("ns_a", "ns_b", "ns_c"))
     for _ in range(steps):
         t = a * t + b * t ** 3 + c * t ** 5
     return t
@@ -342,11 +364,6 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     s = s * (frob / np.linalg.norm(s))
     p = np.array([ns_iterate(steps, float(t)) for t in s / frob])
     return StepResponse(float(np.sum(s * p)), math.sqrt(float(np.sum(p ** 2))))
-
-
-def default_first_step(transform, law: GradientLaw) -> StepResponse:
-    """Dispatch of `Transform.first_step`'s default: a transform that has no first-step rule says so."""
-    raise NotImplementedError(f"first-step coefficients of transform {transform}")
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
@@ -399,7 +416,7 @@ class ParamStep:
 class StepConstants:
     """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
     ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (loss summed over positions, averaged
-    over the batch), ``classes`` the logits V, ``probability_energy`` E sum_v p_v^2."""
+    over the batch), ``classes`` the logits V."""
     params: dict[tuple[str, int], ParamStep]
     forward: dict[str, list[Stat]] = field(default_factory=dict)
     backward: dict[str, list[float]] = field(default_factory=dict)
@@ -407,7 +424,6 @@ class StepConstants:
     batch: int = 1
     seq_len: int = 1
     classes: int = 1
-    probability_energy: float = 0.0
 
     @property
     def uses(self) -> float:
@@ -422,37 +438,28 @@ class StepConstants:
 
     def function_space(self, names=None) -> dict[str, float]:
         """The function-space step of the parameters ``names`` stepped together, per unit base lr, over the K uses and V logits
-        of the batch: ``aligned`` = gain / ||loss gradient|| (the part along -dL/df: exact to first order), ``rms`` = the RMS of
-        the whole change over uses and logits (aligned plus the incoherent parts of independent parameters,
-        `ParamStep.incoherent`), ``curvature`` = Q, the loss's second-order coefficient (1/2) Q eta^2 of the step
-        (the softmax Hessian at the predicted logits, trace (1 - E|p|^2) / V per logit, on the whole change), and ``greedy_lr`` =
-        gain / Q, the lr that minimises the quadratic model of the loss along the step."""
+        of the batch. ``gain``: the first-order loss decrease. ``aligned`` = gain / ||dL/df||: the part of the change of the logits
+        along -dL/df (exact to first order, `first_step_descent`; validated). ``rms``: the RMS of the whole change over uses
+        and logits, from the aligned part and the incoherent parts of the parameters (`ParamStep.incoherent`: independent
+        uses; a LOWER bound where the uses are correlated, which they are across positions and for repeated inputs: measured
+        up to 3x low for matrices that feed attention or are fed by repeated tokens, 0.9 for the readout and the vector
+        parameters)."""
         params = self._selected(names)
         k, v = self.uses, self.classes
         gain = sum(p.gain for p in params)
-        grad_sq = k * v * self.loss_gradient_ms                          # ||dL/df||^2 over the batch (per unit |l|^2 scaling)
+        grad_sq = k * v * self.loss_gradient_ms                          # ||dL/df||^2 over the batch
         aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
-        incoherent = k * sum(p.incoherent(v) for p in params)
-        total = aligned_sq + incoherent
-        hessian = (1.0 - self.probability_energy) / v                   # E tr H / V: the loss's curvature per unit |df|^2
-        curvature = hessian * total
-        return dict(gain=gain, aligned=gain / math.sqrt(grad_sq) if grad_sq else 0.0,
-                    rms=math.sqrt(total / (k * v)), curvature=curvature,
-                    greedy_lr=gain / curvature if curvature else float("inf"))
+        total = aligned_sq + k * sum(p.incoherent(v) for p in params)
+        return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(total / (k * v)))
 
     def group_constants(self, groups: Mapping[str, Sequence[str]], reference: str, by: str = "gain") -> dict[str, float]:
-        """The lr multiplier of each group (relative to ``reference``) under a criterion on its function-space step
-        (`function_space`): ``by="gain"``: equal aligned step (m_g = gain_ref / gain_g); ``"rms"``: equal RMS step
-        (the inverse ratio of the RMS steps); ``"greedy"``: each group at the lr that minimises its own quadratic model
-        (the ratio of the greedy lrs)."""
+        """The lr multiplier of each group (relative to ``reference``) that equalises the groups' function-space steps:
+        ``by="gain"``: the aligned step, m_g = gain_ref / gain_g (a group with twice the gain gets half the lr); ``"rms"``:
+        the RMS step (`function_space`, a lower bound)."""
         fs = {g: self.function_space(set(names)) for g, names in groups.items()}
-        if by == "gain":
-            return {g: fs[reference]["gain"] / fs[g]["gain"] for g in fs}
-        if by == "rms":
-            return {g: fs[reference]["rms"] / fs[g]["rms"] for g in fs}
-        if by == "greedy":
-            return {g: fs[g]["greedy_lr"] / fs[reference]["greedy_lr"] for g in fs}
-        raise ValueError(f"unknown criterion {by!r}: gain, rms or greedy")
+        if by not in ("gain", "rms"):
+            raise ValueError(f"unknown criterion {by!r}: gain or rms")
+        return {g: fs[reference][by] / fs[g][by] for g in fs}
 
 
 def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_probs: Sequence[float] | None = None,
@@ -465,7 +472,6 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
 
     from .primitives import of
     from .torch_model import param_groups
-    from . import torch_ops as ops
 
     graph = model.graph
     ctx = _replace(model.ctx, seq_len=seq_len, notes={})
@@ -495,13 +501,12 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
     grads: list[list[Stat]] = [[] for _ in instances]
-    loss_ms, classes, energy = 0.0, 0, 0.0
+    loss_ms, classes = 0.0, 0
     for t in graph.loss_inputs:
         if classes:
             raise NotImplementedError("first-step coefficients of a graph with several loss inputs")
         classes = ctx.numel(t.dims)
         ms = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms) / batch ** 2
-        energy = ms * batch ** 2 * classes - 1.0 + 2.0 / classes
         # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
         grads[state[t]].append(_loss_stat(classes, ms, batch))
         loss_ms = ms
@@ -532,7 +537,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  transform.action_ratio(law))
-    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, energy)
+    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes)
 
 
 def _loss_stat(classes: int, ms: float, batch: int) -> Stat:
@@ -557,6 +562,6 @@ def _total(parts: list[Stat]) -> Stat:
 def _input_stat(t, ctx) -> Stat:
     """A graph input's statistics: its encoding's moments (`torch_ops.ENCODINGS`); a one-hot input has one entry of size 1
     per position (mean absolute value 1 over that entry)."""
-    from . import torch_ops as ops
-    rms, rho = ops.ENCODINGS[t.encoding].moments(ctx.numel(t.dims), None)
+    from .torch_ops import ENCODINGS
+    rms, rho = ENCODINGS[t.encoding].moments(ctx.numel(t.dims), None)
     return Stat(rms, rho, rms, 1.0)

@@ -328,7 +328,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     model = GraphModel(graph, d, rules, shape).double()
     T = seq
     from .torch_ops import ENCODINGS
-    inputs, tokens = {}, {}
+    inputs = {}
     for t in (t for t in graph.tensors.values() if t.producer is None):
         enc = ENCODINGS[t.encoding]
         size = shape.size(graph, t.dims[0].name)

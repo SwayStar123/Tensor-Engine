@@ -214,8 +214,9 @@ class Linear(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import GradientLaw, StepRule, dense_columns, gaussian
-        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None:
-            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied) or convolutional use")
+        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
+                                      "grouped use")
         ctx, p, x = sc.ctx, op.param, xs[0]
         factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
         rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))

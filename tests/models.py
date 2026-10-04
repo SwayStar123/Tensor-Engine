@@ -323,3 +323,27 @@ def prenorm_tanh_stack(alpha) -> Graph:
     b = g.linear(g.act(g.norm(h, "ln", gain=False), "tanh", name="a"), n, "W")
     g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-Fraction(alpha))), d_out, "v"))
     return g
+
+
+def gpt(n_layers: int = 2) -> Graph:
+    """The nanoGPT block of `tests.torch_models.GPT` in the engine's own graph language (executable by `GraphModel`; the
+    traced graph's fused c_attn is sliced, which the executor does not run): a learned token embedding and position table
+    (lookups), LayerNorm as a gain norm plus a bias, q / k / v / output projections with biases, scores with a derived
+    scale (1/sqrt(head_dim) at the base shape, as sdpa's default), a gelu MLP, a bias-free head. Width grows the number of
+    heads at a fixed head size, d_model and d_ff."""
+    g = Graph()
+    vocab, ctx = g.dim("vocab"), g.dim("ctx")
+    d, heads, head_dim, d_ff = g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim"), g.dim("d_ff", width=1)
+    x = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
+              g.linear(g.input("positions", ctx, encoding="position_index"), d, "wpe"), "embed")
+    for i in range(n_layers):
+        a = g.bias(g.norm(x, f"ln1_{i}"), f"ln1_b{i}")
+        q, k, v = (g.bias(g.linear(a, (heads, head_dim), f"W_{c}{i}"), f"b_{c}{i}") for c in "qkv")
+        scores = g.contract(q, k, over=head_dim, name=f"scores{i}", scale=None, free_axes=("width",))
+        o = g.attend(g.softmax(scores, f"probs{i}"), v, f"attn{i}")
+        x = g.add(x, g.bias(g.linear(g.reshape(o, (d,), f"merge{i}"), d, f"W_o{i}"), f"b_o{i}"), f"res_attn{i}")
+        m = g.bias(g.norm(x, f"ln2_{i}"), f"ln2_b{i}")
+        u = g.act(g.bias(g.linear(m, d_ff, f"W_up{i}"), f"b_up{i}"), "gelu", name=f"act{i}")
+        x = g.add(x, g.bias(g.linear(u, d, f"W_down{i}"), f"b_down{i}"), f"res_mlp{i}")
+    g.loss(g.linear(g.bias(g.norm(x, "ln_f"), "ln_f_b"), vocab, "head"))
+    return g

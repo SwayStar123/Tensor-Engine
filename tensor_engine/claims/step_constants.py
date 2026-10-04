@@ -48,8 +48,8 @@ AREA = "StepConstants"
 LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates", "TensorEngine.OpsReal.Attention", "TensorEngine.Proofs.AdamPositions.Defs",
                 "TensorEngine.Proofs.AdamPositions.General", "TensorEngine.Proofs.AdamPositions.Structure")
 
-# Muon's executed quintic (`torch_optim.orthogonalise`), the coefficients of claims.NEWTON_SCHULZ_SPECTRAL
-NS_COEFFICIENTS = (Fraction(34445, 10000), Fraction(-47750, 10000), Fraction(20315, 10000))
+# Muon's executed quintic (`torch_optim.orthogonalise`), the coefficients of claims.NEWTON_SCHULZ_SPECTRAL (the Lean text
+# of `step_first_order_gain` spells them as the decimals 3.4445, -4.7750, 2.0315; a test ties both to the executed constants)
 # the iterate p^5(1) lies in this enclosure (proved in `step_first_order_gain`; the value is 0.69643640946975...)
 NS_FIVE_STEPS_ENCLOSURE = (Fraction(69643, 100000), Fraction(69644, 100000))
 
@@ -137,7 +137,8 @@ STEP_FIRST_ORDER_GAIN = ConstClaim(
 (({k_ns_lo} : ℝ) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ∧
   (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ≤ {k_ns_hi})
 """,
-    constants=(("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
+    constants=(("ns_a", Fraction(34445, 10000)), ("ns_b", Fraction(-47750, 10000)), ("ns_c", Fraction(20315, 10000)),
+               ("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
 )
 
 STEP_GAIN_GAUSSIAN = ConstClaim(

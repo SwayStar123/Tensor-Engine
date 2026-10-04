@@ -46,6 +46,7 @@ from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matr
 
 if TYPE_CHECKING:
     from .solve import ParamResult
+    from .step_constants import StepResponse
 
 
 class Optimizer:

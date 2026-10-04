@@ -48,7 +48,7 @@ def _module_label(module: ModuleType) -> str:
 def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
     ``primitives.linear.Linear.forward``)."""
-    from . import calculus, claims, rules
+    from . import calculus, claims, rules, step_constants
     from .claims.core import Claim
     from .primitives import PRIMITIVES
     names = {name for name, value in vars(claims).items() if isinstance(value, Claim)}
@@ -73,6 +73,8 @@ def readers() -> dict[str, tuple[str, ...]]:
             found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
     for name, fn in _functions(rules):
         scan(f"rules.{name}", fn)
+    for name, fn in _functions(step_constants):
+        scan(f"step_constants.{name}", fn)
     transform_modules = {}           # the transforms' modules (calculus, and those defining transforms of their own)
     for cls in calculus._TRANSFORMS:
         module = inspect.getmodule(cls)

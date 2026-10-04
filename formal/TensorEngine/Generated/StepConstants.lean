@@ -13,7 +13,8 @@ open MeasureTheory ProbabilityTheory
 namespace TensorEngine
 
 /-- The Gaussian atoms of a first step. For S ~ N(0, v) (v > 0, `gaussianReal 0 v`): E|S| = sqrt(2/pi) sqrt(v) (the constant of a sign step: the first-order gain of sign descent on a Gaussian gradient entry of variance v), E S^2 = v, E[S sign S] = E|S|, and sign(S)^2 = 1 almost surely (a Gaussian has no atom at 0), so a sign step has mean square exactly 1. The constant is the single object `SIGN_MEAN` of this module: the Lean text and the engine's value come from it.
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the sign step's constant E|Z| = sqrt(2/pi). -/
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the sign step's constant E|Z| = sqrt(2/pi).
+    Read by (generated): step_constants.sign_mean. -/
 def step_gaussian_atoms_identity : Prop :=
   (∀ v : NNReal, v ≠ 0 → ∫ z, |z| ∂(gaussianReal 0 v) = (Real.sqrt (2 / Real.pi)) * Real.sqrt v) ∧
   (∀ v : NNReal, ∫ z, z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ)) ∧
@@ -21,7 +22,8 @@ def step_gaussian_atoms_identity : Prop :=
   (∀ v : NNReal, v ≠ 0 → ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
 
 /-- The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so this IS the function-space step of the update along the loss. (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 ||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0. (3) Muon, `steps` Newton-Schulz iterations at damping eps >= 0, delta != 0, x != 0, k != 0: G has the one singular value s = |k| ||delta||_2 ||x||_2, the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so <G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, `newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the normalisation removes at eps = 0.)
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `Identity`, `Elementwise` and `Orthogonal` `first_step` (the gain <G, T(G)> and the step size ||T(G)||_F). -/
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `Identity`, `Elementwise` and `Orthogonal` `first_step` (the gain <G, T(G)> and the step size ||T(G)||_F).
+    Read by (generated): step_constants.ns_iterate. -/
 def step_first_order_gain_identity : Prop :=
   (∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
     (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
@@ -43,7 +45,8 @@ def step_first_order_gain_identity : Prop :=
     (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ≤ ((17411 : ℝ) / 25000))
 
 /-- Expected first-order gains for Gaussian backward signals and the forward values as given. A weight (m outputs, n inputs, fused multiplier k) used at K positions u has the summed gradient G_ij = k Sum_u delta_ui x_uj. Model: delta_ui = sigma Z_iu with Z_i = (Z_iu)_u standard Gaussian noise (the K positions' backward signals at output i independent N(0, sigma^2): positions are independent uses of equal strength), the forward values x_uj fixed (the batch's actual values, or one-hot for a lookup). Then, exactly, for every m, K, n, x: (1) G_ij is a linear functional of Z_i, so E|G_ij| = sqrt(2/pi) |k| sigma ||x_.j||_2, with ||x_.j||_2^2 = X_j = Sum_u x_uj^2 the column energy (a dense input: K times its mean square; a one-hot lookup: the number of uses of that row); (2) E G_ij^2 = k^2 sigma^2 X_j; (3) E ||G||_1 = m sqrt(2/pi) |k| sigma Sum_j sqrt(X_j) = the sign step's expected gain (`step_first_order_gain`: <G, sign G> = ||G||_1); (4) E ||G||_F^2 = m k^2 sigma^2 Sum_j X_j = SGD's. So the sign step's gain grows like the square root of the column energy and SGD's like the energy itself: with K positions the sign gain is sqrt(K) (not K) times the one-use value, and a lookup table's sign gain is sum over rows of sqrt(uses of the row). Approximations of the use in a network (not of this identity): the backward signals of different positions are independent Gaussians, independent of the forward values.
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected gain of a weight used at K positions (`Elementwise.first_step`, `Identity.first_step`). -/
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected gain of a weight used at K positions (`Elementwise.first_step`, `Identity.first_step`).
+    Read by (generated): step_constants.expected_l1. -/
 def step_gain_gaussian_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m K n : ℕ) (k σ : ℝ) (Z : Fin m → Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ),
@@ -56,7 +59,8 @@ def step_gain_gaussian_identity : Prop :=
     (∫ ω, ∑ i, ∑ j, (k * ∑ u, (σ * Z i u ω) * x u j) ^ 2 = m * (k ^ 2 * σ ^ 2) * ∑ j, ∑ u, x u j ^ 2)
 
 /-- The sign step from the logits' side. A weight's m outputs have Jacobian entries J_wi = sigma Z_iw to V logits (Z_i = (Z_iw)_w standard Gaussian noise, independent over the outputs i; sigma > 0: the Tensor Programs init of the backward map), the loss gradient on the logits is l in R^V with |l|^2 = Sum_w l_w^2 != 0, so the backward signal of output i is delta_i = Sum_w l_w J_wi, and a sign step moves the logit v by (the input side's factor c0 times) D_v = Sum_i J_vi sign(delta_i). Exactly, for every m, V: E D_v = m sqrt(2/pi) sigma l_v / |l| and E D_v^2 = m (m - 1) (2/pi) sigma^2 l_v^2 / |l|^2 + m sigma^2, so the step's function-space change is the aligned part m sqrt(2/pi) sigma l_v/|l| (a vector along l of norm m sqrt(2/pi) sigma, which is E||delta||_1 / |l|: the first-order gain over the loss gradient's norm) plus an independent incoherent part of variance m sigma^2 (1 - (2/pi) l_v^2/|l|^2) per logit that does not move the loss to first order. The aligned part dominates the incoherent one when m (2/pi) >> V (the logits are fewer than the outputs, in units of the step's coherence); at V = 256 and m = 128 the incoherent part is larger. This is `positions_sign_action` with the roles of the K positions and the logits exchanged (A = sigma I_V, g = l, q = v). Also Sum_v l_v E D_v = m sqrt(2/pi) sigma |l|, the aligned gain.
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the aligned and incoherent parts of a sign step's function-space change; the check that the first-order gain is the whole aligned part. -/
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the aligned and incoherent parts of a sign step's function-space change; the check that the first-order gain is the whole aligned part.
+    Read by (generated): step_constants.sign_function_space. -/
 def step_function_space_sign_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V),
@@ -70,7 +74,8 @@ def step_function_space_sign_identity : Prop :=
         = m * ((Real.sqrt (2 / Real.pi)) * σ * Real.sqrt (∑ w, l w ^ 2)))
 
 /-- The mean of the Euclidean norm of K iid Gaussian inputs, which a sign step's gain on a dense layer reads (`step_gain_gaussian` with random x): E||x|| <= |sigma| sqrt(K) (Jensen, E||x||^2 = K sigma^2), with equality up to the chi mean sigma sqrt(2) Gamma((K+1)/2) / Gamma(K/2) = sigma sqrt(K) (1 - 1/(4K) + ...); at K = 1 it is exactly sqrt(2/pi) |sigma| (`step_gaussian_atoms`). Only the Jensen bound and the K = 1 value are proved; the Gamma form is the classical chi distribution, used by the engine as a closed form (its asymptote sigma sqrt(K) is the CLT reading: a sum of K independent products of Gaussians is Gaussian).
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected input norm of a weight used at K positions with Gaussian inputs. -/
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the expected input norm of a weight used at K positions with Gaussian inputs.
+    Read by (generated): step_constants.chi_mean. -/
 def step_norm_mean_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
@@ -78,7 +83,8 @@ def step_norm_mean_identity : Prop :=
     (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * (Real.sqrt (2 / Real.pi)))
 
 /-- The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated, mean zero, second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in expectation. The identity takes P as fixed (deterministic): the weights' dependence on the scores, which the engine averages over the assumed score law by quadrature, is not part of it.
-    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients). -/
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients).
+    Read by (generated): primitives.softmax.Softmax. -/
 def softmax_backward_second_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
