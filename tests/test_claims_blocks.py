@@ -15,6 +15,13 @@ scan); this file validates what they say against executed torch programs, the TP
   * `test_attention_witness_matches_limit`: `Blocks.attnWit`: m heads of fixed head_dim, two positions, deterministic
     orthogonal inputs; the executed head average of (w − 1/2)² equals the one-head Gaussian expectation (and the
     per-head Gaussian rows are iid N(0, 1)), positive for τ ≠ 0 and 0 for τ = 0 (the theorem's hypothesis τ ≠ 0 is sharp);
+  * `test_mqa_random_limit`: multi-query attention (one shared key head, fixed head_dim, m query heads): the executed head
+    average equals the Gaussian one-head expectation AT THE REALISED KEYS (`block_mqa_conditional_limit`, within the
+    Chebyshev rate), and varies across key realisations by a Θ(1) amount, so no deterministic limit exists;
+  * `test_backward_program_is_the_gradient`: the instruction structure of `Blocks.backSpec` (W_Oᵀ on the layer output, the
+    per-head backward ops on the blocks, W_Qᵀ / W_Kᵀ / W_Vᵀ of the per-head gradients, summed over the group for the
+    shared keys and values) reproduces torch autograd's gradient at the stream, for MHA and GQA;
+    `test_backward_head_average_converges`: the head average of squared backward vectors stabilises as m grows;
   * `test_gqa_shared_keys`: grouped-query attention with a fixed group size g = 2, S = 2, iid stream vectors: the executed
     group average of (w_0 − 1/2)² (w_1 − 1/2)² of the two heads sharing a key head equals the one-group Gaussian
     expectation and differs from the multi-head (independent heads) prediction (E (w − 1/2)²)²;
@@ -31,8 +38,9 @@ import pytest
 import torch
 
 from tensor_engine import Mono, torch_ops
-from tensor_engine.claims import (BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS, BLOCK_EMBEDDING_EXACT,
-                                  BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS, BLOCK_MOMENTS,
+from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
+                                  BLOCK_EMBEDDING_EXACT,
+                                  BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS, BLOCK_MOMENTS, BLOCK_MQA,
                                   BLOCK_RESAMPLE_LAW, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -40,7 +48,8 @@ from tensor_engine.tp.gaussian import GaussianMatrix
 torch.set_num_threads(1)
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
-       BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS)
+       BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
+       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -276,3 +285,135 @@ def test_tp_limit_with_expansion_matches_finite_width(opt, lr):
         lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
         fin = math.sqrt(sum(rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins) / 3)
         assert abs(fin / lim - 1) < 0.08, (key, fin, lim)
+
+
+def _mqa_run(dh, m, tau, g):
+    """Executed multi-query layer (the Lean witness): dense query matrix, ONE shared key readout (dh x m dh), two positions
+    with the orthogonal inputs sqrt(dh) e_p per block; returns the head average of (w - 1/2)^2 and the keys."""
+    n = m * dh
+    x = torch.zeros(2, m, dh, dtype=D)
+    for p in range(2):
+        x[p, :, p] = math.sqrt(dh)
+    x = x.reshape(2, n)
+    wq = torch.randn(n, n, generator=g, dtype=D)
+    wk = torch.randn(dh, n, generator=g, dtype=D)
+    q = (x @ wq.T / math.sqrt(n)).reshape(1, 2, m, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(1, 2, 1, dh).expand(1, 2, m, dh)       # the same keys for every head
+    w = _head_weights(q, k.contiguous(), tau)[0, 1, 0, :]
+    return ((w - 0.5) ** 2).mean().item(), k[0, :, 0, :]
+
+
+def _mqa_conditional_limit(keys, tau, count, g):
+    """E over one head's query row at fixed keys (Monte Carlo): the proved conditional limit."""
+    q = torch.randn(count, 2, keys.shape[1], generator=g, dtype=D)
+    s = torch.einsum("bc,kc->bk", q[:, 1], keys) * tau
+    w = torch.softmax(s, dim=-1)[:, 0]
+    return ((w - 0.5) ** 2).mean().item()
+
+
+def test_mqa_random_limit():
+    dh, m, tau = 3, 400, 1.5
+    g = gen(41)
+    avgs, limits = [], []
+    for _ in range(40):
+        avg, keys = _mqa_run(dh, m, tau, g)
+        avgs.append(avg)
+        limits.append(_mqa_conditional_limit(keys, tau, 200000, g))
+    avgs, limits = np.array(avgs), np.array(limits)
+    # (1) the executed average is the conditional limit at its own keys, at the Chebyshev scale 1/sqrt(m)
+    assert np.abs(avgs - limits).max() < 0.02
+    assert np.abs(avgs - limits).mean() < 0.01
+    # (2) the conditional limit varies with the keys by a Theta(1) amount: there is no deterministic limit
+    assert limits.std() > 0.02
+    assert avgs.std() > 0.02
+    assert avgs.std() == pytest.approx(limits.std(), rel=0.35)
+    # tau = 0: all weights exactly 1/2 whatever the keys
+    avg0, _ = _mqa_run(dh, m, 0.0, g)
+    assert avg0 < 1e-30
+
+
+@pytest.mark.parametrize("opt_name, lr", [("sgd", 0.5), ("adam", 0.02)])
+def test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim(opt_name, lr):
+    """The engine's exponents for a transformer layer whose head COUNT grows (head_dim fixed: the regime of
+    `block_attention_heads`) against the TP limit's orders: every compared quantity agrees (no engine/limit
+    disagreement), including the softmax weights (spread over the keys, O(1) score range: SPREAD_ATTENTION)."""
+    from tensor_engine import ADAM, SGD, derive_for, parameterize
+    from tensor_engine.tp.compare import compare
+    from tests.tp_models import attention_graph
+    opt = {"sgd": SGD, "adam": ADAM}[opt_name]
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 4}
+    g = torch.Generator().manual_seed(5)
+    tokens, targets = torch.randint(0, 16, (2, 4), generator=g), torch.randint(0, 16, (2, 4), generator=g)
+    graph = attention_graph(scale_heads=True)
+    d = derive_for(graph, opt)
+    rows = compare(graph, d, parameterize(d, opt), opt, base, tokens, targets, 1, base_depth=None, base_lr=lr,
+                   virtual=64, sample=256)
+    assert len(rows) >= 60
+    assert {r.verdict for r in rows} == {"agree"}
+    assert any(r.name == "probs" for r in rows)
+
+
+def _heads_forward(x, wq, wk, wv, wo, g, dh, tau):
+    """Executed forward of the Lean program `headsSpec`: x (S, n), n = m g dh; Q (n x n), K, V (n/g x n), O (n x n),
+    all with the fused factor 1/sqrt(n). Returns y (S, n)."""
+    n = x.shape[1]
+    m = n // (g * dh)
+    S = x.shape[0]
+    q = (x @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
+    v = (x @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
+    p = torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+    o = torch_ops.attend(p, v)                                             # (1, S, m g, dh)
+    return o.reshape(S, n) @ wo.T / math.sqrt(n), (q, k, v)
+
+
+@pytest.mark.parametrize("g", [1, 2])
+def test_backward_program_is_the_gradient(g):
+    S, dh, m, tau = 3, 3, 4, 1.3
+    n = m * g * dh
+    gg = gen(60 + g)
+    x = torch.randn(S, n, generator=gg, dtype=D, requires_grad=True)
+    wq, wo = (torch.randn(n, n, generator=gg, dtype=D) for _ in range(2))
+    wk, wv = (torch.randn(n // g, n, generator=gg, dtype=D) for _ in range(2))
+    y, _ = _heads_forward(x, wq, wk, wv, wo, g, dh, tau)
+    (0.5 * (y ** 2).sum()).backward()                                      # autograd: the true gradient at the stream
+    # the program: dy = y; do = W_O^T y / sqrt(n) (instructions 5S + p); per-head backward ops (autograd of the head
+    # on its block, the executed ops of Ops/Attention.lean); W_Q^T dQ, W_K^T dK, W_V^T dV (instructions 6S.. 8S)
+    xd = x.detach()
+    qh = (xd @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh).requires_grad_(True)
+    kh = (xd @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
+    vh = (xd @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
+    o = torch_ops.attend(torch_ops.causal_softmax(torch_ops.contract(qh, kh, 1, factor=tau)), vh)
+    yd = o.reshape(S, n) @ wo.T / math.sqrt(n)
+    do = yd.detach() @ wo / math.sqrt(n)                                   # W_O transposed on its own output
+    dq, dk, dv = torch.autograd.grad(o, (qh, kh, vh), grad_outputs=do.reshape(1, S, m * g, dh))
+    dk = dk.reshape(1, S, m, g, dh).sum(3)                                 # the g heads sharing a key head
+    dv = dv.reshape(1, S, m, g, dh).sum(3)
+    dx = (dq.reshape(S, n) @ wq + dk.reshape(S, n // g) @ wk + dv.reshape(S, n // g) @ wv) / math.sqrt(n)
+    assert torch.allclose(dx, x.grad, rtol=1e-9, atol=1e-10)
+
+
+def _backward_stat(g, dh, m, tau, gg):
+    S = 2
+    n = m * g * dh
+    x = torch.randn(S, n, generator=gg, dtype=D)
+    wq, wo = (torch.randn(n, n, generator=gg, dtype=D) for _ in range(2))
+    wk, wv = (torch.randn(n // g, n, generator=gg, dtype=D) for _ in range(2))
+    xr = x.clone().requires_grad_(True)
+    y, _ = _heads_forward(xr, wq, wk, wv, wo, g, dh, tau)
+    (0.5 * (y ** 2).sum()).backward()
+    return (xr.grad ** 2).mean().item(), (y ** 2).mean().item()
+
+
+def test_backward_head_average_converges():
+    """Mean square of the gradient at the stream (a head average of a quadratic backward statistic) over m heads:
+    its spread across draws shrinks like 1/sqrt(m) (a deterministic limit), consistent with `block_attention_backward`."""
+    dh, tau = 3, 1.0
+    spreads, means = [], []
+    for m in (8, 128, 512):
+        vals = np.array([_backward_stat(1, dh, m, tau, gen(100 * m + i))[0] for i in range(24)])
+        spreads.append(vals.std() / vals.mean())
+        means.append(vals.mean())
+    assert spreads[2] < 0.3 * spreads[0]
+    assert spreads[2] < 0.15
+    assert means[2] == pytest.approx(means[1], rel=0.2)

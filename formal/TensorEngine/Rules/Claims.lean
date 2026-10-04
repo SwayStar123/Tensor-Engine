@@ -375,6 +375,10 @@ def BATCH_MLP_T_STEPS_FREE : Claim :=
 def BATCH_RELU_MLP_T_STEPS : Claim :=
   { name := "batch_relu_mlp_t_steps", terms := [], constants := [] }
 
+/-- `block_attention_backward` -/
+def BLOCK_ATTENTION_BACKWARD : Claim :=
+  { name := "block_attention_backward", terms := [], constants := [] }
+
 /-- `block_attention_heads` -/
 def BLOCK_ATTENTION_HEADS : Claim :=
   { name := "block_attention_heads", terms := [], constants := [] }

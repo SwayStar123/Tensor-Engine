@@ -5,6 +5,7 @@ import TensorEngine.OpsReal
 import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.FixedKV
+import TensorEngine.Proofs.Blocks.Backward
 
 open MeasureTheory ProbabilityTheory
 
@@ -135,5 +136,17 @@ def block_mqa_conditional_limit_identity : Prop :=
       (¬ ∃ c : ℝ, ∀ᵐ κ ∂(Programs.stdG (Fin 2 × Fin dh)), Blocks.condMean (Blocks.mqaF dh τ) κ = c) ∧
       ¬ ∃ c : ℝ, ∀ ε > 0, Filter.Tendsto (fun m => Blocks.mqaLaw dh hdh m
             {w | ε ≤ |Blocks.mqaAvgG dh hdh (Blocks.mqaStat dh τ) m w - c|}) Filter.atTop (nhds 0))
+
+/-- Forward and backward pass of multi-head (g = 1) / grouped-query (g > 1, fixed group size) causal attention at init as ONE block program with transposed matrix uses (`Blocks.backSpec`), loss L = ½ Σ_p ‖y_p‖² (the gradient at the layer output y_p = W_O o_p is y_p). Instructions: the forward ones of `block_attention_heads` (y_p = vector 4S + p); W_Oᵀ y_p (the gradient at the head outputs: the forward matrix W_O used transposed on its own output, the Ż situation, with the rectangular key / value matrices for g > 1 below); then W_Qᵀ, W_Kᵀ, W_Vᵀ applied to the per-head gradients at the queries, keys and values, computed per block with the executed backward ops of the head (`Ops.attendBackP`, `Ops.causalSoftmaxBack`, `Ops.contractBackA`, `Ops.contractBackB`, `Ops.attendBackV`: `Blocks.headDQ`, `headDK`, `headDV`; for GQA the key / value gradients sum over the g query heads of the group). The three vectors 6S + p, 7S + p, 8S + p are the contributions to the gradient at the stream x_p. (1) `Blocks.BlockPL`: the per-head backward is pseudo-Lipschitz in the block coordinates of (queries, keys, values, incoming gradient): products and sums of bounded 2-Lipschitz softmax weights, bilinear scores and coordinates (`Blocks.plx_headDS`, `plx_headDQ`, `plx_headDK`, `plx_headDV`); the program reads no moments (`BlockMomentFree`). (2) Hence, by `block_master_free`, for every K and every pseudo-Lipschitz test function of the K block rows (every forward and backward vector of a head: gradients at q, k, v, the stream), the head average converges in probability to the master theorem's deterministic limit `Blocks.blockLimit`, with NO nondegeneracy or rank hypothesis. Not shown here: that the Ż contribution of THIS program is nonzero (the ratio witness `block_zdot_ratio` is the transposed reuse of one rectangular matrix; no separate computation of this program's limit), multi-query attention (`block_mqa_conditional_limit`: random limit), SGD steps through the softmax (training limit not redone at fixed head_dim).
+    Used by: validation (tests/test_claims_blocks.py): the BACKWARD pass of multi-head / grouped-query attention at fixed head_dim (every transposed use of a projection matrix is a Ż term), with a deterministic limit as the number of heads grows; the backward counterpart of `block_attention_heads`. -/
+def block_attention_backward_identity : Prop :=
+  ∀ (S g dh : ℕ) (τ : ℝ) (hS : 0 < S) (hg : 0 < g) (hdh : 0 < dh),
+    Blocks.BlockPL (Blocks.backSpec S g dh τ hS hg hdh) ∧ Blocks.BlockMomentFree (Blocks.backSpec S g dh τ hS hg hdh) ∧
+    ∀ (K : ℕ) (f : (Fin K → Fin (g * dh) → ℝ) → ℝ),
+      (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.backSpec S g dh τ hS hg hdh) m
+          {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.backSpec S g dh τ hS hg hdh) m Wd K j)) / m
+                      - Blocks.blockLimit (Blocks.backSpec S g dh τ hS hg hdh) K f|})
+        Filter.atTop (nhds 0)
 
 end TensorEngine

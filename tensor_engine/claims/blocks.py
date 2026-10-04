@@ -19,7 +19,7 @@ from .core import Claim
 
 AREA = "Blocks"
 LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness",
-                "TensorEngine.Proofs.Blocks.FixedKV")
+                "TensorEngine.Proofs.Blocks.FixedKV", "TensorEngine.Proofs.Blocks.Backward")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -395,9 +395,50 @@ BLOCK_MQA = Claim(
 """,
 )
 
+BLOCK_ATTENTION_BACKWARD = Claim(
+    name="block_attention_backward",
+    used_by=("validation (tests/test_claims_blocks.py): the BACKWARD pass of multi-head / grouped-query attention at "
+             "fixed head_dim (every transposed use of a projection matrix is a Ż term), with a deterministic limit "
+             "as the number of heads grows; the backward counterpart of `block_attention_heads`"),
+    statement=("Forward and backward pass of multi-head (g = 1) / grouped-query (g > 1, fixed group size) causal "
+               "attention at init as ONE block program with transposed matrix uses (`Blocks.backSpec`), loss "
+               "L = ½ Σ_p ‖y_p‖² (the gradient at the layer output y_p = W_O o_p is y_p). Instructions: the forward "
+               "ones of `block_attention_heads` (y_p = vector 4S + p); W_Oᵀ y_p (the gradient at the head outputs: "
+               "the forward matrix W_O used transposed on its own output, the Ż situation, with the rectangular "
+               "key / value matrices for g > 1 below); then W_Qᵀ, W_Kᵀ, W_Vᵀ applied to the per-head gradients at the "
+               "queries, keys and values, computed per block with the executed backward ops of the head "
+               "(`Ops.attendBackP`, `Ops.causalSoftmaxBack`, `Ops.contractBackA`, `Ops.contractBackB`, "
+               "`Ops.attendBackV`: `Blocks.headDQ`, `headDK`, `headDV`; for GQA the key / value gradients sum over "
+               "the g query heads of the group). The three vectors 6S + p, 7S + p, 8S + p are the contributions "
+               "to the gradient at the stream x_p. (1) `Blocks.BlockPL`: the per-head backward is pseudo-Lipschitz "
+               "in the block coordinates of (queries, keys, values, incoming gradient): products and sums of "
+               "bounded 2-Lipschitz softmax weights, bilinear scores and coordinates (`Blocks.plx_headDS`, "
+               "`plx_headDQ`, `plx_headDK`, `plx_headDV`); the program reads no moments (`BlockMomentFree`). "
+               "(2) Hence, by `block_master_free`, for every K and every pseudo-Lipschitz test function of the "
+               "K block rows (every forward and backward vector of a head: gradients at q, k, v, the stream), "
+               "the head average converges in probability to the master theorem's deterministic limit "
+               "`Blocks.blockLimit`, with NO nondegeneracy or rank hypothesis. Not shown here: that the Ż "
+               "contribution of THIS program is nonzero (the ratio witness `block_zdot_ratio` is the transposed "
+               "reuse of one rectangular matrix; no separate computation of this program's limit), "
+               "multi-query attention (`block_mqa_conditional_limit`: random limit), SGD steps through the "
+               "softmax (training limit not redone at fixed head_dim)."),
+    terms=(),
+    lean_identity="""
+∀ (S g dh : ℕ) (τ : ℝ) (hS : 0 < S) (hg : 0 < g) (hdh : 0 < dh),
+  Blocks.BlockPL (Blocks.backSpec S g dh τ hS hg hdh) ∧ Blocks.BlockMomentFree (Blocks.backSpec S g dh τ hS hg hdh) ∧
+  ∀ (K : ℕ) (f : (Fin K → Fin (g * dh) → ℝ) → ℝ),
+    (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.backSpec S g dh τ hS hg hdh) m
+        {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.backSpec S g dh τ hS hg hdh) m Wd K j)) / m
+                    - Blocks.blockLimit (Blocks.backSpec S g dh τ hS hg hdh) K f|})
+      Filter.atTop (nhds 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
-                             BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA)
+                             BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
+                             BLOCK_ATTENTION_BACKWARD)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -408,7 +449,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.plx_attnIn", "Blocks.PLx.comp_lip", "Blocks.PLx.mul", "Blocks.PLx.add",
     "Blocks.attnRows_law", "Blocks.attnWit_cvp", "Blocks.attnWit_blockLimit", "Blocks.attnW_R0",
     "Blocks.attnTest_integral_pos", "Blocks.plx_attnTest", "Blocks.cond_lln", "Blocks.mqaKrows_law",
-    "Blocks.mqaK_eq", "Blocks.mqa_cvp", "Blocks.condMean_pos", "Blocks.mqaLaw_lim_set",
+    "Blocks.mqaK_eq", "Blocks.mqa_cvp", "Blocks.plx_headDS", "Blocks.plx_headDQ", "Blocks.plx_headDK",
+    "Blocks.plx_headDV", "Blocks.plx_dqIn", "Blocks.condMean_pos", "Blocks.mqaLaw_lim_set",
 )
 
 # the claims, exported by name from `tensor_engine.claims`
