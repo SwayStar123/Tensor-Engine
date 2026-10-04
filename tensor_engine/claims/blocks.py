@@ -22,7 +22,8 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.At
                 "TensorEngine.Proofs.Blocks.FixedKV", "TensorEngine.Proofs.Blocks.Backward",
                 "TensorEngine.Proofs.Blocks.TrainWit", "TensorEngine.Proofs.Blocks.MoeGroup",
                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
-                "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream")
+                "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream",
+                "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -474,92 +475,134 @@ BLOCK_ZDOT_STEIN = Claim(
 """,
 )
 
+_TRAIN_NET = (
+    "The executed network (`Blocks.eRun`, `Proofs/Blocks/TrainExec.lean`): width n = m dh, H = m heads of FIXED head_dim "
+    "dh, S positions; the frozen stream x_p = E_p 1/√m (`Blocks.exX`: the embedding matrices of `Blocks.trainSpec`, "
+    "(m dh) x m, iid N(0, 1), on the constant input), dense n x n iid N(0, 1) matrices W_Q, W_K, W_V, W_O (`Blocks.exW0`: "
+    "the dense weights of `trainSpec`); q_p = `Ops.linear` (1/√n) W_Q x_p (likewise k_p, v_p), per head j (channels "
+    "j dh .. j dh + dh − 1) the executed causal softmax attention of the scores τ q·k (`Blocks.headOut`: `Ops.contract τ`, "
+    "`Ops.causalSoftmax`, `Ops.attendMap`), y_p = `Ops.linear` (1/√n) W_O o_p, f_p = `Ops.linear` (1/n) [r] y_p with the "
+    "frozen readout r = (1, …, 1), loss Σ_p (f_p − y*_p)²/2; backward with the executed maps (∂L/∂y_p = (f_p − y*_p) r/n, "
+    "∂L/∂o_p = `Ops.linearT` (1/√n) W_O ∂L/∂y_p, per head `Blocks.headDQ`, `headDK`, `headDV` = `Ops.contractBackA/B`, "
+    "`Ops.causalSoftmaxBack`, `Ops.attendBackP/V`), weight gradients Σ_p (∂L/∂z_p) x_pᵀ/√n and Σ_p (∂L/∂y_p) o_pᵀ/√n, "
+    "SGD with learning rate η n on W_Q, W_K, W_V, W_O (`Blocks.eStep`). ")
+
+BLOCK_TRAIN_EXEC = Claim(
+    name="block_train_exec",
+    used_by=("the reduction behind `block_train_limit`: the block program (`Blocks.trainSpec`, `Blocks.stateAt`, "
+             "`Blocks.momSeq`) IS the executed dense SGD run, so the limit theorem is a statement about the executed "
+             "network (validation: tests/test_claims_blocks.py::test_training_program_is_executed_sgd checks the same "
+             "identity against torch autograd)"),
+    statement=(_TRAIN_NET +
+               "EXACT identity at every width m > 0, every weight value and every step t ≤ T + 1 (`Blocks.train_exec`): "
+               "the block program's moments `Blocks.tsMom t` (= `momSeq` of `trainSpec` with the statistics `trPsi`) are "
+               "the executed stream Gram <x_p, x_p'>_n (`Blocks.eGram`) and the executed outputs f_s,p of the steps s < t, "
+               "and `Blocks.stateAt` at head j (the block rows of head j and those moments) is the executed per-head state "
+               "`Blocks.exState t j`: queries, keys, values at the stream after t steps and W_O,tᵀ r/√n, restricted to head "
+               "j. Proof: the adjoint identity f_p = <W_Oᵀ r/√n, o_p>_n (`Blocks.eF_eq`), linearity of the head backward in "
+               "its incoming gradient (`Blocks.headDQ_smul`, ...), the outer-product update Z' x_p' = Z x_p' − "
+               "η Σ_p (n ∂L/∂z_p) G_pp' (`Blocks.lin_step`), u' = u − η Σ_p (f_p − y*_p) o_p (`Blocks.eU_step`), and the rows of "
+               "`trainSpec` are the executed initial projections (`Blocks.ts_row_x`, `ts_row_proj`, `ts_row_u`), by "
+               "induction on t (`Blocks.exec_state`, `Blocks.exec_moments`). The SGD update is defined with the executed "
+               "backward ops; that they are the gradient of the loss is the per-op adjoint property of "
+               "`OpsReal/Attention.lean` (conformance-tested against autograd), not re-proved for this network."),
+    terms=(),
+    lean_identity="""
+∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh) (m : ℕ) (Wd : Blocks.DIdx (Blocks.trainSpec S dh hdh) m → ℝ),
+  0 < m → ∀ t : ℕ, t ≤ T + 1 →
+    (∀ p p', Blocks.tsMom hdh T τ η ys Wd t (Blocks.idxG p p') = Blocks.eGram (Blocks.exX hdh Wd) p p') ∧
+    (∀ (s : Fin (T + 1)) (p : Fin S), (s : ℕ) < t →
+      Blocks.tsMom hdh T τ η ys Wd t (Blocks.idxF s p) = Blocks.eF S dh m τ (Blocks.exX hdh Wd) (Blocks.exRun hdh τ η ys Wd s) p) ∧
+    ∀ j : Fin m, Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsMom hdh T τ η ys Wd t)
+        (Blocks.bvars (Blocks.trainSpec S dh hdh) m Wd (4 * S + 1) j)) t = Blocks.exState hdh τ η ys Wd t j
+""",
+)
+
 BLOCK_TRAIN_LIMIT = Claim(
     name="block_train_limit",
     used_by=("validation (tests/test_claims_blocks.py::test_training_program_is_executed_sgd, "
              "test_training_limit_numeric_and_nondegenerate): the T-step SGD training of multi-head attention at FIXED "
              "head_dim with H = m heads, the fixed-head_dim counterpart of `heads_t_steps_limit` (head_dim = n)"),
-    statement=("Training of one attention layer at fixed head_dim dh, H = m heads, S positions, T SGD steps with "
-               "learning rate η n (muP) on W_Q, W_K, W_V, W_O (dh x dh blocks, dense n x n iid N(0, 1) with the fused "
-               "factor 1/√n, n = m dh); the stream x_p (iid N(0, 1) block vectors, frozen) and the readout r = (1, …, 1) "
-               "(frozen, deterministic) are fixed; per-head causal softmax of the scores τ q·k (`Ops.contract τ`, "
-               "`Ops.causalSoftmax`, `Ops.attendMap`, per block), y_p = W_O o_p/√n, f_p = <r, y_p>_n, loss "
-               "Σ_p (f_p − y*_p)²/2. Two exact facts reduce the dynamics to a moment-free base program: (a) the adjoint "
+    statement=(_TRAIN_NET +
+               "Training of the EXECUTED network for T steps (W_Q, W_K, W_V, W_O trained; stream and readout frozen). "
+               "Two exact facts reduce the dynamics to a moment-free base program: (a) the adjoint "
                "identity f_p = <u, o_p>_n with u = W_O^T r/√n (so W_O is used ONCE, transposed on the constant readout, "
                "and W_O's update acts on u through o: u ← u − η Σ_p ℓ_p o_p), (b) every update of Q, K, V is an "
-               "outer product of the executed per-head backward vectors (`Blocks.headDQ`, `headDK`, `headDV`, the "
-               "executed backward ops) with the stream, so Q_t x_p = Q_(t−1) x_p − η Σ_p' gq_p' G_p'p with the stream "
-               "Gram moment G_pp' = <x_p, x_p'>_n. The base program (`Blocks.trainSpec`: x_p, q_p = Q x_p, k_p = K x_p, "
-               "v_p = V x_p, u = W_O^T r) has NO moment in any matrix input, so `block_master_stat` applies with no rank, "
-               "pivot or nondegeneracy hypothesis; the state recursion `Blocks.stateAt` (arrays q, k, v, u of one block, "
-               "the executed ops) and the moment statistics `Blocks.trPsi` (the outputs f_t = <u_t, o_t,p>_n) are "
-               "pseudo-Lipschitz (`Blocks.plx_state`, `plx_trPsi`: softmax 2-Lipschitz, backward ops products of bounded "
-               "and linear terms). Then (1) every executed moment of every step (the stream Gram, the outputs f_t,p) "
-               "converges in probability to the limit recursion μ*_(t+1) = E Ψ_t(μ*_t; Z) (`Blocks.momSeq`, "
-               "`Blocks.momLim`; Z = the master theorem's limit row), and (2) the head average of every pseudo-"
-               "Lipschitz statistic of the joint vector (moments at step t, block rows) tends to the master theorem's "
-               "expectation at the limit moments (`Blocks.train_stat`): scores, attention weights, outputs, backward "
-               "vectors after any number of steps. That `stateAt` with finite-width moments IS the executed dense SGD run "
-               "is checked at finite width to 1e-9 against torch autograd (tests); it is not proved in Lean (the backward "
-               "ops are the executed ops of Ops/Attention.lean, conformance-tested against autograd). NOT covered: a "
-               "trained stream / embedding or readout (their gradient needs a matrix applied to a moment-dependent "
-               "vector, a reuse with Ż and a rank-stability hypothesis the base program avoids), several layers, "
-               "Adam, GQA / MQA training, S → ∞."),
+               "outer product of the executed per-head backward vectors with the stream, so Q_t x_p = Q_(t−1) x_p − "
+               "η Σ_p' gq_p' G_p'p with the stream Gram moment G_pp' = <x_p, x_p'>_n. The base program (`Blocks.trainSpec`: "
+               "x_p, q_p = Q x_p, k_p = K x_p, v_p = V x_p, u = W_O^T r) has NO moment in any matrix input, so "
+               "`block_master_stat` applies with no rank, pivot or nondegeneracy hypothesis; the state recursion "
+               "`Blocks.stateAt` and the moment statistics `Blocks.trPsi` (the outputs f_t = <u_t, o_t,p>_n) are "
+               "pseudo-Lipschitz (`Blocks.plx_state`, `plx_trPsi`), which gives the program-level limit `Blocks.train_limit` "
+               "(moments `momSeq` → `momLim`, statistics of the joint vector). `block_train_exec` identifies the program "
+               "with the executed run, so (`Blocks.train_exec_limit`): (1) the executed stream Gram converges to its limit "
+               "`Blocks.tsGs`, (2) every executed output f_t,p (t ≤ T) converges in probability to the limit recursion "
+               "`Blocks.tsLim (t + 1)` (= `momLim` started at the limit stream Gram), (3) for every pseudo-Lipschitz g of the "
+               "flattened per-head state (`Blocks.tsVec`: queries, keys, values at the stream, W_O,tᵀ r/√n) the head average "
+               "of g at the executed state after t ≤ T + 1 steps converges to the master theorem's expectation of g at "
+               "`stateAt` of the limit moments: scores, attention weights, outputs, backward vectors after any number of "
+               "steps. Convergence in probability, Gaussian init, no rate. NOT covered here: a trained stream / embedding or "
+               "readout for T ≥ 2 steps (the one-step case with every parameter trained is `block_train_all_one`; for T ≥ 2 "
+               "the gradient W_Qᵀ δq_t with δq_t a nonlinear function of the loss-derivative moments must be reused by W_Q, "
+               "a matrix applied to a moment-dependent vector), several layers, Adam, GQA / MQA training, S → ∞."),
     terms=(),
     lean_identity="""
 ∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh),
-  let Gs : Fin S → Fin S → ℝ := fun p p' =>
-    Blocks.blockLimit (Blocks.trainSpec S dh hdh) (4 * S + 1) (fun r => Blocks.trGram hdh r p p')
-  let Gn : ∀ m, (Blocks.DIdx (Blocks.trainSpec S dh hdh) m → ℝ) → Fin S → Fin S → ℝ :=
-    fun m W p p' => (∑ j, Blocks.trGram hdh (Blocks.bvars (Blocks.trainSpec S dh hdh) m W (4 * S + 1) j) p p') / m
-  (∀ t i, Blocks.BCvP (Blocks.trainSpec S dh hdh)
-    (fun m W => Blocks.momSeq (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
-      (fun m W => Blocks.trMom0 S T (Gn m W)) t m W i)
-    (Blocks.momLim (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
-      (Blocks.trMom0 S T Gs) t i)) ∧
-  ∀ (Hh : Blocks.JV S dh T → ℝ), Blocks.PLx Hh → ∀ t,
-    Blocks.BCvP (Blocks.trainSpec S dh hdh) (fun m W => (∑ j, Hh (Blocks.joint
-        (Blocks.momSeq (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
-          (fun m W => Blocks.trMom0 S T (Gn m W)) t m W)
-        (Blocks.bvars (Blocks.trainSpec S dh hdh) m W (4 * S + 1) j))) / m)
-      (Blocks.blockLimit (Blocks.trainSpec S dh hdh) (4 * S + 1) (fun r => Hh (Blocks.joint
-        (Blocks.momLim (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
-          (Blocks.trMom0 S T Gs) t) r)))
+  (∀ p p', Blocks.BCvP (Blocks.trainSpec S dh hdh) (fun m W => Blocks.eGram (Blocks.exX hdh W) p p') (Blocks.tsGs hdh p p')) ∧
+  (∀ (t : ℕ) (ht : t < T + 1) (p : Fin S), Blocks.BCvP (Blocks.trainSpec S dh hdh)
+    (fun m W => Blocks.eF S dh m τ (Blocks.exX hdh W) (Blocks.exRun hdh τ η ys W t) p)
+    (Blocks.tsLim hdh T τ η ys (t + 1) (Blocks.idxF ⟨t, ht⟩ p))) ∧
+  ∀ (g : (Fin (S * dh + S * dh + S * dh + dh) → ℝ) → ℝ), Blocks.PLx g → ∀ t, t ≤ T + 1 →
+    Blocks.BCvP (Blocks.trainSpec S dh hdh) (fun m W => (∑ j, g (Blocks.tsVec (Blocks.exState hdh τ η ys W t j))) / m)
+      (Blocks.blockLimit (Blocks.trainSpec S dh hdh) (4 * S + 1)
+        (fun r => g (Blocks.tsVec (Blocks.stateAt S dh T τ η ys (Blocks.joint (Blocks.tsLim hdh T τ η ys t) r) t))))
 """,
 )
 
 BLOCK_TRAIN_WITNESS = Claim(
     name="block_train_witness",
-    used_by=("validation (tests/test_claims_blocks.py::test_training_limit_numeric_and_nondegenerate): the trained limit of "
-             "`block_train_limit` is nondegenerate at fixed head_dim: after ONE SGD step the value matrices have moved by "
-             "Theta(1) (contrast the head_dim = n regime, `heads_first_step_attention`: the scores are still 0 there)"),
+    used_by=("validation (tests/test_claims_blocks.py::test_training_limit_numeric_and_nondegenerate, "
+             "test_training_witness_attention_moves): the trained limit of `block_train_limit` is nondegenerate at fixed "
+             "head_dim: after ONE SGD step the value matrices AND the attention weights have moved by Theta(1) (contrast "
+             "the head_dim = n regime, `heads_first_step_attention`: the scores are still 0 there)"),
     statement=("Nondegeneracy witness of the training dynamics (`Blocks.trainWit`, the layout of `trainSpec` with "
                "DETERMINISTIC orthogonal inputs x_p(c) = √dh [c = p] to Q, K, V, so the stream Gram is exactly the "
                "identity, and the constant readout r = 1 into W_O^T; S ≤ dh; the unused stream vectors are fed by dh x dh "
                "matrices on the basis input so every matrix has input block size dh). All 4 S + 1 block rows are EXACTLY "
-               "iid N(0, 1) across the m heads and the coordinates at every width (`Blocks.twRows_law`: normalised sums "
-               "over disjoint index sets of the iid weights, each over its own number of entries), so the head average of "
-               "a statistic is a row average of an iid array and the master theorem's limit is the Gaussian expectation "
-               "over one head's row (`Blocks.twit_blockLimit`). For the statistic (v¹_(S−1)(0) − v⁰_(S−1)(0))², the squared "
-               "one-step change of the last position's value vector at channel 0, the head average converges in probability "
-               "to `Blocks.twLimit` (`Blocks.train_stat` on the witness), and `twLimit` is STRICTLY POSITIVE whenever η ≠ 0 and the "
-               "limit loss gradient at the last position is nonzero (the limit output f*_(S−1) of the first step is not the "
-               "target y*_(S−1)): the probe row with u(0) = 1 and all other coordinates 0 gives "
-               "(η ℓ*_(S−1)/S)² > 0 (uniform attention at zero scores), and the statistic is continuous and "
-               "integrable. The limit loss gradient is stated as a hypothesis on the limit moment, not computed (for the witness "
-               "u is independent of o, so f* = 0 and any y* ≠ 0 works; not proved). Scope: one step, "
-               "the value matrices; the q, k (score) updates are validated numerically (tests) but their limit's positivity "
-               "is not proved in Lean."),
+               "iid N(0, 1) across the m heads and the coordinates at every width (`Blocks.twRows_law`), so the master "
+               "theorem's limit is the Gaussian expectation over one head's row (`Blocks.twit_blockLimit`). "
+               "(0) The limit output of the first forward pass is f*_p = 0 at every position (`Blocks.twMom1_f0`): it is the "
+               "Gaussian integral of (1/dh) Σ_c u_c o_p,c, odd under u ↦ −u (the readout adjoint W_Oᵀ r is its own row), and "
+               "negating a block of coordinates preserves the standard Gaussian (`Blocks.integral_odd_zero`); so the limit "
+               "loss gradient is −y*_p, computed, not assumed. (1) For (v¹_(S−1)(0) − v⁰_(S−1)(0))², the squared one-step "
+               "change of the last position's value vector, the head average converges in probability to `Blocks.twLimit`, "
+               "STRICTLY POSITIVE whenever η ≠ 0 and y*_(S−1) ≠ 0 (probe row u = e_0: (η y*/S)²). (2) Attention itself "
+               "learns: for (w¹ − w⁰)², the squared one-step change of the attention weight of the last query on key 0 "
+               "(`Blocks.twAttnStat`), the head average converges to `Blocks.twAttnLimit`, STRICTLY POSITIVE whenever "
+               "η ≠ 0, τ ≠ 0, y*_(S−1) ≠ 0 and S ≥ 2: at the probe row (queries 0, k_0 = v_0 = u = e_0, `Blocks.twVA`) the keys "
+               "do not move, the last query moves by η τ y* (S−1)/S² in channel 0, so the score of key 0 moves by "
+               "δ = η τ² y* (S−1)/S² ≠ 0 and the weight e^δ/(e^δ + S − 1) ≠ 1/S (`Blocks.twAttnStat_at`); the statistic is "
+               "continuous, integrable and nonnegative. Scope: one step on the deterministic-stream witness (the random "
+               "stream of `trainSpec` has the same limit at init, `block_random_stream`, but the trained witness is stated "
+               "for the deterministic stream)."),
     terms=(),
     lean_identity="""
-∀ (S dh T : ℕ) (hdh : 0 < dh) (hS : 0 < S) (hSd : S ≤ dh) (τ η : ℝ) (ys : Fin S → ℝ), η ≠ 0 →
-  Blocks.twMom1 S dh hdh T τ η ys (Blocks.idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) ⟨S - 1, by omega⟩) ≠ ys ⟨S - 1, by omega⟩ →
-  0 < Blocks.twLimit S dh hdh hS T τ η ys ∧
-  Blocks.BCvP (Blocks.trainWit S dh hdh) (fun m W => (∑ j, Blocks.twStat hdh hS T τ η ys
-      (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
-        (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
-        (Blocks.bvars (Blocks.trainWit S dh hdh) m W (4 * S + 1) j))) / m)
-    (Blocks.twLimit S dh hdh hS T τ η ys)
+∀ (S dh T : ℕ) (hdh : 0 < dh) (hS : 0 < S) (hSd : S ≤ dh) (τ η : ℝ) (ys : Fin S → ℝ),
+  (∀ p, Blocks.twMom1 S dh hdh T τ η ys (Blocks.idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) p) = 0) ∧
+  (η ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
+    0 < Blocks.twLimit S dh hdh hS T τ η ys ∧
+    Blocks.BCvP (Blocks.trainWit S dh hdh) (fun m W => (∑ j, Blocks.twStat hdh hS T τ η ys
+        (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+          (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
+          (Blocks.bvars (Blocks.trainWit S dh hdh) m W (4 * S + 1) j))) / m)
+      (Blocks.twLimit S dh hdh hS T τ η ys)) ∧
+  (2 ≤ S → η ≠ 0 → τ ≠ 0 → ys ⟨S - 1, by omega⟩ ≠ 0 →
+    0 < Blocks.twAttnLimit hdh hS T τ η ys ∧
+    Blocks.BCvP (Blocks.trainWit S dh hdh) (fun m W => (∑ j, Blocks.twAttnStat hS T τ η ys
+        (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+          (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
+          (Blocks.bvars (Blocks.trainWit S dh hdh) m W (4 * S + 1) j))) / m)
+      (Blocks.twAttnLimit hdh hS T τ η ys))
 """,
 )
 
@@ -804,7 +847,7 @@ BLOCK_CLASS_ZDOT_EXPANSION = Claim(
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
-                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
+                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS,
                              BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
@@ -822,6 +865,10 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.cond_gauss", "Blocks.rs_joint_law", "Blocks.rs_block_limit", "Blocks.gram_cvp", "Blocks.map_orth_family",
     "Blocks.pi_map_inj", "Blocks.int_pair", "Blocks.hq_not_ae_const", "Blocks.hq_sq_gt", "Blocks.mqaG_keys_law", "Blocks.group_bound",
     "Blocks.class_adjoint", "Blocks.class_zdot_limit", "Blocks.ea_blockLimit_zRight", "Blocks.eaRows_law", "Blocks.stdG_coord_mul",
+    "Blocks.train_limit", "Blocks.exec_state", "Blocks.exec_moments", "Blocks.eF_eq", "Blocks.lin_step", "Blocks.eU_step",
+    "Blocks.headDQ_smul", "Blocks.ts_row_x", "Blocks.ts_row_proj", "Blocks.ts_row_u", "Blocks.train_exec_limit",
+    "Blocks.integral_odd_zero", "Blocks.twMom1_f0", "Blocks.twAttnStat_at", "Blocks.twit_attn_positive",
+    "Blocks.twit_value_positive",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

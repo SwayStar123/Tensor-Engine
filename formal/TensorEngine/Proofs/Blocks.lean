@@ -20,6 +20,8 @@ import TensorEngine.Proofs.Blocks.ClassExp
 import TensorEngine.Proofs.Blocks.GqaWit
 import TensorEngine.Proofs.Blocks.MqaG
 import TensorEngine.Proofs.Blocks.RandStream
+import TensorEngine.Proofs.Blocks.TrainExec
+import TensorEngine.Proofs.Blocks.TrainWit2
 
 open MeasureTheory ProbabilityTheory
 
@@ -93,13 +95,19 @@ theorem block_zdot_stein_identity_holds : block_zdot_stein_identity := by
   exact ⟨Programs.GenX.zdotStar_eq_cov (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ htk hc,
     fun hφd => Programs.GenX.zdotGM_stein (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ hφd htk hc⟩
 
+theorem block_train_exec_identity_holds : block_train_exec_identity := by
+  intro S dh T τ η ys hdh m Wd hm t ht
+  exact Blocks.train_exec hdh T τ η ys Wd hm t ht
+
 theorem block_train_limit_identity_holds : block_train_limit_identity := by
   intro S dh T τ η ys hdh
-  exact Blocks.train_limit hdh
+  exact Blocks.train_exec_limit hdh T τ η ys
 
 theorem block_train_witness_identity_holds : block_train_witness_identity := by
-  intro S dh T hdh hS hSd τ η ys hη hℓ
-  exact Blocks.twit_step_positive hdh hS T τ η ys hSd hη hℓ
+  intro S dh T hdh hS hSd τ η ys
+  exact ⟨fun p => Blocks.twMom1_f0 hdh hS hSd T τ η ys p,
+    fun hη hy => Blocks.twit_value_positive hdh hS hSd T τ η ys hη hy,
+    fun hS2 hη hτ hy => Blocks.twit_attn_positive hdh hS hSd T τ η ys hS2 hη hτ hy⟩
 
 theorem block_moe_group_softmax_identity_holds : block_moe_group_softmax_identity := by
   intro ds df N act hds hdf hN Ca hCa ha

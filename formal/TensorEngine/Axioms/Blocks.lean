@@ -19,6 +19,7 @@ namespace TensorEngine
 #print axioms block_mqa_conditional_limit_identity_holds
 #print axioms block_attention_backward_identity_holds
 #print axioms block_zdot_stein_identity_holds
+#print axioms block_train_exec_identity_holds
 #print axioms block_train_limit_identity_holds
 #print axioms block_train_witness_identity_holds
 #print axioms block_moe_group_softmax_identity_holds
@@ -90,5 +91,21 @@ namespace TensorEngine
 #print axioms Blocks.ea_blockLimit_zRight
 #print axioms Blocks.eaRows_law
 #print axioms Blocks.stdG_coord_mul
+#print axioms Blocks.train_limit
+#print axioms Blocks.exec_state
+#print axioms Blocks.exec_moments
+#print axioms Blocks.eF_eq
+#print axioms Blocks.lin_step
+#print axioms Blocks.eU_step
+#print axioms Blocks.headDQ_smul
+#print axioms Blocks.ts_row_x
+#print axioms Blocks.ts_row_proj
+#print axioms Blocks.ts_row_u
+#print axioms Blocks.train_exec_limit
+#print axioms Blocks.integral_odd_zero
+#print axioms Blocks.twMom1_f0
+#print axioms Blocks.twAttnStat_at
+#print axioms Blocks.twit_attn_positive
+#print axioms Blocks.twit_value_positive
 
 end TensorEngine
