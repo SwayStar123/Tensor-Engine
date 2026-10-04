@@ -12,7 +12,9 @@ certificates, envelope rules and uniqueness data (order independence, trade-offs
 
 The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis (coupled axes, an envelope rule), the
 deep transformer on width and depth (also tied, with nGPT's normalised stream, and with grouped-query attention), a
-shallow transformer, and an attention block over a growing sequence.
+shallow transformer, and an attention block over a growing sequence; and a pre-norm stack with an imposed alpha < 1, where
+the solver enforced the desiderata on depth (`Derivation.enforced`): the certified point is the one `derive` returns,
+the maximum over the union the desiderata make.
 """
 from __future__ import annotations
 
@@ -30,13 +32,14 @@ from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify,
 from tensor_engine.uniqueness import analyse  # noqa: E402
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
-             "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam")
+             "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd")
 
 
 def derivations():
     """Name -> (description, call of derive), on the reference models of tests/models.py."""
     from tensor_engine import ADAM, MUON, SGD, derive_for
-    from tests.models import attention_block, deep_transformer, mlp, transformer
+    from fractions import Fraction
+    from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
     from tests.test_coherence import mlp_with_positions   # Adam's coherence envelope min(n^-1/2, sqrt(P)/n)
 
     return {
@@ -56,6 +59,10 @@ def derivations():
                      lambda: derive_for(deep_transformer(stream="normalized"), ADAM, init_independent_of=("depth",))),
         "DeepGqaAdam": ("derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=('depth',))",
                         lambda: derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=("depth",))),
+        # solves the desiderata changed (`Derivation.enforced`): the certified point is the maximum over their union
+        "PrenormTanhHalfSgd": ("derive_for(prenorm_tanh_stack(1/2), SGD) (the imposed alpha = 1/2 is lazy under the pure "
+                               "order: non-laziness enforced on depth)",
+                               lambda: derive_for(prenorm_tanh_stack(Fraction(1, 2)), SGD)),
     }
 
 

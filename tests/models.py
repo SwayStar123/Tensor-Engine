@@ -1,5 +1,7 @@
 """Small reference architectures used across tests."""
-from tensor_engine import Graph
+from fractions import Fraction
+
+from tensor_engine import Graph, Mono
 from tensor_engine.exponents import ONE
 
 
@@ -309,4 +311,15 @@ def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = 
     b = g.linear(g.act(g.linear(g.norm(h, "ln", gain=gain), d_ff, "W_a"), "relu", name="act"), d, "W_b")
     h = g.residual(h, b, "res", scale=branch_scale)
     g.loss(g.linear(g.norm(h, "ln_f", gain=final_gain), d_out, "W_out"))
+    return g
+
+
+def prenorm_tanh_stack(alpha) -> Graph:
+    """A pre-norm residual stack with a tanh MLP block: a dense-free input -> U -> stream -> [RMS norm (no gain) -> tanh ->
+    W] added to the stream with the imposed multiplier L^-alpha over L = depth blocks -> v (fixed output)."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.stream(g.linear(g.input("x", d_in), n, "U"), "stream", depth=Mono.of(depth=1))
+    b = g.linear(g.act(g.norm(h, "ln", gain=False), "tanh", name="a"), n, "W")
+    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-Fraction(alpha))), d_out, "v"))
     return g

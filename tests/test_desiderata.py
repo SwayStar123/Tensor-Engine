@@ -11,7 +11,7 @@ from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, evalu
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales
-from tests.models import attention_block, deep_transformer, mlp, transformer
+from tests.models import attention_block, deep_transformer, mlp, prenorm_tanh_stack, transformer
 
 F = Fraction
 OFF = Assumptions(desiderata=())
@@ -96,15 +96,16 @@ def test_a_forced_degeneracy_is_reported_not_hidden():
 
 
 def test_enforcement_changes_a_derivation_the_order_made_lazy_where_the_desiderata_can_be_met():
-    """A delta-rule layer whose decay gate the order shrank to nothing (the gate is `lazy`, and `W_v` gets the larger
-    sigma): the solver finds a point where the gate stays Theta(1) at init and learns, at the price of W_v's sigma (seq^-2
-    instead of seq^-1). The change is the desideratum's: the order had decided it."""
-    from tests.test_recurrence import _kda_graph
-    kda = lambda assumptions: derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM, assumptions)
-    on, off = kda(Assumptions()), kda(OFF)
-    assert off.lazy() and "decay" in off.lazy() and off.params["W_v"].sigma.get("seq") == -1
-    assert "decay" not in on.lazy() and on.params["W_v"].sigma.get("seq") == -2 and on.enforced == ("seq",)
-    assert on.issues == [] and on.params["W_decay"].sigma == Mono.of(width="-1/2")
+    """A dropout MLP with an SP-style init pinned (every matrix at 1 / sqrt(fan_in)): the pure order leaves every hidden
+    layer lazy (their change falls like width^-1/2: the kernel regime); the solver finds a point where nothing is lazy
+    (larger learning rates) and keeps it because it satisfies the desiderata exactly. Measured along the width
+    (`tests/test_dropout.py::test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata`, 3 seeds):
+    the features' relative change falls like width^-0.45 (pure) and stays at width^+0.07 (default)."""
+    from tests.models import dropout_mlp
+    sp = {"W_out": Mono.of(width=F(-1, 2)), "W_h1": Mono.of(width=F(-1, 2))}
+    on, off = derive_for(dropout_mlp(p=0.2), ADAM, init=sp), derive_for(dropout_mlp(p=0.2), ADAM, OFF, init=sp)
+    assert set(off.lazy()) >= {"W_in", "h0", "W_h1", "h1"} and on.lazy() == {} and on.enforced == ("width",)
+    assert on.issues == [] and on.params["W_out"].mu == Mono.of(width=F(-1, 2)) and off.params["W_out"].mu == Mono.of(width=-1)
 
 
 # ----- the case split ------------------------------------------------------------------------------------
@@ -172,38 +173,41 @@ def test_a_relaxation_the_desiderata_bound_is_not_unbounded():
         solve._solve_axis(rows, [A, B], [A, B], "width", {}, (away,))
 
 
-def _prenorm_stack(alpha):
-    g = Graph()
-    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-    h = g.stream(g.linear(g.input("x", d_in), n, "U"), "stream", depth=Mono.of(depth=1))
-    b = g.linear(g.act(g.norm(h, "ln", gain=False), "tanh", name="a"), n, "W")
-    g.loss(g.linear(g.residual(h, b, "res", scale=Mono.of(depth=-F(alpha))), d_out, "v"))
-    return g
-
-
 @pytest.mark.parametrize("alpha", [F(1, 2), F(3, 4), F(1)])
 def test_an_imposed_alpha_below_one_moves_depth_into_the_blocks_init(alpha):
     """An imposed residual multiplier L^-alpha with alpha < 1 makes the block lazy under the pure order (its own change
     L^-alpha, its init contribution larger than the change a stable update can make). Non-laziness is met by lowering the
     block matrix's init to L^(alpha - 1): the block's output, at init and in its change, is L^-1 whatever alpha is imposed
     (CompleteP's per-block scale); alpha = 1 is untouched."""
-    on = derive_for(_prenorm_stack(alpha), SGD)
-    off = derive_for(_prenorm_stack(alpha), SGD, OFF)
+    on = derive_for(prenorm_tanh_stack(alpha), SGD)
+    off = derive_for(prenorm_tanh_stack(alpha), SGD, OFF)
     assert on.lazy() == {} and on.params["W"].sigma.get("depth") == alpha - 1
     assert (set(off.lazy()) == {"W"} and off.params["W"].sigma.get("depth") == 0) == (alpha < 1)
     assert on.enforced == (("depth",) if alpha < 1 else ())
 
 
-def test_no_desideratum_is_imposed_through_an_op_whose_bounds_are_not_attained():
-    """The desiderata are lower bounds. Sinkhorn's gradient and change bounds are not attained for streams that are copies
-    (`Primitive.bounds_attained`; hyper_residual's conformance case lists the deviations), so none is imposed through it:
-    the mixing stays lazy under mHC and its logits are not required to be Theta(1); enforcing them anyway
-    (`bounds_attained = True` here) moves the residual multiplier to L^-3/2, and the measured stream changes then do not follow."""
+def test_no_desideratum_is_imposed_through_a_rule_that_reads_an_unattained_claim():
+    """The desiderata are lower bounds. `SINKHORN_STEP_DERIVATIVE` is an upper bound that is not attained for streams that
+    are copies (`Claim.unattained`, the deviations of hyper_residual's conformance case), so none is imposed through
+    the Sinkhorn op: the mixing stays lazy under mHC and its logits are not required to be Theta(1). Enforcing them
+    anyway (the claim marked attained here) moves the residual multiplier to L^-3/2, and the measured stream changes
+    then do not follow (`tests/test_conformance.py`, the hyper_residual case)."""
+    from dataclasses import replace
     from tensor_engine.primitives import sinkhorn
     from tensor_engine.primitives.hyper_residual import conformance_graph
     d, off = derive_for(conformance_graph(), ADAM), derive_for(conformance_graph(), ADAM, OFF)
     assert _same_rules(d, off) and d.factors["res"] == Mono.of(depth=-1)
     assert "B" in d.lazy() and d.unmet() == {} and d.degenerate() == {} and d.exempt == ("B",)
-    with mock.patch.object(sinkhorn.Sinkhorn, "bounds_attained", True):
+    attained = replace(sinkhorn.SINKHORN_STEP_DERIVATIVE, unattained="")
+    with mock.patch.object(sinkhorn, "SINKHORN_STEP_DERIVATIVE", attained):
         forced = derive_for(conformance_graph(), ADAM)
     assert forced.factors["res"] == Mono.of(depth="-3/2") and forced.lazy() == {}
+
+
+def test_attainment_is_read_from_claims_not_from_primitives():
+    """No primitive carries it: only claims (here one) say their bound is not attained, and the solver reads that off the
+    claims a rule evaluates."""
+    from tensor_engine import claims
+    from tensor_engine.primitives import base
+    unattained = [name for name, c in vars(claims).items() if isinstance(c, claims.Claim) and c.unattained]
+    assert unattained == ["SINKHORN_STEP_DERIVATIVE"] and not hasattr(base.Primitive, "bounds_attained")

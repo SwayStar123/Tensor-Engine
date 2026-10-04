@@ -183,6 +183,9 @@ SINKHORN_STEP_DERIVATIVE = Claim(
                "same: exponent v - size, an upper bound (the composition's constant is not optimised, and the "
                "lower bound is not proved). The first step's softmax is the same map with x = exp(logits)."),
     terms=((("v", F(1)), ("size", F(-1))),),
+    unattained=("not attained for streams that are copies: the backward of Sinkhorn annihilates the column-constant "
+                "part of the mixing's gradient <g_k, X_j>, which is all of it for copies, so only the streams' "
+                "deviation survives (the mixing's deviations in `hyper_residual`'s conformance case)"),
     lean_identity="""
 (∀ (n : ℕ) (x w : Fin n → ℝ) (i : Fin n),
     (∀ k, 0 < x k) →

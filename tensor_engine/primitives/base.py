@@ -45,10 +45,6 @@ class Primitive:
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
-    # Whether its change bounds are attained (a conformance check measures them). The solver's desiderata
-    # (`Assumptions.desiderata`) are lower bounds on scales, which an upper bound that is not attained cannot support:
-    # it imposes none through an op for which this is False (its reads, its output).
-    bounds_attained: bool = True
 
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:

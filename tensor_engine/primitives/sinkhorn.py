@@ -50,10 +50,6 @@ class Sinkhorn(Primitive):
     kind = "sinkhorn"
     assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
     doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
-    # The backward annihilates the column-constant part of the logits' gradient, which is all of it for streams that are
-    # copies: the engine's gradient and change bounds through it are upper bounds that are not attained (the expected
-    # deviations of `hyper_residual`'s conformance case).
-    bounds_attained = False
 
     claims = ("SINKHORN_ENTRIES", "SINKHORN_STEP_DERIVATIVE")
 

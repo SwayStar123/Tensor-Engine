@@ -229,3 +229,44 @@ def test_backward_includes_the_ratio_term_for_a_growing_ratio():
     # a shrinking ratio changes nothing: the max is g itself
     shrinking = derive_for(dropout_mlp(ratio=Mono.of(width=-Fraction(1, 4))), ADAM)
     assert shrinking.grad["h1"] == shrinking.grad["drop1"]
+
+# ----- the non-laziness desideratum, measured: an SP-style init, with and without it ------------------------------------
+
+def _relative_feature_change(assumptions, seed: int, width: int, steps: int = 30) -> dict[str, float]:
+    """RMS change of the hidden activations over ``steps`` Adam steps (eval mode, the same probe inputs), relative to
+    their size at init, for the SP-style init the dropout MLP tests pin (every matrix at 1 / sqrt(fan_in))."""
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    graph = dropout_mlp(p=0.2)
+    d = derive_for(graph, ADAM, assumptions, init={"W_out": Mono.of(width=-HALF), "W_h1": Mono.of(width=-HALF)})
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape({"in": 32, "hidden": 64, "out": 10}, {"width": width / 64}, {}))
+    batches, probe = mlp_task(64, seed)
+    model.eval()
+    with torch.no_grad():
+        _, before = model(None, record=True, inputs=probe)
+    before = {n: before[n][0].detach().clone() for n in ("h0", "h1")}
+    train(model, batches, steps)
+    model.eval()
+    with torch.no_grad():
+        _, after = model(None, record=True, inputs=probe)
+    return {n: float((after[n][0] - before[n]).pow(2).mean().sqrt() / before[n].pow(2).mean().sqrt()) for n in before}
+
+
+@pytest.mark.slow
+def test_sp_init_is_lazy_under_the_pure_order_and_learns_under_the_desiderata():
+    """Coordinate check along the width (CPU, 3 seeds, 30 Adam steps, widths 64-256): with an SP-style init the pure
+    order's learning rates leave the hidden layers lazy, the relative feature change falling like width^-1/2 (the
+    kernel regime `Derivation.lazy` reports); the default non-laziness desideratum raises them until the features
+    move by a constant fraction (width^0). Measured slopes: pure -0.45 +- 0.02 and default +0.07 +- 0.05 at widths
+    64-512 (the exponents the derivations state: -1/2 and 0)."""
+    widths = (64, 128, 256)
+    slopes = {}
+    for label, assumptions in (("pure", Assumptions(desiderata=())), ("default", Assumptions())):
+        per_seed = []
+        for seed in range(3):
+            runs = [_relative_feature_change(assumptions, seed, w) for w in widths]
+            per_seed.append({n: slope(widths, [r[n] for r in runs]) for n in ("h0", "h1")})
+        slopes[label] = {n: float(np.mean([s[n] for s in per_seed])) for n in ("h0", "h1")}
+    assert all(-0.65 < v < -0.3 for v in slopes["pure"].values()), slopes
+    assert all(-0.2 < v < 0.25 for v in slopes["default"].values()), slopes

@@ -101,6 +101,33 @@ def u0_disj : List (List Row) := [
   [⟨[(7, (-1)), (26, 1)], 0⟩, ⟨[], 0⟩, ⟨[(1, (-1)), (26, 1)], 0⟩]  -- 8: b_out's own change is not below its init scale
 ]
 
+/-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u0_l0 : Bnd := ⟨[(28, 1)], [], Proof.leaf [(2, 1), (3, 1), (52, 1)]⟩
+
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u0_l1 : Bnd := ⟨[(22, 1)], [28], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[b_in] given the earlier objectives: at most 0 (leaf). -/
+def u0_l2 : Bnd := ⟨[(25, 1)], [28, 22], Proof.leaf [(8, 1), (9, 1)]⟩
+
+/-- max sigma[W_h1] given the earlier objectives: at most -1/2 (leaf). -/
+def u0_l3 : Bnd := ⟨[(27, 1)], [28, 22, 25], Proof.leaf [(0, 1), (4, 1), (10, 1), (14, 1), (15, 1)]⟩
+
+/-- max mu[W_h1] given the earlier objectives: at most -1/2 (leaf). -/
+def u0_l4 : Bnd := ⟨[(21, 1)], [28, 22, 25, 27], Proof.leaf [(8, 1), (12, 1), (17, 1), (18, 1)]⟩
+
+/-- max mu[b_h1] given the earlier objectives: at most 0 (leaf). -/
+def u0_l5 : Bnd := ⟨[(24, 1)], [28, 22, 25, 27, 21], Proof.leaf [(25, 1), (26, 1)]⟩
+
+/-- max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
+def u0_l6 : Bnd := ⟨[(29, 1)], [28, 22, 25, 27, 21, 24], Proof.leaf [(25, 1), (31, 1), (42, 1), (43, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
+def u0_l7 : Bnd := ⟨[(23, 1)], [28, 22, 25, 27, 21, 24, 29], Proof.leaf [(8, 1), (12, 1), (19, 1), (27, 1), (33, 1), (41, 1), (43, 1)]⟩
+
+/-- max mu[b_out] given the earlier objectives: at most 0 (leaf). -/
+def u0_l8 : Bnd := ⟨[(26, 1)], [28, 22, 25, 27, 21, 24, 29, 23], Proof.leaf [(48, 1), (49, 1)]⟩
+
 /-- sigma[W_in] given []: at most 0 (leaf). -/
 def u0_b0 : Bnd := ⟨[(28, 1)], [], Proof.leaf [(2, 1), (3, 1), (52, 1)]⟩
 
@@ -139,6 +166,17 @@ def u0 : Uniqueness where
   lp := lp0
   disjunctions := u0_disj
   pivots := [28, 27]
+  lex := [
+    u0_l0,  -- sigma[W_in]
+    u0_l1,  -- mu[W_in]
+    u0_l2,  -- mu[b_in]
+    u0_l3,  -- sigma[W_h1]
+    u0_l4,  -- mu[W_h1]
+    u0_l5,  -- mu[b_h1]
+    u0_l6,  -- sigma[W_out]
+    u0_l7,  -- mu[W_out]
+    u0_l8  -- mu[b_out]
+  ]
   bounds := [
     u0_b0,  -- sigma[W_in]
     u0_b1,  -- mu[W_in]
@@ -181,8 +219,7 @@ def uniqueness : List Uniqueness := [u0]
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
-/-- Every certificate checks: `uniqueOk` includes the check of its `lp`, and `uniqueness` holds exactly
-the certificates. -/
-theorem checks : certificates.all check = true := all_check_of_unique rfl unique_checks
+/-- `uniqueness` holds exactly the certificates. -/
+theorem certificates_eq : uniqueness.map (·.lp) = certificates := rfl
 
 end TensorEngine.Solver.MlpMuon

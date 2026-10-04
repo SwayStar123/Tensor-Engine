@@ -22,6 +22,7 @@ import TensorEngine.Proofs.Solver.AttentionScaledAdam
 import TensorEngine.Proofs.Solver.DeepTiedAdam
 import TensorEngine.Proofs.Solver.NgptAdam
 import TensorEngine.Proofs.Solver.DeepGqaAdam
+import TensorEngine.Proofs.Solver.PrenormTanhHalfSgd
 
 open MeasureTheory ProbabilityTheory
 
@@ -164,18 +165,6 @@ theorem lp_certificate_identity_holds : lp_certificate_identity := by
     have := Solver.stepsOk_sound c.rows c.at c.pins c.steps hsteps k hk' x hx hfix
     simpa [Solver.Certificate.order] using this
 
-theorem envelope_certificate_identity_holds : envelope_certificate_identity := by
-  intro cs e hcs he s hs
-  simp only [Solver.envelopeOk, List.all_eq_true] at he
-  have h := he s hs
-  cases hc : cs[s.1]? with
-  | none => rw [hc] at h; simp at h
-  | some c =>
-    rw [hc] at h
-    simp only [Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
-    have hmem := List.mem_of_getElem? hc
-    exact ⟨c, hmem, lp_certificate_identity_holds c (List.all_eq_true.mp hcs c hmem), h.1, h.2⟩
-
 namespace Solver
 
 /-! ### Uniqueness certificates (`uniqueness_certificate_identity_holds`)
@@ -313,28 +302,223 @@ lemma row_getD (rows : List Row) (i : ℕ) (hi : i < rows.length) : row rows i =
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
   rfl
 
+/-- A bound (`bndOk`) is sound: over the points of `S` agreeing with `x*` on the pins and the bound's extra variables, the form
+is at most its value at `x*`. -/
+lemma bndOk_sound (u : Uniqueness) (b : Bnd) (h : bndOk u b = true) (x : ℕ → ℝ) (hx : FeasibleS u x)
+    (hfix : ∀ j ∈ u.lp.pins ++ b.extra, x j = (u.lp.at j : ℝ)) :
+    evalR b.form x ≤ evalR b.form (fun i => ((u.lp.at i : ℚ) : ℝ)) := by
+  unfold bndOk at h
+  have := proofOk_sound u.disjunctions u.lp.at (u.lp.pins ++ b.extra) b.form _ u.lp.rows b.proof h x hx.1 hx.2 hfix
+  rwa [← evalR_cast b.form u.lp.at] at this
+
+/-- `x*` is the lexicographic maximum over `S`: one bound per objective, with the earlier ones fixed. -/
+lemma lexMaxS_of_lexOk (u : Uniqueness) (h : lexOk u = true) (hxS : FeasibleS u (fun i => ((u.lp.at i : ℚ) : ℝ))) :
+    LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) := by
+  refine ⟨hxS, fun k hk x hx hfix => ?_⟩
+  simp only [lexOk, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.mem_range] at h
+  obtain ⟨hlen, hall⟩ := h
+  have hk' : k < u.lex.length := by omega
+  have hh := hall k hk'
+  rw [List.getElem?_eq_getElem hk', List.getElem?_eq_getElem hk] at hh
+  simp only [Bool.and_eq_true, beq_iff_eq] at hh
+  obtain ⟨⟨hform, hextra⟩, hb⟩ := hh
+  have hfix' : ∀ j ∈ u.lp.pins ++ u.lex[k].extra, x j = (u.lp.at j : ℝ) := by
+    intro j hj
+    rw [hextra] at hj
+    exact hfix j hj
+  have := bndOk_sound u u.lex[k] hb x hx hfix'
+  rw [hform] at this
+  simpa [evalR] using this
+
+lemma pivotsOk_idx (u : Uniqueness) (h : pivotsOk u = true) :
+    ∀ (k : ℕ) (hk : k < u.pivots.length), u.pivots.idxOf u.pivots[k] = k := by
+  intro k hk
+  simp only [pivotsOk, List.all_eq_true, List.mem_range, beq_iff_eq] at h
+  have := h k hk
+  simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk] using this
+
+/-- Maximising the pivots first, in the engine's relative order, fixes the gauge: whatever follows (any order of the
+objectives), the lexicographic maxima over `S` have `x*`'s values. -/
+lemma pivots_first (u : Uniqueness) (hxS : FeasibleS u (fun i => ((u.lp.at i : ℚ) : ℝ)))
+    (hbnd : ∀ b ∈ u.bounds, ∀ x : ℕ → ℝ, FeasibleS u x → (∀ j ∈ u.lp.pins ++ b.extra, x j = (u.lp.at j : ℝ)) →
+      evalR b.form x ≤ evalR b.form (fun i => ((u.lp.at i : ℚ) : ℝ)))
+    (hcls : ∀ t ∈ u.lp.order, ∃ b ∈ u.bounds, b.form = [(t, 1)] ∧
+      (b.extra = [] ∨ b.extra = u.pivots.take (u.pivots.idxOf t)))
+    (hidx : ∀ (k : ℕ) (hk : k < u.pivots.length), u.pivots.idxOf u.pivots[k] = k)
+    (hpord : ∀ p ∈ u.pivots, p ∈ u.lp.order)
+    (rest : List ℕ) (hrest : ∀ t ∈ rest, t ∈ u.lp.order) (hcov : ∀ t ∈ u.lp.order, t ∈ u.pivots ∨ t ∈ rest)
+    (y : ℕ → ℝ) (hy : LexMaxS u u.lp.pins (u.pivots ++ rest) y) (hpin : ∀ j ∈ u.lp.pins, y j = (u.lp.at j : ℝ)) :
+    ∀ t ∈ u.lp.order, y t = (u.lp.at t : ℝ) := by
+  -- an objective is at most its value at x* once y agrees with x* on the pins and the pivots before it
+  have hle : ∀ t ∈ u.lp.order, (∀ j ∈ u.pivots.take (u.pivots.idxOf t), y j = (u.lp.at j : ℝ)) →
+      y t ≤ (u.lp.at t : ℝ) := by
+    intro t ht hag
+    obtain ⟨b, hb, hform, hextra⟩ := hcls t ht
+    have hfix : ∀ j ∈ u.lp.pins ++ b.extra, y j = (u.lp.at j : ℝ) := by
+      intro j hj
+      rcases List.mem_append.mp hj with hj | hj
+      · exact hpin j hj
+      · rcases hextra with h | h
+        · simp [h] at hj
+        · exact hag j (h ▸ hj)
+    have := hbnd b hb y hy.1 hfix
+    rw [hform] at this
+    simpa [evalR] using this
+  have hpiv : ∀ (k : ℕ) (hk : k < u.pivots.length), y u.pivots[k] = (u.lp.at u.pivots[k] : ℝ) := by
+    intro k
+    induction k using Nat.strong_induction_on with
+    | _ k ih =>
+      intro hk
+      have hagree : ∀ j ∈ u.pivots.take k, y j = (u.lp.at j : ℝ) := by
+        intro j hj
+        obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hj
+        have hi2 : i < k ∧ i < u.pivots.length := by simpa using hi
+        have := ih i hi2.1 hi2.2
+        simpa using this
+      refine le_antisymm (hle _ (hpord _ (List.getElem_mem hk)) ?_) ?_
+      · rw [hidx k hk]
+        exact hagree
+      · have hk' : k < (u.pivots ++ rest).length := by simp; omega
+        have := hy.2 k hk' (fun i => ((u.lp.at i : ℚ) : ℝ)) hxS (fun j hj => by
+          rcases List.mem_append.mp hj with hj | hj
+          · exact (hpin j hj).symm
+          · rw [List.take_append_of_le_length (by omega)] at hj
+            exact (hagree j hj).symm)
+        simpa [List.getElem_append_left hk] using this
+  have hpivall : ∀ j ∈ u.pivots, y j = (u.lp.at j : ℝ) := by
+    intro j hj
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hj
+    exact hpiv k hk
+  have hrestv : ∀ (i : ℕ) (hi : i < rest.length), y rest[i] = (u.lp.at rest[i] : ℝ) := by
+    intro i
+    induction i using Nat.strong_induction_on with
+    | _ i ih =>
+      intro hi
+      refine le_antisymm (hle _ (hrest _ (List.getElem_mem hi)) fun j hj => hpivall j (List.mem_of_mem_take hj)) ?_
+      have hi' : u.pivots.length + i < (u.pivots ++ rest).length := by simp; omega
+      have := hy.2 (u.pivots.length + i) hi' (fun i => ((u.lp.at i : ℚ) : ℝ)) hxS (fun j hj => by
+        rcases List.mem_append.mp hj with hj | hj
+        · exact (hpin j hj).symm
+        · rw [List.take_append, List.take_of_length_le (by omega : u.pivots.length ≤ u.pivots.length + i),
+            Nat.add_sub_cancel_left, List.mem_append] at hj
+          rcases hj with hj | hj
+          · exact (hpivall j hj).symm
+          · obtain ⟨i', hi'', rfl⟩ := List.mem_iff_getElem.mp hj
+            have hlt : i' < i ∧ i' < rest.length := by simpa using hi''
+            have := ih i' hlt.1 hlt.2
+            simpa using this.symm)
+      simpa [List.getElem_append_right] using this
+  intro t ht
+  rcases hcov t ht with h | h
+  · exact hpivall t h
+  · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp h
+    exact hrestv i hi
+
+/-! #### The gauge orbit -/
+
+lemma orbitFrom_eval (f : Form) (x : ℕ → ℝ) (L : List (ℝ × Gauge)) :
+    evalR f (orbitFrom x L) = evalR f x + (L.map fun p => p.1 * evalR f (dirR p.2)).sum := by
+  induction L with
+  | nil =>
+    have : orbitFrom x [] = x := funext fun j => rfl
+    simp [this]
+  | cons p rest ih =>
+    obtain ⟨c, g⟩ := p
+    have : orbitFrom x ((c, g) :: rest) = fun j => orbitFrom x rest j + c * dirR g j := rfl
+    rw [this, evalR_lin, ih]
+    simp only [List.map_cons, List.sum_cons]
+    ring
+
+lemma orbit_sum_le (L : List (ℝ × Gauge)) (v : Gauge → ℝ) (h : ∀ p ∈ L, 0 ≤ p.1 ∧ v p.2 ≤ 0) :
+    (L.map fun p => p.1 * v p.2).sum ≤ 0 := by
+  induction L with
+  | nil => simp
+  | cons p rest ih =>
+    simp only [List.map_cons, List.sum_cons]
+    have h1 := h p List.mem_cons_self
+    have h2 := ih fun q hq => h q (List.mem_cons_of_mem p hq)
+    nlinarith [h1.1, h1.2]
+
+lemma orbit_sum_zero (L : List (ℝ × Gauge)) (v : Gauge → ℝ) (h : ∀ p ∈ L, v p.2 = 0) :
+    (L.map fun p => p.1 * v p.2).sum = 0 := by
+  induction L with
+  | nil => simp
+  | cons p rest ih =>
+    simp only [List.map_cons, List.sum_cons]
+    rw [h p List.mem_cons_self, ih fun q hq => h q (List.mem_cons_of_mem p hq)]
+    ring
+
+lemma orbitFrom_fixed (x : ℕ → ℝ) (L : List (ℝ × Gauge)) (j : ℕ) (h : ∀ p ∈ L, pointAt p.2.dir j = 0) :
+    orbitFrom x L j = x j := by
+  induction L with
+  | nil => rfl
+  | cons p rest ih =>
+    obtain ⟨c, g⟩ := p
+    have h0 : dirR g j = 0 := by simp [dirR, h (c, g) List.mem_cons_self]
+    have := ih fun q hq => h q (List.mem_cons_of_mem _ hq)
+    show orbitFrom x rest j + c * dirR g j = x j
+    rw [this, h0]
+    ring
+
+/-- What `gaugeOk` says about a direction, as statements about the reals. -/
+lemma gaugeOk_facts (u : Uniqueness) (g : Gauge) (h : gaugeOk u g = true) :
+    (∀ i < u.lp.rows.length, evalR (row u.lp.rows i).form (dirR g) ≤ 0) ∧
+    (∀ i < u.lp.rows.length, 2 ≤ (row u.lp.rows i).form.length → i ∉ u.lp.frozen →
+        evalR (row u.lp.rows i).form (dirR g) = 0) ∧
+    (∀ j ∈ u.lp.pins, pointAt g.dir j = 0) ∧ (∀ j ∈ u.lp.loss, pointAt g.dir j = 0) ∧
+    (∀ j ∈ u.pivots, j ≠ g.pivot → pointAt g.dir j = 0) ∧
+    pointAt g.dir g.pivot < 0 ∧ (∃ i ∈ u.lp.order, 0 < pointAt g.dir i) ∧
+    (∀ d ∈ u.disjunctions, ∀ r ∈ d, holdsAt r u.lp.at = true → evalR r.form (dirR g) ≤ 0) := by
+  simp only [gaugeOk, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq, beq_iff_eq,
+    Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true] at h
+  obtain ⟨⟨⟨⟨⟨⟨hrows, hpins⟩, hloss⟩, hpiv⟩, hneg⟩, hcomp⟩, hdj⟩ := h
+  refine ⟨fun i hi => ?_, fun i hi h2 hnf => ?_, hpins, fun j hj => by simpa using hloss j hj,
+    fun j hj hne => ?_, by exact_mod_cast hneg, ?_, fun d hd r hr hh => ?_⟩
+  · have := (hrows i hi).1
+    unfold dirR
+    rw [evalR_cast]
+    exact_mod_cast this
+  · have := (hrows i hi).2
+    unfold dirR
+    rw [evalR_cast]
+    rcases this with (h | h) | h
+    · omega
+    · exact absurd h hnf
+    · exact_mod_cast h
+  · rcases hpiv j hj with h | h
+    · exact absurd h hne
+    · exact h
+  · obtain ⟨c, hc, hcpos⟩ := hcomp
+    exact ⟨c, hc, by exact_mod_cast hcpos⟩
+  · rcases hdj d hd r hr with h | h
+    · simp [hh] at h
+    · unfold dirR
+      rw [evalR_cast]
+      exact_mod_cast h
+
 /-- `uniqueOk` is sound. -/
 lemma uniqueOk_sound (u : Uniqueness) (hu : uniqueOk u = true) : u.Sound := by
   simp only [uniqueOk, Bool.and_eq_true] at hu
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨hlp, hdisj⟩, hbnd⟩, hcls⟩, hpord⟩, hpcls⟩, hgauge⟩, htrade⟩, hface⟩ := hu
-  have hlex := lp_certificate_identity_holds u.lp hlp
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hrows, hdisj⟩, hlexok⟩, hpivok⟩, hbnd⟩, hcls⟩, hpord⟩, hpcls⟩, hgauge⟩, htrade⟩, hface⟩ := hu
+  have hxr : Feasible u.lp.rows (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+    fun r hr => holdsAt_sound r u.lp.at (List.all_eq_true.mp hrows r hr)
   have hxd : DisjOk u.disjunctions (fun i => ((u.lp.at i : ℚ) : ℝ)) := disjOk_sound _ _ hdisj
-  have hxS : FeasibleS u (fun i => ((u.lp.at i : ℚ) : ℝ)) := ⟨hlex.1, hxd⟩
+  have hxS : FeasibleS u (fun i => ((u.lp.at i : ℚ) : ℝ)) := ⟨hxr, hxd⟩
+  have hlex := lexMaxS_of_lexOk u hlexok hxS
   have hbounds : ∀ b ∈ u.bounds, ∀ x : ℕ → ℝ, FeasibleS u x → (∀ j ∈ u.lp.pins ++ b.extra, x j = (u.lp.at j : ℝ)) →
-      evalR b.form x ≤ evalR b.form (fun i => ((u.lp.at i : ℚ) : ℝ)) := by
-    intro b hb x hx hfix
-    have h := List.all_eq_true.mp hbnd b hb
-    unfold bndOk at h
-    have := proofOk_sound u.disjunctions u.lp.at (u.lp.pins ++ b.extra) b.form _ u.lp.rows b.proof h x hx.1 hx.2 hfix
-    rwa [← evalR_cast b.form u.lp.at] at this
-  refine ⟨hlex, hxd, hbounds, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro t ht
+      evalR b.form x ≤ evalR b.form (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+    fun b hb x hx hfix => bndOk_sound u b (List.all_eq_true.mp hbnd b hb) x hx hfix
+  have hclsS : ∀ t ∈ u.lp.order, ∃ b ∈ u.bounds, b.form = [(t, 1)] ∧
+      (b.extra = [] ∨ b.extra = u.pivots.take (u.pivots.idxOf t)) := by
+    intro t ht
     have h := List.all_eq_true.mp hcls t ht
     obtain ⟨b, hb, hb2⟩ := List.any_eq_true.mp h
     simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at hb2
     exact ⟨b, hb, hb2.1, hb2.2⟩
-  · intro p hp
-    exact List.contains_iff_mem.mp (List.all_eq_true.mp hpord p hp)
+  have hpordS : ∀ p ∈ u.pivots, p ∈ u.lp.order := fun p hp =>
+    List.contains_iff_mem.mp (List.all_eq_true.mp hpord p hp)
+  have hF := fun g (hg : g ∈ u.gauge) => gaugeOk_facts u g (List.all_eq_true.mp hgauge g hg)
+  refine ⟨hlex, hxd, hbounds, hclsS, hpordS, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro p hp
     have h := List.all_eq_true.mp hpcls p hp
     simp only [Bool.or_eq_true, List.any_eq_true, beq_iff_eq, Bool.and_eq_true] at h
@@ -343,47 +527,33 @@ lemma uniqueOk_sound (u : Uniqueness) (hu : uniqueOk u = true) : u.Sound := by
     · exact Or.inr (Or.inl ⟨b, hb, hb2.1, hb2.2⟩)
     · exact Or.inr (Or.inr ⟨w, hw, hwp⟩)
   · intro g hg
-    have h := List.all_eq_true.mp hgauge g hg
-    simp only [gaugeOk, Bool.and_eq_true, List.all_eq_true, List.mem_range, decide_eq_true_eq, beq_iff_eq,
-      Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true] at h
-    obtain ⟨⟨⟨⟨⟨⟨hrows, hpins⟩, hloss⟩, hpiv⟩, hneg⟩, hcomp⟩, hdj⟩ := h
-    have hrow : ∀ i < u.lp.rows.length, evalR (row u.lp.rows i).form (fun j => ((pointAt g.dir j : ℚ) : ℝ)) ≤ 0 := by
-      intro i hi
-      rw [evalR_cast]
-      exact_mod_cast (hrows i hi).1
+    obtain ⟨hrowle, hroweq, hpins, hloss, hpiv, hneg, hcomp, hdj⟩ := hF g hg
     have hfeas : ∀ t : ℝ, 0 ≤ t → FeasibleS u (fun i => ((u.lp.at i : ℚ) : ℝ) + t * ((pointAt g.dir i : ℚ) : ℝ)) := by
       intro t ht
       refine ⟨fun r hr => ?_, fun d hd => ?_⟩
       · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hr
-        rw [evalR_lin]
-        have h1 := hrow i hi
+        have h1 := hrowle i hi
         rw [row_getD _ _ hi] at h1
-        have h2 := hlex.1 _ (List.getElem_mem hi)
+        have h2 := hxr _ (List.getElem_mem hi)
+        have := evalR_lin u.lp.rows[i].form (fun j => ((u.lp.at j : ℚ) : ℝ)) (dirR g) t
+        simp only [dirR] at h1 this
+        rw [this]
         nlinarith
-      · obtain ⟨r, hr, hr1, hr2⟩ := hdj d hd
+      · obtain ⟨r, hr, hrh⟩ := List.any_eq_true.mp (List.all_eq_true.mp hdisj d hd)
         refine ⟨r, hr, ?_⟩
-        rw [evalR_lin]
-        have h1 := holdsAt_sound r u.lp.at hr1
-        have h2 : evalR r.form (fun j => ((pointAt g.dir j : ℚ) : ℝ)) ≤ 0 := by
-          rw [evalR_cast]
-          exact_mod_cast hr2
+        have h1 := holdsAt_sound r u.lp.at hrh
+        have h2 := hdj d hd r hr hrh
+        have := evalR_lin r.form (fun j => ((u.lp.at j : ℚ) : ℝ)) (dirR g) t
+        simp only [dirR] at h2 this
+        rw [this]
         nlinarith
-    obtain ⟨c, hc, hcpos⟩ := hcomp
-    refine ⟨hfeas, fun t ht j hj hne => ?_, by exact_mod_cast hneg, ⟨c, hc, by exact_mod_cast hcpos⟩,
-      fun j hj => by simpa using hloss j hj, fun i hi h2 hnf => ?_⟩
+    refine ⟨hfeas, fun t ht j hj hne => ?_, hneg, hcomp, hloss, fun i hi h2 hnf => ?_⟩
     · have : pointAt g.dir j = 0 := by
         rcases List.mem_append.mp hj with hj | hj
         · exact hpins j hj
-        · rcases hpiv j hj with h | h
-          · exact absurd h hne
-          · exact h
+        · exact hpiv j hj hne
       simp [this]
-    · rw [evalR_cast]
-      have := (hrows i hi).2
-      rcases this with (h | h) | h
-      · omega
-      · exact absurd h hnf
-      · exact_mod_cast h
+    · exact hroweq i hi h2 hnf
   · intro w hw
     have h := List.all_eq_true.mp htrade w hw
     simp only [tradeoffOk, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.or_eq_true] at h
@@ -412,12 +582,7 @@ lemma uniqueOk_sound (u : Uniqueness) (hu : uniqueOk u = true) : u.Sound := by
   · intro order hsub
     refine lexMaxS_order_free u (u.lp.pins ++ u.pivots) _ hxS order fun t ht x hx hfix => ?_
     obtain ⟨hto, htp⟩ := hsub t ht
-    obtain ⟨b, hb, hform, hextra⟩ := (by
-      have h := List.all_eq_true.mp hcls t hto
-      obtain ⟨b, hb, hb2⟩ := List.any_eq_true.mp h
-      simp only [Bool.and_eq_true, beq_iff_eq, Bool.or_eq_true] at hb2
-      exact ⟨b, hb, hb2.1, hb2.2⟩ : ∃ b ∈ u.bounds, b.form = [(t, 1)] ∧
-        (b.extra = [] ∨ b.extra = u.pivots.take (u.pivots.idxOf t)))
+    obtain ⟨b, hb, hform, hextra⟩ := hclsS t hto
     have hfix' : ∀ j ∈ u.lp.pins ++ b.extra, x j = (u.lp.at j : ℝ) := by
       intro j hj
       apply hfix
@@ -429,142 +594,198 @@ lemma uniqueOk_sound (u : Uniqueness) (hu : uniqueOk u = true) : u.Sound := by
     have := hbounds b hb x hx hfix'
     rw [hform] at this
     simpa [evalR] using this
+  · intro cs hcs
+    have hL : ∀ p ∈ cs.zip u.gauge, 0 ≤ p.1 ∧ p.2 ∈ u.gauge := fun p hp =>
+      ⟨hcs _ (List.of_mem_zip hp).1, (List.of_mem_zip hp).2⟩
+    refine ⟨⟨fun r hr => ?_, fun d hd => ?_⟩, fun j hj => ?_, fun i hi h2 hnf => ?_⟩
+    · obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hr
+      unfold Uniqueness.orbit
+      rw [orbitFrom_eval]
+      have hs := orbit_sum_le (cs.zip u.gauge) (fun g => evalR u.lp.rows[i].form (dirR g))
+        (fun p hp => ⟨(hL p hp).1, by
+          have := (hF p.2 (hL p hp).2).1 i hi
+          rwa [row_getD _ _ hi] at this⟩)
+      have h2 := hxr _ (List.getElem_mem hi)
+      linarith
+    · obtain ⟨r, hr, hrh⟩ := List.any_eq_true.mp (List.all_eq_true.mp hdisj d hd)
+      refine ⟨r, hr, ?_⟩
+      unfold Uniqueness.orbit
+      rw [orbitFrom_eval]
+      have hs := orbit_sum_le (cs.zip u.gauge) (fun g => evalR r.form (dirR g))
+        (fun p hp => ⟨(hL p hp).1, (hF p.2 (hL p hp).2).2.2.2.2.2.2.2 d hd r hr hrh⟩)
+      have h1 := holdsAt_sound r u.lp.at hrh
+      linarith
+    · unfold Uniqueness.orbit
+      apply orbitFrom_fixed
+      intro p hp
+      rcases List.mem_append.mp hj with hj | hj
+      · exact (hF p.2 (hL p hp).2).2.2.1 j hj
+      · exact (hF p.2 (hL p hp).2).2.2.2.1 j hj
+    · unfold Uniqueness.orbit
+      rw [orbitFrom_eval]
+      have hs := orbit_sum_zero (cs.zip u.gauge) (fun g => evalR (row u.lp.rows i).form (dirR g))
+        (fun p hp => (hF p.2 (hL p hp).2).2.1 i hi h2 hnf)
+      linarith
+  · intro rest hrest hcov y hy hpin t ht
+    exact pivots_first u hxS hbounds hclsS (pivotsOk_idx u hpivok) hpordS rest hrest hcov y hy hpin t ht
 
 end Solver
 
 theorem uniqueness_certificate_identity_holds : uniqueness_certificate_identity :=
   fun u hu => Solver.uniqueOk_sound u hu
 
+theorem envelope_certificate_identity_holds : envelope_certificate_identity := by
+  intro us e hus he s hs
+  simp only [Solver.envelopeOk, List.all_eq_true] at he
+  have h := he s hs
+  cases hu : us[s.1]? with
+  | none => simp [List.getElem?_map, hu] at h
+  | some u =>
+    simp only [List.getElem?_map, hu, Option.map_some, Bool.and_eq_true, List.contains_iff_mem, beq_iff_eq] at h
+    exact ⟨u, List.mem_of_getElem? hu,
+      (uniqueness_certificate_identity_holds u (List.all_eq_true.mp hus u (List.mem_of_getElem? hu))).1, h.1, h.2⟩
+
 /-! ### The certified derivations (`claims.solver_certificates.CERTIFIED`) -/
 
-theorem Solver.MlpSgd.lex_max : ∀ c ∈ Solver.MlpSgd.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.MlpSgd.checks c hc)
+theorem Solver.MlpSgd.lex_max : ∀ u ∈ Solver.MlpSgd.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpSgd.unique_checks u hu)).1
 
 theorem Solver.MlpSgd.envelopes_exact : ∀ e ∈ Solver.MlpSgd.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.MlpSgd.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.MlpSgd.checks
-    (List.all_eq_true.mp Solver.MlpSgd.envelopes_check e he)
+    ∃ u ∈ Solver.MlpSgd.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.MlpSgd.unique_checks
+    (by rw [Solver.MlpSgd.certificates_eq]; exact List.all_eq_true.mp Solver.MlpSgd.envelopes_check e he)
 
 theorem Solver.MlpSgd.unique : ∀ u ∈ Solver.MlpSgd.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpSgd.unique_checks u hu)
 
-theorem Solver.MlpAdam.lex_max : ∀ c ∈ Solver.MlpAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.MlpAdam.checks c hc)
+theorem Solver.MlpAdam.lex_max : ∀ u ∈ Solver.MlpAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpAdam.unique_checks u hu)).1
 
 theorem Solver.MlpAdam.envelopes_exact : ∀ e ∈ Solver.MlpAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.MlpAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.MlpAdam.checks
-    (List.all_eq_true.mp Solver.MlpAdam.envelopes_check e he)
+    ∃ u ∈ Solver.MlpAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.MlpAdam.unique_checks
+    (by rw [Solver.MlpAdam.certificates_eq]; exact List.all_eq_true.mp Solver.MlpAdam.envelopes_check e he)
 
 theorem Solver.MlpAdam.unique : ∀ u ∈ Solver.MlpAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpAdam.unique_checks u hu)
 
-theorem Solver.MlpMuon.lex_max : ∀ c ∈ Solver.MlpMuon.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.MlpMuon.checks c hc)
+theorem Solver.MlpMuon.lex_max : ∀ u ∈ Solver.MlpMuon.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpMuon.unique_checks u hu)).1
 
 theorem Solver.MlpMuon.envelopes_exact : ∀ e ∈ Solver.MlpMuon.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.MlpMuon.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.MlpMuon.checks
-    (List.all_eq_true.mp Solver.MlpMuon.envelopes_check e he)
+    ∃ u ∈ Solver.MlpMuon.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.MlpMuon.unique_checks
+    (by rw [Solver.MlpMuon.certificates_eq]; exact List.all_eq_true.mp Solver.MlpMuon.envelopes_check e he)
 
 theorem Solver.MlpMuon.unique : ∀ u ∈ Solver.MlpMuon.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpMuon.unique_checks u hu)
 
-theorem Solver.MlpPositionsAdam.lex_max : ∀ c ∈ Solver.MlpPositionsAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.MlpPositionsAdam.checks c hc)
+theorem Solver.MlpPositionsAdam.lex_max : ∀ u ∈ Solver.MlpPositionsAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpPositionsAdam.unique_checks u hu)).1
 
 theorem Solver.MlpPositionsAdam.envelopes_exact : ∀ e ∈ Solver.MlpPositionsAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.MlpPositionsAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.MlpPositionsAdam.checks
-    (List.all_eq_true.mp Solver.MlpPositionsAdam.envelopes_check e he)
+    ∃ u ∈ Solver.MlpPositionsAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.MlpPositionsAdam.unique_checks
+    (by rw [Solver.MlpPositionsAdam.certificates_eq]; exact List.all_eq_true.mp Solver.MlpPositionsAdam.envelopes_check e he)
 
 theorem Solver.MlpPositionsAdam.unique : ∀ u ∈ Solver.MlpPositionsAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.MlpPositionsAdam.unique_checks u hu)
 
-theorem Solver.DeepTransformerAdam.lex_max : ∀ c ∈ Solver.DeepTransformerAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.DeepTransformerAdam.checks c hc)
+theorem Solver.DeepTransformerAdam.lex_max : ∀ u ∈ Solver.DeepTransformerAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepTransformerAdam.unique_checks u hu)).1
 
 theorem Solver.DeepTransformerAdam.envelopes_exact : ∀ e ∈ Solver.DeepTransformerAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.DeepTransformerAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.DeepTransformerAdam.checks
-    (List.all_eq_true.mp Solver.DeepTransformerAdam.envelopes_check e he)
+    ∃ u ∈ Solver.DeepTransformerAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.DeepTransformerAdam.unique_checks
+    (by rw [Solver.DeepTransformerAdam.certificates_eq]; exact List.all_eq_true.mp Solver.DeepTransformerAdam.envelopes_check e he)
 
 theorem Solver.DeepTransformerAdam.unique : ∀ u ∈ Solver.DeepTransformerAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepTransformerAdam.unique_checks u hu)
 
-theorem Solver.TransformerAdam.lex_max : ∀ c ∈ Solver.TransformerAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.TransformerAdam.checks c hc)
+theorem Solver.TransformerAdam.lex_max : ∀ u ∈ Solver.TransformerAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.TransformerAdam.unique_checks u hu)).1
 
 theorem Solver.TransformerAdam.envelopes_exact : ∀ e ∈ Solver.TransformerAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.TransformerAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.TransformerAdam.checks
-    (List.all_eq_true.mp Solver.TransformerAdam.envelopes_check e he)
+    ∃ u ∈ Solver.TransformerAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.TransformerAdam.unique_checks
+    (by rw [Solver.TransformerAdam.certificates_eq]; exact List.all_eq_true.mp Solver.TransformerAdam.envelopes_check e he)
 
 theorem Solver.TransformerAdam.unique : ∀ u ∈ Solver.TransformerAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.TransformerAdam.unique_checks u hu)
 
-theorem Solver.AttentionScaledAdam.lex_max : ∀ c ∈ Solver.AttentionScaledAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.AttentionScaledAdam.checks c hc)
+theorem Solver.AttentionScaledAdam.lex_max : ∀ u ∈ Solver.AttentionScaledAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.AttentionScaledAdam.unique_checks u hu)).1
 
 theorem Solver.AttentionScaledAdam.envelopes_exact : ∀ e ∈ Solver.AttentionScaledAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.AttentionScaledAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.AttentionScaledAdam.checks
-    (List.all_eq_true.mp Solver.AttentionScaledAdam.envelopes_check e he)
+    ∃ u ∈ Solver.AttentionScaledAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.AttentionScaledAdam.unique_checks
+    (by rw [Solver.AttentionScaledAdam.certificates_eq]; exact List.all_eq_true.mp Solver.AttentionScaledAdam.envelopes_check e he)
 
 theorem Solver.AttentionScaledAdam.unique : ∀ u ∈ Solver.AttentionScaledAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.AttentionScaledAdam.unique_checks u hu)
 
-theorem Solver.DeepTiedAdam.lex_max : ∀ c ∈ Solver.DeepTiedAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.DeepTiedAdam.checks c hc)
+theorem Solver.DeepTiedAdam.lex_max : ∀ u ∈ Solver.DeepTiedAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepTiedAdam.unique_checks u hu)).1
 
 theorem Solver.DeepTiedAdam.envelopes_exact : ∀ e ∈ Solver.DeepTiedAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.DeepTiedAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.DeepTiedAdam.checks
-    (List.all_eq_true.mp Solver.DeepTiedAdam.envelopes_check e he)
+    ∃ u ∈ Solver.DeepTiedAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.DeepTiedAdam.unique_checks
+    (by rw [Solver.DeepTiedAdam.certificates_eq]; exact List.all_eq_true.mp Solver.DeepTiedAdam.envelopes_check e he)
 
 theorem Solver.DeepTiedAdam.unique : ∀ u ∈ Solver.DeepTiedAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepTiedAdam.unique_checks u hu)
 
-theorem Solver.NgptAdam.lex_max : ∀ c ∈ Solver.NgptAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.NgptAdam.checks c hc)
+theorem Solver.NgptAdam.lex_max : ∀ u ∈ Solver.NgptAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.NgptAdam.unique_checks u hu)).1
 
 theorem Solver.NgptAdam.envelopes_exact : ∀ e ∈ Solver.NgptAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.NgptAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.NgptAdam.checks
-    (List.all_eq_true.mp Solver.NgptAdam.envelopes_check e he)
+    ∃ u ∈ Solver.NgptAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.NgptAdam.unique_checks
+    (by rw [Solver.NgptAdam.certificates_eq]; exact List.all_eq_true.mp Solver.NgptAdam.envelopes_check e he)
 
 theorem Solver.NgptAdam.unique : ∀ u ∈ Solver.NgptAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.NgptAdam.unique_checks u hu)
 
-theorem Solver.DeepGqaAdam.lex_max : ∀ c ∈ Solver.DeepGqaAdam.certificates,
-    Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) :=
-  fun c hc => lp_certificate_identity_holds c (List.all_eq_true.mp Solver.DeepGqaAdam.checks c hc)
+theorem Solver.DeepGqaAdam.lex_max : ∀ u ∈ Solver.DeepGqaAdam.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepGqaAdam.unique_checks u hu)).1
 
 theorem Solver.DeepGqaAdam.envelopes_exact : ∀ e ∈ Solver.DeepGqaAdam.envelopes, ∀ s ∈ e.samples,
-    ∃ c ∈ Solver.DeepGqaAdam.certificates, Solver.LexMax c.rows c.pins c.order (fun i => ((c.at i : ℚ) : ℝ)) ∧
-      s.2.1 ∈ c.order ∧ Solver.envValue e s.2.2 = c.at s.2.1 :=
-  fun e he => envelope_certificate_identity_holds _ e Solver.DeepGqaAdam.checks
-    (List.all_eq_true.mp Solver.DeepGqaAdam.envelopes_check e he)
+    ∃ u ∈ Solver.DeepGqaAdam.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.DeepGqaAdam.unique_checks
+    (by rw [Solver.DeepGqaAdam.certificates_eq]; exact List.all_eq_true.mp Solver.DeepGqaAdam.envelopes_check e he)
 
 theorem Solver.DeepGqaAdam.unique : ∀ u ∈ Solver.DeepGqaAdam.uniqueness, u.Sound :=
   fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.DeepGqaAdam.unique_checks u hu)
 
-end TensorEngine
+theorem Solver.PrenormTanhHalfSgd.lex_max : ∀ u ∈ Solver.PrenormTanhHalfSgd.uniqueness,
+    Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) :=
+  fun u hu => (uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.PrenormTanhHalfSgd.unique_checks u hu)).1
+
+theorem Solver.PrenormTanhHalfSgd.envelopes_exact : ∀ e ∈ Solver.PrenormTanhHalfSgd.envelopes, ∀ s ∈ e.samples,
+    ∃ u ∈ Solver.PrenormTanhHalfSgd.uniqueness, Solver.LexMaxS u u.lp.pins u.lp.order (fun i => ((u.lp.at i : ℚ) : ℝ)) ∧
+      s.2.1 ∈ u.lp.order ∧ Solver.envValue e s.2.2 = u.lp.at s.2.1 :=
+  fun e he => envelope_certificate_identity_holds _ e Solver.PrenormTanhHalfSgd.unique_checks
+    (by rw [Solver.PrenormTanhHalfSgd.certificates_eq]; exact List.all_eq_true.mp Solver.PrenormTanhHalfSgd.envelopes_check e he)
+
+theorem Solver.PrenormTanhHalfSgd.unique : ∀ u ∈ Solver.PrenormTanhHalfSgd.uniqueness, u.Sound :=
+  fun u hu => uniqueness_certificate_identity_holds u (List.all_eq_true.mp Solver.PrenormTanhHalfSgd.unique_checks u hu)

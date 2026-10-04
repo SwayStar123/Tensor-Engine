@@ -789,6 +789,51 @@ def u0_disj : List (List Row) := [
   [⟨[(94, (-1)), (107, 1)], 0⟩, ⟨[(47, (-1)), (94, (-1)), (104, 1), (107, 1)], 0⟩, ⟨[(47, (-1)), (104, 1)], 0⟩]  -- 15: unembed's own change is not below its init scale
 ]
 
+/-- max mu[embed] given the earlier objectives: at most 0 (leaf). -/
+def u0_l0 : Bnd := ⟨[(88, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[ln_attn] given the earlier objectives: at most 0 (leaf). -/
+def u0_l1 : Bnd := ⟨[(90, 1)], [88], Proof.leaf [(10, 1), (11, 1)]⟩
+
+/-- max mu[W_q] given the earlier objectives: at most 0 (leaf). -/
+def u0_l2 : Bnd := ⟨[(85, 1)], [88, 90], Proof.leaf [(2, 1), (6, 1), (12, 1), (22, 1), (23, 1)]⟩
+
+/-- max mu[W_k] given the earlier objectives: at most 0 (leaf). -/
+def u0_l3 : Bnd := ⟨[(83, 1)], [88, 90, 85], Proof.leaf [(2, 1), (6, 1), (12, 1), (32, 1), (33, 1)]⟩
+
+/-- max mu[W_v] given the earlier objectives: at most 0 (leaf). -/
+def u0_l4 : Bnd := ⟨[(87, 1)], [88, 90, 85, 83], Proof.leaf [(2, 1), (6, 1), (12, 1), (50, 1), (51, 1)]⟩
+
+/-- max mu[q_norm] given the earlier objectives: at most 0 (leaf). -/
+def u0_l5 : Bnd := ⟨[(93, 1)], [88, 90, 85, 83, 87], Proof.leaf [(63, 1), (64, 1)]⟩
+
+/-- max mu[k_norm] given the earlier objectives: at most 0 (leaf). -/
+def u0_l6 : Bnd := ⟨[(89, 1)], [88, 90, 85, 83, 87, 93], Proof.leaf [(72, 1), (73, 1)]⟩
+
+/-- max mu[W_o] given the earlier objectives: at most 0 (leaf). -/
+def u0_l7 : Bnd := ⟨[(84, 1)], [88, 90, 85, 83, 87, 93, 89], Proof.leaf [(10, 1), (47, 1), (56, 1), (94, 1), (112, 1), (123, 1), (133, 1), (135, 1)]⟩
+
+/-- max alpha[res_attn] given the earlier objectives: at most -1 (leaf). -/
+def u0_l8 : Bnd := ⟨[(79, 1)], [88, 90, 85, 83, 87, 93, 89, 84], Proof.leaf [(7, 1), (10, 1), (47, 1), (56, 1), (94, 1), (112, 1), (123, 1), (133, 1), (144, 1)]⟩
+
+/-- max mu[ln_mlp] given the earlier objectives: at most 0 (leaf). -/
+def u0_l9 : Bnd := ⟨[(92, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79], Proof.leaf [(150, 1), (151, 1)]⟩
+
+/-- max mu[W_up] given the earlier objectives: at most 0 (leaf). -/
+def u0_l10 : Bnd := ⟨[(86, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92], Proof.leaf [(2, 1), (6, 1), (152, 1), (162, 1), (163, 1)]⟩
+
+/-- max mu[W_down] given the earlier objectives: at most 0 (leaf). -/
+def u0_l11 : Bnd := ⟨[(82, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86], Proof.leaf [(150, 1), (159, 1), (173, 1), (183, 1), (185, 1)]⟩
+
+/-- max alpha[res_mlp] given the earlier objectives: at most -1 (leaf). -/
+def u0_l12 : Bnd := ⟨[(80, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86, 82], Proof.leaf [(7, 1), (150, 1), (159, 1), (173, 1), (183, 1), (194, 1)]⟩
+
+/-- max mu[ln_f] given the earlier objectives: at most 0 (leaf). -/
+def u0_l13 : Bnd := ⟨[(91, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86, 82, 80], Proof.leaf [(200, 1), (201, 1)]⟩
+
+/-- max mu[unembed] given the earlier objectives: at most 0 (leaf). -/
+def u0_l14 : Bnd := ⟨[(94, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86, 82, 80, 91], Proof.leaf [(200, 1), (207, 1), (208, 1)]⟩
+
 /-- mu[embed] given []: at most 0 (leaf). -/
 def u0_b0 : Bnd := ⟨[(88, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -839,6 +884,23 @@ def u0 : Uniqueness where
   lp := lp0
   disjunctions := u0_disj
   pivots := []
+  lex := [
+    u0_l0,  -- mu[embed]
+    u0_l1,  -- mu[ln_attn]
+    u0_l2,  -- mu[W_q]
+    u0_l3,  -- mu[W_k]
+    u0_l4,  -- mu[W_v]
+    u0_l5,  -- mu[q_norm]
+    u0_l6,  -- mu[k_norm]
+    u0_l7,  -- mu[W_o]
+    u0_l8,  -- alpha[res_attn]
+    u0_l9,  -- mu[ln_mlp]
+    u0_l10,  -- mu[W_up]
+    u0_l11,  -- mu[W_down]
+    u0_l12,  -- alpha[res_mlp]
+    u0_l13,  -- mu[ln_f]
+    u0_l14  -- mu[unembed]
+  ]
   bounds := [
     u0_b0,  -- mu[embed]
     u0_b1,  -- mu[ln_attn]
@@ -938,6 +1000,93 @@ def u1_disj : List (List Row) := [
   [⟨[(82, (-1)), (95, 1)], (1/2)⟩, ⟨[(41, (-1)), (82, (-1)), (95, 1), (99, 1), (105, 1)], 0⟩, ⟨[(6, (-1)), (99, 1), (105, 1)], (-1/2)⟩, ⟨[(6, (-1)), (82, (-1)), (95, 1), (99, 1), (105, 1)], 0⟩, ⟨[(41, (-1)), (99, 1), (105, 1)], (-1/2)⟩],  -- 14: W_down's own change is not below its init scale
   [⟨[(94, (-1)), (107, 1)], (1/2)⟩, ⟨[(47, (-1)), (94, (-1)), (104, 1), (107, 1)], (1/2)⟩, ⟨[(47, (-1)), (104, 1)], (1/2)⟩]  -- 15: unembed's own change is not below its init scale
 ]
+
+/-- max sigma[embed] given the earlier objectives: at most 0 (leaf). -/
+def u1_l0 : Bnd := ⟨[(101, 1)], [], Proof.leaf [(2, 1), (6, 1), (7, 1), (214, 1)]⟩
+
+/-- max mu[embed] given the earlier objectives: at most 0 (leaf). -/
+def u1_l1 : Bnd := ⟨[(88, 1)], [101], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max sigma[ln_attn] given the earlier objectives: at most 0 (leaf). -/
+def u1_l2 : Bnd := ⟨[(103, 1)], [101, 88], Proof.leaf [(2, 1), (6, 1), (12, 1), (13, 1)]⟩
+
+/-- max mu[ln_attn] given the earlier objectives: at most 0 (leaf). -/
+def u1_l3 : Bnd := ⟨[(90, 1)], [101, 88, 103], Proof.leaf [(10, 1), (11, 1)]⟩
+
+/-- max sigma[W_q] given the earlier objectives: at most -1/2 (leaf). -/
+def u1_l4 : Bnd := ⟨[(98, 1)], [101, 88, 103, 90], Proof.leaf [(10, 1), (19, 1), (20, 1)]⟩
+
+/-- max mu[W_q] given the earlier objectives: at most -1 (leaf). -/
+def u1_l5 : Bnd := ⟨[(85, 1)], [101, 88, 103, 90, 98], Proof.leaf [(2, 1), (6, 1), (12, 1), (22, 1), (23, 1)]⟩
+
+/-- max sigma[W_k] given the earlier objectives: at most -1 (leaf). -/
+def u1_l6 : Bnd := ⟨[(96, 1)], [101, 88, 103, 90, 98, 85], Proof.leaf [(10, 1), (29, 1), (30, 1)]⟩
+
+/-- max mu[W_k] given the earlier objectives: at most -1 (leaf). -/
+def u1_l7 : Bnd := ⟨[(83, 1)], [101, 88, 103, 90, 98, 85, 96], Proof.leaf [(2, 1), (6, 1), (12, 1), (32, 1), (33, 1)]⟩
+
+/-- max sigma[W_v] given the earlier objectives: at most -1 (leaf). -/
+def u1_l8 : Bnd := ⟨[(100, 1)], [101, 88, 103, 90, 98, 85, 96, 83], Proof.leaf [(10, 1), (47, 1), (48, 1)]⟩
+
+/-- max mu[W_v] given the earlier objectives: at most -1 (leaf). -/
+def u1_l9 : Bnd := ⟨[(87, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100], Proof.leaf [(2, 1), (6, 1), (12, 1), (50, 1), (51, 1)]⟩
+
+/-- max sigma[q_norm] given the earlier objectives: at most 0 (leaf). -/
+def u1_l10 : Bnd := ⟨[(106, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87], Proof.leaf [(60, 1), (61, 1)]⟩
+
+/-- max mu[q_norm] given the earlier objectives: at most 0 (leaf). -/
+def u1_l11 : Bnd := ⟨[(93, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106], Proof.leaf [(63, 1), (64, 1)]⟩
+
+/-- max sigma[k_norm] given the earlier objectives: at most 0 (leaf). -/
+def u1_l12 : Bnd := ⟨[(102, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93], Proof.leaf [(69, 1), (70, 1)]⟩
+
+/-- max mu[k_norm] given the earlier objectives: at most 0 (leaf). -/
+def u1_l13 : Bnd := ⟨[(89, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102], Proof.leaf [(72, 1), (73, 1)]⟩
+
+/-- max alpha[scores] given the earlier objectives: at most 0 (leaf). -/
+def u1_l14 : Bnd := ⟨[(81, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89], Proof.leaf [(93, 1)]⟩
+
+/-- max sigma[W_o] given the earlier objectives: at most -1/2 (leaf). -/
+def u1_l15 : Bnd := ⟨[(97, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81], Proof.leaf [(2, 1), (6, 1), (12, 1), (50, 1), (58, 1), (60, 1), (76, 1), (89, 1), (103, 1), (117, 1), (125, 1), (136, 1), (138, 1)]⟩
+
+/-- max mu[W_o] given the earlier objectives: at most -1 (leaf). -/
+def u1_l16 : Bnd := ⟨[(84, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97], Proof.leaf [(10, 1), (47, 1), (56, 1), (94, 1), (112, 1), (123, 1), (133, 1), (135, 1)]⟩
+
+/-- max alpha[res_attn] given the earlier objectives: at most 0 (leaf). -/
+def u1_l17 : Bnd := ⟨[(79, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84], Proof.leaf [(7, 1), (10, 1), (47, 1), (56, 1), (94, 1), (112, 1), (123, 1), (133, 1), (144, 1)]⟩
+
+/-- max sigma[ln_mlp] given the earlier objectives: at most 0 (leaf). -/
+def u1_l18 : Bnd := ⟨[(105, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79], Proof.leaf [(148, 1), (149, 1)]⟩
+
+/-- max mu[ln_mlp] given the earlier objectives: at most 0 (leaf). -/
+def u1_l19 : Bnd := ⟨[(92, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105], Proof.leaf [(150, 1), (151, 1)]⟩
+
+/-- max sigma[W_up] given the earlier objectives: at most -1/2 (leaf). -/
+def u1_l20 : Bnd := ⟨[(99, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92], Proof.leaf [(165, 1)]⟩
+
+/-- max mu[W_up] given the earlier objectives: at most -1 (leaf). -/
+def u1_l21 : Bnd := ⟨[(86, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99], Proof.leaf [(2, 1), (6, 1), (152, 1), (162, 1), (163, 1)]⟩
+
+/-- max sigma[W_down] given the earlier objectives: at most -1/2 (leaf). -/
+def u1_l22 : Bnd := ⟨[(95, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99, 86], Proof.leaf [(148, 1), (154, 1), (166, 1), (177, 1), (178, 1)]⟩
+
+/-- max mu[W_down] given the earlier objectives: at most -1 (leaf). -/
+def u1_l23 : Bnd := ⟨[(82, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99, 86, 95], Proof.leaf [(150, 1), (159, 1), (173, 1), (183, 1), (185, 1)]⟩
+
+/-- max alpha[res_mlp] given the earlier objectives: at most 0 (leaf). -/
+def u1_l24 : Bnd := ⟨[(80, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99, 86, 95, 82], Proof.leaf [(190, 1)]⟩
+
+/-- max sigma[ln_f] given the earlier objectives: at most 0 (leaf). -/
+def u1_l25 : Bnd := ⟨[(104, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99, 86, 95, 82, 80], Proof.leaf [(2, 1), (6, 1), (202, 1), (203, 1)]⟩
+
+/-- max mu[ln_f] given the earlier objectives: at most 0 (leaf). -/
+def u1_l26 : Bnd := ⟨[(91, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99, 86, 95, 82, 80, 104], Proof.leaf [(200, 1), (201, 1)]⟩
+
+/-- max sigma[unembed] given the earlier objectives: at most -1 (leaf). -/
+def u1_l27 : Bnd := ⟨[(107, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99, 86, 95, 82, 80, 104, 91], Proof.leaf [(200, 1), (209, 1), (210, 1)]⟩
+
+/-- max mu[unembed] given the earlier objectives: at most -1 (leaf). -/
+def u1_l28 : Bnd := ⟨[(94, 1)], [101, 88, 103, 90, 98, 85, 96, 83, 100, 87, 106, 93, 102, 89, 81, 97, 84, 79, 105, 92, 99, 86, 95, 82, 80, 104, 91, 107], Proof.leaf [(200, 1), (207, 1), (208, 1)]⟩
 
 /-- sigma[embed] given []: at most 0 (leaf). -/
 def u1_b0 : Bnd := ⟨[(101, 1)], [], Proof.leaf [(2, 1), (6, 1), (7, 1), (214, 1)]⟩
@@ -1055,6 +1204,37 @@ def u1 : Uniqueness where
   lp := lp1
   disjunctions := u1_disj
   pivots := [103, 100, 106, 102, 97, 105, 95, 104]
+  lex := [
+    u1_l0,  -- sigma[embed]
+    u1_l1,  -- mu[embed]
+    u1_l2,  -- sigma[ln_attn]
+    u1_l3,  -- mu[ln_attn]
+    u1_l4,  -- sigma[W_q]
+    u1_l5,  -- mu[W_q]
+    u1_l6,  -- sigma[W_k]
+    u1_l7,  -- mu[W_k]
+    u1_l8,  -- sigma[W_v]
+    u1_l9,  -- mu[W_v]
+    u1_l10,  -- sigma[q_norm]
+    u1_l11,  -- mu[q_norm]
+    u1_l12,  -- sigma[k_norm]
+    u1_l13,  -- mu[k_norm]
+    u1_l14,  -- alpha[scores]
+    u1_l15,  -- sigma[W_o]
+    u1_l16,  -- mu[W_o]
+    u1_l17,  -- alpha[res_attn]
+    u1_l18,  -- sigma[ln_mlp]
+    u1_l19,  -- mu[ln_mlp]
+    u1_l20,  -- sigma[W_up]
+    u1_l21,  -- mu[W_up]
+    u1_l22,  -- sigma[W_down]
+    u1_l23,  -- mu[W_down]
+    u1_l24,  -- alpha[res_mlp]
+    u1_l25,  -- sigma[ln_f]
+    u1_l26,  -- mu[ln_f]
+    u1_l27,  -- sigma[unembed]
+    u1_l28  -- mu[unembed]
+  ]
   bounds := [
     u1_b0,  -- sigma[embed]
     u1_b1,  -- mu[embed]
@@ -1178,6 +1358,51 @@ def u2_disj : List (List Row) := [
   [⟨[(94, (-1)), (107, 1)], (1/2)⟩, ⟨[(47, (-1)), (94, (-1)), (104, 1), (107, 1)], (1/2)⟩, ⟨[(47, (-1)), (104, 1)], (1/2)⟩]  -- 15: unembed's own change is not below its init scale
 ]
 
+/-- max mu[embed] given the earlier objectives: at most 0 (leaf). -/
+def u2_l0 : Bnd := ⟨[(88, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[ln_attn] given the earlier objectives: at most 0 (leaf). -/
+def u2_l1 : Bnd := ⟨[(90, 1)], [88], Proof.leaf [(10, 1), (11, 1)]⟩
+
+/-- max mu[W_q] given the earlier objectives: at most -1 (leaf). -/
+def u2_l2 : Bnd := ⟨[(85, 1)], [88, 90], Proof.leaf [(2, 1), (6, 1), (12, 1), (22, 1), (23, 1)]⟩
+
+/-- max mu[W_k] given the earlier objectives: at most -1 (leaf). -/
+def u2_l3 : Bnd := ⟨[(83, 1)], [88, 90, 85], Proof.leaf [(2, 1), (6, 1), (12, 1), (32, 1), (33, 1)]⟩
+
+/-- max mu[W_v] given the earlier objectives: at most -1 (leaf). -/
+def u2_l4 : Bnd := ⟨[(87, 1)], [88, 90, 85, 83], Proof.leaf [(2, 1), (6, 1), (12, 1), (50, 1), (51, 1)]⟩
+
+/-- max mu[q_norm] given the earlier objectives: at most 0 (leaf). -/
+def u2_l5 : Bnd := ⟨[(93, 1)], [88, 90, 85, 83, 87], Proof.leaf [(63, 1), (64, 1)]⟩
+
+/-- max mu[k_norm] given the earlier objectives: at most 0 (leaf). -/
+def u2_l6 : Bnd := ⟨[(89, 1)], [88, 90, 85, 83, 87, 93], Proof.leaf [(72, 1), (73, 1)]⟩
+
+/-- max mu[W_o] given the earlier objectives: at most -1 (leaf). -/
+def u2_l7 : Bnd := ⟨[(84, 1)], [88, 90, 85, 83, 87, 93, 89], Proof.leaf [(10, 1), (47, 1), (56, 1), (94, 1), (112, 1), (123, 1), (133, 1), (135, 1)]⟩
+
+/-- max alpha[res_attn] given the earlier objectives: at most -1 (leaf). -/
+def u2_l8 : Bnd := ⟨[(79, 1)], [88, 90, 85, 83, 87, 93, 89, 84], Proof.leaf [(7, 1), (10, 1), (47, 1), (56, 1), (94, 1), (112, 1), (123, 1), (133, 1), (144, 1)]⟩
+
+/-- max mu[ln_mlp] given the earlier objectives: at most 0 (leaf). -/
+def u2_l9 : Bnd := ⟨[(92, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79], Proof.leaf [(150, 1), (151, 1)]⟩
+
+/-- max mu[W_up] given the earlier objectives: at most -1 (leaf). -/
+def u2_l10 : Bnd := ⟨[(86, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92], Proof.leaf [(2, 1), (6, 1), (152, 1), (162, 1), (163, 1)]⟩
+
+/-- max mu[W_down] given the earlier objectives: at most -1 (leaf). -/
+def u2_l11 : Bnd := ⟨[(82, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86], Proof.leaf [(150, 1), (159, 1), (173, 1), (183, 1), (185, 1)]⟩
+
+/-- max alpha[res_mlp] given the earlier objectives: at most -1 (leaf). -/
+def u2_l12 : Bnd := ⟨[(80, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86, 82], Proof.leaf [(7, 1), (150, 1), (159, 1), (173, 1), (183, 1), (194, 1)]⟩
+
+/-- max mu[ln_f] given the earlier objectives: at most 0 (leaf). -/
+def u2_l13 : Bnd := ⟨[(91, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86, 82, 80], Proof.leaf [(200, 1), (201, 1)]⟩
+
+/-- max mu[unembed] given the earlier objectives: at most -1 (leaf). -/
+def u2_l14 : Bnd := ⟨[(94, 1)], [88, 90, 85, 83, 87, 93, 89, 84, 79, 92, 86, 82, 80, 91], Proof.leaf [(200, 1), (207, 1), (208, 1)]⟩
+
 /-- mu[embed] given []: at most 0 (leaf). -/
 def u2_b0 : Bnd := ⟨[(88, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1228,6 +1453,23 @@ def u2 : Uniqueness where
   lp := lp2
   disjunctions := u2_disj
   pivots := []
+  lex := [
+    u2_l0,  -- mu[embed]
+    u2_l1,  -- mu[ln_attn]
+    u2_l2,  -- mu[W_q]
+    u2_l3,  -- mu[W_k]
+    u2_l4,  -- mu[W_v]
+    u2_l5,  -- mu[q_norm]
+    u2_l6,  -- mu[k_norm]
+    u2_l7,  -- mu[W_o]
+    u2_l8,  -- alpha[res_attn]
+    u2_l9,  -- mu[ln_mlp]
+    u2_l10,  -- mu[W_up]
+    u2_l11,  -- mu[W_down]
+    u2_l12,  -- alpha[res_mlp]
+    u2_l13,  -- mu[ln_f]
+    u2_l14  -- mu[unembed]
+  ]
   bounds := [
     u2_b0,  -- mu[embed]
     u2_b1,  -- mu[ln_attn]
@@ -1313,8 +1555,7 @@ def uniqueness : List Uniqueness := [u0, u1, u2]
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
-/-- Every certificate checks: `uniqueOk` includes the check of its `lp`, and `uniqueness` holds exactly
-the certificates. -/
-theorem checks : certificates.all check = true := all_check_of_unique rfl unique_checks
+/-- `uniqueness` holds exactly the certificates. -/
+theorem certificates_eq : uniqueness.map (·.lp) = certificates := rfl
 
 end TensorEngine.Solver.DeepGqaAdam

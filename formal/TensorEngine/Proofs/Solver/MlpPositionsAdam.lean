@@ -1518,6 +1518,24 @@ def u0_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u0_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
+
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u0_l1 : Bnd := ⟨[(14, 1)], [17], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max sigma[W_h] given the earlier objectives: at most 0 (leaf). -/
+def u0_l2 : Bnd := ⟨[(16, 1)], [17, 14], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
+def u0_l3 : Bnd := ⟨[(13, 1)], [17, 14, 16], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max sigma[W_out] given the earlier objectives: at most 0 (leaf). -/
+def u0_l4 : Bnd := ⟨[(18, 1)], [17, 14, 16, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
+def u0_l5 : Bnd := ⟨[(15, 1)], [17, 14, 16, 13, 18], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- sigma[W_in] given []: at most 0 (leaf). -/
 def u0_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
 
@@ -1547,6 +1565,14 @@ def u0 : Uniqueness where
   lp := lp0
   disjunctions := u0_disj
   pivots := [17, 16]
+  lex := [
+    u0_l0,  -- sigma[W_in]
+    u0_l1,  -- mu[W_in]
+    u0_l2,  -- sigma[W_h]
+    u0_l3,  -- mu[W_h]
+    u0_l4,  -- sigma[W_out]
+    u0_l5  -- mu[W_out]
+  ]
   bounds := [
     u0_b0,  -- sigma[W_in]
     u0_b1,  -- mu[W_in]
@@ -1582,6 +1608,24 @@ def u1_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max sigma[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u1_l0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
+
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u1_l1 : Bnd := ⟨[(14, 1)], [17], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max sigma[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u1_l2 : Bnd := ⟨[(16, 1)], [17, 14], Proof.leaf [(2, 1), (6, 1), (15, 1), (16, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
+def u1_l3 : Bnd := ⟨[(13, 1)], [17, 14, 16], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max sigma[W_out] given the earlier objectives: at most -1 (leaf). -/
+def u1_l4 : Bnd := ⟨[(18, 1)], [17, 14, 16, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (30, 1), (34, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
+def u1_l5 : Bnd := ⟨[(15, 1)], [17, 14, 16, 13, 18], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- sigma[W_in] given []: at most 0 (leaf). -/
 def u1_b0 : Bnd := ⟨[(17, 1)], [], Proof.leaf [(3, 1), (36, 1)]⟩
 
@@ -1611,6 +1655,14 @@ def u1 : Uniqueness where
   lp := lp1
   disjunctions := u1_disj
   pivots := [17, 16]
+  lex := [
+    u1_l0,  -- sigma[W_in]
+    u1_l1,  -- mu[W_in]
+    u1_l2,  -- sigma[W_h]
+    u1_l3,  -- mu[W_h]
+    u1_l4,  -- sigma[W_out]
+    u1_l5  -- mu[W_out]
+  ]
   bounds := [
     u1_b0,  -- sigma[W_in]
     u1_b1,  -- mu[W_in]
@@ -1646,6 +1698,15 @@ def u2_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u2_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u2_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u2_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u2_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1660,6 +1721,11 @@ def u2 : Uniqueness where
   lp := lp2
   disjunctions := u2_disj
   pivots := []
+  lex := [
+    u2_l0,  -- mu[W_in]
+    u2_l1,  -- mu[W_h]
+    u2_l2  -- mu[W_out]
+  ]
   bounds := [
     u2_b0,  -- mu[W_in]
     u2_b1,  -- mu[W_h]
@@ -1689,6 +1755,15 @@ def u3_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u3_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u3_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u3_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u3_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1703,6 +1778,11 @@ def u3 : Uniqueness where
   lp := lp3
   disjunctions := u3_disj
   pivots := []
+  lex := [
+    u3_l0,  -- mu[W_in]
+    u3_l1,  -- mu[W_h]
+    u3_l2  -- mu[W_out]
+  ]
   bounds := [
     u3_b0,  -- mu[W_in]
     u3_b1,  -- mu[W_h]
@@ -1732,6 +1812,15 @@ def u4_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u4_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
+def u4_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
+def u4_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u4_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1746,6 +1835,11 @@ def u4 : Uniqueness where
   lp := lp4
   disjunctions := u4_disj
   pivots := []
+  lex := [
+    u4_l0,  -- mu[W_in]
+    u4_l1,  -- mu[W_h]
+    u4_l2  -- mu[W_out]
+  ]
   bounds := [
     u4_b0,  -- mu[W_in]
     u4_b1,  -- mu[W_h]
@@ -1775,6 +1869,15 @@ def u5_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u5_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -5/8 (leaf). -/
+def u5_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -5/8 (leaf). -/
+def u5_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u5_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1789,6 +1892,11 @@ def u5 : Uniqueness where
   lp := lp5
   disjunctions := u5_disj
   pivots := []
+  lex := [
+    u5_l0,  -- mu[W_in]
+    u5_l1,  -- mu[W_h]
+    u5_l2  -- mu[W_out]
+  ]
   bounds := [
     u5_b0,  -- mu[W_in]
     u5_b1,  -- mu[W_h]
@@ -1818,6 +1926,15 @@ def u6_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u6_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
+def u6_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
+def u6_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u6_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1832,6 +1949,11 @@ def u6 : Uniqueness where
   lp := lp6
   disjunctions := u6_disj
   pivots := []
+  lex := [
+    u6_l0,  -- mu[W_in]
+    u6_l1,  -- mu[W_h]
+    u6_l2  -- mu[W_out]
+  ]
   bounds := [
     u6_b0,  -- mu[W_in]
     u6_b1,  -- mu[W_h]
@@ -1861,6 +1983,15 @@ def u7_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u7_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -3/2 (leaf). -/
+def u7_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -3/2 (leaf). -/
+def u7_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u7_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1875,6 +2006,11 @@ def u7 : Uniqueness where
   lp := lp7
   disjunctions := u7_disj
   pivots := []
+  lex := [
+    u7_l0,  -- mu[W_in]
+    u7_l1,  -- mu[W_h]
+    u7_l2  -- mu[W_out]
+  ]
   bounds := [
     u7_b0,  -- mu[W_in]
     u7_b1,  -- mu[W_h]
@@ -1904,6 +2040,15 @@ def u8_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u8_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -23/16 (leaf). -/
+def u8_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -23/16 (leaf). -/
+def u8_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u8_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1918,6 +2063,11 @@ def u8 : Uniqueness where
   lp := lp8
   disjunctions := u8_disj
   pivots := []
+  lex := [
+    u8_l0,  -- mu[W_in]
+    u8_l1,  -- mu[W_h]
+    u8_l2  -- mu[W_out]
+  ]
   bounds := [
     u8_b0,  -- mu[W_in]
     u8_b1,  -- mu[W_h]
@@ -1947,6 +2097,15 @@ def u9_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u9_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -25/16 (leaf). -/
+def u9_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -25/16 (leaf). -/
+def u9_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u9_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -1961,6 +2120,11 @@ def u9 : Uniqueness where
   lp := lp9
   disjunctions := u9_disj
   pivots := []
+  lex := [
+    u9_l0,  -- mu[W_in]
+    u9_l1,  -- mu[W_h]
+    u9_l2  -- mu[W_out]
+  ]
   bounds := [
     u9_b0,  -- mu[W_in]
     u9_b1,  -- mu[W_h]
@@ -1990,6 +2154,15 @@ def u10_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u10_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -13/8 (leaf). -/
+def u10_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -13/8 (leaf). -/
+def u10_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u10_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2004,6 +2177,11 @@ def u10 : Uniqueness where
   lp := lp10
   disjunctions := u10_disj
   pivots := []
+  lex := [
+    u10_l0,  -- mu[W_in]
+    u10_l1,  -- mu[W_h]
+    u10_l2  -- mu[W_out]
+  ]
   bounds := [
     u10_b0,  -- mu[W_in]
     u10_b1,  -- mu[W_h]
@@ -2033,6 +2211,15 @@ def u11_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u11_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -11/8 (leaf). -/
+def u11_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -11/8 (leaf). -/
+def u11_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u11_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2047,6 +2234,11 @@ def u11 : Uniqueness where
   lp := lp11
   disjunctions := u11_disj
   pivots := []
+  lex := [
+    u11_l0,  -- mu[W_in]
+    u11_l1,  -- mu[W_h]
+    u11_l2  -- mu[W_out]
+  ]
   bounds := [
     u11_b0,  -- mu[W_in]
     u11_b1,  -- mu[W_h]
@@ -2076,6 +2268,15 @@ def u12_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (3/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u12_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -7/2 (leaf). -/
+def u12_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -7/2 (leaf). -/
+def u12_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u12_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2090,6 +2291,11 @@ def u12 : Uniqueness where
   lp := lp12
   disjunctions := u12_disj
   pivots := []
+  lex := [
+    u12_l0,  -- mu[W_in]
+    u12_l1,  -- mu[W_h]
+    u12_l2  -- mu[W_out]
+  ]
   bounds := [
     u12_b0,  -- mu[W_in]
     u12_b1,  -- mu[W_h]
@@ -2119,6 +2325,15 @@ def u13_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u13_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -55/16 (leaf). -/
+def u13_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -55/16 (leaf). -/
+def u13_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u13_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2133,6 +2348,11 @@ def u13 : Uniqueness where
   lp := lp13
   disjunctions := u13_disj
   pivots := []
+  lex := [
+    u13_l0,  -- mu[W_in]
+    u13_l1,  -- mu[W_h]
+    u13_l2  -- mu[W_out]
+  ]
   bounds := [
     u13_b0,  -- mu[W_in]
     u13_b1,  -- mu[W_h]
@@ -2162,6 +2382,15 @@ def u14_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u14_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -57/16 (leaf). -/
+def u14_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -57/16 (leaf). -/
+def u14_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u14_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2176,6 +2405,11 @@ def u14 : Uniqueness where
   lp := lp14
   disjunctions := u14_disj
   pivots := []
+  lex := [
+    u14_l0,  -- mu[W_in]
+    u14_l1,  -- mu[W_h]
+    u14_l2  -- mu[W_out]
+  ]
   bounds := [
     u14_b0,  -- mu[W_in]
     u14_b1,  -- mu[W_h]
@@ -2205,6 +2439,15 @@ def u15_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u15_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -29/8 (leaf). -/
+def u15_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -29/8 (leaf). -/
+def u15_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u15_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2219,6 +2462,11 @@ def u15 : Uniqueness where
   lp := lp15
   disjunctions := u15_disj
   pivots := []
+  lex := [
+    u15_l0,  -- mu[W_in]
+    u15_l1,  -- mu[W_h]
+    u15_l2  -- mu[W_out]
+  ]
   bounds := [
     u15_b0,  -- mu[W_in]
     u15_b1,  -- mu[W_h]
@@ -2248,6 +2496,15 @@ def u16_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u16_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -27/8 (leaf). -/
+def u16_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -27/8 (leaf). -/
+def u16_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u16_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2262,6 +2519,11 @@ def u16 : Uniqueness where
   lp := lp16
   disjunctions := u16_disj
   pivots := []
+  lex := [
+    u16_l0,  -- mu[W_in]
+    u16_l1,  -- mu[W_h]
+    u16_l2  -- mu[W_out]
+  ]
   bounds := [
     u16_b0,  -- mu[W_in]
     u16_b1,  -- mu[W_h]
@@ -2291,6 +2553,15 @@ def u17_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u17_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u17_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u17_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u17_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2305,6 +2576,11 @@ def u17 : Uniqueness where
   lp := lp17
   disjunctions := u17_disj
   pivots := []
+  lex := [
+    u17_l0,  -- mu[W_in]
+    u17_l1,  -- mu[W_h]
+    u17_l2  -- mu[W_out]
+  ]
   bounds := [
     u17_b0,  -- mu[W_in]
     u17_b1,  -- mu[W_h]
@@ -2334,6 +2610,15 @@ def u18_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-17/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u18_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u18_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u18_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u18_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2348,6 +2633,11 @@ def u18 : Uniqueness where
   lp := lp18
   disjunctions := u18_disj
   pivots := []
+  lex := [
+    u18_l0,  -- mu[W_in]
+    u18_l1,  -- mu[W_h]
+    u18_l2  -- mu[W_out]
+  ]
   bounds := [
     u18_b0,  -- mu[W_in]
     u18_b1,  -- mu[W_h]
@@ -2377,6 +2667,15 @@ def u19_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-15/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u19_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u19_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u19_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u19_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2391,6 +2690,11 @@ def u19 : Uniqueness where
   lp := lp19
   disjunctions := u19_disj
   pivots := []
+  lex := [
+    u19_l0,  -- mu[W_in]
+    u19_l1,  -- mu[W_h]
+    u19_l2  -- mu[W_out]
+  ]
   bounds := [
     u19_b0,  -- mu[W_in]
     u19_b1,  -- mu[W_h]
@@ -2420,6 +2724,15 @@ def u20_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-7/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u20_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
+def u20_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
+def u20_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u20_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2434,6 +2747,11 @@ def u20 : Uniqueness where
   lp := lp20
   disjunctions := u20_disj
   pivots := []
+  lex := [
+    u20_l0,  -- mu[W_in]
+    u20_l1,  -- mu[W_h]
+    u20_l2  -- mu[W_out]
+  ]
   bounds := [
     u20_b0,  -- mu[W_in]
     u20_b1,  -- mu[W_h]
@@ -2463,6 +2781,15 @@ def u21_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-9/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u21_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
+def u21_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
+def u21_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u21_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2477,6 +2804,11 @@ def u21 : Uniqueness where
   lp := lp21
   disjunctions := u21_disj
   pivots := []
+  lex := [
+    u21_l0,  -- mu[W_in]
+    u21_l1,  -- mu[W_h]
+    u21_l2  -- mu[W_out]
+  ]
   bounds := [
     u21_b0,  -- mu[W_in]
     u21_b1,  -- mu[W_h]
@@ -2506,6 +2838,15 @@ def u22_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-3/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u22_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u22_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u22_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u22_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2520,6 +2861,11 @@ def u22 : Uniqueness where
   lp := lp22
   disjunctions := u22_disj
   pivots := []
+  lex := [
+    u22_l0,  -- mu[W_in]
+    u22_l1,  -- mu[W_h]
+    u22_l2  -- mu[W_out]
+  ]
   bounds := [
     u22_b0,  -- mu[W_in]
     u22_b1,  -- mu[W_h]
@@ -2549,6 +2895,15 @@ def u23_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-33/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u23_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u23_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u23_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u23_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2563,6 +2918,11 @@ def u23 : Uniqueness where
   lp := lp23
   disjunctions := u23_disj
   pivots := []
+  lex := [
+    u23_l0,  -- mu[W_in]
+    u23_l1,  -- mu[W_h]
+    u23_l2  -- mu[W_out]
+  ]
   bounds := [
     u23_b0,  -- mu[W_in]
     u23_b1,  -- mu[W_h]
@@ -2592,6 +2952,15 @@ def u24_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-31/16)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u24_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1/2 (leaf). -/
+def u24_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1/2 (leaf). -/
+def u24_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u24_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2606,6 +2975,11 @@ def u24 : Uniqueness where
   lp := lp24
   disjunctions := u24_disj
   pivots := []
+  lex := [
+    u24_l0,  -- mu[W_in]
+    u24_l1,  -- mu[W_h]
+    u24_l2  -- mu[W_out]
+  ]
   bounds := [
     u24_b0,  -- mu[W_in]
     u24_b1,  -- mu[W_h]
@@ -2635,6 +3009,15 @@ def u25_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-23/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-9/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u25_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -9/16 (leaf). -/
+def u25_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -9/16 (leaf). -/
+def u25_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u25_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2649,6 +3032,11 @@ def u25 : Uniqueness where
   lp := lp25
   disjunctions := u25_disj
   pivots := []
+  lex := [
+    u25_l0,  -- mu[W_in]
+    u25_l1,  -- mu[W_h]
+    u25_l2  -- mu[W_out]
+  ]
   bounds := [
     u25_b0,  -- mu[W_in]
     u25_b1,  -- mu[W_h]
@@ -2678,6 +3066,15 @@ def u26_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-25/16)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-7/16)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u26_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -7/16 (leaf). -/
+def u26_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -7/16 (leaf). -/
+def u26_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u26_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2692,6 +3089,11 @@ def u26 : Uniqueness where
   lp := lp26
   disjunctions := u26_disj
   pivots := []
+  lex := [
+    u26_l0,  -- mu[W_in]
+    u26_l1,  -- mu[W_h]
+    u26_l2  -- mu[W_out]
+  ]
   bounds := [
     u26_b0,  -- mu[W_in]
     u26_b1,  -- mu[W_h]
@@ -2721,6 +3123,15 @@ def u27_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u27_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most -1 (leaf). -/
+def u27_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (12, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most -1 (leaf). -/
+def u27_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (31, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u27_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2735,6 +3146,11 @@ def u27 : Uniqueness where
   lp := lp27
   disjunctions := u27_disj
   pivots := []
+  lex := [
+    u27_l0,  -- mu[W_in]
+    u27_l1,  -- mu[W_h]
+    u27_l2  -- mu[W_out]
+  ]
   bounds := [
     u27_b0,  -- mu[W_in]
     u27_b1,  -- mu[W_h]
@@ -2764,6 +3180,15 @@ def u28_disj : List (List Row) := [
   [⟨[(15, (-1)), (18, 1)], (-1/2)⟩, ⟨[(15, (-1)), (18, 1)], 0⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(6, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(2, (-1)), (16, 1), (17, 1)], 0⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], (-1/2)⟩, ⟨[(2, (-1)), (15, (-1)), (16, 1), (17, 1), (18, 1)], 0⟩, ⟨[(6, (-1)), (16, 1), (17, 1)], 0⟩]  -- 2: W_out's own change is not below its init scale
 ]
 
+/-- max mu[W_in] given the earlier objectives: at most 0 (leaf). -/
+def u28_l0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
+
+/-- max mu[W_h] given the earlier objectives: at most 0 (leaf). -/
+def u28_l1 : Bnd := ⟨[(13, 1)], [14], Proof.leaf [(2, 1), (6, 1), (13, 1), (14, 1)]⟩
+
+/-- max mu[W_out] given the earlier objectives: at most 0 (leaf). -/
+def u28_l2 : Bnd := ⟨[(15, 1)], [14, 13], Proof.leaf [(2, 1), (6, 1), (15, 1), (21, 1), (32, 1), (34, 1)]⟩
+
 /-- mu[W_in] given []: at most 0 (leaf). -/
 def u28_b0 : Bnd := ⟨[(14, 1)], [], Proof.leaf [(2, 1), (3, 1)]⟩
 
@@ -2778,6 +3203,11 @@ def u28 : Uniqueness where
   lp := lp28
   disjunctions := u28_disj
   pivots := []
+  lex := [
+    u28_l0,  -- mu[W_in]
+    u28_l1,  -- mu[W_h]
+    u28_l2  -- mu[W_out]
+  ]
   bounds := [
     u28_b0,  -- mu[W_in]
     u28_b1,  -- mu[W_h]
@@ -2805,8 +3235,7 @@ def uniqueness : List Uniqueness := [u0, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10
 /-- Kernel evaluation of the exact uniqueness checker on every solve. -/
 theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel
 
-/-- Every certificate checks: `uniqueOk` includes the check of its `lp`, and `uniqueness` holds exactly
-the certificates. -/
-theorem checks : certificates.all check = true := all_check_of_unique rfl unique_checks
+/-- `uniqueness` holds exactly the certificates. -/
+theorem certificates_eq : uniqueness.map (·.lp) = certificates := rfl
 
 end TensorEngine.Solver.MlpPositionsAdam

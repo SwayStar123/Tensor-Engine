@@ -2,8 +2,13 @@
 
 `solve._solve_axis` maximises the objective variables (sigma, mu, alpha and stream changes, in graph order, "upstream
 first") one after another subject to the stability rows. Each such lexicographic solve is analysed over its feasible set
-S: the rows, and the desiderata (`solve.Desideratum`: each a disjunction, relaxed by the level x* is held to,
-`solver_certificates.Certificate`).
+S: the rows, and the desiderata (`desiderata.Desideratum`: each a disjunction, relaxed by the level x* is held to,
+`solver_certificates.Certificate`). The solve analysed is the one `derive` returned: where it enforced the desiderata
+(`Derivation.enforced`) x* is the maximum over the union they make, which `lex` proves (a case split) and the rows alone do
+not.
+
+(0) Maximality. x* is the lexicographic maximum over S in the engine's order: one bound per objective, a proof tree
+    (multipliers at the leaves, Farkas certificates at empty cases, a case split over a disjunction's alternatives).
 
 (a) Order independence. An objective is *determined* if it is at its maximum over S with only the pins fixed and every
     other objective free: no priority order can give it a different value. Where an objective is not, the freedom is
@@ -12,14 +17,19 @@ S: the rows, and the desiderata (`solve.Desideratum`: each a disjunction, relaxe
     A **gauge**: a rescaling that raises a layer's sigma (and mu) while lowering those of the layer that feeds it, with
     no bound (a norm gain against the projections it feeds, a projection against its consumer, a free multiplier
     against the weight before it). Training is exactly invariant under it (for a homogeneous op, with matching lr and
-    eps) and the order fixes it at its largest allowed value, Theta(1). It is reported as a set of *pivots* (one
-    objective per gauge direction, the earliest in the order) and the certified directions that move them: with the
-    pivots fixed at x*, every other objective is determined (`Space.prove`).
+    eps: `symmetry_problems` checks it on the derivation's tensors) and the order fixes it at its largest allowed value,
+    Theta(1). It is reported as a set of *pivots* (one objective per gauge direction, the earliest in the order) and the
+    certified directions that move them: with the pivots fixed at x*, every other objective is determined
+    (`Space.prove`); and any order that maximises the pivots first, in the engine's relative order, and then the rest in
+    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the gauge orbit, with the exact
+    rows' slack kept). That every lexicographic maximum of every order lies on the orbit is not proved: with a pivot
+    lowered the other objectives are not simultaneously maximal (a Pareto trade-off the orbit point resolves one way), so
+    the bounds given the pivots at x* do not extend to other pivot values; it is measured on random orders.
 
     A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
     later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
     without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
-    witness point.
+    witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S).
 
     The solve is *order independent up to gauge* iff it has no choice. Its pivots are then the gauge: every pivot is
     either moved by a certified symmetry direction (`GaugeDirection`) or determined both ways by the earlier pivots
@@ -31,13 +41,14 @@ S: the rows, and the desiderata (`solve.Desideratum`: each a disjunction, relaxe
     reports.
 
 What is certified and what is only computed. `analyse` produces exact data (Fractions) that `claims.solver_certificates`
-renders for Lean's `Solver.uniqueOk` and verifies in Python the same way: proof trees of the bounds (dual multipliers
-at the leaves, a case split over a desideratum's alternatives at the nodes), the gauge directions, the witnesses of
-the choices, and face bounds. Lean's soundness theorem turns those into statements over the reals. Computed but not
-certified: the choices' `competitors` / `comoving` summaries (differences of two points) and the `effects` (a
-re-evaluation by `solve.evaluate`, which is not an LP). The desiderata's alternatives read the LP's bound variables
-where no exact scale expression exists, so S is a relaxation of the exact requirement: a bound proved over S holds over
-the exact set, a witness is a point of S (not nec. of the exact set).
+renders for Lean's `Solver.uniqueOk` and verifies in Python the same way: the maximality and the other proof trees, the
+gauge directions, the witnesses of the choices, and face bounds. Lean's soundness theorem turns those into statements
+over the reals. Computed but not certified in Lean: the choices' `competitors` / `comoving` summaries (differences of two
+points), the `effects` and `exact` (a re-evaluation by `solve.evaluate`, which is not an LP), and `symmetry_problems`.
+The desiderata's alternatives read the LP's bound variables where no exact scale expression exists. S contains every
+exactly stable point meeting the desiderata exactly (the bound variables take the exact scales), so a bound proved over S
+holds over the exact set, and the engine's point, which is exact, is the exact set's lexicographic maximum too; a witness
+is a point of S, and `exact_at` says whether it is also exact.
 
 Nothing here is specific to a model, a layer role or an optimizer: it reads the LPs the engine solved
 (`solver_certificates.capture`).
@@ -47,7 +58,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 
-from . import solve
+from . import rules, solve
 from .claims import solver_certificates as sc
 from .exponents import Mono, Var
 from .lp import Polyhedron, Row
@@ -82,6 +93,7 @@ class Tradeoff:
     competitors: dict[Var, Fraction]       # objectives that drop at the witness, with their change
     comoving: dict[Var, Fraction]          # objectives that rise, with their change
     effects: dict[str, Fraction] | None = None        # change on this axis of forward / delta / grad exponents
+    exact: bool | None = None              # the witness is stable and meets the desiderata exactly (`exact_at`), not only in S
 
     def __str__(self) -> str:
         how = "unbounded" if self.gain is None else f"up to {self.gain}"
@@ -379,7 +391,8 @@ def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqu
         bounds.append(sc.Bnd(unit(p, -1), extra, space.prove(unit(p, -1), tuple(extra))))
     choice_data = [_tradeoff(space, call, pivots, p, names) for p in choices]
     face, face_bounds = _face(space, call)
-    certificate = sc.UniquenessCertificate("u", cert, pivots, bounds, [sc.Gauge(p, d) for p, d in gauge.items()],
+    lex = [sc.Bnd(unit(t), order[:k], space.prove(unit(t), tuple(order[:k]))) for k, t in enumerate(order)]
+    certificate = sc.UniquenessCertificate("u", cert, lex, pivots, bounds, [sc.Gauge(p, d) for p, d in gauge.items()],
                                            [data for _, data in choice_data], face_bounds)
     objectives = set(order)
     return SolveUniqueness(
@@ -442,17 +455,16 @@ def _face(space: Space, call: sc.LexSolve):
 
 # ----- the derivation's report -------------------------------------------------------------------------
 
-def _effects(derivation, call: sc.LexSolve, tradeoff: Tradeoff) -> dict[str, Fraction] | None:
-    """Change of every forward / delta / gradient exponent along the solve's axis (or ray) when the engine's solution
-    is replaced by the tradeoff's witness; only the nonzero changes. None if the witness does not evaluate."""
+def _along(derivation, call: sc.LexSolve):
+    """The derivation's graph and assumptions along the solve's axis (or ray), and a function from a solution (values of
+    the solve's variables) to the `solve.evaluate` of those scales as exponents of one variable ``t``."""
     axis = call.axis
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     d = derivation
     graph = d.graph.along(weights)
     assumptions = solve._along_assumptions(d.assumptions, weights)
-    witness = {**call.solution, **tradeoff.alternative}
 
-    def run(solution):
+    def evaluate(solution: dict[Var, Fraction]):
         def mono(var):
             return Mono.from_dict({"t": solution[var]})
         solved = {}
@@ -460,10 +472,19 @@ def _effects(derivation, call: sc.LexSolve, tradeoff: Tradeoff) -> dict[str, Fra
             sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
             solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None, None)
         factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
-        return solve.evaluate(graph, solved, assumptions, factors)
+        return solve.evaluate(graph, solved, assumptions, factors), solved, factors
 
+    return graph, assumptions, evaluate
+
+
+def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dict[str, Fraction] | None:
+    """Change of every forward / delta / gradient exponent along the solve's axis (or ray) when the engine's solution
+    is replaced by ``point`` (values of some of its variables; the rest keep the engine's); only the nonzero changes
+    (`solve.evaluate` on both, exact scales, not the LP). None if ``point`` does not evaluate."""
+    _, _, evaluate = _along(derivation, call)
     try:
-        base, alt = run(call.solution), run(witness)
+        base, _, _ = evaluate(call.solution)
+        alt, _, _ = evaluate({**call.solution, **point})
     except (solve.DerivationError, KeyError):
         return None
     effects = {}
@@ -474,7 +495,64 @@ def _effects(derivation, call: sc.LexSolve, tradeoff: Tradeoff) -> dict[str, Fra
     for name in base.params:
         if name in alt.params:
             effects[f"grad[{name}]"] = alt.params[name].grad.get("t") - base.params[name].grad.get("t")
+    for name in base.grad:
+        if base.grad[name] is not None and alt.grad.get(name) is not None:
+            effects[f"back[{name}]"] = alt.grad[name].get("t") - base.grad[name].get("t")
     return {k: c for k, c in effects.items() if c != 0}
+
+
+def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool | None:
+    """Whether ``point`` (values of some of the solve's variables, the rest the engine's) is an exact solution, not only a
+    point of S: `solve.evaluate` there reports no stability issue, and it violates no desideratum the engine's own point
+    does not (S is a relaxation of the exact requirements: a witness is exact only if the exact check passes). None if
+    it does not evaluate."""
+    _, _, evaluate = _along(derivation, call)
+    try:
+        base, _, _ = evaluate(call.solution)
+        moved, _, _ = evaluate({**call.solution, **point})
+    except (solve.DerivationError, KeyError):
+        return None
+    worse = {family: set(bad) - set(base.unmet().get(family, {})) for family, bad in moved.unmet().items()}
+    return not moved.issues and not any(worse.values())
+
+
+def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fraction]) -> list[str]:
+    """Why ``direction`` (the solve's variables' change, e.g. a certified gauge direction) is not a symmetry of the
+    derivation's tensors, by `solve.evaluate` at x* and at x* + direction (exact scales, not the LP); empty if it is.
+
+    A symmetry rescales what only covariant ops read. So: (a) a tensor read through a saturating op (an op whose rule
+    requires its input O(1): `Derivation.reads`) and every tensor the loss reads keep their forward scale, their
+    change and their gradient; (b) at every op whose forward rule has several terms (a sum, a max: not a power law of
+    its inputs), all terms move by the same amount, the output by that amount: the op sees one common rescaling.
+    Every other tensor may move (it is read by power-law ops only: linear, gain, norm, ...)."""
+    graph, assumptions, evaluate = _along(derivation, call)
+    try:
+        base, solved_b, factors_b = evaluate(call.solution)
+        alt, solved_a, factors_a = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
+    except (solve.DerivationError, KeyError) as error:
+        return [f"does not evaluate: {error}"]
+    problems = []
+    derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`
+    pinned = list(derivation.reads) + [t.name for t in graph.loss_inputs]
+    for name in dict.fromkeys(pinned):
+        for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
+                                    ("grad", base.grad, alt.grad)):
+            b, a = before.get(name), after.get(name)
+            if b is not None and a is not None and a.get("t") != b.get("t"):
+                problems.append(f"{kind}[{name}] moves by {a.get('t') - b.get('t')}")
+    for op in graph.ops:
+        runs = []
+        for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a)):
+            ctx = solve._EvalContext(assumptions, factors)
+            runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
+                                      solved.get(op.param.name) if op.param else None, ctx))
+        (before, after), moves = runs, set()
+        if len(before) > 1:
+            moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
+            moves.add(alt.forward[op.output.name].get("t") - base.forward[op.output.name].get("t"))
+            if len(moves) > 1:
+                problems.append(f"{op.kind} {op.output.name}: terms move by {sorted(moves)}")
+    return problems
 
 
 def report(derivation) -> UniquenessReport:
@@ -484,7 +562,8 @@ def report(derivation) -> UniquenessReport:
     solves = [analyse(call) for call in calls]
     for s in solves:
         for t in s.tradeoffs:
-            t.effects = _effects(derivation, s.call, t)
+            t.effects = effects_at(derivation, s.call, t.alternative)
+            t.exact = exact_at(derivation, s.call, t.alternative)
     return UniquenessReport(solves)
 
 
