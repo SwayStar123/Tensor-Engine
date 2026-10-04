@@ -435,10 +435,44 @@ BLOCK_ATTENTION_BACKWARD = Claim(
 """,
 )
 
+BLOCK_ZDOT_STEIN = Claim(
+    name="block_zdot_stein",
+    used_by=("validation (tests/test_claims_blocks.py): the Ż coefficients of a block program with rectangular matrices "
+             "and per-block nonlinearities in Yang's / Stein's form, with the dimension ratio entering through the "
+             "channel sums of the embedding (`block_zdot_ratio` is the explicit instance)"),
+    statement=("Stein form of the Ż coefficients for ANY block program (any dimension classes, any number of forward and "
+               "transposed uses): the limit Ż coefficient of the embedded square program (`Blocks.emb`, the object "
+               "`block_master_theorem` converges to) between an embedded instruction k and an earlier use t of the "
+               "opposite orientation of the same embedded matrix block is (1) c*_tk = E[ξ_t res_k(ξ)], res_k the "
+               "limit Gram-Schmidt residual of the (embedded) input of k, ξ ~ N(0, I_k); and (2), when every embedded "
+               "nonlinearity is differentiable in the row, c*_tk = E[∂res_k/∂ξ_t] (multivariate Stein). This is "
+               "`netsor_moment_zdot_stein` instantiated at the embedded data (`Blocks.eMat`, `eTr`, `eσ`, `eφ`, "
+               "`eψ`), whose joint pseudo-Lipschitz hypotheses are `Blocks.jointPL_eφ`, `jointPL_eψ` from "
+               "`Blocks.BlockPL`; so the block theorem has the same Ż / Stein strength as the square one. The "
+               "dimension ratio is NOT a separate coefficient in this statement: it enters through the embedding (the "
+               "assembled vector is a sum over the dI input channels of the embedded blocks and the Gram "
+               "matrices are those of the per-channel-pair inputs), and the explicit value n_out / n_in is "
+               "computed only for the witness `block_zdot_ratio` (adjoint identity), not as a closed form for a "
+               "general block program. Excludes non-differentiable nonlinearities in (2). The derivative is total in "
+               "ξ_t (as in the square statement)."),
+    terms=(),
+    lean_identity="""
+∀ {D : ℕ} (S : Blocks.Spec D), Blocks.BlockPL S → ∀ {K k t : ℕ} (htk : t < k),
+  Programs.cls (Blocks.eMat S) (Blocks.eTr S) t = Programs.oppClass (Blocks.eMat S) (Blocks.eTr S) k →
+  Programs.GenX.pg (Programs.GenX.thetaStarG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K (k + 1)) 2 k t
+      = ∫ ξ, ξ ⟨t, htk⟩ * Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K k ξ
+          ∂(Programs.stdPi k) ∧
+  ((∀ a (v : Fin a → ℝ), Differentiable ℝ (Blocks.eφ S a v)) →
+    Programs.GenX.pg (Programs.GenX.thetaStarG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K (k + 1)) 2 k t
+      = ∫ ξ, fderiv ℝ (Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K k) ξ
+          (Pi.single ⟨t, htk⟩ 1) ∂(Programs.stdPi k))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
-                             BLOCK_ATTENTION_BACKWARD)
+                             BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (

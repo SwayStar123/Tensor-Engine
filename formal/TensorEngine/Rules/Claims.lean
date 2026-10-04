@@ -431,6 +431,10 @@ def BLOCK_SQUARE_CASE : Claim :=
 def BLOCK_ZDOT_RATIO : Claim :=
   { name := "block_zdot_ratio", terms := [], constants := [] }
 
+/-- `block_zdot_stein` -/
+def BLOCK_ZDOT_STEIN : Claim :=
+  { name := "block_zdot_stein", terms := [], constants := [] }
+
 /-- `bounded_decay_forward` -/
 def BOUNDED_DECAY_FORWARD : Claim :=
   { name := "bounded_decay_forward", terms := [[]], constants := [] }

@@ -81,4 +81,10 @@ theorem block_attention_backward_identity_holds : block_attention_backward_ident
     fun K f hf ε hε => Blocks.block_master_free _ (Blocks.backSpec_blockPL S g dh τ hS hg hdh)
       (Blocks.backSpec_momentFree S g dh τ hS hg hdh) K f hf ε hε⟩
 
+theorem block_zdot_stein_identity_holds : block_zdot_stein_identity := by
+  intro D S hS K k t htk hc
+  have hφ := Blocks.jointPL_eφ S hS
+  exact ⟨Programs.GenX.zdotStar_eq_cov (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ htk hc,
+    fun hφd => Programs.GenX.zdotGM_stein (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ hφd htk hc⟩
+
 end TensorEngine

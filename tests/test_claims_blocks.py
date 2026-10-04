@@ -41,7 +41,7 @@ from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT,
                                   BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS, BLOCK_MOMENTS, BLOCK_MQA,
-                                  BLOCK_RESAMPLE_LAW, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, TRANSPOSE_REUSE_ACTION)
+                                  BLOCK_RESAMPLE_LAW, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
@@ -49,7 +49,7 @@ torch.set_num_threads(1)
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
-       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD)
+       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN)
 
 
 def gen(seed: int) -> torch.Generator:

@@ -18,6 +18,7 @@ namespace TensorEngine
 #print axioms block_attention_witness_identity_holds
 #print axioms block_mqa_conditional_limit_identity_holds
 #print axioms block_attention_backward_identity_holds
+#print axioms block_zdot_stein_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
