@@ -429,6 +429,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - **Then:** if the first two hypotheses hold, an lr-free schedule driven by B_noise (switch and level), with the
       calculus mapping B / B_noise to each transform's lr rule (SGD linear below the crossover, sign / Adam / Muon
       ~ √B). That would replace the detector heuristics and the free level.
+    - **Formal side:**
+      1. **Now (cheap):** a claim in the schedules area for McCandlish et al.'s quadratic-model result, which
+         `sde.py`'s noise / signal regime boundary then reads. For one SGD step on a local quadratic,
+         E[ΔL] = −ε|G|² + (ε²/2)(GᵀHG + tr(HΣ)/B), so ε* = ε_max / (1 + B_noise/B) and
+         ΔL* = ΔL_max / (1 + B_noise/B), with B_noise = tr(HΣ)/(GᵀHG). With constant B_noise, the steps / examples
+         hyperbola (S/S_min − 1)(E/E_min − 1) = 1. State the assumptions: local quadratic, B_noise constant, SGD.
+      2. **Only if hypotheses 1-2 hold on GPU:** the per-transform version through the calculus. The lr-vs-B law
+         for sign / Adam / Muon (scale-invariant updates, ~√B), stated with each transform's exponents, so a
+         measured B_noise sets each optimizer's lr.
+      3. **Only if hypotheses 1-2 hold on GPU:** the confinement detector as a noise-scale test. In the
+         noisy-quadratic model on the sphere, the detector's statistic crosses its null exactly when B_noise(t)/B
+         crosses a stated threshold. That turns the detector into a proved rule about a measured quantity.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay) are superseded
     by the anytime recipe. Their code was removed in the maintenance pass (2026-10-04); the findings entries carry the
