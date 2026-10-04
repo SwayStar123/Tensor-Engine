@@ -109,3 +109,22 @@ def test_posthoc_changes_are_the_narrow_experts(key):
     old = POSTHOC_OLD[key]["readings"]["spectral"]["engine"]["params"]
     new = POSTHOC_DERIVED[key]["engine"]["params"]
     assert {name for name in new if old[name] != new[name]} == {"W_gate", "W_up"}, NARROW_EXPERTS
+
+
+# ----- the Tensor Programs limit on the two rows it cannot run yet -------------------------------------------------------
+
+@pytest.mark.xfail(strict=False, reason="needs T12 limits (the TP limit has no rule for `expand` and `stop_gradient`)")
+@pytest.mark.parametrize("name", ["gqa_fixed_kv", "two_heads_detached"])
+def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
+    """GQA's shared K / V (`expand`) and the stop-gradient head are the rows without a TP check: the limit refuses the graph
+    ("limit of op kind ..."). When T12's limits cover those primitives this runs the check and should pass: the derived
+    reading's exponents agree with the limit's order at every row (a verdict other than 'agree' / noise / the known
+    zero-from-step-2 notes fails)."""
+    case = {c.name: c for c in P.CASES}[name]
+    from tensor_engine import Assumptions
+    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), **({"virtual": 64, "sample": 256}
+                                                                   if "stream" in case.base_depth else {}))
+    verdicts = [str(row[5]) for row in rows]
+    assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
+    bad = [v for v in verdicts if not (v == "agree" or "noise" in v or "agree" in v or "exactly zero" in v)]
+    assert bad == [], bad

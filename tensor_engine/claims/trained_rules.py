@@ -21,11 +21,12 @@ AREA = "TrainedRules"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedRules.Witness", "TensorEngine.Proofs.TrainedRules.InProbMlp",
                                  "TensorEngine.Proofs.TrainedRules.SplitWitness",
                                  "TensorEngine.Proofs.TrainedRules.ZdotBound",
+                                 "TensorEngine.Proofs.TrainedRules.SplitTight",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist6")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Trained.nodeHyp_linear_trained", "Rules.Trained.EQ_linRV_le_opBound", "Rules.Trained.upper_spectral_gain",
     "Rules.Trained.nodeHyp_linear_split", "Rules.Trained.EQ_linRV_split_le", "Rules.Trained.upper_split_gain",
-    "Programs.GenX.bessel_coords",
+    "Programs.GenX.bessel_coords", "propagation_split_tight",
     "Rules.Trained.mlp2Hop_of_gauss", "Rules.Trained.mlp2Trunc_agree", "Rules.Trained.mlp2Trunc_vanish",
     "Rules.Trained.measure_mlp2Event_compl", "Rules.Trained.actionsHyp_of_adam_layer",
     "Rules.Trained.actionsHyp_of_muon_layer", "Rules.Trained.adamLayer_trLayer", "Rules.Trained.muonLayer_trLayer",
@@ -138,6 +139,11 @@ PROPAGATION_SPLIT = Claim(
                "built through W^T. It is an upper bound for any built part and attained by the canonical one, b = "
                "k W^T v (v fixed): `transpose_reuse_mixed` gives exactly E|z|^2 = k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + "
                "k^2 s^2 p E|e|^2, whose first term is the coherent term (m^2/p) times the built part's second moment. "
+               "The lower side is proved too (`propagation_split_tight`, from that identity and s^4 <= mu4): for "
+               "b = k W^T v and any independent mean-zero e, E sum_i z_i^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2) "
+               "with E|b|^2 = k^2 s^2 m |v|^2, i.e. E ms(z) >= k^2 s^2 ((m^2/p) E ms(b) + m E ms(e)) up to the "
+               "lower-order m/p: each of the two terms is attained within the constant 128 of the upper bound, so the "
+               "max of the rule is the scale of the operator, not only an upper bound. "
                "The statement has instances with a built part that genuinely depends on W (`propagation_split_nonvacuous`: "
                "b = k W^T 1, e Gaussian, both nonzero, W not independent of b). "
                "Not covered here: the size of the built part (the engine derives it; it enters the proof as the "

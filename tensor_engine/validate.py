@@ -152,9 +152,13 @@ def _objective(t, y, targets, batch: int):
 
 def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *, seq: int = 16, batch: int = 4,
             base_lr: float = 1e-3, base_eps: float = BASE_EPS, seeds: int = 3, assumptions=None,
-            init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE):
+            init_independent_of=("depth",), derivation: Derivation | None = None, positions: Mono = ONE,
+            rules: dict | None = None):
     """Per ratio along ``axis``: RMS of every quantity, averaged over seeds. Returns
     (derivation, rules, {ratio: {(quantity, name): value}}).
+
+    ``rules``: the rendered parameterization to run instead of the derivation's own (e.g. one weight's init changed to
+    test a rule against the derived one).
 
     ``positions``: how the number of positions executed grows with the axes (``seq`` at the base), e.g.
     ``Mono.of(seq=1)`` along a sequence-length axis; default fixed. Every graph input is drawn from its encoding
@@ -163,7 +167,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     from .parameterize import parameterize
     kwargs = {} if assumptions is None else {"assumptions": assumptions}
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of, **kwargs)
-    rules = parameterize(d, optimizer)
+    rules = rules or parameterize(d, optimizer)
     out = {}
     for ratio in ratios:
         shape = Shape(base, _ratios(axis, ratio), base_depth)

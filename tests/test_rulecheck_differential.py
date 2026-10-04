@@ -149,7 +149,7 @@ def _assumption_fields(a: Assumptions) -> dict:
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),
             "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": a.prop_depth_alignment,
+            "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": rules.prop_depth_alignment(a),
             "vi": a.value_independence,
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.update_ranks) or "-", "ic": ic}
 

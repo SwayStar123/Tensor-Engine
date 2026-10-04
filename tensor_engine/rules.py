@@ -211,6 +211,12 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None) -> Mono:
     return mono_max(PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share))
 
 
+def prop_depth_alignment(a: Assumptions):
+    """The depth coherence of a residual's propagated changes (`Assumptions.prop_depth_alignment`; underived assumptions
+    read it as independent blocks, the default of a graph without depth-tied blocks)."""
+    return Coherence.INDEPENDENT if a.prop_depth_alignment is None else a.prop_depth_alignment
+
+
 def built_share(a: Assumptions, op: Op) -> Mono | None:
     """The exponent of the part of op's input change that was built through its weight's transpose, relative to the
     change (`Assumptions.propagation`; underived assumptions read it as the whole change, `Propagation`'s default)."""

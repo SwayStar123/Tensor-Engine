@@ -649,11 +649,18 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
 
 def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     """Fill in the assumptions derived from the graph's structure (used by `derive` and `evaluate` alike):
-    ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`)."""
-    if assumptions.init_coherent is not None:
-        return assumptions
+    ``init_coherent`` None -> the growing contractions coherent at init (weight reuse, `provenance.init_coherence`);
+    ``prop_depth_alignment`` None -> ALIGNED for a graph with a depth-tied stream (`roles.depth_tied_streams`), else
+    INDEPENDENT."""
     from dataclasses import replace
 
+    from . import roles
+    from .assumptions import Coherence
+    if assumptions.prop_depth_alignment is None:
+        assumptions = replace(assumptions, prop_depth_alignment=(
+            Coherence.ALIGNED if roles.depth_tied_streams(graph) else Coherence.INDEPENDENT))
+    if assumptions.init_coherent is not None:
+        return assumptions
     from .provenance import init_coherence
     return replace(assumptions, init_coherent=tuple(c.op for c in init_coherence(graph) if c.coherent))
 
@@ -947,7 +954,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
 
-def _derived_propagation(assumptions: Assumptions, step) -> Derivation:
+def _derived_propagation(assumptions: Assumptions, step, start: Propagation | None = None) -> Derivation:
     """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
     fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
     built (the operator-norm bound).
@@ -958,23 +965,34 @@ def _derived_propagation(assumptions: Assumptions, step) -> Derivation:
     is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
     decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
     maps of exponents, whose slopes are -1). Shares that still do not settle are read as the whole change built, the
-    larger coherent gain and so the stricter stability constraint, and reported."""
+    larger coherent gain and so the stricter stability constraint, and reported. ``start``: the shares to begin from
+    (default: the whole change built; `tests/test_propagation.py` starts from others to check the fixed point does not
+    depend on it)."""
     if assumptions.propagation is not None:
         return step(assumptions)
     from dataclasses import replace
 
-    from .provenance import derive_propagation, damp_propagation
-    shares = Propagation()
+    from .provenance import damp_propagation, derive_propagation, extrapolate_propagation
+    shares = start if start is not None else Propagation()
     seen = []
+    trail = []
     weight = Fraction(1)
     for _ in range(MAX_FIXED_POINT_ITERATIONS):
         derivation = step(replace(assumptions, propagation=shares))
         derived = derive_propagation(derivation)
         if derived == shares:
             return derivation
-        if derived in seen:                      # revisiting a state: oscillating
+        if derived in seen and weight == 1:      # revisiting a state: oscillating
             weight = Fraction(1, 2)
+            trail = []                           # the damped iterates start here
         seen.append(shares)
+        trail.append(shares)
+        if weight != 1 and len(trail) >= 3:      # halving converges geometrically: extrapolate the limit, and check it
+            limit = extrapolate_propagation(trail)
+            if limit is not None:
+                derivation = step(replace(assumptions, propagation=limit))
+                if derive_propagation(derivation) == limit:
+                    return derivation
         shares = damp_propagation(shares, derived, weight)
     derivation = step(replace(assumptions, propagation=Propagation()))
     derivation.issues.append(f"the built shares of the changes did not settle ({shares}): read as the whole change "
@@ -982,14 +1000,17 @@ def _derived_propagation(assumptions: Assumptions, step) -> Derivation:
     return derivation
 
 
-def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono]):
+def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono],
+           injected: dict[Tensor, Mono] | None = None):
     """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
-    point (a stream feeds its own blocks). Returns the evaluation context (with its issues), forward scales, changes per
+    point (a stream feeds its own blocks). ``injected``: changes entering at given tensors besides the parameters'
+    updates (`provenance.built_parts`). Returns the evaluation context (with its issues), forward scales, changes per
     channel and the streams' changes."""
     streams: dict[str, Mono] = {}
     for _ in range(MAX_STREAM_ITERATIONS):
         ctx = _EvalContext(assumptions, factors)
-        fwd, change, updated = _propagate(graph, scales, ctx, streams)
+        fwd, change, updated = (_propagate(graph, scales, ctx, streams) if injected is None
+                                else _propagate(graph, scales, ctx, streams, injected))
         if updated == streams:
             break
         streams = updated
@@ -1107,8 +1128,10 @@ def _in_stream(op: Op) -> bool:
     return primitives.of(op).stream_role is not None
 
 
-def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono]):
-    """One forward sweep. Returns scales per tensor and the updated stream changes."""
+def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, streams: dict[str, Mono],
+               injected: dict[Tensor, Mono] | None = None):
+    """One forward sweep. Returns scales per tensor and the updated stream changes. ``injected``: a change entering at a
+    tensor (a random rotation of an upstream change: the "local" channel) besides the parameters' updates."""
     frozen = {name: ParamScales(s.sigma, None, s.grown) for name, s in scales.items()}
     fwd: dict[Tensor, Mono] = {}
     change: dict[Tensor, dict] = {}
@@ -1125,6 +1148,8 @@ def _propagate(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalContext, 
         if out in graph.unit_tensors and fwd[out] != ONE:
             ctx.issues.append(f"violated: {out.name} is exactly unit scale at init (scale {fwd[out]})")
         terms = _delta_terms(op, xs, change, scales.get(name), frozen.get(name), ctx)
+        if injected and out in injected:
+            terms[Channel.LOCAL] = terms[Channel.LOCAL] + [injected[out]]
         if _in_stream(op):
             stream = graph.stream_of(out).name
             candidates = [t for c in CHANNELS for t in terms[c]]

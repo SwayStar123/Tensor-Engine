@@ -179,12 +179,14 @@ class Assumptions:
     local_depth_alignment: the same for the "local" channel (update-driven change that passed through a
         block's own random init matrix).
     prop_depth_alignment: the same for the "prop" channel (a stream change carried through each block's
-        Jacobian). INDEPENDENT (default): the blocks' propagated changes are orthogonal, so they add like a
-        random sum (L); this holds when each block's last matrix is independent of the earlier changes (init,
-        independently initialised blocks) and is measured near-orthogonal in trained stacks, but it is an
-        assumption: blocks sharing a matrix add coherently. ALIGNED is the worst case (L^2), which holds for
-        any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth multiplier L^-1 both readings give the
-        same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
+        Jacobian). None (default): derived from the graph (`roles.depth_tied_streams`): ALIGNED when a stream's block has
+        the same weights at every layer (`Graph.tie_depth`: the layers' Jacobians coincide, so what they propagate adds
+        coherently), else INDEPENDENT: each block's last matrix is independent of the earlier changes, so the blocks'
+        propagated changes are orthogonal and add like a random sum (L) (also measured near-orthogonal in trained stacks).
+        ALIGNED is the worst case (L^2), which holds for any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth
+        multiplier L^-1 both readings give the same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
+        Given explicitly, it overrides the derivation. (One value for the whole graph: with several streams it is
+        ALIGNED if any is tied, the conservative reading.)
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
@@ -208,7 +210,7 @@ class Assumptions:
     gradient_scale: GradientScale = GradientScale.TRAINING
     depth_alignment: Coherence | Beta = Coherence.DILUTED
     local_depth_alignment: Coherence | Beta = Coherence.DILUTED
-    prop_depth_alignment: Coherence | Beta = Coherence.INDEPENDENT
+    prop_depth_alignment: Coherence | Beta | None = None
     value_independence: Beta = Beta("1")
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[str, ...] | None = None
@@ -229,7 +231,8 @@ class Assumptions:
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
         put("depth_alignment", _unit(coherence(self.depth_alignment), "depth_alignment"))
         put("local_depth_alignment", _unit(coherence(self.local_depth_alignment), "local_depth_alignment"))
-        put("prop_depth_alignment", _unit(coherence(self.prop_depth_alignment), "prop_depth_alignment"))
+        if self.prop_depth_alignment is not None:
+            put("prop_depth_alignment", _unit(coherence(self.prop_depth_alignment), "prop_depth_alignment"))
         try:
             beta = Beta(self.value_independence)
         except ValueError:
