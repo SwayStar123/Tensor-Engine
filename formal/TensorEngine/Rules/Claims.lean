@@ -7,6 +7,10 @@ namespace TensorEngine.Rules.Claims
 
 open TensorEngine.Rules
 
+/-- `activation_derivative_sups` -/
+def ACTIVATION_DERIVATIVE_SUPS : Claim :=
+  { name := "activation_derivative_sups", terms := [], constants := [("tanh_sup1", (1 : Rat)), ("tanh_sup2", (4 / 5 : Rat)), ("sigmoid_sup1", (1 / 4 : Rat)), ("sigmoid_sup2", (1 / 10 : Rat)), ("silu_sup1", (5 / 4 : Rat)), ("silu_sup2", (1 / 2 : Rat)), ("gelu_sup1", (5 / 4 : Rat)), ("gelu_sup2", (4 / 5 : Rat))] }
+
 /-- `act_abs_mean` -/
 def ACT_ABS_MEAN : Claim :=
   { name := "act_abs_mean", terms := [], constants := [] }
@@ -322,6 +326,10 @@ def ATTENTION_LIMIT : Claim :=
 /-- `attention_step2_closed_form` -/
 def ATTENTION_STEP2_CLOSED_FORM : Claim :=
   { name := "attention_step2_closed_form", terms := [], constants := [] }
+
+/-- `attention_step2_limit` -/
+def ATTENTION_STEP2_LIMIT : Claim :=
+  { name := "attention_step2_limit", terms := [], constants := [] }
 
 /-- `attention_t_steps_executed` -/
 def ATTENTION_T_STEPS_EXECUTED : Claim :=

@@ -374,7 +374,8 @@ TRAINED_ATTENTION_NONVACUOUS = Claim(
                "conclusion holds for it. This is WEAK by design (cf. `atWitness`): it shows the hypotheses are jointly "
                "satisfiable on a growing ray with non-degenerate sizes, embedding, norms and a nonzero embedding / gain "
                "history; it does not show that Gaussian attention weights meet the base-point forward claims (those are "
-               "the init claims of rounds 3-4: `contract_init_forward`, `linear_init_forward`, `attend_*`; "
+               "the init claims of rounds 3-4: `contract_init_forward` (stated conditionally on the block's input, so it "
+               "covers the self score), `linear_init_forward`, `attend_*`; "
                "numerically checked in tests/test_claims_trained_attention.py), nor that nonzero histories of the "
                "attention matrices meet the hypotheses (the attention part's quantities are 0 here), and the "
                "probability space has no Gaussian law (the Gaussian operator-norm event is "
@@ -440,7 +441,10 @@ TRAINED_ATTENTION_GLIN = Claim(
                "(`IndepFun.integral_mul_eq_mul_integral`) into E[c_a c_b] E[Z_(idx a) Z_(idx b)] = delta_ab E[c_a^2]. No "
                "independence between different coefficients and no Gaussian fourth moment is needed: this is the "
                "CLT step of E[S^2] = kappa^2 d sa^2 sb^2 for scores whose query and key share the embedding (the claim "
-               "`contract_init_forward` needs q and k independent, which they are not when both read the same token)."),
+               "`contract_init_forward` is stated conditionally on the block's input, with independent W_q, W_k given x, so "
+               "it covers the self score; `contract_init_forward_gaussian` states the same CLT size for Gaussian W_q, W_k "
+               "and an arbitrary random input: E[S^2] = factor^2 d kq^2 kk^2 E[|x_i|^2 |x_j|^2], which glin reproduces "
+               "without separating the input's law)."),
     terms=(),
     lean_identity="""∀ {ι : Type} [Fintype ι] [DecidableEq ι] {α : Type} [Fintype α] [DecidableEq α] (idx : α → ι),
   Function.Injective idx → ∀ (c : α → (ι → ℝ) → ℝ), (∀ a, Measurable (c a)) →
