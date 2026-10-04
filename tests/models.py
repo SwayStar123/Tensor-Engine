@@ -310,3 +310,15 @@ def prenorm_mlp_stack(branch_scale=None, gain: bool = False, final_gain: bool = 
     h = g.residual(h, b, "res", scale=branch_scale)
     g.loss(g.linear(g.norm(h, "ln_f", gain=final_gain), d_out, "W_out"))
     return g
+
+
+def two_heads(detach: bool = False) -> Graph:
+    """A hidden layer feeding two contractions to the output: W_main and W_side (n -> fixed out), the side one reading
+    the hidden state through a stop-gradient if ``detach``."""
+    g = Graph()
+    d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu", name="h0")
+    h = g.act(g.linear(h, n, "W_h"), "relu", name="h1")
+    side_in = g.stop_gradient(h, "h1_detached") if detach else h
+    g.loss(g.add(g.linear(h, d_out, "W_main"), g.linear(side_in, d_out, "W_side"), "logits"))
+    return g
