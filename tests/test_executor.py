@@ -3,7 +3,7 @@ not from names or fixed axes."""
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, derive_for, parameterize
+from tensor_engine import Graph, Mono, derive_for, parameterize, roles
 from tensor_engine.primitives import of
 from tensor_engine.calculus import ADAM
 from tensor_engine.torch_model import GraphModel, Shape
@@ -247,3 +247,25 @@ def test_a_gain_over_a_leading_feature_dim_is_not_taken_for_a_suffix():
     ratio = (after / before).mean(dim=(0, 1, 3))
     assert torch.allclose(ratio / ratio[0], torch.arange(1.0, 5.0), atol=1e-5)
     assert torch.allclose(after / before, ratio.view(1, 1, 4, 1).expand_as(after), atol=1e-5)
+
+
+def test_a_frontend_traced_graph_runs_in_graph_model_and_the_finite_trace():
+    """Parameters named by module path ('h.0.c_attn.weight') contain dots, which torch forbids in a module's names:
+    `GraphModel` keeps them under a stand-in character and reads them back as given, so a traced model runs on the
+    engine's own executor (and in `tp.finite`, the finite side of the limit checks)."""
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.frontend import trace
+    from tensor_engine.tp.finite import finite_trace
+    from .torch_models import GPT
+    t = trace(GPT, lambda m: (torch.randint(0, 64, (2, 16)),), (32, 64), {"idx": "BT"})
+    d = derive_for(t.graph, ADAM)
+    rules = parameterize(d, ADAM)
+    base = {name: size for name, size in t.base_sizes.items() if name in t.graph.dims}
+    blocks = {s: 1 for s in roles.blocks(t.graph)}
+    model = GraphModel(t.graph, d, rules, Shape(base, {"width": 1.0}, blocks))
+    assert "h.0.c_attn.weight__0" in model.params and "h.0.c_attn.weight__0" in model.params.keys()
+    (logits,), _ = model(torch.randint(0, 64, (2, 6)), record=True)
+    assert logits.shape[:2] == (2, 6)
+    tokens = torch.randint(0, 64, (2, 6))
+    trace_ = finite_trace(t.graph, d, rules, ADAM, base, {"width": 1.0}, tokens, tokens, 1, base_depth=blocks, seed=0)
+    assert trace_["grads"][0] and all(torch.isfinite(g).all() for g in trace_["grads"][0].values())

@@ -119,7 +119,6 @@ def test_posthoc_changes_are_explained(key):
 
 # ----- the Tensor Programs limit on the two rows it cannot run yet -------------------------------------------------------
 
-@pytest.mark.xfail(strict=False, reason="needs T12 limits (the TP limit has no rule for `expand` and `stop_gradient`)")
 @pytest.mark.parametrize("name", ["gqa_fixed_kv", "two_heads_detached"])
 def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
     """GQA's shared K / V (`expand`) and the stop-gradient head are the rows without a TP check: the limit refuses the graph
