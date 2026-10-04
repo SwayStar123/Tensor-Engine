@@ -11,20 +11,21 @@ the act primitive's per-activation forward claims, looked up from `activations`)
 from __future__ import annotations
 
 import ast
+import importlib
 import inspect
 import textwrap
 from functools import cache
 from types import FunctionType, ModuleType
 
 
-def _names(fn) -> set[str]:
+def function_names(fn) -> set[str]:
     """The identifiers a function's code uses (names and attribute names)."""
     tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
     return {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | \
            {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
 
 
-def _functions(owner) -> list[tuple[str, FunctionType]]:
+def functions(owner) -> list[tuple[str, FunctionType]]:
     """(name, function) of the methods (incl. properties, static / class methods) a class defines itself, or of the
     functions a module defines itself, in definition order. Generated methods (a dataclass's __init__, __eq__, ...)
     have no source of their own and are skipped."""
@@ -47,16 +48,16 @@ def _module_label(module: ModuleType) -> str:
 
 # engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their functions
 # and the methods of the classes they define)
-RULE_MODULES = ("sde", "calculus")
+RULE_MODULES = ("sde",)
 
 
 def module_functions(module: ModuleType) -> list[tuple[str, FunctionType]]:
     """(label, function) for a module's own functions and the methods of the classes it defines."""
     prefix = _module_label(module)
-    out = [(f"{prefix}.{name}", fn) for name, fn in _functions(module)]
+    out = [(f"{prefix}.{name}", fn) for name, fn in functions(module)]
     for cls_name, cls in vars(module).items():
         if isinstance(cls, type) and cls.__module__ == module.__name__:
-            out += [(f"{prefix}.{cls_name}.{name}", fn) for name, fn in _functions(cls)]
+            out += [(f"{prefix}.{cls_name}.{name}", fn) for name, fn in functions(cls)]
     return out
 
 
@@ -69,7 +70,7 @@ def claim_names() -> set[str]:
 
 def names_used(fn) -> set[str]:
     """The identifiers a function's code uses (public form of `_names`, for other scanners)."""
-    return _names(fn)
+    return function_names(fn)
 
 
 @cache
@@ -79,11 +80,11 @@ def readers() -> dict[str, tuple[str, ...]]:
     from . import calculus, claims, rules
     from .claims.core import Claim
     from .primitives import PRIMITIVES
-    names = {name for name, value in vars(claims).items() if isinstance(value, Claim)}
+    names = claim_names()
     found: dict[str, list[str]] = {}
 
     def scan(label: str, fn) -> set[str]:
-        used = _names(fn) & names
+        used = function_names(fn) & names
         for claim in used:
             found.setdefault(claim, []).append(label)
         return used
@@ -93,24 +94,23 @@ def readers() -> dict[str, tuple[str, ...]]:
         module = inspect.getmodule(cls)
         prefix = _module_label(module)
         read = set()
-        for name, fn in _functions(cls):
+        for name, fn in functions(cls):
             read |= scan(f"{prefix}.{cls.__name__}.{name}", fn)
-        for name, fn in _functions(module):
+        for name, fn in functions(module):
             read |= scan(f"{prefix}.{name}", fn)
         for claim in set(cls.claims) - read:          # declared, read indirectly
             found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
-    for name, fn in _functions(rules):
+    for name, fn in functions(rules):
         scan(f"rules.{name}", fn)
     transform_modules = {}           # the transforms' modules (calculus, and those defining transforms of their own)
     for cls in calculus._TRANSFORMS:
         module = inspect.getmodule(cls)
         transform_modules.setdefault(module.__name__, module)
-        for name, fn in _functions(cls):
+        for name, fn in functions(cls):
             scan(f"{_module_label(module)}.{cls.__name__}.{name}", fn)
     for module in transform_modules.values():
-        for name, fn in _functions(module):
+        for name, fn in functions(module):
             scan(f"{_module_label(module)}.{name}", fn)
-    import importlib
     for name in RULE_MODULES:
         for label, fn in module_functions(importlib.import_module(f"tensor_engine.{name}")):
             scan(label, fn)

@@ -2,19 +2,22 @@
 and `Traced.param_groups` exactly, without importing the engine."""
 import subprocess
 import sys
-import tempfile
-from pathlib import Path
-
 import pytest
 import torch
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.codegen import generate
-from tensor_engine.frontend import _MULTIPLIERS, trace
+from tensor_engine.frontend import _MULTIPLIERS, multiplier, trace
 
 from .torch_models import GPT, MLP
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
+torch.fx.wrap("multiplier")
+
+
+class MarkerGPT(GPT):
+    def forward(self, idx):
+        return multiplier(super().forward(idx), "logits")
 
 
 def _states_after(init, model, seed):
@@ -27,7 +30,7 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
     model = build()
     code = generate(traced, model, rules, width, base_lr, base_eps, depths, factors, base_weight_decay)
     imports = [line for line in code.source().splitlines() if line.startswith(("import ", "from "))]
-    assert imports == ["import sys", "import torch"]
+    assert imports == ["import torch"]
     generated = code.load()
 
     # init: the same tensors, bit for bit (same RNG calls in the same order)
@@ -47,7 +50,9 @@ def _check(traced, build, rules, width, base_lr, base_eps, depths=None, factors=
             if key != "params":
                 assert g[key] == e[key], (e["name"], key)
         if base_weight_decay is not None:
-            assert "weight_decay" in g
+            wd = rules[traced.engine_name(g["name"])].weight_decay
+            assert g["weight_decay"] == (0.0 if wd is None else base_weight_decay * wd.value(traced.ratios(width,
+                                                                                                           depths)))
     torch.optim.AdamW(got)          # usable as is
 
     # multipliers: the values Traced.set_multipliers would set
@@ -85,6 +90,14 @@ def test_small_gpt_with_tied_head_multiplier():
         h.remove()
 
 
+def test_marker_multiplier_uses_public_frontend_setter():
+    traced = trace(lambda w: MarkerGPT(w, tied=True), TOKENS, (32, 64), {"idx": "BT"})
+    d = derive(traced.graph)
+    rules = parameterize(d, ADAM)
+    code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8, factors=d.factors)
+    assert code.multipliers["logits"] == d.factors["logits"].value(traced.ratios(128))
+
+
 def test_small_gpt_with_depth_and_weight_decay():
     traced = trace(lambda width, depth: GPT(width, n_layer=depth), TOKENS, None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
@@ -93,8 +106,7 @@ def test_small_gpt_with_depth_and_weight_decay():
            base_weight_decay=0.1)
 
 
-def test_generated_file_runs_without_the_engine():
-    tmp_path = Path(tempfile.mkdtemp())
+def test_generated_file_runs_without_the_engine(tmp_path):
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
     rules = parameterize(derive(traced.graph), ADAM)
     code = generate(traced, MLP(128), rules, 128, base_lr=3e-3, base_eps=1e-8)
@@ -106,3 +118,10 @@ def test_generated_file_runs_without_the_engine():
     assert out.returncode == 0, out.stderr
     assert out.stdout.split() == [str(len(code.groups)), "False"]
     assert path.read_text(encoding="utf-8") == code.source()
+
+
+def test_codegen_rejects_engine_optimizer_configs():
+    traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM)
+    with pytest.raises(ValueError, match="plain per-group"):
+        generate(traced, MLP(128), rules, 128, 3e-3, optimizer=ADAM)

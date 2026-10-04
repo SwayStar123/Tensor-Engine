@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
-from .assumptions import Stated, Structure
+from .assumptions import Choice, Stated, Structure
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
@@ -92,19 +92,31 @@ class Optimizer:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
         `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius, step = mu, the per-step change).
 
-        ``radius`` says which scale the equilibrium holds (`parameterize.DecayRadius`):
-          * "update": the scale of the weight's accumulated updates, one update's in exponents (mu), as for a
-            zero-initialised weight. Gives wd = -lr: the per-step decay lr * wd is invariant (a fixed decay
-            timescale in steps), the rule the engine used before it was derived.
-          * "init": the init scale (sigma; a zero-initialised weight has none and falls back to its grown scale,
-            mu). For weights whose updates are smaller than their init (mu < sigma, e.g. hidden matrices) the decay
-            is weaker than lr * wd = const by N^(2 (mu - sigma)).
+        ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
+        so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-
+        radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
+        validate these predictions; they do not select a constant for this theory-only engine.
         """
-        if radius not in ("update", "init"):
-            raise ValueError(f"unknown decay radius {radius!r}: expected 'update' or 'init'")
+        radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
         ratio = r.mu - r.sigma if radius == "init" and r.sigma is not None else ONE
+        if isinstance(ratio, Envelope) and isinstance(lr, Envelope):
+            # These envelopes are two views of the same piecewise update scale. Keep corresponding branches
+            # together; expanding them independently would create impossible cross-regime combinations.
+            if ratio.kind != lr.kind or len(ratio.terms) != len(lr.terms):
+                from .solve import DerivationError
+                raise DerivationError(f"incompatible weight-decay envelopes: ratio={ratio}, lr={lr}")
+            return Envelope(ratio.kind, tuple(
+                WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=a, lr=b)[0]
+                for a, b in zip(ratio.terms, lr.terms)
+            ))
         return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
+
+
+class DecayRadius(Choice):
+    """Scale held by coupled decay: UPDATE sets radius = step; INIT uses init, falling back for zero init."""
+    UPDATE = "update"
+    INIT = "init"
 
 
 # ----- transforms ------------------------------------------------------------------------------------------

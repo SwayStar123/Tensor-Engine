@@ -70,6 +70,11 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     return x * _MULTIPLIERS.get(name, 1.0)
 
 
+def set_multiplier_values(values: Mapping[str, float]) -> None:
+    """Set values read by public :func:`multiplier` markers."""
+    _MULTIPLIERS.update(values)
+
+
 class FrontendError(RuntimeError):
     pass
 
@@ -154,27 +159,37 @@ class Traced:
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
               depths: Mapping[str, float] | None = None) -> None:
         """Re-initialise with the base model's init (measured at the base width) scaled by the rules."""
-        ratios = self.ratios(width, depths)
-        for name, p in model.named_parameters():
-            kind, value = self.base_init[self.engine_name(name)]
-            if kind == "const" and value == 0:     # (also a frozen zero bias, which has no engine parameter)
+        for (name, p), (_, kind, value) in zip(model.named_parameters(), self.init_plan(model, rules, width, depths)):
+            if kind == "zero":
                 p.zero_()
+            elif kind == "const":
+                p.fill_(value)
+            else:
+                p.normal_(0.0, value)
+
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
+                  depths: Mapping[str, float] | None = None) -> list[tuple[str, str, float]]:
+        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
+        ratios = self.ratios(width, depths)
+        plan = []
+        for name, _ in model.named_parameters():
+            kind, value = self.base_init[self.engine_name(name)]
+            if kind == "const" and value == 0:
+                plan.append((name, "zero", 0.0))
                 continue
             rule = rules[self.engine_name(name)]
             if rule.init_std is None:
-                p.zero_()
+                plan.append((name, "zero", 0.0))
                 continue
             scale = rule.init_std.value(ratios)
-            if kind == "const":
-                p.fill_(value * scale)
-            else:
-                p.normal_(0.0, value * scale)
+            plan.append((name, kind, value * scale))
+        return plan
 
     def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
         ratios = self.ratios(width)
         for name in self.multiplier_names:
-            _MULTIPLIERS[name] = factors[name].value(ratios)
+            set_multiplier_values({name: factors[name].value(ratios)})
 
 
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,

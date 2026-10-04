@@ -117,10 +117,9 @@ New claim `weight_decay_equilibrium` (`claims/schedules.py`; proof `formal/Tenso
   - |u| is constant. Muon makes this exact; Adam makes it approximate.
 - **Engine.** `Optimizer.weight_decay` now computes from the claim. The radius is a choice
   (`parameterize(decay_radius=...)`, `DecayRadius`):
-  - **"update" (default):** the radius is the accumulated updates' scale (one update's, mu). This gives back exactly
-    wd = −lr, the old lr·wd invariant (a fixed decay timescale in steps). It is also the only reading available to a
-    zero-initialised weight.
-  - **"init":** the radius is the init scale (sigma), which is the principle as stated.
+  - **"update" (default):** radius = step, so ratio = 1 and the claim's arithmetic gives exactly wd = −lr, reproducing
+    the old lr·wd invariant. It is the fallback for a zero-initialised weight.
+  - **"init":** the radius is the init scale (sigma), the only reading that carries the principle's content.
 - **Where the readings differ.** Only where mu < sigma, i.e. hidden matrices.
   - μP Adam MLP: hidden wd goes from n to n⁰, so λ is constant and ηλ ~ n⁻¹. Readout, embeddings and biases are
     unchanged.
@@ -131,7 +130,7 @@ New claim `weight_decay_equilibrium` (`claims/schedules.py`; proof `formal/Tenso
 - **Why the default was not flipped.**
   1. The behaviour dump's golden files belong to T14 in this batch. Flipping changes every hidden-matrix wd cell (the
      "init" reading's dump diff is mechanical: wd += 2(mu − sigma)).
-  2. The two readings are different principles, and only an experiment can choose between them. Fixed equilibrium
+  2. The GPU experiment validates the theory's prediction; it does not choose or fit a constant. Fixed equilibrium
      radius versus fixed decay timescale is exactly the question of Wang & Aitchison (2024) and of Kosson et al.
      (2025, "weight decay may matter more than μP"); those papers are references, not ground truth. The latter's
      empirical result favours the fixed timescale (the current default).

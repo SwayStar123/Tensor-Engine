@@ -38,3 +38,10 @@ def test_every_lean_file_has_an_area():
     assert set(unattributed) <= known, unattributed
     assert areas["TensorEngine.Proofs.SchedulesNoise"] == "Schedules"
     assert areas["TensorEngine.Rules.Model"] == "RuleModel" and areas["TensorEngine.Ops.Norm"] == "Ops"
+
+
+def test_every_claim_appears_in_generated_claim_list():
+    doc = fm.DOC.read_text(encoding="utf-8").split("### Claims by bridge", 1)[1]
+    for area, module in AREAS.items():
+        for claim in module.CLAIMS:
+            assert f"`{area}.{claim.name}`" in doc

@@ -15,7 +15,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 1. ``rule``: a claim read by the engine's derivation code (`rules`, the primitives, the calculus transforms, `sde`,
    `solve`, `constants`, ...): claims -> rule, single-source.
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
-3. ``rule model``: the RuleCheck area and the Lean rule model, tied to `rules.py` by the differential test
+3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential.py`).
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
 5. ``TP``: a claim read only by the Tensor Programs limit calculator (`tensor_engine/tp/`), whose limits the TP
@@ -107,8 +107,6 @@ def claim_category(claim, area: str, readers: set[str]) -> str:
         return "rule"
     if executor:
         return "executor"
-    if area == "RuleCheck":
-        return "rule model"
     if validation:
         return "TP"
     if _cites_live_code(claim.used_by):
@@ -149,10 +147,7 @@ def roots() -> list[tuple[str, str, str]]:
             category = claim_category(claim, area, readers.get(claim.name, set()))
             categories.add(category)
             out += [(f"TensorEngine.{t}", category, area) for t in claim.theorems()]
-        # an area's extra theorems share its bridge when all its claims have one (e.g. RuleCheck's per-op soundness
-        # theorems are about the rule model); otherwise they are only known to be axiom-checked
-        extra = next(iter(categories)) if len(categories) == 1 else "extra"
-        out += [(f"TensorEngine.{t}", extra, area) for t in module.EXTRA_THEOREMS]
+        out += [(f"TensorEngine.{t}", "extra", area) for t in module.EXTRA_THEOREMS]
     out += [(f"module:{m}", category, "-") for m, category in DIFFERENTIAL_MODULES.items()]
     return out
 
@@ -271,12 +266,23 @@ def report(deps_file: Path | None = None) -> str:
             table[area][category] += 1
 
     total = sum(sum(v.values()) for v in table.values())
+    single_source = sum(v[c] for v in table.values() for c in ("rule", "executor"))
+    rule_model = sum(v["rule model"] for v in table.values())
     engine = sum(v[c] for v in table.values() for c in ENGINE)
     with_tp = engine + sum(v["TP"] for v in table.values())
-    out = [f"**Headline: {100 * engine / total:.0f}% of the hand-written Lean volume ({engine} of {total} declaration "
-           f"lines) verifies something the engine computes** (bridges rule, executor, rule model, ops); "
-           f"{100 * with_tp / total:.0f}% including the TP comparison. Generated Lean (statements, axiom checks, "
-           f"certificates) is not counted: {sum(generated.values())} lines.", ""]
+    claims = [c for module in AREAS.values() for c in module.CLAIMS]
+    read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS
+                   if claim_category(c, area, readers.get(c.name, set())) in ("rule", "executor")]
+    out = [f"**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
+           f"- **single-source (claims the engine reads): {100 * single_source / total:.0f}%** "
+           f"({single_source} of {total} lines); **claim-count share: {100 * len(read_claims) / len(claims):.0f}%** "
+           f"({len(read_claims)} of {len(claims)} claims).",
+           f"- **rule model, tied to `rules.py` by a differential test (sampled, not proved): "
+           f"{100 * rule_model / total:.0f}%** ({rule_model} of {total} lines).",
+           f"The line volume is dominated by a few large files. All bridge figures describe code reachable from "
+           f"roots, not a fraction of engine behavior proved. The four engine-related bridges total "
+           f"{100 * engine / total:.0f}%; {100 * with_tp / total:.0f}% including TP. Generated Lean is not counted: "
+           f"{sum(generated.values())} lines.", ""]
 
     out += ["### Volume by bridge", "", "| bridge | lines | share | what ties it to the engine |", "|---|---:|---:|---|"]
     for c in ORDER:
@@ -329,7 +335,7 @@ def flags(readers) -> list[str]:
     import tensor_engine
     from tensor_engine import calculus
     from tensor_engine.assumptions import Stated
-    from tensor_engine.claim_readers import _functions, claim_names, names_used
+    from tensor_engine.claim_readers import claim_names, functions, names_used
     from tensor_engine.claims import AREAS
     from tensor_engine.primitives import PRIMITIVES
     out = ["### Flags: the engine relies on it, nothing proves it", ""]
@@ -367,7 +373,7 @@ def flags(readers) -> list[str]:
         cls = type(primitive)
         module = importlib.import_module(cls.__module__)
         used = set()
-        for _, fn in _functions(cls) + _functions(module):
+        for _, fn in functions(cls) + functions(module):
             try:
                 used |= names_used(fn) & names
             except (OSError, TypeError, SyntaxError):
@@ -376,7 +382,7 @@ def flags(readers) -> list[str]:
             no_claim.append(f"primitive `{kind}` ({cls.__module__.removeprefix('tensor_engine.')})")
     for cls in calculus._TRANSFORMS:
         used = set()
-        for _, fn in _functions(cls):
+        for _, fn in functions(cls):
             try:
                 used |= names_used(fn) & names
             except (OSError, TypeError, SyntaxError):

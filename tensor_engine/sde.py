@@ -61,26 +61,33 @@ class TrainingScale:
     @classmethod
     def measured(cls, batch: float, noise_scale: float) -> "TrainingScale":
         """The training scale of a run at batch ``batch`` whose gradient noise scale was measured as
-        ``noise_scale`` (same units, e.g. tokens or sequences): the regime from `regime`."""
+        ``noise_scale`` (same units, e.g. tokens or sequences): the regime from `regime`. The underlying claim is
+        proved for SGD on a local quadratic; a metric-weighted B_noise supplied for Adam is an unproved extension."""
         return cls(regime(batch, noise_scale))
 
 
 def regime(batch: float, noise_scale: float) -> Regime:
     """The regime from a measured gradient noise scale B_noise = tr(H Sigma) / (G^T H G) at batch B.
 
-    Claim `gradient_noise_scale` (McCandlish et al., proved for SGD on a local quadratic): the best
+    Claim `gradient_noise_scale` is proved for SGD on a local quadratic. Using a metric-weighted B_noise for Adam is
+    an extension that is not proved. For SGD, the best
     step is eps_max / (1 + B_noise / B), whose denominator is within a factor 2 of the max of the
     claim's terms (1 and B_noise / B). Training is in the NOISE regime when the term that reads the
     batch dominates (B < B_noise: eps* grows with B) and in the SIGNAL regime when the constant term
     does (B >= B_noise: eps* saturates at eps_max). At B = B_noise both terms are equal and the
     constant (first) term is taken. B_noise moves during training (it grows as the loss falls), so
     the regime is a statement about the current point, not the whole run."""
-    if batch <= 0 or noise_scale <= 0:
+    if math.isnan(batch) or math.isnan(noise_scale) or not (batch > 0 and noise_scale > 0):
         raise ValueError(f"batch and noise scale must be positive, got {batch}, {noise_scale}")
-    logs = {"batch": math.log(batch), "noise_scale": math.log(noise_scale)}
-    sizes = [sum(float(coef) * logs[name] for name, coef in term) for term in GRADIENT_NOISE_SCALE.terms]
-    top = max(range(len(sizes)), key=sizes.__getitem__)          # the first of equal terms
-    return Regime.NOISE if GRADIENT_NOISE_SCALE.coef(top, "batch") != 0 else Regime.SIGNAL
+    # Read the claim's powers, but state its intended boundary explicitly rather than depending on term order.
+    batch_power = next(GRADIENT_NOISE_SCALE.coef(i, "batch")
+                       for i in range(len(GRADIENT_NOISE_SCALE.terms))
+                       if GRADIENT_NOISE_SCALE.coef(i, "batch") != 0)
+    noise_power = next(GRADIENT_NOISE_SCALE.coef(i, "noise_scale")
+                       for i in range(len(GRADIENT_NOISE_SCALE.terms))
+                       if GRADIENT_NOISE_SCALE.coef(i, "noise_scale") != 0)
+    boundary = noise_scale ** float(-noise_power / batch_power)
+    return Regime.SIGNAL if batch >= boundary else Regime.NOISE
 
 
 @dataclass(frozen=True)

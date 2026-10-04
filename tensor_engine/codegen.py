@@ -39,8 +39,6 @@ _HEADER = '''"""{title}.
 
 Applies the engine's init, multipliers and optimizer param groups without importing the engine.
 Regenerate instead of editing."""
-import sys
-
 import torch
 
 '''
@@ -78,13 +76,10 @@ def set_multipliers(store=None):
     """Write the marker multipliers into ``store`` (a dict the model reads; default: the marker table of
     the engine's multiplier markers, when the model's code already imported them)."""
     if store is None:
-        frontend = sys.modules.get("tensor_engine.frontend")
-        if frontend is None:
-            if MULTIPLIERS:
-                raise RuntimeError("pass the dict the model reads its multipliers from")
-            return
-        store = frontend._MULTIPLIERS
-    store.update(MULTIPLIERS)
+        from tensor_engine.frontend import set_multiplier_values
+        set_multiplier_values(MULTIPLIERS)
+    else:
+        store.update(MULTIPLIERS)
 '''
 
 
@@ -132,24 +127,18 @@ class Generated:
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
              base_eps: float | None = None, depths: Mapping[str, float] | None = None,
-             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None) -> Generated:
+             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
+             optimizer=None) -> Generated:
     """Evaluate the engine's setup of ``model`` (built at ``width`` / ``depths``) for a traced module ``traced``
     (`frontend.trace`), as `Traced.init_`, `Traced.set_multipliers` and `Traced.param_groups` would apply it.
     ``factors``: the derivation's factors (`Derivation.factors`), needed when the model has multiplier markers or free
     modules. ``base_weight_decay``: also give each group a weight decay, the base value times the rule's
     (`Rule.weight_decay`; PyTorch-coupled, as torch.optim.AdamW uses it)."""
+    if optimizer is not None:
+        raise ValueError("codegen supports only plain per-group lr/eps/weight_decay optimizers, not engine optimizer "
+                         "transform or sphere configurations")
     ratios = traced.ratios(width, depths)
-    init = []
-    for name, _ in model.named_parameters():
-        kind, value = traced.base_init[traced.engine_name(name)]
-        if kind == "const" and value == 0:
-            init.append((name, "zero", 0.0))
-            continue
-        rule = rules[traced.engine_name(name)]
-        if rule.init_std is None:
-            init.append((name, "zero", 0.0))
-            continue
-        init.append((name, kind, value * rule.init_std.value(ratios)))
+    init = traced.init_plan(model, rules, width, depths)
 
     factors = dict(factors or {})
     missing = [name for name in traced.multiplier_names if name not in factors]

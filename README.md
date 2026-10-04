@@ -192,8 +192,9 @@ open questions, such as the duration exponent γ, are in [`docs/findings.md`](do
   Muon, with no gradient-independence assumption.
 
 Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). What each Lean area verifies, and through
-which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). About a fifth of the hand-written Lean is
-tied to something the engine computes; most of the rest is limit theory that the engine does not read yet.
+which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). It separately reports hand-written Lean
+reachable from single-source claim roots and from the sampled differential-test rule model; line volume is dominated
+by a few large files, so neither percentage is a fraction of engine behavior proved.
 
 ## Layout
 

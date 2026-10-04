@@ -178,6 +178,13 @@ def test_regime_boundary_is_the_noise_scale():
     assert TrainingScale.measured(32, 1024) == NOISE and TrainingScale.measured(4096, 1024) == SIGNAL
     with pytest.raises(ValueError):
         regime(0, 10)
+    for value in (float("nan"), float("-nan")):
+        with pytest.raises(ValueError):
+            regime(value, 10)
+        with pytest.raises(ValueError):
+            regime(10, value)
+    assert regime(10, float("inf")) is Regime.NOISE
+    assert regime(float("inf"), 10) is Regime.SIGNAL
 
 
 def test_mccandlish_agrees_with_the_sde_rule_for_sgd():

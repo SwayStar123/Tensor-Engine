@@ -126,6 +126,12 @@ class Envelope:
     def __add__(self, other):
         if isinstance(other, Mono):
             return Envelope(self.kind, tuple(t + other for t in self.terms))
+        if isinstance(other, Envelope):
+            if self.kind != other.kind:
+                # Imported lazily: solve imports this module while defining the error.
+                from .solve import DerivationError
+                raise DerivationError(f"cannot add {self.kind} and {other.kind} envelopes")
+            return Envelope(self.kind, tuple(a + b for a in self.terms for b in other.terms))
         return NotImplemented
 
     __radd__ = __add__

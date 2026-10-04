@@ -311,7 +311,7 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "W_{t+1} = (1 - eta lambda) W_t - eta u_t, with the update direction orthogonal to the weight, "
                "<W_t, u_t> = 0 (exact for gradients of a scale-invariant weight, e.g. one followed by a norm; "
                "approximate for Adam / Muon directions and for weights that are not scale-invariant), and of constant "
-               "norm |u_t| = U (Muon: exact; Adam: approximately). "
+               "norm |u_t| = U (Muon: exact for an exact full-rank polar; Adam: approximately). "
                "(a) EXACTLY, for 0 < eta lambda < 2: |W_t|^2 - r*^2 = (1 - eta lambda)^(2t) (|W_0|^2 - r*^2) with the "
                "equilibrium radius r*^2 = eta^2 U^2 / (1 - (1 - eta lambda)^2), and |W_t|^2 -> r*^2. "
                "(b) For a step eta U smaller than the radius r0 > 0, the decay lambda = (1 - sqrt(1 - x)) / eta, "

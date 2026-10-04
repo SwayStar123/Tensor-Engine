@@ -11,7 +11,8 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, MUON, SGD, Mono, MultiplierFree, Sphere, UnitInit, derive_for, parameterize, sde
+from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit, derive_for,
+                           parameterize, sde)
 from tensor_engine import calculus
 from tensor_engine.claims import SDE_WEIGHT_DECAY, WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
@@ -83,6 +84,16 @@ def test_envelopes_scale_through_the_claim():
     assert lr * -1 == -lr and (lr * 2).kind == "min" and (lr * 2).terms == tuple(t * 2 for t in lr.terms)
     (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=Mono(), lr=lr)
     assert wd == -lr
+    other = Envelope("min", (Mono(), n))
+    assert (lr + other).terms == tuple(a + b for a in lr.terms for b in other.terms)
+    with pytest.raises(DerivationError, match="cannot add min and max envelopes"):
+        lr + -other
+
+
+def test_adam_init_radius_with_positions_envelopes():
+    d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
+    rules = parameterize(d, ADAM, decay_radius="init")
+    assert rules
 
 
 def test_unknown_radius_is_rejected():

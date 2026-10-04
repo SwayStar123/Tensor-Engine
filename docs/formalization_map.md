@@ -41,7 +41,14 @@ on the built `formal/` tree). Regenerate after adding claims, proofs or readers.
 
 <!-- BEGIN GENERATED (tools/formalization_map.py) -->
 
-**Headline: 19% of the hand-written Lean volume (20831 of 108301 declaration lines) verifies something the engine computes** (bridges rule, executor, rule model, ops); 19% including the TP comparison. Generated Lean (statements, axiom checks, certificates) is not counted: 17671 lines.
+**Headlines (hand-written declaration lines reachable from the corresponding roots):**
+- **single-source (claims the engine reads): 7%** (7512 of 108301 lines); **claim-count share: 26%**
+  (120 of 454 claims).
+- **rule model, tied to `rules.py` by a differential test (sampled, not proved): 12%**
+  (13267 of 108301 lines).
+
+The line volume is dominated by a few large files. These figures describe code reachable from roots, not a fraction
+of engine behavior proved. Generated Lean (statements, axiom checks, certificates) is not counted: 17671 lines.
 
 ### Volume by bridge
 

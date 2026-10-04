@@ -11,8 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .assumptions import Choice
-from .calculus import Optimizer
+from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Mono
 from .sde import TrainingScale, schedule
 from .solve import Derivation, ParamResult
@@ -43,16 +42,6 @@ class UnitInit(Gauge):
         return ONE if r.sigma is None else r.sigma
 
 
-# ----- weight decay ----------------------------------------------------------------------------
-
-class DecayRadius(Choice):
-    """Which scale coupled weight decay holds the weight at in equilibrium (claim `weight_decay_equilibrium`:
-    wd = 2 step - lr - 2 radius). Both readings compute from the same claim; they differ where a weight's updates
-    are smaller than its init (hidden matrices), and a wd-transfer experiment decides between them."""
-    UPDATE = "update"   # the accumulated updates' scale: lr * wd invariant (fixed decay timescale in steps)
-    INIT = "init"       # the init scale: the "equilibrium radius = init scale" principle
-
-
 # ----- rendering -------------------------------------------------------------------------------
 
 @dataclass
@@ -74,8 +63,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
-    updates' scale, which keeps the per-step decay lr * wd invariant across width and depth (wd scales inversely
-    to the lr); "init" puts it at the init scale. With ``training``, batch-size and duration factors from the
+    step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
+    carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
+    Experiments validate a prediction, never choose a constant. With ``training``, batch-size and duration factors from the
     SDE-matching principle (sde.py) multiply lr, eps, weight decay and 1 - beta.
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
