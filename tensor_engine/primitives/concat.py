@@ -13,6 +13,10 @@ from .base import Primitive, visible_keys
 
 class Concat(Primitive):
     kind = "concat"
+    first_step_excluded = (
+        "executed only along positions: each part's parameters are then used at a fixed fraction of the "
+        "output's positions, while `StepContext.uses` gives every parameter batch x seq uses (a per-tensor "
+        "position count is not carried by `Stat`)")
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
 

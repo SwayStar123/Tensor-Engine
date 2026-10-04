@@ -48,6 +48,10 @@ def sinkhorn(logits, iters: int = 20, eps: float = 1e-6):
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
+    first_step_excluded = (
+        "the Sinkhorn projection is an iteration of row and column normalisations: its backward map has no "
+        "Gaussian closed form (claims.SINKHORN_STEP_DERIVATIVE is an upper bound composed over the "
+        "iterations)")
     assumes = (BOUNDED_LOGITS, NEGLIGIBLE_EPS)
     doubly_stochastic = True                # its output is a doubly-stochastic matrix (`primitives.hyper_residual`)
 

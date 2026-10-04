@@ -10,19 +10,13 @@ import math
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.models import gpt, mlp
-
-# primitives whose first-step rule is not written yet: the rule raises NotImplementedError (never a silent default); a
-# primitive leaves this list when its rule is written (and then gets the measured comparison below if a model has it)
-NOT_COVERED = {"concat", "delta_rule", "depth_push", "depth_read", "depth_stack", "dropout", "expand", "hyper_residual",
-               "keymask", "lerp", "mix", "offset", "pool", "route", "shortconv", "sink_softmax", "sinkhorn"}
-
 
 def predict(graph, optimizer, base, ratios, batch, seq, token_probs=None):
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
@@ -51,25 +45,69 @@ def check(sc, ms, names, tol):
 
 # ----- the coverage gate ------------------------------------------------------------------------------------------------
 
-def test_every_primitive_has_a_first_step_rule_or_is_listed():
+def test_every_primitive_has_a_first_step_rule_or_says_why_not():
+    """A primitive either writes `first_step` or states in ``first_step_excluded`` why it does not; the rule's absence is never
+    silent (the default raises with that reason) and never both."""
     from tensor_engine.primitives.base import Primitive
-    missing = {kind for kind, p in PRIMITIVES.items() if type(p).first_step is Primitive.first_step}
-    assert missing == NOT_COVERED, (sorted(missing - NOT_COVERED), sorted(NOT_COVERED - missing))
+    for kind, p in PRIMITIVES.items():
+        written = type(p).first_step is not Primitive.first_step
+        stated = p.first_step_excluded != Primitive.first_step_excluded
+        assert written != stated, (kind, "a rule and an exclusion" if written else "neither a rule nor a stated exclusion")
 
 
-def test_an_uncovered_primitive_raises_instead_of_defaulting():
+def test_an_excluded_primitive_raises_with_its_reason():
     from tensor_engine.primitives.base import Primitive
-    with pytest.raises(NotImplementedError):
-        Primitive.first_step(PRIMITIVES["dropout"], None, [], None, None)
+    excluded = [p for p in PRIMITIVES.values() if type(p).first_step is Primitive.first_step]
+    assert excluded
+    for p in excluded:
+        with pytest.raises(NotImplementedError, match=p.kind):
+            p.first_step(None, [], None, None)
 
 
-def test_transforms_without_a_rule_say_so():
+def _law(uses=8, rows=16, cols=16):
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+    x = Stat(1.0)
+    return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, Stat(0.1), float(uses), True, x)
+
+
+def test_transform_first_steps_are_spectral_functions_of_one_draw():
+    """Shampoo (power 1 - 2 (e_l + e_r)), SOAP (U V^T: the nuclear norm and sqrt(rank)), UnitRMS (a rescaling), Grafted (the norm's
+    size with the direction's gain per step), checked against the singular values of the spectrum they all read."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Orthogonal, Rotated
+    from tensor_engine.step_constants import gradient_spectrum
+    from tensor_engine.update_norms import UnitRMS
+    law = _law()
+    s, frob = gradient_spectrum(law)
+    assert frob == pytest.approx(math.sqrt(law.grad_f2()))
+    shampoo = Kronecker(0.25, 0.25).first_step(law)
+    assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(len(s)))
+    shampoo = Kronecker(0.125, 0.25).first_step(law)             # power 1/4
+    assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
+    soap = Rotated().first_step(law)
+    assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(len(s)))
+    muon = Orthogonal().first_step(law)
+    rms = UnitRMS(Orthogonal(), 0.2).first_step(law)
+    assert rms.gain == pytest.approx(muon.gain * 0.2 / Orthogonal().full_rank_rms(16, 16))
+    actual = UnitRMS(Orthogonal(), 0.2, "actual").first_step(law)
+    assert actual.fro == pytest.approx(0.2 * math.sqrt(256))               # the step's RMS is pinned to gamma
+    assert actual.gain == pytest.approx(muon.gain * actual.fro / muon.fro)
+    grafted = Grafted(Elementwise(), Kronecker()).first_step(law)
+    adam, kron = Elementwise().first_step(law), Kronecker().first_step(law)
+    assert grafted.fro == pytest.approx(adam.fro)
+    assert grafted.gain == pytest.approx(adam.fro * kron.gain / kron.fro)
+
+
+def test_transforms_without_a_first_step_say_why():
     from tensor_engine.calculus import Kronecker, Rotated
-    from tensor_engine.step_constants import GradientLaw, Stat
-    law = GradientLaw(1, (), 1.0, Stat(1.0), 1.0, True, None)
-    for transform in (Kronecker(), Rotated()):
+    from tensor_engine.update_norms import Balanced
+    law = _law()
+    for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False), Balanced()):
         with pytest.raises(NotImplementedError):
             transform.first_step(law)
+    one = _law(uses=1)                                                      # one use: rank one, a sign outer product
+    sign = Balanced().first_step(one)
+    from tensor_engine.calculus import Elementwise
+    assert sign == Elementwise().first_step(one)
 
 
 # ----- MLP: K = 1 (Gaussian backward signal) and K = 8 (sums of eight uses) ----------------------------------------------
@@ -156,3 +194,97 @@ def test_function_space_groups_aligned_part_matches_measurement():
         assert 0.7 < f["aligned"] / measured < 1.15, (cls, f["aligned"], measured)
         # the RMS step is a lower bound (independent uses): never above the measurement by more than the noise
         assert f["rms"] <= 1.2 * np.mean([m.rms[cls] for m in ms]), cls
+
+
+# ----- the primitives written for the coverage pass: a graph with the op between two learned layers ---------------------------
+
+def _head(g):
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    return vocab, d, g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+
+
+def _offset_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.offset(h, "off", value=0.7), vocab, "out"))
+    return g
+
+
+def _dropout_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.dropout(h, 0.3, name="drop"), vocab, "out"))
+    return g
+
+
+def _expand_graph():
+    g = Graph()
+    vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex"), vocab, "out"))
+    return g
+
+
+def _lerp_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"))
+    return g
+
+
+def _mix_graph():
+    from tensor_engine.primitives.mix import _conformance_graph
+    return _conformance_graph()
+
+
+def _shortconv_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "sc"), vocab, "out"))
+    return g
+
+
+NEW_PRIMITIVES = {
+    "offset": (_offset_graph, {"vocab": 64, "d": 64}),
+    "dropout": (_dropout_graph, {"vocab": 64, "d": 64}),
+    "expand": (_expand_graph, {"vocab": 64, "d": 64, "n": 4, "c": 64}),
+    "lerp": (_lerp_graph, {"vocab": 64, "d": 64}),
+    "mix": (_mix_graph, {"vocab": 64, "d": 32, "n": 4, "m": 32}),
+    "shortconv": (_shortconv_graph, {"vocab": 64, "d": 64, "kernel": 4}),
+}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("kind", sorted(NEW_PRIMITIVES))
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+@pytest.mark.parametrize("batch, seq", [(1, 1), (8, 4)])
+def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind, optimizer, batch, seq):
+    """Every parameter's gain around the op (the layers before and after it, and its own parameter): predicted / measured within
+    the documented accuracy. Known gaps, kept visible: lerp's weight and shortconv's taps use K = 32 positions, whose
+    coherent (aligned) part the independent-uses model misses (a lower bound there)."""
+    build, base = NEW_PRIMITIVES[kind]
+    sc = predict(build(), optimizer, base, {"width": 1.0}, batch, seq)
+    ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=6)
+    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
+        if kind == "lerp" and key[0] == "w_lerp" and batch * seq > 1:
+            assert 0.4 < ratio < 1.15, (kind, key, ratio)
+        elif kind == "shortconv" and key[0] == "sc" and batch * seq > 1:
+            assert abs(ratio - 1) < 0.3 + 3 * se, (kind, key, ratio)
+        else:
+            assert abs(ratio - 1) < 0.25 + 3 * se, (kind, key, ratio)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, transform", [
+    ("shampoo", "SHAMPOO"), ("soap", "SOAP"), ("muon_rms", "UNIT_RMS"), ("muon_rms_actual", "UNIT_RMS_ACTUAL")])
+def test_spectral_transforms_first_steps_match_the_measured_step(name, transform):
+    from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Orthogonal
+    from tensor_engine.update_norms import UnitRMS
+    optimizer = {"SHAMPOO": SHAMPOO, "SOAP": SOAP, "UNIT_RMS": Chain(UnitRMS(Orthogonal(), 0.2), "muon_rms"),
+                 "UNIT_RMS_ACTUAL": Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "muon_rms_actual")}[transform]
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    sc = predict(graph, optimizer, base, {"width": 1.0}, 8, 1)
+    ms = measure(graph, optimizer, base, {"width": 1.0}, 8, 1, seeds=3)
+    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
+        if key[0].startswith("W"):
+            assert abs(ratio - 1) < 0.2 + 3 * se, (name, key, ratio)

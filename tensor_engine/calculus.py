@@ -610,6 +610,17 @@ class Kronecker(Transform):
         from .torch_precond import _shampoo
         return _shampoo(g, state, t, betas, eps, self.e_left, self.e_right, self.stat_beta, self.every)
 
+    def first_step(self, law):
+        """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
+        Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
+        vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
+        (`step_constants.spectral_response`). The damping added to L and R is taken negligible against s_j^2 (the exponents
+        of `eps` keep it so); unexecuted blocks have no such first step."""
+        if self.block is not None:
+            raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
+        from .step_constants import spectral_response
+        return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
+
     def momentum_filter(self, betas):
         self._executed()
         return _ema_filter(betas)
@@ -731,6 +742,17 @@ class Rotated(Transform):
         from .torch_precond import _soap
         return _soap(g, state, t, betas, eps, self.stat_beta, self.every)
 
+    def first_step(self, law):
+        """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
+        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign (damping small against
+        s_j: `DAMPING_ABOVE_ROUNDOFF`), so the step is U V^T: the gain is the nuclear norm Sum_j s_j and the step has r unit
+        entries, ||T(G)||_F = sqrt(r) (the rotations preserve the inner product and the Frobenius norm). One-sided or blocked
+        rotations are not executed: the rotated gradient is then S V^T with a random direction, not computed here."""
+        if not (self.left and self.right) or self.block is not None:
+            raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
+        from .step_constants import spectral_response
+        return spectral_response(law, 0.0)
+
     def momentum_filter(self, betas):
         self._executed()
         return _ema_filter(betas)
@@ -781,6 +803,14 @@ class Grafted(Transform):
 
     def vectors(self):
         return self.norm.vectors()
+
+    def first_step(self, law):
+        """The direction of Q2 with the Frobenius norm of Q1: T(G) = ||Q1(G)||_F Q2(G) / ||Q2(G)||_F, so the step's size is
+        Q1's and the gain is Q1's size times Q2's gain per unit step (both read on the same fixed draw of the gradient's
+        spectrum, so the ratio is taken within one realisation, not of independent means)."""
+        from .step_constants import StepResponse
+        norm, direction = self.norm.first_step(law), self.direction.first_step(law)
+        return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)
 
 
 # ----- executed transforms by name (compatibility: tests, experiments, hand-built param groups) -------------

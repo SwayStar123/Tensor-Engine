@@ -76,6 +76,7 @@ class Primitive:
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
+    first_step_excluded: str = "not written yet"   # why the primitive has no `first_step` rule (the rule's absence is explained)
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
@@ -252,8 +253,9 @@ class Primitive:
         a Gaussian's, how a gradient's mean square passes back to each input, and the law of its parameter's summed
         gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
         `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
-        exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...)."""
-        raise NotImplementedError(f"first-step coefficients of op kind {self.kind!r}")
+        exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
+        states why in ``first_step_excluded``."""
+        raise NotImplementedError(f"first-step coefficients of op kind {self.kind!r}: {self.first_step_excluded}")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:

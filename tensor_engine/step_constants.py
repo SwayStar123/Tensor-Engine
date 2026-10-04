@@ -119,6 +119,19 @@ def mixed_gaussian(g: Stat, ms: float) -> Stat:
     return replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
 
 
+def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Stat:
+    """The statistics of g times an independent factor x per entry (the gradient of the other factor of a product), summed
+    over ``count`` entries: the correlation of the uses is the Hadamard product of g's and x's, a shared gradient stays shared
+    in proportion to x's pair correlation, E|g x| = E|g| E|x|, the kurtosis the product of the kurtoses; a sum of several
+    such terms is Gaussian (a random Jacobian)."""
+    ug, ux = sc.uses_of(g), sc.uses_of(x)
+    within, across = ug.within * ux.within, ug.across * ux.across
+    out = replace(g, rms=g.rms * x.rms * math.sqrt(count), abs_mean=g.abs * x.abs, kurt=g.kurt * x.kurt,
+                  rho=mean_offdiagonal(within), rho_across=across, uses=Uses(within, across),
+                  share=g.share * sc.pair_correlation(x), rows_sum_zero=False)
+    return out if count == 1 else replace(out, abs_mean=None, kurt=3.0, mixed=True)
+
+
 def mix_uses(sc: "StepContext", parts: Sequence[tuple[Stat, float]]) -> Uses:
     """The uses of a sum of independent tensors: the energy-weighted mean of their correlations (and of the spread of
     the correlation, with squared weights)."""
@@ -252,8 +265,13 @@ class GradientLaw:
     @property
     def effective_uses(self) -> float:
         """The number of independent uses of equal strength with the gradient's variance: ``uses`` for uncorrelated uses,
-        sum(Gamma o S) (`use_kernels.Coherence`) for correlated ones."""
-        return self.uses if self.coherence is None else self.coherence.effective_uses
+        sum(Gamma o S) (`use_kernels.Coherence`) for correlated ones, times the parameter's copies per use (a scalar gain or
+        weight is summed over every entry of its op's output too, independent terms)."""
+        c = self.coherence
+        if c is None:
+            return self.uses
+        copies = self.uses / (c.batch * c.signals.seq) if c.batch and c.signals is not None else 1.0
+        return c.effective_uses * copies
 
     @property
     def delta_ms(self) -> float:
@@ -425,14 +443,12 @@ def ns_iterate(steps: int, t: float) -> float:
     return t
 
 
-def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
-    """Muon's first step on a gradient of K uses: the gradient's singular values s_j go through the executed quintic, so
-    <G, NS(G)> = Sum_j s_j p^steps(t_j) and ||NS(G)||_F^2 = Sum_j p^steps(t_j)^2 with t_j = s_j / ||G||_F (claim
-    `newton_schulz_spectral`; one use is rank one, t = 1, p^5(1) = 0.6964: claim `step_first_order_gain`). p^5 is not
-    monotone (it oscillates between 0.6 and 1.2), so the spectrum's spread matters, not only its mean: the singular values
-    are those of one fixed-seed draw from the assumed ensemble, G = k Delta X^T with Delta (rows x K) i.i.d. N(0, sigma^2) and X
-    (cols x K) i.i.d. with the input's RMS (a lookup: the active columns with their energies), rescaled to the predicted
-    ||G||_F (random matrix theory: the draw's spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved)."""
+def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
+    """The singular values of the summed gradient of K uses and its Frobenius norm: those of one fixed-seed draw from the
+    assumed ensemble, G = k Delta X^T with Delta (rows x K) i.i.d. N(0, sigma^2) and X (cols x K) i.i.d. with the input's RMS
+    (a lookup: the active columns with their energies; correlated uses: `use_kernels.draw`), rescaled to the predicted
+    ||G||_F (random matrix theory: the draw's spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved). A
+    spectral transform's first step is a function of it."""
     k, m = int(round(law.uses)), law.rows
     rng = np.random.default_rng(0)
     frob = math.sqrt(law.grad_f2())
@@ -440,7 +456,7 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
         cols = [c for c in law.columns for _ in range(int(round(c.count * c.active)))]
         if not cols:
-            return StepResponse(0.0, 0.0)
+            return np.zeros(0), 0.0
         scale = np.sqrt(np.array([c.energy / c.active for c in cols]))
         g = rng.standard_normal((m, len(cols))) * scale
     elif coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k and k <= 4096:
@@ -452,9 +468,25 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     else:
         g = rng.standard_normal((m, k)) @ rng.standard_normal((int(law.cols), k)).T
     s = np.linalg.svd(g, compute_uv=False)
-    s = s * (frob / np.linalg.norm(s))
-    p = np.array([ns_iterate(steps, float(t)) for t in s / frob])
+    return s * (frob / np.linalg.norm(s)), frob
+
+
+def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
+    """Muon's first step on a gradient of K uses: the gradient's singular values s_j (`gradient_spectrum`) go through the
+    executed quintic, so <G, NS(G)> = Sum_j s_j p^steps(t_j) and ||NS(G)||_F^2 = Sum_j p^steps(t_j)^2 with t_j = s_j / ||G||_F
+    (claim `newton_schulz_spectral`; one use is rank one, t = 1, p^5(1) = 0.6964: claim `step_first_order_gain`). p^5 is not
+    monotone (it oscillates between 0.6 and 1.2), so the spectrum's spread matters, not only its mean."""
+    s, frob = gradient_spectrum(law)
+    p = np.array([ns_iterate(steps, float(t)) for t in s / frob]) if frob > 0 else np.zeros(0)
     return StepResponse(float(np.sum(s * p)), math.sqrt(float(np.sum(p ** 2))))
+
+
+def spectral_response(law: GradientLaw, power: float) -> StepResponse:
+    """The first step of a transform that maps each singular value s_j of the gradient to s_j^power (the same singular
+    vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the spectrum of `gradient_spectrum`;
+    the singular directions the gradient does not have stay zero."""
+    s, _ = gradient_spectrum(law)
+    return StepResponse(float(np.sum(s ** (1 + power))), math.sqrt(float(np.sum(s ** (2 * power)))))
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
