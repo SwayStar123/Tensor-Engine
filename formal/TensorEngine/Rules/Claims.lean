@@ -379,6 +379,10 @@ def BATCH_RELU_MLP_T_STEPS : Claim :=
 def BLOCK_ATTENTION_HEADS : Claim :=
   { name := "block_attention_heads", terms := [], constants := [] }
 
+/-- `block_attention_witness` -/
+def BLOCK_ATTENTION_WITNESS : Claim :=
+  { name := "block_attention_witness", terms := [], constants := [] }
+
 /-- `block_embedding_exact` -/
 def BLOCK_EMBEDDING_EXACT : Claim :=
   { name := "block_embedding_exact", terms := [], constants := [] }

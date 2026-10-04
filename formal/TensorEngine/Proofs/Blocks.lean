@@ -11,6 +11,7 @@ import TensorEngine.Generated.Blocks
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Blocks.Witness
 import TensorEngine.Proofs.Blocks.Moe
+import TensorEngine.Proofs.Blocks.AttnWitness
 
 open MeasureTheory ProbabilityTheory
 
@@ -61,5 +62,11 @@ theorem block_moe_experts_identity_holds : block_moe_experts_identity := by
     Blocks.moeSpec_momentFree ds df act gate hds hdf,
     fun K f hf ε hε => Blocks.block_master_free _ (Blocks.moeSpec_blockPL ds df act gate hds hdf Ca Cg hCa hCg ha hg)
       (Blocks.moeSpec_momentFree ds df act gate hds hdf) K f hf ε hε⟩
+
+theorem block_attention_witness_identity_holds : block_attention_witness_identity := by
+  intro dh hdh τ hτ
+  refine ⟨Blocks.attnWit_blockPL dh hdh, Blocks.attnWit_momentFree dh hdh, Blocks.attnWit_limit_pos dh hdh hτ,
+    fun ε hε => Blocks.block_master_free _ (Blocks.attnWit_blockPL dh hdh) (Blocks.attnWit_momentFree dh hdh) 6 _
+      (Blocks.plx_attnTest dh τ) ε hε⟩
 
 end TensorEngine

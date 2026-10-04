@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "Blocks"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -320,9 +320,39 @@ BLOCK_MOE_EXPERTS = Claim(
 """,
 )
 
+BLOCK_ATTENTION_WITNESS = Claim(
+    name="block_attention_witness",
+    used_by=("validation (tests/test_claims_blocks.py): the per-head attention limit at fixed head dimension is "
+             "nondegenerate, so the per-head block theorem is not vacuous"),
+    statement=("Nondegeneracy witness for per-head attention at FIXED head dimension dh >= 2 (`Blocks.attnWit`: "
+               "m heads, two positions, deterministic orthogonal inputs of norm sqrt(dh), dense Q, K, V matrices "
+               "with iid N(0, 1) entries). The six vectors (Q_0, Q_1, K_0, K_1, V_0, V_1) of head j are then exactly "
+               "iid N(0, I_dh) across heads at every width m, and the test statistic is the head average of "
+               "(w - 1/2)^2, where w is the executed second-position softmax weight "
+               "`Ops.causalSoftmax (Ops.contract tau q k)` of that head. The master theorem's limit "
+               "(`Blocks.blockLimit`) equals the Gaussian expectation over ONE head, which is strictly positive for "
+               "every logit scale tau != 0: the head weights do not concentrate at the uniform value 1/2 as the "
+               "number of heads grows. The averaged statistic converges in probability to this positive constant. "
+               "Scope: the two-position forward statistic at initialisation with fixed orthogonal inputs; it "
+               "witnesses that the fixed-head-dimension limit is a genuine non-trivial Gaussian expectation, not a "
+               "trained or backward-pass limit and not the engine's uniform-attention (SPREAD) constant, which "
+               "this limit contradicts at tau != 0 (docs/drafts/T10.md)."),
+    terms=(),
+    lean_identity="""
+∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →
+  Blocks.BlockPL (Blocks.attnWit dh hdh) ∧ Blocks.BlockMomentFree (Blocks.attnWit dh hdh) ∧
+  0 < Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ) ∧
+  ∀ (ε : ℝ), 0 < ε →
+    Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit dh hdh) m
+        {Wd | ε ≤ |(∑ j, Blocks.attnTest dh τ (Blocks.bvars (Blocks.attnWit dh hdh) m Wd 6 j)) / m
+                    - Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ)|})
+      Filter.atTop (nhds 0)
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
-                             BLOCK_MOE_EXPERTS)
+                             BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -331,6 +361,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.pl_comp_lin", "Blocks.measurable_bvars", "Blocks.dense_event", "Blocks.denseLaw_map_wblk",
     "Blocks.prob_limit_unique", "Blocks.plx_headOut", "Blocks.headOut_eq", "Blocks.plx_rdc",
     "Blocks.plx_attnIn", "Blocks.PLx.comp_lip", "Blocks.PLx.mul", "Blocks.PLx.add",
+    "Blocks.attnRows_law", "Blocks.attnWit_cvp", "Blocks.attnWit_blockLimit", "Blocks.attnW_R0",
+    "Blocks.attnTest_integral_pos", "Blocks.plx_attnTest",
 )
 
 # the claims, exported by name from `tensor_engine.claims`
