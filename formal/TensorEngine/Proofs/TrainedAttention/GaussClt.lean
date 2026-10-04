@@ -15,6 +15,8 @@ namespace TensorEngine.Rules.TrainedAttn.Gw
 
 open Exp Claims TensorEngine.Rules Ops Trained.Witness
 
+variable [Cfg]
+
 /-! ### coordinate maps of the arrays -/
 
 def iQ (N : ℝ) (i j : Fin (nn N)) : Idx N := Sum.inr (Sum.inl (i, j))
@@ -123,7 +125,7 @@ variable (N : ℝ)
 
 /-- The query row is a linear form in row i of the Gaussian W_q with coefficients (√N)⁻¹ xh. -/
 theorem q_rep (ω : Om N) (i : Fin (nn N)) :
-    (net N ω).q i = ∑ j, ((Real.sqrt N)⁻¹ * (net N ω).xh ⟨1, show 1 < 2 from Nat.one_lt_two⟩ j) * ω (iQ N i j) := by
+    (net N ω).q i = ∑ j, ((Real.sqrt N)⁻¹ * (net N ω).xh (qpos N) j) * ω (iQ N i j) := by
   simp only [Inst.q, linear_apply, net_Wq, net_kq, net_qr, mul_one, Zq, iQ]
   exact Finset.sum_congr rfl fun j _ => by ring
 
@@ -131,7 +133,7 @@ theorem q_rep (ω : Om N) (i : Fin (nn N)) :
 theorem q_sq (hN : 0 < N) (i : Fin (nn N)) :
     Integrable (fun ω : Om N => ((net N ω).q i) ^ 2) (gaussPi (Idx N)) ∧
       ∫ ω : Om N, ((net N ω).q i) ^ 2 ∂(gaussPi (Idx N)) ≤ N⁻¹ * nn N := by
-  let qr : Fin (T N) := ⟨1, show 1 < 2 from Nat.one_lt_two⟩
+  let qr : Fin (T N) := qpos N
   let c : Fin (nn N) → Om N → ℝ := fun j ω => (Real.sqrt N)⁻¹ * (net N ω).xh qr j
   have hcm : ∀ j, Measurable (c j) := fun j => measurable_const.mul (meas_xh N qr j)
   have hbd : ∀ j ω, |c j ω| ≤ (Real.sqrt N)⁻¹ * Real.sqrt (nn N) := fun j ω => by
