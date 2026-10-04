@@ -107,6 +107,7 @@ import math
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import lru_cache
 from fractions import Fraction
 from pathlib import Path
 
@@ -116,7 +117,7 @@ from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Coefficients"
-SQRT_DENOMINATOR = 10 ** 6          # resolution of the sqrt atoms' rational enclosures
+SQRT_DIGITS = 8                     # significant digits of the sqrt atoms' rational enclosures (relative resolution)
 SIGNIFICANT = 6                     # claimed enclosures: the computed interval rounded outward to this many digits
 PI_INTERVAL = (Fraction(3141592, 10 ** 6), Fraction(3141593, 10 ** 6))
 CDF_TERMS = 30                      # series term pairs of the Phi atoms (`ActLower.cdfOk`: tight to ~1e-12 for |q| <= 4)
@@ -175,26 +176,86 @@ def _may_vanish(e: Expr) -> bool:
     return e[0] == "theta" and BOXES[kind_of(e[1])][0] <= 0
 
 
+def _positive(e: Expr) -> bool:
+    """e is strictly positive at every point of its default box, by structure and a structural interval evaluation that
+    needs no atom enclosures. The Gaussian-moment atoms E phi(z)^2 / E phi'(z)^2 are positive at a positive variance (phi,
+    phi' are not almost everywhere zero), Phi is positive, arctan of a positive argument is. False where it cannot tell
+    (a difference whose range is not known, an expression whose box contains 0)."""
+    kind = e[0]
+    if kind == "gauss":
+        return _positive(e[2])
+    if kind == "cdf":
+        return True
+    if kind in ("arctan", "sqrt", "inv"):
+        return _positive(e[1])
+    if kind == "mul":
+        return _positive(e[1]) and _positive(e[2])
+    if kind == "add" and ((_positive(e[1]) and _nonnegative(e[2])) or (_nonnegative(e[1]) and _positive(e[2]))):
+        return True
+    iv = _structural_interval(e)
+    return iv is not None and iv[0] > 0
+
+
+def _nonnegative(e: Expr) -> bool:
+    """e is nonnegative over its default box (a constant whose box starts at 0, e.g. eps, or a positive expression)."""
+    return (e[0] == "theta" and BOXES[kind_of(e[1])][0] >= 0) or _positive(e)
+
+
+def _structural_interval(e: Expr):
+    """A (float-free, exact) interval of e over the default boxes, or None where e has an atom without a known range."""
+    kind = e[0]
+    if kind == "lit":
+        return e[1], e[1]
+    if kind == "theta":
+        return BOXES[kind_of(e[1])]
+    if kind == "pi":
+        return PI_INTERVAL
+    if kind in ("add", "mul"):
+        a, b = _structural_interval(e[1]), _structural_interval(e[2])
+        if a is None or b is None:
+            return None
+        return (a[0] + b[0], a[1] + b[1]) if kind == "add" else _imul(a, b)
+    if kind not in ("neg", "inv", "sqrt"):
+        return None
+    a = _structural_interval(e[1])
+    if a is None:
+        return None
+    if kind == "neg":
+        return -a[1], -a[0]
+    if kind == "inv":
+        return (1 / a[1], 1 / a[0]) if _excludes_zero(a) else None
+    return (_sqrt_lo(a[0]), _sqrt_hi(a[1])) if a[0] >= 0 else None
+
+
 def _is_root(e: Expr) -> bool:
-    """sqrt of a constant (before annotation) that cannot vanish: kept as the constant's power 1/2."""
-    return e[0] == "sqrt" and e[1][0] == "theta" and e[2] is None and not _may_vanish(e[1])
+    """sqrt (before annotation) of an expression that is positive over its box: kept as that expression's power 1/2, so
+    that sqrt(x) sqrt(x) = x and sqrt(x y) = sqrt(x) sqrt(y) (x, y > 0) cancel against the other factors of a product
+    (interval arithmetic would not see through an opaque sqrt: the dependency problem)."""
+    return e[0] == "sqrt" and e[2] is None and not _may_vanish(e[1]) and _positive(e[1])
 
 
 def _factors(e: Expr, power: Fraction, coef: list, powers: dict) -> None:
     kind = e[0]
     if kind == "lit" and power.denominator == 1:
         coef[0] *= e[1] ** int(power)
+    elif kind == "lit" and power.denominator == 2 and e[1] > 0 and _rational_root(e[1]) is not None:
+        coef[0] *= _rational_root(e[1]) ** int(2 * power)          # a half power of a perfect square: exact
     elif kind == "mul":
         _factors(e[1], power, coef, powers)
         _factors(e[2], power, coef, powers)
     elif kind == "inv" and _may_vanish(e[1]):
         powers[e] = powers.get(e, Fraction(0)) + power          # (x^-1)^p, kept apart from x^p
-    elif kind == "inv" and (e[1][0] in ("lit", "mul", "inv", "theta") or _is_root(e[1])):
+    elif kind == "inv" and (e[1][0] in ("lit", "mul", "inv", "theta") or _is_root(e[1]) or _positive(e[1])):
         _factors(e[1], -power, coef, powers)
     elif _is_root(e):
         _factors(e[1], power / 2, coef, powers)
     else:
         powers[e] = powers.get(e, Fraction(0)) + power
+
+
+def _rational_root(q: Fraction) -> Fraction | None:
+    n, d = math.isqrt(q.numerator), math.isqrt(q.denominator)
+    return Fraction(n, d) if n * n == q.numerator and d * d == q.denominator else None
 
 
 def _power(e: Expr, p: Fraction) -> Expr:
@@ -224,7 +285,7 @@ def mul(*xs: Expr) -> Expr:
 
 
 def inv(a: Expr) -> Expr:
-    return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) else ("inv", a)
+    return mul(("inv", a)) if a[0] in ("lit", "mul", "inv", "theta") or _is_root(a) or _positive(a) else ("inv", a)
 
 
 def add(a: Expr, b: Expr) -> Expr:
@@ -321,17 +382,23 @@ def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
     raise ValueError(f"unknown expression {kind!r}")
 
 
+def _sqrt_denominator(x: Fraction) -> int:
+    """A power of ten d with sqrt(x) d about 10^SQRT_DIGITS: a relative resolution, so a tiny argument keeps its digits."""
+    exponent = math.floor(math.log10(float(x)) / 2) if x > 0 else 0
+    return 10 ** max(SQRT_DIGITS - exponent, 0)
+
+
 def _sqrt_lo(x: Fraction) -> Fraction:
     if x <= 0:
         return Fraction(0)
-    d = SQRT_DENOMINATOR
+    d = _sqrt_denominator(x)
     return Fraction(math.isqrt(math.floor(x * d * d)), d)
 
 
 def _sqrt_hi(x: Fraction) -> Fraction:
     if x <= 0:
         return Fraction(0)
-    d = SQRT_DENOMINATOR
+    d = _sqrt_denominator(x)
     n = math.ceil(x * d * d)
     r = math.isqrt(n)
     return Fraction(r if r * r == n else r + 1, d)
@@ -403,6 +470,7 @@ def value(e: Expr, point: dict[str, float]) -> float:
     return {"neg": lambda: -x, "inv": lambda: 1 / x, "sqrt": lambda: math.sqrt(x)}[kind]()
 
 
+@lru_cache(maxsize=None)
 def _moment_value(kind: str, v: float) -> float:
     """A Gaussian activation moment at variance v by Gauss-Hermite quadrature (the report's float values only)."""
     import numpy as np
@@ -793,7 +861,9 @@ def _norm_ratio(x: Reading) -> Q | Unavailable:
     """ms(x) / (ms(x) + eps_norm) in the limit (a lower bound, from x's lower bound; eps_norm is width independent)."""
     eps = Q(theta("eps_norm"))
     if x.ms.x == Mono():
-        return Q(mul(x.ms.e, inv(add(x.ms.e, theta("eps_norm")))))
+        # c / (c + eps) as 1 - eps / (c + eps): equal wherever c + eps != 0, and the interval does not decorrelate the two
+        # occurrences of c (c / (c + eps) over a wide box of c would be [c_lo / (c_hi + eps), ...])
+        return Q(sub(ONE_E, mul(theta("eps_norm"), inv(add(x.ms.e, theta("eps_norm"))))))
     if _dominated(eps.x, x.ms.x):
         return C(1)
     return Unavailable("norm input vanishes against eps (eps-dominated: rms_norm_output_lower fails)")
