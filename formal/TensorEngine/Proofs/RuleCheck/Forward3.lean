@@ -34,13 +34,13 @@ theorem forward_contract_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     (hsame : op.sameInputs = false) (o : Exp) (ho : op.over = some o) (x y k : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some k) (hcoh : initCoherent op ctx.assumptions = false)
     (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy kk n : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N = kk N * n N * qx N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forward op (x :: y :: rest) p ctx).run s
+  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
       = (CONTRACT_INIT_FORWARD.exponent [("a", x), ("b", y), ("size", o), ("factor", k)]).run s := by
-    simp [forward, hk, hsame, hcoh, ho, hf, nth, need, ctxFactor]
+    simp [forwardPrim, hk, hsame, hcoh, ho, hf, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else if nm = "b" then qy
     else if nm = "size" then (fun N => n N ^ 2) else kk
@@ -64,14 +64,14 @@ theorem forward_contract_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
 theorem forward_contract_self_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "contract")
     (hsame : op.sameInputs = true) (o : Exp) (ho : op.over = some o) (x y k : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy kk n : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (kk N * n N ^ 2 * qx N * qy N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forward op (x :: y :: rest) p ctx).run s
+  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s
       = (CONTRACT_SELF_DIAGONAL.exponent [("a", x), ("b", y), ("size", o), ("factor", k)]).run s := by
-    simp [forward, hk, hsame, ho, hf, nth, need, ctxFactor]
+    simp [forwardPrim, hk, hsame, ho, hf, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else if nm = "b" then qy
     else if nm = "size" then (fun N => n N ^ 2) else kk
@@ -95,12 +95,12 @@ theorem forward_contract_self_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     O(1) and concentrates the weights). -/
 theorem forward_softmax_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "softmax") (kx : Exp)
     (hkeys : op.keys = some kx) (x : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects)
-    (ts : List Exp) (s' : Effects) (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (ts : List Exp) (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qz n : ℝ → ℝ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N * n N ^ 2 ≤ K) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forward op (x :: rest) p ctx).run s
+  have heq : (forwardPrim op (x :: rest) p ctx).run s
       = (requireLe x Exp.one >>= fun _ => SOFTMAX_UNIFORM_INIT.exponent [("keys", kx)]).run s := by
-    simp [forward, hk, hkeys, nth, need, bounded]
+    simp [forwardPrim, hk, hkeys, nth, need, bounded]
   rw [heq] at h
   obtain ⟨_, s1, h1⟩ := run_bind_ok _ _ _ _ _ h
   let Q : String → ℝ → ℝ := fun _ => (fun N => n N ^ 2)
@@ -125,15 +125,15 @@ theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     (hkeys : op.keys = some kx) (ctx : Ctx)
     (heff : effectiveCount kx ctx.assumptions.valueIndependence = pure eff) (w v : Exp) (rest : List Exp)
     (p : Option ParamScales) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (w :: v :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (w :: v :: rest) p ctx).run s = .ok (ts, s'))
     (qz qw qm qs n : ℝ → ℝ) (hw : Upper A r qw w) (hm : Upper A r qm (v.add ((eff.neg).smul (1 / 2))))
     (hs : Upper A r qs v) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r kx) (h0 : Nonneg qw ∧ Nonneg qm ∧ Nonneg qs)
     (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (n N ^ 2 * qw N * qm N + n N * qw N * qs N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forward op (w :: v :: rest) p ctx).run s
+  have heq : (forwardPrim op (w :: v :: rest) p ctx).run s
       = (prune <$> ATTEND_MEAN_PLUS_NOISE.exponent [("size", kx), ("weight", w),
           ("mean", v.add ((eff.neg).smul (1 / 2))), ("noise", v)]).run s := by
-    simp [forward, hk, hkeys, heff, nth, need]
+    simp [forwardPrim, hk, hkeys, heff, nth, need]
   rw [heq] at h
   obtain ⟨ts0, h0', rfl⟩ := run_map_ok _ _ _ _ _ h
   let Q : String → ℝ → ℝ := fun nm => if nm = "size" then (fun N => n N ^ 2) else if nm = "weight" then qw
@@ -165,13 +165,13 @@ theorem forward_attend_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
 /-- `forward` of `lerp` (a + w (b - a), learned weight w): claims.LERP_FORWARD, lerp² ≤ 3 (a² + w² b² + w² a²). -/
 theorem forward_lerp_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "lerp") (x y σ : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qz qa qb qw : ℝ → ℝ) (ha : Upper A r qa x) (hb : Upper A r qb y) (hw : Upper A r qw σ)
     (h0 : Nonneg qa ∧ Nonneg qb ∧ Nonneg qw) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qa N + qw N * qb N + qw N * qa N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forward op (x :: y :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
-      = (LERP_FORWARD.exponent [("a", x), ("b", y), ("sigma", σ)]).run s := by simp [forward, hk, nth, need]
+  have heq : (forwardPrim op (x :: y :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
+      = (LERP_FORWARD.exponent [("a", x), ("b", y), ("sigma", σ)]).run s := by simp [forwardPrim, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qa else if nm = "b" then qb else qw
   refine exponent_sound_max hr _ (by simp [LERP_FORWARD]) _ ts s s' h Q ?_ ?_ qz ?_

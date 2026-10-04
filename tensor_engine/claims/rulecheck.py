@@ -15,7 +15,7 @@ AREA = "RuleCheck"
 
 # the generated statements refer to the semantics (Upper, GNode, propagate, LocalSound, FwdHyp, ...) defined there
 LEAN_IMPORTS = ("TensorEngine.Proofs.RuleCheck.ConcreteDeep", "TensorEngine.Proofs.RuleCheck.LinkContract",
-                "TensorEngine.Proofs.RuleCheck.WitnessNet")
+                "TensorEngine.Proofs.RuleCheck.WitnessNet", "TensorEngine.Proofs.RuleCheck.WitnessGrown")
 
 RULE_MODEL_GRAPH_SOUND = Claim(
     name="rule_model_graph_sound",
@@ -45,7 +45,12 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "with node soundness from `changeNode_localSound` (forward per-op hypotheses plus the channels' soundness, "
         "itself derived per op from `DeltaHyp`, ChannelBridge.lean: every op kind; the linear op, the one that "
         "emits, with or without a shared input change; every norm (rms or l2, with or without a gain) given a "
-        "lower bound on its input's exact scale, which Lower.lean provides). The residual streams: see rule_model_evaluate_sound (Sweep.lean). Where the model "
+        "lower bound on its input's exact scale, which Lower.lean provides). The residual streams: see rule_model_evaluate_sound (Sweep.lean). A pretrained weight "
+        "(`Param.pretrained`: a random part, a grown part, no update of its own) has a second forward term, as in "
+        "rules.forward: the model's `forward` is the primitive's forward (`forwardPrim`) plus the primitive's delta "
+        "rule for a live update of the grown part's size with no input changing, in the shared channel "
+        "(`pretrainedShape`); its soundness is "
+        "`FwdHyp.grown` (below, rule_model_forward_graph_from_claims). Where the model "
         "differs from solve.evaluate: solve continues past a violated require_le (recording an issue) while a node "
         "here fails (the lax run is covered upstream of every violation, `evaluate_lax_sound_upto`, and is not a "
         "bound downstream in general, `residual_violated_not_bound`); the training-scale activations the backward pass reads are inputs here. Per-op soundness (each about the Lean "
@@ -128,7 +133,25 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
         "and whose inputs have their scales, every tensor's second moment is at most a constant times N^(2 val(e)) "
         "for the exponent e the model's forward propagation computes, whenever propagation succeeds (every rule "
         "applies and records no violated require_le). Upper bounds only; the graph is one forward pass over a "
-        "list (no residual-stream fixed point, see rule_model_graph_sound)."),
+        "list (no residual-stream fixed point, see rule_model_graph_sound). "
+        "`FwdHyp` has two constructors. `prim`: the per-op hypotheses for the primitive's own forward rule "
+        "(`FwdHypPrim`, one constructor per covered op kind and case) at a parameter without a grown part acting at "
+        "init (`pretrainedShape p = false`: a trainable weight, a fresh frozen one, or a zero-initialised one). "
+        "`grown`: for a pretrained weight with a random part (p = (sigma, none, grown)), where rules.forward adds the "
+        "primitive's delta terms for a live update of the grown size with no input changing, read in the shared "
+        "channel (a parameter update's, whichever channel the context was left in): the primitive's "
+        "hypotheses at that parameter (the random part's action, quantity qb), the delta rule's soundness for the "
+        "grown part's action (`GrownDelta`: every run of that delta call bounds a quantity qg), and the output's "
+        "second moment at most a constant times qb + qg (the real weight is the random part plus the grown part: "
+        "E ms((W0 + G) x) <= 2 (E ms(W0 x) + E ms(G x))); the node theorem unions the two parts' terms "
+        "(`forwardNode_localSound`; the first part's checks are a prefix of the whole run's, `kr_delta`). "
+        "`GrownDelta` is DERIVED from the per-op delta theorems for the kinds that read their weight in their delta "
+        "rule (GrownBridge.lean: linear with any update structure, bias, gain, lerp, norm: the grown part acts as a "
+        "live update of its size, so the update structure's action is the hypothesis, as for a trained weight); the "
+        "kinds that do not (add, act, reshape, ...) contribute no term. Not covered: the grown part of a normalized "
+        "residual's step (its `GrownDelta` is a hypothesis); a concatenation (the model's terms may be empty); the "
+        "lower-bound propagation (Lower.lean) excludes a pretrained weight (`lowerOK`: no claim says the grown part "
+        "does not cancel the random part's action). Non-vacuity: rule_model_pretrained_head_nonvacuous."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (q : Nat → ℝ → ℝ) (ops : List Rules.FOp) (env final : List Rules.Exp),
@@ -277,8 +300,40 @@ RULE_MODEL_MLP2_REAL_NONVACUOUS = Claim(
   (∀ (c v : ℝ), 0 < c → 0 < v → ¬ ∃ n : ℝ → ℕ, ∀ N : ℝ, 1 ≤ N → (n N : ℝ) = c * N ^ v)""",
 )
 
+RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS = Claim(
+    name="rule_model_pretrained_head_nonvacuous",
+    used_by="rules.forward's grown-part term (the hypotheses of `FwdHyp.grown` are satisfiable on a growing ray, "
+            "with a nonzero grown part)",
+    statement=(
+        "A pretrained head meets every hypothesis of `FwdHyp.grown` on the ray along which `width` grows as N "
+        "(A = {width}, r = 1) and the model's forward gives its logits the exponent 0. The head: a linear map with "
+        "fan-in n = ceil(N) + 1 (an integer, growing like N) and one output, on the constant input 1; weight W0 + G "
+        "with W0 Rademacher (one fair coin per entry, entries N^-1, multiplier 1: the init the engine derives for a "
+        "head, whose logits alone are N^(-1/2) in RMS) and G the constant matrix with every entry N^-1 (a nonzero "
+        "grown part, as `Param.pretrained` has after training). Its parameter's scales are (sigma, mu, grown) = "
+        "(width^-1, none, width^-1). The theorem states, for the executed network: `FwdHyp` holds for the logits' "
+        "quantity E ms((W0 + G) x) (so every field of `FwdHyp.grown` is met: the random part's LINEAR_INIT_FORWARD "
+        "hypotheses on the Rademacher rows, the aligned delta claim for the grown part with equality, the sum bound); "
+        "the model's node rule computes the exponent 0 (`Exp.one`) from the two terms width^(-1/2) (random part) and "
+        "width^0 (grown part); the logits' second moment is at most a constant (by `forwardNode_localSound`) and at "
+        "least 1 (E y^2 = (n/N)^2 + n/N^2 >= 1: the exponent is attained, the grown part's term is not slack); and "
+        "the random part alone is at most 3/N. NOT shown: a grown part produced by training (here a constant "
+        "matrix, aligned with the input by construction), the sign-update (Adam) action of a real pretraining run "
+        "(the aligned action is the hypothesis `hid` of `grownDelta_linear`, met here exactly), or a pretrained "
+        "weight of any other kind than a linear map."),
+    terms=(),
+    lean_identity="""Rules.FwdHyp Rules.wA Rules.wr Rules.GrownWitness.headOp Rules.GrownWitness.headP
+      Rules.GrownWitness.headCtx [Rules.EQ Rules.WΩ Rules.wn2 Rules.GrownWitness.X] Rules.GrownWitness.qy ∧
+  (Rules.forwardNode Rules.GrownWitness.headOp [0] Rules.GrownWitness.headP Rules.GrownWitness.headCtx).rule
+      [Rules.Exp.one] = some Rules.Exp.one ∧
+  Rules.Upper Rules.wA Rules.wr Rules.GrownWitness.qy Rules.Exp.one ∧
+  (∀ N : ℝ, 1 ≤ N → 1 ≤ Rules.GrownWitness.qy N) ∧
+  (∀ N : ℝ, 1 ≤ N → Rules.GrownWitness.qb N ≤ 3 / N)""",
+)
+
 CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND,
-                             RULE_MODEL_MLP2_REAL, RULE_MODEL_MLP2_REAL_NONVACUOUS)
+                             RULE_MODEL_MLP2_REAL, RULE_MODEL_MLP2_REAL_NONVACUOUS,
+                             RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS)
 
 # further Lean theorems (namespace TensorEngine) whose axioms the tests check: the semantics of the model's exponent
 # arithmetic, the generic soundness of a claim's reading, and the per-op soundness of the model's rules
@@ -392,6 +447,15 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "backward_dropout_sound", "dropout_ratio_nonneg", "forward_dropout_of_claim", "backward_dropout_of_claim",
     "delta_dropout_noise_of_claim", "DropoutWitness.forward_dropout_of_claim_nonvacuous",
     "DropoutWitness.backward_dropout_of_claim_nonvacuous", "DropoutWitness.delta_dropout_noise_of_claim_nonvacuous",
+    # the grown part of a pretrained weight in `forward`: the checks a rule appends (RequiresMono.lean), the node
+    # theorem split into the primitive's part and the grown part, the delta rule's soundness for the grown part
+    # derived per kind (GrownBridge.lean), and the pretrained head witness (WitnessGrown.lean)
+    "kr_delta", "get_maxList_le_of", "forward_of_noGrown", "fwdHypPrim_sound", "upper_of_le_add",
+    "forwardNode_localSound", "map_none_cons", "grownDelta_linear", "grownDelta_bias", "grownDelta_gain",
+    "grownDelta_lerp", "grownDelta_norm", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
+    "GrownWitness.head_forward_exponent", "GrownWitness.X_ms", "GrownWitness.qg_eq", "GrownWitness.n_upper_sq",
+    "GrownWitness.ms_add2_le", "GrownWitness.head_claims", "GrownWitness.headFwdHyp",
+    "GrownWitness.head_logits_upper", "GrownWitness.head_logits_lower", "GrownWitness.head_random_part_small",
 ))
 
 # the claims, exported by name from `tensor_engine.claims`

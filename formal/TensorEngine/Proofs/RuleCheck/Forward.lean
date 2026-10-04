@@ -50,14 +50,14 @@ theorem upper_of_single {qx qy : ℝ → ℝ} {x : Exp} (hx : Upper A r qx x) (K
 theorem forward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = false) (s : Effects) (ts : List Exp)
-    (s' : Effects) (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (s' : Effects) (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy s2 mx kk n : ℝ → ℝ) (hs2 : Upper A r s2 σ) (hmx : Upper A r mx x) (hkk : Upper A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg mx ∧ Nonneg kk)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * s2 N * (n N * mx N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
+  have heq : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
       = (LINEAR_INIT_FORWARD.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run s := by
-    simp [forward, hk, hf, hcoh, nth, need, ctxFactor]
+    simp [forwardPrim, hk, hf, hcoh, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_in" then (fun N => n N ^ 2)
     else if nm = "x" then mx else kk
@@ -82,14 +82,14 @@ theorem forward_linear_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
 theorem forward_linear_coherent_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "linear") (x σ k : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (hf : ctx.factor = some k)
     (hcoh : initCoherent op ctx.assumptions = true) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy s2 mx kk n : ℝ → ℝ) (hs2 : Upper A r s2 σ) (hmx : Upper A r mx x) (hkk : Upper A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg s2 ∧ Nonneg mx ∧ Nonneg kk) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * s2 N * (n N ^ 2 * mx N))) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
+  have heq : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
       = (LINEAR_INIT_COHERENT.exponent [("sigma", σ), ("fan_in", (fans op).1), ("x", x), ("factor", k)]).run s := by
-    simp [forward, hk, hf, hcoh, nth, need, ctxFactor]
+    simp [forwardPrim, hk, hf, hcoh, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then s2 else if nm = "fan_in" then (fun N => n N ^ 2)
     else if nm = "x" then mx else kk
@@ -113,15 +113,15 @@ theorem forward_linear_zero_init_aligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpI
     (ctx : Ctx) (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option Exp)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (x k gr : Exp) (rest : List Exp) (μ : Option Exp) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp)
-    (s' : Effects) (h : (forward op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
+    (s' : Effects) (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (qy qG mx kk n : ℝ → ℝ) (hG : Upper A r qG gr) (hmx : Upper A r mx x) (hkk : Upper A r kk k)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r (fans op).1) (h0 : Nonneg qG ∧ Nonneg mx ∧ Nonneg kk) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (kk N * qG N * n N ^ 2 * mx N)) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s
+  have heq : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s
       = (LINEAR_ZERO_INIT_GROWN.exponent [("grown", gr), ("gain", (fans op).1.smul 1), ("x", x),
           ("factor", k)]).run s := by
-    simp [forward, hk, hf, nth, need, ctxFactor, hst, hrank, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef]
+    simp [forwardPrim, hk, hf, nth, need, ctxFactor, hst, hrank, updateGains, ALIGNED_UPDATE_ACTION, Claim.coef]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "grown" then qG else if nm = "gain" then (fun N => n N ^ 2)
     else if nm = "x" then mx else kk
@@ -144,11 +144,11 @@ theorem forward_linear_zero_init_aligned_sound (hr : ∀ a, 0 ≤ r a) (op : OpI
     entries (or ≤ 2 (E[X²] + E[B²]) for any: claims.ADD_BOUND; either bound suffices: `hid` is ≤ K (…)). -/
 theorem forward_bias_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "bias") (x σ : Exp) (rest : List Exp)
     (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy qx qb : ℝ → ℝ) (hx : Upper A r qx x) (hb : Upper A r qb σ) (h0 : Nonneg qx ∧ Nonneg qb) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + qb N)) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
-      = (ADD_FORWARD.exponent [("a", x), ("b", σ)]).run s := by simp [forward, hk, nth, need]
+  have heq : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
+      = (ADD_FORWARD.exponent [("a", x), ("b", σ)]).run s := by simp [forwardPrim, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qb
   refine exponent_sound_max hr _ (by simp [ADD_FORWARD]) _ ts s s' h Q ?_ ?_ qy ?_
@@ -161,11 +161,11 @@ theorem forward_bias_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind =
 /-- `forward` of a zero-initialised bias: the downstream ops see its grown size (claims.ADD_FORWARD with b = grown). -/
 theorem forward_bias_zero_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "bias") (x gr : Exp)
     (rest : List Exp) (μ : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (qy qx qb : ℝ → ℝ) (hx : Upper A r qx x) (hb : Upper A r qb gr) (h0 : Nonneg qx ∧ Nonneg qb) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + qb N)) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s
-      = (ADD_FORWARD.exponent [("a", x), ("b", gr)]).run s := by simp [forward, hk, nth, need]
+  have heq : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s
+      = (ADD_FORWARD.exponent [("a", x), ("b", gr)]).run s := by simp [forwardPrim, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qb
   refine exponent_sound_max hr _ (by simp [ADD_FORWARD]) _ ts s s' h Q ?_ ?_ qy ?_
@@ -178,11 +178,11 @@ theorem forward_bias_zero_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.k
 /-- `forward` of `add`: claims.ADD_FORWARD (orthogonal parts) or claims.ADD_BOUND (any parts). -/
 theorem forward_add_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "add") (x y : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + qy N)) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forward op (x :: y :: rest) p ctx).run s = (ADD_FORWARD.exponent [("a", x), ("b", y)]).run s := by
-    simp [forward, hk, nth, need]
+  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (ADD_FORWARD.exponent [("a", x), ("b", y)]).run s := by
+    simp [forwardPrim, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qy
   refine exponent_sound_max hr _ (by simp [ADD_FORWARD]) _ ts s s' h Q ?_ ?_ qz ?_
@@ -195,11 +195,11 @@ theorem forward_add_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = 
 /-- `forward` of `offset` (x + c, c an O(1) constant): claims.ADD_FORWARD with b = ONE; `qc` is c², bounded. -/
 theorem forward_offset_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "offset") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx qc : ℝ → ℝ) (hx : Upper A r qx x) (hc : Upper A r qc Exp.one) (h0 : Nonneg qx ∧ Nonneg qc) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qx N + qc N)) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) p ctx).run s = (ADD_FORWARD.exponent [("a", x), ("b", Exp.one)]).run s := by
-    simp [forward, hk, nth, need]
+  have heq : (forwardPrim op (x :: rest) p ctx).run s = (ADD_FORWARD.exponent [("a", x), ("b", Exp.one)]).run s := by
+    simp [forwardPrim, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qc
   refine exponent_sound_max hr _ (by simp [ADD_FORWARD]) _ ts s s' h Q ?_ ?_ qy ?_
@@ -215,11 +215,11 @@ theorem forward_offset_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
     squared entries). -/
 theorem forward_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "gain") (x σ : Exp) (rest : List Exp)
     (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy qx qw : ℝ → ℝ) (hx : Upper A r qx x) (hw : Upper A r qw σ) (h0 : Nonneg qx ∧ Nonneg qw) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (qw N * qx N)) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
-      = (GAIN_FORWARD.exponent [("sigma", σ), ("x", x)]).run s := by simp [forward, hk, nth, need]
+  have heq : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s
+      = (GAIN_FORWARD.exponent [("sigma", σ), ("x", x)]).run s := by simp [forwardPrim, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then qw else qx
   refine exponent_sound_max hr _ (by simp [GAIN_FORWARD]) _ ts s s' h Q ?_ ?_ qy ?_
@@ -232,11 +232,11 @@ theorem forward_gain_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind =
 /-- `forward` of `scale` (a fixed or derived multiplier k, `kk` = k²): claims.GAIN_FORWARD, ms(c x) = c² ms(x). -/
 theorem forward_scale_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "scale") (x k : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx kk : ℝ → ℝ) (hx : Upper A r qx x) (hkk : Upper A r kk k) (h0 : Nonneg qx ∧ Nonneg kk)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N = kk N * qx N) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) p ctx).run s = (GAIN_FORWARD.exponent [("sigma", k), ("x", x)]).run s := by
-    simp [forward, hk, hf, nth, need, ctxFactor]
+  have heq : (forwardPrim op (x :: rest) p ctx).run s = (GAIN_FORWARD.exponent [("sigma", k), ("x", x)]).run s := by
+    simp [forwardPrim, hk, hf, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "sigma" then kk else qx
   refine exponent_sound_max hr _ (by simp [GAIN_FORWARD]) _ ts s s' h Q ?_ ?_ qy ?_
@@ -249,11 +249,11 @@ theorem forward_scale_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind 
 /-- `forward` of `mul`: claims.MUL_FORWARD, E[(XY)²] = E[X²] E[Y²] for independent factors. -/
 theorem forward_mul_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "mul") (x y : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx qy : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (h0 : Nonneg qx ∧ Nonneg qy)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  have heq : (forward op (x :: y :: rest) p ctx).run s = (MUL_FORWARD.exponent [("a", x), ("b", y)]).run s := by
-    simp [forward, hk, nth, need]
+  have heq : (forwardPrim op (x :: y :: rest) p ctx).run s = (MUL_FORWARD.exponent [("a", x), ("b", y)]).run s := by
+    simp [forwardPrim, hk, nth, need]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "a" then qx else qy
   refine exponent_sound_max hr _ (by simp [MUL_FORWARD]) _ ts s s' h Q ?_ ?_ qz ?_

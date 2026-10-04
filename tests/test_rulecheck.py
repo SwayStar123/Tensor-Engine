@@ -1,10 +1,18 @@
 """The Lean model of the rules reads the claims' coefficients from a generated file: it must be fresh, and must
 cover every claim `tensor_engine/rules.py` reads. (The model itself is compared with rules.py by
 tests/test_rulecheck_differential.py; its soundness theorems are checked with the other areas' proofs by
-tests/test_claims.py, area RuleCheck.)"""
+tests/test_claims.py, area RuleCheck.)
+
+The coverage gates: every registered kind is modelled or listed (`test_every_kind_is_modelled_or_listed`), and every
+BRANCH of the modelled rules is run by some query of the differential test
+(`test_every_branch_of_a_modelled_rule_is_exercised`), so a branch added to a rule that no query reaches is a failing
+test, not a silent gap between the engine and the verified model."""
 import re
 
+import pytest
+
 from tests import gen_rulecheck_claims as gen
+from tests.branch_coverage import HAVE_MONITORING, BranchRecorder
 
 MODEL = gen.TARGET.parent / "Model.lean"
 
@@ -72,3 +80,112 @@ def test_model_reads_the_claims_rules_py_reads():
     model = MODEL.read_text(encoding="utf-8")
     used = {name for name in generated if re.search(rf"\b{name}\b", model)}
     assert used == imported, (sorted(imported - used), sorted(used - imported))
+
+
+# ----- the branch gate -----------------------------------------------------------------------------------------------
+# Every branch (an arm of an `if` / `elif` / `else`, of a conditional expression, an `except` handler: see
+# tests/branch_coverage.py for what counts and what does not) of the rules the Lean model covers (rules.py's
+# dispatchers and helpers, the modelled primitives' forward / delta / backward / param_activation and what they call)
+# must run while the differential test's queries are evaluated. These do not, each for a reviewed reason; the gate
+# fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
+_LP = ("the solver's linear-program pass: exponents are symbolic `Affine` objects there; the model (like the differential "
+       "test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
+_ROUTE = ("a routed (MoE) linear output, claims.SPARSE_ALIGNED_SUM: not modelled (NOT_MODELLED_BRANCHES, docs/todo.md "
+          "frontier primitives)")
+_OWN_CLAIM = ("an activation with its own Lipschitz / backward claim (softplus, sqrt_softplus): not yet modelled "
+              "(NOT_YET_MODELLED_ACTIVATIONS)")
+_DEAD = ("dead: the parameter is dereferenced (`p.sigma`) earlier in the same call, so `p` is never None here; the "
+         "guard is vacuous")
+_ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
+          "recorded as queries, and the model's `concatTotal` throws the same way")
+
+UNEXERCISED_BRANCHES = {
+    ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
+    ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
+    ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
+    ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
+    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "isinstance(dx, Mono)", "false"): _LP,
+    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "true"): _LP,
+    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "false"): _LP,
+    ("tensor_engine/primitives/linear.py", "Linear.backward", "if",
+     'over not in (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)', "false"): _ROUTE,
+    ("tensor_engine/primitives/linear.py", "Linear.backward", "if", "over is not None", "true"): _ROUTE,
+    ("tensor_engine/primitives/act.py", "Act.delta", "ifexp", "own is None", "false"): _OWN_CLAIM,
+    ("tensor_engine/primitives/act.py", "Act.backward", "ifexp", "own is None", "false"): _OWN_CLAIM,
+    ("tensor_engine/primitives/gain.py", "Gain.delta", "ifexp", "p", "false"): _DEAD,
+    ("tensor_engine/primitives/lerp.py", "Lerp.delta", "ifexp", "p", "false"): _DEAD,
+    ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
+}
+
+# the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model
+# lacked: the gate must see it without a pretrained graph among the queries
+GROWN_PART = ("tensor_engine/rules.py", "forward", "if",
+              "p is not None and p.sigma is not None and p.mu is None and p.grown is not None", "true")
+
+needs_monitoring = pytest.mark.skipif(not HAVE_MONITORING,
+                                      reason="branch recording needs sys.monitoring (Python 3.12+)")
+
+
+@needs_monitoring
+def test_every_branch_of_a_modelled_rule_is_exercised():
+    from tests import test_rulecheck_differential as differential
+    queries, failed, arms = differential.collected()
+    assert not failed, failed
+    taken = {arm.key: was_taken for arm, was_taken in arms}
+    assert len(taken) == len(arms), "two branches with the same source text in one function: key them apart"
+    # the universe did not collapse: the rules' dispatchers, the primitives' own rules and the grown-part branch are in
+    assert taken[GROWN_PART] is True
+    files = {arm.file.rsplit("/", 1)[-1] for arm, _ in arms}
+    assert {"rules.py", "linear.py", "attend.py", "residual.py", "dropout.py", "norm.py"} <= files, files
+    missing = {arm.key: arm for arm, was_taken in arms if not was_taken}
+    unlisted = sorted(set(missing) - set(UNEXERCISED_BRANCHES))
+    assert not unlisted, ("branches of the modelled rules no differential query reaches (add a graph or a query that "
+                          "does, or list them in UNEXERCISED_BRANCHES with a reason):\n"
+                          + "\n".join(f"  {missing[key]}\n    key = {key}" for key in unlisted))
+    stale = sorted(set(UNEXERCISED_BRANCHES) - set(missing))
+    assert not stale, f"UNEXERCISED_BRANCHES lists branches that are exercised or gone (remove them): {stale}"
+    assert all(UNEXERCISED_BRANCHES.values())
+
+
+@needs_monitoring
+def test_the_gate_catches_a_rule_branch_no_query_reaches():
+    """The drift T5 introduced: `rules.forward` gained a branch for a pretrained weight's grown part, no differential
+    graph had a pretrained weight, and nothing flagged it. Without a pretrained graph among the queries the gate sees
+    that branch unexercised; with one it is exercised."""
+    from tests import test_rulecheck_differential as differential
+    modules, functions = differential.recorder_scope()
+
+    def taken(graphs):
+        with BranchRecorder(modules, functions) as recorder:
+            differential.collect(graphs, builtin=False)
+        return {arm.key: was_taken for arm, was_taken in recorder.arms()}
+
+    assert taken(("mlp2_relu",))[GROWN_PART] is False
+    assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
+
+
+def test_forward_of_a_pretrained_weight_does_not_depend_on_the_channel_the_context_was_left_in():
+    """Engine bug the differential test found (T14 E): `rules.forward` reads a pretrained weight's grown part through the
+    primitive's delta rule, which ran in whatever channel the context was left in (`solve._delta_terms` ends in "prop"),
+    so a pretrained normalized residual's step summed over depth with the stream's coherence, not the update's, and its
+    forward terms depended on the order the ops were evaluated in. The grown part is a parameter update's: shared."""
+    from tensor_engine import derive_for, rules, solve
+    from tensor_engine.calculus import ADAM
+    from tests.models_pretrained import pretrained_ngpt
+    d = derive_for(pretrained_ngpt(), ADAM)
+    op = next(o for o in d.graph.ops if o.kind == "residual" and o.attrs.get("normalized"))
+    sigma, grown = d.pretraining[op.param.name]
+    p = rules.ParamScales(sigma, None, grown)
+    xs = [d.forward[t.name] for t in op.inputs]
+
+    def terms(channel):
+        ctx = solve._EvalContext(d.assumptions, d.factors)
+        ctx.channel = channel
+        out = rules.forward(op, xs, p, ctx)
+        assert ctx.channel == channel, "the context's channel is restored"
+        return out
+
+    shared = terms(rules.Channel.SHARED)
+    assert len(shared) == 3          # the primitive's term and the grown step's two (one per depth-sum term)
+    assert d.assumptions.depth_alignment != d.assumptions.prop_depth_alignment    # the channels do differ here
+    assert terms(rules.Channel.LOCAL) == shared and terms(rules.Channel.PROP) == shared

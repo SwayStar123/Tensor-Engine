@@ -81,11 +81,11 @@ theorem fwdHyp_linearInit_of_claim {op : OpInfo} (hk : op.kind = "linear") {σ k
     (hind : ∀ N i, IndepFun (fun ω j => W N i j ω) (fun ω j => X N ω j))
     (hn : SizeTheta A r nn (fans op).1)
     (hs : Upper A r (fun N => sd N ^ 2) σ) (hk2 : Upper A r (fun N => kf N ^ 2) k) :
-    FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω nn X :: rest)
+    FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω nn X :: rest)
       (EQ Ω m fun N ω => Ops.linear (kf N) (fun i j => W N i j ω) (X N ω)) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
   have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r nn (fans op).1 N := fun N hN => (hn.ratio_pos hN).le
-  refine FwdHyp.linearInit hk hf hcoh hs
+  refine FwdHypPrim.linearInit hk hf hcoh hs
     (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2)
     (n := fun N => N ^ val A r (fans op).1)
     (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, EQ_nonneg nn X, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩
@@ -110,11 +110,11 @@ theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (
     (hn : SizeTheta A r d o)
     (hk2 : Upper A r (fun N => kf N ^ 2) k)
     (hS2 : ∀ N kk, MemLp (fun ω => Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) 2) :
-    FwdHyp A r op p ctx ((fun N => sa N ^ 2) :: (fun N => sb N ^ 2) :: rest)
+    FwdHypPrim A r op p ctx ((fun N => sa N ^ 2) :: (fun N => sb N ^ 2) :: rest)
       (EQ Ω Tk fun N ω kk => Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn.ratio_bounds
   have hρ0 : ∀ N : ℝ, 1 ≤ N → 0 ≤ sizeRatio A r d o N := fun N hN => (hn.ratio_pos hN).le
-  refine FwdHyp.contractInit hk hsame ho hf hcoh
+  refine FwdHypPrim.contractInit hk hsame ho hf hcoh
     (upper_fmul (c := c2) (fun N hN => ⟨hρ0 N hN, (hb N hN).2⟩) (fun N _ => sq_nonneg _) hk2)
     (n := fun N => N ^ val A r o)
     (fun N _ => rfl) ⟨fun N _ => sq_nonneg _, fun N _ => sq_nonneg _, fun N hN => mul_nonneg (hρ0 N hN) (sq_nonneg _)⟩
@@ -200,9 +200,9 @@ theorem fwdHyp_softmax_of_claim {op : OpInfo} (hk : op.kind = "softmax") {kx : E
     {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (T : ℝ → ℕ) (q : ∀ N, Fin (T N))
     (s : ∀ N, Ω N → Fin (T N) → ℝ) (M c : ℝ) (hM : ∀ N ω j k, j ≤ q N → k ≤ q N → s N ω j - s N ω k ≤ 2 * M)
     (hc : ∀ N, (T N : ℝ) ≤ c * (((q N : ℕ) : ℝ) + 1)) (hT : SizeTheta A r T kx) :
-    FwdHyp A r op p ctx (qx :: rest) (EQ Ω T fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) := by
+    FwdHypPrim A r op p ctx (qx :: rest) (EQ Ω T fun N ω => Ops.causalSoftmaxRow (q N) (s N ω)) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hT
-  refine FwdHyp.softmax hk hkeys (n := fun N => N ^ val A r kx) (fun N _ => rfl)
+  refine FwdHypPrim.softmax hk hkeys (n := fun N => N ^ val A r kx) (fun N _ => rfl)
     (Real.exp (4 * M) * |c| / c1 ^ 2)
     (fun N hN => EQ_softmax_row_le_c T q s M c hM hc c1 hc1 (fun N hN => (hb N hN).1) N hN)
 
@@ -221,10 +221,10 @@ theorem fwdHyp_attend_of_claim {op : OpInfo} (hk : op.kind = "attend") {kx eff :
     (hout2 : ∀ N c, MemLp (fun ω => Ops.attend (pw N) fun k => mv N + ξ N k c ω) 2)
     (hT : SizeTheta A r T kx) (Km : ℝ)
     (hcommon : ∀ N : ℝ, 1 ≤ N → mv N ^ 2 * N ^ val A r eff ≤ Km * (mv N ^ 2 + sv N ^ 2)) :
-    FwdHyp A r op p ctx ((fun N => Ops.meanSquare (T N) (pw N)) :: (fun N => mv N ^ 2 + sv N ^ 2) :: rest)
+    FwdHypPrim A r op p ctx ((fun N => Ops.meanSquare (T N) (pw N)) :: (fun N => mv N ^ 2 + sv N ^ 2) :: rest)
       (EQ Ω d fun N ω c => Ops.attend (pw N) fun k => mv N + ξ N k c ω) := by
   obtain ⟨c1, cT, hc1, hcT, hb⟩ := hT
-  refine FwdHyp.attend hk hkeys heff (n := fun N => N ^ val A r kx) (qm := fun N => mv N ^ 2) (fun N _ => rfl)
+  refine FwdHypPrim.attend hk hkeys heff (n := fun N => N ^ val A r kx) (qm := fun N => mv N ^ 2) (fun N _ => rfl)
     ⟨fun N _ => Ops.meanSquare_nonneg _ _, fun N _ => sq_nonneg _, fun N _ => by positivity⟩ Km hcommon
     (cT ^ 2 + cT) (fun N hN => ?_)
   have hTpos : (0 : ℝ) < T N := lt_of_lt_of_le
@@ -300,7 +300,7 @@ theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Opti
     {sa sb tot : Exp} (hsz : op.inputSizes = [sa, sb]) (htot : concatTotal op = pure tot) (m n : ℝ → ℕ)
     (hm : SizeTheta A r m sa) (hn : SizeTheta A r n sb)
     (X : ∀ N, Ω N → Fin (m N) → ℝ) (Y : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω m X) (hY : MsInt Ω n Y) :
-    FwdHyp A r op p ctx [EQ Ω m X, EQ Ω n Y]
+    FwdHypPrim A r op p ctx [EQ Ω m X, EQ Ω n Y]
       (EQ Ω (fun N => m N + n N) fun N ω => Ops.concat2 (X N ω) (Y N ω)) := by
   obtain ⟨a1, a2, ha1, ha2, ha⟩ := hm
   obtain ⟨b1, b2, hb1, hb2, hb⟩ := hn
@@ -308,7 +308,7 @@ theorem fwdHyp_concat_of_claim {op : OpInfo} (hk : op.kind = "concat") {p : Opti
       [fun N => N ^ val A r sa, fun N => N ^ val A r sb] op.inputSizes := by
     rw [hsz]
     exact List.Forall₂.cons (fun _ _ => rfl) (List.Forall₂.cons (fun _ _ => rfl) List.Forall₂.nil)
-  refine FwdHyp.concat hk htot [fun N => N ^ val A r sa, fun N => N ^ val A r sb] hns
+  refine FwdHypPrim.concat hk htot [fun N => N ^ val A r sa, fun N => N ^ val A r sb] hns
     (by simp only [List.mem_cons, List.mem_nil_iff, or_false]; rintro q (rfl | rfl) <;> exact EQ_nonneg _ _)
     (max a2 b2 / min a1 b1) (fun N hN => ?_)
   have hmem := concatTotal_mem htot

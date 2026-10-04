@@ -1483,6 +1483,10 @@ def RULE_MODEL_MLP2_TRAINED : Claim :=
 def RULE_MODEL_MLP2_TRAINED_GAUSSIAN : Claim :=
   { name := "rule_model_mlp2_trained_gaussian", terms := [], constants := [] }
 
+/-- `rule_model_pretrained_head_nonvacuous` -/
+def RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS : Claim :=
+  { name := "rule_model_pretrained_head_nonvacuous", terms := [], constants := [] }
+
 /-- `sde_ema_complement` -/
 def SDE_EMA_COMPLEMENT : Claim :=
   { name := "sde_ema_complement", terms := [[("tau", (1 : Rat))]], constants := [] }
