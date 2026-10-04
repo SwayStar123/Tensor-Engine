@@ -19,8 +19,6 @@ from __future__ import annotations
 
 import math
 
-import torch.nn.functional as F
-
 from .. import rules
 from ..assumptions import Stated
 from ..claims.dropout import DROPOUT_FORWARD, DROPOUT_NOISE
@@ -162,6 +160,7 @@ class Dropout(Primitive):
     def traced(self):
         """The functions that are dropout: ``F.dropout`` and the engine's `drop_path`, plus the drop-path functions of
         libraries the model has already imported (timm's, torchvision's: found in ``sys.modules``, never imported here)."""
+        import torch.nn.functional as F
         return (F.dropout, drop_path) + tuple(external_drop_paths().values())
 
     def trace(self, builder, node, args):
@@ -169,6 +168,7 @@ class Dropout(Primitive):
         sqrt(p / (1 - p)) may scale with the axes if p does). A per-coordinate mask (``F.dropout``, ``nn.Dropout``) or a
         per-example one (drop-path: stochastic depth); a mask shared by the whole batch (torchvision's mode "batch") and
         a drop-path without the 1 / q rescaling are not inverted dropout and are refused."""
+        import torch.nn.functional as F
         from ..frontend import FrontendError
 
         def arg(index, key, default=None):

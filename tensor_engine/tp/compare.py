@@ -215,7 +215,7 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         kw = {**mean_field, "virtual": max(1, mean_field.get("virtual", 64) // 4)}
         small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios, **kw).train(
             tokens, targets, steps, inputs)
-        fewer = {(q, n, s): (e, c) for q, n, s, e, c in tp_orders(small, steps)}
+        fewer = {(q, n, s): (e, c) for q, n, s, e, c in tp_orders(small, len(small.values) - 1)}
         if noise and trace.saturated is None:
             noisy_small = LimitModel(graph, derivation, rules, optimizer, base, base_depth, ratios,
                                      **{**kw, "training": True})
