@@ -1,5 +1,5 @@
 /- The score contraction's bundle (`ContractClaims`, ConcreteAttn.lean) for one query row of a real contraction:
-   forward from claims.CONTRACT_INIT_FORWARD (the row at init), change from the product rule (claims.MUL_DELTA:
+   forward from the unconditional form of claims.CONTRACT_INIT_FORWARD (`contract_init_forward_unconditional`: query and key rows independent; the row at init), change from the product rule (claims.MUL_DELTA:
    (a + da)(b + db) - a b = da b + a db + da db), the coherent sum over the d features, d of order N^o (`SizeTheta`) (Cauchy–Schwarz:
    (Σ_c y_c)² ≤ d Σ_c y_c², the aligned gain d²) and claims.MUL_FORWARD for each product of independent factors.
    Hypotheses: per entry, the factors of each product independent and in L², the entries' second moments constant
@@ -37,7 +37,7 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
     (a : ∀ N, Fin (Tq N) → Fin (d N) → Ω N → ℝ) (b : ∀ N, Fin (Tk N) → Fin (d N) → Ω N → ℝ)
     (da : Fin 3 → ∀ N, Fin (Tq N) → Fin (d N) → Ω N → ℝ) (db : Fin 3 → ∀ N, Fin (Tk N) → Fin (d N) → Ω N → ℝ)
     (q : ∀ N, Fin (Tq N))
-    -- the forward's hypotheses (claims.CONTRACT_INIT_FORWARD)
+    -- the forward's hypotheses (`contract_init_forward_unconditional`)
     (ha2 : ∀ N c, MemLp (a N (q N) c) 2) (hb2 : ∀ N kk c, MemLp (b N kk c) 2)
     (horth : ∀ N c c', c ≠ c' → ∫ ω, a N (q N) c ω * a N (q N) c' ω = 0)
     (hind : ∀ N kk, IndepFun (fun ω c => a N (q N) c ω) (fun ω c => b N kk c ω))
@@ -77,12 +77,12 @@ theorem contractClaims_of_real {o k ag : Exp} (hag : ag = o) (Tq Tk d : ℝ → 
       fun N _ => sq_nonneg _,
       fun e => ⟨by rw [chqa]; exact fun N _ => nδa e N, by rw [chqa]; exact fun N _ => nδb e N⟩⟩,
     ⟨EQ_nonneg _ _, EQ_nonneg _ _, EQ_nonneg _ _⟩, fun N hN => ?_, fun e N hN => ?_⟩
-  · -- the forward: claims.CONTRACT_INIT_FORWARD on every key
+  · -- the forward: `contract_init_forward_unconditional` on every key
     simp only [CQ]
     rw [EQ_eq_sum Tk _ N (hS2 N)]
     have hrow : ∀ kk, ∫ ω, (Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) ^ 2
         = kf N ^ 2 * ((d N : ℝ) * (sa N ^ 2 * sb N ^ 2)) := fun kk =>
-      contract_init_forward_identity_holds (Tq N) (Tk N) (d N) (kf N) (sa N) (sb N) (a N) (b N) (q N) kk
+      contract_init_forward_unconditional (Tq N) (Tk N) (d N) (kf N) (sa N) (sb N) (a N) (b N) (q N) kk
         (ha2 N) (hb2 N kk) (horth N) (hind N kk) (hsa N) (hsb N kk)
     simp only [hrow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
     have : (Tk N : ℝ) ≠ 0 := by exact_mod_cast (hTk N).ne'

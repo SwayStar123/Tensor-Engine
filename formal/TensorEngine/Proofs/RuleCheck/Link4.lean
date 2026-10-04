@@ -94,7 +94,7 @@ theorem fwdHyp_linearInit_of_claim {op : OpInfo} (hk : op.kind = "linear") {σ k
     (hsd N) (hind N), sizeRatio_mul (A := A) (r := r) nn (fans op).1 hN]
   ring
 
-/-- One query row of the score contraction at init, from claims.CONTRACT_INIT_FORWARD applied to every key k: the
+/-- One query row of the score contraction at init, from the UNCONDITIONAL form of claims.CONTRACT_INIT_FORWARD (`contract_init_forward_unconditional`: the rows read independent inputs; the conditional claim, which covers the self score, needs its own link: the quantities are then E_x[sa(x)² sb(x)²], not a product of means) applied to every key k: the
     query row a_q and each key row b_k are independent, a_q has orthogonal entries, entries of second moment sa²
     (resp. sb²), in L², over d features, d of order N^o (`SizeTheta`). The quantity of the scores is the expected mean square of the row
     S_q· over the Tk keys; the inputs' quantities are sa² and sb² (their entries' second moment). -/
@@ -122,7 +122,7 @@ theorem fwdHyp_contractInit_of_claim {op : OpInfo} (hk : op.kind = "contract") (
   rw [EQ_eq_sum Tk _ N (hS2 N)]
   have hrow : ∀ kk, ∫ ω, (Ops.contract (kf N) (fun q' c => a N q' c ω) (fun k' c => b N k' c ω) (q N) kk) ^ 2
       = kf N ^ 2 * ((d N : ℝ) * (sa N ^ 2 * sb N ^ 2)) := fun kk =>
-    contract_init_forward_identity_holds (Tq N) (Tk N) (d N) (kf N) (sa N) (sb N) (a N) (b N) (q N) kk
+    contract_init_forward_unconditional (Tq N) (Tk N) (d N) (kf N) (sa N) (sb N) (a N) (b N) (q N) kk
       (ha2 N) (hb2 N kk) (horth N) (hind N kk) (hsa N) (hsb N kk)
   simp only [hrow, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
   have : (Tk N : ℝ) ≠ 0 := by exact_mod_cast (hTk N).ne'

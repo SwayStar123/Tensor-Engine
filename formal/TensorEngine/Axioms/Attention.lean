@@ -38,5 +38,15 @@ namespace TensorEngine
 #print axioms contract_backward_queries_independent
 #print axioms attend_backward_values_independent
 #print axioms attend_backward_probs_independent
+#print axioms contract_init_forward_unconditional
+#print axioms rope_isotropy
+#print axioms rope_trace
+#print axioms contract_init_forward_gaussian
+#print axioms contract_init_forward_gaussian_scale
+#print axioms contract_gaussian_rows_not_independent
+#print axioms gaussian_equivariant_isotropy
+#print axioms rmsnormGain_equivariant
+#print axioms rms_gaussian_row_isotropy
+#print axioms qknorm_row_isotropy
 
 end TensorEngine

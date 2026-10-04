@@ -69,28 +69,64 @@ CONTRACT_INIT_FORWARD = Claim(
     name="contract_init_forward",
     used_by="rules.forward (contract of two different tensors, at init)",
     statement=("A score as executed (`Ops.contract`: S_qk = (sum_c a_qc b_kc) * factor, d contracted coordinates) "
-               "of a query row a_q and a key row b_k such that a_q's coordinates are pairwise uncorrelated with mean "
-               "zero, or more generally orthogonal (E[a_qc a_qc'] = 0 for c != c'; independence among them is not "
-               "needed: the round-1 statement is the corollary `contract_init_forward_independent`), "
-               "with second moment sa^2, b_k's have second moment sb^2, and the vector a_q is independent of the "
-               "vector b_k (as at init conditionally on the block's input: q = W_q x, k = W_k x' with independent "
-               "W_q, W_k of independent rows; b_k's coordinates need not be independent or mean zero; with qk-norm "
-               "or RoPE between, the coordinates are only approximately independent): "
-               "E[S_qk^2] = factor^2 d sa^2 sb^2 (CLT size). Exponent: "
-               "a + b + d/2 + factor. The same identity covers an off-diagonal entry (q != k) of a "
-               "self-contraction when rows q and k are independent."),
+               "at init, CONDITIONALLY on the block's input. The probability space is a product, (input x) x "
+               "(randomness p of the query projection) x (randomness w of the key projection), with the product "
+               "measure: the input and the two projections' weights are mutually independent. The query row is a "
+               "function A(x, p), the key row a function B(x, w). Both may read the same input, so the self score "
+               "(q = W_q x_i, k = W_k x_i) and any pair of rows that read the same or correlated inputs are covered: "
+               "all of their dependence runs through x. The rows a_q and b_k are then NOT independent "
+               "unconditionally, which was the round-1 hypothesis; it is kept as the corollary "
+               "`contract_init_forward_unconditional`, for rows that read independent inputs. "
+               "Hypotheses, for every x: the rows are in L^2 given x; the query row's conditional second-moment "
+               "matrix is sa(x)^2 times the identity (E_p[A_c A_c'] = 0 for c != c' and sa(x)^2 for c = c': "
+               "conditionally uncorrelated coordinates of equal second moment; independence among them and mean zero "
+               "are not needed); the key row's conditional mean square is sum_c E_w[B_c^2] = d sb(x)^2 (its "
+               "coordinates need not be uncorrelated, alike or centred); sa^2 sb^2 is integrable over x. "
+               "Then S_qk^2 is integrable and E[S_qk^2] = factor^2 d E_x[sa(x)^2 sb(x)^2] (CLT size, exact) "
+               "for every pair (q, k). "
+               "Exponent reading (the third conjunct): if sa(x)^2 lies in [ca, Ca] and sb(x)^2 in [cb, Cb] for "
+               "every x, then factor^2 d ca cb <= E[S^2] <= factor^2 d Ca Cb, so with sa^2 = Theta(N^(2a)) and "
+               "sb^2 = Theta(N^(2b)) the exponent is a + b + d/2 + factor, two-sided. This holds for rows whose "
+               "conditional mean square is bounded for every x, e.g. after an RMS norm (it bounds its output's mean "
+               "square for every draw). Without such bounds the exponent reading is not implied: "
+               "E_x[sa^2 sb^2] can exceed E sa^2 E sb^2, by the factor 3 for the self score of Gaussian "
+               "projections of an input with a Gaussian scale (`contract_init_forward_gaussian_scale`). "
+               "Instantiations: q = W_q x with iid entries has conditional second-moment matrix "
+               "(factor_q^2 |x|^2) I exactly (`contract_init_forward_gaussian`); a rotation within pairs "
+               "(RoPE, `Ops.rope`) keeps both conditional hypotheses exactly (`rope_isotropy`, `rope_trace`); an "
+               "RMS norm with a uniform gain after the Gaussian projection keeps the query row's (the row's law "
+               "given x is invariant under coordinate sign flips and permutations, and the norm commutes with "
+               "them: `qknorm_row_isotropy`; the key side needs only its trace); per-coordinate gains commute "
+               "with sign flips but not permutations, so they can break the equality of the diagonal second "
+               "moments. Not covered: operands that share one weight matrix (W_q = W_k: "
+               "`contract_self_diagonal`)."),
     terms=((("a", F(1)), ("b", F(1)), ("size", F(1, 2)), ("factor", F(1))),),
-    lean_identity=PROBABILITY + """
-  (Tq Tk d : ℕ) (factor sa sb : ℝ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ)
-  (q : Fin Tq) (k : Fin Tk),
-  (∀ c, MemLp (a q c) 2) →
-  (∀ c, MemLp (b k c) 2) →
-  (∀ c c', c ≠ c' → ∫ ω, a q c ω * a q c' ω = 0) →
-  IndepFun (fun ω c => a q c ω) (fun ω c => b k c ω) →
-  (∀ c, ∫ ω, (a q c ω) ^ 2 = sa ^ 2) →
-  (∀ c, ∫ ω, (b k c ω) ^ 2 = sb ^ 2) →
-  ∫ ω, (Ops.contract factor (fun q' c => a q' c ω) (fun k' c => b k' c ω) q k) ^ 2
-    = factor ^ 2 * ((d : ℝ) * (sa ^ 2 * sb ^ 2))
+    lean_identity="""
+∀ {X P Q : Type*} [MeasurableSpace X] [MeasurableSpace P] [MeasurableSpace Q]
+  (μX : Measure X) (μP : Measure P) (μQ : Measure Q)
+  [IsProbabilityMeasure μX] [IsProbabilityMeasure μP] [IsProbabilityMeasure μQ]
+  (Tq Tk d : ℕ) (factor : ℝ) (sa sb : X → ℝ)
+  (A : X → P → Fin Tq → Fin d → ℝ) (B : X → Q → Fin Tk → Fin d → ℝ) (q : Fin Tq) (k : Fin Tk),
+  (∀ c, Measurable fun z : X × P => A z.1 z.2 q c) →
+  (∀ c, Measurable fun z : X × Q => B z.1 z.2 k c) →
+  (∀ x c, MemLp (fun p => A x p q c) 2 μP) →
+  (∀ x c, MemLp (fun w => B x w k c) 2 μQ) →
+  (∀ x c c', ∫ p, A x p q c * A x p q c' ∂μP = if c = c' then sa x ^ 2 else 0) →
+  (∀ x, ∑ c, ∫ w, B x w k c ^ 2 ∂μQ = d * sb x ^ 2) →
+  Integrable (fun x => sa x ^ 2 * sb x ^ 2) μX →
+  Integrable (fun z : X × P × Q =>
+      (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2)
+      (μX.prod (μP.prod μQ)) ∧
+    ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
+        ∂(μX.prod (μP.prod μQ))
+      = factor ^ 2 * ((d : ℝ) * ∫ x, sa x ^ 2 * sb x ^ 2 ∂μX) ∧
+    ∀ ca Ca cb Cb : ℝ, 0 ≤ ca → 0 ≤ cb → (∀ x, ca ≤ sa x ^ 2 ∧ sa x ^ 2 ≤ Ca) →
+      (∀ x, cb ≤ sb x ^ 2 ∧ sb x ^ 2 ≤ Cb) →
+      factor ^ 2 * ((d : ℝ) * (ca * cb))
+          ≤ ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
+              ∂(μX.prod (μP.prod μQ)) ∧
+        ∫ z, (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2
+            ∂(μX.prod (μP.prod μQ)) ≤ factor ^ 2 * ((d : ℝ) * (Ca * Cb))
 """,
     lean_scaling="""
 ∀ (N t α β κ : ℝ), 0 < N →
@@ -108,7 +144,7 @@ CONTRACT_SELF_DIAGONAL = Claim(
                "independence needed), E[S_qq] = factor d s^2. So its typical size is at least factor d s^2 "
                "(exponent a + b + d + factor, with a = b the tensor's exponent); it equals that up to relative "
                "fluctuations O(d^-1/2) when the x_qc^2 are independent with bounded relative variance (not "
-               "formalized). This is the row's largest entry: an off-diagonal entry (q != k, independent rows) "
+               "formalized). This is the row's largest entry: an off-diagonal entry (q != k, rows independent given the input) "
                "is only factor sqrt(d) s^2 (`contract_init_forward`), so the rule's exponent for a "
                "self-contraction is the max entry of a row (what bounds the softmax), not its RMS over the T "
                "keys, which is max(d - T/2, d/2) + a + b + factor. "
@@ -481,7 +517,13 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Ops.causalSoftmaxRow_eq", "Ops.causalSoftmax
                                    # the round-1 (independent) statements, corollaries of the uncorrelated ones
                                    "attend_mean_plus_noise_independent", "contract_init_forward_independent",
                                    "contract_backward_keys_independent", "contract_backward_queries_independent",
-                                   "attend_backward_values_independent", "attend_backward_probs_independent")
+                                   "attend_backward_values_independent", "attend_backward_probs_independent",
+                                   # the unconditional contract statement (rows reading independent inputs), the RoPE
+                                   # bridge and the Gaussian-projection instantiations of the conditional claim
+                                   "contract_init_forward_unconditional", "rope_isotropy", "rope_trace",
+                                   "contract_init_forward_gaussian", "contract_init_forward_gaussian_scale",
+                                   "contract_gaussian_rows_not_independent", "gaussian_equivariant_isotropy",
+                                   "rmsnormGain_equivariant", "rms_gaussian_row_isotropy", "qknorm_row_isotropy")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]
