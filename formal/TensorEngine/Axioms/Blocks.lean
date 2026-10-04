@@ -13,6 +13,8 @@ namespace TensorEngine
 #print axioms block_master_free_identity_holds
 #print axioms block_square_case_identity_holds
 #print axioms block_zdot_ratio_identity_holds
+#print axioms block_attention_heads_identity_holds
+#print axioms block_moe_experts_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
@@ -27,5 +29,12 @@ namespace TensorEngine
 #print axioms Blocks.dense_event
 #print axioms Blocks.denseLaw_map_wblk
 #print axioms Blocks.prob_limit_unique
+#print axioms Blocks.plx_headOut
+#print axioms Blocks.headOut_eq
+#print axioms Blocks.plx_rdc
+#print axioms Blocks.plx_attnIn
+#print axioms Blocks.PLx.comp_lip
+#print axioms Blocks.PLx.mul
+#print axioms Blocks.PLx.add
 
 end TensorEngine

@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Blocks.lean. -/
 import Mathlib
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Blocks.Witness
+import TensorEngine.Proofs.Blocks.Moe
 
 open MeasureTheory ProbabilityTheory
 
@@ -82,5 +82,31 @@ def block_zdot_ratio_identity : Prop :=
         {Wd | ε ≤ |(∑ j, Blocks.expTest d hd (Blocks.bvars (Blocks.expSpec d hd) m Wd 2 j)) / m - d|})
       Filter.atTop (nhds 0)) ∧
     Blocks.blockLimit (Blocks.expSpec d hd) 2 (Blocks.expTest d hd) = d
+
+/-- Multi-head causal attention at init with fixed head_dim dh and m heads (m g query heads with m key / value heads for grouped-query attention, group size g fixed), S positions, as a block program (`Blocks.headsSpec`; one block = one head, resp. one group of g query heads and their shared key / value head). Model width n = m g dh. Instructions: S position embeddings (iid N(0, 1) stream vectors, one dense matrix each on the constant 1), the query projection W_Q (n x n), the key and value projections W_K, W_V (dense, RECTANGULAR for g > 1: n/g x n, one key / value head per group), each reused at the S positions, and the output projection W_O (n x n) applied to the concatenation of the heads' outputs; every head computes its scores with `Ops.contract` (fixed scale τ), `Ops.causalSoftmax` over its S positions and `Ops.attendMap` of its values (`Blocks.headOut`), per block, so the softmax never sees the other heads. (1) `Blocks.BlockPL` holds: the per-head output is pseudo-Lipschitz in the block coordinates (the softmax is 2-Lipschitz in the scores, the scores are bilinear, the values enter linearly: `Blocks.plx_headOut`); the program does not read moments (`Blocks.BlockMomentFree`). (2) Hence, by `block_master_free`, for every K and every test function f of the K block rows that is pseudo-Lipschitz in its K D channels, the average of f over the m head blocks converges in probability to `Blocks.blockLimit`, a deterministic limit, with NO nondegeneracy or rank hypothesis. Per-head scores are Θ(1) random Gaussian-bilinear quantities in this limit (a fixed number dh of terms), NOT concentrated at 0: the attention weights of a head at init are not uniform (contrast `attention_limit`, head_dim = n, scale 1/n). Covered: init forward pass (and any program with transposed uses whose block nonlinearities are pseudo-Lipschitz: `block_master_free`). NOT covered: multi-query attention / a number of key-value heads that does not grow with H (its keys and values are fixed-dimensional random vectors: the master theorem's limit is deterministic, theirs is random), SGD steps through the softmax attention (the trained limit `heads_t_steps_limit` is for head_dim = n, H fixed).
+    Used by: validation (tests/test_claims_blocks.py): the init-time forward pass of multi-head (g = 1) and grouped-query (g > 1, a FIXED group size) causal attention with head_dim FIXED and H = m heads → ∞, the regime of real transformers; compare the head_dim = n, H fixed regime of `heads_limit`. -/
+def block_attention_heads_identity : Prop :=
+  ∀ (S g dh : ℕ) (τ : ℝ) (hS : 0 < S) (hg : 0 < g) (hdh : 0 < dh),
+    Blocks.BlockPL (Blocks.headsSpec S g dh τ hS hg hdh) ∧ Blocks.BlockMomentFree (Blocks.headsSpec S g dh τ hS hg hdh) ∧
+    ∀ (K : ℕ) (f : (Fin K → Fin (g * dh) → ℝ) → ℝ),
+      (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.headsSpec S g dh τ hS hg hdh) m
+          {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.headsSpec S g dh τ hS hg hdh) m Wd K j)) / m
+                      - Blocks.blockLimit (Blocks.headsSpec S g dh τ hS hg hdh) K f|})
+        Filter.atTop (nhds 0)
+
+/-- Mixture-of-experts layer with m experts as a block program (`Blocks.moeSpec`; one block = one expert). Model width m ds, expert hidden size df per expert (total hidden m df: the rectangular expansion ratio df / ds), a scalar router logit per expert, the token's stream vector x (iid N(0, 1)), dense matrices: router (m x m ds), up (m df x m ds), down (m ds x m df). Instruction 3 reads the gated expert hidden ĥ_e = gate(r_e) act(u_e), a nonlinearity on the block e of the router and hidden vectors; the down matrix then sums over ALL experts (a dense matrix: the sum over experts is the contraction). Hypotheses: act and gate Lipschitz (e.g. tanh / gelu / silu and a sigmoid gate; the product gate · act is pseudo-Lipschitz). Then `Blocks.BlockPL` and the moment-free conclusion of `block_master_free` hold. NOT covered: top-k routing (the selected set depends on a global order statistic of the m router logits, not on one block and not on finitely many averages; a fixed-threshold gate 1[r_e > t] is a per-block function but discontinuous, covered only by the piecewise master theorem of the NonSmooth area) and softmax-normalised gates (a division by an average of the router logits' exponentials: not pseudo-Lipschitz in the moment).
+    Used by: validation (tests/test_claims_blocks.py): an expert layer whose number of experts m grows at fixed expert size (per-expert blocks, smooth gates), the MoE instance of the block master theorem. -/
+def block_moe_experts_identity : Prop :=
+  ∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
+    (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) →
+    Blocks.BlockPL (Blocks.moeSpec ds df act gate hds hdf) ∧
+    Blocks.BlockMomentFree (Blocks.moeSpec ds df act gate hds hdf) ∧
+    ∀ (K : ℕ) (f : (Fin K → Fin (max ds df) → ℝ) → ℝ),
+      (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) → ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeSpec ds df act gate hds hdf) m
+          {Wd | ε ≤ |(∑ j, f (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m Wd K j)) / m
+                      - Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) K f|})
+        Filter.atTop (nhds 0)
 
 end TensorEngine

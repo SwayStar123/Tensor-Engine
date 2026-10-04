@@ -10,6 +10,7 @@
 import TensorEngine.Generated.Blocks
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Blocks.Witness
+import TensorEngine.Proofs.Blocks.Moe
 
 open MeasureTheory ProbabilityTheory
 
@@ -47,5 +48,18 @@ theorem block_zdot_ratio_identity_holds : block_zdot_ratio_identity := by
   exact ⟨Blocks.expSpec_blockPL d hd, Blocks.expSpec_momentFree d hd,
     fun m hm Wd => Blocks.exp_avg d m hd hm Wd, fun m hm => Blocks.exp_concentration d m hd hm,
     fun ε hε => Blocks.exp_avg_tendsto d hd ε hε, Blocks.exp_blockLimit d hd⟩
+
+theorem block_attention_heads_identity_holds : block_attention_heads_identity := by
+  intro S g dh τ hS hg hdh
+  exact ⟨Blocks.headsSpec_blockPL S g dh τ hS hg hdh, Blocks.headsSpec_momentFree S g dh τ hS hg hdh,
+    fun K f hf ε hε => Blocks.block_master_free _ (Blocks.headsSpec_blockPL S g dh τ hS hg hdh)
+      (Blocks.headsSpec_momentFree S g dh τ hS hg hdh) K f hf ε hε⟩
+
+theorem block_moe_experts_identity_holds : block_moe_experts_identity := by
+  intro ds df act gate hds hdf Ca Cg hCa hCg ha hg
+  exact ⟨Blocks.moeSpec_blockPL ds df act gate hds hdf Ca Cg hCa hCg ha hg,
+    Blocks.moeSpec_momentFree ds df act gate hds hdf,
+    fun K f hf ε hε => Blocks.block_master_free _ (Blocks.moeSpec_blockPL ds df act gate hds hdf Ca Cg hCa hCg ha hg)
+      (Blocks.moeSpec_momentFree ds df act gate hds hdf) K f hf ε hε⟩
 
 end TensorEngine

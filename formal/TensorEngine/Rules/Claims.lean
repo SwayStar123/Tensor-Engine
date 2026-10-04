@@ -375,6 +375,10 @@ def BATCH_MLP_T_STEPS_FREE : Claim :=
 def BATCH_RELU_MLP_T_STEPS : Claim :=
   { name := "batch_relu_mlp_t_steps", terms := [], constants := [] }
 
+/-- `block_attention_heads` -/
+def BLOCK_ATTENTION_HEADS : Claim :=
+  { name := "block_attention_heads", terms := [], constants := [] }
+
 /-- `block_embedding_exact` -/
 def BLOCK_EMBEDDING_EXACT : Claim :=
   { name := "block_embedding_exact", terms := [], constants := [] }
@@ -386,6 +390,10 @@ def BLOCK_MASTER_FREE : Claim :=
 /-- `block_master_theorem` -/
 def BLOCK_MASTER_THEOREM : Claim :=
   { name := "block_master_theorem", terms := [], constants := [] }
+
+/-- `block_moe_experts` -/
+def BLOCK_MOE_EXPERTS : Claim :=
+  { name := "block_moe_experts", terms := [], constants := [] }
 
 /-- `block_moments` -/
 def BLOCK_MOMENTS : Claim :=
