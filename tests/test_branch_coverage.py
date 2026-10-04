@@ -48,18 +48,34 @@ def caller(x):
     return helper(x)
 
 
+def twice(x):
+    if x:
+        x += 1
+    if x:
+        x += 1
+    return x
+
+
 def never_called(x):
     if x:
         return 1
     return 2
 
 
-RULES = {(FILE, name) for name in ("chain", "last_statement_if", "guarded", "never_called")}
+RULES = {(FILE, name) for name in ("chain", "last_statement_if", "guarded", "never_called", "twice")}
 
 
 def _taken(recorder) -> dict[tuple[str, str, str], bool]:
     """(function, condition text, arm) -> taken."""
     return {(arm.function, arm.test, arm.arm): taken for arm, taken in recorder.arms()}
+
+
+def test_a_condition_repeated_in_a_function_is_keyed_apart():
+    with BranchRecorder([THIS], RULES) as recorder:
+        pass
+    keys = [arm.key for arm, _ in recorder.arms()]
+    assert len(keys) == len(set(keys))
+    assert (FILE, "twice", "if", "x", "true") in keys and (FILE, "twice", "if", "x #2", "true") in keys
 
 
 def _record(*calls) -> dict:

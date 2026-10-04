@@ -100,26 +100,26 @@ _ERROR = ("an error path (the rule raises: no part of a concatenation dominates 
           "recorded as queries, and the model's `concatTotal` throws the same way")
 
 UNEXERCISED_BRANCHES = {
-    ("tensor_engine/rules.py", "_prune.le", "isinstance(diff, Affine)", "true"): _LP,
-    ("tensor_engine/rules.py", "_prune.le", "diff.coeffs", "true"): _LP,
-    ("tensor_engine/rules.py", "_prune.le", "diff.coeffs", "false"): _LP,
-    ("tensor_engine/primitives/dropout.py", "Dropout.forward", "not isinstance(r, Mono)", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "isinstance(dx, Mono)", "false"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "x_exact == ONE", "true"): _LP,
-    ("tensor_engine/primitives/norm.py", "Norm.delta", "x_exact == ONE", "false"): _LP,
-    ("tensor_engine/primitives/linear.py", "Linear.backward",
-     "over not in (op.param.in_dims if op.attrs.get('transpose') else op.param.out_dims)", "false"): _ROUTE,
-    ("tensor_engine/primitives/linear.py", "Linear.backward", "over is not None", "true"): _ROUTE,
-    ("tensor_engine/primitives/act.py", "Act.delta", "own is None", "false"): _OWN_CLAIM,
-    ("tensor_engine/primitives/act.py", "Act.backward", "own is None", "false"): _OWN_CLAIM,
-    ("tensor_engine/primitives/gain.py", "Gain.delta", "p", "false"): _DEAD,
-    ("tensor_engine/primitives/lerp.py", "Lerp.delta", "p", "false"): _DEAD,
-    ("tensor_engine/primitives/concat.py", "total", "largest not in sizes", "true"): _ERROR,
+    ("tensor_engine/rules.py", "_prune.le", "if", "isinstance(diff, Affine)", "true"): _LP,
+    ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "true"): _LP,
+    ("tensor_engine/rules.py", "_prune.le", "if", "diff.coeffs", "false"): _LP,
+    ("tensor_engine/primitives/dropout.py", "Dropout.forward", "if", "not isinstance(r, Mono)", "true"): _LP,
+    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "isinstance(dx, Mono)", "false"): _LP,
+    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "true"): _LP,
+    ("tensor_engine/primitives/norm.py", "Norm.delta", "if", "x_exact == ONE", "false"): _LP,
+    ("tensor_engine/primitives/linear.py", "Linear.backward", "if",
+     'over not in (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)', "false"): _ROUTE,
+    ("tensor_engine/primitives/linear.py", "Linear.backward", "if", "over is not None", "true"): _ROUTE,
+    ("tensor_engine/primitives/act.py", "Act.delta", "ifexp", "own is None", "false"): _OWN_CLAIM,
+    ("tensor_engine/primitives/act.py", "Act.backward", "ifexp", "own is None", "false"): _OWN_CLAIM,
+    ("tensor_engine/primitives/gain.py", "Gain.delta", "ifexp", "p", "false"): _DEAD,
+    ("tensor_engine/primitives/lerp.py", "Lerp.delta", "ifexp", "p", "false"): _DEAD,
+    ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
 }
 
 # the branch T5 added to `rules.forward` (a pretrained weight's grown part), which no query reached and the Lean model
 # lacked: the gate must see it without a pretrained graph among the queries
-GROWN_PART = ("tensor_engine/rules.py", "forward",
+GROWN_PART = ("tensor_engine/rules.py", "forward", "if",
               "p is not None and p.sigma is not None and p.mu is None and p.grown is not None", "true")
 
 needs_monitoring = pytest.mark.skipif(not HAVE_MONITORING,

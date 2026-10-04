@@ -46,8 +46,11 @@ class Arm:
     line: int          # first line of the conditional (a hint for a human, not part of the key)
 
     @property
-    def key(self) -> tuple[str, str, str, str]:
-        return (self.file, self.function, self.test, self.arm)
+    def key(self) -> tuple[str, str, str, str, str]:
+        """(file, function, kind, condition's source text, arm): what a reviewed exception names. The text is the source's
+        own (whitespace collapsed), not `ast.unparse`'s, which differs between Python versions; a condition repeated
+        in one function gets ``#2``, ``#3`` ... after its text."""
+        return (self.file, self.function, self.kind, self.test, self.arm)
 
     def __str__(self) -> str:
         return f"{self.file}:{self.line} {self.function}: {self.kind} `{self.test}` -> {self.arm}"
@@ -86,8 +89,10 @@ class _Handler:
 class _Collector(ast.NodeVisitor):
     """The conditionals of one file, grouped by the function that lexically contains them."""
 
-    def __init__(self, file: str):
+    def __init__(self, file: str, source: str):
         self.file = file
+        self.source = source
+        self.seen: dict[tuple[str, str, str], int] = {}
         self.stack: list[str] = []
         self.conds: dict[str, list[_Cond]] = {}
         self.handlers: dict[str, list[_Handler]] = {}
@@ -110,8 +115,15 @@ class _Collector(ast.NodeVisitor):
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
+    def _text(self, node, kind: str) -> str:
+        """The source text of a condition, whitespace collapsed; ``#n`` for its n-th occurrence in the function."""
+        text = " ".join((ast.get_source_segment(self.source, node) or ast.unparse(node)).split())
+        key = (self._owner(), kind, text)
+        self.seen[key] = self.seen.get(key, 0) + 1
+        return text if self.seen[key] == 1 else f"{text} #{self.seen[key]}"
+
     def _cond(self, node, kind: str, then: Span) -> None:
-        text = ast.unparse(node.test)
+        text = self._text(node.test, kind)
         mk = lambda arm: Arm(self.file, self._owner(), kind, text, arm, node.lineno)      # noqa: E731
         self.conds.setdefault(self._owner(), []).append(_Cond(mk("true"), mk("false"), _span(node.test), then))
 
@@ -124,7 +136,7 @@ class _Collector(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
-        typ = ast.unparse(node.type) if node.type is not None else "BaseException"
+        typ = self._text(node.type, "except") if node.type is not None else "BaseException"
         arm = Arm(self.file, self._owner(), "except", typ, f"except {typ}", node.lineno)
         self.handlers.setdefault(self._owner(), []).append(_Handler(arm, _span(node)))
         self.generic_visit(node)
@@ -173,8 +185,9 @@ class BranchRecorder:
         self.files = {m.__file__: self._relative(m.__file__) for m in modules}
         self.collectors: dict[str, _Collector] = {}
         for module in modules:
-            collector = _Collector(self.files[module.__file__])
-            collector.visit(ast.parse(Path(module.__file__).read_text(encoding="utf-8")))
+            source = Path(module.__file__).read_text(encoding="utf-8")
+            collector = _Collector(self.files[module.__file__], source)
+            collector.visit(ast.parse(source))
             self.collectors[module.__file__] = collector
         self._depth = 0
         self._branches: set[tuple[types.CodeType, int, int]] = set()
