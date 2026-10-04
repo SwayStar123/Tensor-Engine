@@ -30,7 +30,7 @@ def test_certificate_files_are_current(name):
 
 
 def test_no_stale_certificate_files():
-    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean"} | {f"{name}.lean" for name in CERTIFIED}
+    expected = {"Check.lean", "Atoms.lean", "Readout.lean", "FixedNorm.lean", "SmoothShift.lean", "ActSups.lean"} | {f"{name}.lean" for name in CERTIFIED}
     assert {p.name for p in cc.CERT_DIR.glob("*.lean")} == expected
 
 
@@ -335,7 +335,7 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
         _, lo, hi = cc.FLAT_DERIVATIVE[fn]
         for a, b in ((0, 0), (0, 10 ** 6), (Q(1, 3), 7)):
             assert act_lower.bracket_ok(kind, a, b, lo, hi)
-    assert cc.SUP_DERIVATIVE["gelu"] == Q(5, 4) and "gelu" in cc.SUP_PROVED
+    assert cc.SUP_DERIVATIVE["gelu"] == Q(5, 4) and set(cc.SUP_PROVED) == {"tanh", "sigmoid", "silu", "gelu"}
     gen = torch.Generator().manual_seed(5)
     for v in (0.01, 1.0, 25.0):
         z = torch.randn(2_000_000, generator=gen, dtype=torch.float64) * v ** 0.5
@@ -346,15 +346,15 @@ def test_gelu_layer_reads_through_a_lower_bound_variance():
 
 def test_gelu_mlp_uses_the_mean_abs_reading():
     """MlpGeluAdam: Adam's bound on W_out needs E|gelu(z)| (act_abs_mean, cited only where that reading is used), and
-    the gelu backward's mean |.| uses the proved sup |gelu'| <= 5/4 (act_gelu_exact, no elementary assumption)."""
+    the gelu backward's mean |.| uses the proved sup |gelu'| <= 5/4 (`activation_derivative_sups`, no elementary assumption)."""
     _, _, tgts, _ = CERTS["MlpGeluAdam"]
     by = {t.target: t for t in tgts}
     assert "act_abs_mean" in by["mu[W_out]"].cites
     assert "act_abs_mean" not in by["sigma[W_h1]"].cites
-    assert "act_gelu_exact" in by["mu[W_in]"].cites
-    # only the readout's Taylor remainder (sup |gelu''| <= 4/5, elementary) uses an elementary bound
-    assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified and t.target != "sigma[W_out]")
-    assert "elementary_sup_bounds" in by["sigma[W_out]"].assumptions
+    assert "activation_derivative_sups" in by["mu[W_in]"].cites
+    # the elementary suprema (also the readout's Taylor remainder, sup |gelu''| <= 4/5) are proved: no assumption left
+    assert all("elementary_sup_bounds" not in t.assumptions for t in tgts if t.certified)
+    assert "activation_derivative_sups" in by["sigma[W_out]"].cites
 
 
 def _reading(ms, law="gaussian", x=None):

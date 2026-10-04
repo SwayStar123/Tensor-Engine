@@ -12,6 +12,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Coefficients.Readout
 import TensorEngine.Proofs.Coefficients.FixedNorm
 import TensorEngine.Proofs.Coefficients.SmoothShift
+import TensorEngine.Proofs.Coefficients.ActSups
 import TensorEngine.Proofs.Coefficients.MlpSgd
 import TensorEngine.Proofs.Coefficients.MlpAdam
 import TensorEngine.Proofs.Coefficients.MlpMuon
@@ -313,6 +314,11 @@ theorem smooth_shift_lower_identity_holds : smooth_shift_lower_identity :=
       fun s u k η ε hη hε => Coefficients.adam_shift_lower hF hL s u k η ε hη hε⟩
 
 /-! ### The fixed-dimension norm lemma (Proofs/Coefficients/FixedNorm.lean) -/
+
+/-! ### The activations' derivative suprema (Proofs/Coefficients/ActSups.lean) -/
+
+theorem activation_derivative_sups_identity_holds : activation_derivative_sups_identity :=
+  ⟨Coefficients.tanh_sups, Coefficients.sigmoid_sups, Coefficients.silu_sups, Coefficients.gelu_sups⟩
 
 theorem fixed_norm_output_lower_identity_holds : fixed_norm_output_lower_identity :=
   fun _ _ _ _ d hd v ε δ x hv hε hδ0 hδ1 hx h0 =>
