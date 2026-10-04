@@ -9,7 +9,7 @@
    iid family), `Block` (the resampling law, the master theorem and the moments). -/
 import TensorEngine.Generated.Blocks
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.Blocks.Block
+import TensorEngine.Proofs.Blocks.Square
 
 open MeasureTheory ProbabilityTheory
 
@@ -34,5 +34,12 @@ theorem block_moments_identity_holds : block_moments_identity := by
 theorem block_master_free_identity_holds : block_master_free_identity := by
   intro D S hPL hMF K f hf ε hε
   exact Blocks.block_master_free S hPL hMF K f hf ε hε
+
+theorem block_square_case_identity_holds : block_square_case_identity := by
+  intro M mat tr σ φ ψ
+  exact ⟨⟨Blocks.square_eMat mat tr σ φ ψ, Blocks.square_eTr mat tr σ φ ψ, Blocks.square_eσ mat tr σ φ ψ,
+    Blocks.square_eφ mat tr σ φ ψ, Blocks.square_eψ mat tr σ φ ψ⟩,
+    fun hφ hψ K hRS => Blocks.square_master mat tr σ φ ψ hφ hψ K hRS,
+    fun hφ hψ n k => Blocks.square_resample_law mat tr σ φ ψ hφ hψ n k⟩
 
 end TensorEngine

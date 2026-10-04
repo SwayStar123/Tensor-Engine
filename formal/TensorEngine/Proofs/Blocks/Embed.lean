@@ -25,10 +25,9 @@ def Spec.sub (e : ℕ) : Fin D × Fin D :=
   finProdFinEquiv.symm ⟨e % (D * D), Nat.mod_lt _ (Nat.mul_pos S.hD S.hD)⟩
 
 /-- The embedded matrix (w, row channel, column channel) of instruction e. -/
-def eMat (e : ℕ) : Fin (S.M * D * D) :=
-  finProdFinEquiv (finProdFinEquiv (S.mat (e / (D * D)),
-    if S.tr (e / (D * D)) then (S.sub e).2 else (S.sub e).1),
-    if S.tr (e / (D * D)) then (S.sub e).1 else (S.sub e).2)
+def eMat (e : ℕ) : Fin S.Mp :=
+  S.lab (S.mat (e / (D * D))) (if S.tr (e / (D * D)) then (S.sub e).2 else (S.sub e).1)
+    (if S.tr (e / (D * D)) then (S.sub e).1 else (S.sub e).2)
 
 def eTr (e : ℕ) : Bool := S.tr (e / (D * D))
 
@@ -61,13 +60,13 @@ def asmArr {m N : ℕ} (G : Fin m → Fin N → ℝ) (k : ℕ) : Fin m → Fin k
   fun j t => asmRow D (G j) t
 
 /-- Position of the dense entry (w, p, q) among the embedded matrices' entries. -/
-def kap {m : ℕ} : DIdx S m → Idx (S.M * D * D) m := fun x =>
-  (finProdFinEquiv (finProdFinEquiv (x.1, Fin.castLE (S.hO x.1) (finProdFinEquiv.symm x.2.1).2),
-      Fin.castLE (S.hI x.1) (finProdFinEquiv.symm x.2.2).2),
+def kap {m : ℕ} : DIdx S m → Idx S.Mp m := fun x =>
+  (S.lab x.1 (Fin.castLE (S.hO x.1) (finProdFinEquiv.symm x.2.1).2)
+      (Fin.castLE (S.hI x.1) (finProdFinEquiv.symm x.2.2).2),
     (finProdFinEquiv.symm x.2.1).1, (finProdFinEquiv.symm x.2.2).1)
 
 /-- The dense weights read from the embedded family. -/
-def restrictW {m : ℕ} (Ws : Idx (S.M * D * D) m → ℝ) : DIdx S m → ℝ := fun x => Ws (kap S x)
+def restrictW {m : ℕ} (Ws : Idx S.Mp m → ℝ) : DIdx S m → ℝ := fun x => Ws (kap S x)
 
 /-! ### Reading entries and restricting -/
 
@@ -235,15 +234,15 @@ lemma contract_channels (m dout din : ℕ) (hdin : din ≤ D) (a : Fin D) (c s :
 /-! ### The embedded executed program computes the dense one -/
 
 /-- The embedded program run to stage k D² (all k blocks), on the embedded weights Ws. -/
-abbrev emb (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ) : Fin m → Fin (k * (D * D)) → ℝ :=
+abbrev emb (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ) : Fin m → Fin (k * (D * D)) → ℝ :=
   gvarsT (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) m (k * (D * D)) Ws
 
-lemma emb_restrict (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ) :
+lemma emb_restrict (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ) :
     (fun j (c : Fin (k * (D * D))) => emb S m Ws (k + 1) j (Fin.castLE (by nlinarith) c)) = emb S m Ws k :=
   gvarsT_restrict (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) Ws (by nlinarith)
 
 /-- The input of the embedded instruction (a, b) of block k, in terms of the assembled earlier blocks. -/
-lemma emb_input (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
+lemma emb_input (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ)
     (hIH : asmArr (emb S m Ws k) k = bvars S m (restrictW S Ws) k) (a b : Fin D) (j' : Fin m) :
     xin (xM (eσ S) (eφ S) (eψ S))
         (gvarsT (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) m (k * (D * D) + ((b : ℕ) + D * (a : ℕ))) Ws)
@@ -304,23 +303,23 @@ lemma flatIn_flat {m d : ℕ} (hd : d ≤ D) (f : Fin m → Fin D → ℝ) (j : 
   rw [dif_pos (b.isLt.trans_le hd)]
   rfl
 
-lemma restrict_entry {m : ℕ} (Ws : Idx (S.M * D * D) m → ℝ) (w : Fin S.M) (j j' : Fin m)
+lemma restrict_entry {m : ℕ} (Ws : Idx S.Mp m → ℝ) (w : Fin S.M) (j j' : Fin m)
     (a : Fin (S.dO w)) (b : Fin (S.dI w)) :
     restrictW S Ws ⟨w, finProdFinEquiv (j, a), finProdFinEquiv (j', b)⟩
-      = Ws (finProdFinEquiv (finProdFinEquiv (w, Fin.castLE (S.hO w) a), Fin.castLE (S.hI w) b), j, j') := by
+      = Ws (S.lab w (Fin.castLE (S.hO w) a) (Fin.castLE (S.hI w) b), j, j') := by
   unfold restrictW kap
   simp only [Equiv.symm_apply_apply]
 
 /-- Column (a, b) of block k of the embedded program: the square op on the scaled input. -/
-lemma emb_col (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
+lemma emb_col (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ)
     (hIH : asmArr (emb S m Ws k) k = bvars S m (restrictW S Ws) k) (j : Fin m) (a b : Fin D) :
     rd (emb S m Ws (k + 1) j) (k * (D * D) + ((b : ℕ) + D * (a : ℕ)))
       = if S.tr k then
           (∑ j', (1 / Real.sqrt (S.dI (S.mat k)) *
               (if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then binp S m (bvars S m (restrictW S Ws) k) j' b else 0))
-            * Ws (finProdFinEquiv (finProdFinEquiv (S.mat k, b), a), j', j)) * (1 / Real.sqrt m)
+            * Ws (S.lab (S.mat k) b a, j', j)) * (1 / Real.sqrt m)
         else
-          (∑ j', Ws (finProdFinEquiv (finProdFinEquiv (S.mat k, a), b), j, j') *
+          (∑ j', Ws (S.lab (S.mat k) a b, j, j') *
             (1 / Real.sqrt (S.dI (S.mat k)) *
               (if (a : ℕ) < S.outD k ∧ (b : ℕ) < S.inD k then binp S m (bvars S m (restrictW S Ws) k) j' b else 0)))
             * (1 / Real.sqrt m) := by
@@ -347,7 +346,7 @@ lemma emb_col (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
     unfold eTr
     rw [block_div S.hD k a b]
   have hmat : eMat S (k * (D * D) + ((b : ℕ) + D * (a : ℕ)))
-      = finProdFinEquiv (finProdFinEquiv (S.mat k, if S.tr k then b else a), if S.tr k then a else b) := by
+      = S.lab (S.mat k) (if S.tr k then b else a) (if S.tr k then a else b) := by
     unfold eMat
     rw [sub_block S k a b, block_div S.hD k a b]
   rw [htr, hmat]
@@ -362,7 +361,7 @@ lemma scale_eq (m d : ℕ) :
   rw [Real.sqrt_mul (Nat.cast_nonneg m), one_div, mul_inv, one_div, one_div, mul_comm]
 
 /-- The new block of the dense program is the sum over input channels of the embedded vectors. -/
-lemma emb_newblock (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
+lemma emb_newblock (m : ℕ) (Ws : Idx S.Mp m → ℝ) (k : ℕ)
     (hIH : asmArr (emb S m Ws k) k = bvars S m (restrictW S Ws) k) (j : Fin m) (a : Fin D) :
     asmRow D (emb S m Ws (k + 1) j) k a
       = bnext S m (restrictW S Ws) (bvars S m (restrictW S Ws) k) j a := by
@@ -375,8 +374,8 @@ lemma emb_newblock (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
     rw [← hw]
     have hc : ∀ b : Fin D, (∑ j', (1 / Real.sqrt (S.dI w) *
           (if (a : ℕ) < S.dI w ∧ (b : ℕ) < S.dO w then binp S m (bvars S m (restrictW S Ws) k) j' b else 0))
-          * Ws (finProdFinEquiv (finProdFinEquiv (w, b), a), j', j))
-        = ∑ j', Ws (finProdFinEquiv (finProdFinEquiv (w, b), a), j', j) *
+          * Ws (S.lab w b a, j', j))
+        = ∑ j', Ws (S.lab w b a, j', j) *
           (1 / Real.sqrt (S.dI w) *
           (if (a : ℕ) < S.dI w ∧ (b : ℕ) < S.dO w then binp S m (bvars S m (restrictW S Ws) k) j' b else 0)) :=
       fun b => Finset.sum_congr rfl fun j' _ => mul_comm _ _
@@ -384,7 +383,7 @@ lemma emb_newblock (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
     rw [contract_channels m (S.dI w) (S.dO w) (S.hO w) a (1 / Real.sqrt (S.dI w)) (1 / Real.sqrt m)
       (fun j' b' => if h : (a : ℕ) < S.dI w then
         restrictW S Ws ⟨w, finProdFinEquiv (j', b'), finProdFinEquiv (j, ⟨a, h⟩)⟩ else 0)
-      (fun b j' => Ws (finProdFinEquiv (finProdFinEquiv (w, b), a), j', j))
+      (fun b j' => Ws (S.lab w b a, j', j))
       (binp S m (bvars S m (restrictW S Ws) k))]
     · unfold readOut
       by_cases ha : (a : ℕ) < S.dI w
@@ -406,7 +405,7 @@ lemma emb_newblock (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
     rw [← hw]
     rw [contract_channels m (S.dO w) (S.dI w) (S.hI w) a (1 / Real.sqrt (S.dI w)) (1 / Real.sqrt m)
       (fun j' b' => if h : (a : ℕ) < S.dO w then restrictW S Ws ⟨w, finProdFinEquiv (j, ⟨a, h⟩), finProdFinEquiv (j', b')⟩ else 0)
-      (fun b j' => Ws (finProdFinEquiv (finProdFinEquiv (w, a), b), j, j'))
+      (fun b j' => Ws (S.lab w a b, j, j'))
       (binp S m (bvars S m (restrictW S Ws) k))]
     · unfold readOut
       by_cases ha : (a : ℕ) < S.dO w
@@ -426,7 +425,7 @@ lemma emb_newblock (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) (k : ℕ)
 
 /-- **The embedding is exact.** For every width m and every embedded weight family, the assembled embedded program
     is the dense block program on the restricted weights (every k, every row = block j, every channel). -/
-theorem emb_eq_dense (m : ℕ) (Ws : Idx (S.M * D * D) m → ℝ) :
+theorem emb_eq_dense (m : ℕ) (Ws : Idx S.Mp m → ℝ) :
     ∀ k : ℕ, asmArr (emb S m Ws k) k = bvars S m (restrictW S Ws) k := by
   intro k
   induction k with

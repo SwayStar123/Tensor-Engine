@@ -18,7 +18,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "Blocks"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Block",)
+LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Square",)
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -60,7 +60,7 @@ BLOCK_EMBEDDING_EXACT = Claim(
                "`Fin (m d) ≃ Fin m × Fin d`)."),
     terms=(),
     lean_identity="""
-∀ {D : ℕ} (S : Blocks.Spec D) (m : ℕ) (Ws : Programs.Idx (S.M * D * D) m → ℝ) (k : ℕ),
+∀ {D : ℕ} (S : Blocks.Spec D) (m : ℕ) (Ws : Programs.Idx S.Mp m → ℝ) (k : ℕ),
   Blocks.asmArr (Blocks.emb S m Ws k) k = Blocks.bvars S m (Blocks.restrictW S Ws) k
 """,
 )
@@ -175,8 +175,41 @@ BLOCK_MASTER_FREE = Claim(
 """,
 )
 
+BLOCK_SQUARE_CASE = Claim(
+    name="block_square_case",
+    used_by=("consistency: the square theorems (`netsor_general_resample_law`, `netsor_moment_master_theorem`; area "
+             "Programs) are the block theorems at block size 1, so nothing of the square development is lost"),
+    statement=("The square NETSOR⊤+ program `(mat, tr, σ, φ, ψ)` (n x n matrices, scalar nonlinearities) is the block "
+               "program of block size 1 (`Blocks.squareSpec`: D = 1, dO = dI = 1, Φ_k(m; u) = φ_k(m; u_(·,0))). "
+               "(1) The embedded program of the square spec IS the original program: the same matrices, "
+               "orientations, scales σ_k (σ' = σ/√1), input nonlinearities and moments (`Blocks.square_eMat` … "
+               "`Blocks.square_eψ`; equalities of the data, so the limit objects `zG`, `thetaStarG`, the Ż "
+               "coefficients and `netsor_yang_zdot` for it are the square ones, verbatim). (2) The conclusion of the "
+               "square master theorem `netsor_moment_master_theorem` at every horizon K (`Blocks.SqMaster`: for "
+               "every pseudo-Lipschitz test function F of the K G-vars, the empirical average of F over the n "
+               "coordinates converges in probability to E F(Z), Z = `GenX.zG K θ* ξ`) follows from "
+               "`block_master_theorem` applied to the square spec (`Blocks.square_master`: the test function and "
+               "the rank hypothesis are transported along the reshape of the horizon K · (1 · 1) = K). (3) The "
+               "exact resampling law of the square program at every width n and horizon k "
+               "(`netsor_general_resample_law` for the abstract input map `xM`) follows from "
+               "`block_resample_law` (`Blocks.square_resample_law`: the embedded array is the reshape of the block "
+               "array). Hypotheses: φ, ψ jointly pseudo-Lipschitz (jointly measurable in (3))."),
+    terms=(),
+    lean_identity="""
+∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ),
+  (Blocks.eMat (Blocks.squareSpec mat tr σ φ ψ) = mat ∧ Blocks.eTr (Blocks.squareSpec mat tr σ φ ψ) = tr ∧
+    Blocks.eσ (Blocks.squareSpec mat tr σ φ ψ) = σ ∧ Blocks.eφ (Blocks.squareSpec mat tr σ φ ψ) = φ ∧
+    Blocks.eψ (Blocks.squareSpec mat tr σ φ ψ) = ψ) ∧
+  (Programs.GenX.JointPL φ → Programs.GenX.JointPL ψ → ∀ K : ℕ, Programs.GenX.RankStableG mat tr σ φ ψ K →
+    Blocks.SqMaster mat tr σ φ ψ K) ∧
+  (Blocks.JointMeas φ → Blocks.JointMeas ψ → ∀ n k : ℕ,
+    (Programs.matsLaw M n).map (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n k)
+      = (Limits.weightLaw n k).map (Programs.GenX.resGen mat tr (Programs.GenX.xM σ φ ψ) k))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
-                             BLOCK_MASTER_FREE)
+                             BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (

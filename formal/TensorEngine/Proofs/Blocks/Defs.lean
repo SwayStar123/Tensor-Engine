@@ -33,9 +33,15 @@ structure Spec (D : ℕ) where
   σ : ℕ → ℝ
   Φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → Fin D → ℝ) → Fin D → ℝ
   Ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → Fin D → ℝ) → ℝ
+  /-- number of square matrices of the embedding and the label of the block (w, row channel, column channel);
+      injective on the blocks inside the block sizes -/
+  Mp : ℕ
+  lab : Fin M → Fin D → Fin D → Fin Mp
   hD : 0 < D
   hO : ∀ w, dO w ≤ D
   hI : ∀ w, dI w ≤ D
+  lab_inj : ∀ (w w' : Fin M) (a a' b b' : Fin D), a.val < dO w → b.val < dI w → a'.val < dO w' → b'.val < dI w' →
+    lab w a b = lab w' a' b' → w = w' ∧ a = a' ∧ b = b'
 
 variable {D : ℕ} (S : Spec D)
 

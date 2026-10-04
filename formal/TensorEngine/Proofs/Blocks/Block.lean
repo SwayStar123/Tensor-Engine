@@ -42,7 +42,7 @@ theorem block_resample_law (h : BlockMeas S) (m K : ℕ) :
     exact (emb_eq_dense S m Ws K).symm
   rw [e, ← Measure.map_map (measurable_asmArr K) (measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (K * (D * D)))]
   have h2 := resampleGen_law (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) (n := m) hX (K * (D * D))
-  have h3 : (matsLaw (S.M * D * D) m).map (emb S m · K) = (matsLaw (S.M * D * D) m).map
+  have h3 : (matsLaw S.Mp m).map (emb S m · K) = (matsLaw S.Mp m).map
       (gvarsT (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) m (K * (D * D))) := rfl
   rw [h3, h2, Measure.map_map (measurable_asmArr K) (measurable_resGen (eMat S) (eTr S) _ hX (K * (D * D)))]
   rfl
@@ -63,9 +63,9 @@ lemma measurable_blockTest {K : ℕ} {f : (Fin K → Fin D → ℝ) → ℝ}
 
 /-- A deviation event of a functional of the dense weights has the same probability as that of the same
     functional computed from the embedded family (the dense law is the marginal). -/
-lemma dense_event {m : ℕ} (g : (DIdx S m → ℝ) → ℝ) (A : (Idx (S.M * D * D) m → ℝ) → ℝ)
+lemma dense_event {m : ℕ} (g : (DIdx S m → ℝ) → ℝ) (A : (Idx S.Mp m → ℝ) → ℝ)
     (hg : ∀ Ws, g (restrictW S Ws) = A Ws) (hgm : Measurable g) (c ε : ℝ) :
-    denseLaw S m {Wd | ε ≤ |g Wd - c|} = matsLaw (S.M * D * D) m {Ws | ε ≤ |A Ws - c|} := by
+    denseLaw S m {Wd | ε ≤ |g Wd - c|} = matsLaw S.Mp m {Ws | ε ≤ |A Ws - c|} := by
   have hres : Measurable (restrictW S (m := m)) := measurable_pi_iff.2 fun x => measurable_pi_apply _
   have hS : MeasurableSet {Wd : DIdx S m → ℝ | ε ≤ |g Wd - c|} :=
     measurableSet_le measurable_const (continuous_abs.measurable.comp (hgm.sub measurable_const))
@@ -122,7 +122,7 @@ theorem block_moments (hPL : BlockPL S) (K : ℕ)
   refine hmain.congr fun m => ?_
   symm
   have hbm := measurable_bvars S hX
-  have hmom : ∀ Ws : Idx (S.M * D * D) m → ℝ, momF (eψ S) (emb S m Ws K) (b * (D * D))
+  have hmom : ∀ Ws : Idx S.Mp m → ℝ, momF (eψ S) (emb S m Ws K) (b * (D * D))
       = bmom S m (bvars S m (restrictW S Ws) K) b := by
     intro Ws
     rw [momF_asm S m b K hb (emb S m Ws K), emb_eq_dense]

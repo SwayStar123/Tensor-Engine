@@ -403,6 +403,10 @@ def BLOCK_SOFTMAX_DERIVATIVE : Claim :=
 def BLOCK_SOFTMAX_WEIGHTS : Claim :=
   { name := "block_softmax_weights", terms := [[("size", (-1 : Rat))]], constants := [] }
 
+/-- `block_square_case` -/
+def BLOCK_SQUARE_CASE : Claim :=
+  { name := "block_square_case", terms := [], constants := [] }
+
 /-- `bounded_decay_forward` -/
 def BOUNDED_DECAY_FORWARD : Claim :=
   { name := "bounded_decay_forward", terms := [[]], constants := [] }

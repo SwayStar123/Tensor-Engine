@@ -11,6 +11,7 @@ namespace TensorEngine
 #print axioms block_master_theorem_identity_holds
 #print axioms block_moments_identity_holds
 #print axioms block_master_free_identity_holds
+#print axioms block_square_case_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels

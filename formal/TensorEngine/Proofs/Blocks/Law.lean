@@ -14,8 +14,10 @@ variable {D : ℕ} (S : Spec D)
 
 lemma kap_injective {m : ℕ} : Function.Injective (kap S (m := m)) := by
   rintro ⟨w, p, q⟩ ⟨w', p', q'⟩ h
-  simp only [kap, Prod.mk.injEq, EmbeddingLike.apply_eq_iff_eq] at h
-  obtain ⟨⟨⟨hw, ha⟩, hb⟩, hj, hj'⟩ := h
+  simp only [kap, Prod.mk.injEq] at h
+  obtain ⟨hl, hj, hj'⟩ := h
+  obtain ⟨hw, ha, hb⟩ := S.lab_inj w w' _ _ _ _ (finProdFinEquiv.symm p).2.isLt (finProdFinEquiv.symm q).2.isLt
+    (finProdFinEquiv.symm p').2.isLt (finProdFinEquiv.symm q').2.isLt hl
   subst hw
   have ha' := Fin.castLE_injective (S.hO w) ha
   have hb' := Fin.castLE_injective (S.hI w) hb
@@ -73,13 +75,13 @@ lemma pi_map_comp_inj {I I' : Type*} [Fintype I] [Fintype I'] [DecidableEq I'] (
 
 /-- The dense weights are the restriction of the embedded family. -/
 lemma restrictW_law (m : ℕ) :
-    (matsLaw (S.M * D * D) m).map (restrictW S) = denseLaw S m :=
+    (matsLaw S.Mp m).map (restrictW S) = denseLaw S m :=
   pi_map_comp_inj (kap S) (kap_injective S)
 
 
 open Classical in
 /-- A right inverse of `restrictW` (extension by 0 outside the dense entries). -/
-def extW {m : ℕ} (Wd : DIdx S m → ℝ) : Idx (S.M * D * D) m → ℝ := fun i' =>
+def extW {m : ℕ} (Wd : DIdx S m → ℝ) : Idx S.Mp m → ℝ := fun i' =>
   if h : ∃ x, kap S x = i' then Wd h.choose else 0
 
 lemma restrictW_extW {m : ℕ} (Wd : DIdx S m → ℝ) : restrictW S (extW S Wd) = Wd := by
