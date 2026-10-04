@@ -74,9 +74,11 @@ CONTRACT_INIT_FORWARD = Claim(
                "measure: the input and the two projections' weights are mutually independent. The query row is a "
                "function A(x, p), the key row a function B(x, w). Both may read the same input, so the self score "
                "(q = W_q x_i, k = W_k x_i) and any pair of rows that read the same or correlated inputs are covered: "
-               "all of their dependence runs through x. The rows a_q and b_k are then NOT independent "
-               "unconditionally, which was the round-1 hypothesis; it is kept as the corollary "
-               "`contract_init_forward_unconditional`, for rows that read independent inputs. "
+               "all of their dependence runs through x. Any probability space with x independent of (w_q, w_k) and "
+               "w_q independent of w_k has this joint law (`contract_init_forward_of_indep`). When the rows read a "
+               "common input they are NOT independent unconditionally (their squared norms move together with x), "
+               "which was the round-1 hypothesis; it is kept as `contract_init_forward_unconditional`, for rows "
+               "that read independent inputs. "
                "Hypotheses, for every x: the rows are in L^2 given x; the query row's conditional second-moment "
                "matrix is sa(x)^2 times the identity (E_p[A_c A_c'] = 0 for c != c' and sa(x)^2 for c = c': "
                "conditionally uncorrelated coordinates of equal second moment; independence among them and mean zero "
@@ -87,8 +89,9 @@ CONTRACT_INIT_FORWARD = Claim(
                "Exponent reading (the third conjunct): if sa(x)^2 lies in [ca, Ca] and sb(x)^2 in [cb, Cb] for "
                "every x, then factor^2 d ca cb <= E[S^2] <= factor^2 d Ca Cb, so with sa^2 = Theta(N^(2a)) and "
                "sb^2 = Theta(N^(2b)) the exponent is a + b + d/2 + factor, two-sided. This holds for rows whose "
-               "conditional mean square is bounded for every x, e.g. after an RMS norm (it bounds its output's mean "
-               "square for every draw). Without such bounds the exponent reading is not implied: "
+               "conditional mean square is bounded for every x, e.g. after an RMS norm: its output's mean square is "
+               "at most gain^2 for every draw (`rms_norm_output`) and at least gain^2 / 2 for every draw whose "
+               "input is above eps (`rms_norm_output_lower`). Without such bounds the exponent reading is not implied: "
                "E_x[sa^2 sb^2] can exceed E sa^2 E sb^2, by the factor 3 for the self score of Gaussian "
                "projections of an input with a Gaussian scale (`contract_init_forward_gaussian_scale`). "
                "Instantiations: q = W_q x with iid entries has conditional second-moment matrix "
@@ -523,7 +526,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Ops.causalSoftmaxRow_eq", "Ops.causalSoftmax
                                    "contract_init_forward_unconditional", "rope_isotropy", "rope_trace",
                                    "contract_init_forward_gaussian", "contract_init_forward_gaussian_scale",
                                    "contract_gaussian_rows_not_independent", "gaussian_equivariant_isotropy",
-                                   "rmsnormGain_equivariant", "rms_gaussian_row_isotropy", "qknorm_row_isotropy")
+                                   "rmsnormGain_equivariant", "rms_gaussian_row_isotropy", "qknorm_row_isotropy",
+                                   "AttnCond.contract_init_forward_of_indep")
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

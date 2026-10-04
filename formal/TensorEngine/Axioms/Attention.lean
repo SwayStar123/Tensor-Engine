@@ -48,5 +48,6 @@ namespace TensorEngine
 #print axioms rmsnormGain_equivariant
 #print axioms rms_gaussian_row_isotropy
 #print axioms qknorm_row_isotropy
+#print axioms AttnCond.contract_init_forward_of_indep
 
 end TensorEngine

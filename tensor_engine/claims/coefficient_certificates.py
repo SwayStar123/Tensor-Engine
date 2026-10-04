@@ -745,10 +745,10 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         # sb^2 in [b.ms, b.ms_hi] for EVERY x then factor^2 d a.ms b.ms <= E S^2 <= factor^2 d a.ms_hi b.ms_hi, which
         # is what is read below. The executed default factor is 1 / sqrt(d) (`Contract.base_factor`) times the
         # derived multiplier. Remaining assumption (`qk_independence`): the operands' enclosures bound the second
-        # moment given the input for every input (true for rows leaving an RMS norm, which bounds its output's
-        # mean square for every draw; for other rows they are bounds on the average, and E_x[sa^2 sb^2] can exceed
-        # E sa^2 E sb^2), and the query row's second-moment matrix given x is scalar (proved for Gaussian
-        # projections, RoPE and a uniform-gain RMS norm)
+        # moment given the input for every input (true for rows leaving an RMS norm: its output's mean square is
+        # bounded for every draw, `rms_norm_output` / `rms_norm_output_lower`; for other rows they are bounds on
+        # the average, and E_x[sa^2 sb^2] can exceed E sa^2 E sb^2), and the query row's second-moment matrix
+        # given x is scalar (proved for Gaussian projections, RoPE and a uniform-gain RMS norm)
         a, b = xs
         if op.inputs[0] is op.inputs[1] or op.output.name in (cfg.d.assumptions.init_coherent or ()):
             return Unavailable(f"{op.output.name}: a coherent (self) contraction has no random-sum reading")

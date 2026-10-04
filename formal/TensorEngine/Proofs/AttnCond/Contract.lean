@@ -143,4 +143,44 @@ theorem contract_init_forward_conditional
       _ ≤ factor ^ 2 * (d : ℝ) * (Ca * Cb) := mul_le_mul_of_nonneg_left hup hf
       _ = _ := by ring
 
+/-- **The same on an abstract probability space.** If the input x and the two projections' randomness (w_q, w_k) are
+    random elements of any probability space with x independent of the pair and w_q independent of w_k (mutual
+    independence), the claim holds for the rows A(x, w_q), B(x, w_k): their joint law is the product measure. The
+    hypotheses are on the laws of x, w_q, w_k. -/
+theorem contract_init_forward_of_indep
+    {Ω X P Q : Type*} [MeasurableSpace Ω] (μΩ : Measure Ω) [IsProbabilityMeasure μΩ]
+    [MeasurableSpace X] [MeasurableSpace P] [MeasurableSpace Q]
+    (x : Ω → X) (wq : Ω → P) (wk : Ω → Q) (hx : Measurable x) (hq : Measurable wq) (hk : Measurable wk)
+    (hind1 : IndepFun x (fun ω => (wq ω, wk ω)) μΩ) (hind2 : IndepFun wq wk μΩ)
+    (Tq Tk d : ℕ) (factor : ℝ) (sa sb : X → ℝ)
+    (A : X → P → Fin Tq → Fin d → ℝ) (B : X → Q → Fin Tk → Fin d → ℝ) (q : Fin Tq) (k : Fin Tk)
+    (hAm : ∀ c, Measurable fun z : X × P => A z.1 z.2 q c)
+    (hBm : ∀ c, Measurable fun z : X × Q => B z.1 z.2 k c)
+    (hA2 : ∀ x' c, MemLp (fun p => A x' p q c) 2 (μΩ.map wq))
+    (hB2 : ∀ x' c, MemLp (fun w => B x' w k c) 2 (μΩ.map wk))
+    (hiso : ∀ x' c c', ∫ p, A x' p q c * A x' p q c' ∂(μΩ.map wq) = if c = c' then sa x' ^ 2 else 0)
+    (htr : ∀ x', ∑ c, ∫ w, B x' w k c ^ 2 ∂(μΩ.map wk) = d * sb x' ^ 2)
+    (hint : Integrable (fun x' => sa x' ^ 2 * sb x' ^ 2) (μΩ.map x)) :
+    Integrable (fun ω => (Ops.contract factor (fun i c => A (x ω) (wq ω) i c) (fun j c => B (x ω) (wk ω) j c) q k) ^ 2) μΩ ∧
+      ∫ ω, (Ops.contract factor (fun i c => A (x ω) (wq ω) i c) (fun j c => B (x ω) (wk ω) j c) q k) ^ 2 ∂μΩ
+        = factor ^ 2 * ((d : ℝ) * ∫ x', sa x' ^ 2 * sb x' ^ 2 ∂(μΩ.map x)) := by
+  have hpair : μΩ.map (fun ω => (wq ω, wk ω)) = (μΩ.map wq).prod (μΩ.map wk) :=
+    (indepFun_iff_map_prod_eq_prod_map_map hq.aemeasurable hk.aemeasurable).1 hind2
+  have hlaw : μΩ.map (fun ω => (x ω, (wq ω, wk ω))) = (μΩ.map x).prod ((μΩ.map wq).prod (μΩ.map wk)) := by
+    rw [← hpair]
+    exact (indepFun_iff_map_prod_eq_prod_map_map hx.aemeasurable (hq.prodMk hk).aemeasurable).1 hind1
+  have hmain := contract_init_forward_conditional (μΩ.map x) (μΩ.map wq) (μΩ.map wk) Tq Tk d factor sa sb A B q k
+    hAm hBm hA2 hB2 hiso htr hint
+  have htrip : Measurable fun ω => (x ω, (wq ω, wk ω)) := hx.prodMk (hq.prodMk hk)
+  set S : X × P × Q → ℝ := fun z =>
+    (Ops.contract factor (fun i c => A z.1 z.2.1 i c) (fun j c => B z.1 z.2.2 j c) q k) ^ 2 with hS
+  have hSm : AEStronglyMeasurable S (μΩ.map (fun ω => (x ω, (wq ω, wk ω)))) := by
+    rw [hlaw]; exact hmain.1.aestronglyMeasurable
+  have hSint : Integrable S (μΩ.map (fun ω => (x ω, (wq ω, wk ω)))) := by rw [hlaw]; exact hmain.1
+  refine ⟨?_, ?_⟩
+  · exact (integrable_map_measure hSm htrip.aemeasurable).1 hSint
+  · have := integral_map htrip.aemeasurable hSm
+    rw [hlaw] at this
+    exact this.symm.trans hmain.2.1
+
 end TensorEngine.AttnCond
