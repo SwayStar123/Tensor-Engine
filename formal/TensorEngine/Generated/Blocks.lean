@@ -2,7 +2,7 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/Blocks.lean. -/
 import Mathlib
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.Blocks.Square
+import TensorEngine.Proofs.Blocks.Witness
 
 open MeasureTheory ProbabilityTheory
 
@@ -66,5 +66,21 @@ def block_square_case_identity : Prop :=
     (Blocks.JointMeas φ → Blocks.JointMeas ψ → ∀ n k : ℕ,
       (Programs.matsLaw M n).map (Programs.GenX.gvarsT mat tr (Programs.GenX.xM σ φ ψ) n k)
         = (Limits.weightLaw n k).map (Programs.GenX.resGen mat tr (Programs.GenX.xM σ φ ψ) k))
+
+/-- Witness on a growing ray with ratio d ≠ 1 (d = 4: an MLP with expansion 4), for every d ≥ 1. One dense matrix U with d m rows and m columns (block sizes dO = d, dI = 1; `Blocks.expSpec`) is used FORWARD on the constant input 1 (the hidden layer g1 = `Ops.linear (1/√m) U 1`, d m coordinates, iid N(0, 1) exactly) and then TRANSPOSED on its own output (g2 = `Ops.linearT (1/√m) U g1`, m coordinates: the gradient of ½‖g1‖² at the input; a FwdThenBwd program in which the transposed use reuses the forward matrix, so its Ż term is the whole effect). (1) The hypotheses of `block_master_free` hold (`Blocks.BlockPL`, moment-free; the nonlinearities are the constant 1 and a coordinate projection). (2) EXACT adjoint identity at every width m > 0 and every weight value: (1/m) Σ_j g2_j = d · ms(g1) (⟨Uᵀ g1, 1⟩ = ⟨g1, U 1⟩ and g1 = U 1/√m, so the ratio d = n_out / n_in is the coefficient). (3) E (ms(g1) − 1)² = 2/(d m) exactly (`Limits.layer_concentration`, rectangular), hence (1/m) Σ_j g2_j → d in probability, by Chebyshev, with probability bound 2d/(ε² m) (nontrivial from m ≈ 2d/ε²: not an astronomical width). (4) The block master theorem's limit of the test function 'coordinate of g2' is therefore exactly d (limits in probability are unique, `Blocks.prob_limit_unique`): `blockLimit (expSpec d) 2 expTest = d`, while the gradient-independence prediction (a fresh matrix for the transposed use) is 0. For d = 1 this is the square value (Programs `gia_fails_example`: b* = σ); the Ż coefficient of a rectangular matrix scales with n_out / n_in. Nondegenerate: nonzero limit, d ≠ 1 allowed, rate explicit.
+    Used by: validation (tests/test_claims_blocks.py): the Ż coefficient of a transposed use of a RECTANGULAR matrix carries the ratio n_out / n_in; the TP calculator's `GaussianMatrix(rho)` (variance and Ż coefficient of Wᵀ y scale with rho = n_out / n_in) and `transpose_reuse_action` (exact m²/p) are the same ratio. -/
+def block_zdot_ratio_identity : Prop :=
+  ∀ (d : ℕ) (hd : 0 < d),
+    Blocks.BlockPL (Blocks.expSpec d hd) ∧ Blocks.BlockMomentFree (Blocks.expSpec d hd) ∧
+    (∀ (m : ℕ), 0 < m → ∀ Wd : Blocks.DIdx (Blocks.expSpec d hd) m → ℝ,
+      (∑ j, Blocks.expTest d hd (Blocks.bvars (Blocks.expSpec d hd) m Wd 2 j)) / m
+        = (d : ℝ) * Ops.meanSquare (m * d) (Blocks.expG1 d m hd Wd)) ∧
+    (∀ (m : ℕ), 0 < m →
+      ∫ Wd, (Ops.meanSquare (m * d) (Blocks.expG1 d m hd Wd) - 1) ^ 2 ∂(Blocks.denseLaw (Blocks.expSpec d hd) m)
+        = 2 / ((m : ℝ) * d)) ∧
+    (∀ (ε : ℝ), 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.expSpec d hd) m
+        {Wd | ε ≤ |(∑ j, Blocks.expTest d hd (Blocks.bvars (Blocks.expSpec d hd) m Wd 2 j)) / m - d|})
+      Filter.atTop (nhds 0)) ∧
+    Blocks.blockLimit (Blocks.expSpec d hd) 2 (Blocks.expTest d hd) = d
 
 end TensorEngine

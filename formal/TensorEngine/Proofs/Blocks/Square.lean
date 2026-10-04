@@ -14,7 +14,7 @@ open Programs Programs.GenX
 open Limits (PseudoLipschitz)
 
 /-- A block program with the default embedded labelling (block (w, a, b) is matrix index (w, a, b)). -/
-def Spec.mk' {D : ℕ} (M : ℕ) (dO dI : Fin M → ℕ) (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+abbrev Spec.mk' {D : ℕ} (M : ℕ) (dO dI : Fin M → ℕ) (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
     (Φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → Fin D → ℝ) → Fin D → ℝ)
     (Ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → Fin D → ℝ) → ℝ) (hD : 0 < D) (hO : ∀ w, dO w ≤ D)
     (hI : ∀ w, dI w ≤ D) : Spec D where

@@ -407,6 +407,10 @@ def BLOCK_SOFTMAX_WEIGHTS : Claim :=
 def BLOCK_SQUARE_CASE : Claim :=
   { name := "block_square_case", terms := [], constants := [] }
 
+/-- `block_zdot_ratio` -/
+def BLOCK_ZDOT_RATIO : Claim :=
+  { name := "block_zdot_ratio", terms := [], constants := [] }
+
 /-- `bounded_decay_forward` -/
 def BOUNDED_DECAY_FORWARD : Claim :=
   { name := "bounded_decay_forward", terms := [[]], constants := [] }
