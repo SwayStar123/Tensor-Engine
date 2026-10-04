@@ -232,7 +232,10 @@ def _engine_rules(alpha):
     scale = None if alpha is None else Mono.of(depth=-Fraction(alpha))
     h = g.residual(h, b, "res", scale=scale)
     g.loss(g.linear(h, d_out, "v"))
-    d = derive_for(g, SGD, Assumptions())
+    # The claims' network is the lazy regime of an imposed alpha < 1 (Depth-muP's): the engine's default desiderata
+    # (`Assumptions.desiderata`) ask blocks to learn and move depth into the block matrices' init, L^(alpha - 1)
+    # (tests/test_desiderata.py), which is another network.
+    d = derive_for(g, SGD, Assumptions(desiderata=()))
     return g, d, parameterize(d, SGD)
 
 

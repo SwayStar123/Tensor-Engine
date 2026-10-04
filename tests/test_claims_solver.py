@@ -42,7 +42,7 @@ def test_every_certified_derivation_is_proved_in_lean():
                                           for theorem in ("lex_max", "envelopes_exact", "unique"))
     for name in CERTIFIED:
         assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
-        assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ c ∈ Solver\.{name}\.certificates,", proofs)
+        assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
         assert re.search(rf"theorem Solver\.{name}\.envelopes_exact : ∀ e ∈ Solver\.{name}\.envelopes,", proofs)
         assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
 

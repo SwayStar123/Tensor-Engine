@@ -4,6 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
+from tensor_engine.assumptions import STATED_DESIDERATA
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
 
@@ -312,9 +313,12 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine.calculus import FLAT_SPECTRUM, Elementwise, Grafted, Kronecker
     assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == ()
     assert Grafted(Elementwise(), Orthogonal()).assumes == (FLAT_SPECTRUM,)
-    assert derive_for(mlp(), MUON).stated == (FLAT_SPECTRUM,)
-    assert derive_for(mlp(), Sphere(MUON, edge=ADAM)).stated == (FLAT_SPECTRUM,)
-    assert derive_for(mlp(), ADAM).stated == () and derive_for(mlp(), Chain(Kronecker())).stated == ()
+    def transforms(optimizer):          # the stated desiderata are the derivation's, not a transform's
+        return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in STATED_DESIDERATA.values())
+
+    assert transforms(MUON) == (FLAT_SPECTRUM,)
+    assert transforms(Sphere(MUON, edge=ADAM)) == (FLAT_SPECTRUM,)
+    assert transforms(ADAM) == () and transforms(Chain(Kronecker())) == ()
 
 
 @pytest.mark.parametrize("spread", [Fraction(-1, 4), Fraction(5, 4), (Fraction(1, 2), Fraction(3, 2))])

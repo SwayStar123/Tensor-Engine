@@ -149,6 +149,32 @@ SPREAD_ATTENTION = Stated(
     "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
 
 
+# The desiderata the solver enforces on top of stability ("scale <= 1"), by name (`Assumptions.desiderata`), in
+# priority order: where they cannot all hold (a forced violation) the earlier is violated least first. Stability
+# alone leaves rescaling gauges and the residual multiplier against the block's learning rates undetermined; these
+# two are what the solver's upstream-first order used to supply silently (docs/findings.md 2026-10-03 "Is the derived
+# parameterization unique?"). Maximal update comes first: muP accepts attention logits that vanish at init (uniform
+# attention) to keep every layer learning.
+DESIDERATA = ("non_lazy", "nondegenerate")
+
+NONDEGENERATE = Stated(
+    "nondegenerate reads",
+    "a tensor an op reads through a saturating function (an op whose rule requires the input to be O(1): a softmax, "
+    "a bounded activation) has init scale Theta(1), so the nonlinearity is neither linearised nor saturated at init. "
+    "Enforced as a lower bound on its exact init scale when one is available (every rule on its path is a single "
+    "term), else on the bound variables of the linear program (a relaxation: the bound variable can sit above the "
+    "scale, so the exact status is checked on the derived point, `Derivation.degenerate`).")
+
+NON_LAZY = Stated(
+    "non-lazy tensors",
+    "every computed tensor outside a residual stream changes under its own parameters' updates at least as much as "
+    "its init scale (`Derivation.lazy` empty): the layer is not asymptotically linear in its parameters. It is a "
+    "disjunction over the terms of the tensor's own change (any mechanism may carry it), enforced on the linear "
+    "program's change bound variables (a relaxation, as for nondegeneracy; the exact status is `Derivation.lazy`).")
+
+STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
+
+
 @dataclass(frozen=True)
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
@@ -193,6 +219,11 @@ class Assumptions:
         then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `POSITIONS_RANK`
         (R grows like each use's independent positions per step, the linear rule's ``positions``).
+    desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
+        (a tensor read by a saturating op has init scale Theta(1)) and "non_lazy" (no computed tensor outside a
+        residual stream is lazy). They bind only where the stability rows alone leave a choice: a point they exclude
+        is not derived while one they allow exists, and where none exists (a forced laziness) the least violation
+        is derived. ``()`` is the pure upstream-first order (what `docs/findings.md` 2026-10-03 analysed).
     init_coherent: output names of the growing contractions (a linear use summing over a growing side, or
         a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
@@ -214,6 +245,7 @@ class Assumptions:
     value_independence: Beta = Beta("1")
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[str, ...] | None = None
+    desiderata: tuple[str, ...] = DESIDERATA
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -238,6 +270,10 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
+        unknown = sorted(set(self.desiderata) - set(DESIDERATA))
+        if unknown:
+            raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")
+        put("desiderata", tuple(d for d in DESIDERATA if d in self.desiderata))
 
 
 def _unit(value, what: str):

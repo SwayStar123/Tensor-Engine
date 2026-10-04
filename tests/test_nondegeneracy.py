@@ -134,7 +134,7 @@ def test_preferred_supports_are_short(results):
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len(ws.rows) == 52 and len(used) <= 24
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 52 and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40

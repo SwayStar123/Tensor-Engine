@@ -1,54 +1,71 @@
 """Does the derivation's answer follow from the constraints, or did the priority order pick it?
 
 `solve._solve_axis` maximises the objective variables (sigma, mu, alpha and stream changes, in graph order, "upstream
-first") one after another subject to the stability rows. Two questions about each such lexicographic solve:
+first") one after another subject to the stability rows. Each such lexicographic solve is analysed over its feasible set
+S: the rows, and the desiderata (`desiderata.Desideratum`: each a disjunction, relaxed by the level x* is held to,
+`solver_certificates.Certificate`). The solve analysed is the one `derive` returned: where it enforced the desiderata
+(`Derivation.enforced`) x* is the maximum over the union they make, which `lex` proves (a case split) and the rows alone do
+not.
 
-(a) Order independence. An objective is *determined* if it is at its maximum with only the pinned variables fixed and
-    every other objective free: then no priority order can give it a different value. If every objective is
-    determined, the answer is the same for every order (and the unique optimum). Otherwise the objective is a
-    *trade-off*: raising it (maximising it first) lowers other objectives, so the order is a choice the constraints
-    do not make. The most common cause is a rescaling gauge (a norm gain feeding a projection can shrink while the
-    projection grows; `_objective_order` fixes it by "upstream first"); the other is a genuine alternative
-    parameterization (alpha = 1 against alpha = 1/2 for a residual branch: CompleteP against Depth-muP). Some
-    objectives are unbounded alone (no constraint caps them while the others move freely): a recession direction.
-    A `Tradeoff` reports, for one such objective, the maximum alone, the objectives that drop and rise when it is
-    maximised first (the lexicographic optimum of that order), the recession direction if unbounded, and the effect
-    of the alternative on every tensor's forward / delta scale and every gradient scale (`effects`: which
-    quantities do not depend on the choice).
+(0) Maximality. x* is the lexicographic maximum over S in the engine's order: one bound per objective, a proof tree
+    (multipliers at the leaves, Farkas certificates at empty cases, a case split over a disjunction's alternatives).
+
+(a) Order independence. An objective is *determined* if it is at its maximum over S with only the pins fixed and every
+    other objective free: no priority order can give it a different value. Where an objective is not, the freedom is
+    one of two things.
+
+    A **gauge**: a rescaling that raises a layer's sigma (and mu) while lowering those of the layer that feeds it, with
+    no bound (a norm gain against the projections it feeds, a projection against its consumer, a free multiplier
+    against the weight before it). Training is exactly invariant under it (for a homogeneous op, with matching lr and
+    eps: `symmetry_problems` checks it on the derivation's tensors) and the order fixes it at its largest allowed value,
+    Theta(1). It is reported as a set of *pivots* (one objective per gauge direction, the earliest in the order) and the
+    certified directions that move them: with the pivots fixed at x*, every other objective is determined
+    (`Space.prove`); and any order that maximises the pivots first, in the engine's relative order, and then the rest in
+    any order, returns x*. x* plus nonnegative multiples of all the directions stays in S (the gauge orbit, with the exact
+    rows' slack kept). That every lexicographic maximum of every order lies on the orbit is not proved: with a pivot
+    lowered the other objectives are not simultaneously maximal (a Pareto trade-off the orbit point resolves one way), so
+    the bounds given the pivots at x* do not extend to other pivot values; it is measured on random orders.
+
+    A **choice**: a pivot that no symmetry moves and that is not itself determined by the others. Lowering it raises a
+    later objective: a trade-off the constraints do not decide, which the order does (alpha = 1 against alpha = 1/2
+    without the non-laziness desideratum). A `Tradeoff` reports the choice with the objective it competes with and a
+    witness point, checked exact (`exact_at`: stable and meeting the desiderata, not only a point of S).
+
+    The solve is *order independent up to gauge* iff it has no choice. Its pivots are then the gauge: every pivot is
+    either moved by a certified symmetry direction (`GaugeDirection`) or determined both ways by the earlier pivots
+    (rigid).
 
 (b) Face uniqueness. With the pins and every objective fixed at x*, the *lexicographic optimal face* is what is left
     free (auxiliary bound variables). Each reported quantity (every sigma, mu and alpha) is bounded above and below
     over that face by dual certificates (`face`: min, max); min = max means the face does not move the rules `derive`
-    reports. The certified bounds (`face_bounds`) are the directions in which x* attains the bound (the form is at
-    most its value at x*): two per unique quantity, fewer for one that varies on the face.
+    reports.
 
 What is certified and what is only computed. `analyse` produces exact data (Fractions) that `claims.solver_certificates`
-renders for Lean's `Solver.uniqueOk` and verifies in Python the same way: duals of the independent objectives (with
-only the pins fixed), witness points (an alternative feasible point beating x* on a trade-off objective), rays
-(exact recession directions), and face bounds. Lean's soundness theorem turns those into statements over the reals: the
-independent objectives' maxima, that any order maximising a witnessed objective first ends above x*, that unbounded
-objectives are unbounded, and the face bounds. Computed but not certified: the alternatives' own optimality for
-their orders (checked in Python with `solver_certificates.verify`, they are witnesses in Lean), the `ranges`' lower
-ends, the `competitors` / `comoving` summaries (differences of two points), and the `effects` (a re-evaluation by
-`solve.evaluate`, which is not an LP).
+renders for Lean's `Solver.uniqueOk` and verifies in Python the same way: the maximality and the other proof trees, the
+gauge directions, the witnesses of the choices, and face bounds. Lean's soundness theorem turns those into statements
+over the reals. Computed but not certified in Lean: the choices' `competitors` / `comoving` summaries (differences of two
+points), the `effects` and `exact` (a re-evaluation by `solve.evaluate`, which is not an LP), and `symmetry_problems`.
+The desiderata's alternatives read the LP's bound variables where no exact scale expression exists. S contains every
+exactly stable point meeting the desiderata exactly (the bound variables take the exact scales), so a bound proved over S
+holds over the exact set, and the engine's point, which is exact, is the exact set's lexicographic maximum too; a witness
+is a point of S, and `exact_at` says whether it is also exact.
 
 Nothing here is specific to a model, a layer role or an optimizer: it reads the LPs the engine solved
 (`solver_certificates.capture`).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from fractions import Fraction
 
-import numpy as np
-from scipy.optimize import linprog
-
-from . import solve
+from . import rules, solve
 from .claims import solver_certificates as sc
-from .exponents import Envelope, Mono, Var
+from .exponents import Mono, Var
+from .lp import Polyhedron, Row
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
-RAY_BOXES = (8, 64, 512)                # box sizes of the fallback search for a recession direction
+TOL = 1e-9
+MAX_LPS = 50000                         # LPs a proof search may spend before giving up
 
 
 # ----- results ---------------------------------------------------------------------------------------
@@ -65,27 +82,36 @@ def axis_name(axis: str | dict) -> str:
 
 @dataclass
 class Tradeoff:
-    """An objective the priority order decides: it is not at its maximum alone."""
+    """A choice the priority order makes: lowering the pivot ``objective`` raises ``partner`` above x*, and no
+    symmetry or bound fixes either (it is not a gauge)."""
     axis: str | dict
-    objective: Var
-    engine: Fraction                       # its value in the engine's solution x*
-    maximum: Fraction | None               # its maximum with only the pins fixed; None: unbounded
-    alternative: dict[Var, Fraction]       # every objective's value in the order with `objective` first (unbounded:
-                                           # `objective` pinned at engine + 1, the others in the engine's order)
-    competitors: dict[Var, Fraction]       # objectives that drop in the alternative, with their change
-    comoving: dict[Var, Fraction]          # objectives that rise with it, with their change
-    ray: dict[Var, Fraction] | None = None            # objectives' coordinates of a recession direction (unbounded)
+    objective: Var                         # the pivot that is lowered
+    partner: Var                           # an objective that rises when it is
+    engine: Fraction                       # the pivot's value in the engine's solution x*
+    gain: Fraction | None                  # the partner's maximum with the earlier pivots fixed (None: unbounded)
+    alternative: dict[Var, Fraction]       # every objective's value at the witness
+    competitors: dict[Var, Fraction]       # objectives that drop at the witness, with their change
+    comoving: dict[Var, Fraction]          # objectives that rise, with their change
     effects: dict[str, Fraction] | None = None        # change on this axis of forward / delta / grad exponents
-    lexicographic: bool = True             # `alternative` is the verified lexicographic optimum of its order
+    exact: bool | None = None              # the witness is stable and meets the desiderata exactly (`exact_at`), not only in S
 
     def __str__(self) -> str:
-        how = "unbounded alone" if self.maximum is None else f"{self.engine}, alone {self.maximum}"
-        text = f"{axis_name(self.axis)}: {self.objective} undetermined ({how})"
+        how = "unbounded" if self.gain is None else f"up to {self.gain}"
+        text = f"{axis_name(self.axis)}: {self.objective} is a choice: {self.partner} rises ({how}) as it is lowered"
         if self.competitors:
-            text += ": competes with " + ", ".join(f"{v} {_signed(c)}" for v, c in self.competitors.items())
+            text += "; competes with " + ", ".join(f"{v} {_signed(c)}" for v, c in self.competitors.items())
         if self.comoving:
             text += "; moves with " + ", ".join(f"{v} {_signed(c)}" for v, c in self.comoving.items())
         return text
+
+
+@dataclass
+class GaugeDirection:
+    """A certified symmetry that moves one pivot: ``direction`` (over the objectives; the bound variables follow) is
+    zero on the pins and the other pivots, lowers its pivot, keeps every row (every row of two or more variables
+    exactly: only the bounds on a single tensor's scale change), and keeps the desiderata."""
+    pivot: Var
+    direction: dict[Var, Fraction]
 
 
 @dataclass
@@ -93,23 +119,18 @@ class SolveUniqueness:
     """The uniqueness analysis of one lexicographic solve."""
     call: sc.LexSolve
     lp: sc.Certificate
-    determined: list[Var]                                  # objectives at their maximum alone
-    tradeoffs: list[Tradeoff]
+    determined: list[Var]                                  # objectives at their maximum with only the pins fixed
+    pivots: list[Var]                                      # the gauge fixing, in the engine's order
+    gauge: list[GaugeDirection]                            # the pivots a certified symmetry moves
+    rigid: list[Var]                                       # pivots the earlier pivots determine both ways
+    tradeoffs: list[Tradeoff]                              # the choices: pivots that are neither
     face: dict[Var, tuple[Fraction, Fraction]]             # min, max of each reported quantity over the optimal face
-    ranges: dict[Var, tuple[Fraction, Fraction | None]]    # lowest over x* and the alternatives; maximum alone
-    # the exact data Lean's `Solver.Uniqueness` checks (indices are the certificate's variable indices)
-    independent: list[tuple[int, dict[int, Fraction]]] = field(default_factory=list)
-    witnesses: list[tuple[int, list[Fraction]]] = field(default_factory=list)
-    rays: list[tuple[int, list[Fraction]]] = field(default_factory=list)
-    face_bounds: list[tuple[dict[int, Fraction], dict[int, Fraction]]] = field(default_factory=list)
+    certificate: sc.UniquenessCertificate | None = None    # the exact data Lean checks
 
     @property
     def order_independent(self) -> bool:
+        """Order independent up to the gauge: no choice."""
         return not self.tradeoffs
-
-    @property
-    def unbounded(self) -> list[Tradeoff]:
-        return [t for t in self.tradeoffs if t.maximum is None]
 
     @property
     def face_unique(self) -> bool:
@@ -121,224 +142,417 @@ class UniquenessReport:
     solves: list[SolveUniqueness]
 
     def undetermined(self) -> list[Tradeoff]:
+        """The choices the priority order makes (empty: order independent up to gauge on every axis)."""
         return [t for s in self.solves for t in s.tradeoffs]
 
     @property
     def determined(self) -> bool:
         return all(s.order_independent for s in self.solves)
 
+    def gauge(self) -> list[tuple[str | dict, GaugeDirection]]:
+        return [(s.call.axis, g) for s in self.solves for g in s.gauge]
+
     def summary(self) -> list[str]:
         lines = []
         for s in self.solves:
-            if s.order_independent:
-                lines.append(f"{axis_name(s.call.axis)}: all {len(s.lp.order)} objectives determined")
+            lines.append(f"{axis_name(s.call.axis)}: {len(s.determined)} of {len(s.lp.order)} objectives determined, "
+                         f"{len(s.gauge)} gauge directions, {len(s.rigid)} rigid pivots, {len(s.tradeoffs)} choices")
             lines.extend(str(t) for t in s.tradeoffs)
         return lines
 
 
-# ----- exact LP helpers ------------------------------------------------------------------------------
+# ----- the feasible set and its proofs --------------------------------------------------------------------
 
-def _bounds(n: int, fixed: dict[int, Fraction]):
-    return [(float(fixed[i]),) * 2 if i in fixed else (None, None) for i in range(n)]
-
-
-def _unbounded(rows, n: int, fixed: dict[int, Fraction], target: int) -> bool:
-    """Whether ``target`` is unbounded above over the rows with only ``fixed`` fixed (the LP is feasible: x*)."""
-    a, b = sc._dense(rows, n)
-    c = np.zeros(n)
-    c[target] = -1.0
-    res = linprog(c, A_ub=a, b_ub=b, bounds=_bounds(n, fixed), method="highs")
-    if res.status not in (0, 3):
-        raise ValueError(f"{target}: {res.message}")
-    return res.status == 3
+@dataclass
+class Unproved:
+    """A bound that does not hold: a point of S beating it (floats; made exact by `_witness`)."""
+    point: list[float]
+    unbounded: bool                        # the form is unbounded above over S with this fixing
 
 
-def _residual_of(rows, dual, fixed, form) -> dict[int, Fraction]:
-    """Coefficients of sum_r y_r form_r - form off the fixed variables that are not zero."""
-    out = sc._combination(rows, dual)
-    for i, c in form.items():
-        out[i] = out.get(i, Fraction(0)) - c
-    return {i: c for i, c in out.items() if c != 0 and i not in fixed}
+def _violation(row: Row, point) -> float:
+    """By how much the row fails at the float point (<= 0: it holds)."""
+    form, bound = row
+    return sum(float(c) * point[i] for i, c in form.items()) - float(bound)
 
 
-def _form_dual(rows, n: int, fixed: dict[int, Fraction], form: dict[int, Fraction]) -> dict[int, Fraction]:
-    """Multipliers y >= 0 certifying an upper bound on the linear form over the rows with ``fixed`` fixed (as
-    `sc._dual` for a single variable: HiGHS's, rationalised, repaired by an exact solve on their support)."""
-    if set(form) <= set(fixed):
-        return {}                       # a form on fixed variables: its value is known, no multipliers needed
-    a, b = sc._dense(rows, n)
-    c = np.zeros(n)
-    for i, coef in form.items():
-        c[i] = -float(coef)
-    res = linprog(c, A_ub=a, b_ub=b, bounds=_bounds(n, fixed), method="highs")
-    if res.status != 0:
-        raise ValueError(f"form {form}: {res.message}")
-    y = {r: sc._rational(-m) for r, m in enumerate(res.ineqlin.marginals) if abs(m) > sc.TOL}
-    if not _residual_of(rows, y, fixed, form) and all(v >= 0 for v in y.values()):
+class Space:
+    """The feasible set of one solve: the certificate's rows and its disjunctions (a union of polyhedra)."""
+
+    def __init__(self, cert: sc.Certificate):
+        self.cert = cert
+        self.n = len(cert.names)
+        self.poly = Polyhedron(cert.rows, self.n)
+        self.x = cert.point
+        self.pins = {i: self.x[i] for i in cert.pins}
+        self.lps = 0
+        self._memo: dict = {}
+
+    def fixed(self, extra) -> dict[int, Fraction]:
+        return {**self.pins, **{k: self.x[k] for k in extra}}
+
+    def value(self, form: dict[int, Fraction]) -> Fraction:
+        return sum((c * self.x[i] for i, c in form.items()), Fraction(0))
+
+    def search(self, form: dict[int, Fraction], extra: tuple[int, ...]) -> Unproved | None:
+        """None if ``form`` at any point of S that agrees with x* on the pins and ``extra`` is at most its value at x*
+        (floats), else a point that beats it."""
+        key = (tuple(sorted(form.items())), tuple(extra))
+        if key not in self._memo:
+            outcome = self._prove(form, self.fixed(extra), self.value(form), [], frozenset(), False)
+            self._memo[key] = outcome if isinstance(outcome, Unproved) else None
+        return self._memo[key]
+
+    def provable(self, form: dict[int, Fraction], extra: tuple[int, ...]) -> bool:
+        return self.search(form, extra) is None
+
+    def prove(self, form: dict[int, Fraction], extra: tuple[int, ...]) -> sc.Proof:
+        """The exact proof of the bound `search` found (a tree: sc.Proof)."""
+        outcome = self._prove(form, self.fixed(extra), self.value(form), [], frozenset(), True)
+        if isinstance(outcome, Unproved):
+            raise ValueError(f"{form} is not bounded by x* given {extra}")
+        return outcome
+
+    def _prove(self, form, fixed, limit, added: list[Row], done: frozenset, exact: bool):
+        self.lps += 1
+        if self.lps > MAX_LPS:
+            raise ValueError("the proof search over the desiderata's alternatives is too large")
+        objective = {i: float(c) for i, c in form.items()}
+        result = self.poly.maximize(objective, fixed, added)
+        if result.status == "infeasible":
+            return ("empty", self._farkas(fixed, added) if exact else None)
+        if result.optimal and result.value <= float(limit) + TOL:
+            if not exact:
+                return ("leaf", None)
+            dual = sc.exact_dual(self.poly, fixed, form, added)
+            if dual is None or sc._bound_problems(self.cert.rows + added, self.x, set(fixed), form, dual, "leaf"):
+                raise ValueError(f"no exact dual certifies {form} <= {limit} (float optimum {result.value})")
+            return ("leaf", dual)
+        unbounded = not result.optimal
+        point = result.x
+        if unbounded:           # no maximiser: a point that beats the limit by one
+            beating = ({i: -c for i, c in form.items()}, -(limit + 1))
+            point = self.poly.maximize({}, fixed, added + [beating]).x
+        # split on the violated disjunction whose best alternative is violated most (the cut that moves the point most)
+        violated = [(min(_violation(row, point) for row in alternatives), -len(alternatives), k)
+                    for k, alternatives in enumerate(self.cert.disjunctions) if k not in done]
+        violated = [v for v in violated if v[0] > 1e-7]
+        if not violated:
+            return Unproved(list(point), unbounded)
+        k = max(violated)[2]
+        children = []
+        for alternative in self.cert.disjunctions[k]:
+            child = self._prove(form, fixed, limit, added + [alternative], done | {k}, exact)
+            if isinstance(child, Unproved):
+                return child
+            children.append(child)
+        return ("split", k, children)
+
+    def _farkas(self, fixed, added: list[Row]) -> dict[int, Fraction]:
+        """Multipliers y >= 0 with sum y_r form_r vanishing off the fixed variables and sum y_r b_r below the fixed
+        variables' part: the rows and the fixing are inconsistent."""
+        rows = self.cert.rows + added
+        m = len(rows)
+        free = [i for i in range(self.n) if i not in fixed]
+        # variables y_r >= 0, sum_r y_r form_r[i] = 0 off the fixed variables (two inequalities), sum y <= 1;
+        # maximise -(sum_r y_r gap_r), gap_r the bound of row r at the fixed variables' values
+        constraints: list[Row] = [({r: Fraction(-1)}, Fraction(0)) for r in range(m)]
+        for i in free:
+            column = {r: row[0][i] for r, row in enumerate(rows) if i in row[0]}
+            if column:
+                constraints.append((column, Fraction(0)))
+                constraints.append(({r: -c for r, c in column.items()}, Fraction(0)))
+        constraints.append(({r: Fraction(1) for r in range(m)}, Fraction(1)))
+        gap = {r: bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)
+               for r, (form, bound) in enumerate(rows)}
+        result = Polyhedron(constraints, m).maximize({r: -float(g) for r, g in gap.items()})
+        if not result.optimal or result.value < TOL:
+            raise ValueError("an infeasible case has no Farkas certificate")
+        y = {r: sc._rational(v) for r, v in enumerate(result.x) if v > TOL}
+        if sc._residual_of(rows, y, fixed, {}) or not sum(v * gap[r] for r, v in y.items()) < 0:
+            support = sorted(y)
+            equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(0)) for i in free]
+            equations.append(({r: gap[r] for r in support}, Fraction(-1)))
+            solved = sc._solve_exact(equations, support)
+            if solved is None or any(v < 0 for v in solved.values()):
+                raise ValueError("could not repair the Farkas multipliers")
+            y = {r: v for r, v in solved.items() if v != 0}
         return y
-    support = sorted(y)
-    equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, form.get(i, Fraction(0)))
-                 for i in range(n) if i not in fixed]
-    sol = sc._solve_exact(equations, support)
-    if sol is None or any(v < 0 for v in sol.values()):
-        raise ValueError(f"form {form}: could not repair the dual multipliers")
-    return {r: v for r, v in sol.items() if v != 0}
 
 
-def _dual_value(rows, dual, form, x) -> Fraction:
-    """The bound on ``form`` the multipliers give: sum y_r b_r - (sum y_r form_r - form) . x (as Lean's `boundOk`)."""
-    f = sc._combination(rows, dual)
-    for i, c in form.items():
-        f[i] = f.get(i, Fraction(0)) - c
-    return sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in f.items())
+# ----- gauge directions ---------------------------------------------------------------------------------
 
+def _direction(space: Space, pivots: list[int], p: int) -> list[Fraction] | None:
+    """A symmetry that moves pivot ``p``: zero on the pins, the other pivots and the bound variables of the tensors the
+    loss reads (the loss would see them), negative on ``p``, positive on some
+    other objective (it is compensated: a direction that only lowers ``p`` is no symmetry), every row with two or more
+    variables kept exactly (a row of one variable, a bound on one tensor's scale, may gain slack; so may the rows built
+    from the previous solve's scales, `Certificate.frozen`), one alternative of every disjunction that holds at x* kept,
+    and the smallest l1 norm. None if there is none."""
+    n, cert, x = space.n, space.cert, space.x
+    held = [[row for row in d if sc._holds(row, x)] for d in cert.disjunctions]
+    rows: list[Row] = []
 
-def _ray(rows, n: int, pins: dict[int, Fraction], target: int) -> list[Fraction]:
-    """A recession direction d: every row form . d <= 0, d = 0 on the pins, d_target = 1. The smallest in l1 norm
-    that HiGHS finds, rationalised; else (rounding broke a row) a vertex of a box search with an exact repair."""
-    homogeneous = [(form, Fraction(0)) for form, _ in rows]
-    a, _ = sc._dense(rows, n)
-    identity = np.eye(n)
-    zero = np.zeros((len(rows), n))
-    a_ub = np.block([[a, zero], [identity, -identity], [-identity, -identity]])
-    bounds = [(0.0, 0.0) if i in pins else (1.0, 1.0) if i == target else (None, None)
-              for i in range(n)] + [(0, None)] * n
-    res = linprog(np.r_[np.zeros(n), np.ones(n)], A_ub=a_ub, b_ub=np.zeros(len(a_ub)), bounds=bounds, method="highs")
-    if res.status == 0:
-        d = [sc._rational(v) for v in res.x[:n]]
-        if sc._feasible(homogeneous, d):
-            return d
-    fixed = {**{i: Fraction(0) for i in pins}, target: Fraction(1)}
-    for box in RAY_BOXES:
-        bounded = homogeneous + [({i: Fraction(s)}, Fraction(box)) for i in range(n) for s in (1, -1)]
-        try:
-            d = sc._complete_point(bounded, n, fixed)
-        except ValueError:
+    def split(form: dict[int, Fraction]) -> dict[int, Fraction]:    # d = u - v with u = columns 0..n-1, v = n..2n-1
+        return {**form, **{n + i: -c for i, c in form.items()}}
+
+    for r, (form, _) in enumerate(cert.rows):
+        rows.append((split(form), Fraction(0)))
+        if len(form) >= 2 and r not in cert.frozen:
+            rows.append(({k: -c for k, c in split(form).items()}, Fraction(0)))
+    for alternatives in held:       # every alternative that holds at x* is kept: sufficient, and mostly necessary
+        for form, _ in alternatives:
+            rows.append((split(form), Fraction(0)))
+    fixed_zero = list(cert.pins) + list(cert.loss) + [k for k in pivots if k != p]
+    for i in fixed_zero:
+        rows += [(split({i: Fraction(1)}), Fraction(0)), (split({i: Fraction(-1)}), Fraction(0))]
+    rows += [(split({p: Fraction(1)}), Fraction(-1)), (split({p: Fraction(-1)}), Fraction(1))]
+    rows += [({k: Fraction(-1)}, Fraction(0)) for k in range(2 * n)]
+    for partner in cert.order:
+        if partner == p or partner in fixed_zero or partner in cert.loss:
             continue
-        if sc._feasible(homogeneous, d):
+        compensated = rows + [(split({partner: Fraction(-1)}), Fraction(-1, 64))]
+        result = Polyhedron(compensated, 2 * n).maximize({k: -1.0 for k in range(2 * n)})
+        if not result.optimal:
+            continue
+        d = [sc._rational(result.x[i] - result.x[n + i]) for i in range(n)]
+        ok = d[p] < 0 and d[partner] > 0 and all(d[i] == 0 for i in fixed_zero)
+        ok = ok and all((sum(c * d[i] for i, c in form.items()) == 0) if len(form) >= 2 and r not in cert.frozen
+                        else (sum(c * d[i] for i, c in form.items()) <= 0) for r, (form, _) in enumerate(cert.rows))
+        ok = ok and all(any(sum(c * d[i] for i, c in form.items()) <= 0 for form, _ in alternatives)
+                        for alternatives in held)
+        if ok:
             return d
-    raise ValueError(f"no recession direction found for variable {target}")
+    return None
 
 
 # ----- the analysis ------------------------------------------------------------------------------------
 
-def _alternative(call: sc.LexSolve, v: Var, value: Fraction | None) -> sc.Certificate | None:
-    """The certificate of the lexicographic optimum of the order with ``v`` first (``value`` None), or of the
-    engine's order with ``v`` pinned at ``value``; verified exactly. None if the solve fails or rounds badly."""
-    others = [o for o in call.order if o != v]
-    pinned = dict(call.pinned)
-    if value is not None:
-        pinned[v] = value
-    order = others if value is not None else [v] + others
-    alt = sc.LexSolve(call.rows, call.variables, order, call.axis, pinned, {})
+def _witness(space: Space, unproved: Unproved, fixed_extra) -> list[Fraction] | None:
+    """An exact point of S (the rows and one alternative of each disjunction) agreeing with x* on the pins and
+    ``fixed_extra``, close to the float point; None if rationalising it breaks a row."""
+    cert = space.cert
+    free = set(cert.order) - set(fixed_extra)
+    fixed = {**space.fixed(fixed_extra), **{i: sc._rational(unproved.point[i]) for i in free}}
     try:
-        alt.solution = solve._solve_axis(alt.rows, alt.variables, alt.order, alt.axis, alt.pinned)
-        cert = sc.certify(alt, "alt")
-    except (solve.DerivationError, ValueError):
+        chosen = sc._carriers(cert.rows, space.n, fixed, cert.disjunctions)
+        return sc._complete_point(cert.rows + chosen, space.n, fixed)
+    except ValueError:
         return None
-    return cert if not sc.verify(cert) else None
-
-
-def _fallback_point(rows, n: int, x: list[Fraction], pins: dict[int, Fraction], t: int, value: Fraction):
-    """Some feasible point with the pins and ``t`` at ``value`` (the other variables inside a box around x*, so the
-    search is bounded); not the optimum of any order."""
-    fixed = {**pins, t: value}
-    size = 4 + 2 * max(abs(c) for c in list(x) + [value])
-    box = [({i: Fraction(s)}, size) for i in range(n) if i not in fixed for s in (1, -1)]
-    return sc._complete_point(rows + box, n, fixed)
 
 
 def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqueness:
-    """Order independence, trade-offs and face bounds of one lexicographic solve (``cert``: its LP certificate)."""
+    """Order independence up to gauge, choices and face bounds of one lexicographic solve (``cert``: its LP
+    certificate)."""
     cert = cert or sc.certify(call, "lp")
-    n, rows, x = len(call.variables), cert.rows, cert.point
-    pins = {i: x[i] for i in cert.pins}
-    order = cert.order
-    objectives = [call.variables[t] for t in order]
-    result = SolveUniqueness(call, cert, [], [], {}, {})
+    space = Space(cert)
+    x, order = cert.point, cert.order
+    names = list(call.variables)
 
-    for t in order:
-        v = call.variables[t]
-        if _unbounded(rows, n, pins, t):
-            maximum, value = None, x[t] + 1
-            result.rays.append((t, _ray(rows, n, pins, t)))
+    def unit(t: int, sign: int = 1) -> dict[int, Fraction]:
+        return {t: Fraction(sign)}
+
+    determined = [t for t in order if space.provable(unit(t), ())]
+
+    def resolved(pivots: list[int]) -> bool:
+        """Every objective is determined with only the pins fixed, determined given the pivots, or (a pivot) at its
+        maximum given the pivots before it."""
+        for t in order:
+            if t in pivots:
+                if not space.provable(unit(t), tuple(pivots[:pivots.index(t)])):
+                    return False
+            elif t not in determined and not space.provable(unit(t), tuple(pivots)):
+                return False
+        return True
+
+    pivots = list(order)
+    for t in reversed(order):                 # drop what the others make unnecessary, the last objectives first
+        trial = [k for k in pivots if k != t]
+        if resolved(trial):
+            pivots = trial
+    gauge: dict[int, list[Fraction]] = {}
+    rigid: list[int] = []
+    choices: list[int] = []
+    for k, p in enumerate(pivots):
+        direction = _direction(space, pivots, p)
+        if direction is not None:
+            gauge[p] = direction
+        elif space.provable(unit(p, -1), tuple(pivots[:k])):
+            rigid.append(p)
         else:
-            dual = sc._dual(rows, n, pins, t)
-            maximum, value = _dual_value(rows, dual, {t: Fraction(1)}, x), None
-            if maximum <= x[t]:
-                result.independent.append((t, dual))
-                result.determined.append(v)
-                continue
-        alt = _alternative(call, v, value)
-        if alt is not None:
-            point = alt.point
-        else:               # (defensive: the engine's own solver failed on the reordered problem)
-            point = _fallback_point(rows, n, x, pins, t, x[t] + 1 if maximum is None else maximum)
-        if not (point[t] > x[t] and sc._feasible(rows, point) and all(point[i] == x[i] for i in pins)):
-            raise ValueError(f"{v}: the alternative point is not a witness")
-        change = {u: point[order[k]] - x[order[k]] for k, u in enumerate(objectives)}
-        result.witnesses.append((t, point))
-        result.tradeoffs.append(Tradeoff(
-            call.axis, v, x[t], maximum,
-            {u: point[i] for u, i in zip(objectives, order)},
-            {u: c for u, c in change.items() if c < 0}, {u: c for u, c in change.items() if c > 0 and u != v},
-            ray={u: result.rays[-1][1][i] for u, i in zip(objectives, order) if result.rays[-1][1][i] != 0}
-            if maximum is None else None,
-            lexicographic=alt is not None))
+            choices.append(p)
+    bounds = []
+    for t in order:
+        k = pivots.index(t) if t in pivots else len(pivots)
+        extra = [] if t in determined else pivots[:k]
+        bounds.append(sc.Bnd(unit(t), extra, space.prove(unit(t), tuple(extra))))
+    for p in rigid:
+        extra = pivots[:pivots.index(p)]
+        bounds.append(sc.Bnd(unit(p, -1), extra, space.prove(unit(p, -1), tuple(extra))))
+    choice_data = [_tradeoff(space, call, pivots, p, names) for p in choices]
+    face, face_bounds = _face(space, call)
+    lex = [sc.Bnd(unit(t), order[:k], space.prove(unit(t), tuple(order[:k]))) for k, t in enumerate(order)]
+    certificate = sc.UniquenessCertificate("u", cert, lex, pivots, bounds, [sc.Gauge(p, d) for p, d in gauge.items()],
+                                           [data for _, data in choice_data], face_bounds)
+    objectives = set(order)
+    return SolveUniqueness(
+        call, cert, [names[t] for t in determined], [names[t] for t in pivots],
+        [GaugeDirection(names[p], {names[i]: d[i] for i in objectives if d[i] != 0}) for p, d in gauge.items()],
+        [names[p] for p in rigid], [report for report, _ in choice_data], face, certificate)
 
-    result.ranges = {v: (min([x[t]] + [tr.alternative[v] for tr in result.tradeoffs]),
-                         next((tr.maximum for tr in result.tradeoffs if tr.objective == v), x[t]))
-                     for v, t in zip(objectives, order)}
-    fixed = {**pins, **{t: x[t] for t in order}}
+
+def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
+              names: list[Var]) -> tuple[Tradeoff, sc.TradeoffData]:
+    """The choice at pivot ``p``: the earliest objective that is not determined with every other pivot fixed (it is
+    determined once ``p`` is fixed too: that is why ``p`` is a pivot), with a witness point that lowers ``p`` and
+    raises it."""
+    cert, x = space.cert, space.x
+    others = tuple(k for k in pivots if k != p)
+    for v in cert.order:
+        if v == p or v in others:
+            continue
+        outcome = space.search({v: Fraction(1)}, others)
+        if outcome is not None:
+            break
+    else:
+        raise ValueError(f"{names[p]} is a choice but nothing rises when it is lowered")
+    point = _witness(space, outcome, others)
+    if point is None or not point[p] < x[p] or not point[v] > x[v]:
+        raise ValueError(f"no exact witness for the choice at {names[p]}")
+    change = {names[t]: point[t] - x[t] for t in cert.order}
+    gain = None
+    if not outcome.unbounded:
+        gain = sc._rational(space.poly.maximize({v: 1.0}, space.fixed(others)).value)
+    report = Tradeoff(call.axis, names[p], names[v], x[p], gain, {names[t]: point[t] for t in cert.order},
+                      {u: c for u, c in change.items() if c < 0},
+                      {u: c for u, c in change.items() if c > 0 and u != names[p]})
+    return report, sc.TradeoffData(p, v, point)
+
+
+def _face(space: Space, call: sc.LexSolve):
+    """Min and max of every reported quantity over the lexicographic optimal face (pins and every objective fixed),
+    and the certified bounds (the directions in which x* attains the bound: both for a unique quantity)."""
+    cert = space.cert
+    fixed = {**space.pins, **{t: space.x[t] for t in cert.order}}
+    out, bounds = {}, []
     for i, v in enumerate(call.variables):
         if v.kind not in REPORTED:
             continue
-        up, down = {i: Fraction(1)}, {i: Fraction(-1)}
-        dual_up, dual_down = _form_dual(rows, n, fixed, up), _form_dual(rows, n, fixed, down)
-        result.face[v] = (-_dual_value(rows, dual_down, down, x), _dual_value(rows, dual_up, up, x))
-        # Lean's bound says the form is at most its value at x*: only the directions in which x* is extreme hold
-        # (both: the quantity is unique on the face)
-        result.face_bounds += [(form, dual) for form, dual in ((up, dual_up), (down, dual_down))
-                               if _dual_value(rows, dual, form, x) <= x[i] * form[i]]
-    return result
+        ends = []
+        for sign in (1, -1):
+            form = {i: Fraction(sign)}
+            if set(form) <= set(fixed):
+                dual = {}
+            else:
+                dual = sc.exact_dual(space.poly, fixed, form)
+            value = sc._dual_value(cert.rows, dual, form, space.x)
+            ends.append(value)
+            if value <= sign * space.x[i]:
+                bounds.append((form, dual))
+        out[v] = (-ends[1], ends[0])
+    return out, bounds
 
 
 # ----- the derivation's report -------------------------------------------------------------------------
 
-def _effects(derivation, call: sc.LexSolve, tradeoff: Tradeoff) -> dict[str, Fraction] | None:
-    """Change of every forward / delta / gradient exponent on the solve's axis when the engine's solution is
-    replaced by the tradeoff's alternative (other axes as derived); only the nonzero changes. None: not a single
-    axis, a rule that is an `Envelope`, or the alternative does not evaluate."""
+def _along(derivation, call: sc.LexSolve):
+    """The derivation's graph and assumptions along the solve's axis (or ray), and a function from a solution (values of
+    the solve's variables) to the `solve.evaluate` of those scales as exponents of one variable ``t``."""
     axis = call.axis
+    weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     d = derivation
-    rules_ = [m for r in d.params.values() for m in (r.sigma, r.mu)] + list(d.factors.values())
-    if not isinstance(axis, str) or any(isinstance(m, Envelope) for m in rules_):
-        return None
-    values = {**call.solution, **tradeoff.alternative}
+    graph = d.graph.along(weights)
+    assumptions = solve._along_assumptions(d.assumptions, weights)
 
-    def scales(replace: bool):
-        def put(m, var):
-            if m is None or not replace or var not in values:
-                return m
-            return Mono.from_dict({**dict(m.powers), axis: values[var]})
-        grown = lambda name: d.pretraining.get(name, (None, None))[1]
-        return ({name: solve._scales(r.param, put(r.sigma, Var("sigma", name)), put(r.mu, Var("mu", name)), grown(name))
-                 for name, r in d.params.items()},
-                {name: put(m, Var("alpha", name)) for name, m in d.factors.items()})
+    def evaluate(solution: dict[Var, Fraction]):
+        def mono(var):
+            return Mono.from_dict({"t": solution[var]})
+        solved = {}
+        for name, p in graph.params.items():
+            sigma = None if d.params[name].sigma is None else mono(Var("sigma", name))
+            solved[name] = solve._scales(p, sigma, mono(Var("mu", name)) if p.trainable else None, None)
+        factors = {op.output.name: mono(Var("alpha", op.output.name)) for op in graph.free_scales}
+        return solve.evaluate(graph, solved, assumptions, factors), solved, factors
 
+    return graph, assumptions, evaluate
+
+
+def effects_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> dict[str, Fraction] | None:
+    """Change of every forward / delta / gradient exponent along the solve's axis (or ray) when the engine's solution
+    is replaced by ``point`` (values of some of its variables; the rest keep the engine's); only the nonzero changes
+    (`solve.evaluate` on both, exact scales, not the LP). None if ``point`` does not evaluate."""
+    _, _, evaluate = _along(derivation, call)
     try:
-        base, alt = (solve.evaluate(d.graph, s, d.assumptions, f) for s, f in (scales(False), scales(True)))
-    except solve.DerivationError:
+        base, _, _ = evaluate(call.solution)
+        alt, _, _ = evaluate({**call.solution, **point})
+    except (solve.DerivationError, KeyError):
         return None
     effects = {}
     for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta)):
         for name in before:
             if before[name] is not None and after[name] is not None:
-                effects[f"{kind}[{name}]"] = after[name].get(axis) - before[name].get(axis)
+                effects[f"{kind}[{name}]"] = after[name].get("t") - before[name].get("t")
     for name in base.params:
         if name in alt.params:
-            effects[f"grad[{name}]"] = alt.params[name].grad.get(axis) - base.params[name].grad.get(axis)
+            effects[f"grad[{name}]"] = alt.params[name].grad.get("t") - base.params[name].grad.get("t")
+    for name in base.grad:
+        if base.grad[name] is not None and alt.grad.get(name) is not None:
+            effects[f"back[{name}]"] = alt.grad[name].get("t") - base.grad[name].get("t")
     return {k: c for k, c in effects.items() if c != 0}
+
+
+def exact_at(derivation, call: sc.LexSolve, point: dict[Var, Fraction]) -> bool | None:
+    """Whether ``point`` (values of some of the solve's variables, the rest the engine's) is an exact solution, not only a
+    point of S: `solve.evaluate` there reports no stability issue, and it violates no desideratum the engine's own point
+    does not (S is a relaxation of the exact requirements: a witness is exact only if the exact check passes). None if
+    it does not evaluate."""
+    _, _, evaluate = _along(derivation, call)
+    try:
+        base, _, _ = evaluate(call.solution)
+        moved, _, _ = evaluate({**call.solution, **point})
+    except (solve.DerivationError, KeyError):
+        return None
+    worse = {family: set(bad) - set(base.unmet().get(family, {})) for family, bad in moved.unmet().items()}
+    return not moved.issues and not any(worse.values())
+
+
+def symmetry_problems(derivation, call: sc.LexSolve, direction: dict[Var, Fraction]) -> list[str]:
+    """Why ``direction`` (the solve's variables' change, e.g. a certified gauge direction) is not a symmetry of the
+    derivation's tensors, by `solve.evaluate` at x* and at x* + direction (exact scales, not the LP); empty if it is.
+
+    A symmetry rescales what only covariant ops read. So: (a) a tensor read through a saturating op (an op whose rule
+    requires its input O(1): `Derivation.reads`) and every tensor the loss reads keep their forward scale, their
+    change and their gradient; (b) at every op whose forward rule has several terms (a sum, a max: not a power law of
+    its inputs), all terms move by the same amount, the output by that amount: the op sees one common rescaling.
+    Every other tensor may move (it is read by power-law ops only: linear, gain, norm, ...)."""
+    graph, assumptions, evaluate = _along(derivation, call)
+    try:
+        base, solved_b, factors_b = evaluate(call.solution)
+        alt, solved_a, factors_a = evaluate({**call.solution, **{v: call.solution[v] + c for v, c in direction.items()}})
+    except (solve.DerivationError, KeyError) as error:
+        return [f"does not evaluate: {error}"]
+    problems = []
+    derivation.degenerate()                     # fills `reads` for a derivation built by `evaluate`
+    pinned = list(derivation.reads) + [t.name for t in graph.loss_inputs]
+    for name in dict.fromkeys(pinned):
+        for kind, before, after in (("forward", base.forward, alt.forward), ("delta", base.delta, alt.delta),
+                                    ("grad", base.grad, alt.grad)):
+            b, a = before.get(name), after.get(name)
+            if b is not None and a is not None and a.get("t") != b.get("t"):
+                problems.append(f"{kind}[{name}] moves by {a.get('t') - b.get('t')}")
+    for op in graph.ops:
+        runs = []
+        for run, solved, factors in ((base, solved_b, factors_b), (alt, solved_a, factors_a)):
+            ctx = solve._EvalContext(assumptions, factors)
+            runs.append(rules.forward(op, [run.forward[t.name] for t in op.inputs],
+                                      solved.get(op.param.name) if op.param else None, ctx))
+        (before, after), moves = runs, set()
+        if len(before) > 1:
+            moves = {a.get("t") - b.get("t") for b, a in zip(before, after)}
+            moves.add(alt.forward[op.output.name].get("t") - base.forward[op.output.name].get("t"))
+            if len(moves) > 1:
+                problems.append(f"{op.kind} {op.output.name}: terms move by {sorted(moves)}")
+    return problems
 
 
 def report(derivation) -> UniquenessReport:
@@ -348,10 +562,11 @@ def report(derivation) -> UniquenessReport:
     solves = [analyse(call) for call in calls]
     for s in solves:
         for t in s.tradeoffs:
-            t.effects = _effects(derivation, s.call, t)
+            t.effects = effects_at(derivation, s.call, t.alternative)
+            t.exact = exact_at(derivation, s.call, t.alternative)
     return UniquenessReport(solves)
 
 
 def undetermined(derivation) -> list[Tradeoff]:
-    """The objectives of ``derivation`` the constraints do not determine (the priority order picks their value)."""
+    """The choices the priority order makes in ``derivation`` (empty: order independent up to gauge on every axis)."""
     return report(derivation).undetermined()
