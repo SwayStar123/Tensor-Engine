@@ -255,8 +255,9 @@ standard modern-transformer parameterizations. So:
   select with `-m "not lean"` etc. (README "Running the tests").
 - `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/formalization.md` — formalization checklist (what is proved in Lean, what is next); keep it current.
-- `docs/findings.md` — dated log of engine findings and validation results (what is
-  established vs hypothesis). Add to it when validation contradicts or refines the theory.
+- `docs/findings.md`: current beliefs, meaning what is established and what is hypothesis, plus a one-line index of
+  the dated entries. The full entries are in `docs/findings_log.md`, newest first. Add an entry there and an index line
+  here when validation contradicts or refines the theory.
 - `references/` (gitignored) — shallow clones of reference implementations (nanoGPT-mup
   CompleteP branch, ArchScale/HyperP, mup, prodigy, schedule_free, unit-scaling, ngpt, modula).
 - `docs/research/*.md` — dense technical notes (exact formulas, tables, engine

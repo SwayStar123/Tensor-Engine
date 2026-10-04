@@ -193,6 +193,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
+  cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
 - **Cloud wave 1, lr-free recipe** (2026-10-03, PR #2):
   - **T7, confinement detector follow-ups (P1.11a):** Adam's early-step preconditioner is modelled (`adam_noise`,
     `Transform.early_steps`) and the first window starts at step 0 (first check at 3 memories = 60); the sign (Lion)

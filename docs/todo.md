@@ -414,6 +414,33 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      r = 2 worse by 0.018; m = 0 predicts averaging worthless. p ≈ 1 fits both observations but is an inference from
      them, not a measurement;
    - GPU prediction P3 (untested): the best r drifts up with T when α > γ.
+9a. **Gradient noise scale as the lr-free schedule's live input** (2026-10-04). B_noise(t) = tr(PΣ) / (Gᵀ P G), in
+    the optimizer's metric P. It grows as the model fits the data, so it absorbs model size, data difficulty and
+    training progress in one measured quantity: a structural input like a shape, not a fitted constant (also P2.12).
+    - **Hypotheses:**
+      - the confinement switch t0 is where B_noise(t) ≈ B;
+      - the post-switch anytime level is a function of B_noise and DoG's distance estimate (T6's P5);
+      - at a fixed loss, B_noise is width-independent under μP (width enters through the loss reached);
+      - per-group B_noise explains the per-group lr constants (~5x spread);
+      - the averaging power r follows the noise / drift ratio.
+    - **Measurement:** the two-micro-batch estimator (|G_small|² vs |G_big|²) from gradient accumulation, overall and
+      per param group, in the preconditioned metric for Adam / Muon. Log it on the ViT and GPT tasks at widths
+      64-512, 3 seeds.
+    - **Then:** if the first two hypotheses hold, an lr-free schedule driven by B_noise (switch and level), with the
+      calculus mapping B / B_noise to each transform's lr rule (SGD linear below the crossover, sign / Adam / Muon
+      ~ √B). That would replace the detector heuristics and the free level.
+    - **Formal side:**
+      1. **Now (cheap):** a claim in the schedules area for McCandlish et al.'s quadratic-model result, which
+         `sde.py`'s noise / signal regime boundary then reads. For one SGD step on a local quadratic,
+         E[ΔL] = −ε|G|² + (ε²/2)(GᵀHG + tr(HΣ)/B), so ε* = ε_max / (1 + B_noise/B) and
+         ΔL* = ΔL_max / (1 + B_noise/B), with B_noise = tr(HΣ)/(GᵀHG). With constant B_noise, the steps / examples
+         hyperbola (S/S_min − 1)(E/E_min − 1) = 1. State the assumptions: local quadratic, B_noise constant, SGD.
+      2. **Only if hypotheses 1-2 hold on GPU:** the per-transform version through the calculus. The lr-vs-B law
+         for sign / Adam / Muon (scale-invariant updates, ~√B), stated with each transform's exponents, so a
+         measured B_noise sets each optimizer's lr.
+      3. **Only if hypotheses 1-2 hold on GPU:** the confinement detector as a noise-scale test. In the
+         noisy-quadratic model on the sphere, the detector's statistic crosses its null exactly when B_noise(t)/B
+         crosses a stated threshold. That turns the detector into a proved rule about a measured quantity.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
 11. Older lr-free variants (schedule-free on the sphere, curvature feedback, confinement-rate decay) are superseded
     by the anytime recipe. Their code was removed in the maintenance pass (2026-10-04); the findings entries carry the
@@ -494,10 +521,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 17b. **Larger and longer runs.** Every validation so far is width ≤ 1024, ≤ 3000 steps (8000 for anytime), on
     small tasks. Pick one GPT-style run on real text that is as large and long as the single GPU allows. Check that
     transfer, the lr-free gap, and the gap's growth with length hold there.
-17c. **Refresh `findings.md` "Current beliefs"** (dated 2026-10-01; it predates rounds 4-5, the uniqueness
-    certificates, the cross-architecture results, the frontier work and cloud wave 1, T1-T7). It is the one place a reader should be
-    able to trust.
-
+17c. ~~Refresh `findings.md` "Current beliefs"~~ (done 2026-10-04, `docs/done.md`).
 ## P3 — larger refactors
 
 - **TorchLean / FloatLib (later).** github.com/lean-dojo/TorchLean (MIT; arXiv 2602.22631) is a Lean 4
