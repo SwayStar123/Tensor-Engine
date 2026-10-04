@@ -89,3 +89,61 @@ seed sd of the 16k gaps (0.007-0.009) is mostly seed 1's cosine (peak 2^-7 there
 **Open.** 32k; whether alpha 2/3 / level 2 keeps a flat gap beyond 16k (T6: the best alpha keeps falling, so a constant pair
 eventually drifts); a level from measured quantities (P5, see the noise-scale entry below); the same sweep at another width
 (d_model 512) to see whether (2/3, 2) transfers.
+
+## 2026-10-04 — The LoRA gap is one O(1) constant: A's sphere radius, equivalently B's lr relative to A's angle
+
+Code: `experiments/lora_gap.py` (variants as data on top of `xarch_common.make_arm`: per-group lr multipliers on the
+adapters A / B, A's init scaled before the optimizer exists (on the sphere that is A's radius), A taken off the sphere with
+mup's ratio (`freeA`), and for the lr-free arm the level, a forced switch and the decay exponent). Task as 2026-10-03:
+rank-8 adapters on the frozen mup-pretrained GPT base, Python-source bytes, 1000 steps, batch 32, width 256 (and 1024),
+depth 4. 3 seeds per variant, r and lr selected on validation, test reported. Results `results/gpu2/lora_gap*.jsonl`,
+reports `lora_gap_report.txt`, `lora_gap_w1024_report.txt`. 258 runs, ~3 GPU hours.
+
+**Diagnosis (width 256, test mean ± sd):**
+
+| variant | test | gap to tuned sp |
+|---|---:|---:|
+| sp, lr 2^-6 (best tuned) | 1.498 ± .002 | 0 |
+| mup, 2^-4.5 | 1.508 ± .004 | +0.010 |
+| hyperp with A off the sphere (mup rules for A, same executor), 2^-4.5 | 1.508 ± .003 | +0.009 |
+| hyperp, 2^-3.5 (best of a 6-point grid) | 1.583 ± .003 | +0.085 |
+| hyperp, A's init (= sphere radius) x8, 2^-5 | 1.513 ± .003 | +0.015 |
+| hyperp, A's radius x4, 2^-4.5 | 1.527 ± .002 | +0.029 |
+| lr-free anytime, shipped | 1.740 ± .002 | +0.242 |
+| anytime, B's lr x8, level x2 | 1.530 ± .003 | +0.031 |
+| anytime, B's lr x8 | 1.581 ± .006 | +0.083 |
+| anytime, B x16 / x32 | 1.572 / 1.571 | +0.074 / +0.073 |
+| anytime, level x2 / x4 / x8 (B x1) | 1.663 / 1.616 / 1.638 | +0.16 / +0.12 / +0.14 |
+| anytime, A's angle x2 / x4 | 1.660 / 1.715 | |
+| anytime, forced switch at 100 / 500 (detector: 170-180) | 1.833 / 1.693 | |
+| anytime, alpha 1/4 / 3/4 | 1.714 / 1.773 | |
+
+1. **The sphere's cost on LoRA is A's radius, nothing else.** Taking A off the sphere (same EngineOptimizer, mup's ratio and
+   eps for A) gives exactly mup (1.508 vs 1.508): the executor is not the cause. On the sphere A keeps its init norm; free, A's
+   norm grows 5.2x (sp) / 7.5x (mup) over training and A rotates ~1.4 rad from its init. A sphere with the radius
+   multiplied by 8 recovers mup within 0.005 (1.513 at 2^-5); x4 within 0.02; x16 diverges at both lrs tried.
+2. **The radius is a gauge for B's lr.** Adam on B is scale-free, so scaling A by k is the same as multiplying B's lr by k:
+   measured, anytime with A's init x4 and anytime with B's lr x4 agree to 2e-4 in every seed (1.6148 vs 1.6150).
+3. **The lr-free arm's gap is the same constant plus the level.** DoG measures distance only on sphere matrices (A); B (zero
+   init, free) gets ratio x A's angle, ~2^-6. B needs ~2^-3 (x8) while A wants an angle of ~2^-6: B x8 with level x2 takes the
+   gap from +0.242 to +0.031 (to mup: +0.022). Raising the level alone (x2-x8) helps less (best +0.12) because it also
+   raises A's angle, which hurts (A's angle x2 / x4: worse). A larger B multiplier lowers DoG's own level (eta0 2^-6.1 →
+   2^-7.0 at B x8 → 2^-7.8 at x32: B's faster change confines A earlier) and saturates at B x16.
+4. **The switch is not the problem.** The detector fires at 170-180 (first possible check 30; it fires at 30 / 50 when A's
+   angle is x4 / x2, at 120-160 with larger B multipliers: it responds to the dynamics). A forced switch at 100 is much worse
+   (+0.09), at 500 better (-0.05): a later switch acts as a higher level, as on the transformer.
+5. **Width 1024** (3 seeds): mup 1.414 ± .003, hyperp 2^-3.5 1.490 ± .006, hyperp radius x4 at 2^-4.5 1.436 ± .002, anytime
+   1.654 ± .007 (+0.240), anytime B x8 1.485 ± .003 (+0.071), B x16 1.457 ± .006 (+0.043). The same constant fixes most of the
+   gap at both widths, but the best B multiplier is not width-independent at x8 vs x16 (x16 gains 0.009 at 256 and 0.029 at
+   1024): the needed factor may grow slowly with width (B x32 and the level x2 combination were not run at 1024).
+
+**Hypothesis (theory-grounded) and its status.** The engine fixes A's exponent (readout-like init n^-1, aligned A x =
+Theta(1)) and leaves its O(1) constant to the base init. With free A that constant is forgotten (Adam grows A to its trained
+size, 5-8x); on the sphere it becomes permanent and, by the gauge in (2), sets B's lr relative to A's angle. LoRA is the one
+task where a zero-init free matrix (B) carries all of the function change, so the per-group constant between B and the sphere
+matrices, which the hidden-matrix groups mostly share on other tasks, is exposed; and DoG only measures A. **Held** at width
+256 (radius x8 recovers mup; B x8 + level 2 recovers the lr-free gap to 0.03); **partly** at 1024 (the factor may drift with
+width). Not tested: whether the base's pretraining geometry matters (the bases are mup-pretrained; a hyperp-pretrained base
+was not run). Open: a theory-derived value for the radius / B constant (e.g. A's trained norm predicted from the
+alignment of its gradient, or B's lr from its own measured displacement, since B has no angle); whether a B-aware level
+estimate in DoG (distance of B's output, not of A's direction) gives the factor without a sweep.
