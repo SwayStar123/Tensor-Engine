@@ -1,0 +1,186 @@
+/- Proofs of the generated claim statements of area Blocks (`TensorEngine/Generated/Blocks.lean`, generated from
+   `tensor_engine/claims/blocks.py`). One `<claim>_identity_holds` per claim;
+   `TensorEngine/Axioms/Blocks.lean` checks they use no `sorry`.
+
+   The lemmas (`Proofs/Blocks/`): `Defs` (block programs: dimension classes, fixed-size coordinate blocks, the
+   dense executed program), `Embed` (the exact embedding into the square NETSOR⊤+ program of `Programs.GenX`: D²
+   square instructions per block instruction, assembled by summing over the input channels), `PL`
+   (pseudo-Lipschitz transport), `Meas` (measurability), `Law` (the dense weights are a marginal of the embedded
+   iid family), `Block` (the resampling law, the master theorem and the moments). -/
+import TensorEngine.Generated.Blocks
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Blocks.Witness
+import TensorEngine.Proofs.Blocks.Moe
+import TensorEngine.Proofs.Blocks.AttnWitness
+import TensorEngine.Proofs.Blocks.FixedKV
+import TensorEngine.Proofs.Blocks.Backward
+import TensorEngine.Proofs.Blocks.TrainWit
+import TensorEngine.Proofs.Blocks.MoeGroup
+import TensorEngine.Proofs.Blocks.ClassExp
+import TensorEngine.Proofs.Blocks.GqaWit
+import TensorEngine.Proofs.Blocks.MqaG
+import TensorEngine.Proofs.Blocks.RandStream
+import TensorEngine.Proofs.Blocks.TrainExec
+import TensorEngine.Proofs.Blocks.TrainWit2
+import TensorEngine.Proofs.Blocks.TrainAllExec
+import TensorEngine.Proofs.Blocks.TrainGrad
+import TensorEngine.Proofs.Blocks.RandOut
+import TensorEngine.Proofs.Blocks.GqaG
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem block_embedding_exact_identity_holds : block_embedding_exact_identity := by
+  intro D S m Ws k
+  exact Blocks.emb_eq_dense S m Ws k
+
+theorem block_resample_law_identity_holds : block_resample_law_identity := by
+  intro D S h m K
+  exact Blocks.block_resample_law S h m K
+
+theorem block_master_theorem_identity_holds : block_master_theorem_identity := by
+  intro D S hPL K hRS f hf ε hε
+  exact Blocks.block_master S hPL K hRS f hf ε hε
+
+theorem block_moments_identity_holds : block_moments_identity := by
+  intro D S hPL K hRS b hb ε hε
+  exact Blocks.block_moments S hPL K hRS hb ε hε
+
+theorem block_master_free_identity_holds : block_master_free_identity := by
+  intro D S hPL hMF K f hf ε hε
+  exact Blocks.block_master_free S hPL hMF K f hf ε hε
+
+theorem block_square_case_identity_holds : block_square_case_identity := by
+  intro M mat tr σ φ ψ
+  exact ⟨⟨Blocks.square_eMat mat tr σ φ ψ, Blocks.square_eTr mat tr σ φ ψ, Blocks.square_eσ mat tr σ φ ψ,
+    Blocks.square_eφ mat tr σ φ ψ, Blocks.square_eψ mat tr σ φ ψ⟩,
+    fun hφ hψ K hRS => Blocks.square_master mat tr σ φ ψ hφ hψ K hRS,
+    fun hφ hψ n k => Blocks.square_resample_law mat tr σ φ ψ hφ hψ n k⟩
+
+theorem block_zdot_ratio_identity_holds : block_zdot_ratio_identity := by
+  intro d hd
+  exact ⟨Blocks.expSpec_blockPL d hd, Blocks.expSpec_momentFree d hd,
+    fun m hm Wd => Blocks.exp_avg d m hd hm Wd, fun m hm => Blocks.exp_concentration d m hd hm,
+    fun ε hε => Blocks.exp_avg_tendsto d hd ε hε, Blocks.exp_blockLimit d hd⟩
+
+theorem block_attention_heads_identity_holds : block_attention_heads_identity := by
+  intro S g dh τ hS hg hdh
+  exact ⟨Blocks.headsSpec_blockPL S g dh τ hS hg hdh, Blocks.headsSpec_momentFree S g dh τ hS hg hdh,
+    fun K f hf ε hε => Blocks.block_master_free _ (Blocks.headsSpec_blockPL S g dh τ hS hg hdh)
+      (Blocks.headsSpec_momentFree S g dh τ hS hg hdh) K f hf ε hε⟩
+
+theorem block_moe_experts_identity_holds : block_moe_experts_identity := by
+  intro ds df act gate hds hdf Ca Cg hCa hCg ha hg
+  exact ⟨Blocks.moeSpec_blockPL ds df act gate hds hdf Ca Cg hCa hCg ha hg,
+    Blocks.moeSpec_momentFree ds df act gate hds hdf,
+    fun K f hf ε hε => Blocks.block_master_free _ (Blocks.moeSpec_blockPL ds df act gate hds hdf Ca Cg hCa hCg ha hg)
+      (Blocks.moeSpec_momentFree ds df act gate hds hdf) K f hf ε hε⟩
+
+theorem block_attention_witness_identity_holds : block_attention_witness_identity := by
+  intro dh hdh τ hτ
+  refine ⟨Blocks.attnWit_blockPL dh hdh, Blocks.attnWit_momentFree dh hdh, Blocks.attnWit_limit_pos dh hdh hτ,
+    fun ε hε => Blocks.block_master_free _ (Blocks.attnWit_blockPL dh hdh) (Blocks.attnWit_momentFree dh hdh) 6 _
+      (Blocks.plx_attnTest dh τ) ε hε⟩
+
+theorem block_mqa_conditional_limit_identity_holds : block_mqa_conditional_limit_identity := by
+  intro dh hdh
+  refine ⟨fun S hS B hB ε hε => Blocks.mqa_cvp_bounded hdh S hS hB hε, fun τ hτ => ⟨Blocks.condMean_not_ae_const hdh hτ, Blocks.mqa_no_deterministic_limit hdh hτ⟩⟩
+
+theorem block_attention_backward_identity_holds : block_attention_backward_identity := by
+  intro S g dh τ hS hg hdh
+  exact ⟨Blocks.backSpec_blockPL S g dh τ hS hg hdh, Blocks.backSpec_momentFree S g dh τ hS hg hdh,
+    fun K f hf ε hε => Blocks.block_master_free _ (Blocks.backSpec_blockPL S g dh τ hS hg hdh)
+      (Blocks.backSpec_momentFree S g dh τ hS hg hdh) K f hf ε hε⟩
+
+theorem block_zdot_stein_identity_holds : block_zdot_stein_identity := by
+  intro D S hS K k t htk hc
+  have hφ := Blocks.jointPL_eφ S hS
+  exact ⟨Programs.GenX.zdotStar_eq_cov (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ htk hc,
+    fun hφd => Programs.GenX.zdotGM_stein (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ hφd htk hc⟩
+
+theorem block_train_exec_identity_holds : block_train_exec_identity := by
+  intro S dh T τ η ys hdh m Wd hm t ht
+  exact Blocks.train_exec hdh T τ η ys Wd hm t ht
+
+theorem block_train_limit_identity_holds : block_train_limit_identity := by
+  intro S dh T τ η ys hdh
+  exact Blocks.train_exec_limit hdh T τ η ys
+
+theorem block_train_all_one_identity_holds : block_train_all_one_identity := by
+  intro S dh τ η ys hdh
+  obtain ⟨h1, h2, h3⟩ := Blocks.train_all_exec_limit S dh τ η ys hdh
+  refine ⟨fun m Wd hm => ⟨(Blocks.all_exec_moments hm).2, fun j => ?_⟩, h1, h2, h3⟩
+  rw [(Blocks.all_exec_moments hm).2]
+  exact Blocks.all_exec_state hm _ (fun p => Blocks.aExMom_f S dh τ η ys hdh Wd 2 p) (Blocks.aExMom_R S dh τ η ys hdh Wd 2)
+    (fun p' p => Blocks.aExMom_G1 S dh τ η ys hdh Wd p' p) j
+
+theorem block_train_grad_identity_holds : block_train_grad_identity :=
+  ⟨fun _ _ _ τ ys W D => Blocks.aStep_grad τ ys W D, fun _ _ _ τ ys x W D => Blocks.eStep_grad τ ys x W D⟩
+
+theorem block_train_witness_identity_holds : block_train_witness_identity := by
+  intro S dh T hdh hS hSd τ η ys
+  exact ⟨fun p => Blocks.twMom1_f0 hdh hS hSd T τ η ys p,
+    fun hη hy => Blocks.twit_value_positive hdh hS hSd T τ η ys hη hy,
+    fun hS2 hη hτ hy => Blocks.twit_attn_positive hdh hS hSd T τ η ys hS2 hη hτ hy⟩
+
+theorem block_moe_group_softmax_identity_holds : block_moe_group_softmax_identity := by
+  intro ds df N act hds hdf hN Ca hCa ha
+  exact ⟨Blocks.moeGroupSpec_blockPL ds df N act hds hdf hN Ca hCa ha, Blocks.moeGroupSpec_momentFree ds df N act hds hdf hN,
+    fun K f hf ε hε => Blocks.block_master_free _ (Blocks.moeGroupSpec_blockPL ds df N act hds hdf hN Ca hCa ha)
+      (Blocks.moeGroupSpec_momentFree ds df N act hds hdf hN) K f hf ε hε⟩
+
+theorem block_moe_normalised_gate_identity_holds : block_moe_normalised_gate_identity := by
+  intro ds df act gate hds hdf Ca Cg hCa hCg ha hg c hM
+  exact Blocks.moe_norm_energy ds df act gate hds hdf Ca Cg hCa hCg ha hg c hM
+
+theorem block_class_zdot_identity_holds : block_class_zdot_identity := by
+  intro D S m W t k K htK hkK hmat htf hkt
+  exact ⟨Blocks.class_adjoint m W htK hkK hmat htf hkt,
+    fun hPL hMF => Blocks.class_zdot_limit hPL hMF htK hkK hmat htf hkt⟩
+
+theorem block_class_zdot_expansion_identity_holds : block_class_zdot_expansion_identity := by
+  intro d hd act Ca hCa ha
+  exact ⟨Blocks.class_exp_zdot d hd act Ca hCa ha,
+    fun act' hder hb => Blocks.class_exp_zdot_stein d hd act Ca hCa ha act' hder hb,
+    Blocks.class_exp_zdot_id d hd,
+    fun m hm j => Blocks.ea_engine_mean d hd m hm j⟩
+
+theorem block_gqa_witness_identity_holds : block_gqa_witness_identity := by
+  intro dh hdh τ hτ
+  exact Blocks.gqa_witness hdh hτ
+
+theorem block_mqa_key_groups_identity_holds : block_mqa_key_groups_identity := by
+  intro dh hdh G hG
+  exact ⟨fun S hS B hB ε hε => Blocks.mqaG_cvp hdh hG S hS hB hε,
+    fun τ hτ => Blocks.mqaG_no_deterministic_limit hdh hG hτ⟩
+
+theorem block_random_stream_identity_holds : block_random_stream_identity := by
+  intro dh hdh τ
+  refine ⟨fun ε hε => ?_, ?_, fun hτ => ?_⟩
+  · rw [← Blocks.rs_attention_limit hdh τ]
+    exact Blocks.block_master_free (Blocks.trainSpec 2 dh (by omega)) (Blocks.trainSpec_blockPL 2 dh (by omega))
+      (Blocks.trainSpec_momentFree 2 dh (by omega)) 9 (Blocks.rsStat dh τ)
+      (Blocks.plx_attnH τ) ε hε
+  · exact Blocks.rs_attention_limit hdh τ
+  · exact Blocks.rs_attention_limit_pos hdh hτ
+
+theorem block_random_stream_general_identity_holds : block_random_stream_general_identity := by
+  intro S d dh τ xh hdh H hH B hB0 hB hPL
+  exact ⟨Blocks.rg_block_limit S d dh τ xh hdh H hH hB0 hB hPL,
+    Blocks.rg_block_limit_gauss S d dh τ xh hdh H hH hB0 hB hPL⟩
+
+theorem block_random_kernel_identity_holds : block_random_kernel_identity := by
+  intro S dh τ hdh K hK
+  exact Blocks.rg_kernel_limit S dh τ hdh K hK
+
+theorem block_random_out_identity_holds : block_random_out_identity := by
+  intro S d dh τ xh hdh H hH B hB0 hB hPL
+  exact ⟨Blocks.rg_out_limit S d dh τ xh hdh H hH hB0 hB hPL, Blocks.Ko_posSemidef,
+    fun p q => Blocks.gramO_cvp p q⟩
+
+theorem block_gqa_groups_identity_holds : block_gqa_groups_identity := by
+  intro g dh hdh hg τ hτ h0 a b hab
+  exact Blocks.gqaG_witness hdh hg hτ h0 a b hab
+
+end TensorEngine

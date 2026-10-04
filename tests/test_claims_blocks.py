@@ -1,0 +1,989 @@
+"""Area Blocks (tensor_engine/claims/blocks.py): the NETSOR⊤+ master theorem with several dimension classes
+(rectangular matrices, MLP expansion) and with fixed-size per-head coordinate blocks (H ∝ n heads of fixed head_dim,
+GQA with a fixed group size, MoE experts). The Lean theorems are checked by tests/test_claims.py (stale files, the axiom
+scan); this file validates what they say against executed torch programs, the TP calculator and the engine's rules.
+
+  * `test_adjoint_identity_exact`: the rectangular Ż witness (`block_zdot_ratio`): U (d m x m) iid N(0, 1), g1 = U 1/√m,
+    g2 = Uᵀ g1/√m; the average of g2 is d · ms(g1) EXACTLY at every width (float64);
+  * `test_ratio_limit_and_chebyshev`: E (ms(g1) − 1)² = 2/(d m) and the average of g2 → d, within the proved Chebyshev
+    bound 2d/(ε² m); the gradient-independence prediction (fresh matrix for the transposed use) would be 0;
+  * `test_tp_gaussian_matrix_ratio`: the TP calculator's `GaussianMatrix(rho)` (rho = n_out / n_in) reproduces the
+    same Ż coefficient (mean rho, second moment rho + rho²) as the finite-width execution, for rho = 1/4, 1, 4;
+  * `test_transpose_reuse_rectangular`: the engine's `TRANSPOSE_REUSE_ACTION` ratio m²/p + m (coherent + CLT) against
+    the finite Wishart value for expansion and contraction, and its width exponents (a constant ratio does not change
+    exponents: the engine is blind to rho only through constants, which the Lean ratio theorem pins down);
+  * `test_class_adjoint_identity_exact_general_program`: the class-level adjoint identity of `block_class_zdot` on an
+    executed block program with dO != dI (forward use of a dense matrix on a nonlinear input, transposed use on a
+    nonlinear input): sum_j sum_b y~_k x~_t = sum_j sum_a x~_k y~_t to 1e-10;
+  * `test_class_zdot_expansion_activation`: `block_class_zdot_expansion`: the executed head average of the transposed
+    output of U^T act(U 1/√m)/√m converges to d E[ξ act(ξ)] = d E[act'(ξ)] (Gauss-Hermite) for several activations and d,
+    and for the identity it is the engine's coherent term k² fan_in s² = d;
+  * `test_mqa_key_groups_random_limit`: multi-query attention with G key heads (`block_mqa_key_groups`): the executed head
+    average equals the AVERAGE over the G key groups of the conditional limits at their own keys, and its spread across key
+    draws is Var(h)/G (so it shrinks like 1/G but is positive for every fixed G);
+  * `test_random_stream_matches_limit`: the REAL random-stream layer at initialisation (`block_random_stream`: stream vectors
+    = embedding rows, queries and keys = fresh dense matrices applied to those random vectors): the executed head
+    average of (w - 1/2)^2 equals the Gaussian expectation with the stream kernel (identity: the deterministic-stream
+    value; a correlated stream with kernel [[1, rho], [rho, 1]]: N(0, G) rows with the Cholesky factor, which is the
+    same theorem for a general kernel, validated here only), and the limit is a nonconstant function of the kernel;
+  * `test_attention_witness_matches_limit`: `Blocks.attnWit`: m heads of fixed head_dim, two positions, deterministic
+    orthogonal inputs; the executed head average of (w − 1/2)² equals the one-head Gaussian expectation (and the
+    per-head Gaussian rows are iid N(0, 1)), positive for τ ≠ 0 and 0 for τ = 0 (the theorem's hypothesis τ ≠ 0 is sharp);
+  * `test_mqa_random_limit`: multi-query attention (one shared key head, fixed head_dim, m query heads): the executed head
+    average equals the Gaussian one-head expectation AT THE REALISED KEYS (`block_mqa_conditional_limit`, within the
+    Chebyshev rate), and varies across key realisations by a Θ(1) amount, so no deterministic limit exists;
+  * `test_backward_program_is_the_gradient`: the instruction structure of `Blocks.backSpec` (W_Oᵀ on the layer output, the
+    per-head backward ops on the blocks, W_Qᵀ / W_Kᵀ / W_Vᵀ of the per-head gradients, summed over the group for the
+    shared keys and values) reproduces torch autograd's gradient at the stream, for MHA and GQA;
+    `test_backward_head_average_converges`: the head average of squared backward vectors stabilises as m grows;
+  * `test_gqa_shared_keys`: grouped-query attention with a fixed group size g = 2, S = 2, iid stream vectors: the executed
+    group average of (w_0 − 1/2)² (w_1 − 1/2)² of the two heads sharing a key head equals the one-group Gaussian
+    expectation and differs from the multi-head (independent heads) prediction (E (w − 1/2)²)²;
+  * `test_moe_expert_average`: m experts of fixed size, smooth gate: the executed expert average of a pseudo-Lipschitz
+    statistic converges to its one-expert Gaussian expectation, with the dense down-projection reading ALL experts.
+"""
+from __future__ import annotations
+
+import math
+from fractions import Fraction
+
+import numpy as np
+import pytest
+import torch
+
+from tensor_engine import Mono, torch_ops
+from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
+                                  BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
+                                  BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_MOMENTS, BLOCK_MQA, BLOCK_RESAMPLE_LAW,
+                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_GROUPS, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT, BLOCK_RANDOM_STREAM, BLOCK_RANDOM_STREAM_GENERAL, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
+                                  BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
+from tensor_engine.claims import blocks as blocks_area
+from tensor_engine.tp.gaussian import GaussianMatrix
+
+torch.set_num_threads(1)
+D = torch.float64
+ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
+       BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
+       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_WITNESS,
+       BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
+       BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT)
+
+
+def gen(seed: int) -> torch.Generator:
+    return torch.Generator().manual_seed(seed)
+
+
+def test_claims_present_and_honest():
+    assert blocks_area.AREA == "Blocks"
+    assert blocks_area.CLAIMS == ALL
+    for claim in ALL:
+        assert claim.terms == ()
+        assert "sorry" not in claim.statement
+        assert claim.lean_identity.strip().startswith("∀") or claim.lean_identity.strip().startswith("(")
+    # what is not covered is named in the statements
+    assert "NOT covered" in BLOCK_ATTENTION_HEADS.statement and "multi-query" in BLOCK_ATTENTION_HEADS.statement
+    assert "top-k" in BLOCK_MOE_EXPERTS.statement and "softmax-normalised" in BLOCK_MOE_EXPERTS.statement
+    assert "tau != 0" in BLOCK_ATTENTION_WITNESS.statement
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# rectangular Ż witness
+
+
+def _expansion_run(d: int, m: int, g: torch.Generator):
+    u = torch.randn(d * m, m, generator=g, dtype=D)
+    g1 = u @ torch.ones(m, dtype=D) / math.sqrt(m)
+    g2 = u.T @ g1 / math.sqrt(m)
+    return g1, g2
+
+
+@pytest.mark.parametrize("d", [1, 2, 4, 7])
+@pytest.mark.parametrize("m", [3, 16, 100])
+def test_adjoint_identity_exact(d, m):
+    g1, g2 = _expansion_run(d, m, gen(1000 * d + m))
+    assert g2.mean().item() == pytest.approx(d * (g1 ** 2).mean().item(), rel=1e-10)
+
+
+@pytest.mark.parametrize("d", [1, 4])
+def test_ratio_limit_and_chebyshev(d):
+    m, trials = 64, 4000
+    g = gen(7 + d)
+    ms, avg = [], []
+    for _ in range(trials):
+        g1, g2 = _expansion_run(d, m, g)
+        ms.append((g1 ** 2).mean().item())
+        avg.append(g2.mean().item())
+    ms, avg = np.array(ms), np.array(avg)
+    # E (ms - 1)^2 = 2/(d m): the Lean statement `Limits.layer_concentration`, rectangular
+    var = np.mean((ms - 1) ** 2)
+    assert var == pytest.approx(2 / (d * m), rel=0.08)
+    assert avg.mean() == pytest.approx(d, rel=0.02)            # the limit is d, the independent-matrix prediction is 0
+    for eps in (0.5, 1.0):
+        bound = 2 * d / (eps ** 2 * m)                         # proved: P(|avg - d| >= eps) <= 2 d / (eps^2 m)
+        assert np.mean(np.abs(avg - d) >= eps) <= bound + 3 * math.sqrt(bound / trials)
+
+
+@pytest.mark.parametrize("rho", [0.25, 1.0, 4.0])
+def test_tp_gaussian_matrix_ratio(rho):
+    n_in, seeds = 3000, 8
+    n_out = int(rho * n_in)
+    mean, second, hidden = [], [], []
+    for s in range(seeds):
+        w = GaussianMatrix("w", n_in, n_out, rho, gen(s))
+        y, par = w.apply(torch.ones(n_in, 1, dtype=D), {})
+        z, _ = w.apply_t(y, par)
+        mean.append(z.mean().item())
+        second.append((z ** 2).mean().item())
+        hidden.append((y ** 2).mean().item())
+    # finite execution of the same program: x = 1, y = W 1 (W n_out x n_in, N(0, 1/n_in)), z = W^T y
+    fm, fs = [], []
+    for s in range(seeds):
+        w = torch.randn(n_out, n_in, generator=gen(100 + s), dtype=D) / math.sqrt(n_in)
+        z = w.T @ (w @ torch.ones(n_in, dtype=D))
+        fm.append(z.mean().item())
+        fs.append((z ** 2).mean().item())
+    assert np.mean(hidden) == pytest.approx(1.0, rel=0.05)
+    assert np.mean(mean) == pytest.approx(rho, rel=0.05)               # the Ż coefficient is the ratio
+    assert np.mean(second) == pytest.approx(rho + rho ** 2, rel=0.08)  # Ż part rho, Gaussian part rho (1 + rho) ...
+    assert np.mean(fm) == pytest.approx(np.mean(mean), rel=0.06)
+    assert np.mean(fs) == pytest.approx(np.mean(second), rel=0.1)
+
+
+@pytest.mark.parametrize("m,p", [(16, 64), (64, 16), (32, 32)])
+def test_transpose_reuse_rectangular(m, p):
+    # z = W W^T dy, W p x m iid N(0, 1): E ms(z) / ms(dx) = m^2/p + m + (mu4/s^4 - 2) m / p with mu4 = 3
+    g = gen(m * 1000 + p)
+    dy = torch.randn(p, generator=g, dtype=D)
+    ratios = []
+    for _ in range(3000):
+        w = torch.randn(p, m, generator=g, dtype=D)
+        dx = w.T @ dy
+        z = w @ dx
+        ratios.append(((z ** 2).mean() / (dx ** 2).mean()).item())
+    assert np.mean(ratios) == pytest.approx(m * m / p + m + m / p, rel=0.1)
+    # the engine's exponents: the coherent part fan_in - fan_out/2 and the CLT part fan_in/2 (one width axis n; the
+    # ratio p/m is a constant and does not enter the exponent)
+    n = Mono.of(n=1)
+    coherent, clt = TRANSPOSE_REUSE_ACTION.exponent(sigma=Mono(), fan_in=n, fan_out=n, dx=Mono(), factor=Mono())
+    assert coherent == Mono.of(n=1) + Mono.of(n=Fraction(-1, 2))
+    assert clt == Mono.of(n=Fraction(1, 2))
+
+
+@pytest.mark.parametrize("d_out,d_in", [(3, 2), (2, 5), (4, 4)])
+def test_class_adjoint_identity_exact_general_program(d_out, d_in):
+    m = 7
+    g = gen(31 * d_out + d_in)
+    w = torch.randn(m * d_out, m * d_in, generator=g, dtype=D)
+    k = 1 / math.sqrt(m * d_in)                                  # the fused factor, used in both orientations
+    x_t = torch.tanh(torch.randn(m, d_in, generator=g, dtype=D))  # forward input: a nonlinear function of earlier blocks
+    forward = (k * (w @ x_t.reshape(-1))).reshape(m, d_out)       # x~ at the forward use (output side, dO channels)
+    y_in = torch.sin(torch.randn(m, d_out, generator=g, dtype=D)) # transposed input of the later use
+    backward = (k * (w.T @ y_in.reshape(-1))).reshape(m, d_in)    # y~ at the transposed use (input side, dI channels)
+    left = (backward * x_t).sum().item()
+    right = (y_in * forward).sum().item()
+    assert left == pytest.approx(right, rel=1e-10, abs=1e-12)
+
+
+def _gauss_expect(f) -> float:
+    nodes, weights = np.polynomial.hermite_e.hermegauss(80)
+    weights = weights / weights.sum()
+    return float(np.sum(weights * f(nodes)))
+
+
+@pytest.mark.parametrize("name,act,dact", [
+    ("identity", lambda x: x, lambda x: np.ones_like(x)),
+    ("tanh", np.tanh, lambda x: 1 - np.tanh(x) ** 2),
+    ("silu", lambda x: x / (1 + np.exp(-x)),
+     lambda x: (1 + np.exp(-x) + x * np.exp(-x)) / (1 + np.exp(-x)) ** 2),
+])
+@pytest.mark.parametrize("d", [1, 3])
+def test_class_zdot_expansion_activation(name, act, dact, d):
+    m, trials = 200, 300
+    g = gen(5 + d)
+    avgs = []
+    for _ in range(trials):
+        u = torch.randn(d * m, m, generator=g, dtype=D)
+        g1 = u @ torch.ones(m, dtype=D) / math.sqrt(m)
+        hidden = torch.from_numpy(act(g1.numpy()))
+        g2 = u.T @ hidden / math.sqrt(m)
+        avgs.append(g2.mean().item())
+    avgs = np.array(avgs)
+    stein = d * _gauss_expect(dact)
+    direct = d * _gauss_expect(lambda x: x * act(x))
+    assert stein == pytest.approx(direct, rel=1e-9)               # Stein: E[xi act] = E[act']
+    se = avgs.std(ddof=1) / math.sqrt(trials)
+    assert abs(avgs.mean() - stein) < 4 * se + 0.02 * abs(stein)   # finite-width bias O(1/m)
+    if name == "identity":
+        # the engine's coherent coefficient k² fan_in s² dy at W = U^T (fan_in m d), k² = 1/m: exactly d at every width
+        k2, fan_in, s2 = 1 / m, m * d, 1.0
+        assert k2 * fan_in * s2 == pytest.approx(d, rel=1e-12)
+        assert abs(avgs.mean() - d) < 4 * se
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# per-head attention at fixed head_dim
+
+
+def _one_head_samples(dh: int, tau: float, count: int, g: torch.Generator, groups: int = 1):
+    """Gaussian one-group rows: S = 2 positions, `groups` query heads per key head, all vectors iid N(0, I_dh)."""
+    q = torch.randn(count, groups, 2, dh, generator=g, dtype=D)
+    k = torch.randn(count, 2, dh, generator=g, dtype=D)
+    v = torch.randn(count, 2, dh, generator=g, dtype=D)
+    scores = torch.einsum("bhpc,bkc->bhpk", q, k) * tau
+    w = torch.softmax(scores[:, :, 1, :], dim=-1)[:, :, 0]            # position 1 attends to keys 0, 1 (causal: both)
+    return w, v
+
+
+def _head_weights(q, k, tau):
+    """Executed per-head attention weights: q, k (1, S, H, dh): causal softmax of the fixed-scale scores."""
+    return torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+
+
+@pytest.mark.parametrize("dh,tau", [(3, 1.5), (4, 0.7)])
+def test_attention_witness_matches_limit(dh, tau):
+    m = 4000
+    g = gen(11)
+    wq, wk, wv = (torch.randn(m * dh, m * dh, generator=g, dtype=D) for _ in range(3))
+    # deterministic orthogonal inputs x_p = sqrt(dh) e_p repeated in every block, linear factor 1/sqrt(m dh)
+    x = torch.zeros(2, m, dh, dtype=D)
+    for p in range(2):
+        x[p, :, p] = math.sqrt(dh)
+    x = x.reshape(2, m * dh)
+    q, k = (x @ w.T / math.sqrt(m * dh) for w in (wq, wk))
+    # per-head rows are iid N(0, 1)
+    rows = torch.cat([q.reshape(2, m, dh), k.reshape(2, m, dh)], 0).reshape(-1)
+    assert abs(rows.mean().item()) < 0.03 and rows.var().item() == pytest.approx(1.0, rel=0.03)
+    pw = _head_weights(q.reshape(1, 2, m, dh), k.reshape(1, 2, m, dh), tau)   # (1, S, S, m)
+    stat = (pw[0, 1, 0, :] - 0.5) ** 2
+    # the limit: one-head Gaussian expectation (Monte Carlo)
+    w_mc, _ = _one_head_samples(dh, tau, 400000, gen(12))
+    limit = ((w_mc[:, 0] - 0.5) ** 2).mean().item()
+    se = math.sqrt(stat.var().item() / m + ((w_mc[:, 0] - 0.5) ** 2).var().item() / 400000)
+    assert limit > 1e-3                                             # positive limit (attnWit_limit_pos)
+    assert abs(stat.mean().item() - limit) < 5 * se
+    # tau = 0: all weights are exactly uniform, the statistic and its limit vanish (so tau != 0 is needed)
+    pw0 = _head_weights(q.reshape(1, 2, m, dh), k.reshape(1, 2, m, dh), 0.0)
+    assert float(((pw0[0, 1, 0, :] - 0.5) ** 2).max()) < 1e-30
+
+
+def _random_stream_run(dh, m, tau, rho, g):
+    """Executed random-stream attention layer at init: x_0 = E_0 1/sqrt(m), x_1 = rho x_0 + sqrt(1 - rho^2) E_1 1/sqrt(m)
+    (embedding matrices on the constant 1: iid N(0, 1) coordinates), q_p = Q x_p / sqrt(m dh), k_p = K x_p / sqrt(m dh);
+    returns the head average of (w - 1/2)^2 (w: softmax weight of position 1 on key 0) and the empirical stream Gram."""
+    n = m * dh
+    ones = torch.ones(m, dtype=D)
+    x0 = torch.randn(n, m, generator=g, dtype=D) @ ones / math.sqrt(m)
+    x1 = rho * x0 + math.sqrt(1 - rho ** 2) * (torch.randn(n, m, generator=g, dtype=D) @ ones / math.sqrt(m))
+    x = torch.stack([x0, x1])                                             # (2, n)
+    wq = torch.randn(n, n, generator=g, dtype=D)
+    wk = torch.randn(n, n, generator=g, dtype=D)
+    q = (x @ wq.T / math.sqrt(n)).reshape(2, m, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(2, m, dh)
+    s = torch.einsum("mc,kmc->mk", q[1], k) * tau
+    w = torch.softmax(s, dim=-1)[:, 0]
+    return ((w - 0.5) ** 2), (x @ x.T / n)
+
+
+def _random_stream_limit(dh, tau, rho, count, g):
+    """The Gaussian limit: rows (q_0, q_1) and (k_0, k_1) are L zeta with the Cholesky factor of the kernel."""
+    c10, c11 = rho, math.sqrt(1 - rho ** 2)
+    zq = torch.randn(count, 2, dh, generator=g, dtype=D)
+    zk = torch.randn(count, 2, dh, generator=g, dtype=D)
+    q1 = c10 * zq[:, 0] + c11 * zq[:, 1]
+    k0, k1 = zk[:, 0], c10 * zk[:, 0] + c11 * zk[:, 1]
+    s = torch.stack([(q1 * k0).sum(-1), (q1 * k1).sum(-1)], dim=-1) * tau
+    w = torch.softmax(s, dim=-1)[:, 0]
+    return ((w - 0.5) ** 2)
+
+
+@pytest.mark.parametrize("rho", [0.0, 0.8])
+def test_random_stream_matches_limit(rho):
+    dh, m, tau = 3, 400, 1.5
+    g = gen(70 + int(10 * rho))
+    runs = [_random_stream_run(dh, m, tau, rho, g) for _ in range(12)]
+    stat = torch.cat([r[0] for r in runs])
+    gram = torch.stack([r[1] for r in runs]).mean(0)
+    assert gram[0, 1].item() == pytest.approx(rho, abs=0.05) and gram[0, 0].item() == pytest.approx(1.0, abs=0.05)
+    lim = _random_stream_limit(dh, tau, rho, 600000, gen(71))
+    # one run has m heads, but the runs share nothing: the 12 averages are independent
+    avgs = torch.stack([r[0].mean() for r in runs])
+    se = math.sqrt(avgs.var().item() / len(runs) + lim.var().item() / 600000)
+    assert abs(avgs.mean().item() - lim.mean().item()) < 5 * se
+    if rho == 0.0:
+        # the deterministic orthogonal stream (attnWit) has the same limit
+        w_mc, _ = _one_head_samples(dh, tau, 600000, gen(72))
+        det = ((w_mc[:, 0] - 0.5) ** 2)
+        assert abs(det.mean().item() - lim.mean().item()) < 5 * math.sqrt(2 * det.var().item() / 600000)
+    else:
+        lim0 = _random_stream_limit(dh, tau, 0.0, 600000, gen(73))
+        assert lim.mean().item() < 0.7 * lim0.mean().item()              # the limit depends on the kernel
+
+
+def _causal_heads(q, k, v, tau):
+    """Executed per-head causal attention on (S, H, dh) rows: o_p = sum_(j <= p) softmax_j(tau <q_p, k_j>) v_j."""
+    S = q.shape[0]
+    s = torch.einsum("phc,jhc->hpj", q, k) * tau
+    mask = torch.triu(torch.ones(S, S, dtype=torch.bool), diagonal=1)
+    w = torch.softmax(s.masked_fill(mask, float("-inf")), dim=-1)
+    return torch.einsum("hpj,jhc->phc", w, v)
+
+
+def _rg_run(xh, dh, m, tau, g, out=False):
+    """The random-stream layer of `Blocks.rgSpec`: e_c = E_c 1 / sqrt(n) (iid N(0, 1)), x_p = sum_c xh_pc e_c, fresh
+    W_Q, W_K, W_V (and W_O) with the fused factor 1/sqrt(n). Returns the per-head statistic cos(o_(S-1), 0) (values
+    included) or, with out=True, the per-head statistic cos(y_0,0 + y_(S-1),0) of the output rows and the output Gram."""
+    S, d = xh.shape
+    n = m * dh
+    ones = torch.ones(n, dtype=D)
+    e = torch.stack([torch.randn(n, n, generator=g, dtype=D) @ ones / math.sqrt(n) for _ in range(d)])   # (d, n)
+    x = xh @ e                                                                                              # (S, n)
+    q, k, v = ((x @ torch.randn(n, n, generator=g, dtype=D).T / math.sqrt(n)).reshape(S, m, dh) for _ in range(3))
+    o = _causal_heads(q, k, v, tau)                                                                         # (S, m, dh)
+    if not out:
+        return torch.cos(o[S - 1, :, 0])
+    of = o.reshape(S, n)
+    y = (of @ torch.randn(n, n, generator=g, dtype=D).T / math.sqrt(n)).reshape(S, m, dh)
+    return torch.cos(y[0, :, 0] + y[S - 1, :, 0]), of @ of.T / n
+
+
+def _rg_limit_rows(xh, dh, count, g):
+    """The limit rows: per (query / key / value, channel) the rows over the positions are xh zeta, zeta iid N(0, 1)."""
+    S, d = xh.shape
+    z = torch.randn(3, count, dh, d, generator=g, dtype=D)
+    rows = torch.einsum("pc,ahbc->ahpb", xh, z)                         # (3, count, S, dh)
+    return rows[0].permute(1, 0, 2), rows[1].permute(1, 0, 2), rows[2].permute(1, 0, 2)   # (S, count, dh)
+
+
+@pytest.mark.parametrize("kernel", ["singular", "general"])
+def test_random_stream_general_kernel(kernel):
+    """`block_random_stream_general` / `block_random_kernel`: S = 3 positions, a non-identity stream kernel (rank 2,
+    singular, or full rank), a statistic of the queries, keys AND values (cos of the attention output): the head average
+    of the real network matches E H(xh zeta), and differs from the identity-kernel value."""
+    dh, m, tau = 3, 300, 1.2
+    xh = torch.tensor([[1.0, 0.0], [0.6, 0.8], [-0.5, 0.9]], dtype=D) if kernel == "singular" else \
+        torch.tensor([[1.0, 0.0, 0.0], [0.7, 0.5, 0.0], [0.2, -0.6, 0.9]], dtype=D)
+    g = gen(81 if kernel == "singular" else 82)
+    runs = [_rg_run(xh, dh, m, tau, g) for _ in range(10)]
+    avgs = torch.stack([r.mean() for r in runs])
+    count = 400000
+    q, k, v = _rg_limit_rows(xh, dh, count, gen(83))
+    lim = torch.cos(_causal_heads(q, k, v, tau)[2, :, 0])
+    se = math.sqrt(avgs.var().item() / len(runs) + lim.var().item() / count)
+    assert abs(avgs.mean().item() - lim.mean().item()) < 5 * se
+    # the limit depends on the kernel: the identity kernel gives a different value
+    q0, k0, v0 = _rg_limit_rows(torch.eye(3, dtype=D), dh, count, gen(84))
+    lim0 = torch.cos(_causal_heads(q0, k0, v0, tau)[2, :, 0])
+    assert abs(lim.mean().item() - lim0.mean().item()) > 10 * math.sqrt((lim.var().item() + lim0.var().item()) / count)
+
+
+def test_random_out_matches_limit():
+    """`block_random_out`: the output rows y_p = W_O o_p of the random-stream layer (S = 3, singular kernel) are Gaussian
+    with the limit output kernel K_o: E cos(y_0 + y_2) = exp(-(K_00 + K_22 + 2 K_02) / 2), K_o the limit of the empirical
+    output Gram (estimated by the Gaussian limit rows)."""
+    dh, m, tau = 3, 300, 1.2
+    xh = torch.tensor([[1.0, 0.0], [0.6, 0.8], [-0.5, 0.9]], dtype=D)
+    g = gen(85)
+    runs = [_rg_run(xh, dh, m, tau, g, out=True) for _ in range(16)]
+    avgs = torch.stack([r[0].mean() for r in runs])
+    grams = torch.stack([r[1] for r in runs])
+    gram, gram_se = grams.mean(0), grams.std(0) / math.sqrt(len(runs))
+    count = 400000
+    q, k, v = _rg_limit_rows(xh, dh, count, gen(86))
+    o = _causal_heads(q, k, v, tau)                                     # (S, count, dh)
+    ko = torch.einsum("pnc,qnc->pq", o, o) / (count * dh)
+    assert ((gram - ko).abs() < 5 * gram_se + 0.01).all()             # G_o -> K_o
+    var = (ko[0, 0] + ko[2, 2] + 2 * ko[0, 2]).item()
+    assert abs(avgs.mean().item() - math.exp(-var / 2)) < 5 * math.sqrt(avgs.var().item() / len(runs))
+
+
+@pytest.mark.parametrize("gsz", [2, 3, 4])
+def test_gqa_shared_keys(gsz):
+    dh, m, tau = 4, 250, 1.5
+    n = m * gsz * dh
+    g = gen(21)
+    x = torch.randn(2, n, generator=g, dtype=D)                       # iid N(0, 1) stream vector of each position
+    wq = torch.randn(n, n, generator=g, dtype=D)
+    wk = torch.randn(n // gsz, n, generator=g, dtype=D)               # rectangular: one key head per group
+    q = (x @ wq.T / math.sqrt(n)).reshape(1, 2, m * gsz, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(1, 2, m, dh)
+    k = k.repeat_interleave(gsz, dim=2)                               # head j g + h reads key head j
+    pw = _head_weights(q, k, tau)[0, 1, 0, :].reshape(m, gsz)         # position 1, key 0, head h of group j
+    stat = ((pw[:, 0] - 0.5) ** 2) * ((pw[:, 1] - 0.5) ** 2)
+    w_mc, _ = _one_head_samples(dh, tau, 600000, gen(22), groups=gsz)
+    pair = ((w_mc[:, 0] - 0.5) ** 2) * ((w_mc[:, 1] - 0.5) ** 2)
+    single = ((w_mc[:, 0] - 0.5) ** 2).mean().item()
+    se = math.sqrt(stat.var().item() / m + pair.var().item() / 600000)
+    assert abs(stat.mean().item() - pair.mean().item()) < 5 * se
+    # heads sharing a key head are correlated: the pair expectation differs from the independent-heads value
+    sq = (w_mc[:, 0] - 0.5) ** 2
+    se_diff = math.sqrt(pair.var().item() / 600000 + (2 * single) ** 2 * sq.var().item() / 600000)
+    assert pair.mean().item() - single ** 2 > 10 * se_diff
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# MoE experts
+
+
+def test_moe_expert_average():
+    ds, df, m = 3, 5, 600
+    n, h = m * ds, m * df
+    g = gen(31)
+    x = torch.randn(n, generator=g, dtype=D)                               # the token's stream vector
+    router = torch.randn(m, n, generator=g, dtype=D) / math.sqrt(n)
+    up = torch.randn(h, n, generator=g, dtype=D) / math.sqrt(n)
+    down = torch.randn(n, h, generator=g, dtype=D) / math.sqrt(h)
+    r = router @ x                                                          # one scalar logit per expert
+    u = (up @ x).reshape(m, df)
+    hat = torch.sigmoid(r)[:, None] * torch.tanh(u)                         # gated expert hidden (smooth gate)
+    y = down @ hat.reshape(-1)                                              # dense down projection: sum over ALL experts
+    stat = (hat ** 2).sum(1)                                                # per-expert statistic, pseudo-Lipschitz
+    # one-expert Gaussian limit: r ~ N(0, 1), u ~ N(0, I_df) (the stream vector has ms 1)
+    rr = torch.randn(500000, generator=gen(32), dtype=D)
+    uu = torch.randn(500000, df, generator=gen(33), dtype=D)
+    lim = ((torch.sigmoid(rr)[:, None] * torch.tanh(uu)) ** 2).sum(1)
+    se = math.sqrt(stat.var().item() / m + lim.var().item() / 500000)
+    assert abs(stat.mean().item() - lim.mean().item()) < 5 * se
+    # the down projection reads every expert: ms(y) = ms(hidden) (down iid N(0, 1/h), ms of hat = mean over experts)
+    assert (y ** 2).mean().item() == pytest.approx((hat ** 2).mean().item() * 1.0, rel=0.15)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# the TP calculator with two dimension classes (MLP expansion 4, backprop transposes the rectangular matrices)
+
+
+def _expansion_mlp():
+    from tensor_engine import Graph
+    g = Graph()
+    d_in, d_model, d_ff, d_out = g.dim("in"), g.dim("d_model", width=1), g.dim("d_ff", width=1), g.dim("out")
+    h = g.input("x", d_in)
+    h = g.act(g.linear(h, d_model, "W_emb"), "relu", name="h0")
+    h = g.act(g.linear(h, d_ff, "W_up"), "relu", name="h1")           # d_ff = 4 d_model: a 4n x n matrix
+    h = g.act(g.linear(h, d_model, "W_down"), "relu", name="h2")      # n x 4n
+    g.loss(g.linear(h, d_out, "W_out"))
+    return g
+
+
+@pytest.mark.parametrize("opt, lr", [("sgd", 0.5), ("adam", 0.02)])
+def test_tp_limit_with_expansion_matches_finite_width(opt, lr):
+    """Two growing dimensions with a fixed ratio 4: the TP limit (`GaussianMatrix(rho)` for every use of every
+    rectangular matrix, forward and transposed) against finite-width training at width ratio 64."""
+    from tensor_engine import ADAM, SGD, derive_for, parameterize
+    from tensor_engine.tp.finite import finite_trace, rms
+    from tensor_engine.tp.program import LimitModel
+    optimizer = {"sgd": SGD, "adam": ADAM}[opt]
+    base = {"in": 8, "d_model": 8, "d_ff": 32, "out": 8}
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    g = _expansion_mlp()
+    d = derive_for(g, optimizer)
+    rules = parameterize(d, optimizer)
+    traces = [LimitModel(g, d, rules, optimizer, base, base_lr=lr, virtual=256, sample=1024, seed=s)
+              .train(tokens, targets, 2) for s in range(2)]
+    fins = [finite_trace(g, d, rules, optimizer, base, {"width": 64.0}, tokens, targets, 2, base_lr=lr, seed=s)
+            for s in range(3)]
+    for key in [("h0", 0), ("h1", 0), ("h2", 0), ("W_out", 0)]:
+        lim = math.sqrt(sum((t.values[2][key] - t.values[0][key]).value_rms(64) ** 2 for t in traces) / 2)
+        fin = math.sqrt(sum(rms(f["values"][2][key] - f["values"][0][key]) ** 2 for f in fins) / 3)
+        assert abs(fin / lim - 1) < 0.08, (key, fin, lim)
+
+
+def _mqa_run(dh, m, tau, g):
+    """Executed multi-query layer (the Lean witness): dense query matrix, ONE shared key readout (dh x m dh), two positions
+    with the orthogonal inputs sqrt(dh) e_p per block; returns the head average of (w - 1/2)^2 and the keys."""
+    n = m * dh
+    x = torch.zeros(2, m, dh, dtype=D)
+    for p in range(2):
+        x[p, :, p] = math.sqrt(dh)
+    x = x.reshape(2, n)
+    wq = torch.randn(n, n, generator=g, dtype=D)
+    wk = torch.randn(dh, n, generator=g, dtype=D)
+    q = (x @ wq.T / math.sqrt(n)).reshape(1, 2, m, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(1, 2, 1, dh).expand(1, 2, m, dh)       # the same keys for every head
+    w = _head_weights(q, k.contiguous(), tau)[0, 1, 0, :]
+    return ((w - 0.5) ** 2).mean().item(), k[0, :, 0, :]
+
+
+def _mqa_conditional_limit(keys, tau, count, g):
+    """E over one head's query row at fixed keys (Monte Carlo): the proved conditional limit."""
+    q = torch.randn(count, 2, keys.shape[1], generator=g, dtype=D)
+    s = torch.einsum("bc,kc->bk", q[:, 1], keys) * tau
+    w = torch.softmax(s, dim=-1)[:, 0]
+    return ((w - 0.5) ** 2).mean().item()
+
+
+def test_mqa_random_limit():
+    dh, m, tau = 3, 400, 1.5
+    g = gen(41)
+    avgs, limits = [], []
+    for _ in range(40):
+        avg, keys = _mqa_run(dh, m, tau, g)
+        avgs.append(avg)
+        limits.append(_mqa_conditional_limit(keys, tau, 200000, g))
+    avgs, limits = np.array(avgs), np.array(limits)
+    # (1) the executed average is the conditional limit at its own keys, at the Chebyshev scale 1/sqrt(m)
+    assert np.abs(avgs - limits).max() < 0.02
+    assert np.abs(avgs - limits).mean() < 0.01
+    # (2) the conditional limit varies with the keys by a Theta(1) amount: there is no deterministic limit
+    assert limits.std() > 0.02
+    assert avgs.std() > 0.02
+    assert avgs.std() == pytest.approx(limits.std(), rel=0.35)
+    # tau = 0: all weights exactly 1/2 whatever the keys
+    avg0, _ = _mqa_run(dh, m, 0.0, g)
+    assert avg0 < 1e-30
+
+
+@pytest.mark.parametrize("groups", [2, 4])
+def test_mqa_key_groups_random_limit(groups):
+    dh, per, tau = 3, 150, 1.5
+    m = groups * per
+    n = m * dh
+    g = gen(60 + groups)
+    x = torch.zeros(2, m, dh, dtype=D)
+    for p in range(2):
+        x[p, :, p] = math.sqrt(dh)
+    x = x.reshape(2, n)
+    avgs, limits = [], []
+    for _ in range(40):
+        wq = torch.randn(n, n, generator=g, dtype=D)
+        q = (x @ wq.T / math.sqrt(n)).reshape(1, 2, m, dh)
+        keys = []
+        for _grp in range(groups):
+            wk = torch.randn(dh, n, generator=g, dtype=D)
+            keys.append((x @ wk.T / math.sqrt(n)).reshape(2, dh))            # the key array of this group
+        kfull = torch.stack([kk for kk in keys for _ in range(per)], dim=1).reshape(1, 2, m, dh)   # head (grp, i)
+        w = _head_weights(q, kfull.contiguous(), tau)[0, 1, 0, :]
+        avgs.append(((w - 0.5) ** 2).mean().item())
+        limits.append(np.mean([_mqa_conditional_limit(kk, tau, 100000, g) for kk in keys]))
+    avgs, limits = np.array(avgs), np.array(limits)
+    assert np.abs(avgs - limits).max() < 0.025                               # the average of the conditional limits
+    assert limits.std() > 0.01 and avgs.std() > 0.01                         # still random for a fixed number of key heads
+    assert avgs.std() == pytest.approx(limits.std(), rel=0.4)
+    single = np.array([_mqa_conditional_limit(torch.randn(2, dh, generator=g, dtype=D), tau, 20000, g) for _ in range(120)])
+    assert limits.std() == pytest.approx(single.std() / math.sqrt(groups), rel=0.4)   # Var(h) / G
+
+
+@pytest.mark.parametrize("opt_name, lr", [("sgd", 0.5), ("adam", 0.02)])
+def test_engine_agrees_with_tp_when_heads_grow_at_fixed_head_dim(opt_name, lr):
+    """The engine's exponents for a transformer layer whose head COUNT grows (head_dim fixed: the regime of
+    `block_attention_heads`) against the TP limit's orders: every compared quantity agrees (no engine/limit
+    disagreement), including the softmax weights (spread over the keys, O(1) score range: SPREAD_ATTENTION)."""
+    from tensor_engine import ADAM, SGD, derive_for, parameterize
+    from tensor_engine.tp.compare import compare
+    from tests.tp_models import attention_graph
+    opt = {"sgd": SGD, "adam": ADAM}[opt_name]
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "ctx": 4}
+    g = torch.Generator().manual_seed(5)
+    tokens, targets = torch.randint(0, 16, (2, 4), generator=g), torch.randint(0, 16, (2, 4), generator=g)
+    graph = attention_graph(scale_heads=True)
+    d = derive_for(graph, opt)
+    rows = compare(graph, d, parameterize(d, opt), opt, base, tokens, targets, 1, base_depth=None, base_lr=lr,
+                   virtual=64, sample=256)
+    assert len(rows) >= 60
+    assert {r.verdict for r in rows} == {"agree"}
+    assert any(r.name == "probs" for r in rows)
+
+
+def _heads_forward(x, wq, wk, wv, wo, g, dh, tau):
+    """Executed forward of the Lean program `headsSpec`: x (S, n), n = m g dh; Q (n x n), K, V (n/g x n), O (n x n),
+    all with the fused factor 1/sqrt(n). Returns y (S, n)."""
+    n = x.shape[1]
+    m = n // (g * dh)
+    S = x.shape[0]
+    q = (x @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh)
+    k = (x @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
+    v = (x @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2)
+    p = torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+    o = torch_ops.attend(p, v)                                             # (1, S, m g, dh)
+    return o.reshape(S, n) @ wo.T / math.sqrt(n), (q, k, v)
+
+
+@pytest.mark.parametrize("g", [1, 2])
+def test_backward_program_is_the_gradient(g):
+    S, dh, m, tau = 3, 3, 4, 1.3
+    n = m * g * dh
+    gg = gen(60 + g)
+    x = torch.randn(S, n, generator=gg, dtype=D, requires_grad=True)
+    wq, wo = (torch.randn(n, n, generator=gg, dtype=D) for _ in range(2))
+    wk, wv = (torch.randn(n // g, n, generator=gg, dtype=D) for _ in range(2))
+    y, _ = _heads_forward(x, wq, wk, wv, wo, g, dh, tau)
+    (0.5 * (y ** 2).sum()).backward()                                      # autograd: the true gradient at the stream
+    # the program: dy = y; do = W_O^T y / sqrt(n) (instructions 5S + p); per-head backward ops (autograd of the head
+    # on its block, the executed ops of Ops/Attention.lean); W_Q^T dQ, W_K^T dK, W_V^T dV (instructions 6S.. 8S)
+    xd = x.detach()
+    qh = (xd @ wq.T / math.sqrt(n)).reshape(1, S, m * g, dh).requires_grad_(True)
+    kh = (xd @ wk.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
+    vh = (xd @ wv.T / math.sqrt(n)).reshape(1, S, m, dh).repeat_interleave(g, dim=2).detach().requires_grad_(True)
+    o = torch_ops.attend(torch_ops.causal_softmax(torch_ops.contract(qh, kh, 1, factor=tau)), vh)
+    yd = o.reshape(S, n) @ wo.T / math.sqrt(n)
+    do = yd.detach() @ wo / math.sqrt(n)                                   # W_O transposed on its own output
+    dq, dk, dv = torch.autograd.grad(o, (qh, kh, vh), grad_outputs=do.reshape(1, S, m * g, dh))
+    dk = dk.reshape(1, S, m, g, dh).sum(3)                                 # the g heads sharing a key head
+    dv = dv.reshape(1, S, m, g, dh).sum(3)
+    dx = (dq.reshape(S, n) @ wq + dk.reshape(S, n // g) @ wk + dv.reshape(S, n // g) @ wv) / math.sqrt(n)
+    assert torch.allclose(dx, x.grad, rtol=1e-9, atol=1e-10)
+
+
+def _backward_stat(g, dh, m, tau, gg):
+    S = 2
+    n = m * g * dh
+    x = torch.randn(S, n, generator=gg, dtype=D)
+    wq, wo = (torch.randn(n, n, generator=gg, dtype=D) for _ in range(2))
+    wk, wv = (torch.randn(n // g, n, generator=gg, dtype=D) for _ in range(2))
+    xr = x.clone().requires_grad_(True)
+    y, _ = _heads_forward(xr, wq, wk, wv, wo, g, dh, tau)
+    (0.5 * (y ** 2).sum()).backward()
+    return (xr.grad ** 2).mean().item(), (y ** 2).mean().item()
+
+
+def test_backward_head_average_converges():
+    """Mean square of the gradient at the stream (a head average of a quadratic backward statistic) over m heads:
+    its spread across draws shrinks like 1/sqrt(m) (a deterministic limit), consistent with `block_attention_backward`."""
+    dh, tau = 3, 1.0
+    spreads, means = [], []
+    for m in (8, 128, 512):
+        vals = np.array([_backward_stat(1, dh, m, tau, gen(100 * m + i))[0] for i in range(24)])
+        spreads.append(vals.std() / vals.mean())
+        means.append(vals.mean())
+    assert spreads[2] < 0.3 * spreads[0]
+    assert spreads[2] < 0.15
+    assert means[2] == pytest.approx(means[1], rel=0.2)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# training at fixed head_dim: T SGD steps of one attention layer as a block program (block_train_limit)
+
+
+def _executed_training(S, dh, m, tau, eta, ys, T, gen_, stream=None):
+    """Dense executed network (float64, torch autograd): stream x_p (frozen, iid N(0, 1) via E_p applied to the constant 1
+    unless `stream` is given), q = Q x / sqrt(n) etc. with iid N(0, 1) W_Q, W_K, W_V, W_O, per-head causal softmax of the
+    scores tau q.k, y_p = W_O o_p / sqrt(n), readout f_p = <1, y_p> / n, loss sum_p (f_p - ys_p)^2 / 2, SGD with learning
+    rate eta n on the parameters. Returns the stream, the initial weights and, per step t = 0..T, f_t, the effective
+    q, k, v at the stream and the readout-adjoint vector u_t = W_O,t^T 1 / sqrt(n) (via autograd-free linear algebra)."""
+    n = m * dh
+    if stream is None:
+        e = torch.randn(S, n, m, generator=gen_, dtype=D)
+        x = e.sum(-1) / math.sqrt(m)
+    else:
+        x = stream
+    w = [torch.randn(n, n, generator=gen_, dtype=D).requires_grad_(True) for _ in range(4)]   # Q, K, V, O
+    w0 = [t.detach().clone() for t in w]
+    r = torch.ones(n, dtype=D)
+    out = []
+    for t in range(T + 1):
+        q = (x @ w[0].T / math.sqrt(n)).reshape(1, S, m, dh)
+        k = (x @ w[1].T / math.sqrt(n)).reshape(1, S, m, dh)
+        v = (x @ w[2].T / math.sqrt(n)).reshape(1, S, m, dh)
+        p = torch_ops.causal_softmax(torch_ops.contract(q, k, 1, factor=tau))
+        o = torch_ops.attend(p, v).reshape(S, n)
+        y = o @ w[3].T / math.sqrt(n)
+        f = y @ r / n
+        loss = 0.5 * ((f - ys) ** 2).sum()
+        u = (w[3].T @ r / math.sqrt(n)).detach()
+        out.append(dict(f=f.detach().clone(), q=q.detach().clone(), k=k.detach().clone(), v=v.detach().clone(),
+                        u=u, o=o.detach().clone().reshape(S, m, dh)))
+        grads = torch.autograd.grad(loss, w)
+        with torch.no_grad():
+            for wi, gi in zip(w, grads):
+                wi -= eta * n * gi
+    return x, w0, out
+
+
+def _program_training(x, w0, S, dh, m, tau, eta, ys, T):
+    """The block program of `Blocks.trainSpec` / `Blocks.stateAt`: the initial vectors are the base rows (stream x, Q x, K x,
+    V x, W_O^T r), the moments are block averages (stream Gram G, outputs f_t = <u_t, o_t,p>_n), and every step is the
+    recursion of `stateAt` (the per-head backward is autograd of the head ops on the block, cotangent l_p u)."""
+    n = m * dh
+    q = (x @ w0[0].T / math.sqrt(n)).reshape(S, m, dh)
+    k = (x @ w0[1].T / math.sqrt(n)).reshape(S, m, dh)
+    v = (x @ w0[2].T / math.sqrt(n)).reshape(S, m, dh)
+    u = (w0[3].T @ torch.ones(n, dtype=D) / math.sqrt(n)).reshape(m, dh)
+    xb = x.reshape(S, m, dh)
+    G = torch.einsum("pjc,qjc->pq", xb, xb) / n                                  # block moment: avg_j (1/dh) sum_c x_p x_q
+    res = []
+    for t in range(T + 1):
+        qq, kk, vv = q.clone().requires_grad_(True), k.clone().requires_grad_(True), v.clone().requires_grad_(True)
+        pr = torch_ops.causal_softmax(torch_ops.contract(qq[None].transpose(1, 1), kk[None], 1, factor=tau))
+        o = torch_ops.attend(pr, vv[None])[0]                                      # (S, m, dh)
+        f = torch.einsum("jc,pjc->p", u, o) / n                                    # <u, o_p>_n
+        res.append(dict(f=f.detach().clone(), q=q.clone(), k=k.clone(), v=v.clone(), u=u.clone().reshape(-1)))
+        lam = f - ys
+        go = lam[:, None, None] * u[None]
+        gq, gk, gv = torch.autograd.grad(o, (qq, kk, vv), grad_outputs=go)
+        q = q - eta * torch.einsum("pjc,pq->qjc", gq, G)
+        k = k - eta * torch.einsum("pjc,pq->qjc", gk, G)
+        v = v - eta * torch.einsum("pjc,pq->qjc", gv, G)
+        u = u - eta * torch.einsum("p,pjc->jc", lam, o.detach())
+    return res
+
+
+@pytest.mark.parametrize("S,dh,m,T", [(3, 2, 5, 3), (2, 3, 4, 2)])
+def test_training_program_is_executed_sgd(S, dh, m, T):
+    """The block program (moment-free base rows + moment recursion) reproduces the executed dense SGD run EXACTLY at finite
+    width: outputs f_t, effective q, k, v at the stream and u_t = W_O,t^T r, for every step (torch autograd SGD, learning
+    rate eta n; the adjoint identity f = <u, o> and the outer-product updates are exact)."""
+    g = gen(70 + S)
+    tau, eta = 1.3, 0.6
+    ys = torch.tensor([0.7, -0.4, 1.1][:S], dtype=D)
+    x, w0, ex = _executed_training(S, dh, m, tau, eta, ys, T, g)
+    pr = _program_training(x, w0, S, dh, m, tau, eta, ys, T)
+    for t in range(T + 1):
+        assert torch.allclose(pr[t]["f"], ex[t]["f"], rtol=1e-9, atol=1e-11), (t, pr[t]["f"], ex[t]["f"])
+        assert torch.allclose(pr[t]["q"].reshape(1, S, m, dh), ex[t]["q"], rtol=1e-9, atol=1e-11)
+        assert torch.allclose(pr[t]["k"].reshape(1, S, m, dh), ex[t]["k"], rtol=1e-9, atol=1e-11)
+        assert torch.allclose(pr[t]["v"].reshape(1, S, m, dh), ex[t]["v"], rtol=1e-9, atol=1e-11)
+        assert torch.allclose(pr[t]["u"], ex[t]["u"], rtol=1e-9, atol=1e-10)
+    # training changes the attention at Theta(1): after one step the scores differ from the initial ones
+    assert (pr[1]["q"] - pr[0]["q"]).abs().max() > 1e-3
+
+
+def test_training_limit_numeric_and_nondegenerate():
+    """The witness (deterministic orthogonal stream, G = I): the head average of the squared one-step change of the last
+    position's value channel 0 equals its Gaussian-expectation limit (`Blocks.twit_step_positive`, positive for eta != 0
+    and a nonzero loss gradient): finite-width average vs Monte Carlo of the limit with iid N(0, 1) rows."""
+    S, dh, tau, eta, T = 2, 3, 1.0, 0.8, 0
+    ys = torch.tensor([0.9, -0.6], dtype=D)
+    g = gen(81)
+    vals = []
+    for _ in range(6):
+        m = 600
+        n = m * dh
+        x = torch.zeros(S, m, dh, dtype=D)
+        for p in range(S):
+            x[p, :, p] = math.sqrt(dh)
+        x = x.reshape(S, n)
+        xs, w0, ex = _executed_training(S, dh, m, tau, eta, ys, 1, g, stream=x)
+        vals.append(((ex[1]["v"][0, S - 1, :, 0] - ex[0]["v"][0, S - 1, :, 0]) ** 2).mean().item())
+    # Monte Carlo of the limit: rows iid N(0, 1); f*_p = E <u, o_p>_n = 0 for independent u
+    N = 200000
+    rq, rk, rv_ = (torch.randn(N, S, dh, generator=gen(5 + i), dtype=D) for i in range(3))
+    ru = torch.randn(N, dh, generator=gen(9), dtype=D)
+    s = torch.einsum("npc,nqc->npq", rq, rk) * tau
+    mask = torch.ones(S, S, dtype=torch.bool).tril()
+    pm = torch.softmax(s.masked_fill(~mask, float("-inf")), dim=-1)
+    ell = 0.0 - ys                                                              # f* = 0
+    go = ell[None, :, None] * ru[:, None, :]
+    gv = torch.einsum("npc,npq->nqc", go, pm)                                   # headDV
+    lim = ((eta * gv[:, S - 1, 0]) ** 2).mean().item()
+    assert lim > 1e-3
+    assert np.mean(vals) == pytest.approx(lim, rel=0.2)
+
+
+def test_training_witness_attention_moves():
+    """`Blocks.twit_attn_positive`: on the witness (deterministic orthogonal stream), one SGD step moves the attention weight
+    of the last query on key 0 by Theta(1): the finite-width head average of (w1 - w0)^2 matches the Monte Carlo of its
+    limit (rows iid N(0, 1), f* = 0 so lambda = -y*), which is clearly positive; and the probe formula of
+    `Blocks.twAttnStat_at` (queries 0, k_0 = v_0 = u = e_0: delta = eta tau^2 y* (S-1)/S^2) is checked on the executed ops."""
+    S, dh, tau, eta = 3, 3, 1.2, 0.9
+    ys = torch.tensor([0.4, -0.7, 1.1], dtype=D)
+    g = gen(83)
+    vals = []
+    for _ in range(5):
+        m = 500
+        n = m * dh
+        x = torch.zeros(S, m, dh, dtype=D)
+        for p in range(S):
+            x[p, :, p] = math.sqrt(dh)
+        x = x.reshape(S, n)
+        _, _, ex = _executed_training(S, dh, m, tau, eta, ys, 1, g, stream=x)
+
+        def last_w(st):
+            sc = torch.einsum("jc,kjc->jk", st["q"][0, S - 1], st["k"][0]) * tau
+            return torch.softmax(sc, dim=-1)[:, 0]
+        vals.append(((last_w(ex[1]) - last_w(ex[0])) ** 2).mean().item())
+    N = 100000
+    rows = {nm: torch.randn(N, S, dh, generator=gen(20 + i), dtype=D) for i, nm in enumerate("qkv")}
+    ru = torch.randn(N, dh, generator=gen(24), dtype=D)
+    mask = torch.ones(S, S, dtype=torch.bool).tril()
+
+    def head(q, k, v):
+        sc = torch.einsum("npc,nqc->npq", q, k) * tau
+        pm = torch.softmax(sc.masked_fill(~mask, float("-inf")), dim=-1)
+        return torch.einsum("npq,nqc->npc", pm, v), pm
+    q0, k0, v0 = (rows[c].clone().requires_grad_(True) for c in "qkv")
+    o, pm0 = head(q0, k0, v0)
+    go = (0.0 - ys)[None, :, None] * ru[:, None, :]
+    gq, gk, gv = torch.autograd.grad(o, (q0, k0, v0), grad_outputs=go)
+    q1, k1 = rows["q"] - eta * gq, rows["k"] - eta * gk                       # identity stream Gram
+    w1 = torch.softmax(torch.einsum("nc,nqc->nq", q1[:, S - 1], k1) * tau, dim=-1)[:, 0]
+    lim = ((w1 - pm0[:, S - 1, 0].detach()) ** 2).mean().item()
+    assert lim > 1e-3
+    assert np.mean(vals) == pytest.approx(lim, rel=0.2)
+    # the probe point of `twAttnStat_at`
+    q = torch.zeros(1, S, dh, dtype=D, requires_grad=True)
+    k = torch.zeros(1, S, dh, dtype=D)
+    k[0, 0, 0] = 1.0
+    k.requires_grad_(True)
+    v = torch.zeros(1, S, dh, dtype=D)
+    v[0, 0, 0] = 1.0
+    v.requires_grad_(True)
+    u = torch.zeros(dh, dtype=D)
+    u[0] = 1.0
+    o, _ = head(q, k, v)
+    gq, gk, _ = torch.autograd.grad(o, (q, k, v), grad_outputs=(0.0 - ys)[None, :, None] * u[None, None, :])
+    q1, k1 = q - eta * gq, k - eta * gk
+    w1 = torch.softmax(torch.einsum("c,qc->q", q1[0, S - 1], k1[0]) * tau, dim=-1)[0].item()
+    delta = eta * tau ** 2 * ys[S - 1].item() * (S - 1) / S ** 2
+    assert w1 == pytest.approx(math.exp(delta) / (math.exp(delta) + S - 1), rel=1e-12)
+    assert torch.allclose(k1, k)                                               # zero queries: the keys do not move
+
+
+def _head_np(q, k, v, tau, S):
+    """One head per block: q, k, v of shape (S, m, dh) -> output (S, m, dh) (executed causal softmax attention)."""
+    sc = torch.einsum("pjc,qjc->jpq", q, k) * tau
+    mask = torch.ones(S, S, dtype=torch.bool).tril()
+    pm = torch.softmax(sc.masked_fill(~mask, float("-inf")), dim=-1)
+    return torch.einsum("jpq,qjc->pjc", pm, v)
+
+
+@pytest.mark.parametrize("S,dh,m", [(2, 2, 5), (3, 2, 4)])
+def test_train_all_one_program_is_executed_step(S, dh, m):
+    """`block_train_all_one`: one SGD step with EVERY parameter trained (embeddings E_p and readout R on the basis input,
+    W_Q, W_K, W_V, W_O; learning rate eta n, torch autograd) equals the program's state formulas (`Blocks.aSt1`): the
+    stream step as lambda_p A_p + sum_p'' lambda_p'' (B + C) of transposed uses on moment-free per-head vectors, the
+    projections of those sources, the cross Gram G01 and u1 = u - eta sum lambda W_O^T y / sqrt(n) - eta <r, r1>_n sum
+    lambda o, to 1e-9 at finite width."""
+    g = gen(90 + S)
+    tau, eta = 1.1, 0.7
+    ys = torch.tensor([0.5, -0.8, 0.3][:S], dtype=D)
+    n = m * dh
+    b = torch.zeros(m, dh, dtype=D)
+    b[:, 0] = math.sqrt(dh)
+    b = b.reshape(n)
+    E = [torch.randn(n, n, generator=g, dtype=D).requires_grad_(True) for _ in range(S)]
+    R, Q, K, V, O = (torch.randn(n, n, generator=g, dtype=D).requires_grad_(True) for _ in range(5))
+    params = E + [R, Q, K, V, O]
+    init = [t.detach().clone() for t in params]
+
+    def forward(E, R, Q, K, V, O):
+        x = torch.stack([e @ b for e in E]) / math.sqrt(n)
+        r = R @ b / math.sqrt(n)
+        q, k, v = (x @ W.T / math.sqrt(n) for W in (Q, K, V))
+        o = _head_np(q.reshape(S, m, dh), k.reshape(S, m, dh), v.reshape(S, m, dh), tau, S).reshape(S, n)
+        y = o @ O.T / math.sqrt(n)
+        f = y @ r / n
+        return x, r, q, k, v, o, y, f
+    x, r, q, k, v, o, y, f = forward(E, R, Q, K, V, O)
+    loss = 0.5 * ((f - ys) ** 2).sum()
+    grads = torch.autograd.grad(loss, params)
+    with torch.no_grad():
+        new = [t - eta * n * gr for t, gr in zip(params, grads)]
+        E1, (R1, Q1, K1, V1, O1) = new[:S], new[S:]
+        x1, r1, q1, k1, v1, _, _, _ = forward(E1, R1, Q1, K1, V1, O1)
+        u1 = O1.T @ r1 / math.sqrt(n)
+    # the program
+    with torch.no_grad():
+        Q0, K0, V0, O0 = init[S + 1:]
+        lam = (f - ys).detach()
+        u = (O0.T @ r.detach() / math.sqrt(n)).reshape(m, dh)
+    qb, kb, vb = (t.detach().reshape(S, m, dh).clone().requires_grad_(True) for t in (q, k, v))
+    ob = _head_np(qb, kb, vb, tau, S)
+    hq = torch.autograd.grad(ob, qb, grad_outputs=u[None].expand(S, m, dh), retain_graph=True)[0]
+    hk, hv = [], []
+    for pp in range(S):
+        go = torch.zeros(S, m, dh, dtype=D)
+        go[pp] = u
+        dk, dv = torch.autograd.grad(ob, (kb, vb), grad_outputs=go, retain_graph=True)
+        hk.append(dk)
+        hv.append(dv)
+    with torch.no_grad():
+        A = hq.reshape(S, n) @ Q0 / math.sqrt(n)                                  # W_Q^T hq_p / sqrt(n)
+        B = [hk[pp].reshape(S, n) @ K0 / math.sqrt(n) for pp in range(S)]
+        C = [hv[pp].reshape(S, n) @ V0 / math.sqrt(n) for pp in range(S)]
+
+        def comb(Ap, Bp, Cp):
+            return lam[:, None] * Ap + sum(lam[pp] * (Bp[pp] + Cp[pp]) for pp in range(S))
+        x0 = x.detach()
+        x1f = x0 - eta * comb(A, B, C)
+        G01 = x0 @ x1f.T / n                                                         # G01[p', p] = <x_p', x1_p>_n
+        gq = lam[:, None] * hq.reshape(S, n)
+        gk = sum(lam[pp] * hk[pp].reshape(S, n) for pp in range(S))
+        gv = sum(lam[pp] * hv[pp].reshape(S, n) for pp in range(S))
+        outs = []
+        for W, gz, z0 in ((Q0, gq, q), (K0, gk, k), (V0, gv, v)):
+            proj = comb(A @ W.T / math.sqrt(n), [Bp @ W.T / math.sqrt(n) for Bp in B],
+                        [Cp @ W.T / math.sqrt(n) for Cp in C])
+            outs.append(z0.detach() - eta * proj - eta * G01.T @ gz)
+        rr1 = (r.detach() @ r.detach()) / n - eta * (lam * f.detach()).sum()
+        oty = y.detach() @ O0 / math.sqrt(n)                                       # W_O^T y_p / sqrt(n)
+        u1f = u.reshape(n) - eta * (lam[:, None] * oty).sum(0) - eta * rr1 * (lam[:, None] * o.detach()).sum(0)
+    assert torch.allclose(x1f, x1, rtol=1e-9, atol=1e-10)
+    for out, ex in zip(outs, (q1, k1, v1)):
+        assert torch.allclose(out, ex, rtol=1e-9, atol=1e-10)
+    assert torch.allclose(u1f, u1, rtol=1e-9, atol=1e-10)
+    assert (x1 - x0).abs().max() > 1e-3 and (u1 - u.reshape(n)).abs().max() > 1e-3   # the step moves stream and readout
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# audit: the engine's unit-scaling attention constants at fixed head_dim
+
+
+@pytest.mark.parametrize("dh, tol", [(2, 0.07), (8, 0.03), (64, 0.01)])
+def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
+    """`constants.attend_moments` models the scores of a unit-scaled head as iid N(0, score_rms^2) over the keys (it does NOT
+    assume uniform attention: the weights are the softmax of O(1) scores). At fixed head_dim the true scores are
+    s_k = q.k_k / sqrt(dh), iid over keys only given q (a scale mixture, excess kurtosis 6/dh): the constants E sum_k p_k^2
+    differ from the engine's by a relative error that is O(1/dh) (here <= 5% at dh = 2, < 1% at dh = 64), so they are
+    consistent with the block limit's Gaussian-bilinear weights up to that approximation, and exact as dh -> infinity."""
+    from tensor_engine.constants import _mean_sum_p2
+    rng = np.random.default_rng(1)
+    for keys in (2, 4):
+        N = 150000
+        q = rng.standard_normal((N, dh))
+        k = rng.standard_normal((N, keys, dh))
+        s = np.einsum("nd,nkd->nk", q, k) / math.sqrt(dh)
+        p = np.exp(s - s.max(1, keepdims=True))
+        p /= p.sum(1, keepdims=True)
+        true = (p ** 2).sum(1).mean()
+        eng = _mean_sum_p2(keys, 1.0, samples=150000)
+        assert abs(true / eng - 1) < tol, (dh, keys, true, eng)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# MoE: gate normalised by a moment (growing number of experts) and softmax gates over a fixed group of N experts per block
+
+
+def _moe_executed(ds, df, m, gen_, gate, act):
+    """Executed MoE layer of `Blocks.moeSpec`: stream x (iid N(0, 1)), router logit r_j (one per expert block), hidden
+    u_(j, c), y = W_down (gate(r) act(u)) with the fused factors 1/sqrt(fan-in); returns r (m,), u (m, df), y (m, ds)."""
+    n = m * ds
+    x = torch.randn(n, m, generator=gen_, dtype=D).sum(-1) / math.sqrt(m)
+    router = torch.randn(m, n, generator=gen_, dtype=D)
+    up = torch.randn(m * df, n, generator=gen_, dtype=D)
+    down = torch.randn(n, m * df, generator=gen_, dtype=D)
+    r = router @ x / math.sqrt(n)
+    u = (up @ x / math.sqrt(n)).reshape(m, df)
+    h = gate(r)[:, None] * act(u)
+    y = (down @ h.reshape(-1) / math.sqrt(m * df)).reshape(m, ds)
+    return r, u, y
+
+
+def test_moe_normalised_gate_energy():
+    """Gates normalised by their mean (sigmoid gates divided by their sum, a moment): the head average of the normalised output
+    energy (y_c / M)^2 tends to A* / M*^2 (`Blocks.moe_norm_energy`), with A* = E[gate(r)^2] E[act(u)^2] and M* = E gate(r)
+    for iid N(0, 1) r, u (the limit row of the unit-variance stream)."""
+    ds, df = 2, 3
+    gate, act = torch.sigmoid, torch.tanh
+    vals = []
+    for s in range(6):
+        r, u, y = _moe_executed(ds, df, 1500, gen(90 + s), gate, act)
+        vals.append(((y[:, 0] ** 2).mean() / gate(r).mean() ** 2).item())
+    z = torch.randn(400000, generator=gen(91), dtype=D)
+    w = torch.randn(400000, generator=gen(92), dtype=D)
+    lim = (gate(z) ** 2).mean() * (act(w) ** 2).mean() / gate(z).mean() ** 2
+    assert np.mean(vals) == pytest.approx(lim.item(), rel=0.1)
+    assert np.std(vals) / np.mean(vals) < 0.2
+
+
+def test_moe_group_softmax_gate_average():
+    """Softmax gates over a fixed number N of experts per block (`Blocks.moeGroupSpec`): the executed average over m groups of
+    a per-group statistic equals the one-group Gaussian expectation (here E sum_e softmax_e(r)^2 over iid N(0, 1) logits)."""
+    N, ds, m = 3, 2, 4000
+    n = m * ds
+    g = gen(95)
+    x = torch.randn(n, m, generator=g, dtype=D).sum(-1) / math.sqrt(m)
+    router = torch.randn(m * N, n, generator=g, dtype=D)
+    r = (router @ x / math.sqrt(n)).reshape(m, N)
+    stat = (torch.softmax(r, dim=-1) ** 2).sum(-1)
+    z = torch.randn(300000, N, generator=gen(96), dtype=D)
+    lim = (torch.softmax(z, dim=-1) ** 2).sum(-1)
+    se = math.sqrt(stat.var().item() / m + lim.var().item() / 300000)
+    assert abs(stat.mean().item() - lim.mean().item()) < 5 * se
