@@ -143,6 +143,35 @@ def test_attnres_limit():
                    at_least=8)
 
 
+@pytest.mark.parametrize("case", ["attnres", "moe", "delta_rule"])
+def test_gradients_match_finite_width(case):
+    """The backward pass of the limit through depth reads, a top-k route and the unrolled delta rule: every converged
+    gradient tensor (RMS over its entries) at r = 16 times the base, with eight particles per base unit so that the sums
+    over growing dims are rescaled, against finite width (mean of four seeds)."""
+    if case == "attnres":
+        from tensor_engine.primitives.depth_read import attnres_graph
+        tokens, targets, _ = data(positions=6)
+        graph, base = attnres_graph(layers=1), {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+        extra = {"base_depth": {"stack": 2}, "other": {"depth": 1.0}}
+    elif case == "moe":
+        from tensor_engine.primitives.route import moe_block
+        tokens, targets, _ = data(positions=8)
+        graph = moe_block("sqrt_softplus", shared_act="softplus")
+        base, extra = {"vocab": 16, "d_model": 16, "ff": 16, "experts": 4, "topk": 2, "shared_ff": 16}, {}
+    else:
+        from tensor_engine.primitives.delta_rule import conformance_graph
+        tokens, targets, inputs = data(positions=6, dense=8)
+        graph, extra = conformance_graph(), {"inputs": inputs}
+        base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 8}
+    cmp = limit_vs_finite(graph, ADAM, base, tokens, targets, 1, ratios=(16,), virtual=8, limit_seeds=3, finite_seeds=4,
+                          gradients=True, **extra)
+    errors = [(k[1][0], round(e, 3), round(t + 0.1, 3)) for k, e, t in cmp.errors(16)
+              if k[1][0].startswith("grad") and abs(e) > t + 0.1]
+    assert errors == []
+    # (the routed block has two gradient tensors that have converged at this ratio, the others three or more)
+    assert len([1 for k, *_ in cmp.errors(16) if k[1][0].startswith("grad")]) >= (2 if case == "moe" else 3)
+
+
 def test_lerp_and_offset_limits():
     """A learned per-channel interpolation (random weight, bilinear against the difference) and a fixed offset."""
     tokens, targets, _ = data(positions=6)
