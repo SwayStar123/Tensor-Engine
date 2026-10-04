@@ -134,8 +134,23 @@ class Tape:
         return g
 
     def _rescale_broadcast(self, gs: Series, out: Node, inp: Node) -> Series:
-        coef, power = self.layout.sum_factor(_broadcast_dims(out.axes, inp.axes))
-        return gs if power == 0 and coef == 1.0 else gs.scale(coef, power)
+        return self._summed(gs, _broadcast_dims(out.axes, inp.axes))
+
+    def _summed(self, gs: Series, dims) -> Series:
+        """``gs``, a sum over the particles of ``dims``, as the true sum over their n = base r coordinates: a growing dim
+        is a law of large numbers (base * mean, one power of r) for an even order, and for an order that is odd under
+        some source (exactly zero mean in the limit) its CLT fluctuation sqrt(n) x rms, a random variable of the limit
+        (the particles' sum scaled by sqrt(base / V) is the same Gaussian in law)."""
+        coef, power = self.layout.sum_factor(dims)
+        if power == 0 and coef == 1.0:
+            return gs
+        out = Series()
+        for e, t in gs.terms.items():
+            if odd_product(t.parity, {}):
+                out.add_term(e + Fraction(power, 2), t.coef * math.sqrt(coef), par_generic(t.parity))
+            else:
+                out.add_term(e + power, t.coef * coef, t.parity)
+        return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
     def add(self, a: Node, b: Node, name: str = "") -> Node:
@@ -156,15 +171,16 @@ class Tape:
         node = Node(x.value.times(s), x.axes, x.shape, name)
         return self.record(node, [x], lambda g: [g.times(s)])
 
-    def linear_map(self, x: Node, fn, axes: tuple, name: str = "") -> Node:
-        """A fixed linear map of the arrays (reshape, rope, ...)."""
+    def linear_map(self, x: Node, fn, axes: tuple, name: str = "", sums: tuple = ()) -> Node:
+        """A fixed linear map of the arrays (reshape, rope, ...). ``sums``: the dims whose coordinates the map copies x
+        into (new axes of copies), which its gradient sums over (`_summed`)."""
         out = x.value.map(fn)
         shape = tuple(fn(x.zeros(self.dtype)).shape)
         node = Node(out, axes, shape, name)
 
         def vjp(g: Series):
             _, back = torch.func.vjp(fn, x.zeros(self.dtype))
-            return [g.map(lambda c: back(c)[0])]
+            return [self._summed(g.map(lambda c: back(c)[0]), sums)]
         return self.record(node, [x], vjp)
 
     def detach(self, x: Node, name: str = "") -> Node:

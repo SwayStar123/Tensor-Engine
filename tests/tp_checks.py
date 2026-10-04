@@ -77,11 +77,12 @@ class Comparison:
 def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *, ratios=(8, 32), inputs=None,
                     base_depth=None, other=None, lr: float = 0.02, virtual: int = 32, sample: int = 256,
                     limit_seeds: int = 2, finite_seeds: int = 3, eps: float | None = None, derivation=None,
-                    **limit_kwargs) -> Comparison:
+                    gradients: bool = False, **limit_kwargs) -> Comparison:
     """Train ``graph`` under the engine's rules for ``optimizer`` in the limit (``limit_seeds`` samples of
     ``virtual`` particles per base unit) and at the widths ``ratios`` (``finite_seeds`` each); ``other``: ratios of the
     other axes (depth, ...) in both. ``eps``: Adam's base damping in both (default none: with the engine's eps an
-    exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches)."""
+    exponent where eps dominates the gradient makes the limit asymptotic only beyond any width a finite run reaches).
+    ``gradients``: also compare each tensor's loss gradient (rows named ``"grad <tensor>"``)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     traces = [LimitModel(graph, d, rules, optimizer, base, base_depth, other, base_lr=lr, virtual=virtual,
@@ -103,6 +104,18 @@ def limit_vs_finite(graph, optimizer, base: dict, tokens, targets, steps: int, *
                 row["lim"][r] = math.sqrt(sum(rms ** 2 for rms, _ in lims) / limit_seeds)
                 row["n"] = lims[0][1]
                 row["fin"][r] = math.sqrt(sum(visible_rms(f["values"][t][key])[0] ** 2 for f in fins) / finite_seeds)
+                row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
+                    not s.is_zero for s in series)
+        for t in range(steps if gradients else 0):
+            for key in fins[0]["grads"][t]:
+                if key not in traces[0].grads[t]:
+                    continue
+                series = [tr.grads[t][key] for tr in traces]
+                lims = [visible_rms(series_at(s, r)) if not s.is_zero else (0.0, 0) for s in series]
+                row = out.rows.setdefault((t, (f"grad {key[0]}", key[1])), {"lim": {}, "fin": {}, "ok": {}})
+                row["lim"][r] = math.sqrt(sum(rms ** 2 for rms, _ in lims) / limit_seeds)
+                row["n"] = lims[0][1]
+                row["fin"][r] = math.sqrt(sum(visible_rms(f["grads"][t][key])[0] ** 2 for f in fins) / finite_seeds)
                 row["ok"][r] = all(converged(s, r) for s in series if not s.is_zero) and any(
                     not s.is_zero for s in series)
     return out

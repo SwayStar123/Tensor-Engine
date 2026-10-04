@@ -14,7 +14,7 @@ from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
 
 from .tp_checks import limit_vs_finite
 from .models import dropout_mlp
-from .tp_models import grouped_heads, lerp_offset
+from .tp_models import grouped_heads, lerp_offset, shared_kv_attention
 
 pytestmark = pytest.mark.slow
 
@@ -90,6 +90,22 @@ def test_hyper_residual_limit():
     cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2},
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
+
+
+def test_expand_over_growing_heads_limit():
+    """A key and value shared by every query head (multi-query attention, width in the heads): the backward pass of
+    `expand` sums over the growing axis of copies, a law of large numbers for an even gradient and a CLT fluctuation for
+    one that is odd under a source (`Tape._summed`)."""
+    tokens, targets, _ = data(batch=4, positions=8)
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8}
+    # eight particles per base unit, so the limit's sum over the heads is rescaled (r = 16, 64 times the base) rather than
+    # equal to the finite sum by coincidence; the gradient of the shared value is the row the backward sum decides
+    cmp = limit_vs_finite(shared_kv_attention(), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
+                          limit_seeds=3, finite_seeds=4, gradients=True)
+    assert_matches(cmp, 64, at_least=2, slack=0.1)
+    # without the sum's factor the shared value's gradient is 59% off at r = 16, with it 13% (tolerance 14%)
+    errors = cmp.errors(16, {"grad W_v"})
+    assert errors and all(abs(err) <= tol + 0.1 for _, err, tol in errors)
 
 
 def test_delta_rule_limit():
@@ -207,7 +223,7 @@ VALUE_CHECKED = {
     "softmax": "tests/test_tp_limit.py", "attend": "tests/test_tp_limit.py", "residual": "tests/test_tp_limit.py",
     "sink_softmax": "test_sink_softmax_limit", "mix": "test_mix_limit", "sinkhorn": "test_sinkhorn_limit",
     "shortconv": "test_shortconv_limit", "hyper_residual": "test_hyper_residual_limit",
-    "expand": "test_hyper_residual_limit", "delta_rule": "test_delta_rule_limit",
+    "expand": "test_expand_over_growing_heads_limit", "delta_rule": "test_delta_rule_limit",
     "keymask": "test_compressed_attention_limit", "pool": "test_compressed_attention_limit",
     "concat": "test_compressed_attention_limit", "stop_gradient": "test_compressed_attention_limit",
     "depth_stack": "test_attnres_limit", "depth_push": "test_attnres_limit", "depth_read": "test_attnres_limit",

@@ -162,3 +162,21 @@ def lerp_offset() -> Graph:
     y = g.offset(g.lerp(h, u, "skip", "fac", dims=(d,)), "shifted", value=0.5)
     g.loss(g.linear(g.norm(y, "ln_f"), vocab, "unembed"))
     return g
+
+
+def shared_kv_attention() -> Graph:
+    """Multi-query attention with width in the number of query heads: one fixed-size key and value shared by every head
+    (`expand` into a growing axis of copies), so the gradient of the shared key / value sums over the growing heads."""
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    a = g.norm(h, "ln_attn")
+    q = g.linear(a, (heads, head_dim), "W_q")
+    k = g.expand(g.linear(a, head_dim, "W_k"), (heads, head_dim), "k_shared")
+    v = g.expand(g.linear(a, head_dim, "W_v"), (heads, head_dim), "v_shared")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.attend(g.softmax(scores, "probs"), v, "attn")
+    h = g.add(h, g.linear(g.reshape(o, (d,), "merge"), d, "W_o"), "res_attn")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, "unembed"))
+    return g

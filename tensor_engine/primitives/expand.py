@@ -66,8 +66,11 @@ class Expand(Primitive):
 
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
-        # particles, and the backward sum over the copies is the array's own
-        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)
+        # particles, and the backward sum over those copies is the array's own. A new growing axis of copies (shared
+        # key heads copied to every query head) is summed over its n coordinates in the backward: base * mean for an
+        # even gradient, sqrt(n) x rms for one that is odd under a source (`Tape._summed`)
+        copies = tuple(op.output.dims[j] for j in self.copy_axes(op))
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name, sums=copies)
 
 
 def copy_map(in_dims: tuple, out_dims: tuple) -> list:
