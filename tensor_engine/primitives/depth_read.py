@@ -180,6 +180,27 @@ class DepthRead(Primitive):
         import torch
         return torch.randn(shape) * base_std(op, ctx) * scale
 
+    def limit(self, op, model, xs, layer, name):
+        """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,
+        their keys (each source RMS-normalised over the features: a smooth map of degree 0), the logits (a moment over
+        the growing features: bilinear in the keys and the query; an odd integrand has LLN limit zero, here the zero
+        query's exactly, and a fixed-size output keeps its CLT fluctuation), the softmax over the sources (smooth,
+        bounded logits) and the weighted sum of the raw sources (bilinear)."""
+        import torch
+        tape = model.tape
+        dims = tuple(op.output.dims)
+        sources = ("B", "P", "N")
+        values = xs[0]
+        if _partial(op):
+            added = tape.linear_map(xs[1], lambda a: a.unsqueeze(2), sources + dims)
+            values = tape.concat([xs[0], added], 2, sources + dims)
+        features = tuple(range(3, len(values.shape)))
+        keys = tape.smooth(lambda v: source_keys(v, features), [values], [0], sources + dims, odd=True)
+        grows = tuple(d for d in dims if model.layout.grows(d))
+        logits = tape.bilinear(lambda k, w: (k * w).sum(features), keys, model.param(op, layer), sources, moment=grows)
+        weights = tape.smooth(lambda z: torch.softmax(z, dim=2), [logits], [None], sources)
+        return tape.bilinear(mix_sources, weights, values, model.act_axes(dims), name=name)
+
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
         return (depth_read,)
@@ -214,6 +235,18 @@ def _logit_change(op, dxs, p, ctx) -> list:
     return out
 
 
+def source_keys(values, features: tuple, eps: float = 1e-12):
+    """Each source RMS-normalised over the feature dims (``features``: their positions in ``values``)."""
+    import torch
+    return values * torch.rsqrt(values.pow(2).mean(features, keepdim=True) + eps)
+
+
+def mix_sources(alpha, values):
+    """sum_s alpha_s v_s over the sources (dim 2): alpha (batch, positions, sources), values (batch, positions, sources,
+    *features)."""
+    return (alpha.reshape(*alpha.shape, *([1] * (values.dim() - alpha.dim()))) * values).sum(2)
+
+
 def depth_read(stack, query, partial=None, eps: float = 1e-12):
     """sum_s softmax_s(query . RMSNorm(v_s)) v_s over the entries v_s of ``stack`` (batch, positions, entries,
     *features) and, if given, ``partial`` (batch, positions, *features) as one more source; ``query`` has the features'
@@ -221,10 +254,9 @@ def depth_read(stack, query, partial=None, eps: float = 1e-12):
     import torch
     values = stack if partial is None else torch.cat([stack, partial.unsqueeze(2)], dim=2)
     features = tuple(range(3, values.dim()))
-    keys = values * torch.rsqrt(values.pow(2).mean(features, keepdim=True) + eps)
+    keys = source_keys(values, features, eps)
     logits = (keys * query).sum(features)                       # (batch, positions, sources)
-    alpha = torch.softmax(logits, dim=2)
-    return (alpha.reshape(*alpha.shape, *([1] * len(features))) * values).sum(2)
+    return mix_sources(torch.softmax(logits, dim=2), values)
 
 
 # ----- the conformance case (shared by depth_stack, depth_push and depth_read) ------------------------------------------

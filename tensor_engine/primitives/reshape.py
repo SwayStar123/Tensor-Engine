@@ -24,10 +24,13 @@ class Reshape(Primitive):
         return graph._op(Reshape.kind, (x,), dims, name)
 
     @staticmethod
-    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None) -> Tensor:
         """A part of x's features (e.g. q out of a fused qkv projection), or x's features regrouped with folded
-        positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's."""
-        return graph._op(Reshape.kind, (x,), dims, name, slice=True)
+        positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's. ``select`` (executed
+        slices): {index of one of x's feature dims: (start, stop) as fractions of that dim's size}, the contiguous part of
+        those dims the slice keeps (the others whole), then regrouped into ``dims``."""
+        attrs = {} if select is None else {"select": dict(select)}
+        return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -65,6 +68,11 @@ class Reshape(Primitive):
 
     def run(self, op, xs, w, ctx):
         sizes = [ctx.size(d) for d in op.output.dims]
+        select = op.attrs.get("select")
+        if select:
+            kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
+                    for k, n in enumerate(xs[0].shape[2:])]
+            return xs[0][(slice(None), slice(None), *kept)].reshape(*xs[0].shape[:2], *sizes)
         if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "

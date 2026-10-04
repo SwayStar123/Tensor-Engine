@@ -104,6 +104,9 @@ class DepthStack(Primitive):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)
         return xs[0]
 
+    def limit(self, op, model, xs, layer, name):
+        return model.tape.linear_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
+
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
         return (depth_stack,)

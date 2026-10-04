@@ -1,5 +1,8 @@
-"""lerp: a + w (b - a) with a learned (O(1)) interpolation weight w, e.g. hourglass skips. Not executed (yet)."""
+"""lerp: a + w (b - a) with a learned (O(1)) interpolation weight w, e.g. hourglass skips. The weight is a vector
+parameter of dims ``dims`` (a suffix of the operands' dims, or one scalar)."""
 from __future__ import annotations
+
+import math
 
 from .. import provenance, rules
 from ..claims import GAIN_PARAM_GRADIENT, LERP_BACKWARD, LERP_DELTA, LERP_FORWARD
@@ -59,3 +62,27 @@ class Lerp(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], xs[1])
+
+    # ----- execution -------------------------------------------------------------------------------------------------
+    def run(self, op, xs, w, ctx):
+        return xs[0] + w * (xs[1] - xs[0])
+
+    def predict(self, op, xs, ctx):
+        """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
+        (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
+        from .base import weight_std
+        (ra, pa), (rb, pb) = xs
+        s2 = weight_std(op, ctx) ** 2
+        power = (1 + s2) * ra * ra + s2 * rb * rb
+        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
+
+    def limit(self, op, model, xs, layer, name):
+        """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the
+        operands' other dims: its backward sums over them), the sum."""
+        from ..tp.series import Scalar
+        tape = model.tape
+        a, b = xs
+        axes = model.act_axes(op.output.dims)
+        step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
+                             tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
+        return tape.add(a, step, name)

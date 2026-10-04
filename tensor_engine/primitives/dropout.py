@@ -129,6 +129,103 @@ class Dropout(Primitive):
         # per-example mask scales it by 1 / q as well
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
+    def limit(self, op, model, xs, layer, name):
+        """The mask is a fresh i.i.d. random vector of the program at every forward pass (Tensor Programs allow initial
+        vectors with i.i.d. coordinates; independent of every Gaussian matrix, so even under every parity flip), and the
+        op multiplies by it: m / q = 1 + rho xi with xi of mean 0 and variance 1 and the noise ratio rho = rho_0 c r^e
+        (the op's factor c r^e). A constant ratio (e = 0) is the mask itself; a ratio that fades with width (e < 0) is the
+        series 1 + r^e rho_0 c xi, whose mask enters every later moment through its mean and its variance (a third moment
+        of xi is a lower order). A per-example mask is one value per example, a global random variable of the limit, not
+        averaged by a law of large numbers; a per-coordinate one is drawn per particle, which is the exact law of
+        large numbers over coordinates. A growing ratio (e > 0) has keep probability -> 0, no such limit."""
+        import torch
+        from ..tp.series import Series
+        from ..tp.tape import Node
+        x, f = xs[0], model.factor(op)
+        rho = math.sqrt(op.attrs["p"] / (1 - op.attrs["p"])) * f.coef
+        if not model.ctx.training or rho == 0:
+            return x
+        if f.exp > 0:
+            raise NotImplementedError(f"dropout {op.output.name}: the noise ratio grows like r^{f.exp}")
+        keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
+        shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
+        drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)
+        if f.exp == 0:
+            mask = Series.of(drawn / keep)
+        else:
+            mask = Series.of(torch.ones(shape, dtype=model.dtype)) + Series.of((drawn / keep - 1), f.exp)
+        return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
+
+    # ----- the torch frontend ----------------------------------------------------------------------------------------
+    def traced(self):
+        """The functions that are dropout: ``F.dropout`` and the engine's `drop_path`, plus the drop-path functions of
+        libraries the model has already imported (timm's, torchvision's: found in ``sys.modules``, never imported here)."""
+        import torch.nn.functional as F
+        return (F.dropout, drop_path) + tuple(external_drop_paths().values())
+
+    def trace(self, builder, node, args):
+        """A call is identity unless it drops: training mode and a rate p > 0 (read per build; the noise ratio
+        sqrt(p / (1 - p)) may scale with the axes if p does). A per-coordinate mask (``F.dropout``, ``nn.Dropout``) or a
+        per-example one (drop-path: stochastic depth); a mask shared by the whole batch (torchvision's mode "batch") and
+        a drop-path without the 1 / q rescaling are not inverted dropout and are refused."""
+        import torch.nn.functional as F
+        from ..frontend import FrontendError
+
+        def arg(index, key, default=None):
+            return builder.literal(node, index, key, default)
+
+        external = {fn: name for name, fn in external_drop_paths().items()}
+        per = "coordinate" if node.target is F.dropout else "example"
+        if node.target is F.dropout or node.target is drop_path:
+            rates, training = arg(1, "p", 0.5), arg(2, "training", True)
+        elif external[node.target] == "timm":
+            rates, training = arg(1, "drop_prob", 0.0), arg(2, "training", False)
+            if set(arg(3, "scale_by_keep", True)) != {True}:
+                raise FrontendError(f"{node.name}: drop_path without scale_by_keep does not preserve the mean (not "
+                                    "inverted dropout)")
+        else:
+            rates, training = arg(1, "p"), arg(3, "training", True)
+            if set(arg(2, "mode")) != {"row"}:
+                raise FrontendError(f"{node.name}: stochastic depth with one mask for the whole batch (mode 'batch') is "
+                                    "not per-example dropout; only mode 'row' is supported")
+        return self.dropped(builder, node, args[0], rates, training, per)
+
+    @staticmethod
+    def dropped(builder, node, x, rates, training, per: str, name: str | None = None):
+        """``x`` through the dropout the call (or module) is in each build: ``rates`` and ``training`` per build, base
+        first (the op is named ``name``, default the node's). Identity when no build drops."""
+        from ..frontend import FrontendError, Value
+        if len(set(training)) != 1:
+            raise FrontendError(f"{node.name}: the training flag differs between builds")
+        if not training[0] or all(p == 0 for p in rates):
+            return x
+        if any(not 0 < p < 1 for p in rates):
+            raise FrontendError(f"{node.name}: dropout rates {rates} must all be in (0, 1) (or all 0)")
+        ratio = builder.factor(*(math.sqrt(p / (1 - p)) for p in rates))
+        return Value(builder.g.dropout(x.tensor, float(rates[0]), name=name or node.name, ratio=ratio, per=per),
+                     list(x.axes))
+
+
+def external_drop_paths() -> dict:
+    """The drop-path functions of the libraries the model has already imported, by library: timm's
+    ``drop_path(x, drop_prob, training, scale_by_keep)`` and torchvision's ``stochastic_depth(input, p, mode, training)``
+    (looked up in ``sys.modules``: this module never imports them)."""
+    import sys
+    out = {}
+    for name, module, function in (("timm", "timm.layers.drop", "drop_path"),
+                                   ("torchvision", "torchvision.ops.stochastic_depth", "stochastic_depth")):
+        found = getattr(sys.modules.get(module), function, None)
+        if found is not None:
+            out[name] = found
+    return out
+
+
+def drop_path(x, p: float = 0.5, training: bool = True):
+    """Stochastic depth: one inverted-dropout mask per example (dim 0), shared over its positions and features, as the
+    engine's per-example dropout executes it. Identity unless ``training`` and ``p > 0``."""
+    from .. import torch_ops
+    return torch_ops.dropout(x, p, per_example=True) if training and p > 0 else x
+
 
 def rate(op, ctx) -> float:
     """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""

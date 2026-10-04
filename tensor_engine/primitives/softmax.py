@@ -77,8 +77,15 @@ class Softmax(Primitive):
         ctx.notes[op.output] = (xs[0][0], restricted if hasattr(restricted, "moments") else _mask(op))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
+    limit_masked = True
+
     def limit(self, op, model, xs, layer, name):
-        return model.smooth(model.fn(op), op, xs[0], xs[0].axes, name)
+        x = xs[0]
+        fn = model.fn(op)
+        if x.mask is not None:          # the scores' key mask: those entries are -inf, their weights exactly 0
+            masked, plain = x.mask, fn
+            fn = lambda s: plain(s.masked_fill(masked, float("-inf")))
+        return model.smooth(fn, op, x, x.axes, name)
 
 
 def _mask(op) -> str:

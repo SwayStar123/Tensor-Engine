@@ -111,6 +111,10 @@ class Sinkhorn(Primitive):
         logits are dominated by a shared part (a static bias), correlation taken as 1."""
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0
 
+    def limit(self, op, model, xs, layer, name):
+        # a smooth map of the (bounded) logits over two fixed dims: the executed iteration on the particles
+        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output.dims), name)
+
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
         return (sinkhorn,)

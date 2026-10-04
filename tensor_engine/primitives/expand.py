@@ -64,6 +64,14 @@ class Expand(Primitive):
     def predict(self, op, xs, ctx):
         return xs[0]
 
+    def limit(self, op, model, xs, layer, name):
+        # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
+        # particles, and the backward sum over those copies is the array's own. A new growing axis of copies (shared
+        # key heads copied to every query head) is summed over its n coordinates in the backward: base * mean for an
+        # even gradient, sqrt(n) x rms for one that is odd under a source (`Tape._summed`)
+        copies = tuple(op.output.dims[j] for j in self.copy_axes(op))
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name, sums=copies)
+
 
 def copy_map(in_dims: tuple, out_dims: tuple) -> list:
     """For each output dim, the index of the input dim it repeats, or None for a new axis of copies: matched from the
