@@ -15,6 +15,8 @@ namespace TensorEngine.Rules.TrainedAttn.Gw
 
 open Exp Claims TensorEngine.Rules Ops Trained.Witness
 
+variable [Cfg]
+
 /-- The embedding output at position s is the Gaussian embedding's column of that position's token. -/
 theorem h_eq (N : ℝ) (ω : Om N) (s : Fin (T N)) (i : Fin (H N * D N)) :
     (net N ω).h s i = Ze N i ⟨s.1, s.2⟩ ω := by
@@ -24,7 +26,11 @@ theorem h_eq (N : ℝ) (ω : Om N) (s : Fin (T N)) (i : Fin (H N * D N)) :
 /-- The number of coordinates of the stream. -/
 noncomputable abbrev nn (N : ℝ) : ℕ := H N * D N
 
-theorem nn_pos (N : ℝ) : 0 < nn N := Nat.mul_pos Nat.two_pos (D_pos N)
+theorem H_pos (N : ℝ) : 0 < H N := by have := Cfg.hH; show 0 < Cfg.Hn; omega
+theorem T_pos (N : ℝ) : 0 < T N := by have := Cfg.hT; show 0 < Cfg.Tn; omega
+theorem V_pos (N : ℝ) : 0 < V N := by have := Cfg.hT; show 0 < Cfg.Tn; omega
+
+theorem nn_pos (N : ℝ) : 0 < nn N := Nat.mul_pos (H_pos N) (D_pos N)
 
 /-- The normalised vector (gain 1) has squared norm at most d_model. -/
 theorem sumsq_le_of_ms {n : ℕ} (hn : 0 < n) (x : Fin n → ℝ) (c : ℝ) (h : meanSquare n x ≤ c) :
@@ -95,7 +101,7 @@ theorem v_sumsq_le (N : ℝ) (hN : 0 < N) (ω : Om N) (hω : ω ∈ Trained.Gaus
 
 /-- On the operator-norm event of W_v the attention output has squared norm at most 256 d_model² / N. -/
 theorem Z_sumsq_le (N : ℝ) (hN : 0 < N) (ω : Om N) (hω : ω ∈ Trained.GaussEv Zv N) :
-    ∑ i, ((net N ω).Z i) ^ 2 ≤ 256 * (nn N : ℝ) ^ 2 / N := by
+    ∑ i, ((net N ω).Z i) ^ 2 ≤ 128 * (T N : ℝ) * (nn N : ℝ) ^ 2 / N := by
   have h := sum_sq_jensen_head (H := H N) (D := D N) (T := T N) (fun hd s => (net N ω).P hd s)
     (fun s => (net N ω).v s) 1 (fun hd s => P_nonneg N ω hd s) (fun hd => P_sum N ω hd)
     (fun hd s => P_le_one N ω hd s)
@@ -106,9 +112,8 @@ theorem Z_sumsq_le (N : ℝ) (hN : 0 < N) (ω : Om N) (hω : ω ∈ Trained.Gaus
   have : ∀ s, ∑ i, ((net N ω).v s i) ^ 2 ≤ 128 * (nn N : ℝ) ^ 2 / N := fun s => v_sumsq_le N hN ω hω s
   calc ∑ i, ∑ s, ((net N ω).v s i) ^ 2 = ∑ s, ∑ i, ((net N ω).v s i) ^ 2 := Finset.sum_comm
     _ ≤ ∑ _s : Fin (T N), 128 * (nn N : ℝ) ^ 2 / N := Finset.sum_le_sum fun s _ => this s
-    _ = 256 * (nn N : ℝ) ^ 2 / N := by
+    _ = 128 * (T N : ℝ) * (nn N : ℝ) ^ 2 / N := by
         simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-        have : (T N : ℝ) = 2 := by simp [T]
-        rw [this]; ring
+        ring
 
 end TensorEngine.Rules.TrainedAttn.Gw

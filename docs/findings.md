@@ -112,6 +112,10 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+**2026-10-04**
+
+- [Attention, coefficients and the rule model, strengthened (cloud task T14, five parts)](findings_log.md#2026-10-04--attention-coefficients-and-the-rule-model-strengthened-cloud-task-t14-five-parts)
+
 **2026-10-03**
 
 - [Depth α on both sides: pre-norm limits for α ∈ [½, 1) and the trained stack (cloud task T1)](findings_log.md#2026-10-03--depth-α-on-both-sides-pre-norm-limits-for-α--½-1-and-the-trained-stack-cloud-task-t1)

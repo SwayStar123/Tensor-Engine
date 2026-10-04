@@ -120,6 +120,12 @@ The anytime recipe runs in two phases:
 2. The engine's duration rules rendered for an open-ended run (η ∝ t^-½), plus a polynomial weight average
    used for evaluation.
 
+### Structural probes
+
+`tensor_engine.probes` measures the structural inputs the theory takes as assumptions (gradient noise scale, `P_eff`,
+position correlation, attention `K_eff`, Muon rank, SOAP spectral decay) from ordinary forward/backward passes,
+like shapes and never fitted to losses. See [`docs/probes.md`](docs/probes.md).
+
 ## What it covers
 
 | | |

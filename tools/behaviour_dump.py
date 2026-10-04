@@ -47,6 +47,7 @@ def derivation() -> str:
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
     from tests import models as M
+    from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 
     graphs = {
         "mlp2_relu": lambda: M.mlp(2),
@@ -65,6 +66,10 @@ def derivation() -> str:
         "attn_scaled": lambda: M.attention_block("scaled"),
         "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
         "hdit": lambda: M.hdit_graph(),
+        # pretrained frozen weights (a random part and a grown part, no update): rules.forward adds the grown part
+        "pretrained_mlp": pretrained_mlp,
+        "pretrained_deep": pretrained_deep,
+        "pretrained_ngpt": pretrained_ngpt,
     }
     optimizers = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
                   "ngpt": Sphere(ADAM, per="row", step="raw")}

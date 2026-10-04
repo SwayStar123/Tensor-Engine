@@ -4,13 +4,16 @@
    `FormsOrder*` / `FormsPl` (the attention program, its well-orderedness and pseudo-Lipschitz coefficients),
    `Net` / `Grad` (the executed network and its gradient), `Exec1`-`Exec5` (the program is T executed SGD steps),
    `Init` (the sign-flip symmetry), `Limit` (the limits); round 6: `Step2` (the algebra of the limit calculus for the
-   second step's scores), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
+   second step's scores); round 7 (T14 A): `MCalc` (the limit row map as a calculus on L²(γ), in `Programs/General/X`), `Pos` (instruction positions
+   by tag), `RowEval` (limit moments from the row map), `Gram` / `Gram2` (the limit Gram table of the step-2 setting), `Chain` (the moments
+   from the table), `Step2Forms`, `Step2Limit` (step 2 as a theorem about `attnMomStar`), `AdamFirst` (Adam's first update on a zero-limit gradient). -/
 import TensorEngine.Generated.AttentionLimit
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.AttentionLimit.Limit
 import TensorEngine.Proofs.AttentionLimit.Grad
 import TensorEngine.Proofs.AttentionLimit.Step2
 import TensorEngine.Proofs.AttentionLimit.AdamFirst
+import TensorEngine.Proofs.AttentionLimit.Step2Limit
 
 open MeasureTheory ProbabilityTheory
 
@@ -44,6 +47,16 @@ theorem attention_step2_closed_form_identity_holds : attention_step2_closed_form
   intro η y
   exact ⟨Programs.AttnNet.Step2.score2_closed η y, Programs.AttnNet.Step2.score2_antisymm η y,
     fun q => Programs.AttnNet.Step2.score2_row0 η y q, Programs.AttnNet.Step2.score2_ne_zero η y⟩
+
+theorem attention_step2_limit_identity_holds : attention_step2_limit_identity := by
+  intro η y hy
+  refine ⟨fun p q => Programs.AttnNet.Step2L.attnMomStar_step2 η y hy p q,
+    fun p => Programs.AttnNet.Step2L.attnMomStar_f1 η y hy p,
+    fun p q => Programs.AttnNet.Step2L.attnMomStar_dP1 η y hy p q,
+    fun p q => Programs.AttnNet.Step2L.attn_exec_score2_limit η y hy p q,
+    fun hη hc => Programs.AttnNet.Step2L.attnMomStar_step2_ne_zero η y hy hη hc, ?_⟩
+  rw [Programs.AttnNet.Step2L.attnMomStar_step2 (1 / 2 : ℝ) ![1, 1] (by simp) 1 0]
+  exact Programs.AttnNet.Step2.score2_example
 
 theorem attention_adam_first_step_identity_holds : attention_adam_first_step_identity := by
   intro b1 b2 hb1 hb2 ε g

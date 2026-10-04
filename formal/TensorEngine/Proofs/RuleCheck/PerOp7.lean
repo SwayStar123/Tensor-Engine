@@ -15,10 +15,10 @@ variable {A : Finset String} {r : String → ℝ}
 /-- `forward` of the identity activation: the rule's fall-through, the input's scale. -/
 theorem forward_act_identity_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "identity") (x : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, hf, nth, need, bounded, BOUNDED_INPUT] at h
+  simp [forwardPrim, hk, hf, nth, need, bounded, BOUNDED_INPUT] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨x, rfl, upper_of_single hx K hid h0⟩
 
@@ -26,10 +26,10 @@ theorem forward_act_identity_sound (op : OpInfo) (hk : op.kind = "act") (hf : op
     over the D = n entries is ≤ 1/n (`hid`: qy · n ≤ K). -/
 theorem forward_norm_l2_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind = "l2") (o : Exp)
     (ho : op.over = some o) (x : Exp) (rest : List Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) none ctx).run s = .ok (ts, s')) (qy n : ℝ → ℝ)
+    (h : (forwardPrim op (x :: rest) none ctx).run s = .ok (ts, s')) (qy n : ℝ → ℝ)
     (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, hl, ho, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT,
+  simp [forwardPrim, hk, hl, ho, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT,
     L2_NORM_OUTPUT] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -66,13 +66,13 @@ theorem forward_linear_zero_init_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk
     (hrank : rankOf op ctx.assumptions = pure rk) (gs : List Exp) (hgs : gs ≠ [])
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (x k gr : Exp) (rest : List Exp)
     (μ : Option Exp) (hf : ctx.factor = some k) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨none, μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (qy qG qx kk Gq : ℝ → ℝ) (hG : Upper A r qG gr) (hx : Upper A r qx x) (hkk : Upper A r kk k)
     (hGq : UpperSum A r Gq gs) (h0 : Nonneg qG ∧ Nonneg qx ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * (Gq N * (kk N * qG N * qx N))) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   obtain ⟨nG, nx, nkk, nGq⟩ := h0
-  simp [forward, hk, hst, hrank, hug, hf, nth, need, ctxFactor, Claim.exponent, Claim.termValue,
+  simp [forwardPrim, hk, hst, hrank, hug, hf, nth, need, ctxFactor, Claim.exponent, Claim.termValue,
     LINEAR_ZERO_INIT_GROWN] at h
   rw [mapM_lift_pure_run (fun gain => [(((one.add gr).add gain).add x).add k]) s gs] at h
   have hts := Prod.mk.inj (Except.ok.inj h)

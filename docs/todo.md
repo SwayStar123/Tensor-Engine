@@ -24,10 +24,16 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    dump. Both real engine bugs so far were rules applying correct facts wrongly.
    Rounds 1-6 done (`docs/done.md`, `docs/formalization.md`; round 6 is cloud wave 1, PR #2). Open:
    - per-head concentration for growing heads;
-   - the Gaussian attention witness (round 6 gave one with V = H = T = 2, and the event's probability): H or T growing
-     (needs a growing vocabulary of distinct tokens for the true value-independence `fZ`); a tighter bound for the
-     lower event's residual term (its 2^20 constant: use the attention output's actual second moment); a witness whose
-     Adam history is an actual trajectory;
+   - the Gaussian attention witness (T14 B: done for any T ≥ 2, H ≥ 2, event mass ≥ 1/2 from N ≈ 270). Open: an
+     H-free K_Z; exponential tails for the residual / score terms; a draw-dependent Adam history; T growing with N
+     (a growing vocabulary); non-uniform attention proved, not only measured;
+   - attention step 2 (T14 A: a limit theorem for S = d = T = 2). Open: y0 = 0, general S / T / x, Adam, a
+     finite-width rate (the O(1/n) bias is measured), and replacing the instance-specific `Gram2.lean` with a
+     computable Gram-table evaluator checked per instance;
+   - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
+     the unconditional form, so it cannot be instantiated for the self score;
+   - rule model (T14 E): `GrownDelta` for the normalized residual step and concat; lower bounds for pretrained
+     weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers of round 6 (HDEPTH for gradient-based histories, the attention sublayer's own bounds,
      mixed optimizers, a nonzero Muon-history witness): P0.7.4;
    - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are
@@ -51,13 +57,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - certify the silu / gelu readouts for ALL base lr (the Taylor derivation stops at η ≤ 1/4: for larger steps the
        first-order term does not control the sign; a global argument would need the two-variable Gaussian integral
        E[F'(s)F'(s − cF'(s)u)] bracketed, e.g. by a 2-D version of the Φ atom);
-     - prove the elementary suprema in Lean (`|tanh'| ≤ 1`, `|tanh''| ≤ 4/5`, `|sigmoid''| ≤ 1/10`, `silu' ≤ 11/10`,
-       `|silu''| ≤ 3/5`, `|gelu''| ≤ 4/5`; `act_gelu_exact` already proves gelu' ∈ [−1/4, 5/4]) to drop
-       `elementary_sup_bounds`;
-     - reconcile `contract_init_forward` (`Generated/Attention.lean:53`) with T4's `qk_independence`. The claim assumes
-       unconditional independence of the query and key rows, which fails for the self score (q and k read the same token);
-       T4 cites it under `qk_independence`, which is a conditional statement. T2's `glin` bound avoids the independence
-       for the Gaussian witness; state what the certificate actually needs;
+     - ~~prove the elementary suprema~~ and ~~reconcile `contract_init_forward` with `qk_independence`~~ (done, T14
+       C / D). Open: the 9 open coefficients (7 need a joint law of softmax weights with values and gradients, 2 bind
+       through depth coherence); prove `monotone_shift_taylor` / `smooth_shift_taylor` (only their sup constants
+       are proved);
      - lift the depth-limit statements of the certificates (the stream's upper bound, the dominance rule: limits in L)
        to a uniform bound, via the pre-norm results of P0.7.4 (`PreNormLimit`, `TrainedStack`).
 4. **Tensor Programs Master Theorem, staged** (workstream D):

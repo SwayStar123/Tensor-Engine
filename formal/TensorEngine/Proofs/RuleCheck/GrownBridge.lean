@@ -1,0 +1,114 @@
+/- A pretrained weight's grown part in the forward rule: the delta rule's soundness for it (`GrownDelta`, Bridge.lean),
+   derived from the per-op delta theorems of the weight-reading ops (linear, bias, gain, lerp, norm).
+
+   `rules.forward` adds, for a weight with a random part, a grown part and no update (`Param.pretrained`), the
+   primitive's change rule for a live update of the grown part's size with no input changing. The grown part G is an
+   accumulated update, acting on the input as an update would, so the delta per-op theorems (aligned / flat / sign
+   update actions are the hypothesis the update structure's action is, as for a live update) apply with every input
+   change zero. A kind that reads no weight in its delta rule contributes no term (add, act, ...: every claim there is
+   `present` on a change that is absent). -/
+import TensorEngine.Proofs.RuleCheck.ChannelBridge
+
+set_option linter.unusedSimpArgs false
+set_option linter.deprecated false
+set_option maxHeartbeats 4000000
+
+namespace TensorEngine.Rules
+
+open Exp Claims
+
+variable {A : Finset String} {r : String → ℝ}
+
+theorem map_none_cons {α : Type} (x : α) (xr : List α) : ((x :: xr).map fun _ => (none : Option Exp)) =
+    none :: xr.map fun _ => none := rfl
+
+/-- **The grown part of a linear op** (any update structure: the update gains `gs` of `update_gains`): the delta rule for
+    a live update of the grown size `g` with the input unchanged has the terms g + gain + factor + x, one per gain.
+    `qg` is the quantity of the grown part's action on the input, at most `K Gq kk qmu qx` (`hid`: n entries of size
+    `qmu` summed with the update structure's action `Gq`, as for a live step). -/
+theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "linear") {st : String}
+    {rk : Option Exp} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
+    (hrank : rankOf op ctx.assumptions = pure rk)
+    (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
+    (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
+    {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
+    (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N))) :
+    GrownDelta A r op σ g ctx (qx :: rest) qg := by
+  intro es hes s ts s' h
+  cases hes with
+  | @cons _ x _ xr hx _ =>
+    obtain ⟨nx, nmu, nkk, nGq⟩ := h0
+    rw [map_none_cons] at h
+    simp [delta, hk, hst, hrank, hug, hf, hpg, nth, need, ctxFactor, sumOpt_none3, emit] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    have nGk : Nonneg (fun N => Gq N * (kk N * qmu N * qx N)) := fun N hN =>
+      mul_nonneg (nGq N hN) (mul_nonneg (mul_nonneg (nkk N hN) (nmu N hN)) (nx N hN))
+    have uA := upperSum_keep_map gs k (some g) (some x) Gq kk qmu qx hGq hkk hmu hx nGq nkk nmu nx
+    have hzero : OptScale A r (fun _ => (0 : ℝ)) (none : Option Exp) := fun _ _ => rfl
+    have uC := upperSum_keep_map gs k none none Gq kk (fun _ => 0) (fun _ => 0) hGq hkk hzero hzero nGq nkk
+      (fun _ _ => le_refl 0) (fun _ _ => le_refl 0)
+    rw [keep_append, keep_cons_none]
+    exact upperSum_of_le (upperSum_append uA uC (fun N _ => by simp)) K hid nGk
+
+/-- **The grown part of a bias** (a bias with a random part and a grown part): the delta rule's term is the grown size,
+    `qg ≤ K qmu`. -/
+theorem grownDelta_bias {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "bias") {qx : ℝ → ℝ}
+    {rest : List (ℝ → ℝ)} {qmu qg : ℝ → ℝ} (hmu : Upper A r qmu g) (nmu : Nonneg qmu) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * qmu N) (nx : Nonneg qx) :
+    GrownDelta A r op σ g ctx (qx :: rest) qg := by
+  intro es hes s ts s' h
+  cases hes with
+  | @cons _ x _ xr hx _ =>
+    rw [map_none_cons] at h
+    exact delta_bias_sound op hk x xr none _ (some σ) (some g) none { ctx with channel := "shared" } s ts s' h qg (fun _ => 0) qmu
+      (fun _ _ => rfl) hmu ⟨fun _ _ => le_refl 0, nmu⟩ K (fun N hN => by simpa using hid N hN)
+
+/-- **The grown part of a learned gain**: the delta rule's term is grown size + input, `qg ≤ K qmu qx`. -/
+theorem grownDelta_gain {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "gain") {qx : ℝ → ℝ}
+    {rest : List (ℝ → ℝ)} {qw qmu qg : ℝ → ℝ} (hw : Upper A r qw σ) (hmu : Upper A r qmu g)
+    (h0 : Nonneg qw ∧ Nonneg qmu ∧ Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (qmu N * qx N)) :
+    GrownDelta A r op σ g ctx (qx :: rest) qg := by
+  intro es hes s ts s' h
+  cases hes with
+  | @cons _ x _ xr hx _ =>
+    rw [map_none_cons] at h
+    exact delta_gain_sound op hk x xr none _ (some σ) (some g) none { ctx with channel := "shared" } s ts s' h qg qw (fun _ => 0) qmu qx
+      (fun _ => 0) hw (fun _ _ => rfl) hmu hx (fun _ _ => rfl)
+      ⟨h0.1, fun _ _ => le_refl 0, h0.2.1, h0.2.2, fun _ _ => le_refl 0⟩ K (fun N hN => by simpa using hid N hN)
+
+/-- **The grown part of a lerp**: grown size + either input, `qg ≤ K qmu (qa + qb)`. -/
+theorem grownDelta_lerp {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "lerp") {qa qb : ℝ → ℝ}
+    {rest : List (ℝ → ℝ)} {qw qmu qg : ℝ → ℝ} (hw : Upper A r qw σ) (hmu : Upper A r qmu g)
+    (h0 : Nonneg qw ∧ Nonneg qmu ∧ Nonneg qa ∧ Nonneg qb) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (qmu N * qa N + qmu N * qb N)) :
+    GrownDelta A r op σ g ctx (qa :: qb :: rest) qg := by
+  intro es hes s ts s' h
+  cases hes with
+  | @cons _ a _ xr ha hes' =>
+    cases hes' with
+    | @cons _ b _ xr' hb _ =>
+      rw [map_none_cons, map_none_cons] at h
+      exact delta_lerp_sound op hk a b xr' none none _ (some σ) (some g) none { ctx with channel := "shared" } s ts s' h qg (fun _ => 0)
+        (fun _ => 0) qw qmu qa qb (fun _ => 0) (fun _ _ => rfl) (fun _ _ => rfl) hw hmu ha hb (fun _ _ => rfl)
+        ⟨fun _ _ => le_refl 0, fun _ _ => le_refl 0, h0.1, h0.2.1, h0.2.2.1, h0.2.2.2, fun _ _ => le_refl 0⟩ K
+        (fun N hN => by simpa using hid N hN)
+
+/-- **The grown part of a norm's gain**: the rule's term is the grown size (the input does not change; the relative
+    change part is absent), `qg ≤ K qmu`; the gain's output scale `gout` is the rule's `normOutput` (the saturated
+    bound reads it only for an input change, absent here). -/
+theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "norm")
+    {gout xe : Exp} (hno : normOutput op (some ⟨some σ, some g, none⟩) = pure gout) (hxe : ctx.exact = some xe)
+    {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qmu qgn qg : ℝ → ℝ} (hx : Lower A r qx xe) (hgn : Upper A r qgn gout)
+    (hmu : Upper A r qmu g) (h0 : Nonneg qgn ∧ Nonneg qmu) (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ qmu N) :
+    GrownDelta A r op σ g ctx (qx :: rest) qg := by
+  intro es hes s ts s' h
+  cases hes with
+  | @cons _ x _ xr hxu _ =>
+    rw [map_none_cons] at h
+    exact delta_norm_gen_sound hr op hk (some ⟨some σ, some g, none⟩) gout hno x xr none _ { ctx with channel := "shared" } xe hxe s ts s' h qg
+      (fun _ => 0) qmu qgn (fun _ => 0) qx hgn (fun _ _ => rfl) hx hmu
+      ⟨h0.1, fun _ _ => le_refl 0, fun _ _ => le_refl 0, h0.2⟩ 0 0 (fun N _ => by simp) (fun N _ => by simp)
+      (fun N hN => by simpa using hid N hN)
+
+end TensorEngine.Rules

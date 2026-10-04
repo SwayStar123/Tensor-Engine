@@ -876,6 +876,27 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   is a statement about the limit `attnMomStar` or Adam inside the attention program)
   (validated by a Python mirror against torch autograd to 1e-9)
 
+## L4 — round 7 (cloud task T14, 2026-10-04): strengthening round 6
+- [x] `attention_step2_limit`. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chain,Gram,Gram2,Step2Limit}.lean`,
+  plus the general `Proofs/Programs/General/X/MCalc.lean` (`zG_decomp`, no pivot hypothesis). Instance S = d = T = 2,
+  y0 ≠ 0. The executed score converges in probability. `attention_step2_closed_form` is now only the polynomial
+  algebra.
+- [x] Gaussian attention witness for all T, H ≥ 2 (`Proofs/TrainedAttention/{GaussZ,GaussRes,GaussHalf}.lean`, with
+  the Gauss* files generalised); `probBound_le_half` / `ev_prob_half`.
+- [x] `contract_init_forward` conditional on the input (`Proofs/AttnCond/{Contract,Rope,Gaussian,Norm}.lean`). The
+  old form is kept as `contract_init_forward_unconditional`.
+  - [ ] Rule-model link for the conditional form.
+- [x] `activation_derivative_sups` (`Proofs/Coefficients/ActSups.lean`). `elementary_sup_bounds` retired; the
+  certificate normal form is tightened, with nested roots guarded.
+  - [ ] The 9 open coefficients.
+  - [ ] `monotone_shift_taylor` / `smooth_shift_taylor`.
+- [x] Rule model, pretrained forward:
+  - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
+  - `Assumptions.positionsRank`;
+  - `lowerOK` excludes pretrained weights;
+  - the branch-level coverage gate (`tests/branch_coverage.py`).
+  - [ ] `GrownDelta` for the normalized residual and concat.
+
 ## L4 — round 6 (cloud wave 1, PR #2, 2026-10-03): depth α on both sides, the attention witness, limits with fixed-dimension fluctuations
 Lean: only propext / Classical.choice / Quot.sound, no sorry, no native_decide; claims regenerated. T3's and T4's items are in the sections they
 extend (L2 update response, Adam batch, Muon batch, Nondegeneracy).

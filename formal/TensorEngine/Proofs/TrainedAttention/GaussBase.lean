@@ -15,9 +15,27 @@ namespace TensorEngine.Rules.TrainedAttn.Gw
 
 open Exp Claims TensorEngine.Rules Ops Trained.Witness
 
-/-- The event: width at least 1, the operator-norm event of the six arrays, and the lower-bound event of the two
-    norms' inputs. -/
-def Ev (N : ℝ) : Set (Om N) := {ω | 1 ≤ N ∧ ω ∈ GaussAll Ze Zq Zk Zv Zo Zu N ∩ LowEv net p N}
+variable [Cfg]
+
+/-- The scores of the query row are at most 1 in modulus (every head, every key). -/
+def ScEv (N : ℝ) : Set (Om N) := {ω | ∀ hd s, |(net N ω).S hd s| ≤ 1}
+
+/-- The event: width at least T (so that d_model ≥ V = T), the operator-norm event of the six arrays, the lower-bound
+    event of the two norms' inputs and the event that every score is at most 1 in modulus. -/
+def Ev (N : ℝ) : Set (Om N) :=
+  {ω | (Cfg.Tn : ℝ) ≤ N ∧ ω ∈ GaussAll Ze Zq Zk Zv Zo Zu N ∩ LowEv net p N ∧ ω ∈ ScEv N}
+
+theorem Tn_ge_two : (2 : ℝ) ≤ Cfg.Tn := by have := Cfg.hT; exact_mod_cast this
+
+theorem one_le_of_Tn_le {N : ℝ} (h : (Cfg.Tn : ℝ) ≤ N) : 1 ≤ N := by linarith [Tn_ge_two]
+
+theorem measurableSet_scEv (N : ℝ) : MeasurableSet (ScEv N) := by
+  unfold ScEv
+  rw [Set.setOf_forall]
+  refine MeasurableSet.iInter fun hd => ?_
+  rw [Set.setOf_forall]
+  refine MeasurableSet.iInter fun s => ?_
+  exact measurableSet_le (measurable_abs.comp (meas_S N hd s)) measurable_const
 
 theorem measurableSet_gaussAll (N : ℝ) : MeasurableSet (GaussAll Ze Zq Zk Zv Zo Zu N) := by
   unfold GaussAll
@@ -37,31 +55,36 @@ theorem measurableSet_lowEv (N : ℝ) : MeasurableSet (LowEv net p N) := by
   · exact measurableSet_le measurable_const (meas_ms _ (fun i => meas_res N i))
 
 theorem measurableSet_Ev (N : ℝ) : MeasurableSet (Ev N) := by
-  by_cases h : 1 ≤ N
-  · have : Ev N = GaussAll Ze Zq Zk Zv Zo Zu N ∩ LowEv net p N := by
-      ext ω; simp [Ev, h]
+  by_cases h : (Cfg.Tn : ℝ) ≤ N
+  · have : Ev N = (GaussAll Ze Zq Zk Zv Zo Zu N ∩ LowEv net p N) ∩ ScEv N := by
+      ext ω; simp only [Ev, Set.mem_setOf_eq, Set.mem_inter_iff, h, true_and]
     rw [this]
-    exact (measurableSet_gaussAll N).inter (measurableSet_lowEv N)
+    exact ((measurableSet_gaussAll N).inter (measurableSet_lowEv N)).inter (measurableSet_scEv N)
   · have : Ev N = ∅ := by ext ω; simp [Ev, h]
     rw [this]; exact MeasurableSet.empty
 
 /-- **`Cond` on the event**. -/
 theorem ev_cond : ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Ev N, Cond p N (net N ω) :=
-  cond_of_natural net struct adamNet gaussInit (E := Ev) (fun N ω hω => hω.2)
+  cond_of_natural net struct adamNet gaussInit (E := Ev) (fun N ω hω => hω.2.1)
 
-theorem ev_gaussAll (N : ℝ) (ω : Om N) (hω : ω ∈ Ev N) : ω ∈ GaussAll Ze Zq Zk Zv Zo Zu N := hω.2.1
+theorem ev_gaussAll (N : ℝ) (ω : Om N) (hω : ω ∈ Ev N) : ω ∈ GaussAll Ze Zq Zk Zv Zo Zu N := hω.2.1.1
 
-theorem hH_le : ∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ 2 := fun N _ => by simp [H]
+theorem ev_scEv (N : ℝ) (ω : Om N) (hω : ω ∈ Ev N) : ∀ hd s, |(net N ω).S hd s| ≤ 1 := hω.2.2
+
+theorem ev_tn (N : ℝ) (ω : Om N) (hω : ω ∈ Ev N) : (Cfg.Tn : ℝ) ≤ N := hω.1
+
+theorem hH_le : ∀ N : ℝ, 1 ≤ N → (H N : ℝ) ≤ Cfg.Hn := fun N _ => le_refl _
 
 /-! ### pointwise bounds on E (for integrability) -/
 
 /-- The uniform score bounds of the bounded-heads block (`score_consts` for the witness). -/
 theorem score_bounds_ex : ∃ M0 M1 : ℝ, ∀ N : ℝ, 1 ≤ N → ∀ ω ∈ Ev N,
     (∀ hd s, |(net N ω).S hd s| ≤ M0) ∧ ∀ c hd s, |(net N ω).dS c hd s| ≤ M1 := by
-  obtain ⟨M0, M1, -, -, hsc⟩ := score_consts (p := p) (V := V) (H := H) (D := D) (T := T) r_nonneg scales 2 (by norm_num)
+  obtain ⟨M0, M1, -, -, hsc⟩ := score_consts (p := p) (V := V) (H := H) (D := D) (T := T) r_nonneg scales (Cfg.Hn : ℝ)
+    (by positivity)
   refine ⟨M0, M1, fun N hN ω hω => ?_⟩
   have hC := ev_cond N hN ω hω
-  exact hsc N hN (net N ω) hC (headSup_of_heads_le A r p V H D T N 2 (NW_pos N hN) (net N ω) hC (hH_le N hN))
+  exact hsc N hN (net N ω) hC (headSup_of_heads_le A r p V H D T N (Cfg.Hn : ℝ) (NW_pos N hN) (net N ω) hC (hH_le N hN))
 
 /-- The attention part and W_o on E: the attention output and the changes of W_o are bounded by constants (depending on
     N and the score bounds, not on the draw). -/
@@ -75,7 +98,7 @@ theorem attn_wo_bounds (M0 M1 : ℝ)
   set ρ := rho (PS H D) (NW A r) N with hρdef
   set P := PS H D N with hPdef
   set Kz := Real.exp (2 * M0) * (q5 A r p V H D).1 N with hKz
-  set B : Fin 3 → ℝ := fun c => chq (q9 A r p V H D T net Ev 2 1 M0 M1) c N with hB
+  set B : Fin 3 → ℝ := fun c => chq (q9 A r p V H D T net Ev (Cfg.Hn : ℝ) 1 M0 M1) c N with hB
   refine ⟨Kz,
     3 * ((nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * ρ * p.aO N ^ 2 * Kz)
       + (nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * ρ * (p.aO N ^ 2 + p.gO N ^ 2) * B 0)),
@@ -85,9 +108,9 @@ theorem attn_wo_bounds (M0 M1 : ℝ)
       + (nd H D N : ℝ) ^ 2 * (p.ko N ^ 2 * ρ * (p.aO N ^ 2 + p.gO N ^ 2) * B 2)), fun ω hω => ?_⟩
   have hC := ev_cond N hN ω hω
   obtain ⟨hS0, hS1⟩ := hM N hN ω hω
-  have hhead := headSup_of_heads_le A r p V H D T N 2 hNW (net N ω) hC (hH_le N hN)
-  obtain ⟨-, -, -, -, hZ, hdZ⟩ := attn_chain A r p V H D T N 2 1 M0 M1 (Zf V H D T net Ev) hNW (net N ω) hC hhead
-    (by norm_num) hS0 hS1
+  have hhead := headSup_of_heads_le A r p V H D T N (Cfg.Hn : ℝ) hNW (net N ω) hC (hH_le N hN)
+  obtain ⟨-, -, -, -, hZ, hdZ⟩ := attn_chain A r p V H D T N (Cfg.Hn : ℝ) 1 M0 M1 (Zf V H D T net Ev) hNW (net N ω) hC
+    hhead (by positivity) hS0 hS1
   obtain ⟨hV, hH, hD⟩ := hC.pos
   have hn : 0 < H N * D N := Nat.mul_pos hH hD
   have hko : (net N ω).ko = p.ko N := hC.mult.2.2.2.2.1

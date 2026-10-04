@@ -4,15 +4,19 @@ The certificate machinery (readings, targets, the interval checker, the Lean ren
 lives in the package; which derivations get certified is a choice of reference models (tests/models.py and the
 solver certificates' derivations, tools/solver_certificates.py), so it lives here, outside the engine.
 
-    python tools/coefficient_certificates.py [--write] [--report]
+    python tools/coefficient_certificates.py [--write] [--report] [--tightness]
     python -m tensor_engine.claims.coefficient_certificates [--write] [--report]   # the same (the command the files name)
 
 prints (or writes) formal/TensorEngine/Proofs/Coefficients/<Name>.lean for every derivation in `CERTIFIED`; --report
-prints the per-target report.
+prints the per-target report; --tightness compares every certified lower end with the smallest value the same
+expression takes at sampled points of its box (the box corners where there are few constants, log-uniform points).
 """
 from __future__ import annotations
 
 import argparse
+import itertools
+import math
+import random
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -80,11 +84,54 @@ def files() -> dict[Path, str]:
     return {CERT_DIR / f"{name}.lean": lean_file(name) for name in CERTIFIED}
 
 
+def sampled_minimum(expr, names, box, samples: int = 200, seed: int = 0) -> float:
+    """The smallest float value of ``expr`` over the box's corners (all of them for up to 8 constants, else 256 random
+    ones) and ``samples`` random points (log-uniform for a constant spanning a decade). An upper bound of the true
+    minimum, so lower / sampled <= 1 is exact and the certified lower end is tight when it is close to 1."""
+    from tensor_engine.claims.coefficient_certificates import value
+    rng = random.Random(seed)
+    ends = [(float(box[n][0]), float(box[n][1])) for n in names]
+    points = []
+    if len(names) <= 8:
+        points += [dict(zip(names, corner)) for corner in itertools.product(*ends)]
+    else:
+        points += [dict(zip(names, (rng.choice(e) for e in ends))) for _ in range(256)]
+    for _ in range(samples):
+        point = {}
+        for n, (lo, hi) in zip(names, ends):
+            if lo > 0 and hi / lo > 10:
+                point[n] = math.exp(rng.uniform(math.log(lo), math.log(hi)))
+            else:
+                point[n] = rng.uniform(lo, hi)
+        points.append(point)
+    return min(value(expr, p) for p in points)
+
+
+def tightness(name: str, samples: int = 200):
+    """[(label, certified lower end, sampled minimum, sampled minimum / lower end)] for the coefficients of one certificate
+    (>= 1 up to sampling: how much the interval arithmetic gave away; 1 is tight)."""
+    _, _, _, cert = certify(name)
+    rows = []
+    for label, expr, bound in cert.coefs:
+        low = float(bound[0])
+        sampled = sampled_minimum(expr, cert.names, cert.box, samples)
+        rows.append((label, low, sampled, sampled / low if low > 0 else math.inf))
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true", help="write the certificate files that changed")
     ap.add_argument("--report", action="store_true", help="print the per-target report")
+    ap.add_argument("--tightness", action="store_true",
+                    help="certified lower end against the sampled minimum over the box, per coefficient")
     args = ap.parse_args()
+    if args.tightness:
+        for name in CERTIFIED:
+            print(f"== {name}")
+            for label, low, sampled, ratio in tightness(name):
+                print(f"  {label[:72]:72s} lower {low:.3g}  sampled min {sampled:.3g}  ratio {ratio:.3g}")
+        return
     if args.report:
         for name in CERTIFIED:
             _, _, tgts, cert = certify(name)

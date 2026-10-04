@@ -12,6 +12,10 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sums
 import TensorEngine.Proofs.AttnCalc.Softmax
 import TensorEngine.Proofs.AttnCalc2.SelfContract
+import TensorEngine.Proofs.AttnCond.Contract
+import TensorEngine.Proofs.AttnCond.Rope
+import TensorEngine.Proofs.AttnCond.Gaussian
+import TensorEngine.Proofs.AttnCond.Norm
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -383,8 +387,18 @@ theorem contract_init_forward_scaling_holds : contract_init_forward_scaling := b
   simp only [rpow_sq_eq hN, ← Real.rpow_add hN]
   congr 1; ring
 
-theorem contract_init_forward_identity_holds : contract_init_forward_identity := by
-  intro Ω _ _ Tq Tk d factor sa sb a b q k haL2 hbL2 horth hab hva hvb
+/-- The round-1..3 statement of `contract_init_forward`: the query row and the key row are independent
+    UNCONDITIONALLY (e.g. rows that read independent inputs, or a deterministic input). It does not apply to a self
+    score, whose q and k read the same token; the conditional claim `contract_init_forward_identity` does. -/
+theorem contract_init_forward_unconditional {Ω : Type*} [MeasureSpace Ω]
+    [IsProbabilityMeasure (volume : Measure Ω)]
+    (Tq Tk d : ℕ) (factor sa sb : ℝ) (a : Fin Tq → Fin d → Ω → ℝ) (b : Fin Tk → Fin d → Ω → ℝ)
+    (q : Fin Tq) (k : Fin Tk) (haL2 : ∀ c, MemLp (a q c) 2) (hbL2 : ∀ c, MemLp (b k c) 2)
+    (horth : ∀ c c', c ≠ c' → ∫ ω, a q c ω * a q c' ω = 0)
+    (hab : IndepFun (fun ω c => a q c ω) (fun ω c => b k c ω))
+    (hva : ∀ c, ∫ ω, (a q c ω) ^ 2 = sa ^ 2) (hvb : ∀ c, ∫ ω, (b k c ω) ^ 2 = sb ^ 2) :
+    ∫ ω, (Ops.contract factor (fun q' c => a q' c ω) (fun k' c => b k' c ω) q k) ^ 2
+      = factor ^ 2 * ((d : ℝ) * (sa ^ 2 * sb ^ 2)) := by
   simp only [contract_apply]
   -- E[(a_c a_c')(b_c b_c')] = E[a_c a_c'] E[b_c b_c'] (the vectors a_q and b_k are independent)
   have hprod : ∀ c c', ∫ ω, (a q c ω * a q c' ω) * (b k c ω * b k c' ω)
@@ -426,6 +440,11 @@ theorem contract_init_forward_identity_holds : contract_init_forward_identity :=
         simp only [hprod, hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true, hbb,
           Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
         ring
+
+/-- The claim, conditionally on the input (the proof is `AttnCond.contract_init_forward_conditional`). -/
+theorem contract_init_forward_identity_holds : contract_init_forward_identity := by
+  intro X P Q _ _ _ μX μP μQ _ _ _ Tq Tk d factor sa sb A B q k hAm hBm hA2 hB2 hiso htr hint
+  exact AttnCond.contract_init_forward_conditional μX μP μQ Tq Tk d factor sa sb A B q k hAm hBm hA2 hB2 hiso htr hint
 
 theorem contract_self_diagonal_scaling_holds : contract_self_diagonal_scaling := by
   intro N t α β κ hN
@@ -614,7 +633,7 @@ theorem contract_init_forward_independent {Ω : Type*} [MeasureSpace Ω]
     (hva : ∀ c, ∫ ω, (a q c ω) ^ 2 = sa ^ 2) (hvb : ∀ c, ∫ ω, (b k c ω) ^ 2 = sb ^ 2) :
     ∫ ω, (Ops.contract factor (fun q' c => a q' c ω) (fun k' c => b k' c ω) q k) ^ 2
       = factor ^ 2 * ((d : ℝ) * (sa ^ 2 * sb ^ 2)) :=
-  contract_init_forward_identity_holds Tq Tk d factor sa sb a b q k haL2 hbL2
+  contract_init_forward_unconditional Tq Tk d factor sa sb a b q k haL2 hbL2
     (uncorrelated_of_iIndepFun (a q) haL2 hind hmean) hab hva hvb
 
 theorem contract_backward_keys_independent {Ω : Type*} [MeasureSpace Ω]

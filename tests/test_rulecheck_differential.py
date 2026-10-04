@@ -17,6 +17,13 @@ Lean model of `solve._propagate` iterated to the residual streams' fixed point (
 tensor's forward scale and change per channel, the streams' accumulated changes, the convergence and the number of
 sweeps that solve's own run gave (its last `_propagate` call).
 The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...).
+Every recorded call is also made with its parameter absent (``p=None``): the rules must still agree, by the same result
+or by both raising.
+
+Pretrained frozen weights (a random part, a grown part, no update: `Param.pretrained`) are in the graph set
+(`tests/models_pretrained.py`): `rules.forward` adds their grown part's change terms, which the Lean model must too.
+The rules' own branches are counted while the expected answers are computed (`tests/branch_coverage.py`, `collected`),
+so `tests/test_rulecheck.py` can require that every branch of every modelled rule is reached by some query.
 
 What this test cannot see: the model reads the claims' coefficients from a file generated from tensor_engine/claims
 (tests/gen_rulecheck_claims.py), so a wrong coefficient inside a claim's own terms is copied into the model and both
@@ -25,7 +32,10 @@ wiring of claims to op inputs, branches, effects and helpers.
 """
 from __future__ import annotations
 
+import functools
+import importlib
 import random
+from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
 from fractions import Fraction
@@ -33,10 +43,15 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Assumptions, Graph, Mono, claims, rules, solve
+from tensor_engine.assumptions import POSITIONS_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
+from tensor_engine.update_norms import Balanced
 from tensor_engine.graph import total_size
 from tensor_engine.param_geometry import is_lookup_input
 from tests import models as M
+from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, window
+from tests.models_coverage import dropout_both_kinds, rope_on_fixed_input, shared_qk_attention
+from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import patch_everywhere
 
@@ -90,11 +105,25 @@ GRAPHS = {
     "dropout_stack": lambda: M.dropout_stack(1),
     "dropout_stack_example_half": lambda: M.dropout_stack(Fraction(1, 2), per="example"),
     "dropout_stack_derived": lambda: M.dropout_stack(1, ratio=None),
+    # pretrained frozen weights (a random part and a grown part, no update): rules.forward adds the grown part's action
+    "pretrained_mlp": pretrained_mlp,
+    "pretrained_deep": pretrained_deep,
+    "pretrained_ngpt": pretrained_ngpt,
+    # branches the architectures above never reach (the coverage gate in tests/test_rulecheck.py asks for each): the
+    # identity and sin activations (output ~ input), weight sharing making the scores coherent at init, both kinds of
+    # dropout mask in one graph, an op whose input never changes
+    "mlp2_identity": lambda: M.mlp(2, "identity"),
+    "mlp2_sin": lambda: M.mlp(2, "sin"),
+    "shared_qk_attention": shared_qk_attention,
+    "dropout_both_kinds": dropout_both_kinds,
+    "rope_fixed_input": rope_on_fixed_input,
 }
 OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
         "ngpt": Sphere(ADAM, per="row", step="raw"),
         # Muon with its update rank capped by the positions per step (update_ranks; FLAT_UPDATE_ACTION's cap term)
-        "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon")}
+        "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon"),
+        # a rank cap that follows each use's positions (`POSITIONS_RANK`, a sentinel resolved by the linear rule)
+        "balanced": Chain(Balanced())}
 ASSUME = {
     "default": Assumptions(),
     "init_grads": Assumptions(gradient_scale="init", delta_propagation="independent"),
@@ -105,7 +134,8 @@ ASSUME = {
 FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack",
         "lookup_growing"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
-RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with "muon_rank"
+RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
+RANK_OPTS = ("muon_rank", "balanced")
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
@@ -143,7 +173,9 @@ def _assumption_fields(a: Assumptions) -> dict:
             "dp": a.delta_propagation, "aa": a.activation_alignment, "gs": a.gradient_scale,
             "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": a.prop_depth_alignment,
             "vi": a.value_independence,
-            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.update_ranks) or "-", "ic": ic}
+            # a name's cap is the last entry of the dict; the sentinel `POSITIONS_RANK` goes in its own list
+            "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != POSITIONS_RANK) or "-",
+            "urp": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == POSITIONS_RANK) or "-", "ic": ic}
 
 
 def _dims(d) -> tuple:
@@ -235,21 +267,27 @@ def _call(impl: dict, fn: str, op, xs, dxs, g, p, factor, exact, a, channel):
     has_factor = "factor" in op.attrs
     fields = {**_op_fields(op), **_assumption_fields(a), "xs": _l(xs)}
     try:
+        # the rule runs inside `window()`: the branches taken here are the ones the comparison exercises
         if fn in ("forward", "delta"):
             ctx = _Context(a, channel, factor if has_factor else None, exact)
-            fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None))
+            fields.update(_param_fields(p), channel=channel, factor=_o(factor if has_factor else None),
+                          exact=_o(exact))
             if fn == "forward":
-                out = impl["forward"](op, xs, p, ctx)
+                with window():
+                    out = impl["forward"](op, xs, p, ctx)
             else:
-                fields.update(exact=_o(exact), dxs=_l(dxs))
-                out = impl["delta"](op, xs, dxs, p, ctx)
+                fields.update(dxs=_l(dxs))
+                with window():
+                    out = impl["delta"](op, xs, dxs, p, ctx)
             expected = _expected(out, ctx.requires, ctx.emits)
         elif fn == "backward":
             fields.update(_param_fields(p), factor=_o(factor), g=_m(g))
-            expected = _expected(impl["backward"](op, xs, g, p, factor, a))
+            with window():
+                expected = _expected(impl["backward"](op, xs, g, p, factor, a))
         else:
             fields.update(factor=_m(factor))
-            expected = _expected([impl["param_activation"](op, xs, a, factor)])
+            with window():
+                expected = _expected([impl["param_activation"](op, xs, a, factor)])
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
         expected = ERROR
     return _query(fn, fields), expected
@@ -273,12 +311,19 @@ def _record(args, queries: dict, variants: int = VARIANTS) -> None:
             q, expected = _call(real, fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
                                 sxs[0] if exact is not None else None, a, channel)
             queries.setdefault(q, expected)
+        if p is not None:
+            # the op's weight absent: the rules must still agree, by the same result or by both raising
+            q, expected = _call(real, fn, op, xs, dxs, g, None, factor, exact, a, channel)
+            queries.setdefault(q, expected)
 
     def factor_of(op, ctx):
         return ctx.factor(op) if "factor" in op.attrs else None
 
     def forward(op, xs, p, ctx):
-        add("forward", op, xs, p=p, factor=factor_of(op, ctx), a=ctx.assumptions, channel=ctx.channel)
+        # a pretrained weight's grown part is read through the op's delta rule, which a norm gives its input's exact
+        # scale (solve's context: the input scale itself)
+        add("forward", op, xs, p=p, factor=factor_of(op, ctx), exact=ctx.exact(op, xs[0]), a=ctx.assumptions,
+            channel=ctx.channel)
         return real["forward"](op, xs, p, ctx)
 
     def delta(op, xs, dxs, p, ctx):
@@ -387,7 +432,8 @@ def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_in
 def _expect(fn, *args) -> tuple | str:
     """The expected answer of a helper call (a list of monomials), or ERROR if rules.py raises."""
     try:
-        out = fn(*args)
+        with window():
+            out = fn(*args)
     except Exception:            # noqa: BLE001  (the Lean model must fail too)
         return ERROR
     return _expected(out if isinstance(out, list) else [out])
@@ -437,16 +483,19 @@ def _parse_answer(line: str):
     return terms, requires, emits
 
 
-def collect() -> tuple[dict, list[str]]:
-    """All queries (query line -> expected answer) and the derivations that failed (skipped)."""
+def collect(graphs=None, builtin: bool = True) -> tuple[dict, list[str]]:
+    """All queries (query line -> expected answer) and the derivations that failed (skipped). ``graphs``: only these
+    names of `GRAPHS` (default all); ``builtin`` False: leave out the graphs defined in Lean and the helper grid."""
     queries: dict = {}
     failed = []
     for gname, make in GRAPHS.items():
+        if graphs is not None and gname not in graphs:
+            continue
         for aname, a in ASSUME.items():
             if aname != "default" and gname not in FULL:
                 continue
             for oname, opt in OPTS.items():
-                if oname not in SLOW.get(gname, OPTS) or (oname == "muon_rank" and gname not in RANKED):
+                if oname not in SLOW.get(gname, OPTS) or (oname in RANK_OPTS and gname not in RANKED):
                     continue
                 try:
                     args = _final_evaluation(make(), opt, a)
@@ -456,6 +505,8 @@ def collect() -> tuple[dict, list[str]]:
                 _record(args, queries)
                 q, expected = _sweep_query(args)
                 assert queries.setdefault(q, expected) == expected, q
+    if not builtin:
+        return queries, failed
     # the graphs the end-to-end corollaries are about (formal/TensorEngine/Rules/Examples.lean): their evaluation in
     # Lean must be solve's on the derived mlp2_relu, attn_plain and deep / Adam networks
     _, expected = _sweep_query(_final_evaluation(GRAPHS["mlp2_relu"](), ADAM, Assumptions()))
@@ -491,6 +542,39 @@ def collect() -> tuple[dict, list[str]]:
     return queries, failed
 
 
+def recorder_scope() -> tuple[list, set]:
+    """What the branch recorder watches: the rules module, and the module of every primitive the Lean model covers
+    (`tests.test_rulecheck.MODELLED_KINDS`); the rule functions that always count (run or not): the four dispatchers in
+    rules.py and each modelled primitive's own ``forward`` / ``delta`` / ``backward`` / ``param_activation``."""
+    from tensor_engine import primitives
+    from tests.test_rulecheck import MODELLED_KINDS
+    root = Path(rules.__file__).resolve().parent.parent
+    modules = {rules.__name__: rules}
+    functions = {(Path(rules.__file__).resolve().relative_to(root).as_posix(), name)
+                 for name in ("forward", "delta", "backward", "param_activation")}
+    for kind in sorted(MODELLED_KINDS):
+        cls = type(primitives.PRIMITIVES[kind])
+        module = importlib.import_module(cls.__module__)
+        modules[module.__name__] = module
+        rel = Path(module.__file__).resolve().relative_to(root).as_posix()
+        functions |= {(rel, f"{cls.__qualname__}.{name}") for name in
+                      ("forward", "delta", "backward", "param_activation") if name in vars(cls)}
+    return list(modules.values()), functions
+
+
+@functools.cache
+def collected():
+    """`collect()` once per process, with the branch recorder attached (None without `sys.monitoring`): the queries,
+    the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
+    queries' expected answers were computed."""
+    if not HAVE_MONITORING:
+        return (*collect(), None)
+    modules, functions = recorder_scope()
+    with BranchRecorder(modules, functions) as recorder:
+        queries, failed = collect()
+    return queries, failed, recorder.arms()
+
+
 def _mismatches(queries: dict) -> list[str]:
     lines = list(queries)
     return [f"{q[:300]}\n  python: {str(queries[q])[:2000]}\n  lean:   {ans[:2000]}"
@@ -501,7 +585,7 @@ def _mismatches(queries: dict) -> list[str]:
 
 
 def test_lean_rule_model_equals_rules_py():
-    queries, failed = collect()
+    queries, failed, _ = collected()
     lines = list(queries)
     mismatches = _mismatches(queries)
     counts: dict = {}

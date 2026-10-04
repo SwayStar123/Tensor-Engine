@@ -24,14 +24,19 @@ logits by the shipped `EngineOptimizer` (Adam) with the parameterization `derive
   * `test_repeated_tokens_break_value_independence`: at init the attention output's scale is ms(v) / T only for DISTINCT tokens
     (the base-point claim `fZ`), Theta(ms v) when tokens repeat (why the witness does not grow `seq`);
   * `test_base_point_claims_at_init`: the scores' / logits' CLT bounds `fS` / `fU` at init.
-Round 6 (the Gaussian witness, `trained_attention_gaussian_witness`, `trained_attention_lower_event`):
+Rounds 6 and 7 (the Gaussian witness for any shape: T >= 2 distinct tokens, H >= 2 heads; `trained_attention_gaussian_witness`,
+`trained_attention_lower_event`):
   * `test_chi_lower_tail`: the chi-square lower tail P(sum Z_i^2 <= n/2) against the proved bound (e^(1/4)/sqrt 2)^n;
-  * `test_gaussian_witness_network`: the witness network of `Rules.TrainedAttn.Gw` (two heads, V = 2, T = 2, six
-    independent Gaussian arrays at the engine's scales) simulated in float64 over many draws at several widths: the
-    attention weights are nonzero and not uniform, the second moments E[q_i^2], E[S^2], E[lg^2] and E[ms(Z)] are below the
-    proved bounds, the identity E[1_F <h,o>^2] = N^-1 E[1_F |h|^2 |Z|^2] behind the non-cancellation bound holds, and the
-    norm-input lower-bound event fails with empirical frequency ~ 0 while the PROVED bound `probBound` is below 1/2 only for
-    N of the order 2^24 (the bound is far from tight; the numerics show the real failure probability is negligible).
+  * `test_gaussian_witness_network`: the witness network of `Rules.TrainedAttn.Gw` (T tokens, H heads, six independent
+    Gaussian arrays at the engine's scales) simulated in float64 over many draws at several widths: the attention weights are
+    nonzero and not uniform, the second moments E[q_i^2], E[S^2], E[lg^2] are below the proved bounds with ratios of order 1;
+  * `test_value_independence_is_one_over_T`: the value-independence claim at its true size: ms(Z) / ms(v) ~ 1/T for T = 2, 4, 8
+    distinct tokens, the proved pointwise bound ms(Z) <= 1024 H q_v / T on the score event, and the deterministic chain behind
+    it (operator norms of the embedding and W_v, attention weights at most e^(2 max|S|) / T) on every draw;
+  * `test_cross_term_second_moment`, `test_score_event_bound`: the exact second moments behind the probability bound;
+  * `test_lower_event_bound_has_proved_mass_at_realistic_widths`: the crossing of `probBound` with 1/2 (N = 201 for T = H = 2,
+    the Lean threshold 270; round 6's bound crossed at ~2^24) for several shapes;
+  * `test_probability_bound_exceeds_monte_carlo`: the bound against a Monte Carlo estimate of P(E_N^c) (3 seeds).
 """
 from __future__ import annotations
 
@@ -399,13 +404,15 @@ def test_chi_lower_tail():
 
 
 class GaussWitness:
-    """Python transcription of `Rules.TrainedAttn.Gw.net` (GaussNet.lean), batched over draws, float64."""
+    """Python transcription of `Rules.TrainedAttn.Gw.net` (GaussNet.lean) for any shape (T tokens, H heads), batched over
+    draws, float64: T >= 2 positions holding the T distinct tokens (token s at position s), H heads, D = ceil(N) + 1,
+    d_model = H D, the query row the last position, six independent Gaussian arrays at the engine's init scales."""
 
-    def __init__(self, N: float, B: int, seed: int):
-        self.N, self.B = N, B
+    def __init__(self, N: float, B: int, seed: int, T: int = 2, H: int = 2):
+        self.N, self.B, self.T, self.H = N, B, T, H
         self.D = math.ceil(N) + 1
-        self.H, self.V, self.T = 2, 2, 2
-        self.n = self.H * self.D
+        self.V = T
+        self.n = H * self.D
         g = torch.Generator().manual_seed(seed)
         n = self.n
 
@@ -415,38 +422,66 @@ class GaussWitness:
         self.Ze, self.Zq, self.Zk, self.Zv, self.Zo, self.Zu = (z(B, n, self.V), z(B, n, n), z(B, n, n), z(B, n, n),
                                                                   z(B, n, n), z(B, self.V, n))
         sh = 1.0 / math.sqrt(N)
-        h = [self.Ze[:, :, s] for s in range(self.T)]                       # tok s = s, ke = sE = 1
-        self.h = torch.stack(h, dim=1)                                       # (B, T, n)
+        self.h = self.Ze.transpose(1, 2).contiguous()                        # (B, T, n): token s at position s, ke = sE = 1
         ms = (self.h ** 2).mean(-1, keepdim=True)
         self.xh = self.h / torch.sqrt(ms + 1.0)                              # RMS norm, gain 1, eps 1
-        q = torch.einsum("bij,bj->bi", self.Zq * sh, self.xh[:, 1])
+        q = torch.einsum("bij,bj->bi", self.Zq * sh, self.xh[:, T - 1])      # the query row is the last position
         k = torch.einsum("bij,bsj->bsi", self.Zk * sh, self.xh)
         v = torch.einsum("bij,bsj->bsi", self.Zv * sh, self.xh)
         self.q, self.k, self.v = q, k, v
         kappa = 1.0 / self.D
-        qh = q.view(B, self.H, self.D)
-        kh = k.view(B, self.T, self.H, self.D)
+        qh = q.view(B, H, self.D)
+        kh = k.view(B, T, H, self.D)
         self.S = kappa * torch.einsum("bhd,bshd->bhs", qh, kh)               # (B, H, T)
-        self.P = torch.softmax(self.S, dim=-1)                               # the query row (last) attends both keys
-        vh = v.view(B, self.T, self.H, self.D)
+        self.P = torch.softmax(self.S, dim=-1)                               # the query row (last) attends all T keys
+        vh = v.view(B, T, H, self.D)
         self.Z = torch.einsum("bhs,bshd->bhd", self.P, vh).reshape(B, n)
         self.o = torch.einsum("bij,bj->bi", self.Zo * sh, self.Z)
-        self.res = self.h[:, 1] + self.o
+        self.res = self.h[:, T - 1] + self.o
         self.y = self.res / torch.sqrt((self.res ** 2).mean(-1, keepdim=True) + 1.0)
         self.lg = torch.einsum("bvj,bj->bv", self.Zu / N, self.y)
         self.kappa = kappa
 
+    def event_failures(self):
+        """Per draw: the norm-input lower-bound event `LowEv` (ms(embed) >= 1/2 at every position, ms(res) >= 1/16) and the
+        score event `ScEv` (every score at most 1 in modulus) as booleans (True = holds)."""
+        low = ((self.h ** 2).mean(-1) >= 0.5).all(-1) & ((self.res ** 2).mean(-1) >= 1.0 / 16)
+        sc = (self.S.abs() <= 1.0).flatten(1).all(-1)
+        return low, sc
 
-def test_gaussian_witness_network():
-    rng_widths = (8, 16, 32, 64)
-    ratios, fails = {}, {}
-    for N in rng_widths:
-        w = GaussWitness(float(N), 4000, seed=N)
+
+def _prob_bound(N, T, H):
+    """`Rules.TrainedAttn.Gw.probBound` (GaussProb.lean), as a float."""
+    D_ = math.ceil(N) + 1
+    n = H * D_
+    a = 9 * math.exp(-8)
+    chi = math.exp(0.25) / math.sqrt(2.0)
+    return (6 * a ** n + T * chi ** n + 1024 * T * n / (49 * N ** 2) + H * T * ((1 / D_) ** 2 * D_ * (n ** 2 / N ** 2)))
+
+
+def _lean_half_threshold(T, H):
+    """`Rules.TrainedAttn.Gw.probBound_le_half`: probBound N <= 1/2 for all N >= (5/2) T H (22 + (5/4) H^2)."""
+    return 2.5 * T * H * (22 + 1.25 * H * H)
+
+
+def _exact_crossing(T, H, level=0.5):
+    N = max(T, 2)
+    while _prob_bound(N, T, H) > level:
+        N += 1
+    return N
+
+
+@pytest.mark.parametrize("T,H", [(2, 2), (4, 2), (2, 3)])
+def test_gaussian_witness_network(T, H):
+    """The witness network of `Rules.TrainedAttn.Gw` for several shapes: the attention weights are nonzero and not uniform,
+    the second moments E[q_i^2], E[S^2], E[lg^2] are below the proved bounds (with the true constants: ratios of order 1,
+    the bounds are not vacuous), Jensen's ms(Z) <= sum_s ms(v_s) holds, the operator-norm event holds."""
+    ratios = {}
+    for N in (16, 32, 64):
+        w = GaussWitness(float(N), 1000, seed=N + 10 * T + H, T=T, H=H)
         n, D_, Nf = w.n, w.D, float(N)
-        # nonzero, non-uniform attention
         assert float(w.S.abs().mean()) > 0
-        assert float((w.P - 0.5).abs().max()) > 0
-        # second moments against the proved bounds
+        assert float((w.P - 1.0 / T).abs().max()) > 0                         # not uniform
         eq = float((w.q ** 2).mean())                                          # E q_i^2 <= n / N
         assert eq <= n / Nf, (N, eq, n / Nf)
         eS = float((w.S ** 2).mean())                                          # E S^2 <= kappa^2 D n^2 / N^2
@@ -455,44 +490,123 @@ def test_gaussian_witness_network():
         elg = float((w.lg ** 2).mean())                                        # E ms(lg) <= n / N^2
         assert elg <= n / Nf ** 2, (N, elg, n / Nf ** 2)
         ratios[N] = (eq / (n / Nf), eS / bS, elg / (n / Nf ** 2))
-        # ms(Z) <= T q5 with q5 = rho (N^-1 N) >= 1 (Jensen on E); here ms(v) <= ms(xh) * (opnorm gain)
         msv = (w.v ** 2).mean(-1)                                              # (B, T)
         msZ = (w.Z ** 2).mean(-1)
         assert float((msZ - msv.sum(-1)).max()) <= 1e-9                        # Jensen: ms(Z) <= sum_s ms(v_s)
-        # operator-norm event: |Z v|^2 <= 64 (m + n) |v|^2 holds with a huge margin for Gaussian arrays
-        for arr in (w.Zq[:50], w.Zv[:50], w.Zo[:50]):
-            assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (n + n)
-        # the norm-input lower-bound event
-        msh = (w.h ** 2).mean(-1)
-        ms_res = (w.res ** 2).mean(-1)
-        fail_emb = float((msh < 0.5).any(-1).double().mean())
-        fail = float(((msh < 0.5).any(-1) | (ms_res < 0.25)).double().mean())
-        chi = math.exp(0.25) / math.sqrt(2.0)
-        assert fail_emb <= 2 * chi ** n + 0.01, (N, fail_emb, 2 * chi ** n)       # the proved chi-square tail
-        fails[N] = fail
-        # the Chebyshev identity: E[<h,o>^2] = N^-1 E[|h|^2 |Z|^2]  (Zo independent of h, Z)
-        ho = (w.h[:, 1] * w.o).sum(-1)
-        lhs = float((ho ** 2).mean())
-        rhs = float(((w.h[:, 1] ** 2).sum(-1) * (w.Z ** 2).sum(-1)).mean()) / Nf
-        assert abs(lhs - rhs) <= 0.15 * rhs, (N, lhs, rhs)
-    assert fails[64] <= 1e-3 and fails[8] > fails[16] >= fails[32] >= fails[64], fails      # the event is not null
-    # the bounds are CLT-tight up to O(1) factors (q: ratio ~ gamma^2; S: ratio ~ ms(xh)^2; lg ~ ms(y)): not vacuous
+        for arr in (w.Zq[:20], w.Zv[:20], w.Zo[:20], w.Ze[:20]):             # the operator-norm event
+            m, nn_ = arr.shape[1], arr.shape[2]
+            assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (m + nn_)
     for N, (a, b, c) in ratios.items():
-        assert 0.05 < a <= 1 and 0.01 < b <= 1 and 0.05 < c <= 1, (N, a, b, c)
+        assert 0.05 < a <= 1 and 0.005 < b <= 1 and 0.05 < c <= 1, (N, a, b, c, T, H)
 
 
-def test_lower_event_bound_is_valid_but_loose():
-    """`probBound` (trained_attention_lower_event) is a valid upper bound but below 1/2 only for N ~ 2^24."""
-    def prob_bound(N):
-        D_ = math.ceil(N) + 1
-        n = 2 * D_
-        a = 9 * math.exp(-8)
-        chi = math.exp(0.25) / math.sqrt(2.0)
-        return 6 * a ** n + 2 * chi ** n + 1048576 * (2 + n) / N ** 2
-    assert prob_bound(64) > 1                                   # vacuous at the simulated widths
-    assert prob_bound(2 ** 20) > 0.5 > prob_bound(2 ** 25)
-    assert prob_bound(1e12) < 1e-5
-    # monotone decreasing in N from N ~ 100 on
-    Ns = [2 ** k for k in range(7, 40)]
-    vals = [prob_bound(N) for N in Ns]
-    assert all(x >= y for x, y in zip(vals, vals[1:]))
+def test_value_independence_is_one_over_T():
+    """`fZ` at its true size (`trained_attention_gaussian_witness`, `Gw.Z_ms_le_T`): with T DISTINCT tokens the attention output
+    has ms(Z) / ms(v) ~ 1/T (near-orthogonal embedding columns, attention weights ~ 1/T), and the proved pointwise bound
+    ms(Z) <= 1024 H q_v / T (q_v = max(1, 128 d_model / N)) holds on the score event with room to spare; the deterministic chain
+    behind it, |Z|^2 <= H N^-1 |Zv|_op^2 |Ze|_op^2 e^(2 max|S|) / T, holds on EVERY draw with the measured operator norms."""
+    scaled = {}
+    for T in (2, 4, 8):
+        H, N = 2, 64
+        ratios = []
+        for seed in range(3):
+            w = GaussWitness(float(N), 300, seed=100 * T + seed, T=T, H=H)
+            msv = (w.v ** 2).mean(-1)[:, -1]
+            msZ = (w.Z ** 2).mean(-1)
+            ratios.append(float(msZ.mean() / msv.mean()))
+            n = w.n
+            q5 = max(1.0, 128 * n / N)
+            _, sc = w.event_failures()
+            assert bool((msZ[sc] <= 1024 * H * q5 / T).all())                   # the pointwise bound on the score event
+            # the deterministic chain with measured operator norms (any draw, scores bounded by m)
+            opZv = torch.linalg.matrix_norm(w.Zv[:100], ord=2) ** 2
+            opZe = torch.linalg.matrix_norm(w.Ze[:100], ord=2) ** 2
+            m = w.S[:100].abs().flatten(1).max(-1).values
+            bound = H * (1.0 / N) * opZv * opZe * torch.exp(2 * m) / T
+            assert bool(((w.Z[:100] ** 2).sum(-1) <= bound * (1 + 1e-9)).all())
+        scaled[T] = float(np.mean(ratios))
+    for T, r in scaled.items():
+        assert 0.8 / T <= r <= 1.6 / T, (T, r)                                 # ~ 1/T, with T-independent constants
+    assert scaled[8] < 0.6 * scaled[2]                                         # and it does decay (not Jensen's constant)
+
+
+@pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
+def test_cross_term_second_moment(T, H):
+    """`Gw.ho_sq`: E<h, o>^2 = N^-1 E[|h|^2 |Z|^2] <= T d^3 / N^2 (<h, o> = sum_i h_i (res_i - h_i), the residual's cross term)."""
+    for N in (24, 48):
+        lhs, rhs, n = [], [], None
+        for seed in range(3):
+            w = GaussWitness(float(N), 1500, seed=7 * N + seed + T, T=T, H=H)
+            n = w.n
+            ho = (w.h[:, T - 1] * w.o).sum(-1)
+            lhs.append(float((ho ** 2).mean()))
+            rhs.append(float(((w.h[:, T - 1] ** 2).sum(-1) * (w.Z ** 2).sum(-1)).mean()) / N)
+        lhs_m, rhs_m = float(np.mean(lhs)), float(np.mean(rhs))
+        assert abs(lhs_m - rhs_m) <= 0.15 * rhs_m, (N, lhs_m, rhs_m)           # the glin identity
+        assert lhs_m <= T * n ** 3 / N ** 2, (N, lhs_m, T * n ** 3 / N ** 2)   # the proved bound
+        assert lhs_m >= 0.02 * T * n ** 3 / N ** 2 / T ** 2                    # not vacuous: the bound loses <= ~T^2 (Jensen) and ms(xh) ~ 1/2
+
+
+@pytest.mark.parametrize("T,H", [(2, 2), (4, 2)])
+def test_score_event_bound(T, H):
+    """`Gw.score_compl`: P(some |S_(h,s)| > 1) <= H T kappa^2 D d^2 / N^2 (Markov on the CLT second moment)."""
+    for N in (16, 64):
+        w = GaussWitness(float(N), 3000, seed=N + T + H, T=T, H=H)
+        _, sc = w.event_failures()
+        frac = float((~sc).double().mean())
+        bound = H * T * (1.0 / w.D) ** 2 * w.D * (w.n ** 2 / N ** 2)
+        assert frac <= bound
+
+
+def test_lower_event_bound_has_proved_mass_at_realistic_widths():
+    """`probBound` (trained_attention_lower_event): the event E_N^c has probability at most 6 (9 e^-8)^d + T chi^d +
+    1024 T d / (49 N^2) + H T kappa^2 D d^2 / N^2, which is below 1/2 from N = 201 (T = H = 2) and, as a Lean theorem
+    (`probBound_le_half`), from N = (5/2) T H (22 + (5/4) H^2) = 270; round 6's bound crossed 1/2 at N ~ 2^24."""
+    crossings = {(2, 2): 201, (4, 2): 400, (8, 2): 798, (16, 2): 1595, (2, 3): 360, (2, 4): 592, (4, 4): 1182}
+    for (T, H), c in crossings.items():
+        assert _prob_bound(c, T, H) <= 0.5 < _prob_bound(c - 1, T, H), (T, H, c)
+        assert _exact_crossing(T, H) == c
+        # the Lean threshold is an upper bound on the crossing and the bound stays below 1/2 from there on
+        thr = _lean_half_threshold(T, H)
+        assert thr >= c
+        Ns = np.unique(np.geomspace(thr, 1e7, 60).astype(int))
+        assert all(_prob_bound(float(N), T, H) <= 0.5 for N in Ns), (T, H)
+    assert _lean_half_threshold(2, 2) == 270 and _lean_half_threshold(4, 2) == 540
+    assert _lean_half_threshold(16, 2) <= 4096 and _lean_half_threshold(4, 4) <= 4096     # realistic widths
+    # round 6: the old bound (2^20 constant from operator-norm bounds) crossed 1/2 only at ~2^24
+    old = lambda N: (6 * (9 * math.exp(-8)) ** (2 * (math.ceil(N) + 1)) + 2 * (math.exp(0.25) / math.sqrt(2)) ** (2 * (math.ceil(N) + 1))
+                     + 1048576 * (2 + 2 * (math.ceil(N) + 1)) / N ** 2)
+    assert old(2 ** 20) > 0.5 > old(2 ** 25)
+    assert _prob_bound(2 ** 12, 2, 2) < 0.1 and _prob_bound(2 ** 12, 2, 2) < 1e-3 * old(2 ** 12)
+    # the bound tends to 0 and is monotone from the Lean threshold on
+    vals = [_prob_bound(float(N), 2, 2) for N in (300, 600, 1200, 2400, 4800, 1e5, 1e7)]
+    assert all(x >= y for x, y in zip(vals, vals[1:])) and vals[-1] < 1e-5
+
+
+@pytest.mark.parametrize("T,H,widths", [(2, 2, (12, 24, 48, 96, 200)), (4, 2, (24, 48, 96, 200)), (2, 3, (24, 48, 96))])
+def test_probability_bound_exceeds_monte_carlo(T, H, widths):
+    """The proved bound on P(E_N^c) against a Monte Carlo estimate of P(not LowEv or not ScEv) (3 seeds, chunks of draws):
+    the bound is valid at every width (it is above the estimate; the failure of the operator-norm event has probability
+    < 1e-6 at these sizes and is checked on a few draws), and it is nontrivial (below 1) from N ~ 100-200 on."""
+    fails = {}
+    for N in widths:
+        bad = total = 0
+        for seed in range(3):
+            for chunk in range(4):
+                B = max(20, int(6e6 / (6 * (H * (math.ceil(N) + 1)) ** 2)))
+                B = min(B, 400)
+                w = GaussWitness(float(N), B, seed=1000 * seed + 17 * chunk + N, T=T, H=H)
+                low, sc = w.event_failures()
+                bad += int((~(low & sc)).sum())
+                total += B
+                if chunk == 0 and seed == 0:
+                    for arr in (w.Zq[:10], w.Zk[:10], w.Zv[:10], w.Zo[:10]):
+                        assert float((torch.linalg.matrix_norm(arr, ord=2) ** 2).max()) <= 64 * (arr.shape[1] + arr.shape[2])
+        freq = bad / total
+        bound = _prob_bound(float(N), T, H)
+        # a binomial slack of 4 standard errors keeps the test deterministic-in-spirit for the small widths
+        assert freq <= bound + 4 * math.sqrt(max(freq * (1 - freq), 1e-4) / total) + 1e-9, (T, H, N, freq, bound)
+        fails[N] = (freq, bound)
+    assert fails[widths[-1]][0] <= 0.05
+    if (T, H) == (2, 2):
+        assert fails[200][1] < 0.6                                              # nontrivial proved mass at N = 200

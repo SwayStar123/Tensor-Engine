@@ -62,6 +62,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **Cloud task T14** (2026-10-04, five parts, reviewed):
+  - A: attention step 2 as a limit theorem;
+  - B: the Gaussian attention witness for any T, H ≥ 2, with event mass at realistic widths;
+  - C: `contract_init_forward` conditional on the input, covering the self score;
+  - D: activation suprema proved, and the coefficient enclosures tightened by up to 10^12;
+  - E: the Python-Lean rule drift closed, and a per-branch coverage gate.
+
+  Findings 2026-10-04.
 - **Cloud wave 1, theory and formalization results** (2026-10-03, PR #2; findings entries "cloud task T1" ... "T4"):
   - **T1, depth α on both sides** (P0.7.4 first case; P0.2 / P0.4 items):
     - pre-norm stack, forward: the stream's increment is Θ(L^(1-2α)) with explicit constants

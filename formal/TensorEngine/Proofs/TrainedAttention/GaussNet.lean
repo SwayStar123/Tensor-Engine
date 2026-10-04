@@ -1,7 +1,8 @@
 /- The Gaussian attention witness (formalization round 6, area TrainedAttention), part 1: the network.
 
-   Ray: one axis `width` with rate 1. Sizes: vocabulary V = 2, H = 2 heads, head dimension D = ⌈N⌉ + 1 (d_model = H D =
-   Θ(N)), T = 2 positions holding the two tokens, the query row the last. Probability space: the six init arrays
+   Ray: one axis `width` with rate 1. Sizes: T ≥ 2 positions holding T DISTINCT tokens (vocabulary V = T, token s at
+   position s), H ≥ 2 heads (both fixed; `Cfg`), head dimension D = ⌈N⌉ + 1 (d_model = H D = Θ(N)), the query row the
+   last. Probability space: the six init arrays
    (embedding d_model × V, W_q, W_k, W_v, W_o d_model × d_model, unembedding V × d_model) are independent standard
    Gaussian arrays (`gaussPi` of the sum type of their coordinates), scaled by the engine's init scales (embedding 1,
    hidden N^(-1/2), readout N^(-1)); score multiplier κ = 1/D; both RMS norms have gain 1 and ε = 1. The training history
@@ -30,10 +31,20 @@ noncomputable def ee (N : ℝ) : ℝ := |N⁻¹|
 
 theorem r_nonneg : ∀ a, 0 ≤ r a := fun _ => zero_le_one
 
-def V : ℝ → ℕ := fun _ => 2
-def H : ℝ → ℕ := fun _ => 2
+/-- The shape of the witness: `Tn ≥ 2` positions with `Tn` distinct tokens and `Hn ≥ 2` heads, both fixed along the
+    ray. (A class so that every definition and lemma below is stated once for all shapes.) -/
+class Cfg where
+  Tn : ℕ
+  Hn : ℕ
+  hT : 2 ≤ Tn
+  hH : 2 ≤ Hn
+
+variable [Cfg]
+
+def V : ℝ → ℕ := fun _ => Cfg.Tn
+def H : ℝ → ℕ := fun _ => Cfg.Hn
 noncomputable def D : ℝ → ℕ := fun N => ⌈N⌉₊ + 1
-def T : ℝ → ℕ := fun _ => 2
+def T : ℝ → ℕ := fun _ => Cfg.Tn
 
 /-- The coordinates of the six Gaussian arrays. -/
 abbrev Idx (N : ℝ) : Type :=
@@ -95,15 +106,18 @@ noncomputable def p : Par where
   γ := fun _ => 1
   γf := fun _ => 1
   xl := fun _ => 1 / 2
-  xlf := fun _ => 1 / 4
+  xlf := fun _ => 1 / 16
 
 /-! ### the realisation -/
+
+/-- The query position: the last one (the causal row attends all T keys). -/
+def qpos (N : ℝ) : Fin (T N) := ⟨Cfg.Tn - 1, by have := Cfg.hT; show Cfg.Tn - 1 < Cfg.Tn; omega⟩
 
 /-- The witness realisation at width N and draw ω: the six init matrices are the scaled Gaussian arrays, the history
     of every matrix is `-(lr)/2` on every entry (step and grown part) and the gains' step is `-lr/2`. -/
 noncomputable def inst (N : ℝ) (ω : Om N) : Inst (V N) (H N) (D N) (T N) where
   tok := fun s => ⟨s.1, s.2⟩
-  qr := ⟨1, show 1 < 2 from Nat.one_lt_two⟩
+  qr := qpos N
   ke := p.ke N
   We := fun i j => p.sE N * Ze N i j ω
   Ge := fun _ _ => -1 / 2
