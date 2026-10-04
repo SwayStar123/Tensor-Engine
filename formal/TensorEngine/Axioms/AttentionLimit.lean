@@ -12,6 +12,7 @@ namespace TensorEngine
 #print axioms attention_t_steps_limit_identity_holds
 #print axioms attention_init_uniform_identity_holds
 #print axioms attention_step2_closed_form_identity_holds
+#print axioms attention_step2_limit_identity_holds
 #print axioms attention_adam_first_step_identity_holds
 #print axioms Programs.AttnNet.Step2.score2_closed
 #print axioms Programs.AttnNet.Step2.score2_ne_zero

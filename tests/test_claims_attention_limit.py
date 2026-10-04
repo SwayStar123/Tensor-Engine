@@ -668,10 +668,44 @@ def test_adam_first_step_regimes():
     assert eps_large < 0.05 * sign_large                                                  # far below the sign regime
 
 
+def test_rowmap_oracle_gram_table_and_step2():
+    """The exact limit row map (every G-var a linear form in the Gaussian row) gives the closed form and the Gram table
+    that the Lean proof of `attention_step2_limit` establishes (round 7, T14 A)."""
+    from experiments.attn_rowmap_oracle import run
+    pm = np.array([[1.0, 0.0], [0.5, 0.5]])
+    mm = pm @ pm.T
+    for eta, y in ((0.37, (0.8, -0.55)), (0.5, (1.0, 1.0)), (1.0, (0.7, -0.4))):
+        prog, m, z, _, _ = run(eta=eta, y=y)
+        idx = prog.idx
+
+        def gt(a, b):
+            return float(z[idx[a]] @ z[idx[b]])
+        cf = 1.5 * eta ** 2 * y[0] * ((1 - 1.5 * eta) * y[1] - 1.5 * eta * y[0])
+        assert abs(m[("sc", 2, 1, 0)] - cf) < 1e-12 and abs(m[("sc", 2, 1, 1)] + cf) < 1e-12
+        assert abs(m[("sc", 2, 0, 0)]) < 1e-12 and abs(m[("sc", 2, 0, 1)]) < 1e-12
+        dl0 = [m[("fm", 0, p)] - y[p] for p in range(2)]
+        dl1 = [m[("fm", 1, p)] - y[p] for p in range(2)]
+        for p in range(2):
+            assert abs(m[("fm", 0, p)]) < 1e-12 and abs(gt(("rd",), ("fo", 0, p))) < 1e-12
+            assert abs(gt(("rd",), ("fo", 1, p)) + eta * sum(mm[p, q] * dl0[q] for q in range(2))) < 1e-12
+            for q in range(2):
+                assert abs(gt(("fo", 0, q), ("fo", 1, p)) - mm[q, p]) < 1e-12
+                assert abs(gt(("bo", 0, p), ("fv", q))) < 1e-12
+                assert abs(gt(("bo", 1, p), ("fv", q))
+                           + eta * dl1[p] * sum(dl0[r] * pm[r, q] for r in range(2))) < 1e-12
+                assert abs(gt(("bo", 1, p), ("bo", 0, q)) - dl0[q] * dl1[p]) < 1e-12
+
+
 def test_round6_claims_say_what_they_do_not_prove():
     from tensor_engine.claims import attention_limit
     assert set(attention_limit.CLAIMS) >= {ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP}
-    assert "NOT a theorem about" in ATTENTION_STEP2_CLOSED_FORM.statement and "attnMomStar" in ATTENTION_STEP2_CLOSED_FORM.statement
+    # round 7 (T14 A): the closed form is only the polynomial algebra; that it is the limit moment is its own claim
+    from tensor_engine.claims.attention_limit import ATTENTION_STEP2_LIMIT
+    assert ATTENTION_STEP2_LIMIT in attention_limit.CLAIMS
+    assert "only" in ATTENTION_STEP2_CLOSED_FORM.statement and "attention_step2_limit" in ATTENTION_STEP2_CLOSED_FORM.statement
+    for needle in ("y_0 != 0", "converges in probability", "no finite-width rate"):
+        assert needle in ATTENTION_STEP2_LIMIT.statement, needle
+    assert "attnMomStar" in ATTENTION_STEP2_LIMIT.lean_identity and "-3 / 16" in ATTENTION_STEP2_LIMIT.lean_identity
     assert "does not extend" in ATTENTION_ADAM_FIRST_STEP.statement
     for c in (ATTENTION_STEP2_CLOSED_FORM, ATTENTION_ADAM_FIRST_STEP):
         assert c.terms == () and c.lean_identity.strip()

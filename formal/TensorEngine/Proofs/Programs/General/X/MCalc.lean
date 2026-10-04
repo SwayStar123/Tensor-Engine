@@ -64,7 +64,7 @@ lemma sg_stG_lt {u s : ℕ} (hs : s < u) (θ : ParG u) (ξ : Fin u → ℝ) (t :
       = sg (stG mat tr σ φ u θ ξ) q t := by
   rw [sg_of_lt _ q ⟨t, ht⟩, sg, dif_pos (ht.trans hs), stG_lt_eq mat tr σ φ hs θ ξ ⟨t, ht⟩ q]
 
-lemma eg_castLE {u k : ℕ} (h : k + 1 ≤ u) (ξ : Fin u → ℝ) {s : ℕ} (hs : s < k + 1) :
+lemma eg_castLE_stage {u k : ℕ} (h : k + 1 ≤ u) (ξ : Fin u → ℝ) {s : ℕ} (hs : s < k + 1) :
     eg (fun i : Fin (k + 1) => ξ (Fin.castLE h i)) s = eg ξ s := by
   unfold eg
   rw [dif_pos hs, dif_pos (hs.trans_le h)]
@@ -97,11 +97,11 @@ lemma zG_rec {u k : ℕ} (hk : k < u) (θ : ParG u) (ξ : Fin u → ℝ) :
   have hgam : ∀ s : Fin k, gamRow mat tr θ' S (eg e') s = gamRow mat tr θ (stG mat tr σ φ u θ ξ) (eg ξ) s := by
     intro s
     refine gamRow_congr mat tr (fun t ht q => ?_) (fun t ht => hsg t (ht.trans s.isLt))
-      (eg_castLE h ξ (s.isLt.trans (Nat.lt_succ_self k)) ▸ rfl)
+      (eg_castLE_stage h ξ (s.isLt.trans (Nat.lt_succ_self k)) ▸ rfl)
     exact hpg q (s.isLt.trans (Nat.lt_succ_self k)) (lt_of_le_of_lt ht (s.isLt.trans (Nat.lt_succ_self k)))
   have har : aRow mat tr θ' S (eg e') k = aRow mat tr θ (stG mat tr σ φ u θ ξ) (eg ξ) k :=
     aRow_congr mat tr (fun t ht => hpg 1 (Nat.lt_succ_self k) (ht.trans (Nat.lt_succ_self k)))
-      (fun t ht => hsg t ht) (eg_castLE h ξ (Nat.lt_succ_self k))
+      (fun t ht => hsg t ht) (eg_castLE_stage h ξ (Nat.lt_succ_self k))
   rw [har]
   have hA : (∑ s : Fin k, if cls mat tr s = cls mat tr k then pg θ' 0 k s * gamRow mat tr θ' S (eg e') s else 0)
       = ∑ s : Fin k, if cls mat tr s = cls mat tr k then
