@@ -18,7 +18,8 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "Blocks"
-LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness")
+LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.AttnWitness",
+                "TensorEngine.Proofs.Blocks.FixedKV")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -351,9 +352,52 @@ BLOCK_ATTENTION_WITNESS = Claim(
 """,
 )
 
+BLOCK_MQA = Claim(
+    name="block_mqa_conditional_limit",
+    used_by=("validation (tests/test_claims_blocks.py): multi-query attention (ONE key / value head shared by all "
+             "m query heads: a FIXED number of key-value heads while the query heads grow) has a RANDOM limit, "
+             "conditional on the shared keys, so the deterministic limit of the growing-groups regime "
+             "(`block_attention_heads`) does not carry over"),
+    statement=("Multi-query attention at initialisation with fixed head dimension dh >= 2 and m query heads "
+               "(`Blocks.mqaLaw`: weights of the dense block program of the heads, `Blocks.attnWit` (two positions, "
+               "deterministic orthogonal inputs), and of ONE shared key readout W_K, a dh x (m dh) iid N(0, 1) matrix "
+               "applied by `Ops.linear (1/√(m dh))` to the same inputs: `Blocks.mqaK`, a fixed-size 2 x dh key array, "
+               "exactly iid N(0, 1) at every m: `Blocks.mqaKrows_law`). (1) For EVERY bounded measurable statistic S "
+               "of (the shared key array, one head's executed block rows) the head average "
+               "(1/m) Σ_j S(K, rows of head j) (`Blocks.mqaAvgG`) minus the conditional limit `Blocks.mqaLimG` "
+               "= E_ξ S(K, row ξ) (a Gaussian expectation over ONE head's row, evaluated at the EXECUTED keys K) "
+               "tends to 0 in probability with Chebyshev's rate B² / (m ε²) uniform in everything "
+               "(`Blocks.mqa_cvp_bounded`, from the conditional LLN `Blocks.cond_lln`: the rows of the query "
+               "matrix are iid and independent of the keys). (2) The limit is genuinely random: for the executed "
+               "head-weight statistic S = (w − 1/2)², w the softmax weight of key 0 at position 1 "
+               "(`Ops.contract τ`, `Ops.causalSoftmax`), and every logit scale τ ≠ 0, the conditional limit "
+               "`Blocks.condMean (Blocks.mqaF dh τ)` of the key array is continuous, vanishes at K = 0 (uniform "
+               "attention) and is positive at K_0 = e_0, K_1 = 0; hence it is NOT a.e. constant under the "
+               "Gaussian key law (`Blocks.condMean_not_ae_const`), and the head average converges in probability "
+               "to NO constant (`Blocks.mqa_no_deterministic_limit`). Contrast: with the key-value heads growing "
+               "with the query heads (`block_attention_heads`, group size g fixed) the limit is deterministic. "
+               "Scope: bounded statistics (the attention weights themselves; an unbounded statistic such as the "
+               "head output needs a truncation argument, not done); two positions with deterministic orthogonal "
+               "inputs, a single key-value head (a fixed number G > 1 of key-value heads, each shared by m/G "
+               "query heads, is the same argument per group and is not stated); forward pass at initialisation "
+               "only."),
+    terms=(),
+    lean_identity="""
+∀ (dh : ℕ) (hdh : 2 ≤ dh),
+  (∀ (S : Blocks.MqaStat dh), Measurable (fun x : (Fin 2 → Fin dh → ℝ) × (Fin 6 → Fin dh → ℝ) => S x.1 x.2) →
+    ∀ (B : ℝ), (∀ K r, |S K r| ≤ B) → ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun m => Blocks.mqaLaw dh hdh m
+          {w | ε ≤ |Blocks.mqaAvgG dh hdh S m w - Blocks.mqaLimG dh S m w.1|}) Filter.atTop (nhds 0)) ∧
+  (∀ (τ : ℝ), τ ≠ 0 →
+    (¬ ∃ c : ℝ, ∀ᵐ κ ∂(Programs.stdG (Fin 2 × Fin dh)), Blocks.condMean (Blocks.mqaF dh τ) κ = c) ∧
+    ¬ ∃ c : ℝ, ∀ ε > 0, Filter.Tendsto (fun m => Blocks.mqaLaw dh hdh m
+          {w | ε ≤ |Blocks.mqaAvgG dh hdh (Blocks.mqaStat dh τ) m w - c|}) Filter.atTop (nhds 0))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
-                             BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS)
+                             BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -363,7 +407,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.prob_limit_unique", "Blocks.plx_headOut", "Blocks.headOut_eq", "Blocks.plx_rdc",
     "Blocks.plx_attnIn", "Blocks.PLx.comp_lip", "Blocks.PLx.mul", "Blocks.PLx.add",
     "Blocks.attnRows_law", "Blocks.attnWit_cvp", "Blocks.attnWit_blockLimit", "Blocks.attnW_R0",
-    "Blocks.attnTest_integral_pos", "Blocks.plx_attnTest",
+    "Blocks.attnTest_integral_pos", "Blocks.plx_attnTest", "Blocks.cond_lln", "Blocks.mqaKrows_law",
+    "Blocks.mqaK_eq", "Blocks.mqa_cvp", "Blocks.condMean_pos", "Blocks.mqaLaw_lim_set",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

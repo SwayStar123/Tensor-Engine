@@ -403,6 +403,10 @@ def BLOCK_MOE_EXPERTS : Claim :=
 def BLOCK_MOMENTS : Claim :=
   { name := "block_moments", terms := [], constants := [] }
 
+/-- `block_mqa_conditional_limit` -/
+def BLOCK_MQA : Claim :=
+  { name := "block_mqa_conditional_limit", terms := [], constants := [] }
+
 /-- `block_resample_law` -/
 def BLOCK_RESAMPLE_LAW : Claim :=
   { name := "block_resample_law", terms := [], constants := [] }

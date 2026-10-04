@@ -12,6 +12,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Blocks.Witness
 import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.AttnWitness
+import TensorEngine.Proofs.Blocks.FixedKV
 
 open MeasureTheory ProbabilityTheory
 
@@ -68,5 +69,9 @@ theorem block_attention_witness_identity_holds : block_attention_witness_identit
   refine ⟨Blocks.attnWit_blockPL dh hdh, Blocks.attnWit_momentFree dh hdh, Blocks.attnWit_limit_pos dh hdh hτ,
     fun ε hε => Blocks.block_master_free _ (Blocks.attnWit_blockPL dh hdh) (Blocks.attnWit_momentFree dh hdh) 6 _
       (Blocks.plx_attnTest dh τ) ε hε⟩
+
+theorem block_mqa_conditional_limit_identity_holds : block_mqa_conditional_limit_identity := by
+  intro dh hdh
+  refine ⟨fun S hS B hB ε hε => Blocks.mqa_cvp_bounded hdh S hS hB hε, fun τ hτ => ⟨Blocks.condMean_not_ae_const hdh hτ, Blocks.mqa_no_deterministic_limit hdh hτ⟩⟩
 
 end TensorEngine
