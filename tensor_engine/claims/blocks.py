@@ -24,7 +24,8 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.At
                 "TensorEngine.Proofs.Blocks.ClassExp", "TensorEngine.Proofs.Blocks.GqaWit",
                 "TensorEngine.Proofs.Blocks.MqaG", "TensorEngine.Proofs.Blocks.RandStream",
                 "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2",
-                "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad")
+                "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad",
+                "TensorEngine.Proofs.Blocks.RandOut", "TensorEngine.Proofs.Blocks.GqaG")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -763,9 +764,7 @@ BLOCK_GQA_WITNESS = Claim(
                "the SQUARE of the key average of h) and h is a nonconstant continuous function of the keys (zero at K = 0, "
                "positive at K_0 = e_0, K_1 = 0: `Blocks.hq_not_ae_const`), so E h(K)^2 > (E h(K))^2 (`Blocks.hq_sq_gt`). "
                "So the independent-heads prediction (separate keys for every head, as for multi-head attention) is wrong "
-               "for grouped heads, by a Theta(1) amount. Only the group size 2 is a formal object here: for g > 2 the same "
-               "pair statistic of two heads of a group has the same limit (the rows of a block are iid whatever g is), but "
-               "the block program with g query heads is not separately formalised."),
+               "for grouped heads, by a Theta(1) amount. Group size 2; any group size g is `block_gqa_groups`."),
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →
@@ -777,6 +776,39 @@ BLOCK_GQA_WITNESS = Claim(
   Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.gqaStat τ 0 1)
       * Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.gqaStat τ 4 5)
     < Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (fun r => Blocks.gqaStat τ 0 1 r * Blocks.gqaStat τ 4 5 r)
+""",
+)
+
+BLOCK_GQA_GROUPS = Claim(
+    name="block_gqa_groups",
+    used_by=("validation (tests/test_claims_blocks.py::test_gqa_shared_keys, group sizes 2, 3, 4): grouped-query attention "
+             "with ANY group size g: the heads of a group are not independent in the limit"),
+    statement=("Grouped-query attention with ANY group size g >= 1 (two distinct heads a != b of a group, so g >= 2) and m "
+               "groups (H = m g query heads), fixed head_dim dh >= 2, two positions: the block of a group is the witness "
+               "`Blocks.attnWit (g dh)` (six exactly iid N(0, 1) rows of g dh channels, `Blocks.attnRows_law`), read as the "
+               "position-1 queries of the g heads (channels (h, c) of row 1) and the SHARED keys (channels (h0, c) of rows "
+               "2, 3; the GQA key matrix of m key heads of width dh is the submatrix of W_K with rows (j, h0, c), a dense "
+               "iid matrix; the other rows of W_K are not read). `Blocks.gqaG_witness`: the head-pair statistic "
+               "(w_a - 1/2)^2 (w_b - 1/2)^2 has a deterministic limit (`block_master_free`), the two single-head limits "
+               "are equal, and for tau != 0 their product is STRICTLY smaller than the pair limit (`Blocks.int_pair_sel`: "
+               "conditional independence given the keys for any disjoint selection of the two query blocks; "
+               "`Blocks.hq_sq_gt`: E h(K)^2 > (E h(K))^2). NOT covered: the executed GQA network with a rectangular "
+               "(m dh) x n key matrix as its own block program (here it is the read-out submatrix of a square one), "
+               "statistics of more than two heads, training."),
+    terms=(),
+    lean_identity="""
+∀ (g dh : ℕ) (hdh : 2 ≤ dh) (hg : 1 ≤ g) (τ : ℝ), τ ≠ 0 → ∀ (h0 a b : Fin g), a ≠ b →
+  (∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.attnWit (g * dh) (by nlinarith)) m
+      {Wd | ε ≤ |(∑ j, (Blocks.gqHead dh τ h0 a (Blocks.bvars (Blocks.attnWit (g * dh) (by nlinarith)) m Wd 6 j)
+            * Blocks.gqHead dh τ h0 b (Blocks.bvars (Blocks.attnWit (g * dh) (by nlinarith)) m Wd 6 j))) / m
+          - Blocks.blockLimit (Blocks.attnWit (g * dh) (by nlinarith)) 6
+              (fun r => Blocks.gqHead dh τ h0 a r * Blocks.gqHead dh τ h0 b r)|}) Filter.atTop (nhds 0)) ∧
+  Blocks.blockLimit (Blocks.attnWit (g * dh) (by nlinarith)) 6 (Blocks.gqHead dh τ h0 a)
+    = Blocks.blockLimit (Blocks.attnWit (g * dh) (by nlinarith)) 6 (Blocks.gqHead dh τ h0 b) ∧
+  Blocks.blockLimit (Blocks.attnWit (g * dh) (by nlinarith)) 6 (Blocks.gqHead dh τ h0 a)
+      * Blocks.blockLimit (Blocks.attnWit (g * dh) (by nlinarith)) 6 (Blocks.gqHead dh τ h0 b)
+    < Blocks.blockLimit (Blocks.attnWit (g * dh) (by nlinarith)) 6
+        (fun r => Blocks.gqHead dh τ h0 a r * Blocks.gqHead dh τ h0 b r)
 """,
 )
 
@@ -831,11 +863,10 @@ BLOCK_RANDOM_STREAM = Claim(
                "`Blocks.rs_attention_limit` identifies it with `blockLimit` of `Blocks.attnWit` for the head weight "
                "statistic, positive for every tau != 0 (`Blocks.rs_attention_limit_pos`). The proof is by the master "
                "theorem (convergence in probability), bounded convergence (the expectations converge to the same limit), "
-               "and the explicit conditional-Gaussian evaluation of the expectation. NOT covered: a general stream kernel "
-               "(the identity is the kernel of the base program's iid stream vectors; for a general kernel the same "
-               "argument gives N(0, G) rows with the Cholesky factor of the limit Gram, validated numerically only), more "
-               "than two positions (the Gram-Schmidt step is written out for two stream vectors), unbounded statistics "
-               "(the bounded convergence step needs boundedness), values and the output matrix."),
+               "and the explicit conditional-Gaussian evaluation of the expectation. A general (also singular) stream "
+               "kernel, any number of positions, the values and the output matrix are covered by "
+               "`block_random_stream_general`, `block_random_kernel` and `block_random_out` (program `Blocks.rgSpec`). "
+               "NOT covered: unbounded statistics (the bounded convergence step needs boundedness)."),
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ),
@@ -845,6 +876,99 @@ BLOCK_RANDOM_STREAM = Claim(
   Blocks.blockLimit (Blocks.trainSpec 2 dh (by omega)) 9 (Blocks.rsStat dh τ)
       = Blocks.blockLimit (Blocks.attnWit dh hdh) 6 (Blocks.attnTest dh τ) ∧
   (τ ≠ 0 → 0 < Blocks.blockLimit (Blocks.trainSpec 2 dh (by omega)) 9 (Blocks.rsStat dh τ))
+""",
+)
+
+BLOCK_RANDOM_STREAM_GENERAL = Claim(
+    name="block_random_stream_general",
+    used_by=("validation (tests/test_claims_blocks.py::test_random_stream_general_kernel): the REAL random-stream "
+             "attention layer at initialisation with S positions and an arbitrary (also singular) stream kernel, "
+             "queries, keys AND values, evaluated as a deterministic function of the kernel"),
+    statement=("The random-stream attention layer `Blocks.rgSpec S d dh tau xh` for ANY number S of positions and ANY "
+               "input matrix xh (S x d): d embedding matrices E_c on the constant 1 give iid N(0, 1) vectors e_c (rows of "
+               "the base program), the stream is x_p = sum_c xh_pc e_c (stream kernel K = xh xh^T, any positive "
+               "semidefinite matrix, singular included), the queries, keys and values q_p = W_Q x_p, k_p = W_K x_p, "
+               "v_p = W_V x_p are fresh dense matrices applied to those RANDOM vectors, and y_p = W_O o_p with o_p the "
+               "executed per-head causal softmax attention (`Blocks.rgOut`). For one head the embedding coordinates and "
+               "the head's query / key / value weights are independent iid N(0, 1) arrays (`Blocks.rg_joint_law`); given "
+               "the embedding vectors the head's rows are EXACTLY the Cholesky mix of iid N(0, 1) coordinates with the "
+               "Cholesky coefficients of the empirical Gram (`Blocks.cond_rows`: two matrices with the same A A^T push "
+               "the standard Gaussian to the same law, `Blocks.map_rows_eq` via Mathlib's `multivariateGaussian`; the "
+               "Gram is L L^T with the Gram-Schmidt coefficients for ANY vectors, `Blocks.gram_chol`, no nondegeneracy); "
+               "the Gram of the e_c tends to the identity and its Cholesky coefficients to the identity in probability "
+               "(`Blocks.gramX_cvp`, `Blocks.cholX_cvp`), so by bounded convergence (`Blocks.cond_rows_limit`) and the "
+               "master theorem (`Blocks.rg_block_limit`): for every bounded continuous H of one head's query, key and "
+               "value rows whose block statistic is pseudo-Lipschitz, blockLimit = E H(xh zeta), zeta iid N(0, 1); "
+               "equivalently (`Blocks.rg_block_limit_gauss`) the rows are N(0, I (x) xh xh^T): per (query / key / value, "
+               "channel) the rows over the positions are N(0, K), independent otherwise. `Blocks.rg_kernel_limit`: every "
+               "positive semidefinite K is the kernel of such a stream (xh xh^T = K, d = S). NOT covered: unbounded "
+               "statistics (the bounded convergence step needs boundedness), the output rows (`block_random_out`), "
+               "training steps on the random stream."),
+    terms=(),
+    lean_identity="""
+∀ (S d dh : ℕ) (τ : ℝ) (xh : Fin S → Fin d → ℝ) (hdh : 0 < dh) (H : (Fin 3 → Fin S → Fin dh → ℝ) → ℝ),
+  Continuous H → ∀ (B : ℝ), 0 ≤ B → (∀ y, |H y| ≤ B) →
+  (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
+      (Blocks.blockFlat (fun r : Fin (d + 4 * S) → Fin dh → ℝ => H (Blocks.qkvRows r))) L p) →
+  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hdh) (d + 4 * S) (fun r => H (Blocks.qkvRows r))
+      = ∫ ζ, H (fun a p b => ∑ c, xh p c * ζ ((a, b), c)) ∂(Programs.stdG (Blocks.RIdx dh × Fin d)) ∧
+  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hdh) (d + 4 * S) (fun r => H (Blocks.qkvRows r))
+      = ∫ y, H (fun a p b => WithLp.ofLp y ((a, b), p))
+          ∂(multivariateGaussian 0 (Blocks.kronK (ι := Blocks.RIdx dh) (fun p q => ∑ c, xh p c * xh q c)))
+""",
+)
+
+BLOCK_RANDOM_KERNEL = Claim(
+    name="block_random_kernel",
+    used_by=("validation (tests/test_claims_blocks.py::test_random_stream_general_kernel): every positive semidefinite "
+             "stream kernel is realised by a random stream of the program, with Gaussian N(0, I (x) K) limit rows"),
+    statement=("For every positive semidefinite S x S matrix K there is an input matrix xh (S x S) with xh xh^T = K "
+               "(Mathlib's C*-algebra factorisation K = B^* B) such that the random-stream layer `Blocks.rgSpec S S dh "
+               "tau xh` has, for every bounded continuous statistic H of one head's query, key and value rows with "
+               "pseudo-Lipschitz block statistic, the master-theorem limit E H(rows), rows ~ N(0, I (x) K) "
+               "(`Blocks.rg_kernel_limit`, from `block_random_stream_general`). NOT covered: unbounded statistics."),
+    terms=(),
+    lean_identity="""
+∀ (S dh : ℕ) (τ : ℝ) (hdh : 0 < dh) (K : Matrix (Fin S) (Fin S) ℝ), K.PosSemidef →
+  ∃ xh : Fin S → Fin S → ℝ, (∀ p q, ∑ c, xh p c * xh q c = K p q) ∧
+    ∀ (H : (Fin 3 → Fin S → Fin dh → ℝ) → ℝ), Continuous H → ∀ {B : ℝ}, 0 ≤ B → (∀ y, |H y| ≤ B) →
+      (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
+          (Blocks.blockFlat (fun r : Fin (S + 4 * S) → Fin dh → ℝ => H (Blocks.qkvRows r))) L p) →
+      Blocks.blockLimit (Blocks.rgSpec S S dh τ xh hdh) (S + 4 * S) (fun r => H (Blocks.qkvRows r))
+        = ∫ y, H (fun a p b => WithLp.ofLp y ((a, b), p)) ∂(multivariateGaussian 0 (Blocks.kronK (ι := Blocks.RIdx dh) K))
+""",
+)
+
+BLOCK_RANDOM_OUT = Claim(
+    name="block_random_out",
+    used_by=("validation (tests/test_claims_blocks.py::test_random_out_matches_limit): the output projection W_O of the "
+             "random-stream attention layer (any S, any kernel): its rows are Gaussian with the limit output kernel"),
+    statement=("The output rows y_p = W_O o_p of `Blocks.rgSpec S d dh tau xh` (o_p the executed per-head causal "
+               "softmax attention output of the random stream, `Blocks.rg_y`). W_O's rows of head j are independent of "
+               "everything the attention output reads (`Blocks.ro_joint_law`: the output o depends on the weights only "
+               "outside W_O, `Blocks.oF_maskO`), so given the rest the head's output rows are N(0, I (x) G_o) with G_o the "
+               "empirical output Gram (1/n)<o_p, o_q> (`Blocks.condX_oFX`, `Blocks.integral_mulVec_stdG`). G_o tends in "
+               "probability to K_o = `Blocks.Ko` (the master-theorem limit of the block statistic (1/dh) sum_c o_pc o_qc, "
+               "`Blocks.gramO_cvp`, positive semidefinite `Blocks.Ko_posSemidef`), and the Gaussian expectation is "
+               "weakly continuous in the covariance over positive semidefinite matrices, singular ones included "
+               "(`Blocks.gaussInt_tendsto`, Lévy's continuity theorem with the Gaussian characteristic function). Hence "
+               "(`Blocks.rg_out_limit`) for every bounded continuous H of one head's output rows with pseudo-Lipschitz "
+               "block statistic, blockLimit = E H(y), y ~ N(0, I (x) K_o). No nondegeneracy hypothesis. NOT covered: K_o "
+               "is the master-theorem moment, not evaluated as a closed-form Gaussian integral of the attention output "
+               "(that needs the unbounded-statistic version of `block_random_stream_general`); unbounded statistics; "
+               "joint statistics of q / k / v and y rows."),
+    terms=(),
+    lean_identity="""
+∀ (S d dh : ℕ) (τ : ℝ) (xh : Fin S → Fin d → ℝ) (hdh : 0 < dh) (H : (Fin S → Fin dh → ℝ) → ℝ),
+  Continuous H → ∀ (B : ℝ), 0 ≤ B → (∀ y, |H y| ≤ B) →
+  (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz
+      (Blocks.blockFlat (fun r : Fin (d + 4 * S) → Fin dh → ℝ => H (Blocks.outRows r))) L p) →
+  Blocks.blockLimit (Blocks.rgSpec S d dh τ xh hdh) (d + 4 * S) (fun r => H (Blocks.outRows r))
+      = ∫ y, H (fun p b => WithLp.ofLp y (b, p))
+          ∂(multivariateGaussian 0 (Blocks.kronK (ι := Fin dh) (Blocks.Ko S d dh τ xh hdh))) ∧
+  (Blocks.Ko S d dh τ xh hdh).PosSemidef ∧
+  ∀ p q : Fin S, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.rgSpec S d dh τ xh hdh) m
+      {W | ε ≤ |Blocks.gramO W p q - Blocks.Ko S d dh τ xh hdh p q|}) Filter.atTop (nhds 0)
 """,
 )
 
@@ -925,7 +1049,8 @@ CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MA
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
                              BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_WITNESS,
-                             BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
+                             BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
+                             BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -949,6 +1074,13 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.aBX_eq", "Blocks.aQ_step", "Blocks.aU_step", "Blocks.aX_step", "Blocks.aRo_step", "Blocks.headDQ_unit",
     "Blocks.headDK_decomp", "Blocks.headDV_decomp", "Blocks.allSpec_blockPL", "Blocks.ar_Z", "Blocks.ar_B",
     "Blocks.head_hasDerivAt", "Blocks.head_adj", "Blocks.adjointA", "Blocks.adjointE",
+    "Blocks.rows_gauss", "Blocks.map_rows_eq", "Blocks.gram_chol", "Blocks.integral_mulVec_stdG", "Blocks.gaussInt_tendsto",
+    "Blocks.cond_rows", "Blocks.cond_rows_limit", "Blocks.gramX_cvp", "Blocks.cholX_cvp", "Blocks.chol_idG",
+    "Blocks.CvP.comp_pi", "Blocks.CvP.comp_within", "Blocks.CvP.nonneg", "Blocks.rg_joint_law", "Blocks.rg_rows",
+    "Blocks.rg_qkv", "Blocks.rg_block_integral", "Blocks.rg_block_limit", "Blocks.rg_block_limit_gauss",
+    "Blocks.rg_kernel_limit", "Blocks.rg_y", "Blocks.oF_maskO", "Blocks.ro_joint_law", "Blocks.ro_rows",
+    "Blocks.condX_oFX", "Blocks.ro_block_integral", "Blocks.gramO_cvp", "Blocks.Ko_posSemidef", "Blocks.kronK_posSemidef",
+    "Blocks.rg_out_limit", "Blocks.int_pair_sel", "Blocks.gqaG_witness", "Blocks.plx_gqHead",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

@@ -399,6 +399,10 @@ def BLOCK_CLASS_ZDOT_EXPANSION : Claim :=
 def BLOCK_EMBEDDING_EXACT : Claim :=
   { name := "block_embedding_exact", terms := [], constants := [] }
 
+/-- `block_gqa_groups` -/
+def BLOCK_GQA_GROUPS : Claim :=
+  { name := "block_gqa_groups", terms := [], constants := [] }
+
 /-- `block_gqa_witness` -/
 def BLOCK_GQA_WITNESS : Claim :=
   { name := "block_gqa_witness", terms := [], constants := [] }
@@ -435,9 +439,21 @@ def BLOCK_MQA : Claim :=
 def BLOCK_MQA_KEY_GROUPS : Claim :=
   { name := "block_mqa_key_groups", terms := [], constants := [] }
 
+/-- `block_random_kernel` -/
+def BLOCK_RANDOM_KERNEL : Claim :=
+  { name := "block_random_kernel", terms := [], constants := [] }
+
+/-- `block_random_out` -/
+def BLOCK_RANDOM_OUT : Claim :=
+  { name := "block_random_out", terms := [], constants := [] }
+
 /-- `block_random_stream` -/
 def BLOCK_RANDOM_STREAM : Claim :=
   { name := "block_random_stream", terms := [], constants := [] }
+
+/-- `block_random_stream_general` -/
+def BLOCK_RANDOM_STREAM_GENERAL : Claim :=
+  { name := "block_random_stream_general", terms := [], constants := [] }
 
 /-- `block_resample_law` -/
 def BLOCK_RESAMPLE_LAW : Claim :=

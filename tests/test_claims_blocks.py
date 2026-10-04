@@ -55,7 +55,7 @@ from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT, BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS,
                                   BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_MOMENTS, BLOCK_MQA, BLOCK_RESAMPLE_LAW,
-                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
+                                  BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_GROUPS, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT, BLOCK_RANDOM_STREAM, BLOCK_RANDOM_STREAM_GENERAL, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
                                   BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
@@ -65,7 +65,8 @@ D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
        BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_WITNESS,
-       BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM)
+       BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
+       BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -318,7 +319,84 @@ def test_random_stream_matches_limit(rho):
         assert lim.mean().item() < 0.7 * lim0.mean().item()              # the limit depends on the kernel
 
 
-@pytest.mark.parametrize("gsz", [2, 3])
+def _causal_heads(q, k, v, tau):
+    """Executed per-head causal attention on (S, H, dh) rows: o_p = sum_(j <= p) softmax_j(tau <q_p, k_j>) v_j."""
+    S = q.shape[0]
+    s = torch.einsum("phc,jhc->hpj", q, k) * tau
+    mask = torch.triu(torch.ones(S, S, dtype=torch.bool), diagonal=1)
+    w = torch.softmax(s.masked_fill(mask, float("-inf")), dim=-1)
+    return torch.einsum("hpj,jhc->phc", w, v)
+
+
+def _rg_run(xh, dh, m, tau, g, out=False):
+    """The random-stream layer of `Blocks.rgSpec`: e_c = E_c 1 / sqrt(n) (iid N(0, 1)), x_p = sum_c xh_pc e_c, fresh
+    W_Q, W_K, W_V (and W_O) with the fused factor 1/sqrt(n). Returns the per-head statistic cos(o_(S-1), 0) (values
+    included) or, with out=True, the per-head statistic cos(y_0,0 + y_(S-1),0) of the output rows and the output Gram."""
+    S, d = xh.shape
+    n = m * dh
+    ones = torch.ones(n, dtype=D)
+    e = torch.stack([torch.randn(n, n, generator=g, dtype=D) @ ones / math.sqrt(n) for _ in range(d)])   # (d, n)
+    x = xh @ e                                                                                              # (S, n)
+    q, k, v = ((x @ torch.randn(n, n, generator=g, dtype=D).T / math.sqrt(n)).reshape(S, m, dh) for _ in range(3))
+    o = _causal_heads(q, k, v, tau)                                                                         # (S, m, dh)
+    if not out:
+        return torch.cos(o[S - 1, :, 0])
+    of = o.reshape(S, n)
+    y = (of @ torch.randn(n, n, generator=g, dtype=D).T / math.sqrt(n)).reshape(S, m, dh)
+    return torch.cos(y[0, :, 0] + y[S - 1, :, 0]), of @ of.T / n
+
+
+def _rg_limit_rows(xh, dh, count, g):
+    """The limit rows: per (query / key / value, channel) the rows over the positions are xh zeta, zeta iid N(0, 1)."""
+    S, d = xh.shape
+    z = torch.randn(3, count, dh, d, generator=g, dtype=D)
+    rows = torch.einsum("pc,ahbc->ahpb", xh, z)                         # (3, count, S, dh)
+    return rows[0].permute(1, 0, 2), rows[1].permute(1, 0, 2), rows[2].permute(1, 0, 2)   # (S, count, dh)
+
+
+@pytest.mark.parametrize("kernel", ["singular", "general"])
+def test_random_stream_general_kernel(kernel):
+    """`block_random_stream_general` / `block_random_kernel`: S = 3 positions, a non-identity stream kernel (rank 2,
+    singular, or full rank), a statistic of the queries, keys AND values (cos of the attention output): the head average
+    of the real network matches E H(xh zeta), and differs from the identity-kernel value."""
+    dh, m, tau = 3, 300, 1.2
+    xh = torch.tensor([[1.0, 0.0], [0.6, 0.8], [-0.5, 0.9]], dtype=D) if kernel == "singular" else \
+        torch.tensor([[1.0, 0.0, 0.0], [0.7, 0.5, 0.0], [0.2, -0.6, 0.9]], dtype=D)
+    g = gen(81 if kernel == "singular" else 82)
+    runs = [_rg_run(xh, dh, m, tau, g) for _ in range(10)]
+    avgs = torch.stack([r.mean() for r in runs])
+    count = 400000
+    q, k, v = _rg_limit_rows(xh, dh, count, gen(83))
+    lim = torch.cos(_causal_heads(q, k, v, tau)[2, :, 0])
+    se = math.sqrt(avgs.var().item() / len(runs) + lim.var().item() / count)
+    assert abs(avgs.mean().item() - lim.mean().item()) < 5 * se
+    # the limit depends on the kernel: the identity kernel gives a different value
+    q0, k0, v0 = _rg_limit_rows(torch.eye(3, dtype=D), dh, count, gen(84))
+    lim0 = torch.cos(_causal_heads(q0, k0, v0, tau)[2, :, 0])
+    assert abs(lim.mean().item() - lim0.mean().item()) > 10 * math.sqrt((lim.var().item() + lim0.var().item()) / count)
+
+
+def test_random_out_matches_limit():
+    """`block_random_out`: the output rows y_p = W_O o_p of the random-stream layer (S = 3, singular kernel) are Gaussian
+    with the limit output kernel K_o: E cos(y_0 + y_2) = exp(-(K_00 + K_22 + 2 K_02) / 2), K_o the limit of the empirical
+    output Gram (estimated by the Gaussian limit rows)."""
+    dh, m, tau = 3, 300, 1.2
+    xh = torch.tensor([[1.0, 0.0], [0.6, 0.8], [-0.5, 0.9]], dtype=D)
+    g = gen(85)
+    runs = [_rg_run(xh, dh, m, tau, g, out=True) for _ in range(16)]
+    avgs = torch.stack([r[0].mean() for r in runs])
+    grams = torch.stack([r[1] for r in runs])
+    gram, gram_se = grams.mean(0), grams.std(0) / math.sqrt(len(runs))
+    count = 400000
+    q, k, v = _rg_limit_rows(xh, dh, count, gen(86))
+    o = _causal_heads(q, k, v, tau)                                     # (S, count, dh)
+    ko = torch.einsum("pnc,qnc->pq", o, o) / (count * dh)
+    assert ((gram - ko).abs() < 5 * gram_se + 0.01).all()             # G_o -> K_o
+    var = (ko[0, 0] + ko[2, 2] + 2 * ko[0, 2]).item()
+    assert abs(avgs.mean().item() - math.exp(-var / 2)) < 5 * math.sqrt(avgs.var().item() / len(runs))
+
+
+@pytest.mark.parametrize("gsz", [2, 3, 4])
 def test_gqa_shared_keys(gsz):
     dh, m, tau = 4, 250, 1.5
     n = m * gsz * dh

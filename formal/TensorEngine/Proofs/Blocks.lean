@@ -24,6 +24,8 @@ import TensorEngine.Proofs.Blocks.TrainExec
 import TensorEngine.Proofs.Blocks.TrainWit2
 import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.TrainGrad
+import TensorEngine.Proofs.Blocks.RandOut
+import TensorEngine.Proofs.Blocks.GqaG
 
 open MeasureTheory ProbabilityTheory
 
@@ -162,5 +164,23 @@ theorem block_random_stream_identity_holds : block_random_stream_identity := by
       (Blocks.plx_attnH τ) ε hε
   · exact Blocks.rs_attention_limit hdh τ
   · exact Blocks.rs_attention_limit_pos hdh hτ
+
+theorem block_random_stream_general_identity_holds : block_random_stream_general_identity := by
+  intro S d dh τ xh hdh H hH B hB0 hB hPL
+  exact ⟨Blocks.rg_block_limit S d dh τ xh hdh H hH hB0 hB hPL,
+    Blocks.rg_block_limit_gauss S d dh τ xh hdh H hH hB0 hB hPL⟩
+
+theorem block_random_kernel_identity_holds : block_random_kernel_identity := by
+  intro S dh τ hdh K hK
+  exact Blocks.rg_kernel_limit S dh τ hdh K hK
+
+theorem block_random_out_identity_holds : block_random_out_identity := by
+  intro S d dh τ xh hdh H hH B hB0 hB hPL
+  exact ⟨Blocks.rg_out_limit S d dh τ xh hdh H hH hB0 hB hPL, Blocks.Ko_posSemidef,
+    fun p q => Blocks.gramO_cvp p q⟩
+
+theorem block_gqa_groups_identity_holds : block_gqa_groups_identity := by
+  intro g dh hdh hg τ hτ h0 a b hab
+  exact Blocks.gqaG_witness hdh hg hτ h0 a b hab
 
 end TensorEngine
