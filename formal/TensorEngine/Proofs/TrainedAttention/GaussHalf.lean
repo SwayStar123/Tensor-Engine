@@ -1,8 +1,9 @@
-/- The Gaussian attention witness, part 10: where the probability bound crosses 1/2, as a theorem. For every N ≥ 3 T H (42 + 4 H²)
-   the failure probability bound `probBound N` is at most 1/2 (T tokens, H heads), so the event E_N has probability at least
-   1/2: for T = H = 2 this is N ≥ 696, for T = 4, H = 2 it is N ≥ 1392, for T = 8, H = 2 it is N ≥ 2784 (all within the widths
-   of real models). The proof bounds the four terms of `probBound`: the operator-norm term and the chi-square term are
-   exponentially small (≤ 1/16 and ≤ 1/25 from d_model ≥ 250 T), and the two Markov terms are at most T H (42 + 4 H²) / N. -/
+/- The Gaussian attention witness, part 10: where the probability bound crosses 1/2, as a theorem. For every
+   N ≥ (5/2) T H (22 + (5/4) H²) the failure probability bound `probBound N` is at most 1/2 (T tokens, H heads), so the event
+   E_N has probability at least 1/2: for T = H = 2 this is N ≥ 270, for T = 4, H = 2 it is N ≥ 540, for T = 8, H = 2 it is
+   N ≥ 1080, for T = H = 4 it is N ≥ 1680 (all within the widths of real models). The proof bounds the four terms of
+   `probBound`: the operator-norm term and the chi-square term are exponentially small (≤ 1/100 and ≤ 1/25, the latter from
+   d_model ≥ 250 T by Bernoulli), and the two Markov terms are at most T H (22 + (5/4) H²) / N ≤ 2/5. -/
 import TensorEngine.Proofs.TrainedAttention.GaussProb
 
 set_option linter.unusedSimpArgs false
@@ -50,17 +51,17 @@ theorem D_le_add2 (N : ℝ) (hN : 0 ≤ N) : (D N : ℝ) ≤ N + 2 := by
   simp only [D, Nat.cast_add, Nat.cast_one]
   linarith
 
-theorem big_ge : 348 * (Cfg.Tn : ℝ) ≤ 3 * (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 * (Cfg.Hn : ℝ) ^ 2) := by
+theorem big_ge : 135 * (Cfg.Tn : ℝ) ≤ 5 / 2 * (Cfg.Tn : ℝ) * Cfg.Hn * (22 + 5 / 4 * (Cfg.Hn : ℝ) ^ 2) := by
   have hT : (0 : ℝ) < Cfg.Tn := hT_pos
   have hH2 : (2 : ℝ) ≤ Cfg.Hn := by have := Cfg.hH; exact_mod_cast this
-  have h1 : (2 : ℝ) * 58 ≤ Cfg.Hn * (42 + 4 * (Cfg.Hn : ℝ) ^ 2) := by nlinarith
-  have h3 : (0 : ℝ) ≤ 3 * Cfg.Tn := by positivity
-  calc 348 * (Cfg.Tn : ℝ) = 3 * Cfg.Tn * (2 * 58) := by ring
-    _ ≤ 3 * Cfg.Tn * (Cfg.Hn * (42 + 4 * (Cfg.Hn : ℝ) ^ 2)) := mul_le_mul_of_nonneg_left h1 h3
+  have h1 : (2 : ℝ) * 27 ≤ Cfg.Hn * (22 + 5 / 4 * (Cfg.Hn : ℝ) ^ 2) := by nlinarith
+  have h3 : (0 : ℝ) ≤ 5 / 2 * Cfg.Tn := by positivity
+  calc 135 * (Cfg.Tn : ℝ) = 5 / 2 * Cfg.Tn * (2 * 27) := by ring
+    _ ≤ 5 / 2 * Cfg.Tn * (Cfg.Hn * (22 + 5 / 4 * (Cfg.Hn : ℝ) ^ 2)) := mul_le_mul_of_nonneg_left h1 h3
     _ = _ := by ring
 
-/-- **The probability bound crosses 1/2 at N = 3 T H (42 + 4 H²)**: for every N at least this, `probBound N ≤ 1/2`. -/
-theorem probBound_le_half (N : ℝ) (hN : 3 * (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 * (Cfg.Hn : ℝ) ^ 2) ≤ N) :
+/-- **The probability bound crosses 1/2 at N = (5/2) T H (22 + (5/4) H²)**: for every N at least this, `probBound N ≤ 1/2`. -/
+theorem probBound_le_half (N : ℝ) (hN : 5 / 2 * (Cfg.Tn : ℝ) * Cfg.Hn * (22 + 5 / 4 * (Cfg.Hn : ℝ) ^ 2) ≤ N) :
     probBound N ≤ 1 / 2 := by
   have hT := hT_pos
   have hH := hH_pos
@@ -68,14 +69,16 @@ theorem probBound_le_half (N : ℝ) (hN : 3 * (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 
   have hH2 : (2 : ℝ) ≤ Cfg.Hn := by have := Cfg.hH; exact_mod_cast this
   have hK := big_ge 
   have hN2 : (2 : ℝ) ≤ N := by nlinarith
+  have hN40 : (40 : ℝ) ≤ N := by nlinarith
   have hN1 : 1 ≤ N := by linarith
   have hN0 : 0 < N := by linarith
   have hTe : (T N : ℝ) = Cfg.Tn := rfl
   have hHe : (H N : ℝ) = Cfg.Hn := rfl
-  have hn_le : (nn N : ℝ) ≤ 2 * Cfg.Hn * N := by
+  have hn_le : (nn N : ℝ) ≤ 21 / 20 * Cfg.Hn * N := by
     have h1 := D_le_add2 N hN0.le
     have : (nn N : ℝ) = Cfg.Hn * (D N : ℝ) := by simp [nn, H]
     rw [this]
+    have : (D N : ℝ) ≤ 21 / 20 * N := by linarith
     nlinarith
   have hn_ge := nn_ge N hN1
   have hn0 : (0 : ℝ) < nn N := by exact_mod_cast nn_pos N
@@ -83,7 +86,7 @@ theorem probBound_le_half (N : ℝ) (hN : 3 * (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 
   have hD0 : (0 : ℝ) < D N := by exact_mod_cast D_pos N
   have hDN := D_ge N
   -- the operator-norm term
-  have t1 : 6 * (9 * Real.exp (-8)) ^ (nn N) ≤ 1 / 16 := by
+  have t1 : 6 * (9 * Real.exp (-8)) ^ (nn N) ≤ 1 / 100 := by
     have ha := nine_exp_le
     have ha0 : 0 ≤ 9 * Real.exp (-8) := by positivity
     have hn2 : 2 ≤ nn N := by exact_mod_cast hnN
@@ -106,7 +109,7 @@ theorem probBound_le_half (N : ℝ) (hN : 3 * (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 
       exact one_div_le_one_div_of_le (by positivity) h2
     have hnT : 250 * (T N : ℝ) ≤ nn N := by
       rw [hTe]
-      nlinarith
+      nlinarith [big_ge]
     rw [hTe]
     calc (Cfg.Tn : ℝ) * (Real.exp (1 / 4) / Real.sqrt 2) ^ (nn N)
         ≤ (Cfg.Tn : ℝ) * (1 / (1 + (nn N : ℝ) * (1 / 10))) := mul_le_mul_of_nonneg_left (h1.trans h4) hT.le
@@ -115,42 +118,43 @@ theorem probBound_le_half (N : ℝ) (hN : 3 * (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 
           rw [hTe] at hnT
           nlinarith
   -- the two Markov terms
-  have t3 : 1024 * (T N : ℝ) * (nn N : ℝ) / (49 * N ^ 2) ≤ 42 * Cfg.Tn * Cfg.Hn * N⁻¹ := by
+  have t3 : 1024 * (T N : ℝ) * (nn N : ℝ) / (49 * N ^ 2) ≤ 22 * Cfg.Tn * Cfg.Hn * N⁻¹ := by
     rw [hTe, div_le_iff₀ (by positivity)]
-    have : 42 * (Cfg.Tn : ℝ) * Cfg.Hn * N⁻¹ * (49 * N ^ 2) = 2058 * (Cfg.Tn : ℝ) * Cfg.Hn * N := by
-      field_simp; ring
+    have : 22 * (Cfg.Tn : ℝ) * Cfg.Hn * N⁻¹ * (49 * N ^ 2) = 1078 * (Cfg.Tn : ℝ) * Cfg.Hn * N := by
+      field_simp
+      norm_num
     rw [this]
     nlinarith [mul_pos hT hH]
   have t4 : (H N : ℝ) * (T N : ℝ) * ((1 / (D N : ℝ)) ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2))
-      ≤ 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹ := by
-    have hB : (1 / (D N : ℝ)) ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2) ≤ 4 * (Cfg.Hn : ℝ) ^ 2 * N⁻¹ := by
+      ≤ 5 / 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹ := by
+    have hB : (1 / (D N : ℝ)) ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2) ≤ 5 / 4 * (Cfg.Hn : ℝ) ^ 2 * N⁻¹ := by
       have e : (1 / (D N : ℝ)) ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2) = (nn N : ℝ) ^ 2 / ((D N : ℝ) * N ^ 2) := by
         field_simp
       rw [e, div_le_iff₀ (by positivity)]
-      have h9 : (nn N : ℝ) ^ 2 ≤ (2 * Cfg.Hn * N) ^ 2 := pow_le_pow_left₀ hn0.le hn_le 2
-      have e2 : 4 * (Cfg.Hn : ℝ) ^ 2 * N⁻¹ * ((D N : ℝ) * N ^ 2) = 4 * (Cfg.Hn : ℝ) ^ 2 * (D N : ℝ) * N := by
+      have h9 : (nn N : ℝ) ^ 2 ≤ (21 / 20 * Cfg.Hn * N) ^ 2 := pow_le_pow_left₀ hn0.le hn_le 2
+      have e2 : 5 / 4 * (Cfg.Hn : ℝ) ^ 2 * N⁻¹ * ((D N : ℝ) * N ^ 2) = 5 / 4 * (Cfg.Hn : ℝ) ^ 2 * (D N : ℝ) * N := by
         field_simp
       rw [e2]
-      have : (2 * (Cfg.Hn : ℝ) * N) ^ 2 = 4 * (Cfg.Hn : ℝ) ^ 2 * N * N := by ring
+      have : (21 / 20 * (Cfg.Hn : ℝ) * N) ^ 2 = 441 / 400 * (Cfg.Hn : ℝ) ^ 2 * N * N := by ring
       rw [this] at h9
-      have : 4 * (Cfg.Hn : ℝ) ^ 2 * N * N ≤ 4 * (Cfg.Hn : ℝ) ^ 2 * (D N : ℝ) * N := by
-        have h0 : 0 ≤ 4 * (Cfg.Hn : ℝ) ^ 2 * N := by positivity
+      have : 441 / 400 * (Cfg.Hn : ℝ) ^ 2 * N * N ≤ 5 / 4 * (Cfg.Hn : ℝ) ^ 2 * (D N : ℝ) * N := by
+        have h0 : 0 ≤ (Cfg.Hn : ℝ) ^ 2 * N := by positivity
         nlinarith
       linarith
     rw [hTe, hHe]
     calc (Cfg.Hn : ℝ) * Cfg.Tn * ((1 / (D N : ℝ)) ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2))
-        ≤ (Cfg.Hn : ℝ) * Cfg.Tn * (4 * (Cfg.Hn : ℝ) ^ 2 * N⁻¹) := mul_le_mul_of_nonneg_left hB (by positivity)
-      _ = 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹ := by ring
-  have t34 : 42 * (Cfg.Tn : ℝ) * Cfg.Hn * N⁻¹ + 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹ ≤ 1 / 3 := by
-    have e : 42 * (Cfg.Tn : ℝ) * Cfg.Hn * N⁻¹ + 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹
-        = (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 * (Cfg.Hn : ℝ) ^ 2) / N := by field_simp
+        ≤ (Cfg.Hn : ℝ) * Cfg.Tn * (5 / 4 * (Cfg.Hn : ℝ) ^ 2 * N⁻¹) := mul_le_mul_of_nonneg_left hB (by positivity)
+      _ = 5 / 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹ := by ring
+  have t34 : 22 * (Cfg.Tn : ℝ) * Cfg.Hn * N⁻¹ + 5 / 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹ ≤ 2 / 5 := by
+    have e : 22 * (Cfg.Tn : ℝ) * Cfg.Hn * N⁻¹ + 5 / 4 * (Cfg.Hn : ℝ) ^ 3 * Cfg.Tn * N⁻¹
+        = (Cfg.Tn : ℝ) * Cfg.Hn * (22 + 5 / 4 * (Cfg.Hn : ℝ) ^ 2) / N := by field_simp
     rw [e, div_le_iff₀ hN0]
     nlinarith
   unfold probBound
   linarith
 
-/-- **The event has probability at least 1/2 for N ≥ 3 T H (42 + 4 H²)** (T = 2 = H: N ≥ 696). -/
-theorem ev_prob_half (N : ℝ) (hN : 3 * (Cfg.Tn : ℝ) * Cfg.Hn * (42 + 4 * (Cfg.Hn : ℝ) ^ 2) ≤ N) :
+/-- **The event has probability at least 1/2 for N ≥ (5/2) T H (22 + (5/4) H²)** (T = 2 = H: N ≥ 270). -/
+theorem ev_prob_half (N : ℝ) (hN : 5 / 2 * (Cfg.Tn : ℝ) * Cfg.Hn * (22 + 5 / 4 * (Cfg.Hn : ℝ) ^ 2) ≤ N) :
     (Cfg.Tn : ℝ) ≤ N ∧ (1 : ENNReal) / 2 ≤ volume (Ev N) := by
   have hT2 : (2 : ℝ) ≤ Cfg.Tn := by have := Cfg.hT; exact_mod_cast this
   have hH2 : (2 : ℝ) ≤ Cfg.Hn := by have := Cfg.hH; exact_mod_cast this

@@ -16,9 +16,13 @@ these theorems are UPPER bounds and assert no attainment; none of their hypothes
 after one step.
 
 Round 6 (T2 part A) adds a GAUSSIAN witness (`trained_attention_gaussian_witness`: independent Gaussian init arrays with
-nonzero attention weights, two heads, nonzero Adam history on every matrix) and the probability of the norm-input
-lower-bound event (`trained_attention_lower_event`): the embedding's chi-square lower tail and the residual sum's
-non-cancellation. Lemmas under `formal/TensorEngine/Proofs/TrainedAttention/Gauss*.lean` (namespace `Rules.TrainedAttn.Gw`).
+nonzero attention weights, nonzero Adam history on every matrix) and the probability of the norm-input lower-bound event
+(`trained_attention_lower_event`): the embedding's chi-square lower tail and the residual sum's non-cancellation.
+Round 7 (T14 part B) states both for ANY number T >= 2 of distinct tokens and H >= 2 heads (the shape `Gw.Cfg`): the
+value-independence claim is then proved at its true size 1/T (the T embedding columns are near-orthogonal and the attention
+weights at most e^2 / T on the score event), with constants independent of T, and the probability of the event is bounded
+with exact second moments (no operator-norm constants): it is at least 1/2 from N = 270 for T = H = 2 instead of N ~ 2^24.
+Lemmas under `formal/TensorEngine/Proofs/TrainedAttention/Gauss*.lean` (namespace `Rules.TrainedAttn.Gw`).
 """
 from __future__ import annotations
 
@@ -27,7 +31,8 @@ from .core import Claim  # noqa: F401
 AREA = "TrainedAttention"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedAttention.Natural",
                                  "TensorEngine.Proofs.TrainedAttention.Witness",
-                                 "TensorEngine.Proofs.TrainedAttention.GaussProb")
+                                 "TensorEngine.Proofs.TrainedAttention.GaussFinal",
+                                 "TensorEngine.Proofs.TrainedAttention.GaussHalf")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedAttn.attnHd_trained_core", "Rules.TrainedAttn.attn_plain_trained_core",
     "Rules.TrainedAttn.realised_of", "Rules.TrainedAttn.baseFwd_of", "Rules.TrainedAttn.cond_of_natural",
@@ -47,7 +52,11 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.TrainedAttn.Gw.scales", "Rules.TrainedAttn.Gw.struct", "Rules.TrainedAttn.Gw.adamNet",
     "Rules.TrainedAttn.Gw.gaussInit", "Rules.TrainedAttn.Gw.witness_natural", "Rules.TrainedAttn.Gw.chi_event",
     "Rules.TrainedAttn.Gw.res_event", "Rules.TrainedAttn.Gw.ev_compl_le", "Rules.TrainedAttn.Gw.probBound_tendsto",
-    "Rules.TrainedAttn.Gw.ev_prob_pos",
+    "Rules.TrainedAttn.Gw.ev_prob_pos", "Rules.TrainedAttn.Gw.P_le_exp2", "Rules.TrainedAttn.Gw.W_sq_le",
+    "Rules.TrainedAttn.Gw.Z_sumsq_le_T", "Rules.TrainedAttn.Gw.Z_ms_le_T", "Rules.TrainedAttn.Gw.hv_sq",
+    "Rules.TrainedAttn.Gw.ho_sq", "Rules.TrainedAttn.Gw.score_tail", "Rules.TrainedAttn.Gw.score_compl",
+    "Rules.TrainedAttn.Gw.gaussAll_compl_real", "Rules.TrainedAttn.Gw.q_ge_n", "Rules.TrainedAttn.Gw.probBound_le_half",
+    "Rules.TrainedAttn.Gw.ev_prob_half",
 )
 
 _SEMANTICS = (
@@ -372,9 +381,10 @@ TRAINED_ATTENTION_NONVACUOUS = Claim(
                "`trained_attention_gaussian_event`). The axis `seq` is not grown because the value-independence claim "
                "needs T distinct tokens while the engine's vocabulary has size Theta(1) (`Scales.sV`): with "
                "T -> infinity the tokens repeat and the attention output's init scale is Theta(ms v), not ms v / T "
-               "(tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence). Round 6 adds "
+               "(tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence). Rounds 6 and 7 add "
                "the Gaussian witness `trained_attention_gaussian_witness`, which removes the zero attention weights and "
-               "the one-point probability space (it keeps T = 2 positions for the reason above)."),
+               "the one-point probability space and has any number T >= 2 of distinct tokens (V = T, fixed along the ray "
+               "for the reason above)."),
     terms=(),
     lean_identity="""Rules.TrainedAttn.Scales Rules.TrainedAttn.Witness.A Rules.TrainedAttn.Witness.r
     Rules.TrainedAttn.Witness.p Rules.TrainedAttn.Witness.V Rules.TrainedAttn.Witness.H Rules.TrainedAttn.Witness.D
@@ -444,39 +454,52 @@ _GW = "Rules.TrainedAttn.Gw."
 
 TRAINED_ATTENTION_GAUSSIAN_WITNESS = Claim(
     name="trained_attention_gaussian_witness",
-    used_by=("the satisfiability of `rule_model_attn_hd_adam_trained_natural` with a real Gaussian init and NONZERO attention "
-             "weights on a growing ray (round 5's `trained_attention_nonvacuous` has a one-point space and zero attention "
-             "weights)"),
-    statement=("A concrete instance of `rule_model_attn_hd_adam_trained_natural` (`Rules.TrainedAttn.Gw`). Ray: one axis "
-               "`width`, rate 1. Sizes: vocabulary V = 2, H = 2 heads, head dimension D = ceil(N) + 1 (d_model = 2 D = "
-               "Theta(N)), T = 2 positions holding the two tokens, the query row the last. Probability space: the six init "
-               "arrays (embedding d_model x V, W_q, W_k, W_v, W_o d_model x d_model, unembedding V x d_model) are INDEPENDENT "
-               "STANDARD GAUSSIAN arrays (`gaussPi` of the sum type of their coordinates), scaled by the engine's init "
-               "scales: embedding 1, hidden N^(-1/2), readout N^(-1); the multipliers are 1 except the score multiplier "
-               "kappa = 1/D (the engine's width^-1); both RMS norms have gain 1 and eps = 1. History: every matrix and "
-               "gain is nonzero after two Adam steps (beta1 = 0, beta2 = 3/4, eps = 1) of the constant gradient 1, "
-               "learning rate 1 for the embedding and the gains and 1/N for the six hidden / readout matrices (the "
-               "engine's Adam lr), so step and grown part are -lr/2 on every entry. The event E_N is {N >= 1} intersected "
-               "with the operator-norm event of the six arrays (`GaussAll`) and the norm-input lower-bound event "
-               "(`LowEv`, xl = 1/2 for the embedding, xlf = 1/4 for the residual sum). All hypotheses of the natural "
-               "theorem are PROVED, not assumed: `Scales`; `Struct`; `AdamNet`; `GaussInit`; E measurable (the operator-norm "
-               "event of a Gaussian matrix is measurable, the mean squares of the net are measurable functions of the "
-               "draw); and `BaseOnly` with beta = 2, K_S = 36, K_Z = 4, K_U = 1: the scores' CLT bound "
-               "E[1_E ms S] <= 36 kappa^2 D q_q q_k, the logits' CLT bound E[1_E ms logits] <= ku^2 sU^2 d_model gamma_f^2, "
-               "and the value-independence bound E[1_E ms attn] <= 4 q_v / T (with only T = 2 keys, which a "
-               "Jensen bound on E gives; the genuine 1/T needs T -> infinity distinct tokens, see "
-               "`trained_attention_nonvacuous`), and the integrability of the downstream mean squares. The scores' bound "
-               "is the Gaussian second-moment computation `trained_attention_glin` applied twice (W_k's array, then "
-               "W_q's), with the embedding's normalised output as bounded coefficients. Hence the natural theorem's "
-               "conclusion holds for this network. What it shows beyond round 5's witness: Gaussian init with nonzero "
-               "q, k, v, o and unembedding weights, two heads, a genuine probability space, nonzero history for every "
-               "parameter, and a nonnull event (`trained_attention_lower_event`). What it does not show: a growing "
-               "number of heads or tokens (T = 2, V = 2 fixed), attainment (upper bounds only), the engine's "
-               "exponents at steps beyond the Adam history chosen (two steps), and that the history is generic "
-               "(constant gradients). The hypotheses on the scales are UPPER bounds: the actual init scales equal the "
-               "engine's."),
+    used_by=("the satisfiability of `rule_model_attn_hd_adam_trained_natural` with a real Gaussian init, NONZERO attention "
+             "weights, ANY number T >= 2 of distinct tokens and H >= 2 heads, with constants K_S, K_U independent of T and H "
+             "and K_Z independent of T (round 5's `trained_attention_nonvacuous` has a one-point space and zero attention "
+             "weights; round 6's witness had T = V = H = 2, where the 1/T claim is a Jensen bound)"),
+    statement=("For EVERY shape `Rules.TrainedAttn.Gw.Cfg` (T = Tn >= 2 positions holding T DISTINCT tokens, H = Hn >= 2 heads, "
+               "both fixed along the ray), a concrete instance of `rule_model_attn_hd_adam_trained_natural` "
+               "(`Rules.TrainedAttn.Gw`). Ray: one axis `width`, rate 1. Sizes: vocabulary V = T (token s at position s), H "
+               "heads, head dimension D = ceil(N) + 1 (d_model = H D = Theta(N)), the query row the last position. "
+               "Probability space: the six init arrays (embedding d_model x V, W_q, W_k, W_v, W_o d_model x d_model, "
+               "unembedding V x d_model) are INDEPENDENT STANDARD GAUSSIAN arrays (the draw is `gaussPi` of the sum type of "
+               "their coordinates: all coordinates independent N(0, 1), stated below), scaled by the engine's init scales: "
+               "embedding 1, hidden N^(-1/2), readout N^(-1); the multipliers are 1 except the score multiplier kappa = 1/D "
+               "(the engine's width^-1); both RMS norms have gain 1 and eps = 1. History: every matrix and gain is nonzero "
+               "after two Adam steps (beta1 = 0, beta2 = 3/4, eps = 1) of the constant gradient 1, learning rate 1 for the "
+               "embedding and the gains and 1/N for the six hidden / readout matrices (the engine's Adam lr), so step and "
+               "grown part are -lr/2 on every entry. The event E_N is EMPTY for N < T and for N >= T the intersection of the "
+               "operator-norm event of the six arrays (`GaussAll`), the norm-input lower-bound event (`LowEv`, xl = 1/2 for "
+               "the embedding at every position, xlf = 1/16 for the residual sum) and the score event (`ScEv`: every score "
+               "|S_(h,s)| <= 1). All hypotheses of the natural theorem are PROVED, not assumed: `Scales`; `Struct`; "
+               "`AdamNet`; `GaussInit`; E measurable; and `BaseOnly` with beta = H, K_S = 1, K_Z = 1024 H, K_U = 1: "
+               "(i) the scores' CLT bound E[1_E ms S] <= kappa^2 D q_q q_k (exact second moments by "
+               "`trained_attention_glin`, applied to W_k's array then W_q's; the engine's q_q q_k >= (128 d_model / N)^2 "
+               "absorbs the constant), (ii) the logits' CLT bound E[1_E ms logits] <= ku^2 sU^2 d_model gamma_f^2, (iii) the "
+               "VALUE-INDEPENDENCE bound at its true size: E[1_E ms attn] <= 1024 H q_v / T, pointwise on E. On the score "
+               "event every attention weight is at most e^2 / T; the attention output is Z = sV Zv W with W = sum_s P_s xh_s "
+               "and xh_s = g_s h_s (g_s <= 1) the normalised embedding column of token s; the T tokens are DISTINCT, so W "
+               "is the embedding applied to the vector (P_s g_s)_s and the embedding's operator-norm bound gives |W|^2 <= 64 "
+               "(V + d_model) sum_s P_s^2 <= 64 (V + d_model) e^2 / T (near-orthogonal columns: this is the 1/T averaging; "
+               "Jensen would only give a factor T, i.e. K_Z of order T^2), and W_v's operator-norm bound turns it into "
+               "ms(Z) <= 1024 H q_v / T for N >= T. The constants K_S, K_U, and the factor 1/T do not depend on T or H; K_Z "
+               "is linear in H (the sum over the H heads' vectors; the true value is H-free), beta = H is forced by the "
+               "hypothesis H <= beta. Also proved: the integrability of the downstream mean squares. Hence the natural "
+               "theorem's conclusion holds for this network, for every T, H >= 2. Probability of the event: "
+               "`trained_attention_lower_event` (at least 1/2 from N = (5/2) T H (22 + (5/4) H^2): 270 for T = H = 2). What it shows "
+               "beyond round 5's witness: Gaussian init with nonzero q, k, v, o and unembedding weights, a genuine "
+               "probability space, nonzero history for every parameter, T distinct tokens and H heads with T, H arbitrary "
+               "(but fixed along the ray), and a nonnull event of proved mass at widths <= 4096 (H = 2 and T <= 16, or T = H = 4). What it does "
+               "not show: T or H growing with N (the vocabulary V = T would then grow, while the engine's vocabulary is "
+               "Theta(1): repeated tokens break value independence, "
+               "tests/test_claims_trained_attention.py::test_repeated_tokens_break_value_independence), attainment (upper "
+               "bounds only), the engine's exponents at steps beyond the Adam history chosen (two steps), that the history "
+               "is generic (constant gradients), and that the attention weights are non-uniform (a Monte Carlo fact, not "
+               "proved). The hypotheses on the scales are UPPER bounds: the actual init scales equal the engine's."),
     terms=(),
     lean_identity="""
+∀ [Rules.TrainedAttn.Gw.Cfg],
 Rules.TrainedAttn.Scales Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p Rules.TrainedAttn.Gw.V
     Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T (Rules.Attn.width 1) (Rules.Attn.width (-1)) ∧
   Rules.TrainedAttn.Struct Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.p ∧
@@ -484,50 +507,70 @@ Rules.TrainedAttn.Scales Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.Tra
   Rules.TrainedAttn.GaussInit Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.p Rules.TrainedAttn.Gw.Ze
     Rules.TrainedAttn.Gw.Zq Rules.TrainedAttn.Gw.Zk Rules.TrainedAttn.Gw.Zv Rules.TrainedAttn.Gw.Zo
     Rules.TrainedAttn.Gw.Zu ∧
-  (∀ N i j, HasLaw (Rules.TrainedAttn.Gw.Zq N i j) (gaussianReal 0 1) volume) ∧
+  (∀ N : ℝ, iIndepFun (fun (a : Rules.TrainedAttn.Gw.Idx N) (ω : Rules.TrainedAttn.Gw.Om N) => ω a) volume) ∧
+  (∀ (N : ℝ) (a : Rules.TrainedAttn.Gw.Idx N),
+    HasLaw (fun ω : Rules.TrainedAttn.Gw.Om N => ω a) (gaussianReal 0 1) volume) ∧
   (∀ N, MeasurableSet (Rules.TrainedAttn.Gw.Ev N)) ∧
+  (∀ N : ℝ, (Rules.TrainedAttn.Gw.Ev N).Nonempty → (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) ≤ N) ∧
   Rules.TrainedAttn.BaseOnly Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
     Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T Rules.TrainedAttn.Gw.net
-    Rules.TrainedAttn.Gw.Ev 2 36 4 1 ∧
-  (∀ N : ℝ, 1 ≤ N → (Rules.TrainedAttn.Gw.H N : ℝ) ≤ 2) ∧
+    Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 (1024 * (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ)) 1 ∧
+  (∀ N : ℝ, 1 ≤ N → (Rules.TrainedAttn.Gw.H N : ℝ) ≤ (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ)) ∧
   ∃ M0 M1 : ℝ, Rules.TrainedAttn.Realised Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
       Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T
-      Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev 2 36 M0 M1 ∧
+      Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 M0 M1 ∧
     Rules.TrainedAttn.BaseFwd Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
       Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T
-      Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev 2 36 1 M0 M1 ∧
+      Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 1 M0 M1 ∧
     ∀ i (hi : i < Rules.AttnHd.vals.length),
       Rules.ChangeR Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r
         (Rules.TrainedAttn.qAll Rules.TrainedAttn.Gw.A Rules.TrainedAttn.Gw.r Rules.TrainedAttn.Gw.p
           Rules.TrainedAttn.Gw.V Rules.TrainedAttn.Gw.H Rules.TrainedAttn.Gw.D Rules.TrainedAttn.Gw.T
-          Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev 2 36 1 M0 M1 i) Rules.AttnHd.vals[i]
+          Rules.TrainedAttn.Gw.net Rules.TrainedAttn.Gw.Ev (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) 1 1 M0 M1 i)
+        Rules.AttnHd.vals[i]
 """,
 )
 
 TRAINED_ATTENTION_LOWER_EVENT = Claim(
     name="trained_attention_lower_event",
-    used_by=("the probability of the norm-input lower-bound event of `trained_attention_gaussian_witness` (round 5 left it "
-             "as a hypothesis): the witness event is not null"),
-    statement=("For the Gaussian witness network (`trained_attention_gaussian_witness`) and every width N >= 1: "
-               "P(E_N^c) <= 6 (9 e^-8)^d + 2 (e^(1/4)/sqrt 2)^d + 2^20 (V + d)/N^2, d = d_model = 2 (ceil N + 1), V = 2. "
-               "The three terms: the six operator-norm events (`trained_attention_gaussian_event`; every exponent is "
-               "at least d), the two positions' embedding outputs having mean square below 1/2 (a chi-square lower "
-               "tail, `trained_attention_chi_lower`, since the embedding output at a position is a Gaussian column), and "
-               "the residual sum having mean square below 1/4 although the embedding output's is at least 1/2 and "
-               "the embedding and W_v are inside their operator-norm events. The last is a NON-CANCELLATION bound: "
-               "the residual is the embedding plus W_o applied to the attention output Z, so ms(res) >= ms(h) + 2 <h, o>/d "
-               "with <h, o> a Gaussian linear form in W_o's array whose coefficients h_i Z_j do not depend on it "
-               "(`trained_attention_glin`), of variance N^-1 |h|^2 |Z|^2; Chebyshev gives probability at most "
-               "64 N^-1 B_h B_Z / d^2 with B_h = 64 (V + d) and B_Z = 256 d^2/N the operator-norm bounds of |h|^2 and "
-               "|Z|^2 (the latter the Jensen bound of the attention rows). Consequences: the bound tends to 0 with N, and "
-               "E_N has probability at least 1/2 for large N, so the witness is not vacuous. The rate of the residual "
-               "term is polynomial (1/N), not exponential; the constant 2^20 is an artefact of the operator-norm bounds "
-               "(the true cancellation probability is much smaller) and no claim is made that it is tight."),
+    used_by=("the probability of the event of `trained_attention_gaussian_witness` (round 5 left the norm-input lower bound "
+             "as a hypothesis): the witness event is not null, with proved mass at realistic widths"),
+    statement=("For the Gaussian witness network (`trained_attention_gaussian_witness`, any T >= 2 distinct tokens and H >= 2 "
+               "heads) and every width N >= T (the event is empty below): P(E_N^c) <= 6 (9 e^-8)^d + T (e^(1/4)/sqrt 2)^d + "
+               "1024 T d / (49 N^2) + H T kappa^2 D d^2 / N^2, d = d_model = H D, D = ceil N + 1, kappa = 1/D. The four terms: "
+               "(1) the six operator-norm events (`trained_attention_gaussian_event`); (2) T chi-square lower tails "
+               "(`trained_attention_chi_lower`): ms(embed at a position) < 1/2; (3) the residual sum's NON-CANCELLATION: "
+               "res = h + o, |res|^2 >= |h|^2 + 2 <h, o>, so ms(res) < 1/16 although ms(h) >= 1/2 forces <h, o> < -7 d / 32, "
+               "and <h, o> is a Gaussian linear form in W_o's array with coefficients N^(-1/2) h_i Z_j that do not depend on "
+               "it: E <h, o>^2 = N^-1 E[|h|^2 |Z|^2] <= T d^3 / N^2 EXACTLY (`trained_attention_glin`, used twice: W_o's "
+               "array, and W_v's array for E[(h_i v_(s,j))^2] <= d/N, with Z_j^2 <= sum_s v_(s,j)^2 by Jensen); Markov; "
+               "(4) the score event's complement: P(|S| > 1) <= E S^2 <= kappa^2 D d^2 / N^2 per head and key (Markov on "
+               "the CLT second moment), union over the H T pairs. No operator-norm bound enters (3) or (4), so the constants "
+               "are the true ones up to small factors (round 6's bound had 2^20 and crossed 1/2 only at N ~ 2^24). The "
+               "bound tends to 0, and it is at most 1/2 for all N >= (5/2) T H (22 + (5/4) H^2) (a Lean theorem): P(E_N) >= 1/2 "
+               "from N = 270 for T = H = 2, 540 for T = 4, H = 2, 1080 for T = 8, H = 2, 2160 for T = 16, H = 2, 1680 for "
+               "T = H = 4. The formula itself crosses 1/2 earlier, at N = 201, 400, 798, 1595 and 1182 for the same shapes "
+               "(evaluated in tests/test_claims_trained_attention.py, not a Lean statement). Rates: (3), (4) are polynomial "
+               "(1/N), (1), (2) exponential: the Markov terms dominate, and the true failure probability is far smaller "
+               "(tests/test_claims_trained_attention.py compares the bound with Monte Carlo). The statement is about the "
+               "probability of the EVENT on which the natural theorem's hypotheses hold, not about the network's outputs."),
     terms=(),
     lean_identity="""
-(∀ N : ℝ, 1 ≤ N → volume (Rules.TrainedAttn.Gw.Ev N)ᶜ ≤ ENNReal.ofReal (Rules.TrainedAttn.Gw.probBound N)) ∧
+∀ [Rules.TrainedAttn.Gw.Cfg],
+(∀ N : ℝ, Rules.TrainedAttn.Gw.probBound N =
+    6 * (9 * Real.exp (-8)) ^ (Rules.TrainedAttn.Gw.H N * Rules.TrainedAttn.Gw.D N)
+      + (Rules.TrainedAttn.Gw.T N : ℝ) * (Real.exp (1 / 4) / Real.sqrt 2) ^ (Rules.TrainedAttn.Gw.H N * Rules.TrainedAttn.Gw.D N)
+      + 1024 * (Rules.TrainedAttn.Gw.T N : ℝ) * ((Rules.TrainedAttn.Gw.H N * Rules.TrainedAttn.Gw.D N : ℕ) : ℝ) / (49 * N ^ 2)
+      + (Rules.TrainedAttn.Gw.H N : ℝ) * (Rules.TrainedAttn.Gw.T N : ℝ) *
+        ((1 / (Rules.TrainedAttn.Gw.D N : ℝ)) ^ 2 * (Rules.TrainedAttn.Gw.D N : ℝ) *
+          (((Rules.TrainedAttn.Gw.H N * Rules.TrainedAttn.Gw.D N : ℕ) : ℝ) ^ 2 / N ^ 2))) ∧
+  (∀ N : ℝ, (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) ≤ N →
+    volume (Rules.TrainedAttn.Gw.Ev N)ᶜ ≤ ENNReal.ofReal (Rules.TrainedAttn.Gw.probBound N)) ∧
   Filter.Tendsto Rules.TrainedAttn.Gw.probBound Filter.atTop (nhds 0) ∧
-  ∃ N0 : ℝ, ∀ N ≥ N0, 1 ≤ N ∧ (1 : ENNReal) / 2 ≤ volume (Rules.TrainedAttn.Gw.Ev N)
+  (∀ N : ℝ, 5 / 2 * (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) * (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ)
+      * (22 + 5 / 4 * (Rules.TrainedAttn.Gw.Cfg.Hn : ℝ) ^ 2) ≤ N →
+    Rules.TrainedAttn.Gw.probBound N ≤ 1 / 2 ∧ (Rules.TrainedAttn.Gw.Cfg.Tn : ℝ) ≤ N ∧
+      (1 : ENNReal) / 2 ≤ volume (Rules.TrainedAttn.Gw.Ev N))
 """,
 )
 

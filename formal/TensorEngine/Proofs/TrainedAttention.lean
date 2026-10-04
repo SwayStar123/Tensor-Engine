@@ -12,12 +12,14 @@
    * `Final`: the theorems `attnHd_adam_trained` (bounded heads, per-head conditions derived) and
      `attn_plain_adam_trained` (heads growing, per-head conditions hypotheses); `Finding`: why; `Natural`: Adam and
      Gaussian init, `Cond` derived;
-   * round 6 (the Gaussian witness, `Gauss*.lean`, namespace `Gw`): `GaussLin` (the second moment of a linear form in
-     independent Gaussians whose coefficients do not depend on them), `GaussChi` (the chi-square lower tail), `GaussNet`
-     (the network: six independent Gaussian arrays, two heads, nonzero history), `GaussMeas` (measurability of every
-     quantity), `GaussScales` (`Scales`, `Struct`, `AdamNet`, `GaussInit`), `GaussBounds` (deterministic bounds),
-     `GaussClt` (E q², E S², E logits² by `glin`), `GaussBase` (the event, `Cond` on it, pointwise bounds), `GaussFwd`
-     (`BaseOnly`), `GaussFinal` (the theorem), `GaussProb` (the probability of the event). -/
+   * rounds 6 and 7 (the Gaussian witness, `Gauss*.lean`, namespace `Gw`, for every shape `Cfg`: T ≥ 2 distinct tokens,
+     H ≥ 2 heads): `GaussLin` (the second moment of a linear form in independent Gaussians whose coefficients do not
+     depend on them), `GaussChi` (the chi-square lower tail), `GaussNet` (the network: six independent Gaussian arrays,
+     nonzero history), `GaussMeas` (measurability of every quantity), `GaussScales` (`Scales`, `Struct`, `AdamNet`,
+     `GaussInit`), `GaussBounds` (deterministic bounds), `GaussClt` (E q², E S², E logits² by `glin`), `GaussBase` (the
+     event, `Cond` on it, pointwise bounds), `GaussZ` (the attention output is O(1/T): the T embedding columns are
+     near-orthogonal), `GaussFwd` (`BaseOnly`), `GaussFinal` (the theorem), `GaussRes` (exact second moments for the
+     probability: ⟨h, o⟩ and the scores), `GaussProb` (the probability of the event), `GaussHalf` (where it crosses 1/2). -/
 import TensorEngine.Generated.TrainedAttention
 import TensorEngine.Proofs.Common
 
@@ -69,14 +71,18 @@ theorem trained_attention_glin_identity_holds : trained_attention_glin_identity 
   intro ι _ _ α _ _ idx hinj c hm h2 hdep
   exact Rules.TrainedAttn.Gw.glin idx hinj c hm h2 hdep
 
-theorem trained_attention_gaussian_witness_identity_holds : trained_attention_gaussian_witness_identity :=
-  ⟨Rules.TrainedAttn.Gw.scales, Rules.TrainedAttn.Gw.struct, Rules.TrainedAttn.Gw.adamNet,
-    Rules.TrainedAttn.Gw.gaussInit, fun N i j => Rules.Trained.Witness.hasLaw_coord _,
-    Rules.TrainedAttn.Gw.measurableSet_Ev, Rules.TrainedAttn.Gw.baseOnly, Rules.TrainedAttn.Gw.hH_le,
+theorem trained_attention_gaussian_witness_identity_holds : trained_attention_gaussian_witness_identity := by
+  intro c
+  exact ⟨Rules.TrainedAttn.Gw.scales, Rules.TrainedAttn.Gw.struct, Rules.TrainedAttn.Gw.adamNet,
+    Rules.TrainedAttn.Gw.gaussInit, fun N => Rules.Trained.Witness.iIndep_coord,
+    fun N a => Rules.Trained.Witness.hasLaw_coord a, Rules.TrainedAttn.Gw.measurableSet_Ev,
+    fun N ⟨_, hω⟩ => hω.1, Rules.TrainedAttn.Gw.baseOnly, Rules.TrainedAttn.Gw.hH_le,
     Rules.TrainedAttn.Gw.witness_natural⟩
 
-theorem trained_attention_lower_event_identity_holds : trained_attention_lower_event_identity :=
-  ⟨fun N hN => Rules.TrainedAttn.Gw.ev_compl_le N hN, Rules.TrainedAttn.Gw.probBound_tendsto,
-    Rules.TrainedAttn.Gw.ev_prob_pos⟩
+theorem trained_attention_lower_event_identity_holds : trained_attention_lower_event_identity := by
+  intro c
+  exact ⟨fun N => rfl, fun N hN => Rules.TrainedAttn.Gw.ev_compl_le N hN, Rules.TrainedAttn.Gw.probBound_tendsto,
+    fun N hN => ⟨Rules.TrainedAttn.Gw.probBound_le_half N hN, (Rules.TrainedAttn.Gw.ev_prob_half N hN).1,
+      (Rules.TrainedAttn.Gw.ev_prob_half N hN).2⟩⟩
 
 end TensorEngine
