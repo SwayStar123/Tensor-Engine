@@ -3,6 +3,91 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-04 — Attention, coefficients and the rule model, strengthened (cloud task T14, five parts)
+
+T14 strengthens round 6's weak results, which PR #2's statement review found (findings 2026-10-03, cloud tasks T1-T4).
+It has five parts, each reviewed before merging. Lean: only propext / Classical.choice / Quot.sound, no sorry, no
+native_decide.
+
+**A. Attention step 2 is a theorem about the limit** (claim `attention_step2_limit`).
+- **Setting:** S = d = T = 2, orthonormal tokens, squared loss, y0 ≠ 0, SGD, one head.
+- **Proved:**
+  - the limit moments `attnMomStar` equal the closed form;
+  - f1 and dP1 at step 1;
+  - the executed step-2 score converges in probability to that value (`attn_exec_score2_limit`);
+  - it is nonzero, with witness η = 1/2, y = (1,1), score −3/16.
+- **Method:** a calculus on the limit row map, `MCalc.zG_decomp`, general and with no pivot hypothesis. The Gram table
+  for this instance is checked against an exact numeric row map to 1e-15.
+- **The 9-15% finite-width "gap" was not a model mismatch.** It was 3-seed noise plus an O(1/n) finite-n correction:
+  - bias ≈ +3.13 ± 0.40 / n at η = 1 (χ² 9.6/8; c/√n and a plateau are rejected);
+  - its cause is the covariance of f0 ≠ 0 with the update directions;
+  - a residual dP1(1,1) bias of about 0.9/n is unexplained.
+- **Not covered:** y0 = 0, general S / T / x, Adam, a finite-width rate.
+- **Code-quality note:** `Gram2.lean` (895 lines) is specific to this instance. The scalable route is a computable
+  Gram-table evaluator checked per instance (todo).
+
+**B. The Gaussian attention witness for every T ≥ 2 distinct tokens and H ≥ 2 heads** (`trained_attention_gaussian_witness`).
+- **Value independence at its true size:** E[1_E ms attn] ≤ 1024·H·q_v/T.
+  - K_S = 1, K_U = 1 and the factor 1/T do not depend on T or H.
+  - K_Z = 1024·H is linear in H.
+  - Mechanism: scores |S| ≤ 1 give weights ≤ e²/T; near-orthogonal distinct embedding columns then give
+    |Σ P_s x_s|² = O(1/T).
+  - Monte Carlo: T·ms(Z)/ms(v) = 1.00-1.01 for T = 2-16.
+- **Event probability** (`trained_attention_lower_event`), using exact second moments instead of operator-norm constants:
+  - Lean proves P(E_N) ≥ 1/2 from N = 270 at T = H = 2, and from at most 2160 for H = 2, T ≤ 16 or T = H = 4.
+    Before, the crossing was at about 2^24.
+  - Monte Carlo failure probability is 0 from N = 64.
+- **Limits:**
+  - the history is still the constant-gradient two-step Adam;
+  - T and H are fixed along the ray;
+  - the Markov terms are polynomial;
+  - non-uniform attention is shown by Monte Carlo only.
+
+**C. `contract_init_forward` is stated conditionally on the block's input**, so it covers the self score.
+- It sits on a product space (x) × (W_q) × (W_k): E[S²] = factor²·d·E_x[sa²·sb²]. The exponent needs per-input bounds.
+- **Also proved:**
+  - the Gaussian case for an arbitrary random input;
+  - query and key from the same token are not independent (exactly 3× the old formula under a Gaussian input scale);
+  - RoPE and a uniform-gain RMS norm keep the conditional hypotheses.
+- **Monte Carlo:** the conditional formula is within about 1%; the old one is off by 1 + 2/n, so it is mostly a
+  statement fix.
+- **Open:** the Lean rule model's contract link still uses the unconditional form, so it cannot be instantiated for the
+  self score (todo P0.2).
+
+**D. Coefficient certificates.**
+- **Activation bounds proved:** the derivative suprema of tanh / sigmoid / silu / gelu (claim
+  `activation_derivative_sups`). silu′ ≤ 5/4: 11/10 is unprovable with simple bounds, since the true maximum is 1.0998.
+  `elementary_sup_bounds` is retired from all 20 certificates that used it.
+- **The tiny enclosures were interval dependency,** not the boxes: √ of products, inverses of positive bases, and
+  c/(c+eps) were not merged in the product normal form. After the fix:
+  - `mu[W_o]` ≥ 3.5e-15 instead of 2.9e-25, within 1.1× of the sampled minimum;
+  - coefficients with slack > 10: 39 of 83 before, 1 after;
+  - worst slack: 2.3e12 before, 12.9 after;
+  - boxes unchanged.
+- **The review's must-fix:** the normal form could rewrite nested roots wrongly (x^(1/4) as √x). No shipped
+  certificate had one; it is now guarded and tested.
+- **The remaining 9 of 92 stay open, with reasons:**
+  - seven need a joint law of the softmax weights with values and gradients;
+  - two bind through the depth-coherence assumption.
+- A per-coefficient table of the remaining assumptions is in the certificate module.
+
+**E. The Python-Lean rule drift is closed, and the coverage gate is now per branch.**
+- **The drift:** T5's grown-part term in `rules.forward` was missing from the Lean rule model and invisible to the
+  differential test, because no graph had a pretrained weight.
+  - With `pretrained_mlp` and `pretrained_deep` added, the test failed (435 disagreements).
+  - After the model change (`FwdHyp.prim` / `grown`, `forwardNode_localSound`) it agrees on about 85k queries.
+  - `GrownDelta` is derived for linear, bias, gain, lerp and norm. It stays a hypothesis for the normalized residual
+    and concat, and lower bounds exclude pretrained weights.
+  - Witness: a pretrained head on a growing ray, E y² ∈ [1, 10], random part ≤ 3/N; the grown part is constant and
+    aligned.
+- **Derived:** a pretrained head's init logits are O(1), against n^-1/2 for a fresh frozen head (new golden blocks).
+- **The new branch-level coverage gate** (128 arms, 14 reviewed exceptions) immediately found:
+  - a second model gap, the `POSITIONS_RANK` cap, now modelled;
+  - six unexercised branches, now covered;
+  - two dead guards, deleted.
+- **Engine bug fixed:** the grown-part delta ran in whatever channel the context was left in, so it depended on
+  evaluation order. It now runs in the shared channel, with a regression test, and `pretrained_ngpt` is in the dump.
+
 ## 2026-10-03 — Depth α on both sides: pre-norm limits for α ∈ [½, 1) and the trained stack (cloud task T1)
 
 Everything below is about the pre-norm relu-MLP residual stack (`tests/models.py: prenorm_mlp_stack`), with learned norm gains formalised (absorbed model) and an attention sublayer treated only under a stated Lipschitz hypothesis. Branch `t1`, commits b1aa89e (A), 904c1d1 (B), 4bbf5ef (C: Muon), and the Part C continuation (learned gains, sublayer stack). In short: depth alpha in [1/2, 1) for the pre-norm stack; HDEPTH / HORTH for weight-independent histories (a sign symmetry); Muon.
