@@ -1,0 +1,54 @@
+/- Proofs of the generated claim statements of area StepConstants (`TensorEngine/Generated/StepConstants.lean`, generated
+   from `tensor_engine/claims/step_constants.py`). One `<claim>_identity_holds` per claim.
+
+   The lemmas (`Proofs/StepConstants/`): `Gain` (the exact first-order gains and step sizes of SGD, sign and Muon for a
+   rank-one gradient), `Expect` (Gaussian expectations of the gains, the function-space step of a sign update through the
+   `AdamPositions` model with the roles of positions and logits exchanged, the norm mean), `Softmax` (the softmax backward
+   map's second moment). The numeric enclosure of Muon's p^5(1) is proved here by exact rational arithmetic. -/
+import TensorEngine.Generated.StepConstants
+import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.StepConstants.Gain
+import TensorEngine.Proofs.StepConstants.Expect
+import TensorEngine.Proofs.StepConstants.Softmax
+
+open MeasureTheory ProbabilityTheory
+
+namespace TensorEngine
+
+theorem step_gaussian_atoms_identity_holds : step_gaussian_atoms_identity := by
+  refine ⟨fun v hv => Updates.integral_abs_gaussianReal hv, fun v => ?_, fun v hv => ?_, fun v hv => ?_⟩
+  · have h := variance_id_gaussianReal (μ := 0) (v := v)
+    rw [variance_eq_integral aemeasurable_id] at h
+    simpa [integral_id_gaussianReal] using h
+  · simp_rw [Updates.mul_real_sign]
+    exact Updates.integral_abs_gaussianReal hv
+  · have h0 : (gaussianReal 0 v) {0} = 0 := by
+      have := nullSingletonClass_gaussianReal (μ := 0) hv
+      exact measure_singleton 0
+    have hne : ∀ᵐ z ∂(gaussianReal 0 v), z ≠ 0 := by
+      simpa [ae_iff] using h0
+    exact hne.mono fun z hz => Updates.real_sign_sq_of_ne_zero hz
+
+theorem step_first_order_gain_identity_holds : step_first_order_gain_identity := by
+  refine ⟨fun m n k δ x => ⟨StepConstants.sgd_gain m n k δ x, StepConstants.sign_gain m n k δ x,
+    fun hk => StepConstants.sign_norm m n k hk δ x⟩,
+    fun m n steps eps k δ x heps hk hδ hx => StepConstants.muon_rank_one m n steps eps k δ x heps hk hδ hx, ?_⟩
+  norm_num [Function.iterate_succ]
+
+theorem step_gain_gaussian_identity_holds : step_gain_gaussian_identity := by
+  intro Ω _ _ m K n k σ Z x hZ
+  exact StepConstants.gain_gaussian m K n k σ Z x hZ
+
+theorem step_function_space_sign_identity_holds : step_function_space_sign_identity := by
+  intro Ω _ _ m V σ l Z v hσ hl hZ hind
+  exact StepConstants.function_space_sign m V σ l Z v hσ hl hZ hind
+
+theorem step_norm_mean_identity_holds : step_norm_mean_identity := by
+  intro Ω _ _ K σ Z hZ
+  exact StepConstants.norm_mean σ Z hZ
+
+theorem softmax_backward_second_moment_identity_holds : softmax_backward_second_moment_identity := by
+  intro Ω _ _ T q s σ dP hL2 horth hmean hvar k
+  exact StepConstants.softmax_backward_moment T q s σ dP hL2 horth hmean hvar k
+
+end TensorEngine
