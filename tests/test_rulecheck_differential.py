@@ -32,7 +32,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, claims, rules, solve
+from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.graph import total_size
 from tensor_engine.param_geometry import is_lookup_input
@@ -79,6 +79,9 @@ GRAPHS = {
     "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
     "hdit": lambda: M.hdit_graph(),
     "structural": structural,
+    # two readouts of one hidden state (the share of each is what the derivation sets; `init_grads` and `weak_shares` below
+    # set the rule-level shares directly). The stop-gradient variant is not in the rule model.
+    "two_heads": lambda: M.two_heads(),
     # one-hot / position-index inputs over dims that grow with width (column lookups: fan-in 1 whatever the dim's size),
     # a zero-initialised position table, and a lookup matrix that a tied readout also uses densely
     "lookup_growing": lambda: M.lookup_mlp(positions=True),
@@ -97,12 +100,15 @@ OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM
         "muon_rank": Chain(Orthogonal(rank=Mono.of(positions=1)), "muon")}
 ASSUME = {
     "default": Assumptions(),
-    "init_grads": Assumptions(gradient_scale="init", delta_propagation="independent"),
+    "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
+    # a vanishing built share on every contraction the graphs have (a readout / head): the coherent term lowered by it
+    "weak_shares": Assumptions(propagation=Propagation(tuple((name, Mono.of(width="-1/2", depth="-1/4"))
+                                                            for name in ("W_out", "unembed", "Wout", "W_side")))),
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
     "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
 }
 # also run with every assumption set
-FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack",
+FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
         "lookup_growing"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with "muon_rank"
@@ -140,7 +146,9 @@ def _name(name: str) -> str:
 def _assumption_fields(a: Assumptions) -> dict:
     ic = "_" if a.init_coherent is None else "|".join(_name(n) for n in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
-            "dp": a.delta_propagation, "aa": a.activation_alignment, "gs": a.gradient_scale,
+            "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
+            "prd": _o((a.propagation or Propagation()).default),
+            "aa": a.activation_alignment, "gs": a.gradient_scale,
             "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": a.prop_depth_alignment,
             "vi": a.value_independence,
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in a.update_ranks) or "-", "ic": ic}
@@ -327,6 +335,10 @@ def _sweep_query(args) -> tuple[str, tuple]:
     """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
     call recorded; the last one is the result), its convergence and the streams it ends with."""
     graph = args[0]
+    if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
+        derived = solve.evaluate(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
+        args = (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
+                                        propagation=provenance.derive_propagation(derived)), *args[3:])
     calls = []
     real = solve._propagate
 
@@ -412,10 +424,9 @@ def _helper_queries(queries: dict) -> None:
                     for rank in (None, Mono(), P):
                         fields = {"fi": _m(fi), "fo": _m(fo), "how": how, "positions": _m(pos), "rank": _o(rank)}
                         queries[_query("update_gains", fields)] = _expect(rules.update_gains, fi, fo, how, pos, rank)
-            for dp in ("spectral", "independent"):
-                a = Assumptions(delta_propagation=dp)
-                queries[_query("propagation_gain", {"fi": _m(fi), "fo": _m(fo), **_assumption_fields(a)})] = \
-                    _expect(rules.propagation_gain, fi, fo, a)
+            for share in (None, Mono(), n * Fraction(-1, 2), L * -1, n * -2 + L * Fraction(-1, 2), P * -1):
+                queries[_query("propagation_gain", {"fi": _m(fi), "fo": _m(fo), "share": _o(share)})] = \
+                    _expect(rules.propagation_gain, fi, fo, share)
     term_lists = [[n, n], [n, L], [n + L, n, L], [Mono(), n * -1, n], [n * Fraction(1, 2) + P, n * Fraction(1, 2), n],
                   [L, n, L, n + L, Mono()]]
     for terms in term_lists:

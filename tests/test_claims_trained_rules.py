@@ -23,13 +23,12 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, derive_for, parameterize
-from tensor_engine.assumptions import Assumptions, Propagation
 from tensor_engine.claims import (RULE_MODEL_MLP2_ADAM_TRAINED, RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN,
                                   RULE_MODEL_MLP2_MUON_TRAINED, RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN,
                                   RULE_MODEL_MLP2_TRAINED, RULE_MODEL_MLP2_TRAINED_GAUSSIAN, TRAINED_CONDITIONING,
                                   TRAINED_GAUSSIAN_EVENT, TRAINED_IN_PROBABILITY, TRAINED_NONVACUOUS,
                                   TRAINED_NONVACUOUS_HISTORY, TRAINED_NONVACUOUS_HISTORY_MUON, TRAINED_OPNORM_GAIN,
-                                  TRAINED_OUTPUT_IN_PROBABILITY, TRAINED_PROPAGATION_GAIN)
+                                  PROPAGATION_SPLIT, PROPAGATION_SPLIT_NONVACUOUS, PROPAGATION_ZDOT, TRAINED_OUTPUT_IN_PROBABILITY, TRAINED_PROPAGATION_GAIN)
 from tensor_engine.exponents import Mono
 from tensor_engine.rules import propagation_gain
 from tensor_engine.newton_schulz import orthogonalise
@@ -50,7 +49,7 @@ def _ms(x):
 
 
 def test_claims_registered():
-    claims = (TRAINED_OPNORM_GAIN, TRAINED_GAUSSIAN_EVENT, TRAINED_PROPAGATION_GAIN, TRAINED_CONDITIONING,
+    claims = (TRAINED_OPNORM_GAIN, TRAINED_GAUSSIAN_EVENT, PROPAGATION_SPLIT, PROPAGATION_SPLIT_NONVACUOUS, PROPAGATION_ZDOT, TRAINED_PROPAGATION_GAIN, TRAINED_CONDITIONING,
               TRAINED_IN_PROBABILITY, TRAINED_OUTPUT_IN_PROBABILITY, RULE_MODEL_MLP2_TRAINED,
               RULE_MODEL_MLP2_TRAINED_GAUSSIAN, RULE_MODEL_MLP2_ADAM_TRAINED, RULE_MODEL_MLP2_MUON_TRAINED,
               RULE_MODEL_MLP2_ADAM_TRAINED_GAUSSIAN, RULE_MODEL_MLP2_MUON_TRAINED_GAUSSIAN, TRAINED_NONVACUOUS,
@@ -63,10 +62,10 @@ def test_claims_registered():
 
 
 def test_spectral_gain_is_the_model_value():
-    """`propagation_gain` (the executed rule the Lean model transcribes) is max(fi - fo/2, fi/2) under every assumption
-    but 'independent' (Lean: `propagationGain_ge`), and fi/2 under 'independent'; they differ exactly where fi > fo."""
+    """`propagation_gain` (the executed rule the Lean model transcribes) is max(fi - fo/2, fi/2) when the whole change is
+    built through W^T (share 0; Lean: `propagationGain_ge`), and fi/2 when nothing is; they differ exactly where fi > fo."""
     one, w = Mono.of(), Mono.of(width=1)
-    spectral, independent = Assumptions(), Assumptions(delta_propagation=Propagation.INDEPENDENT)
+    spectral, independent = Mono(), None       # the whole change built / nothing built (`Propagation` shares)
     layers = {"W_in": (one, w), "W_h1": (w, w), "W_out": (w, one)}      # (fan_in, fan_out) of mlp(depth=2)
     expect_spec = {"W_in": 0, "W_h1": 0.5, "W_out": 1}
     expect_ind = {"W_in": 0, "W_h1": 0.5, "W_out": 0.5}

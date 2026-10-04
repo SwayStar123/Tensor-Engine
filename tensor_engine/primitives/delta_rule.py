@@ -257,9 +257,11 @@ class DeltaRule(Primitive):
                        "Theta(1) from spectral propagation (W_out acting on the read's Theta(1) change, attained by "
                        "changes built by backprop through W_out^T): the read's change from its scores, sum_s dc_ts v_s, "
                        "lies in the span of the memory's few values, a random subspace of R^dv, so it overlaps W_out's "
-                       "rows only by ~ (memory / dv)^1/2; with delta_propagation='independent' the engine conforms "
-                       "everywhere (docs/findings.md proposal, recurrence round). The K3 regime (heads grow, head dim "
-                       "fixed) has no such deviation (tests/test_delta_rule.py)"),))
+                       "rows only by ~ (memory / dv)^1/2. The derived built part (`provenance.built_parts`) cannot see it: the "
+                       "readout is the loss's only consumer, so its share is 0, and a built part keeps its size through "
+                       "the read's pooling over the memory (a scalar score times a value: its dependence on W_out^T y "
+                       "vanishes coordinatewise in the Tensor Programs limit, which the engine does not model). The K3 "
+                       "regime (heads grow, head dim fixed) has no such deviation (tests/test_delta_rule.py)"),))
 
 
 def conformance_graph() -> Graph:

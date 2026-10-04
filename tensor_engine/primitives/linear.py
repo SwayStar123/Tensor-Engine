@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import POSITIONS_RANK, GradientScale, Propagation, Structure
+from ..assumptions import POSITIONS_RANK, GradientScale, Structure
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
@@ -97,7 +97,7 @@ class Linear(Primitive):
         fi, fo = read_fans(op)
         k = ctx.factor(op)                                                    # fused multiplier of this use
         updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
-        random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, a), dx, k)   # random part of W @ dx
+        random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, rules.built_share(a, op)), dx, k)   # random part of W @ dx
         if ctx.channel == rules.Channel.SHARED and random is not None:
             ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
             random = None
@@ -184,10 +184,10 @@ class Linear(Primitive):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.zero_init:
             return None
         x = op.inputs[0].name
-        derived = Propagation.SPECTRAL if trained[x] else Propagation.INDEPENDENT
-        reason = "input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained"
-        return provenance.ChangeCoherence(op.output.name, "delta_propagation", derived, assumptions.delta_propagation,
-                                          reason)
+        derived = "built" if trained[x] else "independent"
+        reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
+        configured = "independent" if rules.built_share(assumptions, op) is None else "built"
+        return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):

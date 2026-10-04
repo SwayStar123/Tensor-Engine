@@ -1,0 +1,85 @@
+"""The derived propagation reading against the engine's pre-registered predictions (todo P0.7.1).
+
+`tests/golden/propagation_preregistered.json` holds, under "old", what the engine predicted for the cases of
+`tests/propagation_cases.py` BEFORE the reading was derived (committed first, before any rule changed: git holds its
+date): the exponents at every contraction under the old default 'spectral' reading and under the opt-in 'independent'
+one, the Tensor Programs limit's verdicts under each, and measured width slopes where the graph executes. Under
+"derived" it holds the same snapshot of the derived reading.
+
+* the derived predictions are frozen (a rule change that moves one is a finding to be recorded, not a patch);
+* every prediction the derivation changed from the old default is listed here with its explanation, and nothing else
+  changed (`CHANGED`);
+* the readings the old engine could be configured with disagree exactly where the derivation says the choice matters.
+"""
+import json
+from pathlib import Path
+
+import pytest
+
+from tests import propagation_cases as P
+
+PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
+DATA = json.loads(PATH.read_text())
+OLD, DERIVED = DATA["old"], DATA["derived"]
+
+# the predictions the derived reading changed from the pre-registered default, each with why. A key is a case / optimizer;
+# the value maps what changed (a parameter's init scale) to the explanation.
+STOP_GRADIENT = ("the weight's input is a stop-gradient copy, so no gradient reaches the input through the weight's "
+                 "transpose: none of the input's change is built through it, W acts on it with the CLT gain fan_in/2 "
+                 "(not the coherent fan_in) and the largest stable init is n^-1/2, not n^-1")
+INDEXER = "the lightning indexer reads its input through a stop-gradient (`detach`): " + STOP_GRADIENT
+V4_INDEXER = ["blocks.0.csa.body.indexer." + w + ".weight" for w in ("weights", "wgate", "wk", "wq")]
+V41_INDEXER = [f"{stage}.0.attn.body.indexer.{w}.weight" for stage in ("dec", "enc") for w in ("weights", "wq")]
+CHANGED = {
+    "two_heads_detached/sgd": {"W_side": STOP_GRADIENT},
+    "two_heads_detached/adam": {"W_side": STOP_GRADIENT},
+    **{f"deepseek_v4/{opt}": {name: INDEXER for name in V4_INDEXER} for opt in ("adam", "muon")},
+    **{f"deepseek_v41/{opt}": {name: INDEXER for name in V41_INDEXER} for opt in ("adam", "muon")},
+}
+
+
+def changed_params(key: str) -> dict:
+    """Parameters whose (sigma, mu) differ between the old default reading and the derived one."""
+    old = OLD[key]["readings"]["spectral"]["engine"]["params"]
+    new = DERIVED[key]["engine"]["params"]
+    return {name: (old[name], new[name]) for name in new if old[name] != new[name]}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("key", sorted(DERIVED))
+def test_derived_predictions_are_frozen(key):
+    name, opt = key.rsplit("/", 1)
+    cases = {c.name: c for c in P.CASES}
+    if name in cases:
+        case = cases[name]
+        graph, optimizer = case.build(), P.OPTIMIZERS[opt]
+        from tensor_engine import Assumptions
+        got = P.snapshot(graph, optimizer, Assumptions(**case.assumptions))
+    else:
+        got = P.snapshot(P.frontier_graph(name), P.OPTIMIZERS[opt], None, ())
+    assert got == DERIVED[key]["engine"]
+
+
+@pytest.mark.parametrize("key", sorted(DERIVED))
+def test_every_change_from_the_preregistered_default_is_explained(key):
+    assert set(changed_params(key)) == set(CHANGED.get(key, {})), key
+
+
+@pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if k.split("/")[0] in (
+    "mlp_readout", "mlp_tanh_readout", "transformer_unembed", "transformer_head_dim_unembed")])
+def test_readouts_keep_the_spectral_reading(key):
+    """Engine finding 7: a readout's input change is built through its own transpose (it is the loss's only consumer),
+    so the derived reading is the old default's, exponent for exponent; the 'independent' reading was not."""
+    assert changed_params(key) == {}
+    assert DERIVED[key]["engine"]["uses"] == OLD[key]["readings"]["spectral"]["engine"]["uses"]
+    assert DERIVED[key]["engine"]["uses"] != OLD[key]["readings"]["independent"]["engine"]["uses"]
+
+
+@pytest.mark.parametrize("key", [k for k in sorted(DERIVED) if "tp" in DERIVED[k]])
+def test_tensor_programs_limit_verdicts_are_the_defaults(key):
+    """The limit's verdicts on the derived reading are the old default's, row for row (recorded, not re-run: a limit run
+    takes minutes); the 'independent' reading is refused by the limit (its logits grow like r^1/2) wherever it differed."""
+    assert DERIVED[key]["tp"] == OLD[key]["readings"]["spectral"]["tp"]
+    independent = OLD[key]["readings"]["independent"]["tp"]
+    if independent != DERIVED[key]["tp"]:
+        assert any("grow like r^1/2" in str(row) or "limit of op kind" in str(row) for row in independent), key

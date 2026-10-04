@@ -4,7 +4,7 @@ projections), where a Gaussian W's action on a change is Theta(1) coherent only 
 
 `snapshot` records the engine's exponents at the contractions (the input's and the output's change, the weight's init and
 update scales, its gradient), per graph and optimizer (or the derivation's error, if none is stable). `tests/golden/propagation_preregistered.json` freezes what the
-engine predicted BEFORE the reading was derived (`delta_propagation` 'spectral' and 'independent'), with the Tensor
+engine predicted BEFORE the reading was derived (`Assumptions.delta_propagation`, 'spectral' and 'independent'), with the Tensor
 Programs limit's orders and the measured values where they exist; `tests/test_propagation_prereg.py` compares the
 derived reading with it. Regenerate with `python tools/propagation_prereg.py`.
 """
@@ -13,6 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, derive_for
+from tensor_engine.provenance import contractions
 from tensor_engine.solve import DerivationError
 
 from . import models as M
@@ -91,20 +92,6 @@ def frontier_graph(model: str):
 FRONTIER = ("deepseek_v4", "deepseek_v41", "kimi_k3", "kimi_k3_residual")
 
 
-def contractions(graph) -> list:
-    """The linear uses whose weight has more fan-in than fan-out on some axis: the only uses a coherent (W^T-built)
-    input change can act on faster than an independent one."""
-    from tensor_engine.primitives import of
-    from tensor_engine.primitives.linear import read_fans
-    out = []
-    for op in graph.ops:
-        if op.param is not None and op.param.is_matrix and of(op).applies_matrix:
-            fi, fo = read_fans(op)
-            if not fi.le(fo):
-                out.append(op)
-    return out
-
-
 def text(m) -> str | None:
     if m is None:
         return None
@@ -114,7 +101,8 @@ def text(m) -> str | None:
 def snapshot(graph, optimizer, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)) -> dict:
     """The engine's exponents at every contraction of ``graph`` under ``optimizer``: for each use, its fans, the change of
     its input and of its output, and its weight's init scale, update scale and gradient scale; and the issues the
-    derivation reported."""
+    derivation reported. ``independent_of``: the axes the init is required to be independent of (the test graphs'
+    depth stack; the traced frontier replicas are derived without, as `tests/test_frontier_replicas.py` does)."""
     try:
         d = derive_for(graph, optimizer, assumptions or Assumptions(), init_independent_of=independent_of)
     except DerivationError as e:             # e.g. a reading under which no stable parameterization exists
@@ -137,8 +125,6 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = N
             sample: int = 512) -> list:
     """The Tensor Programs limit's verdicts (`tp.compare`) on the contractions' input and output changes and the
     weights' update sizes: (quantity, name, step, engine, tp, verdict) as strings."""
-    import torch
-
     from experiments.tp_engine_check import LR, data
     from tensor_engine import parameterize
     from tensor_engine.tp.compare import compare

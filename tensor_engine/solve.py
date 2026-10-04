@@ -56,7 +56,7 @@ import numpy as np
 from scipy import sparse
 
 from . import primitives, rules
-from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
+from .assumptions import Beta, Coherence, GradientScale, Propagation, Stated, Structure
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .param_geometry import ParamGeometry, param_geometry
@@ -108,6 +108,10 @@ class Derivation:
     noise: dict[str, Mono | None] = field(default_factory=dict)
     # derive's own arguments (init_independent_of, init), so `uniqueness.report` can re-run the solves it made
     derived_with: tuple = ()
+    # the (sigma, mu, grown) scales and free multipliers the derivation was evaluated at, per parameter, as single power laws
+    # (`params` and `factors` may hold coupled envelopes instead): what `provenance.derive_propagation` re-evaluates
+    scales: dict[str, ParamScales] = field(default_factory=dict)
+    evaluated_factors: dict[str, Mono] = field(default_factory=dict)
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -512,6 +516,16 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
             init: dict[str, Mono | str] | None) -> Derivation:
+    """`_derive_with` with `Assumptions.propagation` derived when it is None: each derivation fixes the shares the next one
+    is solved with (`_derived_propagation`)."""
+    assumptions = resolve_assumptions(graph, assumptions)
+    return _derived_propagation(assumptions, lambda a: _derive_with(graph, a, init_independent_of, init, assumptions))
+
+
+def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
+                 init: dict[str, Mono | str] | None, given: Assumptions) -> Derivation:
+    """``given``: the assumptions as the caller gave them (its propagation None to derive), which the pretraining
+    derivations of frozen weights start from."""
     if not graph.loss_inputs:
         raise DerivationError("graph has no loss; call graph.loss(logits)")
     derived_with = (tuple(init_independent_of), dict(init or {}))
@@ -530,7 +544,7 @@ def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[s
     onset(graph, {z for z in zero if not graph.params[z].pretrained})   # raises DegenerateInit, a DerivationError
     pinned_factors: dict[str, Mono] = {}
     trained_with: dict[str, tuple] = {}
-    pretraining = _pretraining(graph, assumptions, init_independent_of, init, pinned_factors, trained_with)
+    pretraining = _pretraining(graph, given, init_independent_of, init, pinned_factors, trained_with)
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
         from dataclasses import replace
         structures = {**dict(assumptions.structures), **{name: how for name, (how, _) in trained_with.items()}}
@@ -648,8 +662,14 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
     scales (the rank caps of flat updates)."""
     from dataclasses import replace
-    return replace(assumptions, update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
-                                                   for name, m in assumptions.update_ranks))   # `POSITIONS_RANK` as is
+    prop = assumptions.propagation
+    if prop is not None:
+        def along(m):
+            return None if m is None else along_scale(m, rates)
+        prop = Propagation(tuple((use, along(m)) for use, m in prop.shares), along(prop.default))
+    return replace(assumptions, propagation=prop,
+                   update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
+                                      for name, m in assumptions.update_ranks))   # `POSITIONS_RANK` as is
 
 
 def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
@@ -912,7 +932,9 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
              factors: dict[str, Mono] | None = None) -> Derivation:
     """Propagate concrete (sigma, mu) exponents through the graph and check every desideratum.
 
-    Also usable on a hand-written parameterization (e.g. a paper's table) to audit it.
+    Also usable on a hand-written parameterization (e.g. a paper's table) to audit it. Assumptions the graph's structure
+    determines (`resolve_assumptions`, and `Assumptions.propagation`: which part of each change is built through a
+    weight's transpose, `provenance.derive_propagation`) are derived for this parameterization unless given.
     """
     assumptions = resolve_assumptions(graph, assumptions)
     factors = dict(factors or {})
@@ -922,8 +944,48 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     missing = [op.output.name for op in graph.free_scales if op.output.name not in factors]
     if missing:
         raise DerivationError(f"free multipliers need values to evaluate: {missing}")
+    return _derived_propagation(assumptions, lambda a: _evaluate(graph, scales, a, factors))
 
-    # Residual streams feed their own blocks: iterate their accumulated change to a fixed point.
+
+def _derived_propagation(assumptions: Assumptions, step) -> Derivation:
+    """``step(assumptions)`` (an evaluation or a derivation) with `Assumptions.propagation` filled in when it is None: the
+    fixed point of the shares each step's result implies (`provenance.derive_propagation`), started from the whole change
+    built (the operator-norm bound).
+
+    The shares and the parameterization are mutually dependent: a use's share is the size of its part of the gradient
+    relative to the whole, which its own scales set, and its scales are the largest the share allows. Where every
+    consumer of a tensor can grow to the largest size (the gauge freedom of a network) the share is 0 and the first step
+    is the fixed point. Where one cannot (a pinned init, a fixed multiplier) the map from shares to shares is
+    decreasing, so a plain iteration can oscillate: it switches to halving the step (exact for the piecewise-linear
+    maps of exponents, whose slopes are -1). Shares that still do not settle are read as the whole change built, the
+    larger coherent gain and so the stricter stability constraint, and reported."""
+    if assumptions.propagation is not None:
+        return step(assumptions)
+    from dataclasses import replace
+
+    from .provenance import derive_propagation, damp_propagation
+    shares = Propagation()
+    seen = []
+    weight = Fraction(1)
+    for _ in range(MAX_FIXED_POINT_ITERATIONS):
+        derivation = step(replace(assumptions, propagation=shares))
+        derived = derive_propagation(derivation)
+        if derived == shares:
+            return derivation
+        if derived in seen:                      # revisiting a state: oscillating
+            weight = Fraction(1, 2)
+        seen.append(shares)
+        shares = damp_propagation(shares, derived, weight)
+    derivation = step(replace(assumptions, propagation=Propagation()))
+    derivation.issues.append(f"the built shares of the changes did not settle ({shares}): read as the whole change "
+                             "built (the operator-norm bound)")
+    return derivation
+
+
+def _sweep(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions, factors: dict[str, Mono]):
+    """Forward scales and changes of a parameterization, the residual streams' accumulated changes iterated to their fixed
+    point (a stream feeds its own blocks). Returns the evaluation context (with its issues), forward scales, changes per
+    channel and the streams' changes."""
     streams: dict[str, Mono] = {}
     for _ in range(MAX_STREAM_ITERATIONS):
         ctx = _EvalContext(assumptions, factors)
@@ -935,7 +997,22 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         # not a proof of divergence: a stream can converge slowly (one sweep per small step of its exponent)
         ctx.issues.append(f"residual stream changes did not reach a fixed point within {MAX_STREAM_ITERATIONS} "
                           f"sweeps: {updated}")
+    return ctx, fwd, change, streams
 
+
+def _activations(assumptions: Assumptions, fwd: dict, change: dict) -> dict:
+    """The scales gradients multiply: at "training" scale an activation is as large as it grows (its init scale or its
+    change per step, whichever is larger)."""
+    if assumptions.gradient_scale == GradientScale.TRAINING:
+        return {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) if t in change else fwd[t]
+                for t in fwd}
+    return fwd
+
+
+def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumptions,
+              factors: dict[str, Mono]) -> Derivation:
+    """`evaluate` with every assumption resolved."""
+    ctx, fwd, change, streams = _sweep(graph, scales, assumptions, factors)
     for t in graph.tensors.values():
         if t.producer is None or _in_stream(t.producer):
             continue
@@ -948,13 +1025,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
             ctx.require_le(value, ONE, f"stream {name} changes by O(1) per step")
     ctx.issues.extend(_own_component_issues(graph, fwd, scales, ctx))
 
-    # gradients are products of output gradients and activations; at "training" scale an activation is
-    # as large as it grows (its init scale or its change per step, whichever is larger)
-    if assumptions.gradient_scale == GradientScale.TRAINING:
-        acts = {t: mono_max([fwd[t]] + [v for v in change[t].values() if v is not None]) if t in change else fwd[t]
-                for t in fwd}
-    else:
-        acts = fwd
+    # gradients are products of output gradients and activations
+    acts = _activations(assumptions, fwd, change)
     grad = _backward(graph, acts, scales, ctx)
     params = {}
     geometry = param_geometry(graph)
@@ -985,7 +1057,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
                       grad={t.name: v for t, v in grad.items()},
                       issues=ctx.issues, factors=factors, stated=_stated(graph),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
-                             for t in graph.tensors.values()} if noise else {})
+                             for t in graph.tensors.values()} if noise else {},
+                      scales=scales, evaluated_factors=dict(factors))
 
 
 def _stated(graph: Graph) -> tuple:
@@ -1100,8 +1173,10 @@ def _propagate_noise(graph: Graph, scales: dict[str, ParamScales], ctx: _EvalCon
 
 
 def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],
-              ctx: _EvalContext) -> dict[Tensor, Mono | None]:
-    """Gradient scale of every tensor (the max of its consumers' contributions).
+              ctx: _EvalContext, seeds: dict[Tensor, list[Mono]] | None = None) -> dict[Tensor, Mono | None]:
+    """Gradient scale of every tensor (the max of its consumers' contributions). ``seeds``: gradients entering at given
+    tensors instead of the loss's (O(1) at the loss inputs): what is then returned is the part of the gradient that
+    comes from those seeds (`provenance.derive_propagation`).
 
     Two facts of the unrolled network that a representative block's single consumer does not show:
     * a tensor computed outside a stream's block and read by an op inside it (e.g. a global KV read by every decoder
@@ -1115,7 +1190,7 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     stream_of = {op: graph.stream_of(op.output).name for op in graph.ops if _in_stream(op)}
     streams: dict[str, Mono] = {}
     for _ in range(MAX_STREAM_ITERATIONS):
-        grad = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams)
+        grad = _backward_sweep(graph, fwd, scales, ctx, repeated, stream_of, streams, seeds)
         updated: dict[str, Mono] = {}
         for op, stream in stream_of.items():
             values = [v for v in (updated.get(stream), grad[op.output]) if v is not None]
@@ -1129,11 +1204,14 @@ def _backward(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScal
     return grad
 
 
-def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict):
+def _backward_sweep(graph: Graph, fwd, scales, ctx, repeated: dict, stream_of: dict, streams: dict,
+                    seeds: dict[Tensor, list[Mono]] | None = None):
     """One reverse sweep of `_backward`, with the streams' gradients of the previous sweep (``streams``)."""
     contributions: dict[Tensor, list[Mono]] = {t: [] for t in graph.tensors.values()}
-    for t in graph.loss_inputs:
-        contributions[t].append(ONE)   # d(loss)/d(logits) is O(1)
+    if seeds is None:
+        seeds = {t: [ONE] for t in graph.loss_inputs}   # d(loss)/d(logits) is O(1)
+    for t, values in seeds.items():
+        contributions[t].extend(values)
     grad: dict[Tensor, Mono | None] = {}
     for op in reversed(graph.ops):
         typical = streams.get(stream_of[op]) if op in stream_of else None

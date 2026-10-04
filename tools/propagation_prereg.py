@@ -3,6 +3,7 @@ tests/golden/propagation_preregistered.json.
 
     python tools/propagation_prereg.py old      # BEFORE the reading is derived: both Assumptions.delta_propagation readings
     python tools/propagation_prereg.py old-frontier  # redo the frontier entries of "old" (old engine only)
+    python tools/propagation_prereg.py derived-frontier  # the frontier entries of "derived" only
     python tools/propagation_prereg.py derived  # the derived reading (adds the "derived" section; "old" is never touched)
 
 "old" is the pre-registration (committed before any rule changed, so git holds its date). It records for each case x
@@ -22,7 +23,7 @@ sys.path.insert(0, str(REPO))
 
 from tensor_engine import Assumptions  # noqa: E402
 from tests import propagation_cases as P  # noqa: E402
-from tests.propagation_cases import contractions  # noqa: E402
+from tensor_engine.provenance import contractions  # noqa: E402
 
 PATH = REPO / "tests" / "golden" / "propagation_preregistered.json"
 PARTIAL = Path("/tmp/claude-0/t9/prereg_partial.json")     # progress of a long run, not part of the repo
@@ -113,6 +114,12 @@ def derived() -> dict:
                 entry["measured_width_slopes"] = measured(case, opt)
             out[f"{case.name}/{opt}"] = entry
             print(f"{case.name}/{opt}", flush=True)
+    out.update(derived_frontier())
+    return out
+
+
+def derived_frontier() -> dict:
+    out = {}
     for model in P.FRONTIER:
         for opt in ("adam", "muon"):
             out[f"{model}/{opt}"] = {"engine": P.snapshot(P.frontier_graph(model), P.OPTIMIZERS[opt], None, ())}
@@ -131,6 +138,8 @@ def main() -> None:
         # the first pre-registration derived the replicas with the test graphs' depth-independence requirement, under which
         # no reading is feasible for three of them (errors recorded); this redoes only those entries, on the old engine
         data["old"].update(old_frontier())
+    elif mode == "derived-frontier":
+        data["derived"].update(derived_frontier())
     elif mode == "derived":
         data["derived"] = derived()
     else:
