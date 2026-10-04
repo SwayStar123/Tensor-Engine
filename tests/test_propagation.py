@@ -17,6 +17,7 @@ from tensor_engine.provenance import (built_parts, contractions, damp_propagatio
                                       extrapolate_propagation)
 from tensor_engine.rules import ParamScales
 from tests import models as M
+from tests.propagation_cases import derived_from
 
 F = Fraction
 W = Mono.of(width=1)
@@ -215,11 +216,6 @@ def test_a_tied_head_has_no_opposite_source_because_the_embedding_lookup_has_no_
 
 STARTS = {"whole": Propagation(), "nothing": Propagation(default=None),
           "weak": Propagation(default=W * F(-1, 4)), "mixed": Propagation((("W_side", W * F(-1, 2)),), None)}
-
-
-def derived_from(graph, opt, start, init_independent_of=("depth",)):
-    a = solve.resolve_assumptions(graph, Assumptions())
-    return solve._derived_propagation(a, lambda x: solve._derive_with(graph, x, init_independent_of, None, a), start)
 
 
 @pytest.mark.parametrize("build", [M.two_heads, lambda: M.two_heads(detach=True), M.tied_roundtrip,

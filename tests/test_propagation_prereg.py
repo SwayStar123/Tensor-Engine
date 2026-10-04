@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from tensor_engine import Assumptions
 from tests import propagation_cases as P
 
 PATH = Path(__file__).parent / "golden" / "propagation_preregistered.json"
@@ -104,11 +105,16 @@ def test_posthoc_derived_predictions_are_frozen(key):
     assert P.snapshot(case.build(), P.OPTIMIZERS[key.split("/")[1]], Assumptions(), ()) == POSTHOC_DERIVED[key]["engine"]
 
 
+POSTHOC_CHANGED = {"moe_granularity": {"W_gate", "W_up"},        # NARROW_EXPERTS
+                   "tied_roundtrip": set()}      # the share of W's detached use is 0 (built through the opposite
+                                                  # orientation), the old default's reading: nothing changes
+
+
 @pytest.mark.parametrize("key", sorted(POSTHOC_DERIVED))
-def test_posthoc_changes_are_the_narrow_experts(key):
+def test_posthoc_changes_are_explained(key):
     old = POSTHOC_OLD[key]["readings"]["spectral"]["engine"]["params"]
     new = POSTHOC_DERIVED[key]["engine"]["params"]
-    assert {name for name in new if old[name] != new[name]} == {"W_gate", "W_up"}, NARROW_EXPERTS
+    assert {name for name in new if old[name] != new[name]} == POSTHOC_CHANGED[key.split("/")[0]], NARROW_EXPERTS
 
 
 # ----- the Tensor Programs limit on the two rows it cannot run yet -------------------------------------------------------
@@ -128,3 +134,28 @@ def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
     assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
     bad = [v for v in verdicts if not (v == "agree" or "noise" in v or "agree" in v or "exactly zero" in v)]
     assert bad == [], bad
+
+
+# ----- the fixed point of the share iteration is the same from every start ---------------------------------------------
+
+@pytest.mark.slow
+@pytest.mark.parametrize("opt", ["sgd", "adam"])
+@pytest.mark.parametrize("name", [c.name for c in (*P.CASES, *P.POSTHOC)])
+def test_the_share_iteration_ends_at_one_fixed_point_from_every_start(name, opt):
+    """Whole change built, nothing built, and a weak share (n^-1/4 everywhere) reach the same shares and the same
+    parameterization, with no 'did not settle' issue, for every case of the study (the frontier replicas: run offline,
+    three starts, Adam and Muon: the same; the draft)."""
+    from fractions import Fraction
+
+    from tensor_engine import Mono, Propagation
+    case = {c.name: c for c in (*P.CASES, *P.POSTHOC)}[name]
+    iio = ("depth",) if name not in {c.name for c in P.POSTHOC} else ()
+    starts = {"whole": Propagation(), "nothing": Propagation(default=None),
+              "weak": Propagation(default=Mono.of(width=Fraction(-1, 4)))}
+    ends = {}
+    for label, start in starts.items():
+        d = P.derived_from(case.build(), P.OPTIMIZERS[opt], start, Assumptions(**case.assumptions), iio)
+        ends[label] = (str(d.assumptions.propagation), {n: (str(r.sigma), str(r.mu)) for n, r in d.params.items()},
+                       tuple(d.issues))
+    assert ends["whole"] == ends["nothing"] == ends["weak"], ends
+    assert ends["whole"][2] == ()

@@ -87,6 +87,8 @@ def moe_granularity():
 POSTHOC: tuple[Case, ...] = (
     Case("moe_granularity", moe_granularity,
          "fine-grained MoE: gate / up narrow along granularity, beside a shared expert and a router"),
+    Case("tied_roundtrip", lambda: M.tied_roundtrip(),
+         "W on a stop-gradient W^T c: its input is built through the OTHER orientation of the same weight"),
 )
 
 
@@ -132,6 +134,14 @@ def snapshot(graph, optimizer, assumptions: Assumptions | None = None, independe
             "grad": text(p.grad)}
     return {"uses": uses, "issues": list(d.issues),
             "params": {name: [text(r.sigma), text(r.mu)] for name, r in d.params.items()}}
+
+
+def derived_from(graph, optimizer, start, assumptions: Assumptions | None = None, independent_of: tuple = ("depth",)):
+    """The derivation with its share iteration started from ``start`` (a `Propagation`): the fixed point it reaches."""
+    from tensor_engine import solve
+    a = solve.resolve_assumptions(graph, assumptions or Assumptions())
+    return solve._derived_propagation(
+        a, lambda x: solve._derive_with(graph, x, independent_of, None, a), start)
 
 
 def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = None, steps: int = 3, virtual: int = 128,

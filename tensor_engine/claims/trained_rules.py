@@ -22,11 +22,13 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedRules.Witness", "Te
                                  "TensorEngine.Proofs.TrainedRules.SplitWitness",
                                  "TensorEngine.Proofs.TrainedRules.ZdotBound",
                                  "TensorEngine.Proofs.TrainedRules.SplitTight",
+                                 "TensorEngine.Proofs.TrainedRules.SplitNode",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist6")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Trained.nodeHyp_linear_trained", "Rules.Trained.EQ_linRV_le_opBound", "Rules.Trained.upper_spectral_gain",
     "Rules.Trained.nodeHyp_linear_split", "Rules.Trained.EQ_linRV_split_le", "Rules.Trained.upper_split_gain",
     "Programs.GenX.bessel_coords", "propagation_split_tight",
+    "Rules.Trained.SplitNode.node_split_has_instances",
     "Rules.Trained.mlp2Hop_of_gauss", "Rules.Trained.mlp2Trunc_agree", "Rules.Trained.mlp2Trunc_vanish",
     "Rules.Trained.measure_mlp2Event_compl", "Rules.Trained.actionsHyp_of_adam_layer",
     "Rules.Trained.actionsHyp_of_muon_layer", "Rules.Trained.adamLayer_trLayer", "Rules.Trained.muonLayer_trLayer",
@@ -145,7 +147,11 @@ PROPAGATION_SPLIT = Claim(
                "lower-order m/p: each of the two terms is attained within the constant 128 of the upper bound, so the "
                "max of the rule is the scale of the operator, not only an upper bound. "
                "The statement has instances with a built part that genuinely depends on W (`propagation_split_nonvacuous`: "
-               "b = k W^T 1, e Gaussian, both nonzero, W not independent of b). "
+               "b = k W^T 1, e Gaussian, both nonzero, W not independent of b), and the node theorem built on it "
+               "(`nodeHyp_linear_split`) has an instance at a share below 0 inside a network layer "
+               "(`node_split_has_instances`: fan-in ⌈N⌉ + 1, fan-out 1, Gaussian init, a nonzero input change independent of "
+               "W (a stop-gradient input) truncated to the operator-norm event, share N^-1/2, every hypothesis discharged; "
+               "its built part is zero, and the layer's own update and grown part are zero). "
                "Not covered here: the size of the built part (the engine derives it; it enters the proof as the "
                "hypothesis share), whether the rest of a TRAINED network's change is independent of W (it is only for "
                "changes not built through W^T: in the infinite-width limit the Z-dot term of a product W x is exactly "

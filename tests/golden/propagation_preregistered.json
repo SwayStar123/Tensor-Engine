@@ -10320,6 +10320,180 @@
      }
     }
    }
+  },
+  "tied_roundtrip/adam": {
+   "engine": {
+    "issues": [],
+    "params": {
+     "R": [
+      "n^(-1/2)",
+      "n^(-1/2)"
+     ],
+     "V0": [
+      "1",
+      null
+     ],
+     "V1": [
+      "1",
+      "1"
+     ],
+     "W": [
+      "n^(-1/2)",
+      "n^-1"
+     ]
+    },
+    "uses": {
+     "R": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "n^(-1/2)",
+      "input": "Wt",
+      "input_delta": "n^(-1/2)",
+      "mu": "n^(-1/2)",
+      "output_delta": "1",
+      "param": "R",
+      "sigma": "n^(-1/2)"
+     },
+     "W": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "h0",
+      "input_delta": null,
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W",
+      "sigma": "n^(-1/2)"
+     },
+     "Wf": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "a_detached",
+      "input_delta": "n^(-1/2)",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W",
+      "sigma": "n^(-1/2)"
+     }
+    }
+   }
+  },
+  "tied_roundtrip/muon": {
+   "engine": {
+    "issues": [],
+    "params": {
+     "R": [
+      "n^(-1/2)",
+      "n^(-1/2)"
+     ],
+     "V0": [
+      "1",
+      null
+     ],
+     "V1": [
+      "1",
+      "1"
+     ],
+     "W": [
+      "n^(-1/2)",
+      "n^-1"
+     ]
+    },
+    "uses": {
+     "R": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "n^(-1/2)",
+      "input": "Wt",
+      "input_delta": "n^(-1/2)",
+      "mu": "n^(-1/2)",
+      "output_delta": "1",
+      "param": "R",
+      "sigma": "n^(-1/2)"
+     },
+     "W": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "h0",
+      "input_delta": null,
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W",
+      "sigma": "n^(-1/2)"
+     },
+     "Wf": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "a_detached",
+      "input_delta": "n^(-1/2)",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W",
+      "sigma": "n^(-1/2)"
+     }
+    }
+   }
+  },
+  "tied_roundtrip/sgd": {
+   "engine": {
+    "issues": [],
+    "params": {
+     "R": [
+      "n^(-1/2)",
+      "n^(-1/2)"
+     ],
+     "V0": [
+      "1",
+      null
+     ],
+     "V1": [
+      "1",
+      "1"
+     ],
+     "W": [
+      "n^(-1/2)",
+      "n^-1"
+     ]
+    },
+    "uses": {
+     "R": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "n^(-1/2)",
+      "input": "Wt",
+      "input_delta": "n^(-1/2)",
+      "mu": "n^(-1/2)",
+      "output_delta": "1",
+      "param": "R",
+      "sigma": "n^(-1/2)"
+     },
+     "W": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "h0",
+      "input_delta": null,
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W",
+      "sigma": "n^(-1/2)"
+     },
+     "Wf": {
+      "fan_in": "n",
+      "fan_out": "1",
+      "grad": "1",
+      "input": "a_detached",
+      "input_delta": "n^(-1/2)",
+      "mu": "n^-1",
+      "output_delta": "1",
+      "param": "W",
+      "sigma": "n^(-1/2)"
+     }
+    }
+   }
   }
  },
  "old": {
@@ -28753,6 +28927,369 @@
     }
    },
    "why": "fine-grained MoE: gate / up narrow along granularity, beside a shared expert and a router"
+  },
+  "tied_roundtrip/adam": {
+   "readings": {
+    "independent": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "R": [
+        "1",
+        "n^(-1/2)"
+       ],
+       "V0": [
+        "1",
+        null
+       ],
+       "V1": [
+        "1",
+        "1"
+       ],
+       "W": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "R": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(-1/2)",
+        "input": "Wt",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^(-1/2)",
+        "output_delta": "1",
+        "param": "R",
+        "sigma": "1"
+       },
+       "W": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "h0",
+        "input_delta": null,
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       },
+       "Wf": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "a_detached",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^-1",
+        "output_delta": "n^(-1/2)",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    },
+    "spectral": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "R": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "V0": [
+        "1",
+        null
+       ],
+       "V1": [
+        "1",
+        "1"
+       ],
+       "W": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "R": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(-1/2)",
+        "input": "Wt",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^(-1/2)",
+        "output_delta": "1",
+        "param": "R",
+        "sigma": "n^(-1/2)"
+       },
+       "W": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "h0",
+        "input_delta": null,
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       },
+       "Wf": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "a_detached",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    }
+   },
+   "why": "W on a stop-gradient W^T c: its input is built through the OTHER orientation of the same weight"
+  },
+  "tied_roundtrip/muon": {
+   "readings": {
+    "independent": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "R": [
+        "1",
+        "n^(-1/2)"
+       ],
+       "V0": [
+        "1",
+        null
+       ],
+       "V1": [
+        "1",
+        "1"
+       ],
+       "W": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "R": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(-1/2)",
+        "input": "Wt",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^(-1/2)",
+        "output_delta": "1",
+        "param": "R",
+        "sigma": "1"
+       },
+       "W": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "h0",
+        "input_delta": null,
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       },
+       "Wf": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "a_detached",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^-1",
+        "output_delta": "n^(-1/2)",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    },
+    "spectral": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "R": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "V0": [
+        "1",
+        null
+       ],
+       "V1": [
+        "1",
+        "1"
+       ],
+       "W": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "R": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(-1/2)",
+        "input": "Wt",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^(-1/2)",
+        "output_delta": "1",
+        "param": "R",
+        "sigma": "n^(-1/2)"
+       },
+       "W": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "h0",
+        "input_delta": null,
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       },
+       "Wf": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "a_detached",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    }
+   },
+   "why": "W on a stop-gradient W^T c: its input is built through the OTHER orientation of the same weight"
+  },
+  "tied_roundtrip/sgd": {
+   "readings": {
+    "independent": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "R": [
+        "1",
+        "n^(-1/2)"
+       ],
+       "V0": [
+        "1",
+        null
+       ],
+       "V1": [
+        "1",
+        "1"
+       ],
+       "W": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "R": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(-1/2)",
+        "input": "Wt",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^(-1/2)",
+        "output_delta": "1",
+        "param": "R",
+        "sigma": "1"
+       },
+       "W": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "h0",
+        "input_delta": null,
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       },
+       "Wf": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "a_detached",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^-1",
+        "output_delta": "n^(-1/2)",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    },
+    "spectral": {
+     "engine": {
+      "issues": [],
+      "params": {
+       "R": [
+        "n^(-1/2)",
+        "n^(-1/2)"
+       ],
+       "V0": [
+        "1",
+        null
+       ],
+       "V1": [
+        "1",
+        "1"
+       ],
+       "W": [
+        "n^(-1/2)",
+        "n^-1"
+       ]
+      },
+      "uses": {
+       "R": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "n^(-1/2)",
+        "input": "Wt",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^(-1/2)",
+        "output_delta": "1",
+        "param": "R",
+        "sigma": "n^(-1/2)"
+       },
+       "W": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "h0",
+        "input_delta": null,
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       },
+       "Wf": {
+        "fan_in": "n",
+        "fan_out": "1",
+        "grad": "1",
+        "input": "a_detached",
+        "input_delta": "n^(-1/2)",
+        "mu": "n^-1",
+        "output_delta": "1",
+        "param": "W",
+        "sigma": "n^(-1/2)"
+       }
+      }
+     }
+    }
+   },
+   "why": "W on a stop-gradient W^T c: its input is built through the OTHER orientation of the same weight"
   }
  }
 }
