@@ -11,7 +11,7 @@ open TensorEngine.Coefficients
     gradient_independence: backward weights independent of the forward ones (exact at init)
     one_sample_one_position: one sample and one loss position: each weight's gradient is rank one
     gp_limit: the forward coordinates are Gaussian in the width limit (Gaussian-process / CLT reading)
-    monotone_shift_taylor: increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ (|G| monotone in the step m; Taylor, S2 >= sup |F''|), and E F' >= E F'^2 / sup F'
+    monotone_shift_taylor: increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ (|G| monotone in the step m; Taylor with S2 = sup |F''|, `activation_derivative_sups`: the sups are Lean-proved, the pointwise inequality and its expectation are not), and E F' >= E F'^2 / sup F'
     init_independence: the readout's init weights are iid centred Gaussian, independent of the forward weights; the forward pre-activations / normalised inputs are independent of them (iid across units in the width limit): the hypotheses of `gaussian_regression` hold for (W_ij, u_j) and A
     readout_mean_lower_bound: ms(T) >= (E T)^2 (Jensen), E T_i = n E[W_ij G_j] by exchangeability over the n units in the width limit; equality when the incoherent part n s^2 E G^2 vanishes
     readout_term_noncancellation: the certified term is the source-only change (the bias / gain update alone) rotated through W(0), not the total change of the readout's input; its non-cancellation against the other changes (Dshared[h1], weight updates) is NOT certified

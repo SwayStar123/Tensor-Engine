@@ -1282,7 +1282,8 @@ ASSUMPTION_TEXT = {
                               "nondecreasing, |m| >= k eta / 2 where |g| >= eps (`adam_step_half`), L the box's lower end "
                               "of k eta / 2; the tail bound is `relu_shift_tail_lower`",
     "monotone_shift_taylor": "increasing F (tanh, sigmoid), Adam on the bias: |G| >= min(m, L) (F'(s) - L S2 / 2)_+ "
-                             "(|G| monotone in the step m; Taylor, S2 >= sup |F''|), and E F' >= E F'^2 / sup F'",
+                             "(|G| monotone in the step m; Taylor with S2 = sup |F''|, `activation_derivative_sups`: the sups are Lean-proved, "
+                             "the pointwise inequality and its expectation are not), and E F' >= E F'^2 / sup F'",
     "smooth_shift_taylor": "the pointwise inequality of `smooth_shift_lower` (Lean) holds with S2 = sup |F''| "
                            "(`activation_derivative_sups`, Lean), and its expectation over the independent Gaussians s (the pre-activation) and u "
                            "(the gradient of the readout's input) is taken with E u^2 = tau^2, E|u|^3 = 2 sqrt(2/pi) tau^3, "
