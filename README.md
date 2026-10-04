@@ -87,6 +87,8 @@ opt = torch.optim.AdamW(traced.param_groups(model, rules, 1024, base_lr=3e-3, ba
 - **Unsupported ops:** anything the frontend can't map raises an error naming the op.
 - **Frozen parameters:** `requires_grad=False` marks a parameter frozen. `pretrained=...` declares a frozen
   base that was trained first, such as a LoRA checkpoint.
+- **Codegen:** `tensor_engine.codegen.generate(traced, model, rules, ...)` writes the same init, derived
+  multipliers and param groups as a standalone Python file that imports only torch.
 
 ### Geometry and lr-free training
 
@@ -122,15 +124,37 @@ The anytime recipe runs in two phases:
 
 | | |
 |---|---|
-| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (SDE matching), heads / groups, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
-| **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention, residual and normalised streams, gains, lerp, concat / reshape, dropout. |
-| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting. `Sphere(...)` puts any of them on a hypersphere. ε, momentum and weight-decay rules follow from the transform. |
+| **Axes** | Width (several independent widths allowed), depth (per residual stack), sequence length, batch size, token budget (SDE matching; the noise / signal regime can come from a measured gradient noise scale), heads / groups, experts, any declared quantity. Rules that aren't a single power law come out as min/max envelopes over coupled axes, e.g. Adam's lr ~ min(n^-½, √P_eff / n). |
+| **Primitives** (`tensor_engine/primitives/`, one class each) | linear / conv, bias, activations, norms (incl. QK-norm), RoPE, gated units, softmax, attention, residual and normalised streams, gains, lerp, concat / reshape, dropout, and the frontier primitives below. |
+| **Optimizers** (`calculus.py`) | Each optimizer is a chain of gradient transforms: SGD, Adam, Lion, Adafactor, Muon, Shampoo, SOAP, plus blocking and grafting, update-RMS matching and QK-Clip. `Sphere(...)` puts any of them on a hypersphere. ε and momentum rules follow from the transform; weight decay follows from an equilibrium-radius claim (none on a sphere, where the radius replaces it). |
 | **Constants** (`constants.py`) | Unit-scaling constants (activation gains, attention averaging, cross-position correlation, dropout's 1/(1−p)) by closed form or quadrature, never fitted. |
 | **Assumptions** (`assumptions.py`) | Alignment, coherence and propagation are typed, stated assumptions. Every rule lists the ones it reads, so a validation mismatch can be traced to one. |
 
 Adding a primitive or an optimizer means writing one small rule. Nothing in the engine is specific to an
 architecture, a layer role or an optimizer. Roles such as "embedding" or "readout" are derived from the
 graph's geometry, never from names.
+
+### MoE and frontier architectures
+
+DeepSeek-V4, DeepSeek-V4.1-Flash and Kimi K3 needed no architecture-specific code. Each mechanism is a general
+primitive or transform with its own proved claim area:
+
+| Mechanism | Primitives / transforms |
+|---|---|
+| MoE, grouped projections (Routing) | `route` (top-k routing), `grouped` (stacked independent matrices, per-member Muon / sphere) |
+| Hyper-connections / mHC (StreamMix) | `mix`, `sinkhorn`, `hyper_residual` |
+| Linear attention: KDA, DeltaNet, GLA (Recurrence) | `delta_rule`, `shortconv` |
+| Compressed / sparse attention, sinks (Compression) | `pool`, `keymask`, `sink_softmax`, `stop_gradient` |
+| Block attention residuals, cross-layer reuse (DepthMix) | `depth_stack`, `depth_push`, `depth_read` |
+| Muon variants (UpdateNorms) | `UnitRMS` (update-RMS matching), `Balanced`, `ScoreClip` (QK-Clip) |
+
+Experts are a scaling axis. Each expert's data exposure k/N enters through the route's sparse gradient, so its
+Adam ε scales as (k/N)^½ with no MoE rule of its own. The replicas (`experiments/models/`) derive with no issues
+under Adam, Muon, HyperP and the published optimizer assignments.
+
+The derived rules disagree with the published recipes in several places, recorded and not tuned. One example:
+update-RMS-matched Muon with a single lr does not transfer across width on its own. The comparisons are in
+[`docs/findings_log.md`](docs/findings_log.md) ("Frontier architectures").
 
 ## Status
 
@@ -167,21 +191,23 @@ open questions, such as the duration exponent γ, are in [`docs/findings.md`](do
 - **Trained networks:** the derived exponents are proved to bound a trained 2-layer relu MLP under Adam or
   Muon, with no gradient-independence assumption.
 
-Checklist and gaps: [`docs/formalization.md`](docs/formalization.md).
+Checklist and gaps: [`docs/formalization.md`](docs/formalization.md). What each Lean area verifies, and through
+which bridge: [`docs/formalization_map.md`](docs/formalization_map.md). About a fifth of the hand-written Lean is
+tied to something the engine computes; most of the rest is limit theory that the engine does not read yet.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `torch_model` / `torch_optim` (execution, lr-free), `claims/` (the formal claims). |
+| `tensor_engine/` | The engine. Main modules: `graph` (the IR), `primitives/` (per-op rules), `calculus` (optimizer transforms), `solve` (constraints → exponents), `parameterize` (gauge rendering), `sde` (batch / duration), `frontend` (torch.fx tracing), `codegen` (the rules as a standalone file), `torch_model` / `torch_optim` (execution, lr-free), `claims/` (the formal claims). |
 | `tensor_engine/` (analysis) | `roles` (residual streams and per-row sphere sides, read from graph structure), `provenance` (Tensor Programs bookkeeping: where each vector came from), `onset` (which tensors and updates are zero at which step), `nondegeneracy` (when each rate switches on, and the LP rows that witness it), `uniqueness` (whether the derivation follows from the constraints or from the priority order), `param_geometry` (each parameter's operator geometry), `assumptions`, `constants`, `validate` (conformance checks). |
 | `tensor_engine/tp/` | The Tensor Programs infinite-width limit of engine graphs: a validation of the engine, never an input to it. |
 | `tensor_engine/` (optimizer execution) | `torch_precond` (the update direction of each calculus transform), `newton_schulz` (Muon's orthogonalisation), `update_norms` and `score_clip` (frontier optimizers' update normalisation and QK-Clip), `walk` (how far steps move a parameter under pure-noise gradients, for DoG and the confinement detector), `adam_noise`, `sampled_map` and `gradient_spectrum` (the pieces the walk and SOAP's spread use). |
 | `tests/` | Unit, conformance and differential tests. Every primitive and transform gets a numerical conformance test that measures its scales in torch at several sizes. `tests/golden/` pins the engine's behaviour (see `tools/behaviour_dump.py`). |
-| `tools/` | Scripts: the behaviour dump, and the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`). |
+| `tools/` | Scripts: the behaviour dump, the Lean certificate generators (`solver_certificates.py`, `coefficient_certificates.py`), and the formalization map (`formalization_map.py`: which Lean verifies which engine computation). |
 | `experiments/` | Validation experiments sized for one consumer GPU: coordinate checks, LR-transfer sweeps, lr-free comparisons. Each module's docstring says what it tests. |
 | `formal/` | Lean proofs (generated claims, proofs, executable ops, the rule model). |
-| `docs/` | `findings.md` (dated log of results), `todo.md` (priorities), `formalization.md`, `research/` (per-paper technical notes). |
+| `docs/` | `findings.md` (current beliefs and an index) with `findings_log.md` (the dated entries), `todo.md` (priorities), `formalization.md` (checklist), `formalization_map.md` (what each Lean area verifies), `research/` (per-paper technical notes). |
 
 ## Running
 
