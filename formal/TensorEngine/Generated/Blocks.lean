@@ -6,6 +6,7 @@ import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.FixedKV
 import TensorEngine.Proofs.Blocks.Backward
+import TensorEngine.Proofs.Blocks.TrainWit
 
 open MeasureTheory ProbabilityTheory
 
@@ -161,5 +162,39 @@ def block_zdot_stein_identity : Prop :=
       Programs.GenX.pg (Programs.GenX.thetaStarG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K (k + 1)) 2 k t
         = ∫ ξ, fderiv ℝ (Programs.GenX.resStar (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) K k) ξ
             (Pi.single ⟨t, htk⟩ 1) ∂(Programs.stdPi k))
+
+/-- Training of one attention layer at fixed head_dim dh, H = m heads, S positions, T SGD steps with learning rate η n (muP) on W_Q, W_K, W_V, W_O (dh x dh blocks, dense n x n iid N(0, 1) with the fused factor 1/√n, n = m dh); the stream x_p (iid N(0, 1) block vectors, frozen) and the readout r = (1, …, 1) (frozen, deterministic) are fixed; per-head causal softmax of the scores τ q·k (`Ops.contract τ`, `Ops.causalSoftmax`, `Ops.attendMap`, per block), y_p = W_O o_p/√n, f_p = <r, y_p>_n, loss Σ_p (f_p − y*_p)²/2. Two exact facts reduce the dynamics to a moment-free base program: (a) the adjoint identity f_p = <u, o_p>_n with u = W_O^T r/√n (so W_O is used ONCE, transposed on the constant readout, and W_O's update acts on u through o: u ← u − η Σ_p ℓ_p o_p), (b) every update of Q, K, V is an outer product of the executed per-head backward vectors (`Blocks.headDQ`, `headDK`, `headDV`, the executed backward ops) with the stream, so Q_t x_p = Q_(t−1) x_p − η Σ_p' gq_p' G_p'p with the stream Gram moment G_pp' = <x_p, x_p'>_n. The base program (`Blocks.trainSpec`: x_p, q_p = Q x_p, k_p = K x_p, v_p = V x_p, u = W_O^T r) has NO moment in any matrix input, so `block_master_stat` applies with no rank, pivot or nondegeneracy hypothesis; the state recursion `Blocks.stateAt` (arrays q, k, v, u of one block, the executed ops) and the moment statistics `Blocks.trPsi` (the outputs f_t = <u_t, o_t,p>_n) are pseudo-Lipschitz (`Blocks.plx_state`, `plx_trPsi`: softmax 2-Lipschitz, backward ops products of bounded and linear terms). Then (1) every executed moment of every step (the stream Gram, the outputs f_t,p) converges in probability to the limit recursion μ*_(t+1) = E Ψ_t(μ*_t; Z) (`Blocks.momSeq`, `Blocks.momLim`; Z = the master theorem's limit row), and (2) the head average of every pseudo-Lipschitz statistic of the joint vector (moments at step t, block rows) tends to the master theorem's expectation at the limit moments (`Blocks.train_stat`): scores, attention weights, outputs, backward vectors after any number of steps. That `stateAt` with finite-width moments IS the executed dense SGD run is checked at finite width to 1e-9 against torch autograd (tests); it is not proved in Lean (the backward ops are the executed ops of Ops/Attention.lean, conformance-tested against autograd). NOT covered: a trained stream / embedding or readout (their gradient needs a matrix applied to a moment-dependent vector, a reuse with Ż and a rank-stability hypothesis the base program avoids), several layers, Adam, GQA / MQA training, S → ∞.
+    Used by: validation (tests/test_claims_blocks.py::test_training_program_is_executed_sgd, test_training_limit_numeric_and_nondegenerate): the T-step SGD training of multi-head attention at FIXED head_dim with H = m heads, the fixed-head_dim counterpart of `heads_t_steps_limit` (head_dim = n). -/
+def block_train_limit_identity : Prop :=
+  ∀ (S dh T : ℕ) (τ η : ℝ) (ys : Fin S → ℝ) (hdh : 0 < dh),
+    let Gs : Fin S → Fin S → ℝ := fun p p' =>
+      Blocks.blockLimit (Blocks.trainSpec S dh hdh) (4 * S + 1) (fun r => Blocks.trGram hdh r p p')
+    let Gn : ∀ m, (Blocks.DIdx (Blocks.trainSpec S dh hdh) m → ℝ) → Fin S → Fin S → ℝ :=
+      fun m W p p' => (∑ j, Blocks.trGram hdh (Blocks.bvars (Blocks.trainSpec S dh hdh) m W (4 * S + 1) j) p p') / m
+    (∀ t i, Blocks.BCvP (Blocks.trainSpec S dh hdh)
+      (fun m W => Blocks.momSeq (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+        (fun m W => Blocks.trMom0 S T (Gn m W)) t m W i)
+      (Blocks.momLim (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+        (Blocks.trMom0 S T Gs) t i)) ∧
+    ∀ (Hh : Blocks.JV S dh T → ℝ), Blocks.PLx Hh → ∀ t,
+      Blocks.BCvP (Blocks.trainSpec S dh hdh) (fun m W => (∑ j, Hh (Blocks.joint
+          (Blocks.momSeq (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+            (fun m W => Blocks.trMom0 S T (Gn m W)) t m W)
+          (Blocks.bvars (Blocks.trainSpec S dh hdh) m W (4 * S + 1) j))) / m)
+        (Blocks.blockLimit (Blocks.trainSpec S dh hdh) (4 * S + 1) (fun r => Hh (Blocks.joint
+          (Blocks.momLim (Blocks.trainSpec S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+            (Blocks.trMom0 S T Gs) t) r)))
+
+/-- Nondegeneracy witness of the training dynamics (`Blocks.trainWit`, the layout of `trainSpec` with DETERMINISTIC orthogonal inputs x_p(c) = √dh [c = p] to Q, K, V, so the stream Gram is exactly the identity, and the constant readout r = 1 into W_O^T; S ≤ dh; the unused stream vectors are fed by dh x dh matrices on the basis input so every matrix has input block size dh). All 4 S + 1 block rows are EXACTLY iid N(0, 1) across the m heads and the coordinates at every width (`Blocks.twRows_law`: normalised sums over disjoint index sets of the iid weights, each over its own number of entries), so the head average of a statistic is a row average of an iid array and the master theorem's limit is the Gaussian expectation over one head's row (`Blocks.twit_blockLimit`). For the statistic (v¹_(S−1)(0) − v⁰_(S−1)(0))², the squared one-step change of the last position's value vector at channel 0, the head average converges in probability to `Blocks.twLimit` (`Blocks.train_stat` on the witness), and `twLimit` is STRICTLY POSITIVE whenever η ≠ 0 and the limit loss gradient at the last position is nonzero (the limit output f*_(S−1) of the first step is not the target y*_(S−1)): the probe row with u(0) = 1 and all other coordinates 0 gives (η ℓ*_(S−1)/S)² > 0 (uniform attention at zero scores), and the statistic is continuous and integrable. The limit loss gradient is stated as a hypothesis on the limit moment, not computed (for the witness u is independent of o, so f* = 0 and any y* ≠ 0 works; not proved). Scope: one step, the value matrices; the q, k (score) updates are validated numerically (tests) but their limit's positivity is not proved in Lean.
+    Used by: validation (tests/test_claims_blocks.py::test_training_limit_numeric_and_nondegenerate): the trained limit of `block_train_limit` is nondegenerate at fixed head_dim: after ONE SGD step the value matrices have moved by Theta(1) (contrast the head_dim = n regime, `heads_first_step_attention`: the scores are still 0 there). -/
+def block_train_witness_identity : Prop :=
+  ∀ (S dh T : ℕ) (hdh : 0 < dh) (hS : 0 < S) (hSd : S ≤ dh) (τ η : ℝ) (ys : Fin S → ℝ), η ≠ 0 →
+    Blocks.twMom1 S dh hdh T τ η ys (Blocks.idxF (⟨0, Nat.succ_pos T⟩ : Fin (T + 1)) ⟨S - 1, by omega⟩) ≠ ys ⟨S - 1, by omega⟩ →
+    0 < Blocks.twLimit S dh hdh hS T τ η ys ∧
+    Blocks.BCvP (Blocks.trainWit S dh hdh) (fun m W => (∑ j, Blocks.twStat hdh hS T τ η ys
+        (Blocks.joint (Blocks.momSeq (Blocks.trainWit S dh hdh) (4 * S + 1) (Blocks.momN S T) (Blocks.trPsi S dh T τ η ys)
+          (fun m W => Blocks.trMom0 S T (Blocks.twGram S)) 1 m W)
+          (Blocks.bvars (Blocks.trainWit S dh hdh) m W (4 * S + 1) j))) / m)
+      (Blocks.twLimit S dh hdh hS T τ η ys)
 
 end TensorEngine

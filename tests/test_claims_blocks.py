@@ -41,7 +41,8 @@ from tensor_engine import Mono, torch_ops
 from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEADS, BLOCK_ATTENTION_WITNESS,
                                   BLOCK_EMBEDDING_EXACT,
                                   BLOCK_MASTER_FREE, BLOCK_MASTER_THEOREM, BLOCK_MOE_EXPERTS, BLOCK_MOMENTS, BLOCK_MQA,
-                                  BLOCK_RESAMPLE_LAW, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION)
+                                  BLOCK_RESAMPLE_LAW, BLOCK_SQUARE_CASE, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO, BLOCK_ZDOT_STEIN,
+                                  TRANSPOSE_REUSE_ACTION)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
@@ -49,7 +50,7 @@ torch.set_num_threads(1)
 D = torch.float64
 ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS, BLOCK_MASTER_FREE,
        BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS, BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS,
-       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN)
+       BLOCK_MQA, BLOCK_ATTENTION_BACKWARD, BLOCK_ZDOT_STEIN, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -536,3 +537,28 @@ def test_training_limit_numeric_and_nondegenerate():
     lim = ((eta * gv[:, S - 1, 0]) ** 2).mean().item()
     assert lim > 1e-3
     assert np.mean(vals) == pytest.approx(lim, rel=0.2)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# audit: the engine's unit-scaling attention constants at fixed head_dim
+
+
+@pytest.mark.parametrize("dh, tol", [(2, 0.07), (8, 0.03), (64, 0.01)])
+def test_unit_scaling_attention_constant_at_fixed_head_dim(dh, tol):
+    """`constants.attend_moments` models the scores of a unit-scaled head as iid N(0, score_rms^2) over the keys (it does NOT
+    assume uniform attention: the weights are the softmax of O(1) scores). At fixed head_dim the true scores are
+    s_k = q.k_k / sqrt(dh), iid over keys only given q (a scale mixture, excess kurtosis 6/dh): the constants E sum_k p_k^2
+    differ from the engine's by a relative error that is O(1/dh) (here <= 5% at dh = 2, < 1% at dh = 64), so they are
+    consistent with the block limit's Gaussian-bilinear weights up to that approximation, and exact as dh -> infinity."""
+    from tensor_engine.constants import _mean_sum_p2
+    rng = np.random.default_rng(1)
+    for keys in (2, 4):
+        N = 150000
+        q = rng.standard_normal((N, dh))
+        k = rng.standard_normal((N, keys, dh))
+        s = np.einsum("nd,nkd->nk", q, k) / math.sqrt(dh)
+        p = np.exp(s - s.max(1, keepdims=True))
+        p /= p.sum(1, keepdims=True)
+        true = (p ** 2).sum(1).mean()
+        eng = _mean_sum_p2(keys, 1.0, samples=150000)
+        assert abs(true / eng - 1) < tol, (dh, keys, true, eng)

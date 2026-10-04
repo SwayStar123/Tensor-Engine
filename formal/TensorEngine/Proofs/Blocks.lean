@@ -14,6 +14,7 @@ import TensorEngine.Proofs.Blocks.Moe
 import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.FixedKV
 import TensorEngine.Proofs.Blocks.Backward
+import TensorEngine.Proofs.Blocks.TrainWit
 
 open MeasureTheory ProbabilityTheory
 
@@ -86,5 +87,13 @@ theorem block_zdot_stein_identity_holds : block_zdot_stein_identity := by
   have hφ := Blocks.jointPL_eφ S hS
   exact ⟨Programs.GenX.zdotStar_eq_cov (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ htk hc,
     fun hφd => Programs.GenX.zdotGM_stein (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eψ S) hφ hφd htk hc⟩
+
+theorem block_train_limit_identity_holds : block_train_limit_identity := by
+  intro S dh T τ η ys hdh
+  exact Blocks.train_limit hdh
+
+theorem block_train_witness_identity_holds : block_train_witness_identity := by
+  intro S dh T hdh hS hSd τ η ys hη hℓ
+  exact Blocks.twit_step_positive hdh hS T τ η ys hSd hη hℓ
 
 end TensorEngine

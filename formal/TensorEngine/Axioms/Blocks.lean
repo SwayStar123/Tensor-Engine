@@ -19,6 +19,8 @@ namespace TensorEngine
 #print axioms block_mqa_conditional_limit_identity_holds
 #print axioms block_attention_backward_identity_holds
 #print axioms block_zdot_stein_identity_holds
+#print axioms block_train_limit_identity_holds
+#print axioms block_train_witness_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
@@ -55,6 +57,14 @@ namespace TensorEngine
 #print axioms Blocks.plx_headDK
 #print axioms Blocks.plx_headDV
 #print axioms Blocks.plx_dqIn
+#print axioms Blocks.block_master_stat
+#print axioms Blocks.momSeq_bcvp
+#print axioms Blocks.plx_state
+#print axioms Blocks.plx_trPsi
+#print axioms Blocks.twRows_law
+#print axioms Blocks.twit_blockLimit
+#print axioms Blocks.twStat_at
+#print axioms Blocks.map_sel_sum_var
 #print axioms Blocks.condMean_pos
 #print axioms Blocks.mqaLaw_lim_set
 

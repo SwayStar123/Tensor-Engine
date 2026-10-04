@@ -427,6 +427,14 @@ def BLOCK_SOFTMAX_WEIGHTS : Claim :=
 def BLOCK_SQUARE_CASE : Claim :=
   { name := "block_square_case", terms := [], constants := [] }
 
+/-- `block_train_limit` -/
+def BLOCK_TRAIN_LIMIT : Claim :=
+  { name := "block_train_limit", terms := [], constants := [] }
+
+/-- `block_train_witness` -/
+def BLOCK_TRAIN_WITNESS : Claim :=
+  { name := "block_train_witness", terms := [], constants := [] }
+
 /-- `block_zdot_ratio` -/
 def BLOCK_ZDOT_RATIO : Claim :=
   { name := "block_zdot_ratio", terms := [], constants := [] }
