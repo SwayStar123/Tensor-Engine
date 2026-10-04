@@ -595,6 +595,8 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ("upper_only: a slice of g has g's scale only if g's entries are alike over the parts (at init: g "
          '= W^T delta)'),
     # ----- contract -----
+    # The two-sided reading is conditional on per-input bounds for sa^2 and sb^2; the rule-model link still only
+    # instantiates the unconditional claim and therefore does not cover the self score.
     ('contract', 'forward', 'contract_init_forward', 0, 'factor+x0+x1'): 'exact',
     # a self-contraction, or operands coherent at init (init_coherent: e.g. shared query / key projections): the claim's
     # own second part, (factor d rho)^2 <= E[S^2] for any a, b with E[a_qc b_kc] = rho, attains the coherent term when

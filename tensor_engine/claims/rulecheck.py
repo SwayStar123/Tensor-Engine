@@ -89,7 +89,9 @@ RULE_MODEL_GRAPH_SOUND = Claim(
         "of the rule's x <= 1 requirement), attention over mean-plus-noise values with FIXED weights "
         "(ATTEND_MEAN_PLUS_NOISE; a softmax of random scores is not covered; the values' common part m is read "
         "through the effective count, hypothesis m^2 N^eff <= Km (m^2 + s^2), the value-independence assumption), a two-part concatenation "
-        "(CONCAT_FORWARD). Change: add, bias (its step in the shared channel), offset, reshape, rope, scale, every "
+        "(CONCAT_FORWARD). The contraction link still uses the unconditional form of contract_init_forward, so it "
+        "does not instantiate the self score covered by the Python rule; that needs the conditional link. Change: "
+        "add, bias (its step in the shared channel), offset, reshape, rope, scale, every "
         "activation (ACT_LIPSCHITZ), gain (GAIN_DELTA; its step no larger than its grown part), the softmax row to "
         "first order (SOFTMAX_DERIVATIVE; the first-order change is taken as the executed backward map applied to "
         "the score change, the softmax Jacobian being symmetric, not proved here), the RMS norm with a uniform gain "
@@ -151,7 +153,9 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
         "kinds that do not (add, act, reshape, ...) contribute no term. Not covered: the grown part of a normalized "
         "residual's step (its `GrownDelta` is a hypothesis); a concatenation (the model's terms may be empty); the "
         "lower-bound propagation (Lower.lean) excludes a pretrained weight (`lowerOK`: no claim says the grown part "
-        "does not cancel the random part's action). Non-vacuity: rule_model_pretrained_head_nonvacuous."),
+        "does not cancel the random part's action). The contraction link still uses the unconditional form of "
+        "contract_init_forward, so it does not instantiate the self score covered by the Python rule; that needs "
+        "the conditional link. Non-vacuity: rule_model_pretrained_head_nonvacuous."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (q : Nat → ℝ → ℝ) (ops : List Rules.FOp) (env final : List Rules.Exp),

@@ -7,6 +7,8 @@ are current, the certificates verify in exact arithmetic, perturbed certificates
 is reported undetermined (never forced), the readings agree with the engine's exponents, the not-certified targets and
 their reasons are the expected ones, and (validation, never an input) the coefficients match or lower-bound what the
 executed model does at step 1."""
+import math
+import random
 from fractions import Fraction
 
 import pytest
@@ -98,6 +100,35 @@ def test_sqrt_and_inverse_cancel_in_products():
     signed = cc.sub(cc.theta("std[w]"), cc.lit(1))             # 0 is in its range [-1/2, 1]: not positive, never merged
     assert not cc._positive(signed) and cc.mul(signed, cc.inv(signed)) != cc.lit(1)
     assert cc._positive(base) and cc._positive(cc.add(n, eps)) and not cc._positive(eps)
+
+
+def test_nested_roots_are_not_flattened_to_half_powers():
+    x = cc.theta("std[w]")
+    nested = cc.sqrt(cc.sqrt(x))
+    product = cc.mul(nested, cc.lit(3))
+    assert cc.value(product, {"std[w]": 16.0}) == pytest.approx(6.0)
+    assert product != cc.mul(cc.sqrt(x), cc.lit(3))
+
+
+def test_product_normal_form_preserves_values_at_random_box_points():
+    """Exercise roots (including nested ones), inverse sums, literal half-powers and a possibly-zero eps factor."""
+    rng = random.Random(20261004)
+    size, std, eps = cc.theta("size[n]"), cc.theta("std[w]"), cc.theta("eps[w]")
+    pool = [size, std, eps, cc.sqrt(std), cc.sqrt(cc.sqrt(std)),
+            cc.inv(cc.add(size, eps)), cc.sqrt(cc.lit(Q(9, 16))), cc.inv(std)]
+    for _ in range(100):
+        xs = [rng.choice(pool) for _ in range(rng.randint(1, 8))]
+        point = {"size[n]": rng.uniform(1, 2 ** 16), "std[w]": rng.uniform(0.5, 2),
+                 "eps[w]": rng.uniform(0, 1e-8)}
+        expected = math.prod(cc.value(x, point) for x in xs)
+        assert cc.value(cc.mul(*xs), point) == pytest.approx(expected, rel=1e-12, abs=1e-15)
+
+
+@pytest.mark.parametrize("x", [Q(1, 10 ** 1000), Q(10 ** 1000)])
+def test_sqrt_enclosure_handles_fractions_outside_float_range(x):
+    lo, hi = cc._sqrt_lo(x), cc._sqrt_hi(x)
+    assert lo * lo <= x <= hi * hi
+    assert hi - lo <= Q(1, cc._sqrt_denominator(x))
 
 
 def test_norm_ratio_rewrite_is_the_same_function_with_a_tight_interval():

@@ -107,8 +107,8 @@ import math
 import re
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from functools import lru_cache
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 
 from ..exponents import Mono
@@ -231,7 +231,13 @@ def _is_root(e: Expr) -> bool:
     """sqrt (before annotation) of an expression that is positive over its box: kept as that expression's power 1/2, so
     that sqrt(x) sqrt(x) = x and sqrt(x y) = sqrt(x) sqrt(y) (x, y > 0) cancel against the other factors of a product
     (interval arithmetic would not see through an opaque sqrt: the dependency problem)."""
-    return e[0] == "sqrt" and e[2] is None and not _may_vanish(e[1]) and _positive(e[1])
+    return (e[0] == "sqrt" and e[2] is None and not _contains_root(e[1]) and not _may_vanish(e[1])
+            and _positive(e[1]))
+
+
+def _contains_root(e: Expr) -> bool:
+    """Whether ``e`` contains a square-root atom, whose half power the normal form cannot represent."""
+    return e[0] == "sqrt" or any(_contains_root(x) for x in e[1:] if isinstance(x, tuple))
 
 
 def _factors(e: Expr, power: Fraction, coef: list, powers: dict) -> None:
@@ -261,6 +267,7 @@ def _rational_root(q: Fraction) -> Fraction | None:
 def _power(e: Expr, p: Fraction) -> Expr:
     """e^p for p a nonzero multiple of 1/2 (half powers only of constants): |p| = a + h with h in {0, 1/2},
     rendered as e^a sqrt(e)^(2h), inverted for p < 0 (one inverse, so its interval stays tight)."""
+    assert p.denominator in (1, 2), p
     a, h = divmod(abs(p), 1)
     parts = [e] * int(a) + ([("sqrt", e, None)] if h else [])
     out = parts[0]
@@ -384,7 +391,8 @@ def interval(e: Expr, box: dict[str, tuple]) -> tuple | None:
 
 def _sqrt_denominator(x: Fraction) -> int:
     """A power of ten d with sqrt(x) d about 10^SQRT_DIGITS: a relative resolution, so a tiny argument keeps its digits."""
-    exponent = math.floor(math.log10(float(x)) / 2) if x > 0 else 0
+    binary_exponent = x.numerator.bit_length() - x.denominator.bit_length() if x > 0 else 0
+    exponent = math.floor(binary_exponent * math.log10(2) / 2)
     return 10 ** max(SQRT_DIGITS - exponent, 0)
 
 

@@ -88,14 +88,12 @@ def test_model_reads_the_claims_rules_py_reads():
 # dispatchers and helpers, the modelled primitives' forward / delta / backward / param_activation and what they call)
 # must run while the differential test's queries are evaluated. These do not, each for a reviewed reason; the gate
 # fails on a branch that is neither exercised nor listed, and on a listed one that now is (a stale entry).
-_LP = ("the solver's linear-program pass: exponents are symbolic `Affine` objects there; the model (like the differential "
-       "test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
+_LP = ("todo P0.8.1: the solver's linear-program pass uses symbolic `Affine` exponents; the model (like the "
+       "differential test) evaluates `Mono` exponents only (Rules/Model.lean header), and the same rule code runs on both")
 _ROUTE = ("a routed (MoE) linear output, claims.SPARSE_ALIGNED_SUM: not modelled (NOT_MODELLED_BRANCHES, docs/todo.md "
-          "frontier primitives)")
+          "todo P0.8.1)")
 _OWN_CLAIM = ("an activation with its own Lipschitz / backward claim (softplus, sqrt_softplus): not yet modelled "
-              "(NOT_YET_MODELLED_ACTIVATIONS)")
-_DEAD = ("dead: the parameter is dereferenced (`p.sigma`) earlier in the same call, so `p` is never None here; the "
-         "guard is vacuous")
+              "(NOT_YET_MODELLED_ACTIVATIONS; todo P0.8.1)")
 _ERROR = ("an error path (the rule raises: no part of a concatenation dominates the size); failing calls are not "
           "recorded as queries, and the model's `concatTotal` throws the same way")
 
@@ -112,8 +110,6 @@ UNEXERCISED_BRANCHES = {
     ("tensor_engine/primitives/linear.py", "Linear.backward", "if", "over is not None", "true"): _ROUTE,
     ("tensor_engine/primitives/act.py", "Act.delta", "ifexp", "own is None", "false"): _OWN_CLAIM,
     ("tensor_engine/primitives/act.py", "Act.backward", "ifexp", "own is None", "false"): _OWN_CLAIM,
-    ("tensor_engine/primitives/gain.py", "Gain.delta", "ifexp", "p", "false"): _DEAD,
-    ("tensor_engine/primitives/lerp.py", "Lerp.delta", "ifexp", "p", "false"): _DEAD,
     ("tensor_engine/primitives/concat.py", "total", "if", "largest not in sizes", "true"): _ERROR,
 }
 
