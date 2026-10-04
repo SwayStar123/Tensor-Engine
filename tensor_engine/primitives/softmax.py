@@ -15,7 +15,7 @@ class Softmax(Primitive):
     kind = "softmax"
     assumes = (SPREAD_ATTENTION,)
 
-    claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE", "SOFTMAX_BACKWARD_SECOND_MOMENT")
+    claims = ("SOFTMAX_UNIFORM_INIT", "SOFTMAX_DERIVATIVE")
 
     builders = ("softmax",)
 
@@ -79,10 +79,11 @@ class Softmax(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..constants import softmax_backward
+        from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
+        from ..constants import softmax_backward_energy
         from ..step_constants import StepRule, gaussian
         score_rms, mask = sc.ctx.notes[op.output]
-        _, back = softmax_backward(sc.seq_len, score_rms, mask)
+        back = softmax_backward_energy(sc.seq_len, score_rms, SOFTMAX_BACKWARD_SECOND_MOMENT.formula, mask)
 
         def backward(gp):
             # the weight gradient's mean square per entry -> the score gradient's row-summed mean square (claim

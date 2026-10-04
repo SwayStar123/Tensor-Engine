@@ -90,10 +90,10 @@ class Attend(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
-        from ..constants import attend_across, softmax_backward
+        from ..constants import attend_across, softmax_forward_energy
         from ..step_constants import StepRule, gaussian
         score_rms, mask = sc.ctx.notes[op.inputs[0]]
-        energy, _ = softmax_backward(sc.seq_len, score_rms, mask)
+        energy = softmax_forward_energy(sc.seq_len, score_rms, mask)
         value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
         across = attend_across(sc.seq_len, score_rms, value, mask)
         probs, v = op.inputs

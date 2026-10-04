@@ -41,6 +41,9 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from fractions import Fraction
+from typing import Callable
+
+import numpy as np
 
 from .core import PROBABILITY, Claim
 
@@ -65,8 +68,9 @@ class Exact:
 @dataclass(frozen=True)
 class ConstClaim(Claim):
     """A `Claim` that also holds irrational constants (``exact``), filled into its Lean text as ``{k_<name>}`` and read
-    by the engine with `value`."""
+    by the engine with `value`, and optionally the identity as a function (``formula``) that the engine evaluates."""
     exact: tuple[tuple[str, Exact], ...] = ()
+    formula: Callable | None = None
 
     def value(self, name: str):
         known = dict(self.exact)
@@ -232,6 +236,12 @@ STEP_NORM_MEAN = ConstClaim(
 """,
 )
 
+def softmax_row_backward_energy(p):
+    """Sum_k E dS_k^2 / sigma^2 = Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) along the last axis: the claim's row energy."""
+    p = np.asarray(p, dtype=float)
+    return (p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))).sum(axis=-1)
+
+
 SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
     name="softmax_backward_second_moment",
     used_by=_USED_BY_SIDE + ": the backward constant of softmax attention (the score gradient of uncorrelated weight gradients)",
@@ -245,6 +255,7 @@ SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
                "expectation. The identity takes P as fixed (deterministic): the weights' dependence on the "
                "scores, which the engine averages over the assumed score law by quadrature, is not part of it."),
     terms=(),
+    formula=softmax_row_backward_energy,
     lean_identity=PROBABILITY + """
   (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
   (∀ k, MemLp (dP k) 2) →

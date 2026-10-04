@@ -16,8 +16,8 @@ import pytest
 import torch
 
 from tensor_engine import step_constants as sc
-from tensor_engine.claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
-                                  STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
+from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
+                                  STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, Exact
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.torch_precond import _adam
@@ -212,13 +212,34 @@ def test_softmax_backward_second_moment_against_autograd():
             assert float(dS[:, q, q + 1:].abs().max()) == 0.0           # masked scores get no gradient
 
 
-def test_the_constants_row_moments_match_the_exact_cases():
+def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     from tensor_engine import constants
-    assert constants.softmax_row_moments(1, 0.7) == (1.0, 0.0)
-    energy, back = constants.softmax_row_moments(8, 0.0)
-    assert energy == pytest.approx(1 / 8) and back == pytest.approx(7 / 64)       # uniform p: sigma^2 (K - 1) / K^2
-    energy, back = constants.softmax_row_moments(8, 1.0)
+    formula = SOFTMAX_BACKWARD_SECOND_MOMENT.formula
+    # exact cases: one key, uniform weights (sigma^2 (K - 1) / K^2, matching softmax_derivative in expectation)
+    assert constants.softmax_backward_energy(1, 0.7, formula) == 0.0
+    assert float(formula(np.full(8, 1 / 8))) == pytest.approx(7 / 64)
+    assert constants.softmax_backward_energy(8, 0.0, formula, mask="none") == pytest.approx(7 / 64)
+    # averaged over Gaussian scores: against an independent draw
     rng = np.random.default_rng(7)
     s = rng.standard_normal((200_000, 8))
     p = np.exp(s) / np.exp(s).sum(1, keepdims=True)
-    assert energy == pytest.approx((p ** 2).sum(1).mean(), rel=0.01)
+    assert constants.softmax_backward_energy(8, 1.0, formula, mask="none") == pytest.approx(
+        float((p ** 2 * (1 - 2 * p + (p ** 2).sum(1, keepdims=True))).sum(1).mean()), rel=0.02)
+    assert constants.softmax_forward_energy(8, 1.0, mask="none") == pytest.approx(float((p ** 2).sum(1).mean()), rel=0.02)
+    assert constants.softmax_forward_energy(1, 0.7) == 1.0
+    # the primitive reads the claim: a changed formula changes its backward rule
+    from tensor_engine import claims as claims_package
+    from tensor_engine.primitives import softmax as softmax_module
+    from tensor_engine.step_constants import Stat
+
+    class Context:
+        class ctx:
+            notes = {"out": (1.0, "causal")}
+        seq_len = 8
+
+    op = type("Op", (), {"output": "out"})()
+    before = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    doubled = ConstClaim(**{**SOFTMAX_BACKWARD_SECOND_MOMENT.__dict__, "formula": lambda p: 4 * SOFTMAX_BACKWARD_SECOND_MOMENT.formula(p)})
+    patch_claim(monkeypatch, claims_package, "SOFTMAX_BACKWARD_SECOND_MOMENT", doubled)
+    after = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
+    assert after == pytest.approx(2 * before, rel=1e-9)

@@ -213,35 +213,50 @@ def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int
 
 
 @lru_cache(maxsize=None)
-def softmax_row_moments(keys: int, score_rms: float, samples: int = 20000) -> tuple[float, float]:
-    """(E sum_k p_k^2, E sum_k p_k^2 (1 - 2 p_k + sum_j p_j^2)) for p = softmax of `keys` i.i.d. N(0, score_rms^2) scores: the
-    first is attention's forward weight energy (as `attend_moments`), the second the row's total score-gradient energy per
-    unit variance of the weight gradient (claim `softmax_backward_second_moment`: exact for fixed p, here averaged over
-    the score law by a fixed-seed Monte Carlo; exact at keys = 1 and at vanishing scores, where p is uniform)."""
-    if keys == 1:
-        return 1.0, 0.0
-    if score_rms < 1e-6:
-        return 1.0 / keys, (keys - 1) / keys ** 2
-    rng = np.random.default_rng(0)
-    s = rng.standard_normal((samples, keys)) * score_rms
+def _softmax_draws(keys: int, score_rms: float, samples: int = 20000) -> np.ndarray:
+    """``samples`` fixed-seed draws of p = softmax of ``keys`` i.i.d. N(0, score_rms^2) scores (rows)."""
+    s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
     p = np.exp(s - s.max(axis=1, keepdims=True))
-    p /= p.sum(axis=1, keepdims=True)
-    energy = (p ** 2).sum(axis=1)
-    back = (p ** 2 * (1.0 - 2.0 * p + energy[:, None])).sum(axis=1)
-    return float(energy.mean()), float(back.mean())
+    return p / p.sum(axis=1, keepdims=True)
 
 
-def softmax_backward(seq_len: int, score_rms: float, mask: str = "causal") -> tuple[float, float]:
-    """Position-averaged (E sum_k p_tk^2, E sum_k dS_tk^2 / sigma_p^2) over the query rows t of a softmax with i.i.d. Gaussian
-    scores (``mask``: as `attend_moments`): the forward weight energy and the row-summed score-gradient energy for
-    weight gradients of mean square sigma_p^2 per entry (`softmax_row_moments`)."""
-    score_rms = round(score_rms, 3)
+def _causal_mean(per_row, seq_len: int, mask: str) -> float:
+    """Average over the query rows t of a softmax of ``mask`` ('causal': row t has t + 1 keys; 'none': every row has all
+    ``seq_len`` keys, as `attend_moments`) of ``per_row(keys)``."""
     if mask == "none":
-        return softmax_row_moments(seq_len, score_rms)
+        return per_row(seq_len)
     if mask != "causal":
         raise ValueError(f"unknown softmax mask {mask!r}")
-    rows = [softmax_row_moments(k + 1, score_rms) for k in range(seq_len)]
-    return float(np.mean([r[0] for r in rows])), float(np.mean([r[1] for r in rows]))
+    return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
+
+
+def softmax_forward_energy(seq_len: int, score_rms: float, mask: str = "causal") -> float:
+    """Position-averaged E sum_k p_tk^2 over the query rows t of a softmax with i.i.d. Gaussian scores: attention's forward
+    weight energy (fixed-seed Monte Carlo; exact for one key and at vanishing scores, where p is uniform)."""
+    score_rms = round(score_rms, 3)
+
+    def row(keys: int) -> float:
+        if keys == 1:
+            return 1.0
+        if score_rms < 1e-6:
+            return 1.0 / keys
+        return float((_softmax_draws(keys, score_rms) ** 2).sum(axis=1).mean())
+    return _causal_mean(row, seq_len, mask)
+
+
+def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask: str = "causal") -> float:
+    """Position-averaged E sum_k dS_tk^2 / sigma_p^2 for weight gradients of mean square sigma_p^2 per entry: the row's score-gradient
+    energy ``row_energy(p)`` (claim `softmax_backward_second_moment`: exact for fixed p, the claim's formula on the last axis)
+    averaged over i.i.d. Gaussian scores by a fixed-seed Monte Carlo; exact for one key and at vanishing scores (p uniform)."""
+    score_rms = round(score_rms, 3)
+
+    def row(keys: int) -> float:
+        if keys == 1:
+            return 0.0
+        if score_rms < 1e-6:
+            return float(row_energy(np.full(keys, 1.0 / keys)))
+        return float(row_energy(_softmax_draws(keys, score_rms)).mean())
+    return _causal_mean(row, seq_len, mask)
 
 
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
