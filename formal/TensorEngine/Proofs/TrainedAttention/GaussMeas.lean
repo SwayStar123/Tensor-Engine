@@ -14,6 +14,8 @@ namespace TensorEngine.Rules.TrainedAttn.Gw
 
 open Exp Claims TensorEngine.Rules Ops Trained.Witness
 
+variable [Cfg]
+
 theorem meas_Ze (N : ℝ) (i j) : Measurable (Ze N i j) := measurable_pi_apply _
 theorem meas_Zq (N : ℝ) (i j) : Measurable (Zq N i j) := measurable_pi_apply _
 theorem meas_Zk (N : ℝ) (i j) : Measurable (Zk N i j) := measurable_pi_apply _
@@ -50,7 +52,7 @@ variable (N : ℝ) (ω : Om N)
 @[simp] theorem net_ko : (net N ω).ko = 1 := rfl
 @[simp] theorem net_ku : (net N ω).ku = 1 := rfl
 @[simp] theorem net_κ : (net N ω).κ = 1 / (D N : ℝ) := rfl
-@[simp] theorem net_qr : (net N ω).qr = ⟨1, show 1 < 2 from Nat.one_lt_two⟩ := rfl
+@[simp] theorem net_qr : (net N ω).qr = qpos N := rfl
 @[simp] theorem net_We (i j) : (net N ω).We i j = Ze N i j ω := by simp [net, inst, p]
 @[simp] theorem net_Wq (i j) : (net N ω).Wq i j = (Real.sqrt N)⁻¹ * Zq N i j ω := rfl
 @[simp] theorem net_Wk (i j) : (net N ω).Wk i j = (Real.sqrt N)⁻¹ * Zk N i j ω := rfl

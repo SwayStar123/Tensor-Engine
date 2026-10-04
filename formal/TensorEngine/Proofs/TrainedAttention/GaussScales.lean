@@ -16,6 +16,8 @@ namespace TensorEngine.Rules.TrainedAttn.Gw
 
 open Exp Claims TensorEngine.Rules Ops Trained.Witness
 
+variable [Cfg]
+
 theorem val_w (q : ℚ) : val A r (Attn.width q) = (q : ℝ) := by
   simp [val, A, r, Attn.width, Exp.get]
 
@@ -37,7 +39,10 @@ theorem D_le (N : ℝ) (hN : 1 ≤ N) : (D N : ℝ) ≤ 3 * N := by
 
 theorem D_pos (N : ℝ) : 0 < D N := Nat.succ_pos _
 
-theorem nd_eq (N : ℝ) : nd H D N = 2 * D N := by simp [nd, H]
+theorem nd_eq (N : ℝ) : nd H D N = Cfg.Hn * D N := by simp [nd, H]
+
+theorem hT_pos : (0 : ℝ) < Cfg.Tn := by have := Cfg.hT; exact_mod_cast (by omega : 0 < Cfg.Tn)
+theorem hH_pos : (0 : ℝ) < Cfg.Hn := by have := Cfg.hH; exact_mod_cast (by omega : 0 < Cfg.Hn)
 
 theorem sizeTheta_D : SizeTheta A r D (Attn.width 1) := by
   refine ⟨1, 3, one_pos, by norm_num, fun N hN => ?_⟩
@@ -46,19 +51,20 @@ theorem sizeTheta_D : SizeTheta A r D (Attn.width 1) := by
   exact ⟨D_ge N, D_le N hN⟩
 
 theorem sizeTheta_nd : SizeTheta A r (nd H D) (Attn.width 1) := by
-  refine ⟨2, 6, by norm_num, by norm_num, fun N hN => ?_⟩
+  refine ⟨Cfg.Hn, 3 * Cfg.Hn, hH_pos, by linarith [hH_pos], fun N hN => ?_⟩
   rw [val_w]
-  simp only [Rat.cast_one, Real.rpow_one, nd_eq, Nat.cast_mul, Nat.cast_ofNat]
+  simp only [Rat.cast_one, Real.rpow_one, nd_eq, Nat.cast_mul]
   have := D_ge N
   have := D_le N hN
+  have := hH_pos
   constructor <;> nlinarith
 
 theorem sizeTheta_V : SizeTheta A r V Exp.one := by
-  refine ⟨2, 2, by norm_num, by norm_num, fun N hN => ?_⟩
+  refine ⟨Cfg.Tn, Cfg.Tn, hT_pos, hT_pos, fun N hN => ?_⟩
   simp [V, val_one']
 
 theorem sizeTheta_T : SizeTheta A r T (Attn.seq 1) := by
-  refine ⟨2, 2, by norm_num, by norm_num, fun N hN => ?_⟩
+  refine ⟨Cfg.Tn, Cfg.Tn, hT_pos, hT_pos, fun N hN => ?_⟩
   rw [val_s]
   simp [T]
 
@@ -165,7 +171,7 @@ theorem scales : Scales A r p V H D T (Attn.width 1) (Attn.width (-1)) where
     rw [one_div, inv_pow, show (N ^ (2 : ℝ)) = N ^ 2 by norm_cast]
     exact inv_anti₀ (by positivity) (pow_le_pow_left₀ hN0.le (D_ge N) 2)
   xl := lower_one' _ (1 / 2) (by norm_num) fun N _ => by simp [p]
-  xlf := lower_one' _ (1 / 4) (by norm_num) fun N _ => by simp [p]
+  xlf := lower_one' _ (1 / 16) (by norm_num) fun N _ => by simp [p]
   κD := by
     rw [val_w, val_w]
     norm_num
@@ -173,14 +179,14 @@ theorem scales : Scales A r p V H D T (Attn.width 1) (Attn.width (-1)) where
 /-! ### structure, Adam history, Gaussian init -/
 
 theorem struct : Struct net p where
-  pos := fun N _ => ⟨Nat.two_pos, Nat.two_pos, D_pos N⟩
+  pos := fun N _ => ⟨by have := Cfg.hT; show 0 < Cfg.Tn; omega, by have := Cfg.hH; show 0 < Cfg.Hn; omega, D_pos N⟩
   mult := fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   eps := fun _ _ _ => ⟨zero_le_one, zero_le_one⟩
   gains := fun N _ _ => ⟨fun i => by simp [p], fun i => by simp [p]⟩
   xpos := fun _ _ => ⟨by norm_num [p], by norm_num [p]⟩
   last := fun N _ _ k => by
     have hk := k.2
-    show k.val ≤ 1
+    show k.val ≤ Cfg.Tn - 1
     simp only [T] at hk
     omega
 
