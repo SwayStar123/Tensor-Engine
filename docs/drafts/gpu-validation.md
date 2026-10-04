@@ -174,3 +174,10 @@ another heavy workload (a game at 99% GPU, plus Lean builds on the CPU), so wall
   drift at 600 steps** (-0.31 per doubling, regret 0.003; at 300 steps it was 0): not exact transfer at longer training. The
   same order as HyperP's -0.18 to -0.28 on the vision tasks (2026-10-03): a residual constant-level drift that grows with
   training length is now seen on four architectures.
+
+**(c) Experts axis** (DeepSeek-V4 replica, width 64, depth 2, experts 4 / 8 / 16 with top-2 routing, engine arm, 600 steps). The
+engine derives no lr or init rule along experts (only Adam eps ~ (k/N)^1/2 for routed experts), so its prediction is "the
+same lr at every N". Val at log2 lr -7 / -6 / -5: N=4 1.592 / **1.553** / 1.580; N=8 1.580 / **1.560** / 1.601; N=16 1.556 /
+**1.541** / 1.572. Best -6 at every N, fitted -5.91 / -6.17 / -6.18 (drift -0.13 per doubling of N, within the fit's
+resolution), regret 0. **Held.** Test at the best lr: 1.539 ± .015 / 1.539 ± .001 / 1.522 ± .008. (The published arm differs
+from the engine arm along experts only in init and eps, so it was not run along this axis.)
