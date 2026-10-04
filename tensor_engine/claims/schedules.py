@@ -301,6 +301,59 @@ GRADIENT_NOISE_SCALE = Claim(
 """,
 )
 
+WEIGHT_DECAY_EQUILIBRIUM = Claim(
+    name="weight_decay_equilibrium",
+    used_by=("calculus.Optimizer.weight_decay (coupled weight decay, wd = 2 ratio - lr, ratio = step / radius: the decay whose "
+             "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
+             "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it)"),
+    statement=("Principle: weight decay holds the weight at its own scale (equilibrium radius = init radius) instead "
+               "of a fixed per-step decay lr * wd. ASSUMPTIONS (rotational equilibrium): the step is PyTorch-coupled, "
+               "W_{t+1} = (1 - eta lambda) W_t - eta u_t, with the update direction orthogonal to the weight, "
+               "<W_t, u_t> = 0 (exact for gradients of a scale-invariant weight, e.g. one followed by a norm; "
+               "approximate for Adam / Muon directions and for weights that are not scale-invariant), and of constant "
+               "norm |u_t| = U (Muon: exact; Adam: approximately). "
+               "(a) EXACTLY, for 0 < eta lambda < 2: |W_t|^2 - r*^2 = (1 - eta lambda)^(2t) (|W_0|^2 - r*^2) with the "
+               "equilibrium radius r*^2 = eta^2 U^2 / (1 - (1 - eta lambda)^2), and |W_t|^2 -> r*^2. "
+               "(b) For a step eta U smaller than the radius r0 > 0, the decay lambda = (1 - sqrt(1 - x)) / eta, "
+               "x = (eta U / r0)^2, makes the equilibrium radius exactly r0, and x / 2 <= eta lambda <= x: lambda is "
+               "within a factor 2 of (step / radius)^2 / eta. "
+               "(c) On a fixed-radius sphere (the step is retracted to radius r) coupled decay is a pure lr "
+               "rescaling: retracting W - eta (u + lambda W) equals retracting W - eta / (1 - eta lambda) u, for "
+               "0 <= eta lambda < 1; so a sphere needs no weight decay, its radius replaces it. "
+               "Exponent reading: wd = 2 ratio - lr, with ratio = step / radius (exponent mu - radius): step = the "
+               "per-step change of the weight's entries (the derivation's mu), radius = the weight's entry scale "
+               "(sigma; for a zero-init weight its grown scale, one update's, mu, so ratio = 1 and wd = -lr, the "
+               "lr * wd invariant) and lr the gauge's (stored) learning rate. The ratio is the same for stored and "
+               "effective weights, so wd is gauge-invariant given lr. On the batch / duration axes (radius fixed, "
+               "step = the per-step injected noise sqrt(tau), so ratio = tau / 2) the same reading gives "
+               "sde_weight_decay's wd = tau - lr. Where updates are smaller "
+               "than the init (hidden matrices: mu < sigma), this decay is WEAKER than lr * wd = const by "
+               "N^(2 (mu - sigma)): under the lr * wd invariant the equilibrium radius shrinks below the init scale "
+               "by N^(mu - sigma)."),
+    terms=((("ratio", F(2)), ("lr", F(-1))),),
+    lean_identity="""
+(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),
+  (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) →
+  (∀ t, inner ℝ (W t) (u t) = 0) →
+  (∀ t, ‖u t‖ = U) →
+  0 < η * wd → η * wd < 2 →
+  (∀ t : ℕ, ‖W t‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)
+      = (1 - η * wd) ^ (2 * t) * (‖W 0‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2))) ∧
+  Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop (nhds (η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)))) ∧
+(∀ (η U r0 wd : ℝ), 0 < η → 0 < U → 0 < r0 → η * U < r0 →
+  wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η →
+  η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) = r0 ^ 2 ∧
+  (η * U / r0) ^ 2 / 2 ≤ η * wd ∧ η * wd ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
+  0 ≤ η * wd → η * wd < 1 →
+  (r / ‖W - η • (u + wd • W)‖) • (W - η • (u + wd • W))
+    = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)
+""",
+    lean_scaling="""
+∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
+""",
+)
+
 # ------------------------------------------------------------------------------------------------ torch_optim.py
 
 MOMENTUM_WALK_VARIANCE = Claim(
@@ -542,7 +595,7 @@ SPHERE_WALK_COSINE = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_NORMALISER, SDE_LEARNING_RATE, SDE_INJECTED_VARIANCE, SDE_EPS,
     SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED, SDE_EMA_COMPLEMENT, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
-    GRADIENT_NOISE_SCALE, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
+    GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )
 

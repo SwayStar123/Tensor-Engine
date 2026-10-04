@@ -639,6 +639,10 @@ def GAUSSIAN_REGRESSION : Claim :=
 def GAUSSIAN_STEIN : Claim :=
   { name := "gaussian_stein", terms := [], constants := [] }
 
+/-- `gradient_noise_scale` -/
+def GRADIENT_NOISE_SCALE : Claim :=
+  { name := "gradient_noise_scale", terms := [[], [("noise_scale", (1 : Rat)), ("batch", (-1 : Rat))]], constants := [] }
+
 /-- `grafted_pairing` -/
 def GRAFTED_PAIRING : Claim :=
   { name := "grafted_pairing", terms := [], constants := [] }
@@ -1810,6 +1814,10 @@ def WEIGHTED_SUM_ORTHOGONAL : Claim :=
 /-- `weighted_sum_vjp` -/
 def WEIGHTED_SUM_VJP : Claim :=
   { name := "weighted_sum_vjp", terms := [[("grad", (1 : Rat)), ("weight", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `weight_decay_equilibrium` -/
+def WEIGHT_DECAY_EQUILIBRIUM : Claim :=
+  { name := "weight_decay_equilibrium", terms := [[("ratio", (2 : Rat)), ("lr", (-1 : Rat))]], constants := [] }
 
 /-- `zero_gradient_fixed_point` -/
 def ZERO_GRADIENT_FIXED_POINT : Claim :=

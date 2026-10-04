@@ -39,7 +39,7 @@ from .assumptions import Stated, Structure
 from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_NORM, GRAM_EIGENVALUE,
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
-                     SPECTRAL_ENTRY_SCALE)
+                     SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
 from .exponents import ONE, Envelope, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
@@ -88,9 +88,23 @@ class Optimizer:
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None
 
-    def weight_decay(self, r: ParamResult, lr: Mono) -> Mono | None:
-        """PyTorch-coupled decay keeping the per-step decay lr * wd invariant."""
-        return -lr
+    def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
+        """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
+        `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius, step = mu, the per-step change).
+
+        ``radius`` says which scale the equilibrium holds (`parameterize.DecayRadius`):
+          * "update": the scale of the weight's accumulated updates, one update's in exponents (mu), as for a
+            zero-initialised weight. Gives wd = -lr: the per-step decay lr * wd is invariant (a fixed decay
+            timescale in steps), the rule the engine used before it was derived.
+          * "init": the init scale (sigma; a zero-initialised weight has none and falls back to its grown scale,
+            mu). For weights whose updates are smaller than their init (mu < sigma, e.g. hidden matrices) the decay
+            is weaker than lr * wd = const by N^(2 (mu - sigma)).
+        """
+        if radius not in ("update", "init"):
+            raise ValueError(f"unknown decay radius {radius!r}: expected 'update' or 'init'")
+        # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
+        ratio = r.mu - r.sigma if radius == "init" and r.sigma is not None else ONE
+        return WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=ratio, lr=lr)[0]
 
 
 # ----- transforms ------------------------------------------------------------------------------------------
@@ -897,9 +911,11 @@ class Assignment(Optimizer):
         e, p = optimizer.noise_powers(param, geometry)
         return (e, p) if manifold is None else manifold.noise_powers(e, p)
 
-    def weight_decay(self, r, lr):
+    def weight_decay(self, r, lr, radius: str = "update"):
+        """None on the sphere: the radius replaces weight decay (claim `weight_decay_equilibrium` (c): there coupled
+        decay is a pure lr rescaling)."""
         optimizer, manifold = self._update(r.param, r.geometry)
-        return optimizer.weight_decay(r, lr) if manifold is None else None
+        return optimizer.weight_decay(r, lr, radius) if manifold is None else None
 
 
 class Sphere(Assignment):

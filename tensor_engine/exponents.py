@@ -114,7 +114,7 @@ def mono_max(items: Iterable[Mono]) -> Mono | None:
 class Envelope:
     """The min (or max) of monomials: a rule that is not a single power law, e.g. a learning rate
     ~ min(L_outer^-1/2, L_mid^-1/2) for a quantity feeding two residual stacks of independent depth.
-    Supports adding/subtracting monomials and negation (min <-> max)."""
+    Supports adding/subtracting monomials, negation (min <-> max) and scaling by a nonzero number."""
 
     kind: str                     # "min" or "max"
     terms: tuple[Mono, ...]
@@ -140,6 +140,16 @@ class Envelope:
 
     def __neg__(self) -> "Envelope":
         return Envelope("max" if self.kind == "min" else "min", tuple(-t for t in self.terms))
+
+    def __mul__(self, k: Number) -> "Envelope":
+        """k * min(t) = min(k t) for k > 0 (max for k < 0)."""
+        k = frac(k)
+        if k == 0:
+            raise ValueError("an envelope times 0 is the monomial 1, not an envelope")
+        kind = self.kind if k > 0 else ("max" if self.kind == "min" else "min")
+        return Envelope(kind, tuple(t * k for t in self.terms))
+
+    __rmul__ = __mul__
 
     def __str__(self) -> str:
         return f"{self.kind}({', '.join(str(t) for t in self.terms)})"

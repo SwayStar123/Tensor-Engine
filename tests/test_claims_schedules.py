@@ -70,7 +70,7 @@ def test_every_claim_of_the_area_is_covered_here():
                      "sde_ema_complement", "anytime_rule", "anytime_injected_noise", "momentum_walk_variance",
                      "momentum_walk_ema_covariance", "polynomial_average_weights",
                      "polynomial_average_power_law", "confinement_null_spread", "sphere_walk_cosine",
-                     "gradient_noise_scale"}
+                     "gradient_noise_scale", "weight_decay_equilibrium"}
 
 
 # ------------------------------------------------------------------ (a) sde: the claims equal what the rule computes

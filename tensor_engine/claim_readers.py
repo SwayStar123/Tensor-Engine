@@ -1,6 +1,7 @@
 """Which engine code reads each claim, generated from the registries: the primitives (`primitives.PRIMITIVES`, with
 their declared ``claims``), the shared rule helpers (`rules`), the optimizer transforms (`calculus`, and the modules
-defining transforms of their own, e.g. `update_norms`) and the batch / duration rules (`sde`, `RULE_MODULES`).
+defining transforms of their own, e.g. `update_norms`), and every function and class of the `RULE_MODULES` (the batch /
+duration rules `sde`; `calculus`, whose optimizer descriptors read claims too, e.g. the weight decay rule).
 
 The claims' generated Lean files print it under each claim (`claims.core.Claim.lean`), so the link from a proved claim
 to the code that reads it cannot drift: a reader is a function whose code names the claim (found by parsing it, not by
@@ -46,7 +47,7 @@ def _module_label(module: ModuleType) -> str:
 
 # engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their functions
 # and the methods of the classes they define)
-RULE_MODULES = ("sde",)
+RULE_MODULES = ("sde", "calculus")
 
 
 def module_functions(module: ModuleType) -> list[tuple[str, FunctionType]]:

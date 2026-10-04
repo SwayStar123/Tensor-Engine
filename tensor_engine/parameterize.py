@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .assumptions import Choice
 from .calculus import Optimizer
 from .exponents import ONE, Mono
 from .sde import TrainingScale, schedule
@@ -42,6 +43,16 @@ class UnitInit(Gauge):
         return ONE if r.sigma is None else r.sigma
 
 
+# ----- weight decay ----------------------------------------------------------------------------
+
+class DecayRadius(Choice):
+    """Which scale coupled weight decay holds the weight at in equilibrium (claim `weight_decay_equilibrium`:
+    wd = 2 step - lr - 2 radius). Both readings compute from the same claim; they differ where a weight's updates
+    are smaller than its init (hidden matrices), and a wd-transfer experiment decides between them."""
+    UPDATE = "update"   # the accumulated updates' scale: lr * wd invariant (fixed decay timescale in steps)
+    INIT = "init"       # the init scale: the "equilibrium radius = init scale" principle
+
+
 # ----- rendering -------------------------------------------------------------------------------
 
 @dataclass
@@ -57,11 +68,14 @@ class Rule:
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
-                 training: TrainingScale | None = None) -> dict[str, Rule]:
+                 training: TrainingScale | None = None,
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
     """Hyperparameter exponents per parameter.
 
-    Weight decay keeps the per-step decay lr * wd invariant across width and depth (so wd
-    scales inversely to the lr). With ``training``, batch-size and duration factors from the
+    Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
+    `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
+    updates' scale, which keeps the per-step decay lr * wd invariant across width and depth (wd scales inversely
+    to the lr); "init" puts it at the init scale. With ``training``, batch-size and duration factors from the
     SDE-matching principle (sde.py) multiply lr, eps, weight decay and 1 - beta.
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
@@ -78,7 +92,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             rules[name] = Rule(name, shape, alpha, init, None, None, None, None)
             continue
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd, beta = optimizer.weight_decay(r, lr), ONE
+        wd, beta = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE
         if extra:
             lr, beta = lr + extra.lr, extra.one_minus_beta
             wd = None if wd is None else wd + extra.weight_decay
