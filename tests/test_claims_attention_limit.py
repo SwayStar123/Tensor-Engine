@@ -17,6 +17,8 @@ f_p = <v, W_O A_p/√n>/n, loss Σ_p (f_p − y_p)²/2, SGD with learning rate �
 Round 6 (T2 part B):
   * `test_step2_closed_form`: the exact second-step score of the limit calculus (`attention_step2_closed_form`, algebra
     checked in Lean) against the Monte Carlo of the limit row map and finite-width runs (3 seeds);
+  * `test_step2_finite_width_bias_is_order_one_over_n`: the finite-width mean of the step-2 score is the closed form up
+    to an O(1/n) correction (the 9-15% gap of the 3-seed run was sampling noise, per-seed sd ~ 5/sqrt(n));
   * `test_unit_gauge_step2`: the unit-scaled-scores variant (the `unit_scores` puzzle): the same formulas with the
     non-uniform P predict the finite-width second-step scores per seed; with the muP lr instead of the compensated one the
     scores move far more;
@@ -566,6 +568,31 @@ def test_step2_closed_form():
     # the step-2 score is nonzero where the Lean theorem says so, and zero on its exceptional set
     assert abs(closed_form(0.5, 1.0, 1.0)["score2"][1, 0]) > 0.1
     assert abs(closed_form(1 / 3, 1.0, 1.0)["score2"][1, 0]) < 1e-12        # (1 - 3 eta / 2) y_1 = (3 eta / 2) y_0
+
+
+def test_step2_finite_width_bias_is_order_one_over_n():
+    """The 9-15% gap of `experiments/attn_step2.py` (3 seeds) is sampling noise: the per-seed standard deviation of
+    score_2(1, 0) is ~5 / sqrt(n) (eta = 1), so three seeds at n = 4096 have a standard error of ~0.04. The mean over many
+    seeds is the closed form up to an O(1/n) correction: measured (experiments/attn_step2_gap.py, 3000 seeds per width,
+    32..256) bias = +(3.1 +- 0.4) / n at eta = 1, which the step-0 output f_0 - y (the limit takes f_0 = 0) causes, and
+    no significant bias at n >= 512 (200 seeds, 4096 and 8192 included). Here: n = 128 and 256, 600 seeds each."""
+    from experiments.attn_step2_gap import closed_form, step2_score
+    cf = closed_form(1.0)["score2"]
+    means, sds, ses = [], [], []
+    for n in (128, 256):
+        vals = np.array([step2_score(n, 1000 + s, 1.0) for s in range(600)])
+        means.append(vals.mean())
+        sds.append(vals.std(ddof=1))
+        ses.append(vals.std(ddof=1) / math.sqrt(len(vals)))
+        # the mean is the closed form up to the O(1/n) finite-width term (measured coefficient 3.1; allow twice that)
+        assert abs(vals.mean() - cf) < 3 * ses[-1] + 6.0 / n, (n, vals.mean(), cf, ses[-1])
+    # far below the gap of experiments/attn_step2.py (0.08-0.13) at either width, and pooled
+    assert abs(means[1] - cf) < 0.05 and abs(means[0] - cf) < 0.07, (means, cf)
+    w = 1.0 / np.square(ses)
+    assert abs(np.dot(w, np.array(means) - cf) / w.sum()) < 0.04
+    # the fluctuation, not the bias, is what 3 seeds see: sd ~ n^(-1/2), with sd sqrt(n) ~ 5
+    assert 1.2 < sds[0] / sds[1] < 1.7, sds
+    assert all(4.0 < sd * math.sqrt(n) < 6.5 for sd, n in zip(sds, (128, 256))), sds
 
 
 def test_unit_gauge_step2():
