@@ -211,7 +211,7 @@ theorem change_graph_sound (q : Nat → ChangeQ) (ops : List FOp) (env final : L
 theorem deltaChannels_linear_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg)
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ d : Exp) (mu gr dL dP : Option Exp) (xr : List Exp) (dr1 dr2 dr3 : List (Option Exp)) (s : Effects)
     (tS tL tP : List Exp) (s' : Effects)
     (h : (deltaChannels op (x :: xr) (some d :: dr1) (dL :: dr2) (dP :: dr3) (some ⟨some σ, mu, gr⟩) ctx).run s

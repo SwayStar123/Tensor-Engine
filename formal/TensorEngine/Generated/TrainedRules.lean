@@ -4,6 +4,8 @@ import Mathlib
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.TrainedRules.Witness
 import TensorEngine.Proofs.TrainedRules.InProbMlp
+import TensorEngine.Proofs.TrainedRules.SplitWitness
+import TensorEngine.Proofs.TrainedRules.ZdotBound
 import TensorEngine.Proofs.TrainedRules.WitnessHist6
 
 open MeasureTheory ProbabilityTheory
@@ -30,13 +32,69 @@ def trained_gaussian_event_identity : Prop :=
       volume (Rules.Trained.GaussEv Z N)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (nn N + m N)) ∧
       9 * Real.exp (-8) < 1
 
-/-- For any exponent vectors fi (fan-in) and fo (fan-out) and any assumptions whose `delta_propagation` is not 'independent' (the default is 'spectral'): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 and pg >= fi - fo/2 on every axis (it is their componentwise maximum; claims.TRANSPOSE_REUSE_ACTION's two terms). With `trained_opnorm_gain` this makes the model's value an upper bound for the action of the init matrix on every input change, for every shape. Under 'independent' the model returns fi/2 only, which is below fi - fo/2 exactly when fi > fo: for changes built by backprop through W (e.g. the readout's changes, which attain the spectral gain: `transpose_reuse_action`) the trained network is then NOT bounded. For changes truly independent of W (a dropout mask's noise channel) the independent reading is the correct one.
-    Used by: `rules.propagation_gain`: the exponent the model returns dominates the operator-norm gain, for every fan-in and fan-out and every assumption but 'independent'. -/
+/-- The init weight's action on a change splits by how the change depends on W. Let W be a p x m matrix of independent N(0, 1) entries (fan_in m, fan_out p; the scale s sits in k) and dx = b + e a change of its input where b is ANY random vector (any dependence on W: built by backpropagation through W itself, or anything else) and e is independent of W (any law). Let E = {|W u|^2 <= 64 (m + p) |u|^2 for every u} be the operator-norm event (probability 1 - (9 e^-8)^(m+p) or more: `transpose_reuse_spectral`). Then the output z = `Ops.linear` k W dx satisfies, on E, E[1_E ms(z)] <= 128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e), ms the mean square over the coordinates (the first from the operator norm: no hypothesis on how b depends on W; the second from the independence and the orthogonality of W's entries: exactly E ms(k W e) = k^2 m E ms(e)). In RMS exponents (m = N^fan_in, p = N^fan_out, b of RMS N^(dx + share), e of RMS N^dx): the gain over sigma + factor + dx is at most max(fan_in/2, fan_in - fan_out/2 + share), within the constant 130 (`propagation_split_scaling`, share <= 0, i.e. the built part is no larger than the change). This is the rule: exponent(W dx) = max(CLT gain + |dx|, coherent gain + |built part|), the CLT gain fan_in/2 for the part independent of W and the coherent gain fan_in - fan_out/2 for the part built through W^T. It is an upper bound for any built part and attained by the canonical one, b = k W^T v (v fixed): `transpose_reuse_mixed` gives exactly E|z|^2 = k^4 m ((m + p - 2) s^4 + mu4) |v|^2 + k^2 s^2 p E|e|^2, whose first term is the coherent term (m^2/p) times the built part's second moment. The statement has instances with a built part that genuinely depends on W (`propagation_split_nonvacuous`: b = k W^T 1, e Gaussian, both nonzero, W not independent of b). Not covered here: the size of the built part (the engine derives it; it enters the proof as the hypothesis share), whether the rest of a TRAINED network's change is independent of W (it is only for changes not built through W^T: in the infinite-width limit the Z-dot term of a product W x is exactly the part of x built through W^T, `netsor_yang_zdot`, and the rest meets W only through Gram entries), and Gaussian entries (the operator-norm tail uses the Gaussian law).
+    Used by: rules.propagation_gain: the exponent of a fixed init weight W acting on a change of its input, from the part of the change built through W^T (the engine derives its size, `provenance.derive_propagation`, `Assumptions.propagation`); `Linear.delta`, `ShortConv.delta`.
+    Read by (generated): rules.propagation_gain. -/
+def propagation_split_identity : Prop :=
+  ∀ {Ω : Type} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    (m p : ℕ), 0 < m → 0 < p → ∀ (k : ℝ) (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
+    (∀ i j, Measurable (Z i j)) →
+    iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) →
+    (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) →
+    (∀ j, MemLp (b j) 2) → (∀ j, MemLp (e j) 2) →
+    IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) →
+    (∫ ω in Rules.Trained.OpEv Z, Ops.meanSquare p (Ops.linear k (fun i' j => Z i' j ω) (fun j => b j ω + e j ω))
+        ≤ 128 * k ^ 2 * (((m : ℝ) + (m : ℝ) ^ 2 / p) * ((∑ j, ∫ ω, (b j ω) ^ 2) / m))
+          + 2 * (k ^ 2 * ((m : ℝ) * ((∑ j, ∫ ω, (e j ω) ^ 2) / m)))) ∧
+    volume (Rules.Trained.OpEv Z)ᶜ ≤ ENNReal.ofReal ((9 * Real.exp (-8)) ^ (m + p))
+
+/-- Exponent reading of `propagation_split_identity` (coefficients generated from the engine). -/
+def propagation_split_scaling : Prop :=
+  ∀ (N κ σ fi fo ε ς : ℝ), 1 ≤ N → 1 ≤ N ^ fi → 1 ≤ N ^ fo → ς ≤ 0 →
+    (N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ + (1 : ℝ) * ς)) ^ 2
+        + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2
+      ≤ (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
+          + 2 * (N ^ fi * (N ^ ε) ^ 2)) ∧
+    (N ^ κ) ^ 2 * (N ^ σ) ^ 2 * (128 * (N ^ fi * N ^ fi / N ^ fo + N ^ fi) * (N ^ (ε + ς)) ^ 2
+          + 2 * (N ^ fi * (N ^ ε) ^ 2))
+      ≤ 130 * ((N ^ ((1 : ℝ) * σ + (1 : ℝ) * fi + ((-1 : ℝ) / 2) * fo + (1 : ℝ) * ε + (1 : ℝ) * κ
+            + (1 : ℝ) * ς)) ^ 2
+        + (N ^ ((1 : ℝ) * σ + ((1 : ℝ) / 2) * fi + (1 : ℝ) * ε + (1 : ℝ) * κ)) ^ 2)
+
+/-- For every sizes m, p >= 1 and every k != 0 there is a probability space with a p x m matrix Z of independent N(0, 1) entries, b = k Z^T 1 (b_j = k sum_i Z_ij: built from W^T, so NOT independent of Z: E[Z_0j b_j] = k != 0) and e a vector of independent N(0, 1) entries independent of Z, satisfying every hypothesis of `propagation_split`, with E b_j^2 = k^2 p and E e_j^2 = 1 both nonzero: the split is not degenerate (neither part zero, the built part dependent on W). The `Ops.linear` output's exact second moment for such b is `transpose_reuse_mixed`'s; this claim is only that the hypotheses are met.
+    Used by: `propagation_split`: its hypotheses are satisfiable by a built part that depends on W. -/
+def propagation_split_nonvacuous_identity : Prop :=
+  ∀ (m p : ℕ), 0 < m → 0 < p → ∀ k : ℝ, k ≠ 0 → ∃ (Ω : Type) (_ : MeasureSpace Ω) (_ : IsProbabilityMeasure (volume : Measure Ω))
+      (Z : Fin p → Fin m → Ω → ℝ) (b e : Fin m → Ω → ℝ),
+    (∀ i j, Measurable (Z i j)) ∧ iIndepFun (fun q : Fin p × Fin m => Z q.1 q.2) ∧
+    (∀ i j, HasLaw (Z i j) (gaussianReal 0 1)) ∧ (∀ j, MemLp (b j) 2) ∧ (∀ j, MemLp (e j) 2) ∧
+    IndepFun (fun ω (q : Fin p × Fin m) => Z q.1 q.2 ω) (fun ω j => e j ω) ∧
+    (∀ j, ∫ ω, (b j ω) ^ 2 = k ^ 2 * p) ∧ (∀ j, ∫ ω, (e j ω) ^ 2 = 1) ∧
+    (∀ j (i : Fin p), ¬ IndepFun (Z i j) (b j))
+
+/-- The limit (one dimension class, square matrices) of a NETSOR⊤+ program, instruction k and the earlier uses t of the class opposite to k (the transposed uses, for a forward k). The coherent part of W x (x the input of k) is Σ_t c*_tk dir_t with c*_tk = `zdotC` = E[ξ_t res_k(ξ)] (`zdotStar_eq_cov`: the coefficient of the input's Gram-Schmidt residual along the Gaussian ξ_t of the use t, i.e. the coefficients of the L²-projection of res_k on the span of the opposite class's Gaussians: the part of the input built through W^T). (1) Bessel: Σ_t (c*_tk)² <= E res_k² (= L*_kk², `pivot_sq_eq`): the built part is never larger than the input's innovation, whatever its dependence on W (φ jointly pseudo-Lipschitz; no nondegeneracy). (2) GIA: when every φ is differentiable and res_k does not depend on ξ_t, c*_tk = 0 (`zdotGM_eq_zero_of_indep`): a change independent of the earlier transposed uses' Gaussians has nothing built through W^T, so W acts on it with the CLT gain alone (the engine's built share `none`, e.g. a stop-gradient input). Only ONE dimension class n (square matrices) and the limit: there the coherent and CLT gains coincide (fan_in = fan_out), so this theorem fixes the structure (built part = projection, size <= the input's, zero iff independent) but not the exponent claim for a rectangular W (claims.PROPAGATION_SPLIT, proved at finite width from the operator norm and independence); extending the master theorem to rectangular dimension classes (todo P0.7.2) would give the exponent claim from this theorem. The size of the built part of a TRAINED network's change is not computed here (the engine derives it from the gradient flow, `provenance.built_parts`).
+    Used by: `provenance.built_parts`: what the Z-dot theorem (`netsor_moment_zdot_stein`, `netsor_yang_zdot`) says about the part of an input built through W^T: its size is at most the input's, and it is zero for a change independent of the opposite class's Gaussians (the share `none`). -/
+def propagation_zdot_identity : Prop :=
+  ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+    (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ), Programs.GenX.JointPL φ → ∀ {K k : ℕ},
+    (∑ t ∈ Finset.univ.filter (fun t : Fin k => Programs.cls mat tr t = Programs.oppClass mat tr k),
+        (Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t) ^ 2
+      ≤ ∫ ξ, Programs.GenX.resStar mat tr σ φ ψ K k ξ * Programs.GenX.resStar mat tr σ φ ψ K k ξ ∂(Programs.stdPi k)) ∧
+    ((∀ a (v : Fin a → ℝ), Differentiable ℝ (φ a v)) → ∀ t (htk : t < k),
+      Programs.cls mat tr t = Programs.oppClass mat tr k →
+      (∀ ξ (x : ℝ), Programs.GenX.resStar mat tr σ φ ψ K k (Function.update ξ ⟨t, htk⟩ x)
+        = Programs.GenX.resStar mat tr σ φ ψ K k ξ) →
+      Programs.GenX.pg (Programs.GenX.thetaStarG mat tr σ φ ψ K (k + 1)) 2 k t = 0)
+
+/-- For any exponent vectors fi (fan-in) and fo (fan-out) and any share s (the exponent of the built part of the change relative to the change, or none: nothing is built through W): if the Lean model of `rules.propagation_gain` returns pg, then pg >= fi/2 on every axis, and, when the share is s, pg >= fi - fo/2 + s on every axis (it is their componentwise maximum; claims.PROPAGATION_SPLIT's two terms); with no built part pg = fi/2 exactly. With the whole change built (share 0: the operator-norm bound, `trained_opnorm_gain`) this is the old 'spectral' value max(fi/2, fi - fo/2), an upper bound for the action of the init matrix on every input change, for every shape. A share below 0 (only part of the change is built through W) lowers the coherent term by exactly that share: it is sound only if the built part's size is, which is the hypothesis `nodeHyp_linear_split` takes and the engine derives (`provenance.derive_propagation`); no share is claimed for a change in general.
+    Used by: `rules.propagation_gain`: the exponent the model returns dominates both terms of `propagation_split` (the CLT gain of the independent part and the coherent gain of the built part), for every fan-in, fan-out and share. -/
 def trained_propagation_gain_identity : Prop :=
-  ∀ (fi fo pg : Rules.Exp) (a : Rules.Assumptions), (a.deltaPropagation == "independent") = false →
-    Rules.propagationGain fi fo a = pure pg →
+  ∀ (fi fo pg : Rules.Exp) (s : Option Rules.Exp),
+    Rules.propagationGain fi fo s = pure pg →
     (∀ x, Rules.Exp.get (Rules.Exp.smul (1 / 2) fi) x ≤ Rules.Exp.get pg x) ∧
-    (∀ x, Rules.Exp.get (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) x ≤ Rules.Exp.get pg x)
+    (∀ t, s = some t → ∀ x, Rules.Exp.get (Rules.Exp.add (Rules.Exp.sub fi (Rules.Exp.smul (1 / 2) fo)) t) x
+      ≤ Rules.Exp.get pg x) ∧
+    (s = none → pg = Rules.Exp.smul (1 / 2) fi)
 
 /-- On a probability space and an event E: (1) if P(E) > 0 the conditional measure P(. | E) is a probability measure; (2) for measurable E, E[f | E] = E[1_E f] / P(E): a bound on the truncated expectation E[1_E f] <= B is a conditional bound B / P(E); (3) for f >= 0, E[1_E f] <= B and P(E^c) <= delta < 1 give E[f | E] <= B / (1 - delta); (4) (Markov with truncation) a quantity f that agrees with a nonnegative integrable g on E, with E[g] <= B (B > 0), has P(f >= t B) <= 1/t + P(E^c). So the conclusions hold with probability >= 1 - 1/t - P(E^c) on the unconditioned space.
     Used by: reading `rule_model_mlp2_trained_gaussian`'s bounds on the event E as conditional expectations and as in-probability bounds on the unconditioned space. -/
