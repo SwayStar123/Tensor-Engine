@@ -133,7 +133,7 @@ class Contract(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import StepRule
+        from ..step_constants import StepRule, wishart_inv_width
         from ..use_kernels import Uses, equicorrelated
         f = sc.ctx.factor(op)
         # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
@@ -146,9 +146,12 @@ class Contract(Primitive):
         # Sum_s dk_s = f Sum_t (Sum_s dS_ts) q_t = 0, i.e. pair correlation -1 / (T - 1) between two keys' gradients
         summed_to_zero = Uses(equicorrelated(t, -1.0 / (t - 1) if t > 1 else 0.0), 0.0)
 
+        over = sc.ctx.numel(op.attrs["over"])
+
         def passed(g, other, uses):
+            # the other operand acts as a random map whose fan-in is the contracted dims (the Jacobian's anisotropy)
             return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean, rho_across=uses.across,
-                           uses=uses, mixed=True, rows_sum_zero=False)
+                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, over))
         return StepRule(lambda g: (passed(g, b, independent), passed(g, a, summed_to_zero if g.rows_sum_zero else independent)))
 
     def limit(self, op, model, xs, layer, name):

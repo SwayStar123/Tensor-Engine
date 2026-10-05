@@ -330,8 +330,43 @@ STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
 """,
 )
 
+def wishart_inv_width(w: float, fan_in: float) -> float:
+    """The Jacobian anisotropy after one more independent Gaussian map of fan-in n: the claim's identity gives
+    V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n, i.e. with V tr(H^2) / tr(H)^2 = 1 + (V + 1) w,
+    w' = w (1 + 1/n) + 1/n (exactly, as a ratio of the expectations)."""
+    return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
+
+
+READOUT_COHERENCE = ConstClaim(
+    name="readout_coherence",
+    used_by=_USED_BY_SIDE + ": the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), "
+            "which multiplies the coherent part of a step's function-space change (`StepConstants.function_space`)",
+    statement=("The second moments of a Gaussian random map composed after a fixed Jacobian. Let W be p x n with independent "
+               "standard Gaussian entries (columns W_a, a < n, independent standard Gaussian vectors) and A a fixed symmetric "
+               "p x p matrix (A = J^T J for the Jacobian J from the map's output to the logits). Then B = W^T A W has exactly "
+               "E tr(B) = n tr(A) and E tr(B^2) = n (n + 1) tr(A^2) + n tr(A)^2 (the columns' quadratic forms: "
+               "E (W_a^T A W_a)^2 = tr(A)^2 + 2 tr(A^2) for a Gaussian vector, E (W_a^T A W_b)^2 = tr(A^2) for two independent "
+               "ones). Consequence used by the engine (ratio of expectations, not a Lean theorem): the Gram matrix H' = J W W^T J^T "
+               "of the composed Jacobian has V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n; starting from the "
+               "logits (H = I: 1), a readout of fan-in d gives 1 + (V + 1) / d, and every further independent map of fan-in n "
+               "adds (V + 1) / n up to the factor (1 + 1/n) (`wishart_inv_width`). The coherent part of a step's change of the "
+               "logits is H l, not l, so its energy is the aligned energy times this moment: 1 + (V + 1) / d = 5 for a width-64 "
+               "readout of 256 logits. Approximations: the maps independent of each other and Gaussian (the Tensor Programs "
+               "init), elementwise derivative modulations between them not counted, paths that merge sharing their readout "
+               "(their anisotropies averaged by energy, `step_constants._total`)."),
+    terms=(),
+    formula=wishart_inv_width,
+    lean_identity=PROBABILITY + """
+  {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →
+  ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) →
+  (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧
+  (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
+    = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
+""",
+)
+
 CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,
-          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT)
+          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE)
 
 # further Lean theorems whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = ()

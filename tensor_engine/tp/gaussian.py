@@ -129,6 +129,9 @@ class _Basis:
         w, v = torch.linalg.eigh((residual + residual.T) / 2)
         scale = max(float(torch.diagonal(x.T @ x).max()) / x.shape[0], 1e-300)
         keep = w > tol * scale
+        room = self.cols.data.shape[0] - self.size            # a basis of n-dim vectors has at most n directions
+        if int(keep.sum()) > room:                            # (the zeroed odd moments can leave spurious residuals)
+            keep = keep & (w >= torch.sort(w, descending=True).values[max(room, 1) - 1]) if room > 0 else keep & False
         if not bool(keep.any()):
             return v[:, :0]
         u = v[:, keep]

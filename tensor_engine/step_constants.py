@@ -54,9 +54,9 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
-from .use_kernels import Coherence, Uses, coherence, draw, equicorrelated, indicator_uses, mean_offdiagonal
+from .use_kernels import Coherence, Uses, coherence, dense, draw, equicorrelated, indicator_uses, mean_offdiagonal
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
-                     MUON_RANK_CAP, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
+                     MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 
 
 def sign_mean() -> float:
@@ -89,6 +89,9 @@ class Stat:
     # the path from the logits passed through a random linear map (False: the tensor IS the logits up to additive terms)
     share: float = 1.0
     mixed: bool = False
+    # backward signals only: Sum over the random linear maps between this tensor and the logits of 1 / (their fan-in), composed
+    # as Wishart matrices (`logit_moment`): how far the Gram matrix of the Jacobian to the logits is from isotropic
+    inv_width: float = 0.0
     rows_sum_zero: bool = False         # a gradient on softmax scores: its rows sum to zero along the keys (shift invariance)
     gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
@@ -117,10 +120,26 @@ def scaled(stat: Stat, factor: float) -> Stat:
     return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs)
 
 
-def mixed_gaussian(g: Stat, ms: float) -> Stat:
+def mixed_gaussian(g: Stat, ms: float, fan_in: float | None = None) -> Stat:
     """The gradient after a random linear map (a sum over many independent terms): Gaussian of mean square ``ms``, the
-    correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian."""
-    return replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
+    correlations of the uses kept (the same matrix acts on every use), and now a random Jacobian. ``fan_in``: the map's
+    input size, which it adds to the Jacobian's anisotropy (`inv_width`, the recursion of claim `readout_coherence`)."""
+    out = replace(g, rms=math.sqrt(max(ms, 0.0)), abs_mean=None, kurt=3.0, mixed=True)
+    return out if fan_in is None else replace(out, inv_width=wishart_inv_width(g.inv_width, fan_in))
+
+
+def wishart_inv_width(w: float, fan_in: float) -> float:
+    """The anisotropy after one more random map of fan-in n (claim `readout_coherence`): with the Gram matrix H of the Jacobian
+    to V logits at normalised second moment V tr(H^2) / tr(H)^2 = 1 + (V + 1) w, a Gaussian map of fan-in n gives
+    1 + (V + 1) w' with w' = w (1 + 1/n) + 1/n."""
+    return READOUT_COHERENCE.formula(w, fan_in)
+
+
+def logit_moment(stat: Stat, classes: int) -> float:
+    """The normalised second moment V tr(H^2) / tr(H)^2 of the Gram matrix H of a backward signal's Jacobian to the V logits
+    (claim `readout_coherence`; 1 when the Jacobian is isotropic): the factor by which the part of a step's logit change that
+    is coherent through that Jacobian exceeds its projection on the loss gradient."""
+    return 1.0 + (classes + 1) * stat.inv_width
 
 
 def product_stat(sc: "StepContext", g: Stat, x: Stat, count: float = 1.0) -> Stat:
@@ -362,11 +381,9 @@ class StepResponse:
     and ``fro`` = ||T(G)||_F."""
     gain: float
     fro: float
-    spike: float = 1.0                  # a spectral step: the share of the gain from the gradient's top singular direction
-
-    def __post_init__(self):
-        if not 0.0 <= self.spike <= 1.0 + 1e-12:
-            raise ValueError(f"StepResponse spike {self.spike}: a share in [0, 1]")
+    # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
+    # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
+    shared: float | None = None
 
 
 @dataclass(frozen=True)
@@ -452,6 +469,16 @@ def ns_iterate(steps: int, t: float) -> float:
     return t
 
 
+def ns_derivative(steps: int, t: float) -> float:
+    """d p^steps(t) / dt for Muon's executed quintic (chain rule through the iterates)."""
+    a, b, c = (float(STEP_FIRST_ORDER_GAIN.value(name)) for name in ("ns_a", "ns_b", "ns_c"))
+    d = 1.0
+    for _ in range(steps):
+        d *= a + 3 * b * t ** 2 + 5 * c * t ** 4
+        t = a * t + b * t ** 3 + c * t ** 5
+    return d
+
+
 def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     """The relative eigenvalues (mean 1) of the covariance of ``stat``'s ``n`` feature coordinates: the probe's measured
     spectrum when it has one for this many features, else flat (independent coordinates)."""
@@ -462,6 +489,29 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
     return s / s.mean() if s.mean() > 0 else np.ones(n)
 
 
+def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
+    """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses'
+    correlations are drawn (signals rows x K and inputs cols x K), else (G, None)."""
+    k, m = int(round(law.uses)), law.rows
+    coh = law.coherence
+    if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
+        cols = [c for c in law.columns for _ in range(int(round(c.count * c.active)))]
+        if not cols:
+            return None, None
+        scale = np.sqrt(np.array([c.energy / c.active for c in cols]))
+        return rng.standard_normal((m, len(cols))) * scale, None
+    if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k and k <= 4096:
+        # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
+        # part shared by all uses is a spike above the bulk
+        return (draw(coh.signals, coh.batch, m, rng, _spectrum(law.delta, m)),
+                draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))))
+    if k > 8 * max(m, int(law.cols)):                    # many uses: the sum is an i.i.d. Gaussian matrix
+        g = rng.standard_normal((m, int(law.cols)))
+        return g * np.sqrt(np.outer(_spectrum(law.delta, m), _spectrum(law.x, int(law.cols)))), None
+    return ((rng.standard_normal((m, k)) * np.sqrt(_spectrum(law.delta, m))[:, None]) @ (
+        rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None]).T), None
+
+
 def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
     """The singular values of the summed gradient of K uses and its Frobenius norm: those of one fixed-seed draw from the
     assumed ensemble, G = k Delta X^T with Delta (rows x K) i.i.d. N(0, sigma^2) and X (cols x K) i.i.d. with the input's RMS
@@ -469,30 +519,64 @@ def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
     Delta, `assumptions.SpectralProbe`, colour the rows), rescaled to the predicted ||G||_F (random matrix theory: the draw's
     spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved). A spectral transform's first step is a function
     of it."""
-    k, m = int(round(law.uses)), law.rows
-    rng = np.random.default_rng(0)
     frob = math.sqrt(law.grad_f2())
-    coh = law.coherence
-    if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
-        cols = [c for c in law.columns for _ in range(int(round(c.count * c.active)))]
-        if not cols:
-            return np.zeros(0), 0.0
-        scale = np.sqrt(np.array([c.energy / c.active for c in cols]))
-        g = rng.standard_normal((m, len(cols))) * scale
-    elif coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k and k <= 4096:
-        # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
-        # part shared by all uses is a spike above the bulk
-        g = (draw(coh.signals, coh.batch, m, rng, _spectrum(law.delta, m))
-             @ draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))).T)
-    elif k > 8 * max(m, int(law.cols)):                  # many uses: the sum is an i.i.d. Gaussian matrix
-        g = rng.standard_normal((m, int(law.cols)))
-        if law.x is not None:
-            g = g * np.sqrt(np.outer(_spectrum(law.delta, m), _spectrum(law.x, int(law.cols))))
-    else:
-        g = (rng.standard_normal((m, k)) * np.sqrt(_spectrum(law.delta, m))[:, None]) @ (
-            rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None]).T
-    s = np.linalg.svd(g, compute_uv=False)
+    a, b = _gradient_draw(law, np.random.default_rng(0))
+    if a is None:
+        return np.zeros(0), 0.0
+    s = np.linalg.svd(a if b is None else a @ b.T, compute_uv=False)
     return s * (frob / np.linalg.norm(s)), frob
+
+
+def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bool) -> tuple[np.ndarray, np.ndarray]:
+    """The partial divergence of a spectral map F(G) = U f(S) V^T (with ``normalised``, f(S / ||G||_F), as Newton-Schulz
+    after its normalisation): the n x n matrix D_jl = Sum_i dF_ij / dG_il, which Stein's lemma turns into the part of a step's
+    output coherent with its own backward signals (`stein_shared`). It is diagonal in G's right singular basis, D = V diag(c)
+    V^T, by the Daleckii-Krein derivative of a singular value function: for k <= r = min(m, n),
+    c_k = f'(s_k) + Sum_{l != k} (s_l f(s_l) - s_k f(s_k)) / (s_l^2 - s_k^2) + (m - r) f(s_k) / s_k, and c_k = Sum_l f(s_l) / s_l
+    for the n - r null directions of a wide G; the normalisation adds -t_k^2 f'(t_k) / ||G||_F with t = s / ||G||_F (and f'
+    is taken in t). Checked against autograd of the executed `newton_schulz.orthogonalise` (tests). Returns (V, c)."""
+    m, n = g.shape
+    _, s, vt = np.linalg.svd(g, full_matrices=True)
+    r = min(m, n)
+    s = s[:r]
+    norm = float(np.linalg.norm(s)) if normalised else 1.0
+    t = s / norm
+    fs, dfs = f(t), df(t) / norm                  # f and its derivative in s
+    sf = s * fs
+    c = np.zeros(n)
+    tiny = 1e-300
+    for k in range(r):
+        den = s ** 2 - s[k] ** 2
+        others = np.arange(r) != k
+        safe = np.where(np.abs(den[others]) > tiny, den[others], tiny)
+        c[k] = dfs[k] + np.sum((sf[others] - sf[k]) / safe) + (m - r) * fs[k] / max(s[k], tiny)
+        if normalised:
+            c[k] -= t[k] ** 2 * df(t[k:k + 1])[0] / norm
+    if n > r:
+        c[r:] = np.sum(fs / np.maximum(s, tiny))
+    return vt.T, c
+
+
+def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool) -> float | None:
+    """The coherence ratio R = K tr((S_D M)^2) / tr(S_D M)^2 of a spectral step's uses (as `use_kernels.Coherence.shared`, with
+    the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial divergence, `spectral_divergence`): by Stein's
+    lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u) times the Jacobian of use u
+    applied to its loss gradient (the derivative of the step with respect to the backward signal of use u), so the uses'
+    coherent change of the logits weights each pair by x_q^T D x_u instead of the entrywise steps' x_q . x_u. An orthogonalising
+    map has a small divergence along the gradient's strong singular directions (D ~ f / s there), so a direction all uses
+    share is suppressed. Computed on one fixed-seed draw of the gradient's ensemble (the one `gradient_spectrum` uses); None
+    where the uses' correlations are not drawn (the law's own R applies)."""
+    coh = law.coherence
+    a, b = _gradient_draw(law, np.random.default_rng(0))
+    if b is None or coh is None:
+        return None
+    v, c = spectral_divergence(a @ b.T, f, df, normalised)
+    xv = v.T @ b
+    s_d = xv.T @ (c[:, None] * xv)
+    gram = law.delta.gram if law.delta.gram is not None else coh.signals
+    sm = s_d @ dense(gram, coh.batch)
+    tr = float(np.trace(sm))
+    return max(float(law.uses * np.trace(sm @ sm) / tr ** 2), 1.0) if tr > 0 else None
 
 
 def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
@@ -503,7 +587,9 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     s, frob = gradient_spectrum(law)
     p = np.array([ns_iterate(steps, float(t)) for t in s / frob]) if frob > 0 else np.zeros(0)
     gain = float(np.sum(s * p))
-    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), float(s[0] * p[0]) / gain if gain > 0 else 1.0)
+    shared = stein_shared(law, lambda t: np.array([ns_iterate(steps, float(x)) for x in t]),
+                          lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True)
+    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared)
 
 
 def _rank_cap_constants() -> tuple[Fraction, Fraction, Fraction]:
@@ -534,8 +620,11 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the spectrum of `gradient_spectrum`;
     the singular directions the gradient does not have stay zero."""
     s, _ = gradient_spectrum(law)
+    s = s[s > 1e-12 * s.max()] if s.size else s
     gain = float(np.sum(s ** (1 + power)))
-    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), float(s[0] ** (1 + power)) / gain if gain > 0 else 1.0)
+    shared = stein_shared(law, lambda t: np.maximum(t, 1e-300) ** power,
+                          lambda t: power * np.maximum(t, 1e-300) ** (power - 1), normalised=False)
+    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared)
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
@@ -559,6 +648,7 @@ class ParamStep:
     share: float = 1.0                  # correlation between two uses' Jacobians to the logits (`Stat.share`)
     coherence: Coherence | None = None
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
+    logit_moment: float = 1.0           # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
 
     @property
     def coupling(self) -> float:
@@ -573,17 +663,19 @@ class ParamStep:
 
     @property
     def coherent_amplitude(self) -> float:
-        """The factor of the aligned amplitude in the coherent energy: sqrt(shared_factor) for a step whose aligned part is spread
-        over all its entries (sign, SGD); for a spectral step only the top singular direction (the part of G the uses share,
-        ``response.spike`` of the gain) adds coherently across uses, the rest enters through `coupling`."""
-        root = math.sqrt(self.shared_factor)
-        return self.response.spike * root + (1.0 - self.response.spike) if self.spectral else root
+        """The factor of the aligned amplitude in the coherent energy across uses, sqrt(shared_factor): the same for every
+        transform (Stein's lemma: the coherent mean of any step is its derivative with respect to the backward signals, so an
+        entrywise step weights the uses' pairs by x_q . x_u and a spectral step by x_q^T D x_u, `stein_shared`)."""
+        return math.sqrt(self.shared_factor)
 
     @property
     def shared_factor(self) -> float:
         """The coherent function-space energy over the aligned energy: 1 + share^2 (R - 1) with R = K tr((S Gamma)^2) /
-        tr(S Gamma)^2 (`use_kernels.Coherence.shared`): the step's change of the logits adds across uses through the Jacobian
-        they share (claim `step_function_space_coherent`); 1 for uncorrelated uses or independent Jacobians."""
+        tr(S Gamma)^2 (`use_kernels.Coherence.shared`; for a spectral step the divergence-weighted R of its response,
+        `stein_shared`): the step's change of the logits adds across uses through the Jacobian they share (claim
+        `step_function_space_coherent`); 1 for uncorrelated uses or independent Jacobians."""
+        if self.response.shared is not None:
+            return STEP_FUNCTION_SPACE_COHERENT.formula(self.response.shared, self.share)
         return shared_factor(self.coherence, self.share)
 
     @property
@@ -661,9 +753,17 @@ class StepConstants:
         grad_sq = k * v * self.loss_gradient_ms                          # ||dL/df||^2 over the batch
         aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
         # the coherent part: parameters with a random Jacobian add their aligned changes and the parts shared by all uses
-        # (aligned energy x shared_factor); a readout's (Jacobian = identity) is inside its incoherent term
-        coherent = sum(p.gain * p.coherent_amplitude for p in params if p.mixed) ** 2 / grad_sq if grad_sq else 0.0
-        total = coherent + k * sum(p.incoherent(v) * (p.coupling if p.spectral else 1.0) for p in params)
+        # (aligned energy x shared_factor), along H l rather than l itself: H, the Gram matrix of the Jacobian to the logits,
+        # is the readout's (shared by every such parameter), anisotropic when it is narrower than the logits, which multiplies
+        # the coherent energy by its normalised second moment (`logit_moment`, claim `readout_coherence`); a readout's
+        # (Jacobian = identity) is inside its incoherent term. Each parameter's incoherent term already holds the fluctuation
+        # of its own Jacobian around the coherent part, as for an isotropic V x rows Jacobian ((V + 1) / rows times the
+        # coherent energy, the same claim): replaced by the shared one, so it is taken out
+        amplitude = [p.gain * p.coherent_amplitude / math.sqrt(grad_sq) if (p.mixed and grad_sq) else 0.0 for p in params]
+        coherent = sum(a * math.sqrt(p.logit_moment) for a, p in zip(amplitude, params)) ** 2
+        own = [max(k * p.incoherent(v) * (p.coupling if p.spectral else 1.0) - a * a * (v + 1) / p.law.rows, 0.0)
+               for a, p in zip(amplitude, params)]
+        total = coherent + sum(own)
         rms_sq = total / (k * v)
         curvature = k * (1 - 1 / v) * rms_sq / self.batch if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
@@ -780,7 +880,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             jacobian = g.rms ** 2 / loss_unit if loss_unit else 0.0
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
-                                 transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral)
+                                 transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral,
+                                 logit_moment(g, classes) if g.mixed else 1.0)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data)
 
 
@@ -805,7 +906,9 @@ def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_pro
 
 def _total(parts: list[Stat]) -> Stat:
     """The gradient of a tensor read by several ops: independent paths add in mean square (a single path keeps its mean absolute
-    value, several are read as Gaussian); the use correlations and the Jacobian sharing are the energy-weighted means."""
+    value, several are read as Gaussian); the use correlations, the Jacobian sharing and its anisotropy are the energy-weighted
+    means (the paths end in the same readout, whose anisotropy they share: not that of independent Jacobians, which would
+    average out)."""
     if not parts:
         return Stat(0.0)
     if len(parts) == 1:
@@ -820,7 +923,8 @@ def _total(parts: list[Stat]) -> Stat:
         uses = Uses(sum(wi * p.uses.within for wi, p in zip(w, parts)), sum(wi * p.uses.across for wi, p in zip(w, parts)))
     return Stat(math.sqrt(total), sum(wi * p.rho for wi, p in zip(w, parts)), None, 3.0,
                 sum(wi * (p.rho if p.rho_across is None else p.rho_across) for wi, p in zip(w, parts)), uses,
-                sum(wi * p.share for wi, p in zip(w, parts)), any(p.mixed for p in parts))
+                sum(wi * p.share for wi, p in zip(w, parts)), any(p.mixed for p in parts),
+                sum(wi * p.inv_width for wi, p in zip(w, parts)))
 
 
 def _input_stat(t, sc) -> Stat:

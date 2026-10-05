@@ -496,6 +496,54 @@ class Horizon:
             total += float((ce * weights).sum()) if weights is not None else float(ce.mean()) / len(batches)
         return total
 
+    def finite(self, steps: int, lr: float, multipliers: dict, seed: int, ratio: float) -> float:
+        """The same run at finite width (`GraphModel` at width ratio ``ratio`` with `EngineOptimizer`, float64): the check of
+        the limit where it can be computed, and its stand-in where the particles of the limit cannot resolve every direction
+        the run creates (`tp_validity`)."""
+        torch.manual_seed(seed)
+        shape = Shape(self.base, _ratios_of({"width": ratio}), {})
+        model = GraphModel(self.graph, self.derivation, self.rules, shape).double()
+        groups = param_groups(model, 1.0, 1e-12, optimizer=self.optimizer)
+        cls_of = {n: c for c, names in self.groups.items() for n in names}
+        peak = [g["lr"] * lr * multipliers.get(cls_of.get(g["name"].rsplit("__", 1)[0]), 1.0) for g in groups]
+        opt = EngineOptimizer(groups, betas=(0.9, 0.99))
+        rng = torch.Generator().manual_seed(seed)
+        warmup = max(1, steps // 20)
+
+        def inputs(tokens):
+            out = {}
+            for t in self.graph.tensors.values():
+                if t.producer is None:
+                    enc = ENCODINGS[t.encoding]
+                    out[t.name] = enc.build(tokens if enc.from_ids else torch.zeros_like(tokens),
+                                            shape.size(self.graph, t.dims[0].name)).double()
+            return out
+        for t in range(steps):
+            for g, p in zip(opt.param_groups, peak):
+                g["lr"] = p * min(1.0, (t + 1) / warmup)
+            tokens, targets = self.data.sample(self.vocab, self.batch, self.positions, rng)
+            (logits,), _ = model(None, inputs=inputs(tokens))
+            loss = F.cross_entropy(logits.reshape(-1, self.vocab), targets.reshape(-1))
+            if not torch.isfinite(loss):
+                return float("inf")
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+        rows = torch.as_tensor(self.data.transitions, dtype=torch.float64)
+        if self.positions == 1:
+            batches, weights = [torch.arange(self.vocab).view(-1, 1)], torch.as_tensor(self.data.tokens).view(-1, 1)
+        else:
+            evaluate = torch.Generator().manual_seed(10_000 + seed)
+            batches = [self.data.sample(self.vocab, self.batch, self.positions, evaluate)[0] for _ in range(self.eval_batches)]
+            weights = None
+        total = 0.0
+        with torch.no_grad():
+            for tokens in batches:
+                (logits,), _ = model(None, inputs=inputs(tokens))
+                ce = -(rows[tokens] * torch.log_softmax(logits, -1)).sum(-1)
+                total += float((ce * weights).sum()) if weights is not None else float(ce.mean()) / len(batches)
+        return total if math.isfinite(total) else float("inf")
+
     def run(self, steps: int, lr: float, multipliers: dict, seed: int) -> float:
         """The held-out loss after ``steps`` updates at global base lr ``lr`` with per-class multipliers (inf if the run leaves
         the regime of bounded maps)."""
@@ -517,8 +565,17 @@ class Horizon:
                     h = m.hyper[name]
                     h.lr = Scalar(coef * min(1.0, (t + 1) / warmup), h.lr.exp)
                 tokens, targets = self.data.sample(self.vocab, self.batch, self.positions, rng)
-                m.forward(tokens, step=t)
-                m.backward(targets)
+                if self.positions == 1:          # one position: the batch is its counts of (token, target) pairs
+                    counts = torch.zeros(self.vocab, self.vocab, dtype=torch.float64)
+                    counts.index_put_((tokens.view(-1), targets.view(-1)), torch.ones(tokens.numel(), dtype=torch.float64),
+                                      accumulate=True)
+                    seen = counts.sum(1)
+                    rows = torch.nonzero(seen > 0).view(-1)
+                    m.forward(rows.view(-1, 1), step=t)
+                    m.backward((counts[rows] / seen[rows, None]).unsqueeze(1), (seen[rows] / tokens.numel()).view(-1, 1))
+                else:
+                    m.forward(tokens, step=t)
+                    m.backward(targets)
                 m.step(t + 1)
             losses = [self.population_loss(m, steps, seed)]
         except (Saturated, RuntimeError) as e:
@@ -531,7 +588,7 @@ class Horizon:
 
 
 def horizon_table(model: str, optimizer, vocab, seq, batch, horizons, seeds, global_grid, mults, virtual, sample,
-                  cache_path=None, workers=1):
+                  cache_path=None, workers=1, ratio=None):
     """Per horizon: the best global base lr in the limit (multipliers 1), then each class's best multiplier around it (the
     vertex of a parabola in log lr through the minimum and its neighbours, `lr_transfer.fit_optimum`), per seed. Runs are
     cached in ``cache_path`` (JSON lines), so an interrupted table resumes."""
@@ -548,10 +605,10 @@ def horizon_table(model: str, optimizer, vocab, seq, batch, horizons, seeds, glo
         if workers > 1 and len(todo) > 1:
             from concurrent.futures import ProcessPoolExecutor
             with ProcessPoolExecutor(workers, initializer=torch.set_num_threads, initargs=(1,)) as pool:
-                done = list(pool.map(_horizon_job, [(model, optimizer.name, vocab, seq, batch, virtual, sample, j)
+                done = list(pool.map(_horizon_job, [(model, optimizer.name, vocab, seq, batch, virtual, sample, ratio, j)
                                                     for j in todo]))
         else:
-            done = [setup.run(j[0], j[1], dict(j[2]), j[3]) for j in todo]
+            done = [_run(setup, ratio, j) for j in todo]
         for j, value in zip(todo, done):
             cache[j] = value
             if cache_path:
@@ -582,10 +639,14 @@ def horizon_table(model: str, optimizer, vocab, seq, batch, horizons, seeds, glo
     return out
 
 
+def _run(setup: Horizon, ratio, job) -> float:
+    steps, lr, mults, seed = job
+    return setup.run(steps, lr, dict(mults), seed) if ratio is None else setup.finite(steps, lr, dict(mults), seed, ratio)
+
+
 def _horizon_job(args):
-    model, opt_name, vocab, seq, batch, virtual, sample, (steps, lr, mults, seed) = args
-    setup = Horizon(model, OPTIMIZERS[opt_name], vocab, seq, batch, virtual, sample)
-    return setup.run(steps, lr, dict(mults), seed)
+    model, opt_name, vocab, seq, batch, virtual, sample, ratio, job = args
+    return _run(Horizon(model, OPTIMIZERS[opt_name], vocab, seq, batch, virtual, sample), ratio, job)
 
 
 def limit_optima(grid, loss):
@@ -645,6 +706,7 @@ def main():
     ap.add_argument("--sample", type=int, default=128)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--cache", default=None, help="horizon mode: JSON-lines cache of the runs")
+    ap.add_argument("--finite", type=float, default=None, help="horizon mode: run at finite width ratio instead of the limit")
     ap.add_argument("--threads", type=int, default=1, help="torch threads (small matrices: 1 avoids oversubscription)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
@@ -673,7 +735,7 @@ def main():
                                [int(h) for h in args.horizons.split(",")], args.seeds,
                                [2.0 ** float(k) for k in args.global_grid.split(",")],
                                [2.0 ** float(k) for k in args.mults.split(",")], args.virtual, args.sample, args.cache,
-                               args.workers)
+                               args.workers, args.finite)
     else:
         result = tp_limit_table(optimizer, [float(w) for w in args.ratios.split(",")], args.draws)
     if args.out:
