@@ -159,12 +159,14 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
     assert set(traced.graph.params) == {"weight"}
 
 
-@pytest.mark.parametrize("operation, dtype", [
-    ("ones_like", torch.bfloat16), ("ones_like", torch.float64),
-    ("softmax_dtype", torch.bfloat16), ("ones_buffer", torch.bfloat16),
-    ("to_int", torch.float32),
+@pytest.mark.parametrize("operation, dtype, reason", [
+    ("ones_like", torch.bfloat16, "not an elementwise map"),
+    ("ones_like", torch.float64, "not an elementwise map"),
+    ("softmax_dtype", torch.bfloat16, "not an elementwise map"),
+    ("ones_buffer", torch.bfloat16, "requires a fixed O\\(1\\) initial constant"),
+    ("to_int", torch.float32, "not an elementwise map"),
 ])
-def test_dtype_changing_noncasts_are_rejected(operation, dtype):
+def test_dtype_changing_noncasts_are_rejected(operation, dtype, reason):
     def build(width):
         model = ParameterOperation(width, operation, dtype=dtype)
         if operation == "ones_buffer":
@@ -172,7 +174,7 @@ def test_dtype_changing_noncasts_are_rejected(operation, dtype):
                 model.weight.normal_()
         return model
 
-    with pytest.raises(FrontendError, match="not an elementwise map|requires a fixed"):
+    with pytest.raises(FrontendError, match=reason):
         trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
 
 
@@ -183,6 +185,47 @@ def test_non_elementwise_or_singular_parameter_operations_are_rejected(operation
     with pytest.raises(FrontendError, match=rf"{expected}.*'weight'|'weight'.*{expected}"):
         trace(lambda width: ParameterOperation(width, operation),
               lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float64])
+def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
+    from tensor_engine.frontend import _Recorder
+
+    class CopyParameter(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.arange(1, width + 1, dtype=dtype))
+            self.register_buffer("buf", self.weight.detach().float().clone())
+
+        def forward(self, x):
+            w = self.buf.copy_(self.weight)
+            return x * w.to(torch.float64)
+
+    records = []
+    models = []
+    original_run = _Recorder.run
+
+    def record_run(recorder, *args, **kwargs):
+        result = original_run(recorder, *args, **kwargs)
+        snapshots = {name: value.detach().clone() for name, value in recorder.values.items()
+                     if isinstance(value, torch.Tensor)}
+        records.append((recorder.values, snapshots))
+        return result
+
+    def build(width):
+        model = CopyParameter(width)
+        models.append((model, model.buf.clone()))
+        return model
+
+    monkeypatch.setattr(_Recorder, "run", record_run)
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"})
+    assert not traced.constant_parameter_maps
+    assert len(records) == 2
+    for model, before in models:
+        assert torch.equal(model.buf, before)
+    for values, snapshots in records:
+        for name, before in snapshots.items():
+            assert torch.equal(values[name], before), name
 
 
 def test_parameter_probing_preserves_global_rng_state():

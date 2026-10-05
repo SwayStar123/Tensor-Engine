@@ -362,6 +362,8 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
             if arg.name == source_node.name:
                 return replacement
             value = record[arg.name]
+            if isinstance(value, torch.Tensor):
+                value = value.detach().clone()
             if not preserve_dtypes and isinstance(value, torch.Tensor) and value.is_floating_point():
                 return value.to(dtype=replacement.dtype)
             return value
