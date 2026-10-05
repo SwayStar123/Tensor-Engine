@@ -415,6 +415,10 @@ def BLOCK_MASTER_FREE : Claim :=
 def BLOCK_MASTER_PIECEWISE : Claim :=
   { name := "block_master_piecewise", terms := [], constants := [] }
 
+/-- `block_master_stat_piecewise` -/
+def BLOCK_MASTER_STAT_PIECEWISE : Claim :=
+  { name := "block_master_stat_piecewise", terms := [], constants := [] }
+
 /-- `block_master_theorem` -/
 def BLOCK_MASTER_THEOREM : Claim :=
   { name := "block_master_theorem", terms := [], constants := [] }

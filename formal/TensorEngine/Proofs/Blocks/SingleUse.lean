@@ -18,11 +18,10 @@ open Limits (PseudoLipschitz)
 
 variable {D : ℕ} (S : Spec D)
 
-/-- Labels injective on all channel pairs (as `Spec.mk'`), forward uses only, and the block instructions before the
-    horizon K use pairwise distinct matrices. -/
+/-- Labels injective on all channel pairs (as `Spec.mk'`), and the block instructions before the horizon K use pairwise
+    distinct matrices (each in one orientation, forward or transposed). -/
 structure SingleUse (K : ℕ) : Prop where
   lab : ∀ w w' a a' b b', S.lab w a b = S.lab w' a' b' → w = w' ∧ a = a' ∧ b = b'
-  fwd : ∀ k, S.tr k = false
   mat : ∀ k k', k < k' → k' < K → S.mat k ≠ S.mat k'
 
 variable {S}
@@ -33,7 +32,6 @@ lemma SingleUse.eMat_ne {K : ℕ} (h : SingleUse S K) {a b : ℕ} (hab : a < b) 
   intro heq
   have hDD := Nat.mul_pos S.hD S.hD
   unfold eMat at heq
-  simp only [h.fwd, Bool.false_eq_true, if_false] at heq
   obtain ⟨hw, h1, h2⟩ := h.lab _ _ _ _ _ _ heq
   have hkb : b / (D * D) < K := by rw [Nat.div_lt_iff_lt_mul hDD]; exact hb
   have hk : a / (D * D) = b / (D * D) := by
@@ -41,7 +39,13 @@ lemma SingleUse.eMat_ne {K : ℕ} (h : SingleUse S K) {a b : ℕ} (hab : a < b) 
     rcases lt_or_gt_of_ne hne with hlt | hlt
     · exact h.mat _ _ hlt hkb hw
     · exact h.mat _ _ hlt (lt_of_le_of_lt (Nat.div_le_div_right hab.le) hkb) hw.symm
-  have hsub : S.sub a = S.sub b := Prod.ext h1 h2
+  have hsub : S.sub a = S.sub b := by
+    rw [hk] at h1 h2
+    by_cases ht : S.tr (b / (D * D))
+    · simp only [ht, if_true] at h1 h2
+      exact Prod.ext h2 h1
+    · simp only [ht, Bool.false_eq_true, if_false] at h1 h2
+      exact Prod.ext h1 h2
   have hmod : a % (D * D) = b % (D * D) := by
     have := congrArg (fun p => finProdFinEquiv p) hsub
     simp only [Spec.sub, Equiv.apply_symm_apply, Fin.mk.injEq] at this
@@ -92,12 +96,11 @@ theorem zG_singleUse {K : ℕ} (h : SingleUse S K) (hΨ : ∀ k m u, S.Ψ k m u 
   · refine ⟨by rw [bell_eq]; exact Real.sqrt_nonneg _, ?_⟩
     rw [bell_eq, Real.sq_sqrt (integral_nonneg fun ξ => sq_nonneg _)]
   · exfalso
-    have hf := h.fwd
-    unfold cls oppClass at ht
-    simp only [eTr, hf, Bool.false_eq_true, if_false] at ht
-    have := congrArg Fin.val ht
-    simp [bClass] at this
-    omega
+    have hm : eMat S t = eMat S k := by
+      have := congrArg Fin.val ht
+      apply Fin.ext
+      cases h1 : eTr S t <;> cases h2 : eTr S k <;> simp [cls, oppClass, fClass, bClass, h1, h2] at this <;> omega
+    exact h.eMat_ne t.isLt (by omega) hm
 
 /-- The limit block rows of a single-use program without moments: channel a of row t is
     Σ_b ℓ_(t D² + b + D a) ξ_(t D² + b + D a). -/

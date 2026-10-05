@@ -118,7 +118,6 @@ lemma moeTop_singleUse : SingleUse (moeTopSpec ds df N kk h act hds) 4 where
     have h1 := finProdFinEquiv.injective hl
     have h2 := finProdFinEquiv.injective (Prod.mk.inj h1).1
     exact ⟨(Prod.mk.inj h2).1, (Prod.mk.inj h2).2, (Prod.mk.inj h1).2⟩
-  fwd := fun _ => rfl
   mat := by
     intro k k' hkk hk' heq
     have := congrArg Fin.val heq

@@ -20,6 +20,7 @@ import TensorEngine.Proofs.Blocks.RandOut
 import TensorEngine.Proofs.Blocks.GqaG
 import TensorEngine.Proofs.Blocks.MoeShared
 import TensorEngine.Proofs.Blocks.MoeWit
+import TensorEngine.Proofs.Blocks.StatPw
 
 open MeasureTheory ProbabilityTheory
 
@@ -413,7 +414,7 @@ def block_master_piecewise_identity : Prop :=
               - ∫ ξ, f.eval (Blocks.flatB (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D)))|})
           Filter.atTop (nhds 0))
 
-/-- Single-use block programs (`Blocks.SingleUse S K`: labels injective on all channel pairs as `Spec.mk'`, forward uses only, block instructions before the horizon K use pairwise distinct matrices; a layer's forward pass with distinct weights at init) without moments (Ψ = 0). (1) The embedded program uses no square matrix twice before K D², so it is rank stable with no hypothesis (`Blocks.singleUse_rankStable`). (2) Its limit row map is DIAGONAL (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c = `Blocks.bell S c` = √(E (σ_c φ_c(0; ℓ_0 ξ_0, ..., ℓ_(c-1) ξ_(c-1)))²), defined by recursion on c, for ANY nonlinearities (piecewise ones included; the statement is about the limit parameters). (3) No ties in a diagonal limit row (`Blocks.diag_noTie`): two channels e' ≠ e of block row t differ by an affine function of the coordinate t D² + D e' with slope ℓ_(t D² + D e'), so if that ℓ is nonzero they tie with probability 0 (Fubini along that coordinate).
+/-- Single-use block programs (`Blocks.SingleUse S K`: labels injective on all channel pairs as `Spec.mk'`, block instructions before the horizon K use pairwise distinct matrices, each in one orientation, forward or transposed; a layer's forward pass with distinct weights at init, plus readout adjoints Wᵀ r) without moments (Ψ = 0). (1) The embedded program uses no square matrix twice before K D², so it is rank stable with no hypothesis (`Blocks.singleUse_rankStable`). (2) Its limit row map is DIAGONAL (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c = `Blocks.bell S c` = √(E (σ_c φ_c(0; ℓ_0 ξ_0, ..., ℓ_(c-1) ξ_(c-1)))²), defined by recursion on c, for ANY nonlinearities (piecewise ones included; the statement is about the limit parameters). (3) No ties in a diagonal limit row (`Blocks.diag_noTie`): two channels e' ≠ e of block row t differ by an affine function of the coordinate t D² + D e' with slope ℓ_(t D² + D e'), so if that ℓ is nonzero they tie with probability 0 (Fubini along that coordinate).
     Used by: the hypotheses of `block_master_piecewise` for forward passes with distinct weights (`block_moe_topk`, `block_moe_expert_witness`): rank stability and the explicit limit row map. -/
 def block_single_use_identity : Prop :=
   (∀ {D : ℕ} (S : Blocks.Spec D) (K : ℕ), Blocks.SingleUse S K → (∀ k m u, S.Ψ k m u = 0) →
@@ -499,5 +500,18 @@ def block_moe_expert_witness_identity : Prop :=
           - Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)|})
         Filter.atTop (nhds 0)) ∧
     0 < Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)
+
+/-- Piecewise statistics that read moments, with MOMENT-DEPENDENT kinks (round 4). Block program with piecewise nonlinearities (`Blocks.BlockPW`), rank stable embedded program, block-level kinks without atoms (`Blocks.BlockKinksOK`). Moments: measurable functions Mm m of the K block rows (e.g. block averages of earlier statistics) that converge in probability to μ*. Fh: a well-formed piecewise expression of the joint vector (moments, block rows) (`Blocks.joint`) whose kinks have no atom at (μ*, blockZ) under the limit law. Then the block average of Fh at the executed moments converges in probability to E Fh(μ*, blockZ). Proof: exact resampling of the executed rows (`Blocks.dense_rows_law`), the joint parameter (θ̂, moments) → (θ*, μ*) (`thetaHatPW_cvp`, the moment hypothesis transported by the same resampling), local regularity of the statistic in the joint parameter (`NonSmooth.LocReg.eval`, `locReg_stGM`), the LLN with a random parameter (`NonSmooth.lln_param_reg`). Convergence in probability, no rate.
+    Used by: statistics of trained states whose kinks move with the moments (a top-k selection of logits moved by a moment-dependent training step; a threshold given by a converging statistic); extends `block_master_piecewise`. -/
+def block_master_stat_piecewise_identity : Prop :=
+  ∀ {D : ℕ} (S : Blocks.Spec D) (P : Blocks.BlockPW S) (K N : ℕ),
+    Programs.GenX.RankStableG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) →
+    Blocks.BlockKinksOK P K →
+    ∀ (Fh : Programs.GenX.NonSmooth.PExpr (N + K * D)), Fh.WF → ∀ (μs : Fin N → ℝ),
+    Fh.NoKinkAtom (Programs.stdPi (K * (D * D))) (fun ξ => Blocks.joint μs (Blocks.blockZ S K ξ)) →
+    ∀ (Mm : ∀ m, (Fin m → Fin K → Fin D → ℝ) → Fin N → ℝ), (∀ m, Measurable (Mm m)) →
+    (∀ i, Blocks.BCvP S (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
+    Blocks.BCvP S (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
+      (∫ ξ, Fh.eval (Blocks.joint μs (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D))))
 
 end TensorEngine

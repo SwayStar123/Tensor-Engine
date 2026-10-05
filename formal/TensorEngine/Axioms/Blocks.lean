@@ -42,6 +42,7 @@ namespace TensorEngine
 #print axioms block_moe_topk_witness_identity_holds
 #print axioms block_moe_shared_router_identity_holds
 #print axioms block_moe_expert_witness_identity_holds
+#print axioms block_master_stat_piecewise_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
@@ -201,5 +202,7 @@ namespace TensorEngine
 #print axioms Blocks.eq_of_ae_const_continuousAt
 #print axioms Blocks.moe_bell_out_pos
 #print axioms Blocks.moe_expert_witness
+#print axioms Blocks.block_master_stat_pw
+#print axioms Blocks.dense_rows_law
 
 end TensorEngine

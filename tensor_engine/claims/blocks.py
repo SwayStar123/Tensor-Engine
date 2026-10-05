@@ -26,7 +26,8 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.Blocks.Moe", "TensorEngine.Proofs.Blocks.At
                 "TensorEngine.Proofs.Blocks.TrainExec", "TensorEngine.Proofs.Blocks.TrainWit2",
                 "TensorEngine.Proofs.Blocks.TrainAllExec", "TensorEngine.Proofs.Blocks.TrainGrad",
                 "TensorEngine.Proofs.Blocks.RandOut", "TensorEngine.Proofs.Blocks.GqaG",
-                "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeWit")
+                "TensorEngine.Proofs.Blocks.MoeShared", "TensorEngine.Proofs.Blocks.MoeWit",
+                "TensorEngine.Proofs.Blocks.StatPw")
 
 _SETTING = (
     "Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed "
@@ -1093,8 +1094,9 @@ BLOCK_SINGLE_USE = Claim(
     used_by=("the hypotheses of `block_master_piecewise` for forward passes with distinct weights (`block_moe_topk`, "
              "`block_moe_expert_witness`): rank stability and the explicit limit row map"),
     statement=("Single-use block programs (`Blocks.SingleUse S K`: labels injective on all channel pairs as `Spec.mk'`, "
-               "forward uses only, block instructions before the horizon K use pairwise distinct matrices; a layer's forward "
-               "pass with distinct weights at init) without moments (Ψ = 0). (1) The embedded program uses no square matrix "
+               "block instructions before the horizon K use pairwise distinct matrices, each in one orientation, forward or "
+               "transposed; a layer's forward pass with distinct weights at init, plus readout adjoints Wᵀ r) without moments "
+               "(Ψ = 0). (1) The embedded program uses no square matrix "
                "twice before K D², so it is rank stable with no hypothesis (`Blocks.singleUse_rankStable`). (2) Its limit row "
                "map is DIAGONAL (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c = "
                "`Blocks.bell S c` = √(E (σ_c φ_c(0; ℓ_0 ξ_0, ..., ℓ_(c-1) ξ_(c-1)))²), defined by recursion on c, for ANY "
@@ -1271,6 +1273,34 @@ BLOCK_MOE_EXPERT_WITNESS = Claim(
 """,
 )
 
+BLOCK_MASTER_STAT_PIECEWISE = Claim(
+    name="block_master_stat_piecewise",
+    used_by=("statistics of trained states whose kinks move with the moments (a top-k selection of logits moved by a "
+             "moment-dependent training step; a threshold given by a converging statistic); extends `block_master_piecewise`"),
+    statement=("Piecewise statistics that read moments, with MOMENT-DEPENDENT kinks (round 4). Block program with piecewise "
+               "nonlinearities (`Blocks.BlockPW`), rank stable embedded program, block-level kinks without atoms "
+               "(`Blocks.BlockKinksOK`). Moments: measurable functions Mm m of the K block rows (e.g. block averages of earlier "
+               "statistics) that converge in probability to μ*. Fh: a well-formed piecewise expression of the joint vector "
+               "(moments, block rows) (`Blocks.joint`) whose kinks have no atom at (μ*, blockZ) under the limit law. Then the "
+               "block average of Fh at the executed moments converges in probability to E Fh(μ*, blockZ). Proof: exact "
+               "resampling of the executed rows (`Blocks.dense_rows_law`), the joint parameter (θ̂, moments) → (θ*, μ*) "
+               "(`thetaHatPW_cvp`, the moment hypothesis transported by the same resampling), local regularity of the "
+               "statistic in the joint parameter (`NonSmooth.LocReg.eval`, `locReg_stGM`), the LLN with a random parameter "
+               "(`NonSmooth.lln_param_reg`). Convergence in probability, no rate."),
+    terms=(),
+    lean_identity="""
+∀ {D : ℕ} (S : Blocks.Spec D) (P : Blocks.BlockPW S) (K N : ℕ),
+  Programs.GenX.RankStableG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) →
+  Blocks.BlockKinksOK P K →
+  ∀ (Fh : Programs.GenX.NonSmooth.PExpr (N + K * D)), Fh.WF → ∀ (μs : Fin N → ℝ),
+  Fh.NoKinkAtom (Programs.stdPi (K * (D * D))) (fun ξ => Blocks.joint μs (Blocks.blockZ S K ξ)) →
+  ∀ (Mm : ∀ m, (Fin m → Fin K → Fin D → ℝ) → Fin N → ℝ), (∀ m, Measurable (Mm m)) →
+  (∀ i, Blocks.BCvP S (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
+  Blocks.BCvP S (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
+    (∫ ξ, Fh.eval (Blocks.joint μs (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D))))
+""",
+)
+
 CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MOMENTS,
                              BLOCK_MASTER_FREE, BLOCK_SQUARE_CASE, BLOCK_ZDOT_RATIO, BLOCK_ATTENTION_HEADS,
                              BLOCK_MOE_EXPERTS, BLOCK_ATTENTION_WITNESS, BLOCK_MQA,
@@ -1278,7 +1308,8 @@ CLAIMS: tuple[Claim, ...] = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MA
                              BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
                              BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT,
                              BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE, BLOCK_TOPK_GATES, BLOCK_MOE_TOPK,
-                             BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER, BLOCK_MOE_EXPERT_WITNESS)
+                             BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER, BLOCK_MOE_EXPERT_WITNESS,
+                             BLOCK_MASTER_STAT_PIECEWISE)
 
 # further Lean theorems (the lemmas the claims are built from) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -1316,7 +1347,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Blocks.moeTop_noTie", "Blocks.moe_topk_limit", "Blocks.moe_topk_limit_pl", "Blocks.moeTop_sel_strict",
     "Blocks.moe_topk_witness", "Blocks.sr_cond_limit", "Blocks.sr_condMean_not_ae_const",
     "Blocks.sr_no_deterministic_limit", "Blocks.continuousAt_srCond", "Blocks.eq_of_ae_const_continuousAt",
-    "Blocks.moe_bell_out_pos", "Blocks.moe_expert_witness",
+    "Blocks.moe_bell_out_pos", "Blocks.moe_expert_witness", "Blocks.block_master_stat_pw", "Blocks.dense_rows_law",
 )
 
 # the claims, exported by name from `tensor_engine.claims`

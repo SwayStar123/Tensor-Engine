@@ -28,6 +28,7 @@ import TensorEngine.Proofs.Blocks.RandOut
 import TensorEngine.Proofs.Blocks.GqaG
 import TensorEngine.Proofs.Blocks.MoeShared
 import TensorEngine.Proofs.Blocks.MoeWit
+import TensorEngine.Proofs.Blocks.StatPw
 
 open MeasureTheory ProbabilityTheory
 
@@ -217,5 +218,9 @@ theorem block_moe_shared_router_identity_holds : block_moe_shared_router_identit
 theorem block_moe_expert_witness_identity_holds : block_moe_expert_witness_identity := by
   intro ds df act gate hds hdf Ca Cg hCa hCg ha hg hg0 ha0
   exact Blocks.moe_expert_witness ds df hds hdf Ca Cg hCa hCg ha hg hg0 ha0
+
+theorem block_master_stat_piecewise_identity_holds : block_master_stat_piecewise_identity := by
+  intro D S P K N hRS hKO Fh hF μs hFk Mm hMm hμ
+  exact Blocks.block_master_stat_pw S P K N hRS hKO Fh hF μs hFk Mm hMm hμ
 
 end TensorEngine
