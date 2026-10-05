@@ -88,5 +88,47 @@ class Attend(Primitive):
         score_rms, mask = ctx.notes[op.inputs[0]]
         return attend_out(ctx.seq_len, score_rms, xs[1][0], xs[1][1], mask=mask)
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        import numpy as np
+
+        from ..constants import (attend_across, attend_output_correlation, attend_overlap, attend_value_covariance,
+                                 softmax_forward_energy)
+        from ..step_constants import StepRule, mixed_gaussian
+        from ..use_kernels import Uses, equicorrelated
+        score_rms, mask = sc.ctx.notes[op.inputs[0]]
+        t = sc.seq_len
+        energy = softmax_forward_energy(t, score_rms, mask)
+        value = xs[1].rho if xs[1].rho_across is None else xs[1].rho_across
+        across = attend_across(t, score_rms, value, mask)
+        probs, v = op.inputs
+        d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
+        ms_v = xs[1].rms ** 2
+        graded = isinstance(mask, str)                               # the correlations need the keys' weights
+        overlap = attend_overlap(t, score_rms, mask) if graded and t > 1 else 0.0
+        out = Uses(attend_output_correlation(t, score_rms, sc.uses_of(xs[1]).within, mask), across) if graded else None
+
+        def backward(g):
+            # claims.ATTEND_BACKWARD_PROBS: dp_qk = Sum_c g_qc v_kc, ms = d g ms(v) per entry; claims.ATTEND_BACKWARD_VALUES:
+            # dv_k = Sum_q p_qk g_q, ms = (position-averaged Sum_q p_qk^2) g. The values' gradients are correlated across keys
+            # (two keys are read by overlapping sets of queries): cov(dv_s, dv_s') = Sum_tt' E[p_ts p_t's'] G_tt'; the
+            # probabilities' gradients (towards the scores of the queries and keys) have independent rows and the queries'
+            # Jacobians overlap by the rows' weight overlap
+            dprobs = replace(mixed_gaussian(g, d * g.rms ** 2 * ms_v), uses=Uses(equicorrelated(t, 0.0), 0.0), rho=0.0,
+                             rho_across=0.0, share=g.share * overlap, rows_sum_zero=False)
+            if not graded:
+                return (dprobs, mixed_gaussian(g, energy * g.rms ** 2))
+            gu = sc.uses_of(g)
+            cov = attend_value_covariance(t, score_rms, gu.within, mask)
+            diag = np.sqrt(np.diag(cov))
+            within = cov / diag[:, None] / diag[None, :]
+            across_v = min(1.0, gu.across / max(float(np.diag(cov).mean()), 1e-12))
+            return (dprobs, replace(mixed_gaussian(g, float(np.diag(cov).mean()) * g.rms ** 2), rho=float(
+                (within.sum() - np.trace(within)) / (t * (t - 1)) if t > 1 else 0.0), rho_across=across_v,
+                uses=Uses(within, across_v), rows_sum_zero=False))
+        return StepRule(backward, rho_across=across, uses=out)
+
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output.dims), name=name)

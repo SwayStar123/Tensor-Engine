@@ -76,6 +76,48 @@ class Lerp(Primitive):
         power = (1 + s2) * ra * ra + s2 * rb * rb
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
 
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        import numpy as np
+
+        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mix_uses, sum_kurtosis
+        from ..use_kernels import mean_offdiagonal
+        from .base import weight_std
+        a, b = xs
+        ctx = sc.ctx
+        s = weight_std(op, ctx)                                           # the weight's init std (`predict`)
+        ma, mb = a.rms ** 2, b.rms ** 2
+        # a + w (b - a) with w independent of a, b: E out^2 = (1 + s^2) ma + s^2 mb (as `predict`); the gradient to a is
+        # (1 - w) g, to b is w g (claim LERP_BACKWARD), the weight's is Sum g (b - a) (claim GAIN_PARAM_GRADIENT)
+        uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
+        # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
+        # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
+        nodes, weights = np.polynomial.hermite_e.hermegauss(48)
+        m_w = (1 - s * nodes) ** 2 * ma + (s * nodes) ** 2 * mb
+        weights = weights / weights.sum()
+        abs_mean = math.sqrt(2 / math.pi) * float((weights * np.sqrt(m_w)).sum())
+        kurt = 3.0 * float((weights * m_w ** 2).sum()) / float((weights * m_w).sum()) ** 2 if ma + mb > 0 else 3.0
+        diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
+        diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
+                    diff_uses.across if diff_uses else 0.0, diff_uses)
+
+        def gradient(g):
+            rows = ctx.numel(op.param.shape)
+            n = sc.uses(op) * ctx.numel(op.output.dims) / rows
+            return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
+                               corr=sc.pair_correlation(diff), coherence=sc.coherence(diff, g))
+
+        def through(g, factor):
+            """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with
+            the second moment E f^2, E|f g| = E|f| E|g| and the kurtosis kurt_g E f^4 / (E f^2)^2."""
+            f = factor(s * nodes)
+            m2 = float((weights * f ** 2).sum())
+            return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * float((weights * np.abs(f)).sum()),
+                           kurt=g.kurt * float((weights * f ** 4).sum()) / m2 ** 2)
+        return StepRule(lambda g: (through(g, lambda w: 1 - w), through(g, lambda w: w)), gradient=gradient,
+                        abs_mean=abs_mean, kurt=kurt, uses=uses)
+
     def limit(self, op, model, xs, layer, name):
         """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the
         operands' other dims: its backward sums over them), the sum."""

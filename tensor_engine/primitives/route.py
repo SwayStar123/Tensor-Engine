@@ -68,6 +68,10 @@ BALANCED_EXPOSURE = Stated(
 
 class Route(Primitive):
     kind = "route"
+    first_step_excluded = (
+        "top-k routing sends each expert a data-dependent fraction of the positions, so an expert's "
+        "parameters are used at batch x seq x top / experts positions, not the uniform batch x seq of "
+        "`StepContext.uses`, and the selected weights depend on the router's scores")
     output_factor = True
     assumes = (SPREAD_ROUTING, UNCORRELATED_MEMBERS, FIXED_SELECTION, BALANCED_EXPOSURE)
 

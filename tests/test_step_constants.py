@@ -1,0 +1,344 @@
+"""`step_constants.step_constants`: the first-step coefficients composed through a graph, against the shipped execution.
+
+The prediction is made from the primitives' and transforms' rules alone; the measurement (`validate.measure_first_step`) runs
+the shipped path (`GraphModel`, `EngineOptimizer`) in float64 at the same shape and counts <G, -dW> / eta exactly. Tolerances are
+the documented accuracy of the model (module docstring of `step_constants`): the gains are accurate to a few percent for
+dense matrices, the expectation over a finite number of seeds adds its standard error.
+"""
+import math
+
+import numpy as np
+import pytest
+
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
+from tensor_engine.geometry import HYPERP
+from tensor_engine.primitives import PRIMITIVES
+from tensor_engine.step_constants import step_constants
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import _ratios_of, measure_first_step
+from tests.models import gpt, mlp
+
+def predict(graph, optimizer, base, ratios, batch, seq, data=None):
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    rules = parameterize(d, optimizer)
+    model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), {}))
+    return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data)
+
+
+def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):
+    return [measure_first_step(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=s, **kw) for s in range(seeds)]
+
+
+def ratios_of_gain(sc, ms):
+    out = {}
+    for key, p in sc.params.items():
+        values = np.array([m.gain[key] for m in ms])
+        out[key] = (p.gain / values.mean(), values.std() / math.sqrt(len(values)) / values.mean())
+    return out
+
+
+def check(sc, ms, names, tol):
+    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
+        if key[0] in names:
+            assert abs(ratio - 1) < tol + 3 * se, (key, ratio, se)
+
+
+# ----- the coverage gate ------------------------------------------------------------------------------------------------
+
+def test_every_primitive_has_a_first_step_rule_or_says_why_not():
+    """A primitive either writes `first_step` or states in ``first_step_excluded`` why it does not; the rule's absence is never
+    silent (the default raises with that reason) and never both."""
+    from tensor_engine.primitives.base import Primitive
+    for kind, p in PRIMITIVES.items():
+        written = type(p).first_step is not Primitive.first_step
+        stated = p.first_step_excluded != Primitive.first_step_excluded
+        assert written != stated, (kind, "a rule and an exclusion" if written else "neither a rule nor a stated exclusion")
+
+
+def test_an_excluded_primitive_raises_with_its_reason():
+    from tensor_engine.primitives.base import Primitive
+    excluded = [p for p in PRIMITIVES.values() if type(p).first_step is Primitive.first_step]
+    assert excluded
+    for p in excluded:
+        with pytest.raises(NotImplementedError, match=p.kind):
+            p.first_step(None, [], None, None)
+
+
+def _law(uses=8, rows=16, cols=16):
+    from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
+    x = Stat(1.0)
+    return GradientLaw(rows, dense_columns(cols, uses, x), 1.0, Stat(0.1), float(uses), True, x)
+
+
+def test_transform_first_steps_are_spectral_functions_of_one_draw():
+    """Shampoo (power 1 - 2 (e_l + e_r)), SOAP (U V^T: the nuclear norm and sqrt(rank)), UnitRMS (a rescaling), Grafted (the norm's
+    size with the direction's gain per step), checked against the singular values of the spectrum they all read."""
+    from tensor_engine.calculus import Elementwise, Grafted, Kronecker, Orthogonal, Rotated
+    from tensor_engine.step_constants import gradient_spectrum
+    from tensor_engine.update_norms import UnitRMS
+    law = _law()
+    s, frob = gradient_spectrum(law)
+    assert frob == pytest.approx(math.sqrt(law.grad_f2()))
+    shampoo = Kronecker(0.25, 0.25).first_step(law)
+    assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(len(s)))
+    shampoo = Kronecker(0.125, 0.25).first_step(law)             # power 1/4
+    assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
+    soap = Rotated().first_step(law)
+    assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(len(s)))
+    muon = Orthogonal().first_step(law)
+    rms = UnitRMS(Orthogonal(), 0.2).first_step(law)
+    assert rms.gain == pytest.approx(muon.gain * 0.2 / Orthogonal().full_rank_rms(16, 16))
+    actual = UnitRMS(Orthogonal(), 0.2, "actual").first_step(law)
+    assert actual.fro == pytest.approx(0.2 * math.sqrt(256))               # the step's RMS is pinned to gamma
+    assert actual.gain == pytest.approx(muon.gain * actual.fro / muon.fro)
+    grafted = Grafted(Elementwise(), Kronecker()).first_step(law)
+    adam, kron = Elementwise().first_step(law), Kronecker().first_step(law)
+    assert grafted.fro == pytest.approx(adam.fro)
+    assert grafted.gain == pytest.approx(adam.fro * kron.gain / kron.fro)
+
+
+def test_transforms_without_a_first_step_say_why():
+    from tensor_engine.calculus import Kronecker, Rotated
+    from tensor_engine.update_norms import Balanced
+    law = _law()
+    for transform in (Kronecker(block=(Mono.of(width=1), Mono.of(width=1))), Rotated(left=False), Balanced()):
+        with pytest.raises(NotImplementedError):
+            transform.first_step(law)
+    one = _law(uses=1)                                                      # one use: rank one, a sign outer product
+    sign = Balanced().first_step(one)
+    from tensor_engine.calculus import Elementwise
+    assert sign == Elementwise().first_step(one)
+
+
+# ----- MLP: K = 1 (Gaussian backward signal) and K = 8 (sums of eight uses) ----------------------------------------------
+
+@pytest.mark.parametrize("optimizer,tol", [(ADAM, 0.15), (SGD, 0.30), (MUON, 0.15)])
+@pytest.mark.parametrize("batch", [1, 8])
+def test_mlp_gains_match_the_measured_first_step(optimizer, tol, batch):
+    graph = mlp(depth=2, act="gelu", biases=True)
+    base = {"in": 32, "hidden": 128, "out": 10}
+    sc = predict(graph, optimizer, base, {"width": 1.0}, batch, 1)
+    ms = measure(graph, optimizer, base, {"width": 1.0}, batch, 1, seeds=6)
+    check(sc, ms, {"W_in", "W_h1", "W_out", "b_h1", "b_out"}, tol)
+
+
+def test_gains_are_positive_and_finite_at_two_widths():
+    graph = mlp(depth=2, act="gelu")
+    base = {"in": 32, "hidden": 64, "out": 10}
+    a = predict(graph, ADAM, base, {"width": 1.0}, 2, 1)
+    b = predict(graph, ADAM, base, {"width": 2.0}, 2, 1)
+    assert set(a.params) == set(b.params)
+    assert all(math.isfinite(p.gain) and p.gain > 0 for p in a.params.values())
+
+
+def test_group_constants_equalise_the_group_gains():
+    graph = mlp(depth=2, act="gelu")
+    base = {"in": 32, "hidden": 64, "out": 10}
+    sc = predict(graph, ADAM, base, {"width": 1.0}, 4, 1)
+    groups = {"hidden": ["W_h1"], "head": ["W_out"], "first": ["W_in"]}
+    m = sc.group_constants(groups, "hidden")
+    assert m["hidden"] == 1.0
+    gains = {g: sc.function_space(set(names))["gain"] for g, names in groups.items()}
+    for g in groups:
+        assert m[g] * gains[g] == pytest.approx(gains["hidden"], rel=1e-12)
+    rms = sc.group_constants(groups, "hidden", by="rms")
+    assert rms["hidden"] == 1.0 and all(v > 0 for v in rms.values())
+    greedy = sc.group_constants(groups, "hidden", by="greedy")
+    fs = {g: sc.function_space(set(names)) for g, names in groups.items()}
+    assert greedy["hidden"] == 1.0
+    for g in groups:
+        assert fs[g]["greedy"] == pytest.approx(fs[g]["gain"] / fs[g]["curvature"], rel=1e-12)
+        assert greedy[g] == pytest.approx(fs[g]["greedy"] / fs["hidden"]["greedy"], rel=1e-12)
+    with pytest.raises(ValueError):
+        sc.group_constants(groups, "hidden", by="loss")
+
+
+# ----- GPT-like graph ----------------------------------------------------------------------------------------------------
+
+@pytest.mark.slow
+def test_gpt_matrix_gains_match_the_measured_first_step_for_adam():
+    graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
+    sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
+    ms = measure(graph, ADAM, base, {"width": 1.0}, 8, 16, seeds=3)
+    matrices = {"W_q0", "W_k0", "W_v0", "W_o0", "W_up0", "W_down0", "W_up1", "W_down1", "wte", "wpe", "head"}
+    check(sc, ms, matrices, 0.20)
+
+
+@pytest.mark.slow
+def test_hyperp_head_and_embedding_gains_on_the_sphere():
+    """The normalised sphere step scales the gain by ||W||_F / ||T(G)||_F (`ParamStep.step_fro`): checked on the Adam-type
+    head and the embedding lookup of HyperP (Muon hidden matrices are over-predicted by up to 30% at this width; see the draft)."""
+    graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
+    sc = predict(graph, HYPERP, base, {"width": 1.0}, 8, 16)
+    ms = measure(graph, HYPERP, base, {"width": 1.0}, 8, 16, seeds=3)
+    check(sc, ms, {"head", "wte"}, 0.15)
+    check(sc, ms, {"W_q0", "W_o1", "W_down0"}, 0.40)
+
+
+@pytest.mark.slow
+def test_function_space_groups_aligned_part_matches_measurement():
+    from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_vector, param_geometry
+    graph, base = gpt(2), {"vocab": 64, "ctx": 16, "d_model": 64, "heads": 4, "head_dim": 16, "d_ff": 256}
+    classes = (("vector", is_vector), ("lookup", fixed_fan_in), ("readout", fixed_fan_out), ("hidden", both_fans_grow))
+    groups = {}
+    for name, geometry in param_geometry(graph).items():
+        for cls, predicate in classes:
+            if predicate(geometry):
+                groups.setdefault(cls, []).append(name)
+                break
+    sc = predict(graph, ADAM, base, {"width": 1.0}, 8, 16)
+    ms = measure(graph, ADAM, base, {"width": 1.0}, 8, 16, seeds=3, groups=groups)
+    for cls, names in groups.items():
+        f = sc.function_space(set(names))
+        measured = np.mean([m.aligned[cls] for m in ms])
+        assert 0.7 < f["aligned"] / measured < 1.15, (cls, f["aligned"], measured)
+        # the RMS step is a lower bound (independent uses): never above the measurement by more than the noise
+        assert f["rms"] <= 1.2 * np.mean([m.rms[cls] for m in ms]), cls
+
+
+# ----- the primitives written for the coverage pass: a graph with the op between two learned layers ---------------------------
+
+def _head(g):
+    vocab, d = g.dim("vocab"), g.dim("d", width=1)
+    return vocab, d, g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+
+
+def _offset_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.offset(h, "off", value=0.7), vocab, "out"))
+    return g
+
+
+def _dropout_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.dropout(h, 0.3, name="drop"), vocab, "out"))
+    return g
+
+
+def _expand_graph():
+    g = Graph()
+    vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
+    h = g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+    g.loss(g.linear(g.expand(g.linear(h, (c,), "W_a"), (n, c), "ex"), vocab, "out"))
+    return g
+
+
+def _lerp_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.lerp(h, g.linear(h, d, "W_b"), "lp", "w_lerp", dims=(d,)), vocab, "out"))
+    return g
+
+
+def _mix_graph():
+    from tensor_engine.primitives.mix import _conformance_graph
+    return _conformance_graph()
+
+
+def _shortconv_graph():
+    g = Graph()
+    vocab, d, h = _head(g)
+    g.loss(g.linear(g.shortconv(h, g.dim("kernel"), "sc"), vocab, "out"))
+    return g
+
+
+NEW_PRIMITIVES = {
+    "offset": (_offset_graph, {"vocab": 64, "d": 64}),
+    "dropout": (_dropout_graph, {"vocab": 64, "d": 64}),
+    "expand": (_expand_graph, {"vocab": 64, "d": 64, "n": 4, "c": 64}),
+    "lerp": (_lerp_graph, {"vocab": 64, "d": 64}),
+    "mix": (_mix_graph, {"vocab": 64, "d": 32, "n": 4, "m": 32}),
+    "shortconv": (_shortconv_graph, {"vocab": 64, "d": 64, "kernel": 4}),
+}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("kind", sorted(NEW_PRIMITIVES))
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+@pytest.mark.parametrize("batch, seq", [(1, 1), (8, 4)])
+def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind, optimizer, batch, seq):
+    """Every parameter's gain around the op (the layers before and after it, and its own parameter): predicted / measured within
+    the documented accuracy. Known gaps, kept visible: lerp's weight and shortconv's taps use K = 32 positions, whose
+    coherent (aligned) part the independent-uses model misses (a lower bound there)."""
+    build, base = NEW_PRIMITIVES[kind]
+    sc = predict(build(), optimizer, base, {"width": 1.0}, batch, seq)
+    ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=6)
+    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
+        if kind == "lerp" and key[0] == "w_lerp" and batch * seq > 1:
+            assert 0.4 < ratio < 1.15, (kind, key, ratio)
+        elif kind == "shortconv" and key[0] == "sc" and batch * seq > 1:
+            assert abs(ratio - 1) < 0.3 + 3 * se, (kind, key, ratio)
+        else:
+            assert abs(ratio - 1) < 0.25 + 3 * se, (kind, key, ratio)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name, transform", [
+    ("shampoo", "SHAMPOO"), ("soap", "SOAP"), ("muon_rms", "UNIT_RMS"), ("muon_rms_actual", "UNIT_RMS_ACTUAL")])
+def test_spectral_transforms_first_steps_match_the_measured_step(name, transform):
+    from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Orthogonal
+    from tensor_engine.update_norms import UnitRMS
+    optimizer = {"SHAMPOO": SHAMPOO, "SOAP": SOAP, "UNIT_RMS": Chain(UnitRMS(Orthogonal(), 0.2), "muon_rms"),
+                 "UNIT_RMS_ACTUAL": Chain(UnitRMS(Orthogonal(), 0.2, "actual"), "muon_rms_actual")}[transform]
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    sc = predict(graph, optimizer, base, {"width": 1.0}, 8, 1)
+    ms = measure(graph, optimizer, base, {"width": 1.0}, 8, 1, seeds=3)
+    for key, (ratio, se) in ratios_of_gain(sc, ms).items():
+        if key[0].startswith("W"):
+            assert abs(ratio - 1) < 0.2 + 3 * se, (name, key, ratio)
+
+
+@pytest.mark.parametrize("batch", [1, 8])
+def test_muons_step_size_is_inside_the_proved_rank_cap_bracket(batch):
+    """Claim `muon_rank_cap` brackets ||NS(G)||_F for any gradient: the engine's modelled step size and the measured one both lie
+    inside it (the bracket is a theorem about the executed op, the model a guess about the gradient's spectrum)."""
+    from tensor_engine.step_constants import muon_rank_cap_range
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    sc = predict(graph, MUON, base, {"width": 1.0}, batch, 1)
+    ms = measure(graph, MUON, base, {"width": 1.0}, batch, 1, seeds=3)
+    for key, p in sc.params.items():
+        if not p.law.matrix:
+            continue
+        lower, upper = muon_rank_cap_range(p.law)
+        assert 0 < lower <= upper
+        assert lower - 1e-9 <= p.response.fro <= upper + 1e-9, (key, lower, p.response.fro, upper)
+        for m in ms:
+            assert lower * 0.999 <= m.step_fro[key] <= upper * 1.001, (key, lower, m.step_fro[key], upper)
+
+
+def test_the_rank_cap_constants_are_the_claims():
+    from fractions import Fraction
+
+    from tensor_engine.step_constants import _rank_cap_constants
+    assert _rank_cap_constants() == (Fraction(121, 100), Fraction(17, 25), Fraction(7, 2500))
+
+
+@pytest.mark.slow
+def test_a_spectral_probe_corrects_muons_gain_for_many_uses():
+    """Muon's gain reads the singular values of the summed gradient, which depend on the covariance spectra of the inputs and
+    backward signals (`assumptions.SpectralProbe`), not only their traces: with the default flat spectra the hidden matrix of an
+    MLP fed K = 256 uses is predicted 1.7x too high; with the spectra measured by a probe (on another seed) it is within 10%."""
+    from tensor_engine.validate import measure_spectra
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    model = GraphModel(graph, d, parameterize(d, MUON), Shape(base, _ratios_of({"width": 1.0}), {}))
+    ms = measure(graph, MUON, base, {"width": 1.0}, 256, 1, seeds=3)
+    measured = np.mean([m.gain[("W_h1", 0)] for m in ms])
+    flat = step_constants(model, MUON, batch=256, seq_len=1).params[("W_h1", 0)].gain / measured
+    probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=256, seq=1, seed=9)
+    probed = step_constants(model, MUON, batch=256, seq_len=1, probe=probe).params[("W_h1", 0)].gain / measured
+    assert flat > 1.5
+    assert abs(probed - 1.0) < 0.1
+
+
+def test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified():
+    """A batch with fewer uses than a tensor has features gives a sample covariance with zero eigenvalues the population need not
+    have: the probe records nothing for it."""
+    from tensor_engine.validate import measure_spectra
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=8, seq=1, seed=0)
+    assert not probe.forward and not probe.backward
+    probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=200, seq=1, seed=0)
+    assert all(len(v) <= 200 for v in probe.forward.values()) and probe.forward

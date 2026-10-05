@@ -160,6 +160,26 @@ class Mix(Primitive):
         (rw, pw), (rx, px) = xs
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
 
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, product_stat, scaled
+        from ..use_kernels import Uses
+        if op.attrs.get("keys") is not None:
+            raise NotImplementedError("first-step coefficients of mix over pair values: the weights are shared over the keys")
+        w, x = xs
+        s = sc.ctx.factor(op)
+        n = sc.ctx.numel(op.attrs["over"])
+        rest = sc.ctx.numel(op.inputs[1].dims) / n
+        uw, ux = sc.uses_of(w), sc.uses_of(x)
+        # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
+        # uses is the product of the factors'; a single term is the product itself
+        out = Uses(uw.within * ux.within, uw.across * ux.across)
+        single = n == 1
+        # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
+        # dx_ir = s w_i g_r
+        return StepRule(lambda g: (scaled(product_stat(sc, g, x, rest), abs(s)), scaled(product_stat(sc, g, w), abs(s))),
+                        abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+                        uses=out)
+
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
         """Bilinear in the weights and values; a sum over a growing dim is a moment (as a contraction's: an odd

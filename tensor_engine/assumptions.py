@@ -8,7 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 
@@ -147,6 +147,51 @@ SPREAD_ATTENTION = Stated(
     "attention weights are spread over the keys: the effective number of keys 1 / sum_k p_k^2 is Theta(keys) (a "
     "score range O(1), as at init), so the weights are ~1/keys and the softmax derivative's exponent is v - keys; "
     "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
+
+
+@dataclass(frozen=True)
+class DataLaw:
+    """The data's own laws, a structural input of the first-step constants (`step_constants.step_constants`): not derivable
+    from the graph, so stated, and measured by a probe where they matter (as SOAP's spectral decay, todo P2.12).
+
+    ``tokens``: the unigram law of the one-hot token inputs, i.i.d. over positions (None: uniform over the vocabulary).
+    ``targets``: the law of the targets, drawn independently of the inputs (None: uniform, a *random target*: every use's
+    cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
+    shared part sums coherently across uses (the table of text laws against the random-target one: docs/drafts/T11.md).
+    Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
+    law does not see, so the measured text law is a bound on how much the target law can matter."""
+    tokens: tuple[float, ...] | None = None
+    targets: tuple[float, ...] | None = None
+
+    @classmethod
+    def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
+        """The empirical laws of token counts (``targets``: the counts of the next-token labels, default the tokens' own)."""
+        def law(counts):
+            counts = tuple(float(c) for c in counts)
+            total = sum(counts)
+            return tuple(c / total for c in counts)
+        return cls(None if tokens is None else law(tokens),
+                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None)
+
+    def statements(self) -> tuple[Stated, ...]:
+        """What the constants assume about the data, for the report."""
+        def describe(law):
+            return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
+        return (Stated("data law", f"token inputs i.i.d. {describe(self.tokens)}; targets independent of the inputs, "
+                                   f"{describe(self.targets)}"),)
+
+
+@dataclass(frozen=True)
+class SpectralProbe:
+    """The eigenvalues of the second-moment matrix of a tensor's feature vectors over the uses of a batch, measured by a probe
+    (a structural input of the first-step constants of spectral transforms, like SOAP's spectral decay, todo P2.12): the
+    activations' (``forward``) and the backward signals' (``backward``), by (tensor name, layer), in descending order, one per
+    feature (the tensor's feature dims flattened) and measured at the shape they are used at. A spectral transform (Muon,
+    Shampoo, SOAP) acts on the singular values of the gradient G = Delta X^T, which depend on the two covariances' spectra and
+    not only their traces; the engine's default is flat spectra (independent coordinates), which over-estimates the response
+    of Muon by 10-35% on a GPT's hidden matrices (docs/drafts/T11.md). Not derivable from the graph."""
+    forward: dict = field(default_factory=dict, compare=False)
+    backward: dict = field(default_factory=dict, compare=False)
 
 
 # The desiderata the solver enforces on top of stability ("scale <= 1"), by name (`Assumptions.desiderata`), in

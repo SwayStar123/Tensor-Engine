@@ -71,6 +71,9 @@ def _rank(op, a):
 
 class DepthRead(Primitive):
     kind = "depth_read"
+    first_step_excluded = (
+        "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
+        "depth_stack), with a zero-initialised pseudo-query")
     assumes = (UNCORRELATED, QUERY_UPDATE)
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS", "DEPTHMIX_MEAN", "DEPTHMIX_SPREAD_WEIGHTS", "DEPTHMIX_CONVEX_BOUND")

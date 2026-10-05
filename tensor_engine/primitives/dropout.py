@@ -129,6 +129,37 @@ class Dropout(Primitive):
         # per-example mask scales it by 1 / q as well
         return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
 
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        import numpy as np
+
+        from ..step_constants import StepRule
+        from ..use_kernels import Uses
+        x = xs[0]
+        if not sc.ctx.training:
+            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
+        if op.attrs["per"] != "coordinate":
+            raise NotImplementedError("first-step coefficients of dropout with one mask per example: the mask scales a whole "
+                                      "example's gradient at once, so the gradient entries are not independent given the mask")
+        if op.inputs[0] in sc.ctx.notes:
+            raise NotImplementedError("first-step coefficients of dropout on attention probabilities: attend reads the "
+                                      "softmax's weights (`ctx.notes`), not the dropped ones")
+        q = 1.0 - rate(op, sc.ctx)
+
+        def masked(stat):
+            """m x / q with independent per-coordinate masks (claim DROPOUT_FORWARD): the second moment is divided by q, the
+            fourth by q^3 (kurtosis / q), E|y| = E|x|; the covariance of two uses is unchanged, so their correlation is
+            multiplied by q (the diagonal stays 1)."""
+            u = sc.uses_of(stat)
+            within = q * u.within + (1.0 - q) * np.eye(sc.seq_len)
+            across = q * u.across
+            return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
+                           rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
+                           uses=Uses(within, across))
+        out = masked(x)
+        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses)
+
     def limit(self, op, model, xs, layer, name):
         """The mask is a fresh i.i.d. random vector of the program at every forward pass (Tensor Programs allow initial
         vectors with i.i.d. coordinates; independent of every Gaussian matrix, so even under every parity flip), and the

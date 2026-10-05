@@ -63,9 +63,31 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     return _sweep(graph, rule, lambda name: False, lambda x, rs: x and all(rs))
 
 
-def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool]) -> tuple[set[str], dict[str, bool]]:
-    """Parameters whose loss gradient is not identically zero (a shared parameter: any use), and the zero flags of
-    every tensor's loss gradient."""
+def _null_params(graph: Graph) -> frozenset[str]:
+    """Parameters the loss is invariant to, whatever their values: an additive shift of a tensor that the loss does not
+    see (`Primitive.null_shifts`: the same bias at every position added to the keys of a softmax, which only shifts every
+    score of a query by one constant, softmax shift invariance). A reverse sweep: a tensor's invariance is the one every
+    consumer (each input slot) agrees on; a parameter is null if every use of it adds such a shift."""
+    kind: dict[str, str | None] = {t.name: None for t in graph.tensors.values()}
+    uses: dict[str, list[str | None]] = {t.name: [] for t in graph.tensors.values()}
+    null: dict[str, bool] = {}
+    for op in reversed(graph.ops):
+        out = kind[op.output.name]
+        shifts = of(op).null_shifts(op, out)
+        for t, k in zip(op.inputs, shifts):
+            uses[t.name].append(k)
+        for t in op.inputs:
+            ks = uses[t.name]
+            kind[t.name] = ks[0] if ks and ks[0] is not None and all(k == ks[0] for k in ks) else None
+        if op.param is not None:
+            null[op.param.name] = null.get(op.param.name, True) and of(op).null_param(op, out)
+    return frozenset(p for p, flag in null.items() if flag)
+
+
+def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
+                    null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+    """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
+    gradient is zero by invariance), and the zero flags of every tensor's loss gradient."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -77,7 +99,7 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool]) ->
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if op.param is not None and param_zero is False:
+        if op.param is not None and param_zero is False and op.param.name not in null:
             live.add(op.param.name)
     return live, gzero
 
@@ -97,7 +119,7 @@ class Onset:
     nonzero: dict[str, int | None]
     change: dict[str, int | None]
     grad: dict[str, int | None] = field(default_factory=dict)
-    unused: list[str] = field(default_factory=list)   # parameters the loss does not depend on at all
+    unused: list[str] = field(default_factory=list)   # parameters the loss does not depend on at all (or is invariant to)
     # norms whose input is identically zero at init: their output and Jacobian (gain / sqrt(eps)) are set by eps,
     # so they pass gradients here, but the unit-output lower bound (rms_norm_output_lower: eps <= ms) fails
     eps_dominated: list[str] = field(default_factory=list)
@@ -128,6 +150,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
+    null = _null_params(graph)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -135,7 +158,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         z = _zeros(graph, pzero)
         states.append((pzero, z))
         new = False
-        live, gzero = _live_gradients(graph, z, pzero)
+        live, gzero = _live_gradients(graph, z, pzero, null)
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
@@ -163,7 +186,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
-    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params})
+    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null)
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]

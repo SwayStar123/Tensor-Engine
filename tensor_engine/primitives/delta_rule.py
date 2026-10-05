@@ -67,6 +67,10 @@ SLOTS = ("q", "k", "v", "beta", "decay")
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
+    first_step_excluded = (
+        "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
+        "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
+        "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, GRADIENT_INDEPENDENCE)
 
     claims = ("DELTA_RULE_UNROLL", "DELTA_RULE_CONTRACTION", "DELTA_RULE_STATE_BOUND", "DELTA_RULE_READOUT_MOMENT",

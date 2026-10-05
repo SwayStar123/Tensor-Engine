@@ -75,6 +75,10 @@ def hyper_residual(stream, mixing, write, branch):
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
+    first_step_excluded = (
+        "the n streams are copies of one input at init, perfectly correlated along the stream axis, and the "
+        "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
+        "first-step rules read does not hold across the stream axis")
     stream_role = "update"
     assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
 

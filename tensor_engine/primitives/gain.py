@@ -5,7 +5,7 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import POSITION, Primitive
 
 
 def aligned(op, w):
@@ -61,6 +61,9 @@ class Gain(Primitive):
         return None if sigma is None else ins[0] + sigma
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
+    def null_shifts(self, op, out):
+        return [out if out == POSITION else None]
+
     def forward_zero(self, op, z, pz):
         return z[0] or bool(pz)
 
@@ -84,6 +87,19 @@ class Gain(Primitive):
     def init(self, op, shape, scale, ctx):
         import torch
         return torch.ones(shape) * scale        # gains start at their scale
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import GradientLaw, StepRule, dense_columns, scaled
+        ctx, x = sc.ctx, xs[0]
+        w = y[0] / x.rms if x.rms else 0.0                           # the gain's init value (`predict`)
+
+        def gradient(g):
+            rows = ctx.numel(op.param.shape)
+            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT
+            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op), g, uses, False, x,
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
+        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),

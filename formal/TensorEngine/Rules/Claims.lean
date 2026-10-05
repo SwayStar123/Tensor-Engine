@@ -1763,6 +1763,10 @@ def SMOOTH_SHIFT_LOWER : Claim :=
 def SOFTMAX_BACKWARD_LOWER_INIT : Claim :=
   { name := "softmax_backward_lower_init", terms := [[("v", (1 : Rat)), ("keys", (-1 : Rat))]], constants := [] }
 
+/-- `softmax_backward_second_moment` -/
+def SOFTMAX_BACKWARD_SECOND_MOMENT : Claim :=
+  { name := "softmax_backward_second_moment", terms := [], constants := [] }
+
 /-- `softmax_derivative` -/
 def SOFTMAX_DERIVATIVE : Claim :=
   { name := "softmax_derivative", terms := [[("v", (1 : Rat)), ("keys", (-1 : Rat))]], constants := [] }
@@ -1802,6 +1806,30 @@ def SPHERE_WALK_COSINE : Claim :=
 /-- `stable_master_degree` -/
 def STABLE_MASTER_DEGREE : Claim :=
   { name := "stable_master_degree", terms := [], constants := [] }
+
+/-- `step_first_order_gain` -/
+def STEP_FIRST_ORDER_GAIN : Claim :=
+  { name := "step_first_order_gain", terms := [], constants := [("ns_a", (6889 / 2000 : Rat)), ("ns_b", (-191 / 40 : Rat)), ("ns_c", (4063 / 2000 : Rat)), ("ns_lo", (69643 / 100000 : Rat)), ("ns_hi", (17411 / 25000 : Rat))] }
+
+/-- `step_function_space_coherent` -/
+def STEP_FUNCTION_SPACE_COHERENT : Claim :=
+  { name := "step_function_space_coherent", terms := [], constants := [] }
+
+/-- `step_function_space_sign` -/
+def STEP_FUNCTION_SPACE_SIGN : Claim :=
+  { name := "step_function_space_sign", terms := [], constants := [] }
+
+/-- `step_gain_gaussian` -/
+def STEP_GAIN_GAUSSIAN : Claim :=
+  { name := "step_gain_gaussian", terms := [], constants := [] }
+
+/-- `step_gaussian_atoms` -/
+def STEP_GAUSSIAN_ATOMS : Claim :=
+  { name := "step_gaussian_atoms", terms := [], constants := [] }
+
+/-- `step_norm_mean` -/
+def STEP_NORM_MEAN : Claim :=
+  { name := "step_norm_mean", terms := [], constants := [] }
 
 /-- `substack_nonvacuous` -/
 def SUBSTACK_NONVACUOUS : Claim :=

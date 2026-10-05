@@ -13,7 +13,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, mix
+from .base import POSITION, Primitive, mix
 
 
 def _tied(op, a) -> bool:
@@ -122,6 +122,11 @@ class Residual(Primitive):
         return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
+    def null_shifts(self, op, out):
+        if _normalized(op) or out != POSITION:
+            return [None, None]
+        return [out, out]                   # s + f (b + c) = s + f b + f c
+
     def forward_zero(self, op, z, pz):
         if _normalized(op):
             return z[0] and (z[1] or pz)
@@ -159,6 +164,16 @@ class Residual(Primitive):
         import torch
         base = ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op))
         return torch.ones(shape) * base * scale
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, mix_uses, scaled, sum_kurtosis
+        if _normalized(op):
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
+        a = sc.ctx.factor(op)
+        energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
+        uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None
+        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], scaled(xs[1], a)), uses=uses)                  # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its

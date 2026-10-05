@@ -55,3 +55,4 @@ import TensorEngine.Axioms.UpdateNorms
 import TensorEngine.Axioms.Compression
 import TensorEngine.Axioms.DepthMix
 import TensorEngine.Axioms.Blocks
+import TensorEngine.Axioms.StepConstants

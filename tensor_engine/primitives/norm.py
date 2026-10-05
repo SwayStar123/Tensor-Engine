@@ -124,6 +124,33 @@ class Norm(Primitive):
         import torch
         return torch.ones(shape) * scale        # gains start at their scale
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled
+        if op.attrs.get("norm_kind", "rms") != "rms":
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
+        _feature_statistics(op)
+        ctx, x = sc.ctx, xs[0]
+        n, eps = ctx.numel(op.attrs["over"]), 1e-12                  # torch_ops.norm's default eps
+        ms = x.rms ** 2
+        r = ms / (ms + eps)
+        gain = y[0]
+        if op.param is not None and ctx.multiplier(op) != 1.0:
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a gain with a forward multiplier")
+        # claims.RMS_NORM_BACKWARD: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - r) / (n^2 (ms + eps)^2), u = gain dy,
+        # E T^2 = n mean(u^2) ms for a gradient independent of x
+
+        def backward(g):
+            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - r * (2 - r) / n)),)
+
+        def gradient(g):
+            rows = ctx.numel(op.param.shape)
+            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
+            xhat = Stat(math.sqrt(r), kurt=x.kurt)
+            return GradientLaw(rows, dense_columns(1, uses, xhat), ctx.multiplier(op), g, uses, False, xhat,
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
+        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
+
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing
         dims divides by a sum over them: true sum = r^power x coef x the particles' sum."""

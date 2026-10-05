@@ -10,7 +10,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import Primitive, weight_std
+from .base import POSITION, Primitive, base_std, weight_std
 
 
 def read_fans(op) -> tuple:
@@ -143,6 +143,9 @@ class Linear(Primitive):
         return ()                           # a new coordinate space
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
+    def null_shifts(self, op, out):
+        return [out if out == POSITION else None]                  # W (x + c) = W x + W c: a position-wide shift stays one
+
     def forward_zero(self, op, z, pz):
         return z[0] or pz
 
@@ -211,6 +214,31 @@ class Linear(Primitive):
         return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
 
     # ----- the infinite-width limit --------------------------------------------------------------------------------
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mixed_gaussian
+        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
+                                      "grouped use")
+        ctx, p, x = sc.ctx, op.param, xs[0]
+        factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
+        rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
+        scale = ctx.init_scale(op)
+        stored = 0.0 if scale is None else base_std(op, ctx) * scale
+
+        def backward(g):
+            # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
+            # outputs); a one-hot input has no gradient
+            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2),)
+
+        def gradient(g):
+            uses = sc.uses(op)
+            columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
+            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
+                               not selects, 0.0 if selects else sc.pair_correlation(x),
+                               sc.coherence(x, g, None if selects else fan_in))
+        return StepRule(backward, gradient=gradient, inherit=True)
+
     def limit(self, op, model, xs, layer, name):
         out = _product(op, model, xs[0], layer, name)
         f = model.factor(op)

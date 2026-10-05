@@ -25,6 +25,8 @@ from .depth_stack import _count_key, stack_start
 
 class DepthPush(Primitive):
     kind = "depth_push"
+    first_step_excluded = (
+        "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)

@@ -72,6 +72,22 @@ class Offset(Primitive):
         power = rms * rms + c * c
         return math.sqrt(power), (rho * rms * rms + c * c) / power
 
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import Stat, StepRule, mix_uses
+        x, c = xs[0], _constant(op)
+        ms = x.rms ** 2
+        const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses())      # a constant, the same at every position
+        uses = mix_uses(sc, [(x, ms), (const, c * c)]) if ms + c * c > 0 else None
+        # y = x + c for a Gaussian x (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| is the folded normal's,
+        # E y^4 = kurt ms^2 + 6 ms c^2 + c^4 (x symmetric)
+        if ms > 0:
+            abs_mean = (x.rms * math.sqrt(2 / math.pi) * math.exp(-c * c / (2 * ms))
+                        + abs(c) * math.erf(abs(c) / (x.rms * math.sqrt(2))))
+        else:
+            abs_mean = abs(c)
+        kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
+        return StepRule(lambda g: (g,), abs_mean=abs_mean, kurt=kurt, uses=uses)
+
     def limit(self, op, model, xs, layer, name):
         import torch
         from ..tp.series import Series

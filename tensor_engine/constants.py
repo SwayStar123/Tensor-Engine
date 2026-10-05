@@ -155,6 +155,81 @@ def attend_moments(seq_len: int, score_rms: float, mask: str = "causal") -> tupl
     return S, 1.0 / (np.maximum(t[:, None], t[None, :]) + 1)
 
 
+@lru_cache(maxsize=None)
+def _act_corr_grid(fn: str, input_rms: float, derivative: bool) -> np.ndarray:
+    """h(rho) = E[g(x) g(y)] / E[g(x)^2] on a grid of 41 correlations in [-1, 1], g = fn or its derivative (central difference)."""
+    f = ACTIVATIONS[fn]
+    g = (lambda x: (f(x + 1e-5) - f(x - 1e-5)) / 2e-5) if derivative else f
+    z1, z2 = np.meshgrid(_N2, _N2, indexing="ij")
+    w = np.outer(_W2, _W2)
+    x = input_rms * z1
+    gx = g(x)
+    norm = (w * gx ** 2).sum()
+    out = []
+    for rho in np.linspace(-1.0, 1.0, 41):
+        y = input_rms * (rho * z1 + math.sqrt(max(0.0, 1 - rho * rho)) * z2)
+        out.append((w * gx * g(y)).sum() / norm if norm > 0 else 0.0)
+    return np.array(out)
+
+
+def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
+    """The vectorised map rho -> E[g(x) g(y)] / E[g(x)^2] of an activation's output correlation (``derivative``: of its backward
+    factor fn'(x)) from its inputs' (Mehler's formula, by 2-D quadrature on a grid of correlations, interpolated; h(1) = 1)."""
+    grid = _act_corr_grid(fn, round(input_rms, 3), derivative)
+    return lambda rho: np.interp(rho, np.linspace(-1.0, 1.0, 41), grid)
+
+
+def _attend_rows(seq_len: int, score_rms: float, mask: str):
+    """Per query row: the allowed keys (boolean), E p^2 of one weight and E p p' of two distinct weights. By exchangeability of
+    the i.i.d. scores E p = 1 / k, E p^2 = S / k and E p p' = (1 - S) / (k (k - 1)) with S = E Sum p^2 over the k allowed keys."""
+    if not isinstance(mask, str):
+        raise NotImplementedError("attention correlations for a key restriction other than causal / none")
+    S, _ = attend_moments(seq_len, round(score_rms, 3), mask)
+    rows = []
+    for t in range(seq_len):
+        allowed = np.arange(seq_len) <= t if mask == "causal" else np.ones(seq_len, dtype=bool)
+        k = int(allowed.sum())
+        rows.append((allowed, S[t] / k, (1.0 - S[t]) / (k * (k - 1)) if k > 1 else 0.0, k))
+    return rows
+
+
+def attend_output_correlation(seq_len: int, score_rms: float, value_corr: np.ndarray, mask: str = "causal") -> np.ndarray:
+    """The correlation matrix (unit diagonal) of attention's outputs at the positions of one sequence, for values whose
+    correlation across positions is ``value_corr``: cov(o_t, o_t') = Sum_ss' E[p_ts p_t's'] C_ss' (different queries' scores
+    independent: E p_ts p_t's' = 1 / (k_t k_t')), the diagonal with the row's own second moments."""
+    rows = _attend_rows(seq_len, score_rms, mask)
+    pbar = np.array([a / k for a, _, _, k in rows], dtype=float)
+    cov = pbar @ value_corr @ pbar.T
+    for t, (allowed, e2, e11, k) in enumerate(rows):
+        c = value_corr[np.ix_(allowed, allowed)]
+        cov[t, t] = e2 * np.trace(c) + e11 * (c.sum() - np.trace(c))
+    d = np.sqrt(np.diag(cov))
+    return cov / d[:, None] / d[None, :]
+
+
+def attend_value_covariance(seq_len: int, score_rms: float, query_corr: np.ndarray, mask: str = "causal") -> np.ndarray:
+    """The covariance matrix (over keys) of the gradient that attention passes to its values, dv_s = Sum_t p_ts g_t, for
+    query gradients g_t of unit energy and correlation ``query_corr`` across positions: cov(dv_s, dv_s') =
+    Sum_tt' E[p_ts p_t's'] G_tt' (its diagonal averages to the position-averaged Sum_t p_ts^2 of `attend_moments`)."""
+    rows = _attend_rows(seq_len, score_rms, mask)
+    pbar = np.array([a / k for a, _, _, k in rows], dtype=float)
+    off = query_corr - np.diag(np.diag(query_corr))
+    cov = pbar.T @ off @ pbar
+    for t, (allowed, e2, e11, k) in enumerate(rows):
+        block = np.outer(allowed, allowed).astype(float)
+        cov += (e2 - e11) * np.diag(allowed.astype(float)) * query_corr[t, t] + e11 * block * query_corr[t, t]
+    return cov
+
+
+def attend_overlap(seq_len: int, score_rms: float, mask: str = "causal") -> float:
+    """The mean correlation of two queries' weight rows over the keys, E Sum_s p_ts p_t's / sqrt(E Sum p_ts^2 E Sum p_t's^2)
+    over distinct pairs: how much two positions' Jacobians through the same attention share."""
+    S, M = attend_moments(seq_len, round(score_rms, 3), mask)
+    cos = M / np.sqrt(S[:, None] * S[None, :])
+    t = len(S)
+    return float((cos.sum() - np.trace(cos)) / (t * (t - 1))) if t > 1 else 0.0
+
+
 def attend_out(seq_len: int, score_rms: float, value_rms: float, value_rho: float,
                mask: str = "causal") -> tuple[float, float]:
     """(RMS, rho) of attention's output (``mask``: see `attend_moments`) for values with RMS value_rms and
@@ -169,3 +244,130 @@ def attend_out(seq_len: int, score_rms: float, value_rms: float, value_rho: floa
     n = len(S)
     rho = float((cos.sum() - np.trace(cos)) / (n * (n - 1))) if n > 1 else 1.0
     return value_rms * math.sqrt(float(power.mean())), rho
+
+
+# ----- first-step coefficients (`step_constants`): the Gaussian expectations a backward pass and a step read -----------------
+
+def act_abs(fn: str, input_rms: float = 1.0) -> float:
+    """E|fn(x)| for x ~ N(0, input_rms^2): the mean absolute value of an activation's output, which a sign step's gain on
+    the next layer's weights reads (`step_constants`). Composite Gauss-Legendre as `act_rms`; silu and gelu equal
+    E|x| / 2 = sqrt(ms / (2 pi)) exactly (claim `act_abs_mean`)."""
+    r = abs(input_rms)
+    if r == 0:
+        return 0.0
+    f = ACTIVATIONS[fn]
+    return gaussian_mean(lambda z: np.abs(f(r * z)), feature=1.0 / r)
+
+
+def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
+    """sqrt(E fn'(x)^2) for x ~ N(0, input_rms^2): the factor by which an activation's backward map (multiplication by
+    fn'(x), independent of the incoming gradient) scales the RMS of a gradient. The derivative is the central difference of
+    the executed function with step 1e-5 (error O(1e-10) relative), integrated as `act_rms`; relu's is exactly
+    sqrt(1/2) (the Gaussian is symmetric)."""
+    r = abs(input_rms)
+    if r == 0:
+        return 0.0
+    f, h = ACTIVATIONS[fn], 1e-5
+    return math.sqrt(gaussian_mean(lambda z: ((f(r * z + h) - f(r * z - h)) / (2 * h)) ** 2, feature=1.0 / r))
+
+
+def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0, samples: int = 20000) -> float:
+    """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
+    target independent of them: (E |p|^2 - 2 / V + 1) / V. At vanishing logits (a muP readout at init: the logit scale tends
+    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 by a
+    fixed-seed Monte Carlo (like `attend_moments`)."""
+    if classes == 1:
+        return 0.0
+    if logit_rms < 1e-6:
+        return (classes - 1) / classes ** 2
+    rng = np.random.default_rng(0)
+    s = rng.standard_normal((samples, classes)) * logit_rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    p /= p.sum(axis=1, keepdims=True)
+    return (float((p ** 2).sum(axis=1).mean()) - 2.0 / classes + 1.0) / classes
+
+
+@lru_cache(maxsize=None)
+def _softmax_draws(keys: int, score_rms: float, samples: int = 20000) -> np.ndarray:
+    """``samples`` fixed-seed draws of p = softmax of ``keys`` i.i.d. N(0, score_rms^2) scores (rows)."""
+    s = np.random.default_rng(0).standard_normal((samples, keys)) * score_rms
+    p = np.exp(s - s.max(axis=1, keepdims=True))
+    return p / p.sum(axis=1, keepdims=True)
+
+
+def _causal_mean(per_row, seq_len: int, mask: str) -> float:
+    """Average over the query rows t of a softmax of ``mask`` ('causal': row t has t + 1 keys; 'none': every row has all
+    ``seq_len`` keys, as `attend_moments`) of ``per_row(keys)``."""
+    if mask == "none":
+        return per_row(seq_len)
+    if mask != "causal":
+        raise ValueError(f"unknown softmax mask {mask!r}")
+    return float(np.mean([per_row(k + 1) for k in range(seq_len)]))
+
+
+def softmax_forward_energy(seq_len: int, score_rms: float, mask: str = "causal") -> float:
+    """Position-averaged E sum_k p_tk^2 over the query rows t of a softmax with i.i.d. Gaussian scores: attention's forward
+    weight energy (fixed-seed Monte Carlo; exact for one key and at vanishing scores, where p is uniform)."""
+    score_rms = round(score_rms, 3)
+
+    def row(keys: int) -> float:
+        if keys == 1:
+            return 1.0
+        if score_rms < 1e-6:
+            return 1.0 / keys
+        return float((_softmax_draws(keys, score_rms) ** 2).sum(axis=1).mean())
+    return _causal_mean(row, seq_len, mask)
+
+
+def softmax_backward_energy(seq_len: int, score_rms: float, row_energy, mask: str = "causal") -> float:
+    """Position-averaged E sum_k dS_tk^2 / sigma_p^2 for weight gradients of mean square sigma_p^2 per entry: the row's score-gradient
+    energy ``row_energy(p)`` (claim `softmax_backward_second_moment`: exact for fixed p, the claim's formula on the last axis)
+    averaged over i.i.d. Gaussian scores by a fixed-seed Monte Carlo; exact for one key and at vanishing scores (p uniform)."""
+    score_rms = round(score_rms, 3)
+
+    def row(keys: int) -> float:
+        if keys == 1:
+            return 0.0
+        if score_rms < 1e-6:
+            return float(row_energy(np.full(keys, 1.0 / keys)))
+        return float(row_energy(_softmax_draws(keys, score_rms)).mean())
+    return _causal_mean(row, seq_len, mask)
+
+
+def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
+    """E|fn'(x)| for x ~ N(0, input_rms^2) (the mean absolute value of an activation's backward factor, as
+    `act_derivative_rms`): the mean |.| of a gradient passed through it is its mean |.| times this (independent factors)."""
+    r = abs(input_rms)
+    if r == 0:
+        return 0.0
+    f, h = ACTIVATIONS[fn], 1e-5
+    return gaussian_mean(lambda z: np.abs((f(r * z + h) - f(r * z - h)) / (2 * h)), feature=1.0 / r)
+
+
+def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
+    """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the identity)."""
+    r = abs(input_rms)
+    f = ACTIVATIONS[fn]
+    m2 = gaussian_mean(lambda z: f(r * z) ** 2, feature=1.0 / r)
+    return gaussian_mean(lambda z: f(r * z) ** 4, feature=1.0 / r) / m2 ** 2 if m2 > 0 else 3.0
+
+
+def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
+    """E fn'(x)^4 / (E fn'(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis factor a gradient picks up passing back through
+    an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2)."""
+    r = abs(input_rms)
+    f, h = ACTIVATIONS[fn], 1e-5
+    d = lambda z: (f(r * z + h) - f(r * z - h)) / (2 * h)  # noqa: E731
+    m2 = gaussian_mean(lambda z: d(z) ** 2, feature=1.0 / r)
+    return gaussian_mean(lambda z: d(z) ** 4, feature=1.0 / r) / m2 ** 2 if m2 > 0 else 1.0
+
+
+def attend_across(seq_len: int, score_rms: float, value_rho: float, mask: str = "causal") -> float:
+    """The correlation of the attention outputs at two positions of two DIFFERENT sequences, averaged over the positions: the
+    weights of each sum to 1, so the shared part of the values (their correlation ``value_rho`` between the sequences) is kept
+    while the independent part shrinks with each query's weight energy S_t: E<o_t, o'_t'> = rho r^2 and E|o_t|^2 =
+    r^2 ((1 - rho) S_t + rho), so the cosine is rho / sqrt(power_t power_t')."""
+    S, _ = attend_moments(seq_len, round(score_rms, 3), mask)
+    power = (1 - value_rho) * S + value_rho
+    cos = value_rho / np.sqrt(power[:, None] * power[None, :])
+    return float(cos.mean())

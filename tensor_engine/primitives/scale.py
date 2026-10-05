@@ -5,7 +5,7 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import Primitive
+from .base import POSITION, Primitive
 
 
 class Scale(Primitive):
@@ -46,6 +46,9 @@ class Scale(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] + ctx.factor(op)
 
+    def null_shifts(self, op, out):
+        return [out if out == POSITION else None]
+
     def forward_zero(self, op, z, pz):
         return z[0]
 
@@ -63,6 +66,12 @@ class Scale(Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[0][0] * ctx.factor(op), xs[0][1]
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, scaled
+        f = sc.ctx.factor(op)
+        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.scale(xs[0], model.factor(op), name)

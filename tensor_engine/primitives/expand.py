@@ -69,6 +69,17 @@ class Expand(Primitive):
     def predict(self, op, xs, ctx):
         return xs[0]
 
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..step_constants import StepRule
+        copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
+        # the gradient of a feature sums over its copies' gradients, taken independent (a random linear map's rows differ per
+        # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
+        def backward(g):
+            return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
+
     def limit(self, op, model, xs, layer, name):
         # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
         # particles, and the backward sum over those copies is the array's own. A new growing axis of copies (shared

@@ -40,6 +40,10 @@ if TYPE_CHECKING:
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
+POSITION = "position"      # a shift the same at every position (a bias)
+KEYS = "keys"              # a shift constant along the key axis of a (query, key) tensor: softmax's invariance
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -72,6 +76,7 @@ class Primitive:
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
+    first_step_excluded: str = "not written yet"   # why the primitive has no `first_step` rule (the rule's absence is explained)
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
@@ -170,6 +175,17 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
+    def null_shifts(self, op: Op, out: str | None) -> list[str | None]:
+        """Invariances of the loss through the op (`onset._null_gradients`): given the kind of additive shift the loss is
+        invariant to at the output (``out``: ``POSITION``, a vector the same at every position, ``KEYS``, constant along the
+        key axis of a pairwise tensor, None: no invariance), the kind at each input. Default: none."""
+        return [None] * len(op.inputs)
+
+    def null_param(self, op: Op, out: str | None) -> bool:
+        """Is the op's parameter an additive shift of its output of kind ``out`` (so the loss does not depend on it and its
+        gradient is identically zero)? Default: no."""
+        return False
+
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
         without a parameter)."""
@@ -236,6 +252,16 @@ class Primitive:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output, or None if the
         op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
         return None
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op: Op, xs: list, y: Moments, sc):
+        """The op's `step_constants.StepRule` for the first optimizer step: its output's mean absolute value where it is not
+        a Gaussian's, how a gradient's mean square passes back to each input, and the law of its parameter's summed
+        gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
+        `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
+        exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
+        states why in ``first_step_excluded``."""
+        raise NotImplementedError(f"first-step coefficients of op kind {self.kind!r}: {self.first_step_excluded}")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:

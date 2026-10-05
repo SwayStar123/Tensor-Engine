@@ -43,6 +43,9 @@ def stack_depth(t: Tensor) -> Mono:
 
 class DepthStack(Primitive):
     kind = "depth_stack"
+    first_step_excluded = (
+        "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
+        "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)
