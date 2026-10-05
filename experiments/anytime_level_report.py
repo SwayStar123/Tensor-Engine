@@ -65,7 +65,8 @@ def main():
     by = {(r["seed"], r["alpha"], r["level"]): r for r in rows}
 
     print(f"d_model {int(64 * width)}, seeds {seeds}; switch (t0, DoG angle) per seed: " + ", ".join(
-        sorted({f"s{r['seed']}: {r['t0']}, 2^{np.log2(r['eta0_dog']):.2f}" for r in rows})))
+        sorted({f"s{r['seed']}: {r['t0']}, " +
+                ("pending" if r["eta0_dog"] is None else f"2^{np.log2(r['eta0_dog']):.2f}") for r in rows})))
     print("\nTuned cosine per seed (floor and peak chosen on val; test loss):")
     for T in Ts:
         cells = [baseline(cache, width, depth, s, T) for s in seeds]

@@ -300,7 +300,8 @@ class Prober:
             metric = {p: diagonals[p] for p in params} if diagonals is not None and kind == "adam" else "identity"
             groups.append({"params": params, "name": label, "metric": metric})
             info.append(dict(name=label, cat=cat, kind=kind, n=sum(p.numel() for p in params)))
-        merged = {"params": self.params, "name": "overall", "metric": diagonals if diagonals is not None else "identity"}
+        merged = {"params": self.params, "name": "merged",
+                  "metric": {p: diagonals.get(p) for p in self.params} if diagonals is not None else "identity"}
         return groups, info, merged
 
     def measure(self, step: int):

@@ -77,6 +77,7 @@ def main():
     ap.add_argument("--arms", default=ARMS, help="alpha:level pairs")
     ap.add_argument("--checkpoints", default="1000,2000,4000,8000,16000")
     ap.add_argument("--out", default="results/anytime_level.jsonl")
+    ap.add_argument("--cache", default="results/anytime_eval_cache.json", help="tuned cosine baseline cache")
     ap.add_argument("--baselines", action="store_true", help="tune the cosine baselines instead (cached)")
     ap.add_argument("--long", type=int, default=8000, help="above this length only cosine-to-0 is tuned")
     args = ap.parse_args()
@@ -88,7 +89,7 @@ def main():
             for T in checkpoints:
                 for floor in ((0.1, 0.0) if T <= args.long else (0.0,)):
                     start = time.time()
-                    peak, val, test = tuned_cosine(args.width, args.depth, seed, T, floor, split)
+                    peak, val, test = tuned_cosine(args.width, args.depth, seed, T, floor, split, cache=args.cache)
                     print(f"seed {seed} T {T} floor {floor}: peak 2^{peak:g} val {val:.4f} test {test:.4f} "
                           f"({time.time() - start:.0f}s)", flush=True)
         return
@@ -105,7 +106,8 @@ def main():
             with open(args.out, "a") as f:
                 f.write(json.dumps(line) + "\n")
             last = out["checkpoints"][str(max(checkpoints))]
-            print(f"seed {seed} alpha {alpha:g} level {level:g}: t0 {out['t0']} eta0 2^{math.log2(out['eta0_dog']):.2f}; "
+            eta = "pending" if out["eta0_dog"] is None else f"2^{math.log2(out['eta0_dog']):.2f}"
+            print(f"seed {seed} alpha {alpha:g} level {level:g}: t0 {out['t0']} eta0 {eta}; "
                   f"T {max(checkpoints)} test r8 {last['r8']['test']:.4f} last {last['last']['test']:.4f} "
                   f"({time.time() - start:.0f}s)", flush=True)
 
