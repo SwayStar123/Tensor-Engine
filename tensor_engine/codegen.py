@@ -210,13 +210,9 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
             raise ValueError(f"derived factor {name!r} names no module of the model: codegen applies factors to modules")
         free[name] = factor.value(ratios)
 
-    groups = []
-    for group in traced.param_groups(model, rules, width, base_lr, base_eps, depths):
-        plain = {k: v for k, v in group.items() if k != "params"}
-        if base_weight_decay is not None:
-            wd = rules[traced.engine_name(plain["name"])].weight_decay
-            plain["weight_decay"] = 0.0 if wd is None else base_weight_decay * wd.value(ratios)
-        groups.append(plain)
+    groups = [{k: v for k, v in group.items() if k != "params"}
+              for group in traced.param_groups(model, rules, width, base_lr, base_eps, depths,
+                                               base_weight_decay=base_weight_decay)]
 
     note = f"width {width}" + (f", depths {dict(depths)}" if depths else "")
     parameter_multipliers = {}
