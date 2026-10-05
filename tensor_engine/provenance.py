@@ -505,3 +505,52 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
         shares.append((use, Mono.from_dict(limit).min(ONE)))
     out = Propagation(tuple((u, m) for u, m in shares if m != c.default), c.default)
     return None if out == c else out
+
+
+# ----- sums over copies: is there a common part? (`Assumptions.copy_common`) ---------------------------------------------
+
+def copy_common(graph: Graph) -> list[str]:
+    """The output names of the sums over repeated copies in a backward pass (`Primitive.sums_copies`, e.g. ``expand``) whose
+    copies' gradients have a COMMON part, which adds coherently (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2).
+
+    A copy's gradient is its consumers' backward: the downstream gradient times operands that differ per copy (independent
+    random weights: queries per head, a block of an output projection per head). At init each copy's gradient is odd in those
+    independent factors, so the copies' mean is exactly zero up to the smooth dependence of the downstream gradient on the
+    copy's own forward value (a Stein term, smaller by r^-1/2 for a sum over r copies): the sum is a CLT one (measured: the
+    mean fraction of the shared K / V gradient over r copies is r^-1/2 at init, experiments/copy_gradient.py; the Tensor
+    Programs limit's step-0 gradient is r^-1/2 against r^0 after one step). Training builds a common part: a trainable
+    weight W on the copies' paths (an ancestor-or-self of a downstream op) that is not upstream of the shared value is
+    updated by a gradient built from the copies' values, so the downstream gradient u acquires a part that is a function of
+    the copies' own forward values (Delta W_out^T g ~ z |g|^2), and the Stein term E[W_c^T u] = E[u'] v is no longer
+    suppressed: the same sign in every copy. With no trainable weight on or after the copies' consumers (all frozen) nothing
+    of the kind is built and the sum stays a CLT one. Structure only: the part's SIZE relative to the copies' gradient is a
+    constant of the update (0.7 for V after two Adam steps at lr 0.1, growing for K, against r^-1/2 at init), its exponent is
+    that of the gradient."""
+    from .primitives import of
+    producers = {op.output: op for op in graph.ops}
+
+    def upstream(op) -> set:
+        seen, todo = set(), [op]
+        while todo:
+            o = todo.pop()
+            if id(o) in seen:
+                continue
+            seen.add(id(o))
+            todo.extend(producers[t] for t in o.inputs if t in producers)
+        return seen
+
+    out = []
+    for op in graph.ops:
+        if not of(op).sums_copies(op):
+            continue
+        shared = upstream(op)
+        reach, down = {op.output}, []
+        for o in graph.ops[graph.ops.index(op) + 1:]:
+            if any(t in reach for t in o.inputs):
+                reach.add(o.output)
+                down.append(o)
+        trainable = [v for v in graph.ops if v.param is not None and v.param.trainable and id(v) not in shared]
+        feeds = [upstream(d) for d in down]
+        if any(id(v) in ups for v in trainable for ups in feeds):
+            out.append(op.output.name)
+    return out

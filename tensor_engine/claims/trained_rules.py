@@ -23,12 +23,13 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.TrainedRules.Witness", "Te
                                  "TensorEngine.Proofs.TrainedRules.ZdotBound",
                                  "TensorEngine.Proofs.TrainedRules.SplitTight",
                                  "TensorEngine.Proofs.TrainedRules.SplitNode",
+                                 "TensorEngine.Proofs.TrainedRules.SplitNodeB",
                                  "TensorEngine.Proofs.TrainedRules.WitnessHist6")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Rules.Trained.nodeHyp_linear_trained", "Rules.Trained.EQ_linRV_le_opBound", "Rules.Trained.upper_spectral_gain",
     "Rules.Trained.nodeHyp_linear_split", "Rules.Trained.EQ_linRV_split_le", "Rules.Trained.upper_split_gain",
     "Programs.GenX.bessel_coords", "propagation_split_tight",
-    "Rules.Trained.SplitNode.node_split_has_instances",
+    "Rules.Trained.SplitNode.node_split_has_instances", "Rules.Trained.SplitNodeB.node_split_has_instances_built",
     "Rules.Trained.mlp2Hop_of_gauss", "Rules.Trained.mlp2Trunc_agree", "Rules.Trained.mlp2Trunc_vanish",
     "Rules.Trained.measure_mlp2Event_compl", "Rules.Trained.actionsHyp_of_adam_layer",
     "Rules.Trained.actionsHyp_of_muon_layer", "Rules.Trained.adamLayer_trLayer", "Rules.Trained.muonLayer_trLayer",

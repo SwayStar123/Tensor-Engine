@@ -4,7 +4,8 @@
    * `Proofs/RuleCheck/Exp.lean`: the semantics of exponent vectors (coordinates, real exponent along a ray);
    * `Proofs/RuleCheck/Scale.lean`: a claim's exponent reading is sound, generically (`exponent_sound`,
      `present_sound`), and so is `_prune` (`upperSum_prune`);
-   * `Proofs/RuleCheck/Forward*.lean`, `Delta.lean`, `Backward.lean`: per-op soundness of the model's rules;
+   * `Proofs/RuleCheck/Forward*.lean`, `Delta.lean`, `Backward.lean`: per-op soundness of the model's rules
+     (`ForwardTied.lean`: the residual of a depth-tied stream, whose branches add coherently);
    * `Proofs/RuleCheck/Graph.lean`: graph-level soundness (`graph_sound`);
    * `Proofs/RuleCheck/Bridge*.lean`, `ChannelGraph.lean`, `ChannelBridge.lean`: the per-op theorems feeding whole
      graphs (forward, backward, change channels);

@@ -156,16 +156,17 @@ theorem forward_stream_sound (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (
     uncorrelated branches (`hid`, with L = N^depth blocks, kk = k², qb the branch's second moment), together with the
     requirement the rule records (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 + branch - stream ≤ 0, i.e. the
     branches do not dominate the stream). The rule returns only the stream's scale: sound exactly when the
-    requirement holds. -/
+    requirement holds. The stream is not depth-tied (`hu`): a tied stream reads the branches as coherent, and its bound is
+    `forward_residual_tied_sound`. -/
 theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
-    (hf : ctx.factor = some k) (hd : op.depth = some d) (ts : List Exp) (s' : Effects)
+    (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d) (ts : List Exp) (s' : Effects)
     (h : (forward op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
     (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
     (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  simp [forward, hk, hn, hf, hd, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
+  simp [forward, hk, hn, hf, hd, hu, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
     RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)

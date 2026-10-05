@@ -205,20 +205,28 @@ class Assumptions:
     local_depth_alignment: the same for the "local" channel (update-driven change that passed through a
         block's own random init matrix).
     prop_depth_alignment: the same for the "prop" channel (a stream change carried through each block's
-        Jacobian). None (default): derived from the graph (`roles.depth_tied_streams`): ALIGNED when a stream's block has
-        the same weights at every layer (`Graph.tie_depth`: the layers' Jacobians coincide, so what they propagate adds
-        coherently), else INDEPENDENT: each block's last matrix is independent of the earlier changes, so the blocks'
-        propagated changes are orthogonal and add like a random sum (L) (also measured near-orthogonal in trained stacks).
+        Jacobian). None (default): INDEPENDENT: each block's last matrix is independent of the earlier changes, so the
+        blocks' propagated changes are orthogonal and add like a random sum (L) (also measured near-orthogonal in
+        trained stacks); a residual whose block shares every weight across depth reads ALIGNED instead (``depth_tied``).
         ALIGNED is the worst case (L^2), which holds for any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth
         multiplier L^-1 both readings give the same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
-        Given explicitly, it overrides the derivation. (One value for the whole graph: with several streams it is
-        ALIGNED if any is tied, the conservative reading.)
+        Given explicitly, it applies to every residual.
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `POSITIONS_RANK`
         (R grows like each use's independent positions per step, the linear rule's ``positions``).
+    depth_tied: output names of the residual ops whose block has the SAME weights at every layer
+        (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer). Their layers' Jacobians
+        coincide and their inputs are near-identical, so the L branch outputs, the propagated and rotated changes, and the
+        tied weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
+        derived per stream from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
+    copy_common: output names of the sums over copies in a backward pass (`Primitive.sums_copies`: ``expand``'s gradient
+        summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
+        updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
+        coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
+        (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has init scale Theta(1)) and "non_lazy" (no computed tensor outside a
         residual stream is lazy). They bind only where the stability rows alone leave a choice: a point they exclude
@@ -245,6 +253,8 @@ class Assumptions:
     value_independence: Beta = Beta("1")
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[str, ...] | None = None
+    depth_tied: tuple[str, ...] | None = None
+    copy_common: tuple[str, ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA
 
     def __post_init__(self):
@@ -270,6 +280,9 @@ class Assumptions:
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
+        for name in ("depth_tied", "copy_common"):
+            if getattr(self, name) is not None:
+                put(name, tuple(getattr(self, name)))
         unknown = sorted(set(self.desiderata) - set(DESIDERATA))
         if unknown:
             raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")

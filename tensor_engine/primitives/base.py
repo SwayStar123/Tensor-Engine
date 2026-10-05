@@ -95,6 +95,12 @@ class Primitive:
         channels only for graphs with such a source, so other graphs are untouched."""
         return None
 
+    def sums_copies(self, op: Op) -> bool:
+        """Whether the op's backward SUMS the gradients of repeated copies of its input (e.g. ``expand``): the copies' gradients
+        have a common part that adds coherently and an independent part that adds as a CLT sum
+        (claims.BROADCAST_BACKWARD_SUM); `provenance.copy_common` derives whether the common part exists."""
+        return False
+
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): `Graph.fans`, the stream sides of weights (`roles`)."""

@@ -130,6 +130,10 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
+  let dt := str f "dt" "-"
+  let depthTied := if dt == "-" then [] else dt.splitOn "|"
+  let cc := str f "cc" "_"
+  let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
   let pr := str f "pr" "-"
   let shares ← if pr == "-" then pure [] else (pr.splitOn "|").mapM parseShare
   let default ← match lookupField f "prd" with
@@ -139,7 +143,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            depthAlignment := str f "da" "diluted", localDepthAlignment := str f "lda" "diluted",
            propDepthAlignment := str f "pda" "independent",
-           valueIndependence := str f "vi" "1", updateRanks, initCoherent }
+           valueIndependence := str f "vi" "1", updateRanks, initCoherent, depthTied, copyCommon }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"

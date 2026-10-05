@@ -38,6 +38,8 @@ structure Assumptions where
   valueIndependence : String := "1"
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
+  depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
+  copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
 
 /-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
 structure ParamScales where
@@ -237,6 +239,17 @@ def keep (terms : List (Option Exp)) : List Exp := terms.filterMap id
 def pick (terms : List Exp) (a : Assumptions) : RuleM Exp :=
   need (if a.gradientScale == "training" then terms[0]? else terms[1]?) "a picked term"
 
+/-- Whether the sum over copies named `name` has a common part (`Assumptions.copy_common`; underived: every sum does). -/
+def copyCommonAt (a : Assumptions) (name : String) : Bool :=
+  match a.copyCommon with
+  | none => true
+  | some l => l.contains name
+
+/-- `rules.pick_copy_sum`: the coherent term of a sum over copies when training has built a common part of the copies'
+    gradients (`copyCommonAt`) and the gradient scale is the training one, else the CLT term. -/
+def pickCopySum (terms : List Exp) (a : Assumptions) (name : String) : RuleM Exp :=
+  need (if copyCommonAt a name && a.gradientScale == "training" then terms[0]? else terms[1]?) "a picked term"
+
 /-- `rules._product_delta` (claims.MUL_DELTA). -/
 def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
   let ts ← MUL_DELTA.present [("a", a), ("da", da), ("b", b), ("db", db)]
@@ -333,9 +346,15 @@ def forward (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ctx) :
     let kept ← match ← RESIDUAL_FORWARD.exponent env with
       | [kept, _] => pure kept
       | _ => throw "residual forward: not two terms"
-    match ← RESIDUAL_DEPTH_BOUND.exponent env with
-    | [gap] => requireLe gap Exp.one
-    | _ => throw "residual depth bound: not one term"
+    if ctx.assumptions.depthTied.contains op.outputName then
+      -- the layers share their weights and read near-identical inputs: the branch outputs add coherently
+      let gains ← sumGains (← need op.depth "attrs[depth]") "aligned" (op.dilution.getD Exp.one)
+      for gain in gains do
+        requireLe ((((← ctxFactor ctx).add gain).add branch).sub x) Exp.one
+    else
+      match ← RESIDUAL_DEPTH_BOUND.exponent env with
+      | [gap] => requireLe gap Exp.one
+      | _ => throw "residual depth bound: not one term"
     return [kept]
   if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
     return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
@@ -410,8 +429,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let branchChange ← nth dxs 1 "dxs[1]"
     let how ← match ctx.channel with
       | "shared" => pure a.depthAlignment
-      | "local" => pure a.localDepthAlignment
-      | "prop" => pure a.propDepthAlignment
+      | "local" => pure (if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment)
+      | "prop" => pure (if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment)
       | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
     let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
     let k ← residualFactor op p (← ctxFactor ctx)
@@ -485,7 +504,8 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     return somes ((slices.zip xs).map fun (s, x) => s.max ((s.add x).sub cat))
   if kind == "expand" then
     let copies := op.outputSize.sub (← nth op.inputSizes 0 "inputs[0]")
-    return [some (← pick (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", g), ("noise", g)]) a)]
+    return [some (← pickCopySum (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", g), ("noise", g)]) a
+      op.outputName)]
   if kind == "softmax" then
     return somes (← SOFTMAX_DERIVATIVE.exponent [("v", g), ("keys", ← need op.keys "attrs[keys]")])
   if kind == "residual" then

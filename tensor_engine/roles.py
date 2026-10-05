@@ -73,6 +73,21 @@ def depth_tied_streams(graph: Graph) -> list[str]:
     return out
 
 
+def depth_tied_residuals(graph: Graph) -> list[str]:
+    """The output names of the residual ops of every depth-tied stream (`depth_tied_streams`): the ops that sum the layers'
+    branches, whose forward sum, propagated changes and tied weights' gradients are coherent over depth."""
+    tied = depth_tied_streams(graph)
+    return [op.output.name for name, block in blocks(graph).items() if name in tied for op in block.ops
+            if of(op).stream_role == "update"]
+
+
+def tied_params(graph: Graph) -> dict[str, str]:
+    """Parameter name -> its stream, for the weights used in the block of a depth-tied stream."""
+    tied = depth_tied_streams(graph)
+    return {op.param.name: name for name, block in blocks(graph).items() if name in tied for op in block.ops
+            if op.param is not None}
+
+
 def _depends_on(t: Tensor, source: Tensor) -> bool:
     """Whether ``source`` is used to compute ``t``."""
     seen, todo = set(), [t]

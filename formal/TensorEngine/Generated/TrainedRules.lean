@@ -8,6 +8,7 @@ import TensorEngine.Proofs.TrainedRules.SplitWitness
 import TensorEngine.Proofs.TrainedRules.ZdotBound
 import TensorEngine.Proofs.TrainedRules.SplitTight
 import TensorEngine.Proofs.TrainedRules.SplitNode
+import TensorEngine.Proofs.TrainedRules.SplitNodeB
 import TensorEngine.Proofs.TrainedRules.WitnessHist6
 
 open MeasureTheory ProbabilityTheory

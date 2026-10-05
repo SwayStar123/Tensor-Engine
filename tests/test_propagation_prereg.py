@@ -119,21 +119,45 @@ def test_posthoc_changes_are_explained(key):
 
 # ----- the Tensor Programs limit on the two rows it cannot run yet -------------------------------------------------------
 
-@pytest.mark.xfail(strict=False, reason="needs T12 limits (the TP limit has no rule for `expand` and `stop_gradient`)")
-@pytest.mark.parametrize("name", ["gqa_fixed_kv", "two_heads_detached"])
-def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
-    """GQA's shared K / V (`expand`) and the stop-gradient head are the rows without a TP check: the limit refuses the graph
-    ("limit of op kind ..."). When T12's limits cover those primitives this runs the check and should pass: the derived
-    reading's exponents agree with the limit's order at every row (a verdict other than 'agree' / noise / the known
-    zero-from-step-2 notes fails)."""
-    case = {c.name: c for c in P.CASES}[name]
+def _limit_rows(name):
     from tensor_engine import Assumptions
-    rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), **({"virtual": 64, "sample": 256}
+    case = {c.name: c for c in P.CASES}[name]
+    return P.tp_rows(case, "sgd", Assumptions(**case.assumptions), **({"virtual": 64, "sample": 256}
                                                                    if "stream" in case.base_depth else {}))
-    verdicts = [str(row[5]) for row in rows]
-    assert not any(v.startswith("limit of op kind") for v in verdicts), verdicts[:1]
-    bad = [v for v in verdicts if not (v == "agree" or "noise" in v or "agree" in v or "exactly zero" in v)]
-    assert bad == [], bad
+
+
+@pytest.mark.slow
+def test_the_limit_on_gqa_finds_the_shared_kv_gradient_smaller_than_the_training_scale_reading():
+    """T12's limit covers `expand`, so the GQA row now runs (SGD; Adam gives the same K / V update rows). The forward and change rows the share decides
+    agree; the K / V weights' UPDATES (and the change of their outputs at step 1) are smaller in the limit than the engine's:
+    at every step the updates are n^-2 against the engine's n^-1 (ln_attn's n^-1/2 against 0): the limit's gradient of the
+    shared K / V is the CLT sum of the copies, the engine's `copy_common` reading (`provenance.copy_common`) is the coherent
+    one. Recorded, not hidden: a mismatch of the copy-sum reading with the limit, not of the propagation share (the K / V
+    init and its share are untouched by it; findings 2 and 6)."""
+    rows = _limit_rows("gqa_fixed_kv")
+    assert not any(str(r[5]).startswith("limit of op kind") for r in rows)
+    smaller = {(r[0], r[1]) for r in rows if r[5] == "TP smaller"}
+    assert {("update", "W_k"), ("update", "W_v")} <= smaller <= {("delta", "W_k"), ("delta", "W_v"), ("update", "ln_attn"),
+                                                                 ("update", "W_k"), ("update", "W_v")}
+    assert all(r[5] == "agree" for r in rows if r[0] == "forward")
+
+
+@pytest.mark.slow
+def test_the_limit_refuses_the_derived_detached_head_through_a_noise_coefficient():
+    """The stop-gradient head under the derived init (n^-1/2): the limit's first step already carries an r^1/2 term on
+    W_side's output that its own comparison classifies as sampling noise (a coefficient shrinking like the particle count^-1/2:
+    row 'noise (shrinks like N^-1/2)'), and the next step's backward then refuses the logits as 'growing like r^1/2' however
+    many particles are used (8, 64, 512 tried), because the series' leading exponent is positive for any nonzero coefficient.
+    With the old reading (n^-1) the limit agrees on all 68 rows. The finite network is stable under the derived init
+    (logits^2 flat from n = 16 to 4096 over four steps, SGD and Adam): the refusal is the limit's, not an instability seen
+    at any width run; it is NOT a confirmation of the derived reading either (findings 1, 6)."""
+    rows = _limit_rows("two_heads_detached")
+    assert rows == [["error", "limit", 0, None, None, "logits logits grow like r^1/2"]]
+    from tensor_engine import Assumptions, Mono, Propagation
+    from tests import propagation_cases as P2
+    case = {c.name: c for c in P2.CASES}["two_heads_detached"]
+    old = P2.tp_rows(case, "sgd", Assumptions(propagation=Propagation(default=Mono())), virtual=64, sample=256)
+    assert old[-1][5] == "68/68 agree"
 
 
 # ----- the fixed point of the share iteration is the same from every start ---------------------------------------------

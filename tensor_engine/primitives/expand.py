@@ -32,10 +32,15 @@ class Expand(Primitive):
     def delta(self, op, xs, dxs, p, ctx):
         return rules._present(EXPAND_FORWARD, x=dxs[0])
 
+    def sums_copies(self, op):
+        return True
+
     def backward(self, op, xs, g, p, factor, a):
-        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM)
+        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
+        # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
         copies = op.output.size - op.inputs[0].size
-        return [rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=g, noise=g), a)]
+        terms = BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=g, noise=g)
+        return [rules.pick_copy_sum(terms, a, op.output.name)]
 
     def carried(self, op):
         return op.inputs
