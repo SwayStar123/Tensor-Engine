@@ -136,8 +136,13 @@ class GrownMatrix:
         self.c_in, self.base_in, _ = layout.space(in_dims)
         self.scale = scale
         self.members = 1                          # members of a stack that a per-member rule treats on their own
-        self.gauss = None if scale is None else GaussianMatrix(key, self.c_in, self.c_out,
-                                                                self.base_out / self.base_in, gen, dtype)
+        # the parities that can zero a moment over the input side and over the output side (`Layout.along`)
+        self.along = (lambda parity: layout.along(parity, in_dims), lambda parity: layout.along(parity, out_dims))
+        self.gauss = None
+        if scale is not None:
+            layout.add_source(key, tuple(out_dims) + tuple(in_dims))
+            self.gauss = GaussianMatrix(key, self.c_in, self.c_out, self.base_out / self.base_in, gen, dtype,
+                                        along=self.along)
         self.updates: list = []
         self.step_updates: list[list] = []        # per update: the FiniteRank terms it added
         self.pairs: list = []                     # this step's (D, X) gradient factors, column series
@@ -153,8 +158,8 @@ class GrownMatrix:
         out = Series()
         if self.gauss is not None:
             for e, t in x.terms.items():
-                z, par = (self.gauss.apply_t if transpose else self.gauss.apply)(t.coef, t.parity)
-                out.add_term(e + self.scale.exp, z * self.scale.coef, par)
+                out.add_parts(e + self.scale.exp, [(z * self.scale.coef, par)
+                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)])
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
@@ -319,7 +324,11 @@ class LimitModel:
         value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
             return Node(Series(), axes, shape, key)
-        parity = {} if torch.equal(value, again) else source(key)   # a random init is a parity source
+        if torch.equal(value, again):
+            parity = {}
+        else:       # a random init is a parity source of the sums along its own dims (`Layout.along`)
+            parity = source(key)
+            self.layout.add_source(key, p.shape)
         return Node(Series.of(value, init.exp, parity), axes, shape, key)
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:

@@ -216,11 +216,12 @@ class Scalar:
 # ----- products and smooth maps -----------------------------------------------------------------
 
 def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bool = False,
-             fluctuation: tuple | None = None) -> Series:
+             fluctuation: tuple | None = None, along=None) -> Series:
     """``fn`` bilinear: sum over pairs of orders, r^(e_a + e_b + shift) rescale * fn(A, B).
 
     ``moment``: fn sums over a width-growing dim (an inner product): pairs whose integrand is odd
-    under a source vanish exactly in the limit (their LLN limit is zero).
+    under a source that varies along the summed dim (``along``: the restriction of a parity to those sources,
+    `tape.Layout.along`; default all) vanish exactly in the limit (their LLN limit is zero).
 
     ``fluctuation`` = (shift, rescale), only with ``moment``: such a pair is then not dropped but kept as its
     CLT fluctuation, a Gaussian of order r^(e_a + e_b + shift) with variance rescale^2 E[a^2 b^2] over the summed
@@ -239,6 +240,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     dimension (a LoRA's rank, a head's logits) it is the leading behaviour of the product."""
     out = Series()
     shift = Fraction(shift)
+    along = along or (lambda parity: parity)
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
             if not moment:
@@ -250,7 +252,7 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
                 continue
             for ca, pa in ta.parts():
                 for cb, pb in tb.parts():
-                    if not odd_product(pa, pb):
+                    if not odd_product(along(pa), along(pb)):
                         out.add_term(ea + eb + shift, fn(ca, cb) * rescale, par_mul(pa, pb))
                     elif fluctuation is not None:
                         out.add_term(ea + eb + Fraction(fluctuation[0]), fn(ca, cb) * fluctuation[1], {})

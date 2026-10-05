@@ -89,6 +89,13 @@ def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Res
     return raw * resolved * (base / n), (raw * ~resolved * math.sqrt(base / n) if not bool(resolved.all()) else None)
 
 
+def _along(along: tuple | None, transpose: bool):
+    """The restriction of parities to the sources that vary along the summed side (the output's for Delta W^T)."""
+    if along is None:
+        return lambda parity: parity
+    return along[1] if transpose else along[0]
+
+
 # ----- finite-rank updates (SGD, Muon) -------------------------------------------------------------
 
 @dataclass
@@ -102,15 +109,17 @@ class FiniteRank:
     base_out: float
     resolution: Resolution | None = None      # the run's null tests (`moment`)
     name: str = ""
+    along: tuple | None = None                # the parities that can zero a moment over (input, output) (`Layout.along`)
 
     def apply(self, y: Series, transpose: bool = False) -> Series:
         """Delta W y (y: (c_in, m)), or Delta W^T y (y: (c_out, m))."""
         left, right, k, base = (self.x, self.d, self.k.T, self.base_out) if transpose else \
             (self.d, self.x, self.k, self.base_in)
+        along = _along(self.along, transpose)
         out = Series()
         for er, tr in right.terms.items():
             for ey, ty in y.terms.items():
-                if odd_product(tr.parity, ty.parity):
+                if odd_product(along(tr.parity), along(ty.parity)):
                     continue
                 inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
@@ -261,6 +270,7 @@ class AdamPairs:
     gen: torch.Generator
     resolution: Resolution | None = None         # the run's null tests of the products' sums (`moment`); None: untested
     name: str = ""
+    along: tuple | None = None                   # the parities that can zero a moment over (input, output) (`Layout.along`)
     rows: torch.Tensor | None = None
     cols: torch.Tensor | None = None
     par_d: dict | None = None
@@ -309,7 +319,8 @@ class AdamPairs:
         if not self.live:
             return out
         for ey, ty in y.terms.items():
-            if odd_product(self.par_d if transpose else self.par_x, ty.parity):
+            along = _along(self.along, transpose)
+            if odd_product(along(self.par_d if transpose else self.par_x), along(ty.parity)):
                 continue
             # the products are sums over the sampled coordinates of the incremental totals (one family per order shift):
             # (Delta W^T y)_j = n_out E_i[Delta W_ij y_i], (Delta W y)_i = n_in E_j[Delta W_ij y_j]

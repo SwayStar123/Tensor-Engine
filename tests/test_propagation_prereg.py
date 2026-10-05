@@ -117,14 +117,14 @@ def test_posthoc_changes_are_explained(key):
     assert {name for name in new if old[name] != new[name]} == POSTHOC_CHANGED[key.split("/")[0]], NARROW_EXPERTS
 
 
-# ----- the Tensor Programs limit on the two rows it cannot run yet -------------------------------------------------------
+# ----- the Tensor Programs limit on the rows where the derived reading differs or is new ---------------------------------
 
 @pytest.mark.parametrize("name", ["gqa_fixed_kv", "two_heads_detached"])
 def test_the_limit_checks_the_derived_reading_where_it_differs_or_is_new(name):
-    """GQA's shared K / V (`expand`) and the stop-gradient head are the rows without a TP check: the limit refuses the graph
-    ("limit of op kind ..."). When T12's limits cover those primitives this runs the check and should pass: the derived
-    reading's exponents agree with the limit's order at every row (a verdict other than 'agree' / noise / the known
-    zero-from-step-2 notes fails)."""
+    """GQA's shared K / V over fixed kv heads (`expand`) and the stop-gradient head: the rows where the derived reading
+    differs from the old one or is new. The Tensor Programs limit runs the graph (no op kind is refused) and the derived
+    reading's exponents agree with the limit's order at every row under SGD (a verdict other than 'agree' / noise / the
+    known zero-from-step-2 notes fails)."""
     case = {c.name: c for c in P.CASES}[name]
     from tensor_engine import Assumptions
     rows = P.tp_rows(case, "sgd", Assumptions(**case.assumptions), **({"virtual": 64, "sample": 256}

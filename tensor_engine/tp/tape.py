@@ -23,6 +23,7 @@ from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilin
                      par_even, par_generic, par_mul, smooth as series_smooth)
 from .nulltest import Resolution
 from ..graph import Dim, Graph
+from ..provenance import OWN
 
 
 # Orders kept below a gradient's leading one: the updates read only the leading order of a gradient (the module docstring),
@@ -36,6 +37,7 @@ class Layout:
 
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
+        self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         for d in graph.dims.values():
             w = d.size.get("width")
             if w not in (0, 1):
@@ -44,6 +46,20 @@ class Layout:
     @staticmethod
     def grows(d: Dim) -> bool:
         return d.size.get("width") == 1
+
+    def add_source(self, key: str, dims) -> None:
+        """Register a random init (a parity source, `provenance.source`) with the dims of its entries."""
+        self.sources[key] = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+
+    def along(self, parity: dict, dims) -> dict:
+        """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
+        along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
+        weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
+        odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
+        draws. (Unregistered keys are kept.)"""
+        names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
+        return {k: v for k, v in parity.items()
+                if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
 
     def vsize(self, d: Dim) -> int:
         return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
@@ -152,8 +168,8 @@ class Tape:
             return gs
         out = Series()
         for e, t in gs.terms.items():
-            odd = [(c, p) for c, p in t.parts() if odd_product(p, {})]
-            even = [(c * coef, p) for c, p in t.parts() if not odd_product(p, {})]
+            odd = [(c, p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
+            even = [(c * coef, p) for c, p in t.parts() if not odd_product(self.layout.along(p, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
                 out.add_term(e + Fraction(power, 2), total * math.sqrt(coef), {})
@@ -170,12 +186,12 @@ class Tape:
             return g.map(mapfn)
         out = Series()
         for e, t in g.terms.items():
-            odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(p, {})]
+            odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
             if odd:
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
                 out.add_term(e + Fraction(power, 2), total * math.sqrt(coef), {})
             for c, p in t.parts():
-                if not odd_product(p, {}):
+                if not odd_product(self.layout.along(p, dims), {}):
                     self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
         return out.prune()
 
@@ -239,7 +255,7 @@ class Tape:
         fluctuation = (Fraction(shift) + Fraction(power, 2), math.sqrt(coef)) \
             if moment and fixed_output and self.fluctuations else None
         value = series_bilinear(fn, a.value, b.value, shift=Fraction(shift) + power, rescale=coef, moment=bool(moment),
-                                fluctuation=fluctuation)
+                                fluctuation=fluctuation, along=lambda p: self.layout.along(p, moment))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
 
@@ -269,11 +285,12 @@ class Tape:
         of r per dim); with an odd one (exactly zero mean in the limit: the output gradient and the other operand are
         independent mean-zero programs) its CLT fluctuation sqrt(n) x rms, a random variable of the limit (the particles'
         sum scaled by sqrt(base / V) is the same Gaussian in law)."""
-        coef, power = self.layout.sum_factor(_broadcast_dims(node.axes, inp.axes))
+        summed = _broadcast_dims(node.axes, inp.axes)
+        coef, power = self.layout.sum_factor(summed)
         parity = par_mul(par_g, par_other)
         if power == 0:
             out.add_term(exponent, array, parity)
-        elif odd_product(par_g, par_other):
+        elif odd_product(self.layout.along(parity, summed), {}):
             out.add_term(exponent + Fraction(power, 2), array * math.sqrt(coef), {})
         else:
             self._split_null(out, exponent, array, second, coef, power, parity, inp.name,

@@ -74,7 +74,8 @@ class _Basis:
     directions X U_k of the eigenvectors of its Schur complement (its residual Gram matrix after the basis) whose eigenvalues
     exceed the tolerance, so the basis spans every column added so far, up to the tolerance, with s <= n."""
 
-    def __init__(self, n: int, dtype, zero_odd: bool):
+    def __init__(self, n: int, dtype, zero_odd: bool, along=None):
+        self.along = along or (lambda parity: parity)     # the parity's sources that vary along the n coordinates
         self.cols = _Growing(n, dtype)
         self.L = torch.zeros(0, 0, dtype=dtype)
         self.parities: list = []                    # distinct parities (dicts, or None)
@@ -87,6 +88,7 @@ class _Basis:
         return self.cols.size
 
     def _parity_index(self, parity) -> int:
+        parity = None if parity is None else self.along(parity)
         for i, p in enumerate(self.parities):
             if p == parity:
                 return i
@@ -96,6 +98,7 @@ class _Basis:
 
     def odd(self, parity: dict) -> torch.Tensor:
         """The columns whose product with a vector of ``parity`` is odd under a source (boolean, one per column)."""
+        parity = self.along(parity)
         key = tuple(sorted(parity.items()))
         table = self._masks.get(key)
         if table is None:
@@ -154,8 +157,9 @@ class _Family:
     (zero for controls), ``pair_of`` per regression column the index of its (input parity, leaf parity) in ``pairs`` (-1:
     a control), and the recent inputs (exact repeats)."""
 
-    def __init__(self, n_in: int, n_out: int, dtype):
-        self.basis = _Basis(n_in, dtype, zero_odd=True)
+    def __init__(self, n_in: int, n_out: int, dtype, along=None):
+        self.along = along
+        self.basis = _Basis(n_in, dtype, zero_odd=True, along=along)
         self.leaves = _Growing(n_out, dtype)
         self.blocks: list[tuple] = []
         self.controls = 0
@@ -171,20 +175,42 @@ class _Family:
         return self.count > 0
 
 
+def _total(parts: list[tuple[torch.Tensor, dict]]) -> tuple[torch.Tensor, dict]:
+    """The sum of the parts and its (conservative) parity."""
+    z, par = parts[0]
+    for c, p in parts[1:]:
+        z, par = z + c, par_merge(par, p)
+    return z, par
+
+
 class GaussianMatrix:
     def __init__(self, source: str, c_in: int, c_out: int, rho: float, gen: torch.Generator, dtype=torch.float64,
-                 tol: float = PINV_RTOL):
+                 tol: float = PINV_RTOL, along: tuple | None = None):
+        """``along``: (restriction to the sources that vary along the input coordinates, the same for the output ones),
+        each a map of parities (`tape.Layout.along`): a moment over the coordinates of one side is zero by parity only
+        under a source that varies along them. Default: every source does."""
         self.source, self.c_in, self.c_out, self.rho = source, c_in, c_out, rho
         self.gen, self.dtype, self.tol = gen, dtype, tol
-        self.fwd, self.bwd = _Family(c_in, c_out, dtype), _Family(c_out, c_in, dtype)
+        along_in, along_out = along or (None, None)
+        self.fwd, self.bwd = _Family(c_in, c_out, dtype, along_in), _Family(c_out, c_in, dtype, along_out)
 
     def apply(self, x: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
-        """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity."""
-        return self._apply(x, parity, self.fwd, self.bwd, var=1.0, s2=1.0, n_out=self.c_out)
+        """W-hat x for x (c_in, m) of the given parity: (c_out, m) and its parity (the parts' sum, `parts`)."""
+        return _total(self.parts(x, parity))
 
     def apply_t(self, y: torch.Tensor, parity: dict) -> tuple[torch.Tensor, dict]:
         """W-hat^T y for y (c_out, m)."""
-        return self._apply(y, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in)
+        return _total(self.parts(y, parity, transpose=True))
+
+    def parts(self, x: torch.Tensor, parity: dict, transpose: bool = False) -> list[tuple[torch.Tensor, dict]]:
+        """W-hat x (W-hat^T x) as its parts (array, parity): the Gaussian part Z-hat, a leaf of W's family with the leaf
+        parity, and the Z-dot part, if any, with its own. They are kept apart (`series.Term`) because Z-hat is a fresh
+        Gaussian per output coordinate: a sum of it over the output's particles is a zero-mean (CLT) sum, which merged
+        with the Z-dot part (a combination of the fed vectors, which can be the same at every particle, e.g. the copies
+        of an `expand`) the parity could not tell and a null test would have to."""
+        if transpose:
+            return self._apply(x, parity, self.bwd, self.fwd, var=self.rho, s2=self.rho, n_out=self.c_in)
+        return self._apply(x, parity, self.fwd, self.bwd, var=1.0, s2=1.0, n_out=self.c_out)
 
     def _apply(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int):
         """W-hat x with every column of x scaled to unit RMS first (W-hat acts linearly on each column, and the Gaussian
@@ -194,8 +220,7 @@ class GaussianMatrix:
         matrices of the conditioning ill-conditioned."""
         scale = x.pow(2).mean(0).sqrt()
         scale = torch.where(scale > 0, scale, torch.ones_like(scale))
-        z, par = self._apply_unit(x / scale, parity, same, other, var, s2, n_out)
-        return z * scale, par
+        return [(z * scale, par) for z, par in self._apply_unit(x / scale, parity, same, other, var, s2, n_out)]
 
     def _apply_unit(self, x, parity, same: _Family, other: _Family, var: float, s2: float, n_out: int):
         m = x.shape[1]
@@ -212,14 +237,13 @@ class GaussianMatrix:
             a = basis.whiten(basis.gram_with(x, parity))
             residual = x.T @ x / x.shape[0] - a.T @ a
             z_hat = same.leaves.value @ basis.coefficients(a) + noise @ sqrt_psd(var * residual)
-        out_par = leaf_par
-        z = z_hat
+        out = [(z_hat, leaf_par)]
         if other:
-            zdot, out_par = self._zdot(x, parity, same, other, leaf_par)
+            zdot, zdot_par = self._zdot(x, parity, same, other)
             if zdot is not None:
-                z = z_hat + s2 * zdot
+                out.append((s2 * zdot, zdot_par))
         if repeat is not None:
-            return z, out_par
+            return out
         start = basis.size
         added = basis.extend(x, parity, a, residual, self.tol)
         if added.shape[1]:
@@ -229,34 +253,36 @@ class GaussianMatrix:
             same.controls = basis.size
         same.count += 1
         same.recent = (same.recent + [(x, dict(parity), z_hat)])[-REPEATS:]
-        return z, out_par
+        return out
 
-    def _zdot(self, x, parity, same: _Family, other: _Family, out_par: dict):
+    def _zdot(self, x, parity, same: _Family, other: _Family):
         """sum_y y E[dx / dZ-hat^{W^T y}] over the other family's inputs y (the regression of x on their Gaussian parts,
-        with this family's controls), and the parity of W x with it."""
+        with this family's controls), and its parity; (None, None) where it is zero."""
         reg = self._regression(same, other)
         live = same.pair_of >= 0
         if not bool(live.any()):
-            return None, out_par
+            return None, None
         g = reg.cols.value.T @ x / x.shape[0]
         g[reg.odd(parity)] = 0                      # the other family's leaves of odd product with x (controls: never)
         if not bool(torch.any(g[live] != 0)):
-            return None, out_par
+            return None, None
         c = reg.coefficients(reg.whiten(g))
         c[~live] = 0
         nonzero = torch.any(c != 0, dim=1)
         if not bool(nonzero.any()):
-            return None, out_par
+            return None, None
+        out_par = None
         for i in torch.unique(same.pair_of[nonzero & live]).tolist():
             fed, leaf = same.pairs[i]
-            out_par = par_merge(out_par, zdot_parity(fed, parity, leaf))
+            par = zdot_parity(fed, parity, leaf)
+            out_par = par if out_par is None else par_merge(out_par, par)
         return same.fed.value @ c, out_par
 
     def _regression(self, same: _Family, other: _Family) -> _Basis:
         """The regression basis of ``same``'s Z-dot, brought up to date: its controls first, then the other family's leaves
         block by block, with the matching combinations of the other family's inputs (``same.fed``; zero for controls)."""
         if same.regression is None:
-            reg = _Basis(same.basis.cols.value.shape[0], self.dtype, zero_odd=False)
+            reg = _Basis(same.basis.cols.value.shape[0], self.dtype, zero_odd=False, along=same.along)
             same.regression, same.fed = reg, _Growing(other.basis.cols.value.shape[0], self.dtype)
             if same.controls:
                 v = same.basis.cols.value[:, :same.controls]
