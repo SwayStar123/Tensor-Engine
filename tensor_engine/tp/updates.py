@@ -19,6 +19,7 @@ eps) invariant to the scale of G, so only G's leading order enters.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -26,6 +27,7 @@ import torch
 
 from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
+from .nulltest import Resolution
 from .series import Scalar, Series, WINDOW, odd_product, par_merge
 
 
@@ -65,6 +67,28 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px
 
 
+PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the series' rounding is ~1e-10)
+
+
+def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Resolution | None, name: str,
+           squares: bool = False):
+    """base * mean over the rows of the products ``left`` (n, a)^T ``right`` (n, b), a sum over the particles of a growing
+    side (one power of r), split by the null test (`nulltest`): the entries told from zero are the law of large numbers
+    (scaled by base / n), the others a zero-mean sum read as its CLT fluctuation (sqrt(base / n) x the particles' sum,
+    half a power of r less, a random variable of the limit). ``squares``: a column of ``left`` proportional to a column of
+    ``right`` (Cauchy-Schwarz with equality: an input against itself, or against itself a step later) is a sum of terms of one
+    sign, nonzero whatever the sample says: never null. Returns (law of large numbers, fluctuation or None)."""
+    n = left.shape[0]
+    raw = left.T @ right
+    if resolution is None:
+        return raw * (base / n), None
+    resolved = resolution.resolved(name, raw, (left * left).T @ (right * right), n)
+    if squares:
+        parallel = raw * raw >= (1 - PARALLEL) * (left * left).sum(0)[:, None] * (right * right).sum(0)[None, :]
+        resolved = resolved | parallel
+    return raw * resolved * (base / n), (raw * ~resolved * math.sqrt(base / n) if not bool(resolved.all()) else None)
+
+
 # ----- finite-rank updates (SGD, Muon) -------------------------------------------------------------
 
 @dataclass
@@ -76,6 +100,8 @@ class FiniteRank:
     exp: Fraction
     base_in: float
     base_out: float
+    resolution: Resolution | None = None      # the run's null tests (`moment`)
+    name: str = ""
 
     def apply(self, y: Series, transpose: bool = False) -> Series:
         """Delta W y (y: (c_in, m)), or Delta W^T y (y: (c_out, m))."""
@@ -86,10 +112,11 @@ class FiniteRank:
             for ey, ty in y.terms.items():
                 if odd_product(tr.parity, ty.parity):
                     continue
-                inner = tr.coef.T @ ty.coef * (base / tr.coef.shape[0])        # moment: base * mean
-                core = k @ inner
+                inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
-                    out.add_term(el + self.exp + er + ey + 1, tl.coef @ core, tl.parity)
+                    out.add_term(el + self.exp + er + ey + 1, tl.coef @ (k @ inner), tl.parity)
+                    if fluctuation is not None:
+                        out.add_term(el + self.exp + er + ey + Fraction(1, 2), tl.coef @ (k @ fluctuation), {})
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
@@ -232,6 +259,8 @@ class AdamPairs:
     hyper: Hyper
     sample: int
     gen: torch.Generator
+    resolution: Resolution | None = None         # the run's null tests of the products' sums (`moment`); None: untested
+    name: str = ""
     rows: torch.Tensor | None = None
     cols: torch.Tensor | None = None
     par_d: dict | None = None
@@ -282,16 +311,20 @@ class AdamPairs:
         for ey, ty in y.terms.items():
             if odd_product(self.par_d if transpose else self.par_x, ty.parity):
                 continue
-            if transpose:                      # (Delta W^T y)_j = n_out E_i[Delta W_ij y_i]
-                parts = {s: blk.T @ ty.coef[self.rows] * (self.base_out / len(self.rows))
-                         for s, blk in self.total_rows.items()}
+            # the products are sums over the sampled coordinates of the incremental totals (one family per order shift):
+            # (Delta W^T y)_j = n_out E_i[Delta W_ij y_i], (Delta W y)_i = n_in E_j[Delta W_ij y_j]
+            if transpose:
+                sums = {s: moment(blk, ty.coef[self.rows], self.base_out, self.resolution, self.name)
+                        for s, blk in self.total_rows.items()}
                 par = self.par_x
-            else:                              # (Delta W y)_i = n_in E_j[Delta W_ij y_j]
-                parts = {s: blk @ ty.coef[self.cols] * (self.base_in / len(self.cols))
-                         for s, blk in self.total_cols.items()}
+            else:
+                sums = {s: moment(blk.T, ty.coef[self.cols], self.base_in, self.resolution, self.name)
+                        for s, blk in self.total_cols.items()}
                 par = self.par_d
-            for shift, part in parts.items():
-                out.add_term(self.exp + shift + ey + 1, part, par)
+            for shift, (mean, fluctuation) in sums.items():
+                out.add_term(self.exp + shift + ey + 1, mean, par)
+                if fluctuation is not None:
+                    out.add_term(self.exp + shift + ey + Fraction(1, 2), fluctuation, {})
         return out.prune()
 
     def _corner(self, blocks: dict) -> dict:

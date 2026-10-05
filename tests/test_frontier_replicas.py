@@ -33,7 +33,7 @@ def rules(model, optimizer):
     return d, parameterize(d, opt, gauge)
 
 
-@pytest.mark.parametrize("model", sorted(REPLICAS))
+@pytest.mark.parametrize("model", sorted(set(REPLICAS) - {"kimi_kda"}))
 def test_replica_runs_and_traces_along_width_depth_and_experts(model):
     rep = REPLICAS[model]
     net = rep.build(**rep.defaults)
@@ -42,6 +42,16 @@ def test_replica_runs_and_traces_along_width_depth_and_experts(model):
     t = traced(model)
     assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
+
+
+def test_the_delta_rule_only_replica_runs_and_traces():
+    """`kimi_kda` (K3's delta-rule layers alone, the class-C diagnostic of `docs/drafts/T12.md`) has no experts and no routing."""
+    rep = REPLICAS["kimi_kda"]
+    y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
+    assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
+    t = traced("kimi_kda")
+    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
 
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
@@ -99,3 +109,13 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
     assert all(rule.lr is None or rule.lr.get("depth") == 0 for rule in r.values())
     _, r = rules("kimi_k3_residual", "muon")
     assert r["blocks.0.layers.0.mixer.o_proj.weight"].lr.get("depth") == -1
+
+
+@pytest.mark.parametrize("model, prefix", [("deepseek_v4", "blocks.0.csa.hc"), ("deepseek_v41", "enc.0.attn.hc")])
+def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
+    """The replicas' first mHC reads n identical copies of the embedding: its read gate (alpha_pre, base_pre) and mixing gate
+    (alpha_res, base_res) are invisible to the loss (`onset.first_block_null`); the shared projection `fn` is not (it also
+    makes the write gate), and no other block's gates are. The class-A rows of `docs/drafts/T12.md`."""
+    from tensor_engine.onset import first_block_null
+    null = first_block_null(traced(model).graph)
+    assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre", "alpha_res", "base_res")}

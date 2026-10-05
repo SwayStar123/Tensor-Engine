@@ -215,10 +215,20 @@ class Transform:
             raise NotImplementedError(f"no torch execution for transform {self}")
 
 
+SGD_PEAK = Stated(
+    "sgd sized by its largest gradient",
+    "an update linear in the gradient is sized by the largest gradient of the run (`ParamResult.grad_peak`), so no step "
+    "exceeds the update the rules ask for. That is the init-scale gradient where a normaliser divides by an activation that "
+    "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
+    "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
+    "stable step and the maximal one cannot both be met with one lr)")
+
+
 @dataclass(frozen=True)
 class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
+    assumes = (SGD_PEAK,)
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
 
     @property
@@ -914,13 +924,18 @@ class Chain(Optimizer):
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
     @staticmethod
-    def _stored(r, alpha) -> tuple[Mono, Mono, Mono]:
+    def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:
         """(gradient entry, fan-in, fan-out) the transform sees: a lookup-only matrix's gradient is the selected
-        columns only (`ParamGeometry.read_fan_in`)."""
-        return alpha + r.grad, r.geometry.read_fan_in, r.param.fan_out
+        columns only (`ParamGeometry.read_fan_in`). ``grad``: the gradient scale (default: the training scale)."""
+        return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        return _difference(r.mu - alpha, self._for(r.param, r.geometry).entry(*self._stored(r, alpha)))
+        """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
+        above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
+        the update the rules ask for; a normalised step does not depend on it."""
+        transform = self._for(r.param, r.geometry)
+        degree = self.noise_powers(r.param, r.geometry)[0]
+        return _difference(r.mu - alpha, transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None)))
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))

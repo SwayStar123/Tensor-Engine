@@ -112,9 +112,15 @@ def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
                        seed=0, base_eps=None).train(tokens, targets, 1)
     fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
                        base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
-    assert ("S_pre", 0) not in trace.grads[0] and ("S_pre", 1) in trace.grads[0]
+    from tensor_engine.onset import first_block_null
+    null = first_block_null(graph)          # derived by the engine from the graph (`onset`): the read and mixing gates
+    assert null == {"S_pre", "W_pre", "S_res", "W_res"}
+    assert all((name, 0) not in trace.grads[0] for name in null) and ("S_pre", 1) in trace.grads[0]
     first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
     assert first < 1e-3 * second
+    # (the limit's step-1 gradient of the first layer's read gate is not zero, 9e-5 at order r^0 where the finite network has
+    # 1e-10: the backward pass differentiates at the leading-order inputs, which breaks the norm's radial identity at
+    # lower orders; `docs/drafts/T12.md`)
 
 
 def test_expand_over_growing_heads_limit():

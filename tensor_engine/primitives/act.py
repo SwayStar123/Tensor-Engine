@@ -11,6 +11,7 @@ from .base import Primitive
 
 class Act(Primitive):
     kind = "act"
+    equivariant = True
     unit_constant = True
 
     # and the activations' own claims (`Activation.forward_claim`, ``lipschitz_claim``, ``backward_claim``), read from

@@ -84,6 +84,12 @@ class Mix(Primitive):
         return graph._op(Mix.kind, (weights, values), values.dims[len(over):], name, over=over, factor=scale,
                          free_axes=free_axes, keys=keys)
 
+    def free_inputs(self, op, scale_only, copies):
+        """sum_i w_i x_i of values that are identical along the summed dims is (sum_i w_i) x: read up to a rescaling, the
+        weights do not matter."""
+        identical = scale_only and {d.name for d in op.attrs["over"]} <= set(copies[1])
+        return [identical, False]
+
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
         # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum

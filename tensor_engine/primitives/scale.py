@@ -10,6 +10,7 @@ from .base import POSITION, Primitive
 
 class Scale(Primitive):
     kind = "scale"
+    equivariant = True
     output_factor = True
 
     claims = ("GAIN_FORWARD", "GAIN_BACKWARD")

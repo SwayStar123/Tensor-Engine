@@ -84,6 +84,49 @@ def _null_params(graph: Graph) -> frozenset[str]:
     return frozenset(p for p, flag in null.items() if flag)
 
 
+def _copies(graph: Graph) -> dict[str, frozenset[str]]:
+    """The dim names along which each tensor's slices are identical in the *first* block of a stream (one forward pass: a
+    stream start sees only its input, not yet the residual outputs of earlier blocks, which `_sweep` feeds back for the
+    typical layer): copies come from `expand` (`Primitive.copy_axes`) and flow through equivariant ops and
+    doubly-stochastic mixings (`Primitive.copy_flow`); a parameter indexed by the axis, or a write that differs between
+    the copies, ends them."""
+    copies: dict[str, frozenset[str]] = {t.name: frozenset() for t in graph.tensors.values()}
+    for op in graph.ops:
+        copies[op.output.name] = of(op).copy_flow(op, [copies[t.name] for t in op.inputs])
+    return copies
+
+
+def first_block_null(graph: Graph) -> frozenset[str]:
+    """Parameters whose gradient is identically zero in the first block of their stream, by copy symmetry: the stream
+    starts as identical copies, a weighted read of them is (the weights' sum) x, and a normalising consumer ignores that
+    scalar, so the weights, and everything that only makes them (the read gates, and the mixing gates through a
+    doubly-stochastic mixing of identical streams), are not seen by the loss (`Primitive.free_inputs`). A reverse sweep:
+    a tensor is free when every consumer says so for its slot (an op whose output is free frees all its inputs and its
+    parameter); it is read up to scale when every consumer is scale-invariant (`Primitive.scale_invariant`).
+    Exact at every step while the copies persist, which the first block's do (its input is the embedding's copies, whatever
+    the parameters); later blocks read streams the first write made distinct, so they are not in this set."""
+    copies = _copies(graph)
+    free: dict[str, bool] = {}
+    scale_only: dict[str, bool] = {}
+    uses: dict[str, list[bool]] = {t.name: [] for t in graph.tensors.values()}
+    scale_uses: dict[str, list[bool]] = {t.name: [] for t in graph.tensors.values()}
+    null: dict[str, bool] = {}
+    for op in reversed(graph.ops):
+        out = op.output.name
+        free[out] = bool(uses[out]) and all(uses[out])
+        scale_only[out] = bool(scale_uses[out]) and all(scale_uses[out])
+        primitive = of(op)
+        flags = [free[out]] * len(op.inputs) if free[out] else primitive.free_inputs(
+            op, scale_only[out], [copies[t.name] for t in op.inputs])
+        invariant = primitive.scale_invariant(op)
+        for i, (t, flag) in enumerate(zip(op.inputs, flags)):
+            uses[t.name].append(flag)
+            scale_uses[t.name].append(i in invariant)
+        if op.param is not None:
+            null[op.param.name] = null.get(op.param.name, True) and free[out]
+    return frozenset(p for p, flag in null.items() if flag)
+
+
 def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
                     null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
     """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
@@ -124,6 +167,9 @@ class Onset:
     # so they pass gradients here, but the unit-output lower bound (rms_norm_output_lower: eps <= ms) fails
     eps_dominated: list[str] = field(default_factory=list)
     frozen: list[str] = field(default_factory=list)   # never updated by design (`Param.trainable`)
+    # parameters whose gradient is identically zero in the first block of their stream, at every step, because the stream
+    # starts as identical copies (`first_block_null`); the later blocks' copies of them are live
+    first_block_null: frozenset[str] = frozenset()
 
     @property
     def never(self) -> list[str]:
@@ -192,5 +238,5 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), eps_dominated,
-                   sorted(p for p, prm in graph.params.items() if not prm.trainable))
+                   sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph))
     return result.check() if strict else result

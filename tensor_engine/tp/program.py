@@ -49,6 +49,7 @@ from ..primitives.base import weight_std
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
 from .series import Saturated, Scalar, Series, Term, par_generic, source
+from .nulltest import Resolution
 from .tape import Layout, Node, Tape
 from .updates import Hyper, take_unreached
 
@@ -121,7 +122,7 @@ class Trace:
     issues: list = field(default_factory=list)
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
-    resolution: tuple = (0, 0)                     # (entries of law-of-large-numbers sums taken as zero-mean, all tested)
+    resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
     damping: float | None = None                   # the smallest width ratio at which a damping neglected as beyond reach wins
 
 
@@ -129,8 +130,8 @@ class GrownMatrix:
     """A weight whose two sides grow: Gaussian init (never materialised) plus a list of updates."""
 
     def __init__(self, key: str, layout: Layout, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
-                 gen: torch.Generator, dtype, sample: int):
-        self.key, self.hyper, self.gen, self.sample = key, hyper, gen, sample
+                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+        self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
         self.c_out, self.base_out, _ = layout.space(out_dims)
         self.c_in, self.base_in, _ = layout.space(in_dims)
         self.scale = scale
@@ -182,9 +183,9 @@ class GroupedMatrix:
     sphere). Members read the shared input (broadcast) or each its own slice of the input (batched)."""
 
     def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
-                 gen: torch.Generator, dtype, sample: int):
+                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
         self.out_dims = out_dims
-        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, scale, hyper, gen, dtype, sample)
+        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, scale, hyper, gen, dtype, sample, resolution)
                         for g in range(math.prod(layout.vsize(d) for d in group_dims))]
 
     def discard(self) -> None:
@@ -210,15 +211,20 @@ class LimitModel:
     ``base``: base size per dim (sizes are base * r^width_exponent, as `Shape`); ``base_depth``: blocks per
     stream; ``ratios``: other axes' ratios (depth, ...), width is the limit's variable. ``virtual``:
     particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
-    entrywise updates; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
+    entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
+    (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
+    floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
+    `docs/drafts/T12.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
     mean-field network, every mask replaced by its mean)."""
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
-                 dtype=torch.float64, fluctuations: bool = True, training: bool = True):
+                 dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
+        self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
+        self.update_resolution = self.resolution if test_updates else None
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
         self.base_depth = dict(base_depth or {})
         self.dtype, self.sample = dtype, sample
@@ -258,7 +264,7 @@ class LimitModel:
                     self.params[key] = self._init(op, key)
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
-        self.tape = Tape(self.layout, dtype, fluctuations)
+        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
         self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
         self._fluct_step = 0
@@ -301,8 +307,9 @@ class LimitModel:
                 scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
             if group and not stacked:
                 return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
-                                     self.sample)
-            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
+                                     self.sample, self.update_resolution)
+            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample,
+                                 self.update_resolution)
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
             return matrix
@@ -626,7 +633,7 @@ class LimitModel:
             for v in values.values():
                 v.grad = None
         self.tape.clear()
-        trace.resolution = (self.tape.unresolved, self.tape.sums)
+        trace.resolution = self.resolution
         unreached = take_unreached()
         trace.damping = min(unreached, default=None)
         return trace

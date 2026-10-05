@@ -14,6 +14,7 @@ from .base import Primitive
 
 class Expand(Primitive):
     kind = "expand"
+    equivariant = True
 
     claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
 
@@ -59,6 +60,11 @@ class Expand(Primitive):
 
     def init_parity(self, op, xs, sweep):
         return xs[0]
+
+    def copy_flow(self, op, copies):
+        """The axes the input is copied along (new axes of the output), besides the inputs' own."""
+        new = frozenset(op.output.dims[j].name for j in self.copy_axes(op))
+        return super().copy_flow(op, copies) | new
 
     def copy_axes(self, op):
         return tuple(j for j, src in enumerate(copy_map(op.inputs[0].dims, op.output.dims)) if src is None)
