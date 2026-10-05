@@ -411,6 +411,10 @@ def BLOCK_GQA_WITNESS : Claim :=
 def BLOCK_MASTER_FREE : Claim :=
   { name := "block_master_free", terms := [], constants := [] }
 
+/-- `block_master_piecewise` -/
+def BLOCK_MASTER_PIECEWISE : Claim :=
+  { name := "block_master_piecewise", terms := [], constants := [] }
+
 /-- `block_master_theorem` -/
 def BLOCK_MASTER_THEOREM : Claim :=
   { name := "block_master_theorem", terms := [], constants := [] }
@@ -419,6 +423,10 @@ def BLOCK_MASTER_THEOREM : Claim :=
 def BLOCK_MOE_EXPERTS : Claim :=
   { name := "block_moe_experts", terms := [], constants := [] }
 
+/-- `block_moe_expert_witness` -/
+def BLOCK_MOE_EXPERT_WITNESS : Claim :=
+  { name := "block_moe_expert_witness", terms := [], constants := [] }
+
 /-- `block_moe_group_softmax` -/
 def BLOCK_MOE_GROUP : Claim :=
   { name := "block_moe_group_softmax", terms := [], constants := [] }
@@ -426,6 +434,18 @@ def BLOCK_MOE_GROUP : Claim :=
 /-- `block_moe_normalised_gate` -/
 def BLOCK_MOE_NORM : Claim :=
   { name := "block_moe_normalised_gate", terms := [], constants := [] }
+
+/-- `block_moe_shared_router` -/
+def BLOCK_MOE_SHARED_ROUTER : Claim :=
+  { name := "block_moe_shared_router", terms := [], constants := [] }
+
+/-- `block_moe_topk` -/
+def BLOCK_MOE_TOPK : Claim :=
+  { name := "block_moe_topk", terms := [], constants := [] }
+
+/-- `block_moe_topk_witness` -/
+def BLOCK_MOE_TOPK_WITNESS : Claim :=
+  { name := "block_moe_topk_witness", terms := [], constants := [] }
 
 /-- `block_moments` -/
 def BLOCK_MOMENTS : Claim :=
@@ -459,6 +479,10 @@ def BLOCK_RANDOM_STREAM_GENERAL : Claim :=
 def BLOCK_RESAMPLE_LAW : Claim :=
   { name := "block_resample_law", terms := [], constants := [] }
 
+/-- `block_single_use` -/
+def BLOCK_SINGLE_USE : Claim :=
+  { name := "block_single_use", terms := [], constants := [] }
+
 /-- `block_softmax_derivative` -/
 def BLOCK_SOFTMAX_DERIVATIVE : Claim :=
   { name := "block_softmax_derivative", terms := [[("v", (1 : Rat)), ("size", (-1 : Rat))]], constants := [] }
@@ -470,6 +494,10 @@ def BLOCK_SOFTMAX_WEIGHTS : Claim :=
 /-- `block_square_case` -/
 def BLOCK_SQUARE_CASE : Claim :=
   { name := "block_square_case", terms := [], constants := [] }
+
+/-- `block_topk_gates` -/
+def BLOCK_TOPK_GATES : Claim :=
+  { name := "block_topk_gates", terms := [], constants := [] }
 
 /-- `block_train_all_one` -/
 def BLOCK_TRAIN_ALL_ONE : Claim :=

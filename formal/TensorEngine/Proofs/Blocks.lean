@@ -26,6 +26,8 @@ import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.TrainGrad
 import TensorEngine.Proofs.Blocks.RandOut
 import TensorEngine.Proofs.Blocks.GqaG
+import TensorEngine.Proofs.Blocks.MoeShared
+import TensorEngine.Proofs.Blocks.MoeWit
 
 open MeasureTheory ProbabilityTheory
 
@@ -182,5 +184,38 @@ theorem block_random_out_identity_holds : block_random_out_identity := by
 theorem block_gqa_groups_identity_holds : block_gqa_groups_identity := by
   intro g dh hdh hg τ hτ h0 a b hab
   exact Blocks.gqaG_witness hdh hg hτ h0 a b hab
+
+theorem block_master_piecewise_identity_holds : block_master_piecewise_identity := by
+  intro D S P K
+  exact ⟨Blocks.pwFun_eE P, fun hKO => Blocks.kinksOK_of_block P hKO,
+    fun hRS hKO f hf hfk ε hε => Blocks.block_master_pw S P K hRS hKO f hf hfk ε hε⟩
+
+theorem block_single_use_identity_holds : block_single_use_identity := by
+  refine ⟨fun S K h hΨ => ⟨Blocks.singleUse_rankStable h, Blocks.zG_singleUse h hΨ⟩, ?_⟩
+  intro D ℓ n t e e' hne hj hℓ
+  exact Blocks.diag_noTie ℓ t e e' hne hj hℓ
+
+theorem block_topk_gates_identity_holds : block_topk_gates_identity := by
+  refine ⟨fun k lg e v => Blocks.eval_selE k lg e v, fun k h lg e v => Blocks.eval_gateE k h lg e v,
+    fun A e r r' => Blocks.normGate_lip Real.exp Real.exp_pos zero_le_one Blocks.log_exp_lip A e r r',
+    fun A e r r' => Blocks.normGate_lip Blocks.sigm Blocks.sigm_pos zero_le_one Blocks.log_sigm_lip A e r r',
+    fun w C hC hw A e r r' => Blocks.plainGate_lip w hC hw A e r r'⟩
+
+theorem block_moe_topk_identity_holds : block_moe_topk_identity := by
+  intro ds df N kk h act hds hh Ca hCa ha
+  exact ⟨Blocks.moeTop_kinks ds df N kk hds hh Ca hCa ha, fun e e' hne => Blocks.moeTop_noTie ds df N kk h act hds e e' hne,
+    fun f hf hfk ε hε => Blocks.moe_topk_limit ds df N kk hds hh Ca hCa ha f hf hfk ε hε⟩
+
+theorem block_moe_topk_witness_identity_holds : block_moe_topk_witness_identity := by
+  intro ds df N kk h act hds hh Ca hCa ha hk1 hkN e0
+  exact Blocks.moe_topk_witness ds df N kk hds hh Ca hCa ha hk1 hkN e0
+
+theorem block_moe_shared_router_identity_holds : block_moe_shared_router_identity := by
+  refine ⟨fun hF B hB m hm ε hε => Blocks.sr_cond_limit hF hB hm hε, fun hk1 hkN e0 hd =>
+    Blocks.sr_condMean_not_ae_const hk1 hkN e0 hd, fun hk1 hkN e0 hd => Blocks.sr_no_deterministic_limit hk1 hkN e0 hd⟩
+
+theorem block_moe_expert_witness_identity_holds : block_moe_expert_witness_identity := by
+  intro ds df act gate hds hdf Ca Cg hCa hCg ha hg hg0 ha0
+  exact Blocks.moe_expert_witness ds df hds hdf Ca Cg hCa hCg ha hg hg0 ha0
 
 end TensorEngine

@@ -18,6 +18,8 @@ import TensorEngine.Proofs.Blocks.TrainAllExec
 import TensorEngine.Proofs.Blocks.TrainGrad
 import TensorEngine.Proofs.Blocks.RandOut
 import TensorEngine.Proofs.Blocks.GqaG
+import TensorEngine.Proofs.Blocks.MoeShared
+import TensorEngine.Proofs.Blocks.MoeWit
 
 open MeasureTheory ProbabilityTheory
 
@@ -392,5 +394,110 @@ def block_random_out_identity : Prop :=
     (Blocks.Ko S d dh τ xh hdh).PosSemidef ∧
     ∀ p q : Fin S, ∀ ε : ℝ, 0 < ε → Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.rgSpec S d dh τ xh hdh) m
         {W | ε ≤ |Blocks.gramO W p q - Blocks.Ko S d dh τ xh hdh p q|}) Filter.atTop (nhds 0)
+
+/-- The master theorem for block programs with PIECEWISE pseudo-Lipschitz block nonlinearities (round 4). Block program (`Blocks.Spec D`, executed by `Blocks.bvars`): width m (the growing parameter) and a fixed block size per vector. A vector with block size d has m d coordinates, stored as a block array (block j, channel a < d: coordinate a + d j of the flat vector; channels beyond d are padded with 0 up to the global bound D). Matrix w is a DENSE (m dO w) x (m dI w) matrix with iid N(0, 1) entries (`Blocks.denseLaw`, one iid family over all entries of all matrices), executed as `Ops.linear (1/√(m dI w))` on the flattened input or, for a transposed use, `Ops.linearT (1/√(m dI w))` (the fused fan-in factor of the matrix is used in both orientations, so Wᵀ y has Θ(1) coordinates when y has: its variance carries the ratio dO/dI). Instruction k applies matrix `mat k` (forward or transposed) to the input σ_k Φ_k(moments; blocks of the earlier vectors) (a nonlinearity acts per BLOCK: it reads the d channels of every earlier vector at block j, so a per-head softmax over a fixed number of positions and fixed head_dim is one; coordinatewise nonlinearities are the channelwise special case); the moments m_b = (1/m) Σ_j Ψ_b(m_(<b); blocks of the first b vectors) average over the m blocks (NETSOR⊤+). Block size 1 everywhere is the square program of `Programs` (`netsor_general_master_theorem`, `netsor_moment_master_theorem`). The block nonlinearities and moment functions are given by piecewise expressions (`Blocks.BlockPW`: `NonSmooth.PExpr` over (moments, channels of the earlier blocks), whose nodes are pseudo-Lipschitz functions and unit steps 1[κ > 0], relu'(0) = 0 as torch). (1) EXACT: the embedded square program's nonlinearity of every square instruction is the block expression with the coordinate-sum map substituted (`Blocks.eE`, `Blocks.pwFun_eE`: equal to the embedded `eφ` as functions). (2) The block-level no-atom hypothesis (`Blocks.BlockKinksOK`: for every block instruction k < K, input channel b < dI and every block moment k <= K, every step of the expression has P(κ = 0) = 0 when evaluated at the limit block moments and the limit block rows `Blocks.blockPt`, under ξ ~ N(0, I)) implies the embedded no-atom hypothesis `NonSmooth.KinksOK` (marginals of the limit row map, `Blocks.kink_lift_iff`; the coordinate-sum map of the evaluation point is the limit block point, `Blocks.asmMap_ptAt`). (3) Under rank stability of the embedded program and (2): for every well-formed piecewise test expression f of the K block rows (flat, `Blocks.flatB`) without atoms at its kinks under the limit law, (1/m) Σ_j f(block j) → E f(blockZ) in probability (from `netsor_piecewise_master_theorem` on the embedded program and `block_embedding_exact`). Hypotheses that can fail: rank stability (discharged with no hypothesis for single-use programs, `block_single_use`); the no-atom condition (fails e.g. for steps of a quantity with a Gaussian atom, such as ties of identical logits). Convergence in probability, no rate.
+    Used by: the limit theorem behind `block_moe_topk` (top-k routing): per-block nonlinearities with discontinuities (steps, top-k selections, relu', sign) in the block master theorem; validation in tests/test_claims_blocks.py through the top-k MoE tests. -/
+def block_master_piecewise_identity : Prop :=
+  ∀ {D : ℕ} (S : Blocks.Spec D) (P : Blocks.BlockPW S) (K : ℕ),
+    Programs.GenX.NonSmooth.pwFun (Blocks.eE P) = Blocks.eφ S ∧
+    (Blocks.BlockKinksOK P K →
+      Programs.GenX.NonSmooth.KinksOK (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eE P) (Blocks.eEψ P)
+        (K * (D * D))) ∧
+    (Programs.GenX.RankStableG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) →
+      Blocks.BlockKinksOK P K →
+      ∀ (f : Programs.GenX.NonSmooth.PExpr (K * D)), f.WF →
+        f.NoKinkAtom (Programs.stdPi (K * (D * D))) (fun ξ => Blocks.flatB (Blocks.blockZ S K ξ)) →
+        ∀ (ε : ℝ), 0 < ε →
+        Filter.Tendsto (fun m => Blocks.denseLaw S m
+            {Wd | ε ≤ |(∑ j, f.eval (Blocks.flatB (Blocks.bvars S m Wd K j))) / m
+              - ∫ ξ, f.eval (Blocks.flatB (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D)))|})
+          Filter.atTop (nhds 0))
+
+/-- Single-use block programs (`Blocks.SingleUse S K`: labels injective on all channel pairs as `Spec.mk'`, forward uses only, block instructions before the horizon K use pairwise distinct matrices; a layer's forward pass with distinct weights at init) without moments (Ψ = 0). (1) The embedded program uses no square matrix twice before K D², so it is rank stable with no hypothesis (`Blocks.singleUse_rankStable`). (2) Its limit row map is DIAGONAL (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c = `Blocks.bell S c` = √(E (σ_c φ_c(0; ℓ_0 ξ_0, ..., ℓ_(c-1) ξ_(c-1)))²), defined by recursion on c, for ANY nonlinearities (piecewise ones included; the statement is about the limit parameters). (3) No ties in a diagonal limit row (`Blocks.diag_noTie`): two channels e' ≠ e of block row t differ by an affine function of the coordinate t D² + D e' with slope ℓ_(t D² + D e'), so if that ℓ is nonzero they tie with probability 0 (Fubini along that coordinate).
+    Used by: the hypotheses of `block_master_piecewise` for forward passes with distinct weights (`block_moe_topk`, `block_moe_expert_witness`): rank stability and the explicit limit row map. -/
+def block_single_use_identity : Prop :=
+  (∀ {D : ℕ} (S : Blocks.Spec D) (K : ℕ), Blocks.SingleUse S K → (∀ k m u, S.Ψ k m u = 0) →
+    Programs.GenX.RankStableG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) ∧
+    ∀ k ≤ K * (D * D), ∀ ξ, Programs.GenX.zG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) k
+        (Programs.GenX.thetaStarG (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S)
+          (K * (D * D)) k) ξ
+      = Programs.GenX.NonSmooth.diagRow (Blocks.bell S) ξ) ∧
+  (∀ {D : ℕ} (ℓ : ℕ → ℝ) {n : ℕ} (t : ℕ) (e e' : Fin D), e' ≠ e → t * (D * D) + D * e' < n →
+    ℓ (t * (D * D) + D * e') ≠ 0 →
+    Programs.stdPi n {ξ | Blocks.asmRow D (Programs.GenX.NonSmooth.diagRow ℓ ξ) t e'
+        + (-1) * Blocks.asmRow D (Programs.GenX.NonSmooth.diagRow ℓ ξ) t e = 0} = 0)
+
+/-- Top-k selection and gates as piecewise expressions. `Blocks.topCnt r e` = #{e' : r_e < r_e'}, `Blocks.topSet k r` = {e : topCnt r e < k} (the top k when the logits have no ties; torch's `topk` agrees whenever there are no ties), `Blocks.selInd` its indicator. (1) EXACT for every r: the expression s_e = 1[k - 1/2 - Σ_(e' ≠ e) 1[lg_e' - lg_e > 0] > 0] (`Blocks.selE`) evaluates to the selection indicator, and the gate expression Σ_A χ_A(s) h(A, e, r) (`Blocks.gateE`, χ_A(s) = Π_(a ∈ A) s_a Π_(a ∉ A)(1 - s_a), a polynomial) evaluates to the top-k gate h(topSet k r, e, r), for any gate family h. The only kinks are the pairwise steps (no atom iff no ties) and the outer step, whose argument k - 1/2 - (integer) never vanishes. (2) The gate families are Lipschitz in the logits: the normalised gate w(r_e) / Σ_(a ∈ A) w(r_a) (`Blocks.normGate`) with constant 2 e c for every positive w with log w c-Lipschitz (proved from w(r'_a) <= e^(c δ) w(r_a), no derivatives), instantiated for w = exp (softmax over the selected logits, `torch_ops.route(softmax(r), normalize=True)`, Mixtral) and w = sigmoid (normalised sigmoid scores, DeepSeek-V3); the unnormalised gate w(r_e) (`Blocks.plainGate`) for Lipschitz w.
+    Used by: the piecewise expressions of top-k routing in `block_moe_topk`; the gate families' regularity hypothesis. -/
+def block_topk_gates_identity : Prop :=
+  (∀ {N d : ℕ} (k : ℕ) (lg : Fin N → (Fin d → ℝ) → ℝ) (e : Fin N) (v : Fin d → ℝ),
+    (Blocks.selE k lg e).eval v = Blocks.selInd k (fun a => lg a v) e) ∧
+  (∀ {N d : ℕ} (k : ℕ) (h : Finset (Fin N) → Fin N → (Fin N → ℝ) → ℝ) (lg : Fin N → (Fin d → ℝ) → ℝ) (e : Fin N)
+    (v : Fin d → ℝ), (Blocks.gateE k h lg e).eval v = h (Blocks.topSet k (fun a => lg a v)) e (fun a => lg a v)) ∧
+  (∀ {N : ℕ} (A : Finset (Fin N)) (e : Fin N) (r r' : Fin N → ℝ),
+    |Blocks.normGate Real.exp A e r - Blocks.normGate Real.exp A e r'| ≤ Real.exp 1 * (2 * 1) * ‖r - r'‖) ∧
+  (∀ {N : ℕ} (A : Finset (Fin N)) (e : Fin N) (r r' : Fin N → ℝ),
+    |Blocks.normGate Blocks.sigm A e r - Blocks.normGate Blocks.sigm A e r'| ≤ Real.exp 1 * (2 * 1) * ‖r - r'‖) ∧
+  (∀ {N : ℕ} (w : ℝ → ℝ) {C : ℝ}, 0 ≤ C → (∀ x y, |w x - w y| ≤ C * |x - y|) → ∀ (A : Finset (Fin N)) (e : Fin N)
+    (r r' : Fin N → ℝ), |Blocks.plainGate w A e r - Blocks.plainGate w A e r'| ≤ C * ‖r - r'‖)
+
+/-- Top-k MoE layer at init (`Blocks.moeTopSpec ds df N k h act`): m blocks (the growing width), each a group of N experts with its own router (N logits per block); stream x = W_0 1 (ds per block), router logits r = R x, hidden pre-activations u = W_up x (df per expert), output y = W_down ĝ with ĝ_(e, c) = gate_e(r) act(u_(e, c)) and gate_e(r) = h(topSet k r, e, r) (unselected experts get 0, so y sums the expert outputs over the selected experts only); h any gate family Lipschitz in r (`block_topk_gates`), act Lipschitz. Every hypothesis of `block_master_piecewise` is DISCHARGED: the layer is a piecewise block program (`Blocks.moeTopPW`), single use (`block_single_use`, so rank stable), and the block-level no-atom hypothesis holds (`Blocks.moeTop_kinks`) because the limit logits of a block are independent Gaussians with standard deviation √(1/ds) (`Blocks.bell_router`, computed from the diagonal limit row map), so no two tie with positive probability (`Blocks.moeTop_noTie`; proved, not assumed). Conclusion: for every well-formed piecewise test statistic f of the block rows without atoms at its kinks under the limit law (every pseudo-Lipschitz statistic, `Blocks.moe_topk_limit_pl`, and the selection indicators themselves), (1/m) Σ_j f(block j) → E f(blockZ) in probability. NOT covered: a router shared by the whole layer over a fixed N (random limit, `block_moe_shared_router`); training steps; ties in the executed logits break by index in torch, which the definition `topSet` does not model (irrelevant: no ties a.s. in the limit).
+    Used by: validation (tests/test_claims_blocks.py::test_moe_topk_selection_frequency): mixture of experts with TOP-k routing over a fixed number N of experts per block; extends `block_moe_group_softmax` (dense softmax gate). -/
+def block_moe_topk_identity : Prop :=
+  ∀ (ds df N kk : ℕ) (h : Finset (Fin N) → Fin N → (Fin N → ℝ) → ℝ) (act : ℝ → ℝ) (hds : 0 < ds)
+    (hh : ∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) (Ca : ℝ) (hCa : 0 ≤ Ca)
+    (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|),
+    Blocks.BlockKinksOK (Blocks.moeTopPW ds df N kk hds hh Ca hCa ha) 4 ∧
+    (∀ e e' : Fin N, e' ≠ e → Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))
+        {ξ | Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ e'
+          + (-1) * Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ e = 0} = 0) ∧
+    ∀ (f : Programs.GenX.NonSmooth.PExpr (4 * (ds + N * df + N))), f.WF →
+      f.NoKinkAtom (Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+        (fun ξ => Blocks.flatB (Blocks.blockZ (Blocks.moeTopSpec ds df N kk h act hds) 4 ξ)) →
+      ∀ (ε : ℝ), 0 < ε →
+      Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeTopSpec ds df N kk h act hds) m
+          {Wd | ε ≤ |(∑ j, f.eval (Blocks.flatB (Blocks.bvars (Blocks.moeTopSpec ds df N kk h act hds) m Wd 4 j))) / m
+            - ∫ ξ, f.eval (Blocks.flatB (Blocks.blockZ (Blocks.moeTopSpec ds df N kk h act hds) 4 ξ))
+                ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))|}) Filter.atTop (nhds 0)
+
+/-- For the top-k MoE layer of `block_moe_topk` with 1 <= k < N and any expert e0: the fraction of blocks in which expert e0 is SELECTED (the executed router logits of the block, `Blocks.selInd`) converges in probability to the Gaussian probability that e0's limit logit is among the top k of its block (`Blocks.lgLim`), and this limit is STRICTLY between 0 and 1 (`Blocks.moeTop_sel_strict`: with positive probability e0's limit logit is the strict maximum of its block, hence selected, and with positive probability the strict minimum, beaten by N - 1 >= k experts; open sets of positive Gaussian measure around the points with a single nonzero router coordinate). The dense mixture (k = N, every expert active) has frequency 1. (By exchangeability the limit is k/N; that value is checked numerically, not proved.)
+    Used by: validation (tests/test_claims_blocks.py::test_moe_topk_selection_frequency): a nondegenerate Lean witness that the top-k selection is visible in the limit of `block_moe_topk`. -/
+def block_moe_topk_witness_identity : Prop :=
+  ∀ (ds df N kk : ℕ) (h : Finset (Fin N) → Fin N → (Fin N → ℝ) → ℝ) (act : ℝ → ℝ) (hds : 0 < ds),
+    (∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) → ∀ (Ca : ℝ), 0 ≤ Ca →
+    (∀ x y, |act x - act y| ≤ Ca * |x - y|) → 1 ≤ kk → kk < N → ∀ (e0 : Fin N),
+    (∀ ε > 0, Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeTopSpec ds df N kk h act hds) m
+        {Wd | ε ≤ |(∑ j, Blocks.selInd kk (fun e => Blocks.rdc (Blocks.bvars (Blocks.moeTopSpec ds df N kk h act hds)
+              m Wd 4 j) 1 e) e0) / m
+          - ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ) e0
+              ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))|}) Filter.atTop (nhds 0)) ∧
+    0 < ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ) e0
+        ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) ∧
+    ∫ ξ, Blocks.selInd kk (Blocks.lgLim ds df N (Blocks.moeTopSpec ds df N kk h act hds) ξ) e0
+        ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) < 1
+
+/-- Shared router over a fixed number N of experts, m tokens (the growing index), fixed feature dimension d: token j has features x_j (the rows of a Gaussian embedding table for m distinct tokens, iid N(0, I_d)), the router R (N x d, iid N(0, 1), `Programs.stdG`) is shared by every token, the logits are the executed `Ops.linear (1/√d) R x_j` (`Blocks.srLogits`); joint law `Blocks.srLaw`. (1) Conditional limit: for every bounded (|F| <= B) measurable token statistic F(R, x) (selections, gates, gated outputs; shared expert weights enter `cond_lln` in the same way) the token average minus E_x F(R, x) tends to 0 in probability with rate B² / (m ε²) (`Blocks.sr_cond_limit`). (2) The limit is RANDOM: for the routing statistic `Blocks.srStat` = 1[e0 among the top k] 1[r_e0 > 0] and 1 <= k < N, d >= 1, the conditional mean is continuous at the router R* (row e0 = e_0, the others -e_0; value 1/2) and at R** (the others 2 e_0; value 0) (dominated convergence; the statistic is locally constant in R off the null set x_0 = 0), so it is not a.e. constant (`Blocks.sr_condMean_not_ae_const`), and (3) the token average converges in probability to NO constant (`Blocks.sr_no_deterministic_limit`). So expert loads at init depend on the router draw and do not concentrate with more tokens at fixed d. (Not proved: the regime d -> infinity with the tokens, where the conditional law of the logits N(0, R Rᵀ / d) concentrates.)
+    Used by: validation (tests/test_claims_blocks.py::test_moe_shared_router_random_limit): one router shared by the whole layer over a FIXED number N of experts, the token count growing: the MoE analogue of multi-query attention. -/
+def block_moe_shared_router_identity : Prop :=
+  (∀ {N d : ℕ} {F : (Fin N × Fin d → ℝ) → (Fin d → ℝ) → ℝ}, Measurable (Function.uncurry F) → ∀ {B : ℝ},
+    (∀ R x, |F R x| ≤ B) → ∀ {m : ℕ}, 0 < m → ∀ {ε : ℝ}, 0 < ε →
+    Blocks.srLaw N d m {w | ε ≤ |Blocks.srAvg F w - Blocks.condMean F w.1|} ≤ ENNReal.ofReal (B ^ 2 / (m * ε ^ 2))) ∧
+  (∀ {N d k : ℕ}, 1 ≤ k → k < N → ∀ (e0 : Fin N), 0 < d →
+    ¬ ∃ c : ℝ, ∀ᵐ R ∂(Programs.stdG (Fin N × Fin d)), Blocks.condMean (Blocks.srStat k e0) R = c) ∧
+  (∀ {N d k : ℕ}, 1 ≤ k → k < N → ∀ (e0 : Fin N), 0 < d →
+    ¬ ∃ c : ℝ, ∀ ε > 0, Filter.Tendsto (fun m => Blocks.srLaw N d m {w | ε ≤ |Blocks.srAvg (Blocks.srStat k e0) w - c|})
+      Filter.atTop (nhds 0))
+
+/-- Mixture of experts with m experts (`Blocks.moeSpec`: one block = one expert of fixed hidden size df, a scalar router logit per expert, gate and act Lipschitz). If the gate and the activation are not identically zero, the block average of the output energy y_0² converges in probability (`block_master_free`) to a STRICTLY POSITIVE limit: the program is single use without moments, its limit row map is diagonal (`block_single_use`), the standard deviation of the output's limit G-var is √(E (gate(r) act(u))² / df) > 0 (`Blocks.moe_bell_out_pos`: r and u are the expert's own limit logit and pre-activation with standard deviation √(1/ds), and gate(r) act(u) is nonzero at a point and continuous), and the limit energy is the Gaussian integral of a nonzero continuous square.
+    Used by: validation (tests/test_claims_blocks.py::test_moe_expert_energy_positive): a nondegenerate Lean witness for `block_moe_experts` (a growing number of experts, one block each). -/
+def block_moe_expert_witness_identity : Prop :=
+  ∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
+    (∀ x y, |act x - act y| ≤ Ca * |x - y|) → (∀ x y, |gate x - gate y| ≤ Cg * |x - y|) →
+    (∃ x, gate x ≠ 0) → (∃ y, act y ≠ 0) →
+    (∀ ε > 0, Filter.Tendsto (fun m => Blocks.denseLaw (Blocks.moeSpec ds df act gate hds hdf) m
+        {Wd | ε ≤ |(∑ j, (Blocks.rdc (Blocks.bvars (Blocks.moeSpec ds df act gate hds hdf) m Wd 4 j) 3 0) ^ 2) / m
+          - Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)|})
+        Filter.atTop (nhds 0)) ∧
+    0 < Blocks.blockLimit (Blocks.moeSpec ds df act gate hds hdf) 4 (fun r => (Blocks.rdc r 3 0) ^ 2)
 
 end TensorEngine
