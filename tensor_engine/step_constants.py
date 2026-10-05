@@ -17,31 +17,30 @@ The gain is the first-order loss decrease: by `first_step_descent` (area Pairing
 first order, so each group's loss-aligned function-space learning rate (`function_space`: ``aligned``) is its total gain over
 the loss gradient's norm, and "equal function-space step per group" means gains set equal (`group_constants`, ``by="gain"``).
 The step's whole size (``rms``) and the quadratic model of the loss along it (``curvature``, ``greedy``) need more than the
-gain; see the measured limits below. The constants
-read from the claims (area StepConstants, proved in Lean): the sign step's sqrt(2/pi) (`step_gaussian_atoms`), the expected
-gains of Gaussian backward signals (`step_gain_gaussian`), Muon's p^5(1) (`step_first_order_gain`), the softmax backward
-second moment (`softmax_backward_second_moment`).
+gain: the logit change of the step summed over the K uses is the independent-Jacobian energy plus a part coherent across uses
+through the Jacobian they share (claim `step_function_space_coherent`; `use_kernels`, `ParamStep.shared_factor`, and for
+spectral transforms `ParamStep.coupling`). The constants read from the claims (area StepConstants, proved in Lean): the sign step's
+sqrt(2/pi) (`step_gaussian_atoms`), the expected gains of Gaussian backward signals (`step_gain_gaussian`), Muon's p^5(1)
+(`step_first_order_gain`), the chi mean of an input norm (`step_norm_mean`), the softmax backward second moment
+(`softmax_backward_second_moment`), the rank-cap bracket of a Muon step (`muon_rank_cap`).
 
 Assumptions (each says where a mismatch with a measurement could come from): (1) coordinates of forward tensors and of
 backward signals are Gaussian with the predicted second moments (the width limit at init; `gp_limit`); (2) the backward
-signal at a use is independent of its forward input (gradient independence); (3) the K uses of a weight are independent
-and of equal strength: no cross-position correlation of inputs or backward signals (the engine's P_eff = K; correlated
-uses give a smaller effective K, `AdamPositions`); (4) attention scores are i.i.d. Gaussian across keys with the RMS the
-forward pass predicts; (5) Muon's gain needs the gradient's singular values: those of one fixed-seed draw of the Gaussian ensemble of its law
-(random matrix theory, not proved here; exact for one use); (6) the damping eps is negligible
-against the gradient (Adam is its sign at step 1); (7) the targets are independent of the inputs, so the batch gradient has
-no population part (E dL/df = 0): everything it predicts is the first step's fit of ITS OWN batch. On text the
-population gradient is large (a skewed unigram law of the targets alone gives every use the same logit gradient), and
-measured per class the gain on fresh batches is 0.65-1.0 of the own-batch gain (draft T11, `experiments/step_group_constants.py
-fresh`), the own-batch gain of the vector class is several times the prediction. The data's target law is not derivable from
-the graph: it is an input.
+signal at a use is independent of its forward input (gradient independence); (3) the K uses of a weight have the correlation
+structure the rules compute (`use_kernels.Uses`: inputs S, signals Gamma, Jacobian Gram M, within and across sequences; independent
+beyond that); (4) attention scores are i.i.d. Gaussian across keys with the RMS the forward pass predicts; (5) Muon's gain needs
+the gradient's singular values: those of one fixed-seed draw of the Gaussian ensemble of its law, whose inputs and signals have flat
+covariance spectra unless a probe measured them (`assumptions.SpectralProbe`; random matrix theory, not proved here; exact for one
+use); (6) the damping eps is negligible against the gradient (Adam is its sign at step 1); (7) the data's laws are `assumptions.DataLaw`:
+by default uniform tokens and targets independent of the inputs, so the batch gradient has no population part (E dL/df = 0) and
+everything predicted is the first step's fit of ITS OWN batch; a skewed unigram law of the targets gives every use the same logit
+gradient, whose shared part sums coherently. The law is a structural input, not derivable from the graph.
 
 Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
-64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon-on-sphere hidden gain grows to +24% at width 256); the vector class
-(norm gains and biases) is 0.37-0.69 of the measurement at widths 64-256 (assumption 3: the backward signals of different
-positions are correlated); ``rms``, ``curvature`` and ``greedy`` are LOWER bounds on the step's energy: the measured function-space
-change is 2-4x the independent-uses prediction for the hidden and vector classes and 89-93% of it is a change shared by all
-uses (assumption 3 again), so the quadratic one-step optimum is over-predicted by up to 3 octaves for those classes.
+64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon hidden gain grows to +19-27% at width 256 with flat spectra, -4% with a
+probe's); the vector class (norm gains and biases) is 0.5-0.94 of the measurement at widths 64-256; ``rms`` is a lower bound
+except where the rules over- or under-state the cross-use structure: Adam hidden 0.59-0.87 of the measurement, vector 0.45-0.69,
+Muon / HyperP hidden 0.39-0.61 (rising with width).
 """
 from __future__ import annotations
 
