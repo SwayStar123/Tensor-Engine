@@ -40,7 +40,13 @@ scan); this file validates what they say against executed torch programs, the TP
     group average of (w_0 − 1/2)² (w_1 − 1/2)² of the two heads sharing a key head equals the one-group Gaussian
     expectation and differs from the multi-head (independent heads) prediction (E (w − 1/2)²)²;
   * `test_moe_expert_average`: m experts of fixed size, smooth gate: the executed expert average of a pseudo-Lipschitz
-    statistic converges to its one-expert Gaussian expectation, with the dense down-projection reading ALL experts.
+    statistic converges to its one-expert Gaussian expectation, with the dense down-projection reading ALL experts;
+  * `test_moe_topk_selection_frequency` (`block_moe_topk`, `block_moe_topk_witness`): top-k routing per group of N experts
+    through the shipped `torch_ops.route`: selection frequency k/N (strictly inside (0, 1); dense: 1), routed and output
+    energies equal the one-group Gaussian expectation;
+  * `test_moe_shared_router_random_limit` (`block_moe_shared_router`): a router shared by m tokens: token average = the
+    conditional mean at the realised router, Theta(1) spread across router draws, values 1/2 and 0 at R*, R**;
+  * `test_moe_expert_energy_positive` (`block_moe_expert_witness`): growing-expert output energy E gate² E act² > 0.
 """
 from __future__ import annotations
 
@@ -987,3 +993,99 @@ def test_moe_group_softmax_gate_average():
     lim = (torch.softmax(z, dim=-1) ** 2).sum(-1)
     se = math.sqrt(stat.var().item() / m + lim.var().item() / 300000)
     assert abs(stat.mean().item() - lim.mean().item()) < 5 * se
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Round 4: top-k routing (piecewise block nonlinearities), a router shared over a fixed number of experts, and the
+# growing-expert witness
+
+
+def _topk_groups(ds, df, N, k, m, gen_):
+    """Executed `Blocks.moeTopSpec` groups: stream x (iid N(0, 1)), router logits r (m, N), hidden u (m, N, df); the gated
+    hidden of the selected experts through the shipped `torch_ops.route` (softmax scores normalised over the selected
+    set = softmax over the selected logits) and the output y = W_down ĝ (m, ds)."""
+    n = m * ds
+    x = torch.randn(n, m, generator=gen_, dtype=D).sum(-1) / math.sqrt(m)
+    router = torch.randn(m * N, n, generator=gen_, dtype=D)
+    up = torch.randn(m * N * df, n, generator=gen_, dtype=D)
+    down = torch.randn(n, m * N * df, generator=gen_, dtype=D)
+    r = (router @ x / math.sqrt(n)).reshape(m, N)
+    u = (up @ x / math.sqrt(n)).reshape(m, N, df)
+    sel = torch.zeros(m, N, dtype=D).scatter(1, r.topk(k, dim=-1).indices, 1.0)
+    gate = sel * torch.softmax(r, -1) / (sel * torch.softmax(r, -1)).sum(-1, keepdim=True)
+    ghat = gate[:, :, None] * torch.tanh(u)
+    routed = torch_ops.route(torch.softmax(r, -1), torch.tanh(u), k)       # sum over the selected experts, (m, df)
+    assert torch.allclose(routed, ghat.sum(1), atol=1e-12)
+    y = (down @ ghat.reshape(-1) / math.sqrt(m * N * df)).reshape(m, ds)
+    return r, sel, ghat, y
+
+
+def test_moe_topk_selection_frequency():
+    """`block_moe_topk`, `block_moe_topk_witness`: the executed fraction of groups selecting expert 0 tends to the limit
+    probability (k/N by exchangeability; Lean proves only that it is strictly between 0 and 1), the dense mixture (k = N)
+    gives 1, and per-group statistics of the routed layer (the routed output energy, the output energy y_0²) match the
+    one-group Gaussian expectation with iid N(0, 1) logits and pre-activations (the limit row of `bell_router`)."""
+    ds, df, N, k, m = 2, 2, 4, 2, 3000
+    r, sel, ghat, y = _topk_groups(ds, df, N, k, m, gen(201))
+    freq = sel[:, 0].mean().item()
+    assert abs(freq - k / N) < 5 * math.sqrt(k / N * (1 - k / N) / m)
+    assert 0 < freq < 1
+    _, sel_dense, _, _ = _topk_groups(ds, df, N, N, 200, gen(202))
+    assert sel_dense[:, 0].mean().item() == 1.0
+    # Gaussian one-group limit
+    z = torch.randn(400000, N, generator=gen(203), dtype=D)
+    w = torch.randn(400000, N, df, generator=gen(204), dtype=D)
+    zsel = torch.zeros_like(z).scatter(1, z.topk(k, dim=-1).indices, 1.0)
+    zgate = zsel * torch.softmax(z, -1) / (zsel * torch.softmax(z, -1)).sum(-1, keepdim=True)
+    lim_routed = ((zgate[:, :, None] * torch.tanh(w)).sum(1)[:, 0] ** 2)
+    stat = ghat.sum(1)[:, 0] ** 2
+    se = math.sqrt(stat.var().item() / m + lim_routed.var().item() / 400000)
+    assert abs(stat.mean().item() - lim_routed.mean().item()) < 5 * se
+    # output energy: E y_0^2 -> E[sum_e gate_e^2] E[tanh(u)^2] / N
+    lim_y = (zgate ** 2).sum(-1).mean().item() * (torch.tanh(w) ** 2).mean().item() / N
+    ys = [(_topk_groups(ds, df, N, k, 1500, gen(210 + s))[3][:, 0] ** 2).mean().item() for s in range(4)]
+    assert np.mean(ys) == pytest.approx(lim_y, rel=0.1)
+
+
+def _sr_stat(R, x, k, e0=0):
+    """`Blocks.srStat`: expert e0 among the top k of the logits R x / sqrt(d), with a positive logit."""
+    r = x @ R.T / math.sqrt(R.shape[1])
+    sel = torch.zeros_like(r).scatter(1, r.topk(k, dim=-1).indices, 1.0)
+    return sel[:, e0] * (r[:, e0] > 0).to(r.dtype)
+
+
+def test_moe_shared_router_random_limit():
+    """`block_moe_shared_router`: one router R (N x d) shared by m tokens with iid N(0, I_d) features. The token average of
+    the routing statistic equals the conditional mean at the REALISED router (within the Chebyshev rate), and varies
+    across router draws by a Theta(1) amount that does not shrink with m (no deterministic limit); at the routers R*, R**
+    of the proof the conditional means are 1/2 and 0."""
+    N, d, k, m = 3, 4, 1, 20000
+    avgs, conds = [], []
+    for s in range(12):
+        R = torch.randn(N, d, generator=gen(300 + s), dtype=D)
+        x = torch.randn(m, d, generator=gen(400 + s), dtype=D)
+        xs = torch.randn(200000, d, generator=gen(500 + s), dtype=D)
+        avgs.append(_sr_stat(R, x, k).mean().item())
+        conds.append(_sr_stat(R, xs, k).mean().item())
+    assert max(abs(a - c) for a, c in zip(avgs, conds)) < 5 / math.sqrt(m)
+    assert np.std(conds) > 0.03
+    xs = torch.randn(200000, d, generator=gen(600), dtype=D)
+    e0 = torch.zeros(d, dtype=D)
+    e0[0] = 1.0
+    r_star = torch.stack([e0, -e0, -e0])
+    r_star2 = torch.stack([e0, 2 * e0, 2 * e0])
+    assert _sr_stat(r_star, xs, k).mean().item() == pytest.approx(0.5, abs=0.01)
+    assert _sr_stat(r_star2, xs, k).mean().item() == 0.0
+
+
+def test_moe_expert_energy_positive():
+    """`block_moe_expert_witness`: m experts of fixed size (`Blocks.moeSpec`), smooth gate and activation not identically
+    zero: the executed output energy y_0^2 tends to E[gate(z)^2] E[act(w)^2] > 0 (iid N(0, 1) z, w)."""
+    ds, df = 2, 3
+    gate, act = torch.sigmoid, torch.tanh
+    vals = [(_moe_executed(ds, df, 2000, gen(700 + s), gate, act)[2][:, 0] ** 2).mean().item() for s in range(5)]
+    z = torch.randn(400000, generator=gen(701), dtype=D)
+    w = torch.randn(400000, generator=gen(702), dtype=D)
+    lim = ((gate(z) ** 2).mean() * (act(w) ** 2).mean()).item()
+    assert lim > 0.05
+    assert np.mean(vals) == pytest.approx(lim, rel=0.1)
