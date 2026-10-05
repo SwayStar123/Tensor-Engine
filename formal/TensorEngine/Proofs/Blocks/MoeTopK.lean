@@ -131,33 +131,33 @@ lemma moeTop_psi : ∀ k m u, (moeTopSpec ds df N kk h act hds).Ψ k m u = 0 := 
 def lgLim (S : Spec (ds + N * df + N)) (ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ) (e : Fin N) : ℝ :=
   asmRow (ds + N * df + N) (diagRow (bell S) ξ) 1 ⟨e, Nat.lt_of_lt_of_le e.isLt (Nat.le_add_left N (ds + N * df))⟩
 
-/-- **Router logits of an embedding-router program are nondegenerate in the limit**: if instruction 0 applies a
-    (dO × 1) matrix to the constant 1 and instruction 1 a (dO' × ds) matrix to the stream (forward, σ = 1), the limit
-    G-var of the router block (output channel e, input channel 0) has standard deviation √(1/ds). -/
-lemma bell_router {D : ℕ} (S : Spec D) (htr0 : S.tr 0 = false) (htr1 : S.tr 1 = false)
+/-- **Stream readouts of an embedding program are nondegenerate in the limit**: if instruction 0 applies a (dO × 1)
+    matrix to the constant 1 and instruction t ≥ 1 a (dO' × dI') matrix to the stream (forward, σ = 1; a router or an
+    up projection), the limit G-var of block t (output channel e, input channel 0) has standard deviation √(1/dI'). -/
+lemma bell_router {D : ℕ} (S : Spec D) {t : ℕ} (ht : 0 < t) (htr0 : S.tr 0 = false) (htr1 : S.tr t = false)
     (h0 : ∀ m u b, S.Φ 0 m u b = 1) (hσ0 : S.σ 0 = 1) (hdI0 : S.dI (S.mat 0) = 1) (hdO0 : 0 < S.dO (S.mat 0))
-    (h1 : ∀ m u b, S.Φ 1 m u b = rdc u 0 b) (hσ1 : S.σ 1 = 1) (hdI1 : 0 < S.dI (S.mat 1))
-    (e : Fin D) (he : (e : ℕ) < S.dO (S.mat 1)) :
-    bell S (1 * (D * D) + (((⟨0, S.hD⟩ : Fin D) : ℕ) + D * (e : ℕ))) = Real.sqrt (1 / S.dI (S.mat 1)) := by
+    (h1 : ∀ m u b, S.Φ t m u b = rdc u 0 b) (hσ1 : S.σ t = 1) (hdI1 : 0 < S.dI (S.mat t))
+    (e : Fin D) (he : (e : ℕ) < S.dO (S.mat t)) :
+    bell S (t * (D * D) + (((⟨0, S.hD⟩ : Fin D) : ℕ) + D * (e : ℕ))) = Real.sqrt (1 / S.dI (S.mat t)) := by
   have hD0 := S.hD
-  have hc := eφ_block S 1 e ⟨0, hD0⟩
+  have hc := eφ_block S t e ⟨0, hD0⟩
   rw [bell_eq]
-  have hσ : eσ S (1 * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) = 1 / Real.sqrt (S.dI (S.mat 1)) := by
+  have hσ : eσ S (t * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) = 1 / Real.sqrt (S.dI (S.mat t)) := by
     unfold eσ
-    rw [block_div S.hD 1 e ⟨0, hD0⟩, hσ1]
-  have hval : (e : ℕ) < S.outD 1 ∧ ((⟨0, hD0⟩ : Fin D) : ℕ) < S.inD 1 := by
+    rw [block_div S.hD t e ⟨0, hD0⟩, hσ1]
+  have hval : (e : ℕ) < S.outD t ∧ ((⟨0, hD0⟩ : Fin D) : ℕ) < S.inD t := by
     simp only [Spec.outD, Spec.inD, htr1, Bool.false_eq_true, if_false]
     exact ⟨he, hdI1⟩
-  have hidx : 0 < 1 * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ)) := by
-    have := Nat.mul_pos hD0 hD0
-    simp only [one_mul]
+  have hDD := Nat.mul_pos hD0 hD0
+  have hidx : 0 < t * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ)) := by
+    have : D * D ≤ t * (D * D) := Nat.le_mul_of_pos_left _ ht
     omega
-  -- the input of the router block is the stream's channel 0, whose limit is ξ_0
-  have hin : ∀ ξ : Fin (1 * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) → ℝ,
-      eφ S (1 * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) 0 (diagRow (bell S) ξ) = ξ ⟨0, hidx⟩ := by
+  -- the input of block t is the stream's channel 0, whose limit is ξ_0
+  have hin : ∀ ξ : Fin (t * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) → ℝ,
+      eφ S (t * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) 0 (diagRow (bell S) ξ) = ξ ⟨0, hidx⟩ := by
     intro ξ
     rw [hc, if_pos hval, h1]
-    simp only [rdc, Nat.lt_one_iff, dif_pos, dif_pos hD0]
+    simp only [rdc, dif_pos ht, dif_pos hD0]
     unfold asmRow
     rw [Finset.sum_eq_single ⟨0, hD0⟩]
     · have h00 := bell_embed (S := S) h0 hσ0 hdI0 ⟨0, hD0⟩ ⟨0, hD0⟩
@@ -169,10 +169,10 @@ lemma bell_router {D : ℕ} (S : Spec D) (htr0 : S.tr 0 = false) (htr1 : S.tr 1 
     · intro b _ hb
       have hbv : (b : ℕ) ≠ 0 := fun h' => hb (Fin.ext h')
       simp only [rd, diagRow]
-      have hlt : 0 * (D * D) + ((b : ℕ) + D * (0 : ℕ)) < 1 * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ)) := by
+      have hlt : 0 * (D * D) + ((b : ℕ) + D * (0 : ℕ)) < t * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ)) := by
         have := b.isLt
-        have := Nat.mul_pos hD0 hD0
-        simp only [zero_mul, mul_zero, add_zero, zero_add, one_mul]
+        have : D * D ≤ t * (D * D) := Nat.le_mul_of_pos_left _ ht
+        simp only [zero_mul, mul_zero, add_zero, zero_add]
         nlinarith
       rw [dif_pos hlt]
       have hb' := bell_embed (S := S) h0 hσ0 hdI0 ⟨0, hD0⟩ b
@@ -184,10 +184,10 @@ lemma bell_router {D : ℕ} (S : Spec D) (htr0 : S.tr 0 = false) (htr1 : S.tr 1 
       exact absurd (Finset.mem_univ _) h'
   simp_rw [hσ, hin]
   congr 1
-  have h2 := integral_stdPi_coord (k := 1 * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) ⟨0, hidx⟩
-    (f := fun x => (1 / Real.sqrt (S.dI (S.mat 1)) * x) ^ 2) (by fun_prop)
+  have h2 := integral_stdPi_coord (k := t * (D * D) + (((⟨0, hD0⟩ : Fin D) : ℕ) + D * (e : ℕ))) ⟨0, hidx⟩
+    (f := fun x => (1 / Real.sqrt (S.dI (S.mat t)) * x) ^ 2) (by fun_prop)
   rw [h2]
-  have h3 : ∀ x : ℝ, (1 / Real.sqrt (S.dI (S.mat 1)) * x) ^ 2 = (1 / S.dI (S.mat 1)) * x ^ 2 := fun x => by
+  have h3 : ∀ x : ℝ, (1 / Real.sqrt (S.dI (S.mat t)) * x) ^ 2 = (1 / S.dI (S.mat t)) * x ^ 2 := fun x => by
     rw [mul_pow, div_pow, one_pow, Real.sq_sqrt (by positivity)]
   simp_rw [h3]
   rw [integral_const_mul, gauss_sq, mul_one]
@@ -199,7 +199,7 @@ variable (h act)
 lemma moeTop_bell_ne (e : Fin (ds + N * df + N)) (he : (e : ℕ) < N) :
     bell (moeTopSpec ds df N kk h act hds)
       (1 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * (e : ℕ)) ≠ 0 := by
-  have hb := bell_router (moeTopSpec ds df N kk h act hds) rfl rfl (fun _ _ _ => rfl) rfl
+  have hb := bell_router (moeTopSpec ds df N kk h act hds) Nat.one_pos rfl rfl (fun _ _ _ => rfl) rfl
     (by simp [moeTopSpec, moeMat, mgDI]) (by simp [moeTopSpec, moeMat, mgDO]; omega) (fun _ _ _ => rfl) rfl
     (by simp [moeTopSpec, moeMat, mgDI]; omega) e (by simp [moeTopSpec, moeMat, mgDO]; exact he)
   simp only [zero_add] at hb
