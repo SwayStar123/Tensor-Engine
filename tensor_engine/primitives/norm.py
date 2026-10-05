@@ -16,6 +16,7 @@ STATS = ("features", "batch_positions")     # what a statistic is computed over 
 
 class Norm(Primitive):
     kind = "norm"
+    equivariant = True
     assumes = (Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
                       "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"),)
@@ -82,6 +83,9 @@ class Norm(Primitive):
     def param_activation(self, op, xs, a, factor=ONE):      # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
                                                         noise=ONE), a)
+
+    def scale_invariant(self, op):
+        return (0,)                         # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
 
     def homogeneous(self, op):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it

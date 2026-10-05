@@ -175,6 +175,36 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
+    # ----- copy symmetry (`onset.first_block_null`) -------------------------------------------------------------------
+    # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
+    # that are identical stay identical: `copy_flow`'s default
+    equivariant: bool = False
+
+    def copy_flow(self, op: Op, copies: list[frozenset[str]]) -> frozenset[str]:
+        """The dim names along which the output's slices are identical, given ``copies`` per input (the names along which
+        its slices are). An equivariant op keeps an axis when every input is a copy along it or lacks it (the same for
+        every slice) and no parameter is indexed by it (its slices would differ); another op keeps none."""
+        if not self.equivariant:
+            return frozenset()
+        out = {d.name for d in op.output.dims}
+        keep = set(out)
+        for t, c in zip(op.inputs, copies):
+            keep &= set(c) | (out - {d.name for d in t.dims})
+        if op.param is not None:
+            keep -= {d.name for d in op.param.shape}
+        return frozenset(keep)
+
+    def scale_invariant(self, op: Op) -> tuple[int, ...]:
+        """The input slots whose positive rescaling (per position) leaves the output unchanged: a normalisation's input.
+        Default: none."""
+        return ()
+
+    def free_inputs(self, op: Op, scale_only: bool, copies: list[frozenset[str]]) -> list[bool]:
+        """Which inputs the loss does not depend on through this op, given that the output is read only up to a positive
+        rescaling (``scale_only``: every consumer is scale-invariant) and the inputs' ``copies``: a weighted sum of identical
+        copies is the weights' sum times the copy, so a rescaling-invariant reader ignores the weights. Default: none."""
+        return [False] * len(op.inputs)
+
     def null_shifts(self, op: Op, out: str | None) -> list[str | None]:
         """Invariances of the loss through the op (`onset._null_gradients`): given the kind of additive shift the loss is
         invariant to at the output (``out``: ``POSITION``, a vector the same at every position, ``KEYS``, constant along the

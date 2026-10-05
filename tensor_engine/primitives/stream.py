@@ -9,6 +9,7 @@ from .base import Primitive
 
 class Stream(Primitive):
     kind = "stream"
+    equivariant = True
     stream_role = "start"
 
     claims = ()

@@ -10,6 +10,7 @@ from .base import Primitive, mix
 
 class Add(Primitive):
     kind = "add"
+    equivariant = True
     sums_operands = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
