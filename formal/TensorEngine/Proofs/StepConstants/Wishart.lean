@@ -95,7 +95,7 @@ theorem isserlis_four (hZ : StdNoise Z) (i j k l : Fin K) :
         have e : (fun ω => Z i ω * Z i ω * Z i ω * Z l ω) = fun ω => Z l ω * Z i ω * Z i ω * Z i ω := by
           funext ω; ring
         rw [e, four_single hZ (Ne.symm hil) (Ne.symm hil) (Ne.symm hil)]
-        simp [Ne.symm hil, hil]
+        simp [hil]
     · by_cases hkl : k = l
       · subst hkl; rw [four_pair hZ hik]; simp [hik]
       · by_cases hil : i = l
@@ -314,8 +314,8 @@ theorem wishart_moments (W : Fin n → Fin p → Ω → ℝ) (hW : ∀ a, StdNoi
         else ∑ i, ∑ j, A i j ^ 2) = (∑ i, A i i) ^ 2 + (n + 1) * ∑ i, ∑ j, A i j ^ 2 := by
       intro a
       rw [← Finset.add_sum_erase _ _ (Finset.mem_univ a)]
-      rw [if_pos rfl]
-      rw [Finset.sum_congr rfl (fun b hb => if_neg (Ne.symm (Finset.ne_of_mem_erase hb)))]
+      rw [ite_eq_left_iff.mpr (fun h => absurd rfl h)]
+      rw [Finset.sum_congr rfl (fun b hb => ite_eq_right_iff.mpr (fun h => absurd h (Ne.symm (Finset.ne_of_mem_erase hb))))]
       rw [Finset.sum_const, Finset.card_erase_of_mem (Finset.mem_univ a)]
       simp only [Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
       rcases Nat.eq_zero_or_pos n with hn | hn

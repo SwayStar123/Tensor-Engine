@@ -16,6 +16,13 @@ over |dL/df|) and the RMS of the whole change, per unit base lr. The multiplier 
 ``fresh``: a class's gain on its own batch against fresh batches of the same data (bytes of this repository's text).
 ``laws``: the engine's predicted per-class multipliers (equal loss-aligned step, equal RMS step, one-step quadratic optimum)
 under the random-target law and under the byte law of this repository's text (`assumptions.DataLaw`), at the GPU configuration.
+``horizon``: the GPU per-class lr sweep (findings 2026-09-30: one class's lr times 2^k around the best global lr, warmup then
+constant, the held-out loss after the last step) on the bigram chain of the research notes' text (`text_markov`), in the Tensor
+Programs limit (`Horizon.run`; valid while its particles resolve the run's directions, results/t11 `tp_validity`) or at a finite width
+ratio (``--finite``, `Horizon.finite`), runs cached in a JSON-lines file so an interrupted table resumes:
+
+    python -m experiments.step_group_constants horizon --model gpt --vocab 64 --seq 32 --horizons 50,200,488 --finite 4 --cache c.jsonl
+
 ``limit``: the lr each class would want after T online steps, computed in the Tensor Programs limit (`tp.LimitModel`, theory
 only: width -> infinity, no finite-width run): one class trained alone at a grid of lrs on a teacher task (the target is a fixed
 permutation of the input token), the loss after T steps on the next fresh batch, the optimum by a parabola in log lr. The
