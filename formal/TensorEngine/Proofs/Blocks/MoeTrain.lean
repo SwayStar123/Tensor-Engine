@@ -15,7 +15,8 @@
    step-1 logits are shown to have no ties in the limit (`r1_noTie`). -/
 import TensorEngine.Proofs.Blocks.StatPw
 import TensorEngine.Proofs.Blocks.TopKExpr
-import TensorEngine.Proofs.Blocks.MoeTopK
+import TensorEngine.Proofs.Blocks.MoeWit
+import TensorEngine.Proofs.Blocks.TrainExec
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -251,5 +252,77 @@ lemma eval_g1E (e : Fin N) (v : Fin (2 + 4 * D) → ℝ) : (g1E df N kk η ys ac
   rw [g1E, eval_gatePE]
   simp only [eval_r1E]
   rfl
+
+/-! ### Well-formedness -/
+
+variable {N}
+
+lemma plx_jr_xv (t c : ℕ) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => jr (xv x) t c) := by
+  unfold jr rdc xv
+  by_cases h : t < 4
+  · by_cases h' : c < D
+    · simp only [dif_pos h, dif_pos h']
+      exact PLx.coord _
+    · simp only [dif_pos h, dif_neg h']
+      exact PLx.const 0
+  · simp only [dif_neg h]
+    exact PLx.const 0
+
+lemma plx_jm_xv (i : Fin 2) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => jm (xv x) i) := PLx.coord _
+
+lemma plx_chiA_xs (A : Finset (Fin N)) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => chiA A (xs x)) := by
+  unfold chiA xs
+  exact (PLx.prod _ fun a _ => PLx.coord _).mul (PLx.prod _ fun a _ => PLx.one_sub_coord _)
+
+lemma plx_r0_xv (F : (Fin N → ℝ) → ℝ) (hF : PLx F) :
+    PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => F (r0v N (xv x))) :=
+  PLx.comp_pl hF fun j => plx_jr_xv 1 j
+
+lemma plx_gmix_xv (e : Fin N) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => gmix (xs x) (r0v N (xv x)) e) := by
+  unfold gmix
+  exact PLx.sum _ fun A _ => (plx_chiA_xs A).mul (plx_r0_xv _ (plx_normGate_exp A e))
+
+lemma plx_jmix_xv (e' e : Fin N) :
+    PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => jmix (xs x) (r0v N (xv x)) e' e) := by
+  unfold jmix
+  exact PLx.sum _ fun A _ => (plx_chiA_xs A).mul (plx_r0_xv _ (plx_jacN A e' e))
+
+variable {act act'} {Ca Cd : ℝ} (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|)
+  (hCd : 0 ≤ Cd) (hd : ∀ x y, |act' x - act' y| ≤ Cd * |x - y|)
+
+include hCa ha in
+lemma plx_wv_xv (e : Fin N) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => wv df N act (xv x) e) := by
+  unfold wv
+  exact PLx.sum _ fun c _ => (plx_jr_xv _ _).mul (PLx.lip1 act hCa ha (plx_jr_xv _ _))
+
+lemma plx_dFv_xv : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => dFv η ys (xv x)) := by
+  unfold dFv
+  exact ((PLx.const η).mul ((plx_jm_xv 1).sub (PLx.const ys))).mul (plx_jm_xv 0)
+
+include hCa ha in
+lemma wf_r1E (e : Fin N) : (r1E (D := D) df N kk η ys act e).WF := by
+  refine wf_mixE ?_ (fun a => wf_selPE kk (fun a => wf_fnE (plx_jr _ _)) a)
+  unfold r1G
+  exact (plx_jr_xv 1 e).sub ((plx_dFv_xv η ys).mul
+    (PLx.sum _ fun e' _ => (plx_jmix_xv e' e).mul (plx_wv_xv df hCa ha e')))
+
+include hCd hd in
+lemma wf_u1E (e : Fin N) (c : Fin df) : (u1E (D := D) df N kk η ys act' e c).WF := by
+  refine wf_mixE ?_ (fun a => wf_selPE kk (fun a => wf_fnE (plx_jr _ _)) a)
+  unfold u1G
+  exact (plx_jr_xv _ _).sub ((plx_dFv_xv η ys).mul (((plx_jr_xv _ _).mul (plx_gmix_xv e)).mul
+    (PLx.lip1 act' hCd hd (plx_jr_xv _ _))))
+
+include hCa ha in
+lemma wf_a1E (e : Fin N) (c : Fin df) : (a1E (D := D) (ds := ds) df N kk η ys act e c).WF := by
+  refine wf_mixE ?_ (fun a => wf_selPE kk (fun a => wf_fnE (plx_jr _ _)) a)
+  unfold a1G
+  exact (plx_jr_xv _ _).sub ((((PLx.const η).mul ((plx_jm_xv 1).sub (PLx.const ys))).mul (PLx.const _)).mul
+    ((plx_gmix_xv e).mul (PLx.lip1 act hCa ha (plx_jr_xv _ _))))
+
+include hCa ha in
+lemma wf_g1E (e : Fin N) : (g1E (D := D) df N kk η ys act e).WF :=
+  wf_gatePE kk (fun A e => ⟨_, normGate_lip Real.exp Real.exp_pos zero_le_one log_exp_lip A e⟩)
+    (fun e => wf_r1E df kk η ys hCa ha e) e
 
 end TensorEngine.Blocks
