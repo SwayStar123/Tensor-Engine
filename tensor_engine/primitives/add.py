@@ -5,7 +5,7 @@ from .. import provenance, rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from .base import POSITION, Primitive, mix
+from .base import Primitive, mix
 
 
 class Add(Primitive):

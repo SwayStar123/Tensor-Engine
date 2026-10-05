@@ -371,8 +371,6 @@ def limit_table(model: str, optimizer, classes, steps, grid, seeds, batch=16, vi
     """Per class: the loss after T = 1 .. ``steps`` online steps against the class's lr (one value per entry of ``grid``, as a
     multiple of the engine's own per-parameter lr), in the Tensor Programs limit, and its optimum. One run gives the losses at
     every T <= ``steps`` (the loss at step T is that of the model after T updates on the fresh batch T + 1)."""
-    from dataclasses import replace
-
     from tensor_engine.tp.program import LimitModel
     from tensor_engine.tp.series import Scalar
     if model == "mlp":

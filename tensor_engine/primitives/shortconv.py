@@ -119,7 +119,7 @@ class ShortConv(Primitive):
     def first_step(self, op, xs, y, sc):
         from dataclasses import replace
 
-        from ..step_constants import Column, GradientLaw, StepRule, chi_mean, dense_columns, sign_mean
+        from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, sign_mean
         from .base import weight_std
         ctx, x = sc.ctx, xs[0]
         taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch

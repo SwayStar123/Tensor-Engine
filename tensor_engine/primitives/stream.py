@@ -4,7 +4,7 @@ from __future__ import annotations
 from .. import rules
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import POSITION, Primitive
+from .base import Primitive
 
 
 class Stream(Primitive):
