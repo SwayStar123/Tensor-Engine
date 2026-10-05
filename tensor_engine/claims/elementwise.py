@@ -7,6 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
+from ..assumptions import NORM_EPS_DOMINANCE
 from .core import F, Claim, PROBABILITY
 
 AREA = "Elementwise"
@@ -547,6 +548,7 @@ BROADCAST_BACKWARD_SUM = Claim(
 """,
 )
 
+# This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
     used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
@@ -672,8 +674,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 """,
-    regime=("the reading holds for the executed op only while ms(h) is much larger than eps = 1e-12, the stated "
-            "assumption `norm eps dominance`; the scaling Prop is the power identity alone"),
+    regime=NORM_EPS_DOMINANCE,
 )
 
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
@@ -713,6 +714,7 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 ∀ (N γ κ : ℝ), 0 < N →
   (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ({c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 # ----- lerp (HDiT skips) ----------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from fractions import Fraction
 
+from ..assumptions import Stated
 from ..exponents import Mono
 
 F = Fraction
@@ -26,7 +27,7 @@ class Claim:
     ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
     (``{c<i>_<input>}`` placeholders), or None if the claim has none. ``regime``: the condition under which the
     exponent reading describes the executed op, when the scaling Prop (a pure power identity) does not state it; it is
-    written into the scaling's doc comment and matches a `Stated` assumption of the rule.
+    a `Stated` assumption shared with the rule, whose statement is written into the scaling's doc comment.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -35,7 +36,7 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
-    regime: str | None = None
+    regime: Stated | None = None
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -80,7 +81,7 @@ class Claim:
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:
-            regime = "" if self.regime is None else f"\n    Conditional: {self.regime}"
+            regime = "" if self.regime is None else f"\n    Conditional: {self.regime.statement}"
             out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
                     f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")

@@ -26,6 +26,8 @@ import torch.nn.functional as F
 
 from .assumptions import GradientScale
 from .exponents import ONE, Mono
+from .onset import _sweep, onset
+from .primitives import of
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
@@ -68,7 +70,10 @@ class ConformanceCase:
 
     def run(self, axis: str, optimizer) -> list[str]:
         """The checks off by more than the tolerance and not expected (empty: the case conforms)."""
-        checks = conformance(self.graph(), optimizer, axis, **dict(self.kwargs))
+        graph = self.graph()
+        checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
+        got, expected = measured(checks), expected_quantities(graph)
+        assert got == expected, f"missing {expected - got}, unexpected {got - expected}"
         known = {key for key, _ in self.expected}
         if not checks:
             return ["no checks measured"]
@@ -214,6 +219,11 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     gradients (sums over independent terms, CLT); the default "training" scale assumes training has
     correlated those sums, which a measurement at init cannot confirm."""
     d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
+    keys = set(data[ratios[0]])
+    for ratio in ratios:
+        if set(data[ratio]) != keys:
+            raise ValueError(f"quantities not measured at every ratio {tuple(ratios)} along {axis}: "
+                             f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
     if gradient_scale != d.assumptions.gradient_scale:
         from dataclasses import replace
@@ -228,9 +238,7 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     checks = []
     for key in data[ratios[0]]:
         quantity, name = key
-        ys = [data[r].get(key) for r in ratios]
-        if any(y is None for y in ys):
-            raise ValueError(f"{quantity} {name}: not measured at every ratio {tuple(ratios)} along {axis}")
+        ys = [data[r][key] for r in ratios]
         if not all(math.isfinite(y) and y >= 0 for y in ys):
             raise ValueError(f"{quantity} {name}: non-finite or negative RMS {ys} along {axis}")
         if any(y == 0 for y in ys):
@@ -264,24 +272,37 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
 
 
 def expected_quantities(graph) -> set[tuple[str, str]]:
-    """What `conformance` measures on ``graph``, apart from the quantities the engine predicts identically zero at init
-    (`_structural_zeros`): every operation's output tensor (forward, except a zero-initialised parameter's own, whose
-    init zero is not a scale; loss gradient; per-step change) and every parameter's gradient."""
+    """Measurable outputs and trainable parameter gradients, excluding first-step structural zeros.
+
+    Autograd tracks an output only if a differentiable path connects it to a trainable parameter.
+    Primitive backward-zero rules with nonzero inputs identify those paths without naming op kinds.
+    """
+    def tracked(op, flags):
+        cuts, param_zero = of(op).backward_zero(op, [False for _ in op.inputs], False if op.param else None)
+        return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
+                or (op.param is not None and op.param.trainable and param_zero is False))
+
+    tracks = _sweep(graph, tracked, lambda name: False, lambda x, rs: x or any(rs))
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
-    return ({("forward", name) for name in forward}
-            | {(quantity, t.name) for t in outputs for quantity in ("grad", "delta")}
-            | {("param", name) for name in graph.params})
+    candidates = ({("forward", name) for name in forward}
+                  | {("grad", t.name) for t in outputs if tracks[t.name]}
+                  | {("delta", t.name) for t in outputs}
+                  | {("param", name) for name, p in graph.params.items() if p.trainable})
+    zero = _structural_zeros(graph)
+    return {key for key in candidates if not zero(*key)}
+
+
+def measured(checks: list[Check]) -> set[tuple[str, str]]:
+    """The quantities represented by conformance checks."""
+    return {(c.quantity, c.name) for c in checks}
 
 
 def _structural_zeros(graph):
-    """``(quantity, name) -> whether the engine predicts that measurement identically zero`` (`onset.onset`, step one
-    from the init): a tensor zero at init, a loss gradient the first step does not use, a tensor the first step
-    does not change, or a parameter whose gradient is zero there."""
-    from .onset import onset
+    """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)
-    first = {"forward": lambda n: o.nonzero.get(n) != 0, "grad": lambda n: o.grad.get(n) != 1,
-             "delta": lambda n: o.change.get(n) != 1, "param": lambda n: o.update.get(n) != 1}
+    first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
+             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.param_grad[n] != 1}
     return lambda quantity, name: first[quantity](name)
 
 

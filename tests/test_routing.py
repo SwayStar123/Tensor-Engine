@@ -346,12 +346,12 @@ def test_granularity_conformance():
     activations start at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
     d(gate) d(up) bounds the glu's change, which a first step at a small lr does not reach; a first step sees the
     first-order terms (glu -1/2, measured -0.64)."""
-    from tensor_engine.validate import conformance, expected_quantities
+    from tensor_engine.validate import conformance, expected_quantities, measured
     checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
                          base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
     known = {("param", "W_router"), ("param", "ln_f")}        # as in the route case (`route.MOE_EXPECTED`)
     off = [str(c) for c in checks if c.quantity != "delta" and c.exceeds(0.25) and (c.quantity, c.name) not in known]
-    assert {(c.quantity, c.name) for c in checks} == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
+    assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
 
 

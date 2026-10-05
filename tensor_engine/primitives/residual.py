@@ -8,11 +8,11 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import NORM_EPS_DOMINANCE, Coherence
+from ..assumptions import NORM_EPS_DOMINANCE, Coherence, Stated
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor
+from ..graph import Graph, Op, Tensor
 from .base import Primitive, mix
 
 
@@ -54,7 +54,7 @@ class Residual(Primitive):
                          dilution=graph.depth_dilution if dilution is None else dilution,
                          normalized=normalized is not None)
 
-    def stated(self, op):
+    def stated(self, op: Op) -> tuple[Stated, ...]:
         # the renormalisation divides by sqrt(ms + eps)
         return self.assumes + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
 

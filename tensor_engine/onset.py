@@ -90,13 +90,15 @@ class Onset:
     (theta_0 = init). ``update[p]``: the first k whose update of p is nonzero (it stays nonzero after: liveness
     only grows). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
     parameters and tensors. ``change[t]``: the first k with t(theta_k) - t(theta_{k-1}) not identically zero.
-    ``grad[t]``: the first k whose update uses a loss gradient of t (taken at theta_{k-1}) not identically zero.
+    ``grad[t]`` (tensor) / ``param_grad[p]`` (parameter): the first k with a loss gradient
+    (taken at theta_{k-1}) not identically zero, including frozen parameters.
     None: never (exactly, not "within a horizon": the analysis runs to its fixed point)."""
     zero: frozenset[str]
     update: dict[str, int | None]
     nonzero: dict[str, int | None]
     change: dict[str, int | None]
     grad: dict[str, int | None] = field(default_factory=dict)
+    param_grad: dict[str, int | None] = field(default_factory=dict)
     unused: list[str] = field(default_factory=list)   # parameters the loss does not depend on at all
     # norms whose input is identically zero at init: their output and Jacobian (gain / sqrt(eps)) are set by eps,
     # so they pass gradients here, but the unit-output lower bound (rms_norm_output_lower: eps <= ms) fails
@@ -128,6 +130,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
+    param_grad: dict[str, int | None] = {p: None for p in graph.params}
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -140,6 +143,8 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
         for p in live:
+            if param_grad[p] is None:
+                param_grad[p] = j + 1
             if p not in update and graph.params[p].trainable:
                 update[p], new = j + 1, True
                 if nonzero[p] is None:
@@ -167,7 +172,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
-    result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
+    result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad, param_grad,
                    sorted(set(graph.params) - used), eps_dominated,
                    sorted(p for p, prm in graph.params.items() if not prm.trainable))
     return result.check() if strict else result

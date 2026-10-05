@@ -21,7 +21,7 @@ from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives.delta_rule import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
-from tensor_engine.validate import conformance, expected_quantities
+from tensor_engine.validate import conformance, expected_quantities, measured
 
 DT = torch.float64
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -253,7 +253,7 @@ def test_heads_regime_conforms(opt):
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", ratios=(1, 4, 16),
                          base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
                          batch=1, seq=16, seeds=3, gradient_scale="init")
-    assert {(c.quantity, c.name) for c in checks} == expected_quantities(_kda_graph(head_dim_grows=False))
+    assert measured(checks) == expected_quantities(_kda_graph(head_dim_grows=False))
     assert [str(c) for c in checks if c.exceeds(0.2)] == []
 
 
@@ -269,7 +269,9 @@ def _sequence_checks(memory, erase, decay=True):
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
     kwargs = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
                   batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
-    return {(c.quantity, c.name): c for c in conformance(g, ADAM, "seq", **kwargs)}
+    checks = conformance(g, ADAM, "seq", **kwargs)
+    assert measured(checks) == expected_quantities(g)
+    return {(c.quantity, c.name): c for c in checks}
 
 
 def test_fixed_memory_is_length_independent():

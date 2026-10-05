@@ -378,7 +378,7 @@ def normalized_residual_forward_identity : Prop :=
     Ops.meanSquare n (Ops.normResidual eps factor step x br) ≤ 1
 
 /-- Exponent reading of `normalized_residual_forward_identity` (coefficients generated from the engine).
-    Conditional: the reading holds for the executed op only while ms(h) is much larger than eps = 1e-12, the stated assumption `norm eps dominance`; the scaling Prop is the power identity alone -/
+    Conditional: the input's mean square (a unit-L2 norm: its sum of squares) is much larger than the normaliser's eps (the executor's torch_ops.norm uses 1e-12, i.e. inputs far above the 1e-6 RMS level), so x / sqrt(ms + eps) = x / rms: the output has the gain's scale, whatever the input's, and the backward is g + gain - x. Below that level the output shrinks by ms / (ms + eps) and the rules over-estimate it; an exactly zero input is handled structurally (`Primitive.eps_dominated`), not by this reading. eps is not carried in the IR -/
 def normalized_residual_forward_scaling : Prop :=
   ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 
@@ -400,7 +400,8 @@ def normalized_residual_backward_identity : Prop :=
         Ops.meanSquare n (Ops.normResidualVjpBranch eps factor step x br dy)
           ≤ hi * Ops.meanSquare n (Ops.rmsnormVjp eps dy (Ops.normResidualMix factor step x br)))
 
-/-- Exponent reading of `normalized_residual_backward_identity` (coefficients generated from the engine). -/
+/-- Exponent reading of `normalized_residual_backward_identity` (coefficients generated from the engine).
+    Conditional: the input's mean square (a unit-L2 norm: its sum of squares) is much larger than the normaliser's eps (the executor's torch_ops.norm uses 1e-12, i.e. inputs far above the 1e-6 RMS level), so x / sqrt(ms + eps) = x / rms: the output has the gain's scale, whatever the input's, and the backward is g + gain - x. Below that level the output shrinks by ms / (ms + eps) and the rules over-estimate it; an exactly zero input is handled structurally (`Primitive.eps_dominated`), not by this reading. eps is not carried in the IR -/
 def normalized_residual_backward_scaling : Prop :=
   ∀ (N γ κ : ℝ), 0 < N →
     (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ((1 : ℝ) * γ + (1 : ℝ) * κ)) ^ 2

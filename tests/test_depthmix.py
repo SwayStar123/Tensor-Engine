@@ -344,11 +344,12 @@ def test_a_tensor_read_by_every_block_sums_their_gradients():
 def test_measured_gradients_of_a_tensor_read_by_every_block(opt):
     """Measured at init along depth (alpha = 1 decoder): the outside tensors' gradients fall as L^-1/2 (independent
     sum of L contributions of 1/L), as the engine now says; one block's contribution would be L^-1."""
-    from tensor_engine.validate import conformance
+    from tensor_engine.validate import conformance, expected_quantities
     checks = {(c.quantity, c.name): c for c in conformance(
         cross_kv_graph(), opt, "depth", ratios=(1, 2, 4, 8),
         base={"vocab": 64, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 64}, base_depth={"dec": 2}, batch=2,
         seq=8, seeds=3, gradient_scale="init")}
+    assert set(checks) == expected_quantities(cross_kv_graph())
     for name in ("W_k", "W_v", "k_norm", "kv_ln"):
         c = checks[("grad", name)]
         assert c.engine == pytest.approx(-0.5) and abs(c.error) < 0.2, str(c)

@@ -12,7 +12,7 @@ import pytest
 from tensor_engine import Graph, Mono
 from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
-from tensor_engine.validate import Check, conformance, expected_quantities
+from tensor_engine.validate import Check, conformance, expected_quantities, measured
 
 from .models import attention_block, deep_transformer, mlp
 
@@ -21,10 +21,6 @@ TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 
 
 def off(checks, tol, expected=()):
     return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
-
-
-def measured(checks):
-    return {(c.quantity, c.name) for c in checks}
 
 
 @pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
@@ -75,6 +71,7 @@ def test_attention_sequence_gradients():
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
     init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
+    assert set(training) == set(init) == expected_quantities(attention_block())
     for name in ("W_q", "W_k", "W_v"):
         lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
         assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
@@ -107,12 +104,13 @@ def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
         conformance(mlp(), ADAM, "width", **MLP)
 
 
-def test_a_quantity_missing_at_a_ratio_raises(monkeypatch):
+@pytest.mark.parametrize("ratio", [2, 8, 32])
+def test_a_quantity_missing_at_a_ratio_raises(monkeypatch, ratio):
     real = validate.measure
 
     def measure(*args, **kwargs):
         d, rules, data = real(*args, **kwargs)
-        del data[max(data)][("forward", "h0")]
+        del data[ratio][("forward", "h0")]
         return d, rules, data
     monkeypatch.setattr(validate, "measure", measure)
     with pytest.raises(ValueError, match="not measured at every ratio"):
@@ -129,7 +127,8 @@ def test_a_structural_zero_the_engine_predicts_is_left_out():
     got = measured(conformance(g, ADAM, "width", **MLP))
     zero_gradients = {("grad", "W_in"), ("grad", "h"), ("param", "W_in")}    # through the zero readout
     zero_changes = {("delta", "W_in"), ("delta", "h")}                        # W_in does not move on step one
-    assert expected_quantities(g) - got == zero_gradients | zero_changes
+    assert not got & (zero_gradients | zero_changes)
+    assert expected_quantities(g) == got
 
 
 def test_a_nan_error_fails_the_tolerance_filter():
@@ -170,3 +169,77 @@ def test_every_new_primitive_has_a_conformance_case():
     from tensor_engine.primitives import KINDS, conformance_cases
     missing = sorted(KINDS - WITHOUT_OWN_CASE - set(conformance_cases()))
     assert not missing, f"primitives without a conformance case (`Primitive.conformance_case`): {missing}"
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["frozen", "stop-gradient"])
+def test_expected_quantities_follow_gradient_paths(detached):
+    g = Graph()
+    d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), width, "W_in"), "relu", name="h")
+    if detached:
+        h = g.stop_gradient(h, "h_detached")
+    else:
+        g.freeze("W_in")
+    # A direct loss also trains the trunk in the detached case, while the auxiliary head does not.
+    if detached:
+        g.loss(g.linear(g.tensors["h"], d_out, "W_main"))
+    g.loss(g.linear(h, d_out, "W_out"))
+    checks = conformance(g, ADAM, "width", **MLP)
+    assert measured(checks) == expected_quantities(g)
+    if detached:
+        assert ("grad", "h_detached") not in measured(checks)
+        assert ("delta", "h_detached") in measured(checks)
+    else:
+        assert not measured(checks) & {("grad", "h"), ("grad", "W_in"), ("param", "W_in"),
+                                       ("delta", "h"), ("delta", "W_in")}
+
+
+@pytest.mark.parametrize("quantity", ["forward", "grad", "delta", "param"])
+def test_unknown_structural_zero_name_raises(quantity):
+    with pytest.raises(KeyError, match="unknown"):
+        validate._structural_zeros(mlp())(quantity, "unknown")
+
+
+def test_frozen_parameter_gradient_is_live_without_an_update():
+    g = mlp()
+    g.freeze("W_in")
+    from tensor_engine.onset import onset
+    o = onset(g)
+    assert o.update["W_in"] is None and o.param_grad["W_in"] == 1
+    assert not validate._structural_zeros(g)("param", "W_in")
+
+
+def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
+    real = validate.conformance
+
+    def incomplete(*args, **kwargs):
+        return [c for c in real(*args, **kwargs) if (c.quantity, c.name) != ("forward", "h0")]
+
+    monkeypatch.setattr(validate, "conformance", incomplete)
+    case = validate.ConformanceCase(mlp, kwargs=tuple(MLP.items()))
+    with pytest.raises(AssertionError, match="missing"):
+        case.run("width", ADAM)
+
+
+def test_parameter_and_output_gradient_onsets_are_distinct():
+    # Same name, different gradients: the zero input makes dW zero, while the output has a live loss gradient.
+    g = Graph()
+    x = g.input("x", g.dim("in"))
+    z = g.linear(x, g.dim("hidden"), "W_zero", zero_init=True)
+    g.loss(g.linear(z, g.dim("out"), "W"))
+    zero = validate._structural_zeros(g)
+    assert zero("param", "W") and not zero("grad", "W")
+
+
+@pytest.mark.parametrize("ratio", [2, 32])
+def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
+    real = validate.measure
+
+    def measure(*args, **kwargs):
+        d, rules, data = real(*args, **kwargs)
+        data[ratio][("forward", "unknown")] = 1.0
+        return d, rules, data
+
+    monkeypatch.setattr(validate, "measure", measure)
+    with pytest.raises(ValueError, match="not measured at every ratio"):
+        conformance(mlp(), ADAM, "width", **MLP)

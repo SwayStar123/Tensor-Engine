@@ -357,9 +357,9 @@ def test_deepseek_v41_assignment_conforms_on_the_transformer():
     every tensor (bare `Chain(UnitRMS())` on the embedding and head is off by up to -0.5 here: their published shape
     factor sqrt(max(d, vocab)) is sqrt(vocab), a constant, while d_model < vocab; the engine's -max(fans)/2 holds
     once the width exceeds the vocabulary)."""
-    from tensor_engine.validate import conformance, expected_quantities
+    from tensor_engine.validate import conformance, expected_quantities, measured
     base = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 86}
     checks = conformance(deep_transformer(modern=True), DEEPSEEK_V41, "width", ratios=(1, 2, 4, 8), base=base,
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
-    assert {(c.quantity, c.name) for c in checks} == expected_quantities(deep_transformer(modern=True))
+    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert [str(c) for c in checks if c.exceeds(0.3)] == []

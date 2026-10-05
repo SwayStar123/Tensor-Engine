@@ -1,23 +1,19 @@
 """Norms: RMSNorm / unit-L2 output scale, non-uniform gains, backward.
 
-The exponent readings are conditional on eps-dominance (`REGIME`, the stated assumption `norm eps dominance`): the
+The exponent readings are conditional on eps-dominance (the stated assumption `norm eps dominance`): the
 identities hold for every eps >= 0, the `*_scaling` Props are pure power identities and do not state the condition.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Norm.lean`; proofs in
 `formal/TensorEngine/Proofs/Norm.lean`."""
 from __future__ import annotations
 
+from ..assumptions import NORM_EPS_DOMINANCE
 from .core import F, Claim
 
 AREA = "Norm"
 # Lean modules the generated statements import (besides Mathlib and TensorEngine.OpsReal): the area's
 # executable ops over ℝ (formal/TensorEngine/OpsReal/Norm.lean)
 LEAN_IMPORTS = ("TensorEngine.OpsReal.Norm",)
-
-# the condition under which a norm's exponent reading describes the executed op (`assumptions.NORM_EPS_DOMINANCE`)
-REGIME = ("the reading holds for the executed op only while the input's mean square (a unit-L2 norm: its sum of "
-          "squares) is much larger than eps = 1e-12, the stated assumption `norm eps dominance`; the scaling Prop is "
-          "the power identity alone")
 
 RMS_NORM_OUTPUT = Claim(
     name="rms_norm_output",
@@ -41,7 +37,7 @@ RMS_NORM_OUTPUT = Claim(
 ∀ (N γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2
 """,
-    regime=REGIME,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 RMS_NORM_OUTPUT_NONUNIFORM = Claim(
@@ -76,7 +72,7 @@ RMS_NORM_OUTPUT_NONUNIFORM = Claim(
 ∀ (N γ : ℝ), 0 < N →
   (N ^ γ) ^ 2 = (N ^ ({c0_gain} * γ)) ^ 2
 """,
-    regime=REGIME,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 RMS_NORM_BACKWARD = Claim(
@@ -126,7 +122,7 @@ RMS_NORM_BACKWARD = Claim(
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_x} * ξ)) ^ 2
 """,
-    regime=REGIME,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 RMS_NORM_BACKWARD_ADJOINT = Claim(
@@ -170,7 +166,7 @@ L2_NORM_OUTPUT = Claim(
 ∀ (N γ f : ℝ), 0 < N →
   (N ^ γ) ^ 2 / N ^ f = (N ^ ({c0_gain} * γ + {c0_size} * f)) ^ 2
 """,
-    regime=REGIME,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 L2_NORM_BACKWARD = Claim(
@@ -213,7 +209,7 @@ L2_NORM_BACKWARD = Claim(
   (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ f * (N ^ ξ) ^ 2)
     = (N ^ ({c0_g} * β + {c0_gain} * γ + {c0_size} * f + {c0_x} * ξ)) ^ 2
 """,
-    regime=REGIME,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 L2_NORM_BACKWARD_ADJOINT = Claim(
