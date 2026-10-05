@@ -440,4 +440,38 @@ theorem mt_exec_f1 (hm : 0 < m) (hN : 0 < N * df) :
 
 end Exec
 
+/-! ### The executed run converges -/
+
+section ExecLimit
+
+variable {ds df N : ℕ} (kk : ℕ) (η ys : ℝ) {act act' : ℝ → ℝ} (hds : 0 < ds) (hdf : 0 < df) (hN : 0 < N) {Ca Cd : ℝ}
+  (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) (hact0 : volume {x : ℝ | act x = 0} = 0)
+  (hCd : 0 ≤ Cd) (hd : ∀ x y, |act' x - act' y| ≤ Cd * |x - y|)
+
+include hdf hN hCa ha hact0 hCd hd in
+/-- **One executed SGD step of the top-k MoE layer: the step-1 output converges in probability** (dense Gaussian
+    weights, width m → ∞, N experts and k fixed, softmax over the selected logits, frozen stream). -/
+theorem moe_train_exec_f1 :
+    BCvP (mtSpec ds df N hds) (fun m W => mxF kk act (mtX hds W) (mxStep kk η ys act act' (mtX hds W) (mtW0 hds W)))
+      (∫ ξ, f1v (ds := ds) df N kk η ys act act' (joint (mtMomLim (hds := hds) (df := df) (N := N) (kk := kk)
+        (act := act)) (blockZ (mtSpec ds df N hds) 4 ξ)) ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) :=
+  bcvp_congr_pos (fun m hm W => mt_exec_f1 kk η ys act act' hds W hm (Nat.mul_pos hN hdf))
+    (moe_train_f1_limit kk η ys hds hdf hCa ha hact0 hCd hd)
+
+include hdf hCa ha hact0 in
+/-- **The executed trained router's selection frequency converges**: the fraction of groups whose step-1 logits
+    (after one executed SGD step) put expert e0 in the top k. -/
+theorem moe_train_exec_sel (e0 : Fin N) :
+    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, selInd kk
+        (mxRB (mtX hds W) (mxStep kk η ys act act' (mtX hds W) (mtW0 hds W)) j) e0) / m)
+      (∫ ξ, selInd kk (r1v df N kk η ys act (joint (mtMomLim (hds := hds) (df := df) (N := N) (kk := kk)
+        (act := act)) (blockZ (mtSpec ds df N hds) 4 ξ))) e0 ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) := by
+  refine bcvp_congr_pos (fun m hm W => ?_) (moe_train_sel_limit kk η ys hds hdf hCa ha hact0 e0)
+  congr 1
+  refine Finset.sum_congr rfl fun j _ => ?_
+  congr 1
+  exact funext fun e => mt_exec_r1 (kk := kk) (η := η) (ys := ys) (act := act) (act' := act') (hds := hds) (Wd := W) hm j e
+
+end ExecLimit
+
 end TensorEngine.Blocks
