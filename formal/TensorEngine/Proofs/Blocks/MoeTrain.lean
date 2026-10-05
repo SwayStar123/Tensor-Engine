@@ -1,0 +1,255 @@
+/- One SGD step of the top-k MoE layer (round 4, T10): the block-local recursion and its limit.
+
+   Layer (per block j = one group of N experts): frozen stream x (ds channels), router logits r = R x (N), hidden
+   pre-activations u = W_up x (N df), gate g_e = softmax of the logits over the top-k set (`normGate exp`), gated
+   hidden ĝ_(e, c) = g_e act(u_(e, c)), output y = W_down ĝ, readout f = (1/n) Σ y (frozen readout 1), loss
+   (f − y*)²/2, one SGD step with learning rate η n on R, W_up, W_down (μP gauge, as `block_train_exec`).
+
+   With the stream and readout frozen, every quantity after the step is a BLOCK-LOCAL function of the base rows
+   (x, r0, u0, a = W_downᵀ 1 / √(m N df)) and two moments (c_x = |x|²/n, the step-0 output f0):
+     r1 = r0 − η (f0 − y*) c_x J0ᵀ w,  w_e = Σ_c a_(e,c) act(u0_(e,c)),  J0 the softmax-on-the-selected-set Jacobian,
+     u1 = u0 − η (f0 − y*) c_x a ⊙ g0 ⊙ act'(u0),  a1 = a − η (f0 − y*) (ds / (N df)) g0 act(u0),
+     f1 = block average of (1/ds) Σ a1 g1 act(u1),  g1 the top-k gate of r1.
+   The base program (`mtSpec`) is single use (W_down transposed on the readout), so the step-1 statistics are piecewise
+   statistics with moment-dependent kinks (the step-1 selection), and `block_master_stat_pw` gives their limit once the
+   step-1 logits are shown to have no ties in the limit (`r1_noTie`). -/
+import TensorEngine.Proofs.Blocks.StatPw
+import TensorEngine.Proofs.Blocks.TopKExpr
+import TensorEngine.Proofs.Blocks.MoeTopK
+
+open MeasureTheory ProbabilityTheory Filter Topology
+
+noncomputable section
+
+namespace TensorEngine.Blocks
+
+open Programs Programs.GenX Programs.GenX.NonSmooth
+open Limits (PseudoLipschitz)
+
+/-! ### The base program -/
+
+variable (ds df N : ℕ)
+
+/-- Base nonlinearities: 0 the constant 1 (stream x = W_0 1), 1 and 2 the stream's channels (r0 = R x,
+    u0 = W_up x), 3 the constant 1 (a = W_downᵀ 1, a transposed use). -/
+def mtPhi : (k : ℕ) → (Fin k → ℝ) → (Fin k → Fin (ds + N * df + N) → ℝ) → Fin (ds + N * df + N) → ℝ :=
+  fun k _ u b => if k = 0 then 1 else if k = 1 then rdc u 0 b else if k = 2 then rdc u 0 b else if k = 3 then 1 else 0
+
+def mtSpec (hds : 0 < ds) : Spec (ds + N * df + N) :=
+  Spec.mk' 4 (mgDO ds df N) (mgDI ds df N) moeMat (fun k => decide (k = 3)) (fun _ => 1) (mtPhi ds df N)
+    (fun _ _ _ => 0) (by omega)
+    (fun w => by
+      unfold mgDO
+      split_ifs <;> omega)
+    (fun w => by
+      unfold mgDI
+      split_ifs <;> omega)
+
+variable {ds df N}
+variable (hds : 0 < ds)
+
+/-- The base program with piecewise (here: pseudo-Lipschitz) expressions. -/
+def mtPW : BlockPW (mtSpec ds df N hds) where
+  E := fun k b => if k = 0 then fnE (fun _ => 1) else if k = 1 then fnE (fun v => rdc (viewB v) 0 b)
+    else if k = 2 then fnE (fun v => rdc (viewB v) 0 b) else if k = 3 then fnE (fun _ => 1) else zeroE
+  EΨ := fun _ => zeroE
+  wf := by
+    intro k b
+    split_ifs
+    · exact wf_fnE (PLx.const 1)
+    · exact wf_fnE (plx_rdc _ _ _ _)
+    · exact wf_fnE (plx_rdc _ _ _ _)
+    · exact wf_fnE (PLx.const 1)
+    · exact wf_zeroE
+  wfΨ := fun _ => wf_zeroE
+  hΦ := by
+    intro k v b
+    show mtPhi ds df N k (viewM v) (viewB v) b = _
+    unfold mtPhi
+    split_ifs <;> rfl
+  hΨ := fun _ _ => rfl
+
+lemma mt_kinks (K : ℕ) : BlockKinksOK (mtPW (df := df) (N := N) hds) K := by
+  refine ⟨fun k _ b _ => ?_, fun k _ => noKink_zeroE _ _⟩
+  show (if k = 0 then fnE (fun _ => 1) else if k = 1 then fnE (fun v => rdc (viewB v) 0 b)
+    else if k = 2 then fnE (fun v => rdc (viewB v) 0 b) else if k = 3 then fnE (fun _ => 1) else zeroE).NoKinkAtom _ _
+  split_ifs
+  · exact noKink_fnE _ _ _
+  · exact noKink_fnE _ _ _
+  · exact noKink_fnE _ _ _
+  · exact noKink_fnE _ _ _
+  · exact noKink_zeroE _ _
+
+lemma mt_singleUse : SingleUse (mtSpec ds df N hds) 4 where
+  lab := by
+    intro w w' a a' b b' hl
+    have h1 := finProdFinEquiv.injective hl
+    have h2 := finProdFinEquiv.injective (Prod.mk.inj h1).1
+    exact ⟨(Prod.mk.inj h2).1, (Prod.mk.inj h2).2, (Prod.mk.inj h1).2⟩
+  mat := by
+    intro k k' hkk hk' heq
+    have := congrArg Fin.val heq
+    simp only [mtSpec, moeMat] at this
+    split_ifs at this <;> simp at this <;> omega
+
+lemma mt_psi : ∀ k m u, (mtSpec ds df N hds).Ψ k m u = 0 := fun _ _ _ => rfl
+
+lemma mt_rankStable : RankStableG (eMat (mtSpec ds df N hds)) (eTr (mtSpec ds df N hds)) (eσ (mtSpec ds df N hds))
+    (eφ (mtSpec ds df N hds)) (eψ (mtSpec ds df N hds)) (4 * ((ds + N * df + N) * (ds + N * df + N))) :=
+  singleUse_rankStable (mt_singleUse hds)
+
+/-! ### The joint vector (2 moments: c_x, f0; 4 block rows) and the block-local step -/
+
+variable {D : ℕ}
+
+/-- Moment i of the joint vector. -/
+def jm (v : Fin (2 + 4 * D) → ℝ) (i : Fin 2) : ℝ := v (Fin.castAdd _ i)
+
+/-- Row t, channel c of the joint vector (0 outside). -/
+def jr (v : Fin (2 + 4 * D) → ℝ) (t c : ℕ) : ℝ :=
+  rdc (fun (t' : Fin 4) (c' : Fin D) => v (Fin.natAdd 2 (finProdFinEquiv (t', c')))) t c
+
+lemma plx_jm (i : Fin 2) : PLx (fun v : Fin (2 + 4 * D) → ℝ => jm v i) := PLx.coord _
+
+lemma plx_jr (t c : ℕ) : PLx (fun v : Fin (2 + 4 * D) → ℝ => jr v t c) := by
+  unfold jr rdc
+  by_cases h : t < 4
+  · by_cases h' : c < D
+    · simp only [dif_pos h, dif_pos h']
+      exact PLx.coord _
+    · simp only [dif_pos h, dif_neg h']
+      exact PLx.const 0
+  · simp only [dif_neg h]
+    exact PLx.const 0
+
+lemma jm_joint (μ : Fin 2 → ℝ) (r : Fin 4 → Fin D → ℝ) (i : Fin 2) : jm (joint μ r) i = μ i := joint_castAdd μ r i
+
+lemma jr_joint (μ : Fin 2 → ℝ) (r : Fin 4 → Fin D → ℝ) (t c : ℕ) : jr (joint μ r) t c = rdc r t c := by
+  unfold jr rdc
+  split_ifs <;> simp [joint_natAdd]
+
+variable (df N : ℕ) (kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ)
+
+/-- The step-0 logits. -/
+def r0v (v : Fin (2 + 4 * D) → ℝ) : Fin N → ℝ := fun e => jr v 1 e
+
+/-- The hidden channel (e, c) is channel c + df e. -/
+abbrev hc (e : Fin N) (c : Fin df) : ℕ := (c : ℕ) + df * e
+
+/-- The step-0 gate (softmax over the top-k set of r0). -/
+def g0v (v : Fin (2 + 4 * D) → ℝ) (e : Fin N) : ℝ := normGate Real.exp (topSet kk (r0v N v)) e (r0v N v)
+
+/-- The step-0 Jacobian ∂ g_e' / ∂ r_e on the selected set. -/
+def j0v (v : Fin (2 + 4 * D) → ℝ) (e' e : Fin N) : ℝ := jacN (topSet kk (r0v N v)) e' e (r0v N v)
+
+/-- w_e = Σ_c a_(e,c) act(u0_(e,c)): the router's backward signal per expert (up to (f0 − y*)/n). -/
+def wv (v : Fin (2 + 4 * D) → ℝ) (e : Fin N) : ℝ := ∑ c : Fin df, jr v 3 (hc df N e c) * act (jr v 2 (hc df N e c))
+
+/-- The step coefficient η (f0 − y*) c_x. -/
+def dFv (v : Fin (2 + 4 * D) → ℝ) : ℝ := η * (jm v 1 - ys) * jm v 0
+
+/-- The step-1 logits r1 = r0 − η (f0 − y*) c_x J0ᵀ w. -/
+def r1v (v : Fin (2 + 4 * D) → ℝ) (e : Fin N) : ℝ :=
+  r0v N v e - dFv η ys v * ∑ e' : Fin N, j0v N kk v e' e * wv df N act v e'
+
+/-- The step-1 pre-activations u1 = u0 − η (f0 − y*) c_x a g0 act'(u0). -/
+def u1v (v : Fin (2 + 4 * D) → ℝ) (e : Fin N) (c : Fin df) : ℝ :=
+  jr v 2 (hc df N e c) - dFv η ys v * (jr v 3 (hc df N e c) * g0v N kk v e * act' (jr v 2 (hc df N e c)))
+
+/-- The step-1 readout adjoint a1 = a − η (f0 − y*) (ds / (N df)) g0 act(u0). -/
+def a1v (v : Fin (2 + 4 * D) → ℝ) (e : Fin N) (c : Fin df) : ℝ :=
+  jr v 3 (hc df N e c) - η * (jm v 1 - ys) * ((ds : ℝ) / (N * df)) * (g0v N kk v e * act (jr v 2 (hc df N e c)))
+
+/-- The step-1 gate. -/
+def g1v (v : Fin (2 + 4 * D) → ℝ) (e : Fin N) : ℝ :=
+  normGate Real.exp (topSet kk (r1v df N kk η ys act v)) e (r1v df N kk η ys act v)
+
+/-- The block contribution to the step-1 output: (1/ds) Σ a1 g1 act(u1). -/
+def f1v (v : Fin (2 + 4 * D) → ℝ) : ℝ :=
+  (1 / (ds : ℝ)) * ∑ e : Fin N, ∑ c : Fin df,
+    a1v (ds := ds) df N kk η ys act v e c * g1v df N kk η ys act v e * act (u1v df N kk η ys act' v e c)
+
+/-! ### The step as piecewise expressions -/
+
+variable {N}
+
+lemma sum_chiA_sel (k : ℕ) (r : Fin N → ℝ) (F : Finset (Fin N) → ℝ) :
+    ∑ A : Finset (Fin N), chiA A (selInd k r) * F A = F (topSet k r) := by
+  have : selInd k r = fun a => if a ∈ topSet k r then 1 else 0 := rfl
+  rw [this]
+  simp only [chiA_ind, ite_mul, one_mul, zero_mul]
+  rw [Finset.sum_ite_eq']
+  simp
+
+/-- The gate and the Jacobian as functions of (selection indicators, logits). -/
+def gmix (s r : Fin N → ℝ) (e : Fin N) : ℝ := ∑ A : Finset (Fin N), chiA A s * normGate Real.exp A e r
+
+def jmix (s r : Fin N → ℝ) (e' e : Fin N) : ℝ := ∑ A : Finset (Fin N), chiA A s * jacN A e' e r
+
+lemma gmix_sel (k : ℕ) (r : Fin N → ℝ) (e : Fin N) :
+    gmix (selInd k r) r e = normGate Real.exp (topSet k r) e r := sum_chiA_sel k r _
+
+lemma jmix_sel (k : ℕ) (r : Fin N → ℝ) (e' e : Fin N) :
+    jmix (selInd k r) r e' e = jacN (topSet k r) e' e r := sum_chiA_sel k r _
+
+/-- The selection part and the variable part of x = (s, v). -/
+def xs {d : ℕ} (x : Fin (N + d) → ℝ) : Fin N → ℝ := fun a => x (Fin.castAdd d a)
+def xv {d : ℕ} (x : Fin (N + d) → ℝ) : Fin d → ℝ := fun i => x (Fin.natAdd N i)
+
+@[simp] lemma xs_append {d : ℕ} (s : Fin N → ℝ) (v : Fin d → ℝ) : xs (Fin.append s v) = s := by
+  funext a
+  simp [xs]
+
+@[simp] lemma xv_append {d : ℕ} (s : Fin N → ℝ) (v : Fin d → ℝ) : xv (Fin.append s v) = v := by
+  funext a
+  simp [xv]
+
+variable (N)
+
+def r1G (x : Fin (N + (2 + 4 * D)) → ℝ) (e : Fin N) : ℝ :=
+  r0v N (xv x) e - dFv η ys (xv x) * ∑ e' : Fin N, jmix (xs x) (r0v N (xv x)) e' e * wv df N act (xv x) e'
+
+def u1G (x : Fin (N + (2 + 4 * D)) → ℝ) (e : Fin N) (c : Fin df) : ℝ :=
+  jr (xv x) 2 (hc df N e c) - dFv η ys (xv x) * (jr (xv x) 3 (hc df N e c) * gmix (xs x) (r0v N (xv x)) e
+    * act' (jr (xv x) 2 (hc df N e c)))
+
+def a1G (x : Fin (N + (2 + 4 * D)) → ℝ) (e : Fin N) (c : Fin df) : ℝ :=
+  jr (xv x) 3 (hc df N e c) - η * (jm (xv x) 1 - ys) * ((ds : ℝ) / (N * df))
+    * (gmix (xs x) (r0v N (xv x)) e * act (jr (xv x) 2 (hc df N e c)))
+
+/-- The step-0 selection indicators. -/
+def s0E (e : Fin N) : PExpr (2 + 4 * D) := selPE kk (fun a => fnE (fun v => jr v 1 a)) e
+
+def r1E (e : Fin N) : PExpr (2 + 4 * D) := mixE (fun x => r1G df N η ys act x e) (s0E N kk)
+def u1E (e : Fin N) (c : Fin df) : PExpr (2 + 4 * D) := mixE (fun x => u1G df N η ys act' x e c) (s0E N kk)
+def a1E (e : Fin N) (c : Fin df) : PExpr (2 + 4 * D) := mixE (fun x => a1G (ds := ds) df N η ys act x e c) (s0E N kk)
+def g1E (e : Fin N) : PExpr (2 + 4 * D) := gatePE kk (normGate Real.exp) (r1E (D := D) df N kk η ys act) e
+
+lemma eval_s0E (e : Fin N) (v : Fin (2 + 4 * D) → ℝ) : (s0E (D := D) N kk e).eval v = selInd kk (r0v N v) e := by
+  rw [s0E, eval_selPE]
+  rfl
+
+lemma s0E_vec (v : Fin (2 + 4 * D) → ℝ) : (fun a => (s0E (D := D) N kk a).eval v) = selInd kk (r0v N v) := by
+  funext a
+  exact eval_s0E N kk a v
+
+lemma eval_r1E (e : Fin N) (v : Fin (2 + 4 * D) → ℝ) : (r1E df N kk η ys act e).eval v = r1v df N kk η ys act v e := by
+  rw [r1E, eval_mixE, s0E_vec]
+  simp only [r1G, xs_append, xv_append, r1v, j0v, jmix_sel]
+
+lemma eval_u1E (e : Fin N) (c : Fin df) (v : Fin (2 + 4 * D) → ℝ) :
+    (u1E df N kk η ys act' e c).eval v = u1v df N kk η ys act' v e c := by
+  rw [u1E, eval_mixE, s0E_vec]
+  simp only [u1G, xs_append, xv_append, u1v, g0v, gmix_sel]
+
+lemma eval_a1E (e : Fin N) (c : Fin df) (v : Fin (2 + 4 * D) → ℝ) :
+    (a1E (ds := ds) df N kk η ys act e c).eval v = a1v (ds := ds) df N kk η ys act v e c := by
+  rw [a1E, eval_mixE, s0E_vec]
+  simp only [a1G, xs_append, xv_append, a1v, g0v, gmix_sel]
+
+lemma eval_g1E (e : Fin N) (v : Fin (2 + 4 * D) → ℝ) : (g1E df N kk η ys act e).eval v = g1v df N kk η ys act v e := by
+  rw [g1E, eval_gatePE]
+  simp only [eval_r1E]
+  rfl
+
+end TensorEngine.Blocks
