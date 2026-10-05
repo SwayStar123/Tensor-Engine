@@ -368,4 +368,41 @@ lemma noKink_gateE {d : ℕ} {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
   · simp only [Fin.append_right]
     exact noKink_fnE _ _ _
 
+/-- A strict maximum is selected (no larger logit). -/
+lemma topCnt_of_max {r : Fin N → ℝ} {e0 : Fin N} (h : ∀ e, e ≠ e0 → r e < r e0) : topCnt r e0 = 0 := by
+  unfold topCnt
+  rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
+  intro e _ hlt
+  by_cases he : e = e0
+  · subst he
+    exact lt_irrefl _ hlt
+  · exact lt_asymm hlt (h e he)
+
+/-- A strict minimum has N - 1 larger logits. -/
+lemma topCnt_of_min {r : Fin N → ℝ} {e0 : Fin N} (h : ∀ e, e ≠ e0 → r e0 < r e) : topCnt r e0 = N - 1 := by
+  unfold topCnt
+  have : (Finset.univ.filter fun e' => r e0 < r e') = Finset.univ.erase e0 := by
+    ext e
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_erase, and_true]
+    constructor
+    · intro hlt he
+      subst he
+      exact lt_irrefl _ hlt
+    · exact h e
+  rw [this, Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ, Fintype.card_fin]
+
+lemma selInd_of_max {k : ℕ} (hk : 1 ≤ k) {r : Fin N → ℝ} {e0 : Fin N} (h : ∀ e, e ≠ e0 → r e < r e0) :
+    selInd k r e0 = 1 := by
+  simp only [selInd, topSet, Finset.mem_filter, Finset.mem_univ, true_and, topCnt_of_max h]
+  rw [if_pos (by omega)]
+
+lemma selInd_of_min {k : ℕ} (hk : k ≤ N - 1) {r : Fin N → ℝ} {e0 : Fin N} (h : ∀ e, e ≠ e0 → r e0 < r e) :
+    selInd k r e0 = 0 := by
+  simp only [selInd, topSet, Finset.mem_filter, Finset.mem_univ, true_and, topCnt_of_min h]
+  rw [if_neg (by omega)]
+
+lemma selInd_mem (k : ℕ) (r : Fin N → ℝ) (e : Fin N) : 0 ≤ selInd k r e ∧ selInd k r e ≤ 1 := by
+  unfold selInd
+  split_ifs <;> norm_num
+
 end TensorEngine.Blocks

@@ -420,8 +420,7 @@ theorem moeTop_sel_strict (hk1 : 1 ≤ kk) (hkN : kk < N) (e0 : Fin N) :
     isOpen_lt (continuous_lgLim ds df N S e) (continuous_lgLim ds df N S e0)
   have hVo : IsOpen V := isOpen_biInter_finset fun e _ =>
     isOpen_lt (continuous_lgLim ds df N S e0) (continuous_lgLim ds df N S e)
-  refine integral_strict_unit hmeas (fun ξ => by unfold selInd; split_ifs <;> norm_num)
-    (fun ξ => by unfold selInd; split_ifs <;> norm_num) hUo hVo ⟨Function.update 0 ⟨_, hj0⟩ 1, ?_⟩
+  refine integral_strict_unit hmeas (fun ξ => (selInd_mem _ _ _).1) (fun ξ => (selInd_mem _ _ _).2) hUo hVo ⟨Function.update 0 ⟨_, hj0⟩ 1, ?_⟩
     ⟨Function.update 0 ⟨_, hj0⟩ (-1), ?_⟩ (fun ξ hξ => ?_) (fun ξ hξ => ?_)
   · simp only [U, Set.mem_iInter]
     intro e he
@@ -432,31 +431,9 @@ theorem moeTop_sel_strict (hk1 : 1 ≤ kk) (hkN : kk < N) (e0 : Fin N) :
     rw [Set.mem_setOf_eq, lgLim_single _ _ _ _ _ _ _ hj0, lgLim_single _ _ _ _ _ _ _ hj0, if_neg (Finset.ne_of_mem_erase he), if_pos rfl]
     linarith
   · simp only [U, Set.mem_iInter] at hξ
-    have hc : topCnt (lgLim ds df N S ξ) e0 = 0 := by
-      unfold topCnt
-      rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
-      intro e _ hlt
-      by_cases he : e = e0
-      · subst he
-        exact lt_irrefl _ hlt
-      · exact lt_asymm hlt (hξ e (Finset.mem_erase.2 ⟨he, Finset.mem_univ _⟩))
-    simp [selInd, topSet, hc]
-    omega
+    exact selInd_of_max hk1 fun e he => hξ e (Finset.mem_erase.2 ⟨he, Finset.mem_univ _⟩)
   · simp only [V, Set.mem_iInter] at hξ
-    have hc : topCnt (lgLim ds df N S ξ) e0 = N - 1 := by
-      unfold topCnt
-      have : (Finset.univ.filter fun e' => lgLim ds df N S ξ e0 < lgLim ds df N S ξ e') = Finset.univ.erase e0 := by
-        ext e
-        simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_erase, and_true]
-        constructor
-        · intro hlt he
-          subst he
-          exact lt_irrefl _ hlt
-        · intro he
-          exact hξ e (Finset.mem_erase.2 ⟨he, Finset.mem_univ _⟩)
-      rw [this, Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ, Fintype.card_fin]
-    simp [selInd, topSet, hc]
-    omega
+    exact selInd_of_min (by omega) fun e he => hξ e (Finset.mem_erase.2 ⟨he, Finset.mem_univ _⟩)
 
 /-- **Top-k MoE witness.** The fraction of blocks (groups of N experts) in which expert e0 is selected converges in
     probability to the Gaussian probability that its limit logit is among the top k of its block, and for 1 ≤ k < N
