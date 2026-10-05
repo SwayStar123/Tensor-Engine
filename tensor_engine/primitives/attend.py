@@ -116,8 +116,8 @@ class Attend(Primitive):
             # (two keys are read by overlapping sets of queries): cov(dv_s, dv_s') = Sum_tt' E[p_ts p_t's'] G_tt'; the
             # probabilities' gradients (towards the scores of the queries and keys) have independent rows and the queries'
             # Jacobians overlap by the rows' weight overlap; the values act on the probabilities as a random map whose fan-in
-            # is the keys (`mixed_gaussian`'s anisotropy)
-            dprobs = replace(mixed_gaussian(g, d * g.rms ** 2 * ms_v, t), uses=Uses(equicorrelated(t, 0.0), 0.0), rho=0.0,
+            # is the keys of every head (`mixed_gaussian`'s anisotropy)
+            dprobs = replace(mixed_gaussian(g, d * g.rms ** 2 * ms_v, t * sc.ctx.numel(probs.dims)), uses=Uses(equicorrelated(t, 0.0), 0.0), rho=0.0,
                              rho_across=0.0, share=g.share * overlap, rows_sum_zero=False)
             if not graded:
                 return (dprobs, mixed_gaussian(g, energy * g.rms ** 2))

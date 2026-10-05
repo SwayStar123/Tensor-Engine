@@ -588,7 +588,7 @@ class Horizon:
 
 
 def horizon_table(model: str, optimizer, vocab, seq, batch, horizons, seeds, global_grid, mults, virtual, sample,
-                  cache_path=None, workers=1, ratio=None):
+                  cache_path=None, workers=1, ratio=None, classes=None):
     """Per horizon: the best global base lr in the limit (multipliers 1), then each class's best multiplier around it (the
     vertex of a parabola in log lr through the minimum and its neighbours, `lr_transfer.fit_optimum`), per seed. Runs are
     cached in ``cache_path`` (JSON lines), so an interrupted table resumes."""
@@ -627,7 +627,7 @@ def horizon_table(model: str, optimizer, vocab, seq, batch, horizons, seeds, glo
         print(f"{model} T={steps}: global loss " + " ".join(f"2^{l:g}:{v:.4f}" for l, v in zip(logs, base.mean(1)))
               + f"  best 2^{best}", flush=True)
         ks = [math.log2(m) for m in mults]
-        for cls in setup.groups:
+        for cls in classes or setup.groups:
             jobs = [(steps, center, () if m == 1.0 else ((cls, m),), s) for m in mults for s in range(seeds)]
             losses = np.array(loss_of(jobs)).reshape(len(mults), seeds)
             fits = [fit_optimum(ks, losses[:, s]) for s in range(seeds)]
@@ -735,7 +735,7 @@ def main():
                                [int(h) for h in args.horizons.split(",")], args.seeds,
                                [2.0 ** float(k) for k in args.global_grid.split(",")],
                                [2.0 ** float(k) for k in args.mults.split(",")], args.virtual, args.sample, args.cache,
-                               args.workers, args.finite)
+                               args.workers, args.finite, args.classes.split(",") if args.classes else None)
     else:
         result = tp_limit_table(optimizer, [float(w) for w in args.ratios.split(",")], args.draws)
     if args.out:

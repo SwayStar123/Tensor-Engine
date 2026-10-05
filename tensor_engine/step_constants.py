@@ -54,7 +54,8 @@ import numpy as np
 
 from . import constants
 from .assumptions import DataLaw, SpectralProbe, Stated
-from .use_kernels import Coherence, Uses, coherence, dense, draw, equicorrelated, indicator_uses, mean_offdiagonal
+from .use_kernels import (Coherence, Uses, coherence, cross_shared, dense, draw, equicorrelated, indicator_uses,
+                          mean_offdiagonal, project)
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      MUON_RANK_CAP, READOUT_COHERENCE, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
 
@@ -284,6 +285,11 @@ class GradientLaw:
     dense: bool = True
     corr: float = 0.0                       # the average correlation of the input over two distinct uses (`StepContext.pair_correlation`)
     coherence: Coherence | None = None      # what the uses' correlations (input and signals) do to the step (`use_kernels`)
+    # the population gradient E_y G of every entry (the gradient of the expected loss, `population_gradient`), where it has a
+    # sign shared by all entries, and the spread of that mean over the init (a part proportional to the entry's own init
+    # value); 0: none modelled
+    mean: float = 0.0
+    mean_sd: float = 0.0
 
     @property
     def effective_uses(self) -> float:
@@ -343,6 +349,25 @@ def sign_function_space(rows: float, sigma: float, ell: Sequence[float], v: int)
     return mean, rows * (rows - 1) * c ** 2 * sigma ** 2 * ell[v] ** 2 / norm_sq + rows * sigma ** 2
 
 
+def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, multiplier: float) -> float:
+    """The mean over the targets of a parameter entry's gradient at init: the loss gradient's mean is p - pi, not 0
+    (`_loss_stat`), and with the logits' dependence on the op's output y through a Jacobian J (entries of mean square
+    sigma_J^2 per unit loss gradient, J^T J ~ V sigma_J^2 on the outputs) and the softmax linearised at its uniform point, the
+    mean of y's backward signal is sigma_J^2 y / B: the gradient of the expected loss is that of (sigma_J^2 / 2B) Sum_u |y_u|^2.
+    ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
+    energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
+    sigma2 = g.rms ** 2 * sc.batch ** 2 / sc.loss_energy if sc.loss_energy else 0.0
+    return multiplier * sigma2 * energy_derivative / sc.batch
+
+
+def folded_mean(mean: float, sd: float) -> float:
+    """E |mean + N(0, sd^2)|."""
+    if sd <= 0:
+        return abs(mean)
+    z = mean / sd
+    return sd * math.sqrt(2 / math.pi) * math.exp(-z * z / 2) + mean * math.erf(z / math.sqrt(2))
+
+
 def expected_l1(law: GradientLaw) -> float:
     """E ||G||_1. One use: G_ij = k delta_i x_j and E|G_ij| = |k| E|delta| E|x_j| (independent factors; claim
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
@@ -351,6 +376,10 @@ def expected_l1(law: GradientLaw) -> float:
     whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
     and sqrt(K) for a constant input; a lookup's inputs are the given counts and the roots carry the signals' law
     (`sum_root`; claim `step_gain_gaussian`)."""
+    if law.mean or law.mean_sd:
+        entries = law.numel
+        noise = math.sqrt(_noise_f2(law) / entries + law.mean_sd ** 2) if entries else 0.0
+        return entries * folded_mean(law.mean, noise)
     k, d, x = abs(law.multiplier), law.delta, law.x
     c = STEP_GAIN_GAUSSIAN.value("sign_mean")
     columns = sum(col.count * col.root for col in law.columns)
@@ -364,7 +393,12 @@ def expected_l1(law: GradientLaw) -> float:
 
 def expected_f2(law: GradientLaw) -> float:
     """E ||G||_F^2 = m k^2 sigma^2 Sum_j E X_j (claim `step_gain_gaussian`, part 4: uncorrelated uses; the constant 1 of
-    this second moment has nothing to read), times sum(Gamma o S) / K for correlated uses (a lookup's columns carry it)."""
+    this second moment has nothing to read), times sum(Gamma o S) / K for correlated uses (a lookup's columns carry it), plus
+    the population gradient's square (`GradientLaw.mean`)."""
+    return _noise_f2(law) + law.numel * (law.mean ** 2 + law.mean_sd ** 2)
+
+
+def _noise_f2(law: GradientLaw) -> float:
     factor = 1.0 if law.x is None or law.uses == 0 else law.effective_uses / law.uses
     return factor * law.rows * law.multiplier ** 2 * law.delta_ms * sum(c.count * c.energy for c in law.columns)
 
@@ -384,6 +418,8 @@ class StepResponse:
     # a spectral step: the coherence ratio R of its uses weighted by the map's partial divergence (`stein_shared`; None: the
     # law's own, `use_kernels.Coherence.shared`, which an entrywise step has)
     shared: float | None = None
+    template: object = field(default=None, compare=False, repr=False)   # its S_D M Lambda (`use_kernels.Coherence.template`)
+    kernel: object = field(default=None, compare=False, repr=False)     # its S_D M
 
 
 @dataclass(frozen=True)
@@ -410,6 +446,8 @@ class StepContext:
     batch: int
     seq_len: int
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
+    loss: Uses | None = None                            # the loss gradient's correlation across uses (`_loss_stat`)
+    loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
 
     def uses(self, op) -> float:
         """K: the independent uses of an op's parameter per step, batch x positions (every activation has a position axis)."""
@@ -435,7 +473,7 @@ class StepContext:
     def coherence(self, x: Stat, g: Stat, inputs: float | None = None) -> Coherence:
         """The coherence of the uses of a weight with input ``x`` (``inputs`` dense coordinates; None: a one-hot lookup or a
         constant) and backward signals ``g`` (`use_kernels.coherence`)."""
-        return coherence(self.uses_of(x), self.uses_of(g), self.batch, g.gram, inputs)
+        return coherence(self.uses_of(x), self.uses_of(g), self.batch, g.gram, inputs, self.loss)
 
     def constant_uses(self) -> Uses:
         """The uses of the constant 1 (a bias's input): fully correlated."""
@@ -557,7 +595,7 @@ def spectral_divergence(g: np.ndarray, f: Callable, df: Callable, normalised: bo
     return vt.T, c
 
 
-def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool) -> float | None:
+def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool) -> tuple[float | None, tuple]:
     """The coherence ratio R = K tr((S_D M)^2) / tr(S_D M)^2 of a spectral step's uses (as `use_kernels.Coherence.shared`, with
     the inputs' Gram matrix S replaced by S_D = X^T D X, D the map's partial divergence, `spectral_divergence`): by Stein's
     lemma the mean of the step's output at use q given the loss gradient is Sum_u (x_q^T D x_u) times the Jacobian of use u
@@ -565,18 +603,25 @@ def stein_shared(law: GradientLaw, f: Callable, df: Callable, normalised: bool) 
     coherent change of the logits weights each pair by x_q^T D x_u instead of the entrywise steps' x_q . x_u. An orthogonalising
     map has a small divergence along the gradient's strong singular directions (D ~ f / s there), so a direction all uses
     share is suppressed. Computed on one fixed-seed draw of the gradient's ensemble (the one `gradient_spectrum` uses); None
-    where the uses' correlations are not drawn (the law's own R applies)."""
+    where the uses' correlations are not drawn (the law's own R applies). Also returns the template S_D M projected on the
+    uses' block form (`use_kernels.project`), for the overlap with other parameters' coherent changes."""
     coh = law.coherence
     a, b = _gradient_draw(law, np.random.default_rng(0))
     if b is None or coh is None:
-        return None
+        return None, (None, None)
     v, c = spectral_divergence(a @ b.T, f, df, normalised)
     xv = v.T @ b
     s_d = xv.T @ (c[:, None] * xv)
     gram = law.delta.gram if law.delta.gram is not None else coh.signals
     sm = s_d @ dense(gram, coh.batch)
     tr = float(np.trace(sm))
-    return max(float(law.uses * np.trace(sm @ sm) / tr ** 2), 1.0) if tr > 0 else None
+    if tr <= 0:
+        return None, (None, None)
+    # the loss gradient's correlation across uses is not applied here (unlike `use_kernels.coherence`): the divergence weights
+    # x_q^T D x_u of an orthogonalising map are not positive (D is small, even negative, along the shared directions the
+    # loss correlation would weight), and the gain they would normalise is the spectrum's, not tr(S_D M Lambda)
+    block = project(sm, coh.batch)
+    return max(float(law.uses * np.sum(sm * sm.T) / tr ** 2), 1.0), (block, block)
 
 
 def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
@@ -587,9 +632,9 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     s, frob = gradient_spectrum(law)
     p = np.array([ns_iterate(steps, float(t)) for t in s / frob]) if frob > 0 else np.zeros(0)
     gain = float(np.sum(s * p))
-    shared = stein_shared(law, lambda t: np.array([ns_iterate(steps, float(x)) for x in t]),
-                          lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True)
-    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared)
+    shared, template = stein_shared(law, lambda t: np.array([ns_iterate(steps, float(x)) for x in t]),
+                                    lambda t: np.array([ns_derivative(steps, float(x)) for x in t]), normalised=True)
+    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), shared, *template)
 
 
 def _rank_cap_constants() -> tuple[Fraction, Fraction, Fraction]:
@@ -622,9 +667,9 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     s, _ = gradient_spectrum(law)
     s = s[s > 1e-12 * s.max()] if s.size else s
     gain = float(np.sum(s ** (1 + power)))
-    shared = stein_shared(law, lambda t: np.maximum(t, 1e-300) ** power,
-                          lambda t: power * np.maximum(t, 1e-300) ** (power - 1), normalised=False)
-    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared)
+    shared, template = stein_shared(law, lambda t: np.maximum(t, 1e-300) ** power,
+                                    lambda t: power * np.maximum(t, 1e-300) ** (power - 1), normalised=False)
+    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), shared, *template)
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
@@ -677,6 +722,25 @@ class ParamStep:
         if self.response.shared is not None:
             return STEP_FUNCTION_SPACE_COHERENT.formula(self.response.shared, self.share)
         return shared_factor(self.coherence, self.share)
+
+    @property
+    def template(self):
+        """The uses' weights S M Lambda of its coherent logit change and S M (`use_kernels.Coherence.template`, `kernel`; a
+        spectral step's S_D M Lambda and S_D M)."""
+        if self.response.template is not None:
+            return self.response.template, self.response.kernel
+        return (None, None) if self.coherence is None else (self.coherence.template, self.coherence.kernel)
+
+    def cross_factor(self, other: "ParamStep", uses: float) -> float:
+        """The overlap of two parameters' coherent logit changes over their aligned parts: 1 + s s' (R' - 1) with R' the
+        overlap of their templates (`use_kernels.cross_shared`) and s, s' their Jacobians' sharing across uses; for the parameter
+        itself, `shared_factor`."""
+        if other is self:
+            return self.shared_factor
+        (a, _), (b, b_kernel) = self.template, other.template
+        if a is None or b is None:
+            return 1.0
+        return 1.0 + self.share * other.share * (cross_shared(a, b, b_kernel, uses) - 1.0)
 
     @property
     def gain(self) -> float:
@@ -759,10 +823,15 @@ class StepConstants:
         # (Jacobian = identity) is inside its incoherent term. Each parameter's incoherent term already holds the fluctuation
         # of its own Jacobian around the coherent part, as for an isotropic V x rows Jacobian ((V + 1) / rows times the
         # coherent energy, the same claim): replaced by the shared one, so it is taken out
-        amplitude = [p.gain * p.coherent_amplitude / math.sqrt(grad_sq) if (p.mixed and grad_sq) else 0.0 for p in params]
-        coherent = sum(a * math.sqrt(p.logit_moment) for a, p in zip(amplitude, params)) ** 2
-        own = [max(k * p.incoherent(v) * (p.coupling if p.spectral else 1.0) - a * a * (v + 1) / p.law.rows, 0.0)
-               for a, p in zip(amplitude, params)]
+        mixed = [p for p in params if p.mixed and grad_sq]
+        aligned = {id(p): p.gain / math.sqrt(grad_sq) for p in mixed}
+        # two parameters' coherent changes overlap through their templates (`ParamStep.cross_factor`) and through the part of
+        # their paths to the logits they share, at least as anisotropic as the less anisotropic of the two
+        coherent = sum(aligned[id(p)] * aligned[id(q)] * p.cross_factor(q, k) * min(p.logit_moment, q.logit_moment)
+                       for p in mixed for q in mixed)
+        own = [max(k * p.incoherent(v) * (p.coupling if p.spectral else 1.0)
+                   - (aligned[id(p)] ** 2 * p.shared_factor * (v + 1) / p.law.rows if id(p) in aligned else 0.0), 0.0)
+               for p in params]
         total = coherent + sum(own)
         rms_sq = total / (k * v)
         curvature = k * (1 - 1 / v) * rms_sq / self.batch if v > 1 else 0.0
@@ -835,7 +904,10 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
     loss_ms = raw / batch ** 2
     # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
-    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw)
+    logits = stats[state[t]]
+    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw, logits, sc.uses_of(logits))
+    sc.loss = seed.uses
+    sc.loss_energy = classes * raw
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
@@ -855,7 +927,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     totals = sweep(seed)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    grams = sweep(_loss_stat(classes, loss_ms, batch, seq_len, None, classes * raw)) if seed.rho > 0 else totals
+    iid = _loss_stat(classes, loss_ms, batch, seq_len, None, classes * raw)
+    grams = sweep(iid) if (seed.rho > 0 or seed.rho_across > 0) else totals
     out: dict[tuple[str, int], ParamStep] = {}
     backward: dict[str, list[float]] = {}
     loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
@@ -886,22 +959,45 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,
-               energy: float | None = None) -> Stat:
-    """The cross-entropy gradient's entries (p - onehot(y)) / batch at a uniform p: 1 - 1/V w.p. 1/V and -1/V otherwise (mean
-    |.| 2 (V - 1) / V^2, claim `cross_entropy_uniform_gradient`); its kurtosis is that of this two-point law. Targets drawn
-    from a law ``target_probs`` pi independent of the inputs give every use the mean gradient 1/V - pi (E p = 1/V for
-    symmetric logits): a part of the squared gradient shared by all uses, the fraction rho = (Sum pi^2 - 1/V) / ``energy``
-    (``energy``: E |p - onehot|^2 of one use before the batch normalisation, 1 - 1/V at a uniform p)."""
+               energy: float | None = None, logits: Stat | None = None, uses: Uses | None = None) -> Stat:
+    """The cross-entropy gradient's entries (p - onehot(y)) / batch (mean |.| 2 (V - 1) / V^2 at a uniform p, claim
+    `cross_entropy_uniform_gradient`; the kurtosis of that two-point law). Its mean over the targets is not zero: E l = p - pi,
+    with pi the targets' law (uniform by default), a POPULATION gradient (the gradient of the expected loss) that each use
+    has on top of its target noise e_y - pi (independent across uses). It has two parts: 1/V - pi, the same for every use (a
+    skewed target law; energy Sum pi^2 - 1/V), and p - 1/V, which follows the use's logits (energy E |p|^2 - 1/V, zero at
+    vanishing logits, the infinite-width limit of a muP readout, but not at a finite base width: logits of RMS 1 at init
+    give (e - 1) / V of the energy of one use, which K correlated uses sum coherently). For logits Gaussian per class with
+    variance s^2 and correlation r between two uses, the softmax deviations have correlation (e^(s^2 r) - 1) / (e^(s^2) - 1)
+    (log-normal). ``energy``: E |p - onehot|^2 of one use before the batch normalisation; ``logits``: the logits' statistics
+    and ``uses`` their correlation structure (None: the population part's logit-following share is not included, as for an
+    i.i.d. loss gradient)."""
     v = classes
     m2 = ((1 - 1 / v) ** 2 / v + (1 - 1 / v) / v ** 2)
     m4 = ((1 - 1 / v) ** 4 / v + (1 - 1 / v) / v ** 4)
-    rho = 0.0
+    energy = energy if energy else 1.0 - 1.0 / v
+    skew = 0.0
     if target_probs is not None:
         if len(target_probs) != v:
             raise ValueError(f"target_probs has {len(target_probs)} entries for {v} classes")
-        rho = max(sum(float(p) ** 2 for p in target_probs) - 1.0 / v, 0.0) / (energy if energy else 1.0 - 1.0 / v)
-    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, rho,
-                Uses(equicorrelated(seq_len, rho), rho))
+        skew = max(sum(float(p) ** 2 for p in target_probs) - 1.0 / v, 0.0)
+    follow = 0.0
+    if logits is not None and uses is not None:
+        follow = max(energy - (1.0 - 1.0 / v), 0.0)          # E |p|^2 - 1/V: the energy's excess over a uniform p
+    s2 = 0.0 if logits is None else logits.rms ** 2
+
+    def deviation(r):
+        return np.expm1(s2 * np.asarray(r)) / math.expm1(s2) if s2 > 1e-12 else np.asarray(r) * 1.0
+    t = seq_len
+    if uses is None:
+        within = equicorrelated(t, 0.0)
+        across = 0.0
+    else:
+        within, across = deviation(uses.within), float(deviation(uses.across))
+    noise = max(energy - follow - skew, 0.0)                    # E |e_y - pi|^2 = 1 - Sum pi^2: independent across uses
+    w_within = (noise * np.eye(t) + follow * within + skew * np.ones((t, t))) / energy
+    w_across = (follow * across + skew) / energy
+    rho = mean_offdiagonal(w_within)
+    return Stat(math.sqrt(ms), rho, 2 * (v - 1) / v ** 2 / batch, m4 / m2 ** 2, w_across, Uses(w_within, w_across))
 
 
 def _total(parts: list[Stat]) -> Stat:

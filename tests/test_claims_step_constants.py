@@ -22,6 +22,11 @@ from tensor_engine.claims.step_constants import CLAIMS, SIGN_MEAN, ConstClaim, E
 from tensor_engine.newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS, orthogonalise
 from tensor_engine.torch_precond import _adam
 from tests.patching import patch_claim
+from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.validate import _ratios_of
+
+MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 
 D = torch.float64
 
@@ -308,3 +313,89 @@ def test_the_data_law_is_an_explicit_structural_input():
     assert "collision probability 0.3" in statement.statement
     assert "uniform" in DataLaw().statements()[0].statement
     assert DataLaw.from_counts([1, 1], [3, 1]).targets == pytest.approx((0.75, 0.25))
+
+
+def test_the_readout_coherence_moments_by_monte_carlo():
+    """`readout_coherence`: E tr(W^T A W) = n tr A and E tr((W^T A W)^2) = n (n + 1) tr(A^2) + n tr(A)^2 for a Gaussian W
+    (p x n) and a fixed symmetric A; the engine's recursion is the ratio of these expectations."""
+    from tensor_engine.claims.step_constants import READOUT_COHERENCE
+    rng = np.random.default_rng(0)
+    p, n, draws = 7, 5, 40000
+    a = rng.standard_normal((p, p))
+    a = a + a.T
+    w = rng.standard_normal((draws, p, n))
+    b = np.einsum("dia,ij,djb->dab", w, a, w)
+    tr_b = np.trace(b, axis1=1, axis2=2)
+    tr_b2 = np.einsum("dab,dba->d", b, b)
+    assert tr_b.mean() == pytest.approx(n * np.trace(a), abs=4 * tr_b.std() / draws ** 0.5)
+    expected = n * (n + 1) * float(np.sum(a * a)) + n * float(np.trace(a)) ** 2
+    assert tr_b2.mean() == pytest.approx(expected, rel=4 * tr_b2.std() / draws ** 0.5 / expected + 1e-12)
+    # the recursion: from the logits (w = 0) one map of fan-in d gives 1 + (V + 1) / d
+    v, d = 256, 64
+    w1 = READOUT_COHERENCE.formula(0.0, d)
+    assert 1 + (v + 1) * w1 == pytest.approx(1 + (v + 1) / d)
+    # and it is the ratio of the expectations for A = J^T J with J the identity on V logits (A = I_V, p = V)
+    ratio = v * (d * (d + 1) * v + d * v ** 2) / (d * v) ** 2
+    assert ratio == pytest.approx(1 + (v + 1) * w1)
+
+
+def test_the_logit_moment_of_a_readout_reads_its_claim(monkeypatch):
+    """A parameter just below a readout of fan-in d has the moment 1 + (V + 1) / d (the readout's Wishart anisotropy), read from
+    claim `readout_coherence`; patching the claim changes it."""
+    from tensor_engine.claims.step_constants import READOUT_COHERENCE
+    from tests.models import mlp
+    g = mlp(depth=2)
+    d = derive_for(g, ADAM)
+    rules = parameterize(d, ADAM)
+    model = GraphModel(g, d, rules, Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
+    out = sc.step_constants(model, ADAM, batch=4)
+    hidden = MLP_BASE["hidden"]
+    moments = {key[0]: p.logit_moment for key, p in out.params.items()}
+    assert moments["W_out"] == 1.0                              # the readout itself: identity Jacobian
+    assert moments["b_h1"] == pytest.approx(1 + (MLP_BASE["out"] + 1) / hidden)
+    changed = ConstClaim(**{**READOUT_COHERENCE.__dict__, "formula": lambda w, n: 2.0 / n})
+    patch_claim(monkeypatch, sc, "READOUT_COHERENCE", changed)
+    out = sc.step_constants(model, ADAM, batch=4)
+    assert {key[0]: p.logit_moment for key, p in out.params.items()}["b_h1"] == pytest.approx(
+        1 + (MLP_BASE["out"] + 1) * 2.0 / hidden)
+
+
+@pytest.mark.parametrize("shape", [(6, 4), (4, 6), (5, 5)])
+def test_the_partial_divergence_of_the_executed_quintic(shape):
+    """`spectral_divergence` (Daleckii-Krein) equals autograd's D_jl = Sum_i dF_ij / dG_il of the executed Newton-Schulz map."""
+    import torch
+    from tensor_engine.newton_schulz import orthogonalise
+    rng = np.random.default_rng(1)
+    g = rng.standard_normal(shape)
+    v, c = sc.spectral_divergence(g, lambda t: np.array([sc.ns_iterate(5, float(x)) for x in t]),
+                                  lambda t: np.array([sc.ns_derivative(5, float(x)) for x in t]), normalised=True)
+    jac = torch.autograd.functional.jacobian(lambda x: orthogonalise(x, eps=0.0), torch.tensor(g)).numpy()
+    m, n = shape
+    numeric = np.einsum("ijil->jl", jac)
+    assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-10
+    # a power map (Shampoo's s -> s^q), not normalised: against finite differences of U S^q V^T
+    q = -0.5
+
+    def power(x):
+        u, s, vt = np.linalg.svd(x, full_matrices=False)
+        return u @ np.diag(s ** q) @ vt
+    v, c = sc.spectral_divergence(g, lambda t: t ** q, lambda t: q * t ** (q - 1), normalised=False)
+    eps, numeric = 1e-6, np.zeros((n, n))
+    for i in range(m):
+        for l in range(n):
+            e = np.zeros(shape)
+            e[i, l] = eps
+            numeric[:, l] += (power(g + e) - power(g - e))[i] / (2 * eps)
+    assert np.abs(v @ np.diag(c) @ v.T - numeric).max() < 1e-5
+
+
+def test_a_markov_data_law_samples_its_chain():
+    import torch
+    from tensor_engine.assumptions import DataLaw
+    law = DataLaw.markov([[9, 1], [1, 9]])
+    tokens, targets = law.sample(2, 64, 50, torch.Generator().manual_seed(0))
+    assert torch.equal(tokens[:, 1:], targets[:, :-1])                  # the target is the next token of the chain
+    stay = float((tokens == targets).double().mean())
+    assert stay == pytest.approx(0.9, abs=0.03)
+    assert law.entropy() == pytest.approx(-(0.9 * np.log(0.9) + 0.1 * np.log(0.1)))
+    assert "Markov chain" in law.statements()[0].statement

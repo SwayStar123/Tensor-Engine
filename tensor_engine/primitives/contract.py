@@ -146,13 +146,15 @@ class Contract(Primitive):
         # Sum_s dk_s = f Sum_t (Sum_s dS_ts) q_t = 0, i.e. pair correlation -1 / (T - 1) between two keys' gradients
         summed_to_zero = Uses(equicorrelated(t, -1.0 / (t - 1) if t > 1 else 0.0), 0.0)
 
-        over = sc.ctx.numel(op.attrs["over"])
+        # the other operand acts on each operand as a random map, block-diagonal over the free dims (heads): the Jacobian's
+        # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
+        sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
 
-        def passed(g, other, uses):
-            # the other operand acts as a random map whose fan-in is the contracted dims (the Jacobian's anisotropy)
+        def passed(g, other, uses, fan_in):
             return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean, rho_across=uses.across,
-                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, over))
-        return StepRule(lambda g: (passed(g, b, independent), passed(g, a, summed_to_zero if g.rows_sum_zero else independent)))
+                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in))
+        return StepRule(lambda g: (passed(g, b, independent, sizes[0]),
+                                   passed(g, a, summed_to_zero if g.rows_sum_zero else independent, sizes[1])))
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

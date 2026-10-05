@@ -260,15 +260,14 @@ NEW_PRIMITIVES = {
 @pytest.mark.parametrize("batch, seq", [(1, 1), (8, 4)])
 def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind, optimizer, batch, seq):
     """Every parameter's gain around the op (the layers before and after it, and its own parameter): predicted / measured within
-    the documented accuracy. Known gaps, kept visible: lerp's weight and shortconv's taps use K = 32 positions, whose
-    coherent (aligned) part the independent-uses model misses (a lower bound there)."""
+    the documented accuracy. Known gaps, kept visible: shortconv's taps use K = 32 positions, whose coherent (aligned) part
+    the independent-uses model misses (a lower bound there). Lerp's weight carries the population gradient (the gradient of the
+    expected loss at init, `step_constants.population_gradient`), which dominates its gradient at K > 1."""
     build, base = NEW_PRIMITIVES[kind]
     sc = predict(build(), optimizer, base, {"width": 1.0}, batch, seq)
     ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=6)
     for key, (ratio, se) in ratios_of_gain(sc, ms).items():
-        if kind == "lerp" and key[0] == "w_lerp" and batch * seq > 1:
-            assert 0.4 < ratio < 1.15, (kind, key, ratio)
-        elif kind == "shortconv" and key[0] == "sc" and batch * seq > 1:
+        if kind == "shortconv" and key[0] == "sc" and batch * seq > 1:
             assert abs(ratio - 1) < 0.3 + 3 * se, (kind, key, ratio)
         else:
             assert abs(ratio - 1) < 0.25 + 3 * se, (kind, key, ratio)
