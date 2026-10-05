@@ -288,3 +288,28 @@ def test_spectral_transforms_first_steps_match_the_measured_step(name, transform
     for key, (ratio, se) in ratios_of_gain(sc, ms).items():
         if key[0].startswith("W"):
             assert abs(ratio - 1) < 0.2 + 3 * se, (name, key, ratio)
+
+
+@pytest.mark.parametrize("batch", [1, 8])
+def test_muons_step_size_is_inside_the_proved_rank_cap_bracket(batch):
+    """Claim `muon_rank_cap` brackets ||NS(G)||_F for any gradient: the engine's modelled step size and the measured one both lie
+    inside it (the bracket is a theorem about the executed op, the model a guess about the gradient's spectrum)."""
+    from tensor_engine.step_constants import muon_rank_cap_range
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    sc = predict(graph, MUON, base, {"width": 1.0}, batch, 1)
+    ms = measure(graph, MUON, base, {"width": 1.0}, batch, 1, seeds=3)
+    for key, p in sc.params.items():
+        if not p.law.matrix:
+            continue
+        lower, upper = muon_rank_cap_range(p.law)
+        assert 0 < lower <= upper
+        assert lower - 1e-9 <= p.response.fro <= upper + 1e-9, (key, lower, p.response.fro, upper)
+        for m in ms:
+            assert lower * 0.999 <= m.step_fro[key] <= upper * 1.001, (key, lower, m.step_fro[key], upper)
+
+
+def test_the_rank_cap_constants_are_the_claims():
+    from fractions import Fraction
+
+    from tensor_engine.step_constants import _rank_cap_constants
+    assert _rank_cap_constants() == (Fraction(121, 100), Fraction(17, 25), Fraction(7, 2500))

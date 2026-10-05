@@ -14,6 +14,8 @@ over |dL/df|) and the RMS of the whole change, per unit base lr. The multiplier 
 ``greedy``: the lr that minimises the loss after one step of one class alone (measured), against the engine's quadratic model.
 ``coherence``: where the RMS step exceeds the independent-uses prediction (the part shared by all uses, correlations).
 ``fresh``: a class's gain on its own batch against fresh batches of the same data (bytes of this repository's text).
+``laws``: the engine's predicted per-class multipliers (equal loss-aligned step, equal RMS step, one-step quadratic optimum)
+under the random-target law and under the byte law of this repository's text (`assumptions.DataLaw`), at the GPU configuration.
 ``limit``: the lr each class would want after T online steps, computed in the Tensor Programs limit (`tp.LimitModel`, theory
 only: width -> infinity, no finite-width run): one class trained alone at a grid of lrs on a teacher task (the target is a fixed
 permutation of the input token), the loss after T steps on the next fresh batch, the optimum by a parabola in log lr. The
@@ -346,6 +348,25 @@ def fresh_gain_table(optimizer, widths, seeds, seq, batch, base_width, fresh=4):
     return out
 
 
+def laws_table(optimizer, width, vocab, seq, batch, base_width):
+    """Per criterion and class: log2 of the multiplier that equalises the class with the hidden class, predicted under uniform
+    tokens and random targets, and under the byte unigram law of the repository's text for tokens and targets."""
+    setup = Gpt(optimizer, vocab, seq, base_width, width)
+    text = DataLaw.from_counts(np.bincount(corpus_bytes().numpy(), minlength=vocab)[:vocab] + 1)
+    out = {}
+    for label, law in (("random targets", None), ("text law", text)):
+        predicted = setup.predicted(batch, law)
+        row = {}
+        for by in ("gain", "rms", "greedy"):
+            m = predicted.group_constants(setup.groups, "hidden", by=by)
+            row[by] = {cls: math.log2(v) for cls, v in m.items() if cls != "hidden"}
+        out[label] = row
+        print(f"{optimizer.name} d {width}, V {vocab}, T {seq}, B {batch}, {label}:", flush=True)
+        for by, r in row.items():
+            print(f"  {by:7s} " + "  ".join(f"{cls} {v:+.2f}" for cls, v in r.items()), flush=True)
+    return out
+
+
 def limit_table(model: str, optimizer, classes, steps, grid, seeds, batch=16, virtual=32, sample=128):
     """Per class: the loss after T = 1 .. ``steps`` online steps against the class's lr (one value per entry of ``grid``, as a
     multiple of the engine's own per-parameter lr), in the Tensor Programs limit, and its optimum. One run gives the losses at
@@ -413,7 +434,7 @@ def limit_table(model: str, optimizer, classes, steps, grid, seeds, batch=16, vi
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["first", "tp", "greedy", "coherence", "fresh", "limit"])
+    ap.add_argument("mode", choices=["first", "tp", "greedy", "coherence", "fresh", "limit", "laws"])
     ap.add_argument("--optimizer", default="adam", choices=sorted(OPTIMIZERS))
     ap.add_argument("--widths", default="64,128,256")
     ap.add_argument("--base-width", type=int, default=128)
@@ -444,6 +465,8 @@ def main():
         result = coherence_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width)
     elif args.mode == "fresh":
         result = fresh_gain_table(optimizer, widths, args.seeds, args.seq, args.batch, args.base_width)
+    elif args.mode == "laws":
+        result = laws_table(optimizer, widths[0], args.vocab, args.seq, args.batch, args.base_width)
     elif args.mode == "limit":
         graph = mlp(depth=2, act="tanh", biases=True) if args.model == "mlp" else gpt(1)
         classes = args.classes.split(",") if args.classes else list(classify(graph))
