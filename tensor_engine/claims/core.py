@@ -24,7 +24,9 @@ class Claim:
     ``constants``: named exact constants the rule reads (``value``), filled into the Lean statements as
     ``{k_<name>}``.
     ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
-    (``{c<i>_<input>}`` placeholders), or None if the claim has none.
+    (``{c<i>_<input>}`` placeholders), or None if the claim has none. ``regime``: the condition under which the
+    exponent reading describes the executed op, when the scaling Prop (a pure power identity) does not state it; it is
+    written into the scaling's doc comment and matches a `Stated` assumption of the rule.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -33,6 +35,7 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
+    regime: str | None = None
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -77,7 +80,9 @@ class Claim:
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:
-            out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine). -/\n"
+            regime = "" if self.regime is None else f"\n    Conditional: {self.regime}"
+            out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
+                    f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
         return out
 

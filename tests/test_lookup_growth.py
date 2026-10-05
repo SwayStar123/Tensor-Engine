@@ -74,7 +74,7 @@ def test_lookup_only_geometry_reads_one_column():
 
 
 def _off(checks, tol, expected=()):
-    return [str(c) for c in checks if abs(c.error) > tol and (c.quantity, c.name) not in expected]
+    return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)

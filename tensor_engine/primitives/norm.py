@@ -5,7 +5,7 @@ import math
 from fractions import Fraction
 
 from .. import rules
-from ..assumptions import Stated
+from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, total_size
@@ -16,9 +16,10 @@ STATS = ("features", "batch_positions")     # what a statistic is computed over 
 
 class Norm(Primitive):
     kind = "norm"
-    assumes = (Stated("bounded radial share",
+    assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
+               Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
-                      "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"),)
+                      "exponent while the gradient's radial share cos^2(g, x) stays below a constant < 1"))
 
     claims = ("RMS_NORM_OUTPUT", "L2_NORM_OUTPUT", "RMS_NORM_BACKWARD", "L2_NORM_BACKWARD", "GAIN_PARAM_GRADIENT")
 

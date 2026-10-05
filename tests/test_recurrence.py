@@ -21,7 +21,7 @@ from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives.delta_rule import delta_rule
 from tensor_engine.primitives.shortconv import short_conv
-from tensor_engine.validate import conformance
+from tensor_engine.validate import conformance, expected_quantities
 
 DT = torch.float64
 n = lambda p: Mono.of(width=p)  # noqa: E731
@@ -253,8 +253,8 @@ def test_heads_regime_conforms(opt):
     checks = conformance(_kda_graph(head_dim_grows=False), opt, "width", ratios=(1, 4, 16),
                          base={"in": 16, "d": 64, "heads": 4, "dk": 16, "dv": 16, "hv": 64, "out": 16},
                          batch=1, seq=16, seeds=3, gradient_scale="init")
-    assert len(checks) >= 40
-    assert [str(c) for c in checks if abs(c.error) > 0.2] == []
+    assert {(c.quantity, c.name) for c in checks} == expected_quantities(_kda_graph(head_dim_grows=False))
+    assert [str(c) for c in checks if c.exceeds(0.2)] == []
 
 
 def _sequence_checks(memory, erase, decay=True):

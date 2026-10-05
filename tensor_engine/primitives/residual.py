@@ -8,7 +8,7 @@ stream / block structure would need a stream norm op.
 from __future__ import annotations
 
 from .. import provenance, rules
-from ..assumptions import Coherence
+from ..assumptions import NORM_EPS_DOMINANCE, Coherence
 from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD,
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
@@ -53,6 +53,10 @@ class Residual(Primitive):
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          dilution=graph.depth_dilution if dilution is None else dilution,
                          normalized=normalized is not None)
+
+    def stated(self, op):
+        # the renormalisation divides by sqrt(ms + eps)
+        return self.assumes + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

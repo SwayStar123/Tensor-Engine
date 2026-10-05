@@ -99,7 +99,7 @@ class Derivation:
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
-    # the stated assumptions of the primitives (`Primitive.assumes`), each once, in graph order; `derive_for` appends
+    # the stated assumptions of the primitives (`Primitive.stated`), each once, in graph order; `derive_for` appends
     # those of the transforms the trained parameters run (`calculus.Transform.assumes`)
     stated: tuple[Stated, ...] = ()
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
@@ -989,8 +989,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
 
 def _stated(graph: Graph) -> tuple:
-    """The stated assumptions of the graph's primitives (`Primitive.assumes`), each once, in graph order."""
-    return tuple(dict.fromkeys(s for op in graph.ops for s in primitives.of(op).assumes))
+    """The stated assumptions of the graph's ops (`Primitive.stated`), each once, in graph order."""
+    return tuple(dict.fromkeys(s for op in graph.ops for s in primitives.of(op).stated(op)))
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

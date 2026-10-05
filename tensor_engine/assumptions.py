@@ -125,6 +125,16 @@ SPREAD_ATTENTION = Stated(
     "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
 
 
+# stated by the norm primitive and the normalised residual (which renormalises like a norm)
+NORM_EPS_DOMINANCE = Stated(
+    "norm eps dominance",
+    "the input's mean square (a unit-L2 norm: its sum of squares) is much larger than the normaliser's eps (the "
+    "executor's torch_ops.norm uses 1e-12, i.e. inputs far above the 1e-6 RMS level), so x / sqrt(ms + eps) = x / rms: "
+    "the output has the gain's scale, whatever the input's, and the backward is g + gain - x. Below that level the "
+    "output shrinks by ms / (ms + eps) and the rules over-estimate it; an exactly zero input is handled structurally "
+    "(`Primitive.eps_dominated`), not by this reading. eps is not carried in the IR")
+
+
 @dataclass(frozen=True)
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.

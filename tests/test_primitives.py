@@ -78,6 +78,38 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     assert derive_for(M.mlp(2), ADAM).stated == ()
 
 
+def _stream_graph(normalized):
+    """tokens -> embedding -> a stream with one block (a linear layer) -> readout; no norm op: only the residual
+    renormalises, when ``normalized``."""
+    from tensor_engine import Graph, Mono
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    h = g.residual(h, g.linear(h, d, "W_block"), "res", normalized="step" if normalized else None)
+    g.loss(g.linear(h, vocab, "unembed"))
+    return g
+
+
+def test_norm_eps_dominance_is_stated_by_everything_that_normalises():
+    """The norm rules (output at the gain's scale, backward g + gain - x) hold while the input's mean square is far
+    above the executed eps; the IR does not carry eps, so the derivation states it."""
+    from tensor_engine import ADAM, Graph, derive_for
+    from tensor_engine.assumptions import NORM_EPS_DOMINANCE
+
+    def norm_graph(**kwargs):
+        g = Graph()
+        d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+        h = g.norm(g.linear(g.input("x", d_in), width, "W_in"), "ln", **kwargs)
+        g.loss(g.linear(h, d_out, "W_out"))
+        return g
+
+    for kwargs in ({}, {"gain": False}, {"kind": "l2"}, {"kind": "l2", "gain": False}):
+        assert NORM_EPS_DOMINANCE in derive_for(norm_graph(**kwargs), ADAM).stated, kwargs
+    assert NORM_EPS_DOMINANCE in derive_for(_stream_graph(normalized=True), ADAM).stated      # nGPT's renormalisation
+    for g in (M.mlp(2), _stream_graph(normalized=False)):
+        assert NORM_EPS_DOMINANCE not in derive_for(g, ADAM).stated
+
+
 def test_graph_builders_are_the_primitives():
     from tensor_engine.graph import Graph
     for primitive in primitives.PRIMITIVES.values():
