@@ -14,7 +14,7 @@ from fractions import Fraction
 import torch
 
 from .series import Scalar, Series, par_merge
-from .updates import AdamPairs, FiniteRank, adam_direction, leading_common, muon_core
+from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
 
 def filter_weight(filt: tuple[float, float, float], k: int) -> float:
@@ -149,7 +149,7 @@ class Orthogonal(LimitRule):
 
 class AdamEntrywise(LimitRule):
     """Adam: Delta W_ij a function of the gradient history at (i, j) (`updates.AdamPairs`), its EMAs, bias
-    correction and damping as executed (`updates.adam_direction`)."""
+    correction and damping as executed (`updates.AdamRunning`)."""
 
     def grown_state(self, m):
         return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen)
@@ -159,29 +159,19 @@ class AdamEntrywise(LimitRule):
         return []
 
     def grown_rms(self, m, t):
-        ad, h = m.own, m.hyper
-        rows, cols = ad.rows[:256], ad.cols[:256]
-        gs, exps = [], []
-        for item in ad.hist[:t]:
-            gs.append(None if item is None else item[0][rows] @ item[1][cols].T)
-            exps.append(None if item is None else item[2])
-        psi = adam_direction(gs, exps, h.betas, ad._stored_eps())[t - 1]
-        if not psi:
-            return None
-        shift = max(psi)
-        return ad.exp + shift, abs(h.lr.coef * h.mult.coef) * psi[shift].pow(2).mean().sqrt().item()
+        return m.own.step_rms()
 
     def new_state(self):
-        return {"hist": [], "exps": [], "par": None}
+        return {"adam": None, "par": None}
 
     def explicit_step(self, model, key, node, g, t, h, state):
         lead = g.lead
-        state["hist"].append(None if lead is None else g.terms[lead].coef)
-        state["exps"].append(lead)
+        if state["adam"] is None:
+            state["adam"] = AdamRunning(h.betas, _stored_eps(h))
         if lead is not None:
             par = g.terms[lead].parity
             state["par"] = par if state["par"] is None else par_merge(state["par"], par)
-        steps = adam_direction(state["hist"], state["exps"], h.betas, _stored_eps(h))[-1]
+        steps = state["adam"].push(None if lead is None else g.terms[lead].coef, lead)
         out = Series()
         for shift, psi in (steps or {}).items():
             out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {})
