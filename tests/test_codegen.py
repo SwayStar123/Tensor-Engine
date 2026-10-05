@@ -221,10 +221,11 @@ def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
     traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
     rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
     model = FrozenHidden(64)
-    apply = (generate(traced, model, rules, 64, 1e-3).load()["apply_multipliers"] if generated else
-             lambda model: traced.apply_multipliers(model, rules, 64))
     with pytest.raises(ValueError, match="pretrained checkpoint parameters require a unit multiplier"):
-        apply(model)
+        if generated:
+            generate(traced, model, rules, 64, 1e-3)
+        else:
+            traced.apply_multipliers(model, rules, 64)
 
 
 class TiedHidden(torch.nn.Module):
@@ -248,3 +249,14 @@ def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
     assert len(embedding) == len(head) == 1
     assert embedding.original is head.original
     assert embedding[0].value == head[0].value
+
+
+def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names():
+    traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+    model = MLP(128)
+    traced.apply_multipliers(model, rules, 128)
+    generated = generate(traced, model, rules, 128, 1e-3, 1e-8)
+    names = {name for name, *_ in generated.init} | {g["name"] for g in generated.groups}
+    assert names and all("parametrizations" not in name for name in names)
+    generated.load()["param_groups"](model)

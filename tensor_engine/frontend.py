@@ -174,9 +174,12 @@ class Traced:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
         descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
-        return param_groups(dict(model.named_parameters()), rules, self.ratios(width, depths), base_lr, base_eps,
-                            optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
-                            transposed=self.transposed, base_weight_decay=base_weight_decay)
+        groups = param_groups(dict(model.named_parameters()), rules, self.ratios(width, depths), base_lr, base_eps,
+                              optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
+                              transposed=self.transposed, base_weight_decay=base_weight_decay)
+        for group in groups:
+            group["name"] = original_parameter_name(group["name"])
+        return groups
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
@@ -186,7 +189,7 @@ class Traced:
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
         frozen parameters are still initialised.
         """
-        params = dict(model.named_parameters())
+        params = {original_parameter_name(name): p for name, p in model.named_parameters()}
         for name, kind, value in self.init_plan(model, rules, width, depths):
             p = params[name]
             if kind == "zero":
@@ -201,7 +204,8 @@ class Traced:
         """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
         ratios = self.ratios(width, depths)
         plan = []
-        for name, _ in model.named_parameters():
+        for stored_name, _ in model.named_parameters():
+            name = original_parameter_name(stored_name)
             graph_param = self.graph.params.get(self.engine_name(name))
             if graph_param is not None and graph_param.pretrained:
                 continue
@@ -231,6 +235,7 @@ class Traced:
         """
         ratios = self.ratios(width, depths)
 
+        registrations = []
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
             original = original_parameter_name(name)
             engine_name = self.engine_name(name)
@@ -246,7 +251,7 @@ class Traced:
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
                 raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
-            parametrize.register_parametrization(module, attribute, _Scale(value))
+            registrations.append((module, attribute, value))
 
         factors = dict(factors or {})
         missing = [name for name in self.free_modules if name not in factors]
@@ -257,6 +262,10 @@ class Traced:
         unknown = [name for name in free_names if name not in modules]
         if unknown:
             raise ValueError(f"derived factors name no module of the model: {unknown}")
+
+        # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
+        for module, attribute, value in registrations:
+            parametrize.register_parametrization(module, attribute, _Scale(value))
         return [modules[name].register_forward_hook(
             lambda module, args, output, value=factors[name].value(ratios): output * value)
                 for name in free_names]
@@ -337,6 +346,62 @@ def _symbolic_trace(m: nn.Module) -> fx.GraphModule:
     """torch.fx tracing with the frontend's leaf functions autowrapped wherever the model's code calls them."""
     tracer = fx.Tracer(autowrap_functions=tuple(_leaf_functions()))
     return fx.GraphModule(m, tracer.trace(m))
+
+
+def _parameter_operation(node, record, source_node, source, output, modules, parameter: str) -> str:
+    """Classify one use of a parameter as a storage view or a regular elementwise value map.
+
+    Every probe uses a detached clone and restores the global RNG.  In particular, classification never relies on
+    coincidental values in a synthetic input and never mutates either the recorded output or the model parameter.
+    """
+    target = node.target
+
+    def evaluate(replacement):
+        def resolve(arg):
+            return replacement if arg.name == source_node.name else record[arg.name]
+        args = fx.map_arg(node.args, resolve)
+        kwargs = fx.map_arg(node.kwargs, resolve)
+        with torch.random.fork_rng():
+            if node.op == "call_method":
+                return getattr(args[0], target)(*args[1:], **kwargs)
+            if node.op == "call_function":
+                return target(*args, **kwargs)
+            if node.op == "call_module":
+                return modules[target](*args, **kwargs)
+        raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
+
+    if not isinstance(output, torch.Tensor) or output.dtype == torch.bool:
+        raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} must return a tensor")
+    if output.untyped_storage().data_ptr() == source.untyped_storage().data_ptr():
+        return "layout"
+    if output.shape != source.shape or not source.is_floating_point():
+        raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
+
+    flat = source.detach().reshape(-1)
+    positions = sorted({0, flat.numel() // 2, flat.numel() - 1}) if flat.numel() else []
+    finfo = torch.finfo(source.dtype)
+    step = math.sqrt(finfo.eps) * max(1.0, abs(float(flat[0]))) if positions else 0.0
+    derivatives = []
+    baseline = evaluate(source.detach().clone())
+    if not isinstance(baseline, torch.Tensor) or baseline.shape != source.shape or baseline.dtype == torch.bool:
+        raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
+    for position in positions:
+        replacement = source.detach().clone()
+        replacement.reshape(-1)[position] += step
+        changed = evaluate(replacement)
+        if not isinstance(changed, torch.Tensor) or changed.shape != source.shape:
+            raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
+        delta = (changed - baseline).reshape(-1)
+        tolerance = 8 * finfo.eps * torch.maximum(baseline.abs(), changed.abs()).reshape(-1).clamp_min(1)
+        affected = delta.abs() > tolerance
+        if affected.sum().item() != 1 or not affected[position]:
+            raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
+        derivatives.append(delta[position] / step)
+    if not (torch.isfinite(baseline).all() and torch.all(baseline != 0)
+            and derivatives and all(torch.isfinite(d) and d != 0 for d in derivatives)):
+        raise FrontendError(f"{node.name}: value-changing map {target!r} of parameter {parameter!r} requires a fixed "
+                            "O(1) initial constant and finite, nonzero f and f' there")
+    return "value"
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
@@ -580,44 +645,18 @@ class _Builder:
             source_node = next(a for a in n1.args if isinstance(a, fx.Node) and self.val(a).kind == "param")
             sources = [r[source_node.name] for r in self.records]
             outputs = [r[n1.name] for r in self.records]
-            perturbed_outputs = []
-            perturbations = []
-            structural_outputs = []
-            structural_inputs = []
-            for node, record, source in zip(self.groups[n1.name], self.records, sources):
-                eps = 1e-4 * max(1.0, abs(float(source.detach().reshape(-1)[0])))
-                changed = source.detach() + eps
-                probe = torch.linspace(-2.0, -1.0, source.numel(), device=source.device,
-                                       dtype=source.dtype).reshape(source.shape)
-                def evaluate(replacement):
-                    resolve = lambda arg: replacement if arg.name == source_node.name else record[arg.name]
-                    call_args = fx.map_arg(node.args, resolve)
-                    call_kwargs = fx.map_arg(node.kwargs, resolve)
-                    return (getattr(call_args[0], node.target)(*call_args[1:], **call_kwargs)
-                            if node.op == "call_method" else node.target(*call_args, **call_kwargs))
-                perturbed = evaluate(changed)
-                perturbations.append((changed, eps))
-                perturbed_outputs.append(perturbed)
-                structural_inputs.append(probe)
-                structural_outputs.append(evaluate(probe))
-            # Structural classification, rather than an operation-name allowlist: a layout operation preserves the
-            # exact values under a probe as well as at the (possibly symmetric) initial point.
-            if all(torch.isin(y.detach().reshape(-1), x.reshape(-1)).all()
-                   for x, y in zip(structural_inputs, structural_outputs)):
+            classifications = [_parameter_operation(node, record, source_node, source, output,
+                                                       modules, p.param)
+                               for node, record, source, output, modules in
+                               zip(self.groups[n1.name], self.records, sources, outputs, self.modules)]
+            if all(kind == "layout" for kind in classifications):
                 return p
+            if any(kind != "value" for kind in classifications):
+                raise FrontendError(f"{n1.name}: operation {n1.target!r} on parameter {p.param!r} changes structure")
             constants = [x.detach().reshape(-1) for x in sources]
             fixed = (all(x.numel() and torch.all(x == x[0]) for x in constants)
                      and all(float(x[0]) == float(constants[0][0]) for x in constants[1:]))
-            derivatives = []
-            for source, output, perturbed, (_, eps) in zip(sources, outputs, perturbed_outputs, perturbations):
-                if output.requires_grad:
-                    derivative = torch.autograd.grad(output.sum(), source, retain_graph=True, allow_unused=True)[0]
-                else:
-                    derivative = (perturbed - output) / eps
-                derivatives.append(derivative)
-            regular = all(d is not None and torch.isfinite(d).all() and torch.all(d != 0) for d in derivatives)
-            finite = all(torch.isfinite(y).all() and torch.all(y != 0) for y in outputs)
-            if not (fixed and finite and regular):
+            if not fixed:
                 raise FrontendError(f"{n1.name}: value-changing map {n1.target!r} of parameter {p.param!r} requires "
                                     "a fixed O(1) initial constant and finite, nonzero f and f' there")
             self.traced.constant_parameter_maps.add(p.param)

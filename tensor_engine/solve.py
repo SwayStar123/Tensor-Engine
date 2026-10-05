@@ -96,8 +96,8 @@ class Derivation:
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
-    # the stated assumptions of the primitives (`Primitive.stated`), each once, in graph order; `derive_for` appends
-    # those of the transforms the trained parameters run (`calculus.Transform.assumes`)
+    # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
+    # transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
     # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a

@@ -424,6 +424,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         return confinement_floor([1 / rel_var for _, rel_var, _ in null], [s for _, _, s in null], errors)
 
     def _confinement_views(self):
+        cached = getattr(self, "_confinement_view_cache", None)
+        if cached is not None and cached[0] == self.t:
+            return cached[1]
         views = {}
         for _ in range(3):
             null = self._window_nulls(views)
@@ -441,7 +444,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     views[shape] = view
             if not changed:
                 break
-        return views, self._window_nulls(views)
+        result = views, self._window_nulls(views)
+        self._confinement_view_cache = (self.t, result)
+        return result
 
     def _window_nulls(self, views=None) -> list[tuple[float, float, float]]:
         cache, out = {}, []

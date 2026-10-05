@@ -35,6 +35,7 @@ from typing import Mapping
 import torch.nn as nn
 
 from .exponents import Mono
+from .frontend import original_parameter_name
 from .parameterize import Rule
 
 _HEADER = '''"""{title}.
@@ -98,6 +99,7 @@ def apply_multipliers(model):
     ``module.parametrizations.weight.original``; save and load in the same parametrization state.
     """
     modules = dict(model.named_modules())
+    registrations = []
     for name, value in PARAMETER_MULTIPLIERS.items():
         if name in PRETRAINED_PARAMETERS:
             raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
@@ -107,6 +109,8 @@ def apply_multipliers(model):
         module = modules[path]
         if torch.nn.utils.parametrize.is_parametrized(module, attribute):
             raise ValueError(f"{name}: a parameterization is already registered; apply multipliers only once")
+        registrations.append((module, attribute, value))
+    for module, attribute, value in registrations:
         torch.nn.utils.parametrize.register_parametrization(module, attribute, _Scale(value))
     return [modules[name].register_forward_hook(lambda module, args, out, k=k: out * k)
             for name, k in FACTORS.items()]
@@ -218,15 +222,16 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
     parameter_multipliers = {}
     pretrained_parameters = []
     constant_parameter_maps = []
-    for name, _ in model.named_parameters(remove_duplicate=False):
+    for stored_name, _ in model.named_parameters(remove_duplicate=False):
+        name = original_parameter_name(stored_name)
         engine_name = traced.engine_name(name)
         value = rules[engine_name].multiplier.value(ratios)
         if value == 1:
             continue
-        parameter_multipliers[name] = value
         if traced.graph.params.get(engine_name) is not None and traced.graph.params[engine_name].pretrained:
-            pretrained_parameters.append(name)
+            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
         if engine_name in traced.constant_parameter_maps:
-            constant_parameter_maps.append(name)
+            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+        parameter_multipliers[name] = value
     return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(pretrained_parameters),
                      tuple(constant_parameter_maps), tuple(groups), note)

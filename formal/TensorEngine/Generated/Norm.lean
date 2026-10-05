@@ -18,7 +18,7 @@ def rms_norm_output_identity : Prop :=
       Ops.meanSquare n (Ops.rmsnormGain eps (fun _ => g) x) ≤ g ^ 2
 
 /-- Exponent reading of `rms_norm_output_identity` (coefficients generated from the engine).
-    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than eps, so the output has the scale stated by the claim. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
+    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 (in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
 def rms_norm_output_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
@@ -39,7 +39,7 @@ def rms_norm_output_nonuniform_identity : Prop :=
           ≤ hi * (Ops.meanSquare n x / (Ops.meanSquare n x + eps)))
 
 /-- Exponent reading of `rms_norm_output_nonuniform_identity` (coefficients generated from the engine).
-    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than eps, so the output has the scale stated by the claim. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
+    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 (in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
 def rms_norm_output_nonuniform_scaling : Prop :=
   ∀ (N γ : ℝ), 0 < N →
     (N ^ γ) ^ 2 = (N ^ ((1 : ℝ) * γ)) ^ 2
@@ -65,7 +65,7 @@ def rms_norm_backward_identity : Prop :=
         (1 - c) * (Ops.meanSquare n u / (Ops.meanSquare n x + eps)) ≤ Ops.meanSquare n (Ops.rmsnormVjp eps u x))
 
 /-- Exponent reading of `rms_norm_backward_identity` (coefficients generated from the engine).
-    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than eps, so the output has the scale stated by the claim. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
+    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 (in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
 def rms_norm_backward_scaling : Prop :=
   ∀ (N β γ ξ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ ξ) ^ 2
@@ -92,7 +92,7 @@ def l2_norm_output_identity : Prop :=
         = g ^ 2 * (Ops.sumSq n x / (Ops.sumSq n x + eps)) / n
 
 /-- Exponent reading of `l2_norm_output_identity` (coefficients generated from the engine).
-    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than eps, so the output has the scale stated by the claim. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
+    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 (in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
 def l2_norm_output_scaling : Prop :=
   ∀ (N γ f : ℝ), 0 < N →
     (N ^ γ) ^ 2 / N ^ f = (N ^ ((1 : ℝ) * γ + ((-1 : ℝ) / 2) * f)) ^ 2
@@ -117,7 +117,7 @@ def l2_norm_backward_identity : Prop :=
         (1 - c) * (Ops.meanSquare n u / (Ops.sumSq n x + eps)) ≤ Ops.meanSquare n (Ops.l2normVjp eps u x))
 
 /-- Exponent reading of `l2_norm_backward_identity` (coefficients generated from the engine).
-    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than eps, so the output has the scale stated by the claim. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
+    Conditional: the normalised input's mean square (unit-L2: sum of squares) is much larger than the executor's eps=1e-12 (in particular, RMS inputs are far above 1e-6), so eps does not set the output scale. Otherwise its squared scale is shrunk by ms / (ms + eps); exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR -/
 def l2_norm_backward_scaling : Prop :=
   ∀ (N β γ f ξ : ℝ), 0 < N →
     (N ^ β) ^ 2 * (N ^ γ) ^ 2 / (N ^ f * (N ^ ξ) ^ 2)

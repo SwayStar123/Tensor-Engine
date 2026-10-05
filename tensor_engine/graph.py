@@ -19,9 +19,9 @@ import copy
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+from .assumptions import Stated
 from .activations import of_scale
 from .exponents import ONE, Mono, Number
-from .assumptions import Stated
 
 
 @dataclass(frozen=True)

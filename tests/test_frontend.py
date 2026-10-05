@@ -83,7 +83,17 @@ class ParameterOperation(nn.Module):
         elif self.operation == "exp": w = w.exp()
         elif self.operation == "sigmoid": w = torch.sigmoid(w)
         elif self.operation == "softplus": w = F.softplus(w)
-        return x * w[0]
+        elif self.operation == "sum": w = w.sum()
+        elif self.operation == "mean": w = w.mean()
+        elif self.operation == "norm": w = w.norm()
+        elif self.operation == "cumsum": w = w.cumsum(0)
+        elif self.operation == "max": w = w.max()
+        elif self.operation == "floor": w = w.floor()
+        elif self.operation == "sign": w = w.sign()
+        elif self.operation == "round": w = w.round()
+        elif self.operation == "clamp": w = w.clamp(max=0.5)
+        elif self.operation == "bool": w = w > 0
+        return x * w if self.operation in {"sum", "mean", "norm", "max"} else x * w[0]
 
 
 @pytest.mark.parametrize("operation", ["t", "T", "transpose", "squeeze", "flatten", "reshape", "detach",
@@ -100,6 +110,25 @@ def test_parameter_operations_are_classified_structurally(operation):
             traced.apply_multipliers(ParameterOperation(64, operation), rules, 64)
     else:
         assert not traced.constant_parameter_maps
+
+
+@pytest.mark.parametrize("operation", ["sum", "mean", "norm", "cumsum", "max", "floor", "sign", "round",
+                                       "clamp", "bool"])
+def test_non_elementwise_or_singular_parameter_operations_are_rejected(operation):
+    with pytest.raises(FrontendError, match=rf"{operation}|parameter"):
+        trace(lambda width: ParameterOperation(width, operation),
+              lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+
+
+def test_parameter_probing_preserves_global_rng_state():
+    torch.manual_seed(123)
+    trace(lambda width: ParameterOperation(width, "reshape"),
+          lambda m: (torch.zeros(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+    expected = torch.random.get_rng_state().clone()
+    torch.manual_seed(123)
+    trace(lambda width: ParameterOperation(width, "exp"),
+          lambda m: (torch.zeros(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+    assert torch.equal(torch.random.get_rng_state(), expected)
 
 
 def test_functional_norm_arguments_are_not_silently_changed():

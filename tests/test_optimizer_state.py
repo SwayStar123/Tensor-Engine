@@ -67,7 +67,7 @@ class Restoring:
 
 
 class MuonNoise(Restoring):
-    """Two sampled Muon maps plus a free Adam vector; pure noise switches at step 15."""
+    """Two sampled Muon maps plus a free Adam vector; deterministic sampled maps do not switch in 30 steps."""
     steps = 30
 
     def __init__(self, **kwargs):
@@ -113,7 +113,11 @@ def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
     (Transformer, dict(lr_free=True), 8, None),
     (Restoring, ANYTIME, 30, False),
     (Restoring, ANYTIME, 55, True),
-], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch"])
+    (MuonNoise, ANYTIME, 7, False),
+    (MuonNoise, ANYTIME, 12, False),
+    (MuonNoise, ANYTIME, 14, False),
+], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch",
+        "muon_cold_7", "muon_cold_12", "muon_cold_14"])
 def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     """N steps uninterrupted == ``split`` steps, save (through torch.save and a weights_only load), a freshly
     constructed optimizer and model, N - split steps: parameters, algorithm state and the evaluation average."""

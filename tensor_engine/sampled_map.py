@@ -25,22 +25,21 @@ NULL_MAP_GRID = tuple(round(0.05 * k, 2) for k in range(1, 20)) + (0.975, 0.99)
 
 
 class SampledMap:
-    """f at one shape, measured: E<u(A), u(B)> for the normalised outputs of the stateless ``direction``
-    on jointly Gaussian (rows x cols) pairs of entry correlation rho, at `NULL_MAP_GRID`; elsewhere
-    ``base`` (the transform's stated map) plus the measured correction, interpolated. The samples are
-    common to all rho. ``refine(error)`` draws more until the standard error at every grid point is below
-    ``error`` (square matrices need ~1 / (D error^2) samples: their steps' inner products fluctuate by
-    ~1 / sqrt(D) at any correlation)."""
+    """Prefix-stable sample store for a correlation map; statistics belong to :class:`SampledMapView`."""
 
     def __init__(self, direction: Callable, rows: int, cols: int, base: Callable[[np.ndarray], np.ndarray],
                  seed: int = 0, device="cpu"):
         self.rows, self.cols, self.base, self.device, self.seed = rows, cols, base, device, seed
         self.batched = torch.func.vmap(direction)       # the executed function, per sample (bit-identical)
         self.grid = np.array(NULL_MAP_GRID)
-        self.chunk_size = max(32, min(2048, 2 ** 21 // (rows * cols)))
-        self.values = np.empty((0, len(self.grid)))
+        self.chunk_size = 32
+        self.batch_size = max(1, 2 ** 21 // (rows * cols))
+        self._chunks: list[np.ndarray] = []
         self._ensure(self.chunk_size)                    # fixed pilot: also fixes every requested count
-        self._update()
+
+    @property
+    def values(self) -> np.ndarray:
+        return np.concatenate(self._chunks) if self._chunks else np.empty((0, len(self.grid)))
 
     def _chunk_seed(self, chunk: int) -> int:
         """A stable SplitMix64 mix of (seed, chunk), within torch's signed seed range."""
@@ -56,32 +55,19 @@ class SampledMap:
 
         rows, cols = self.rows, self.cols
         gen = torch.Generator(device=self.device).manual_seed(self._chunk_seed(chunk_index))
-        a = torch.randn(self.chunk_size, rows, cols, generator=gen, device=self.device)
-        z = torch.randn(self.chunk_size, rows, cols, generator=gen, device=self.device)
-        ua = unit(self.batched(a))
-        return np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
-                         .sum(dim=(1, 2)).cpu().numpy() for rho in self.grid], axis=1)
+        pieces = []
+        for start in range(0, self.chunk_size, self.batch_size):
+            count = min(self.batch_size, self.chunk_size - start)
+            pair = torch.randn(count, 2, rows, cols, generator=gen, device=self.device)
+            a, z = pair[:, 0], pair[:, 1]
+            ua = unit(self.batched(a))
+            pieces.append(np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
+                                    .sum(dim=(1, 2)).cpu().numpy() for rho in self.grid], axis=1))
+        return np.concatenate(pieces)
 
     def _ensure(self, count: int) -> None:
-        while len(self.values) < count:
-            chunk = self._draw_chunk(len(self.values) // self.chunk_size)
-            self.values = np.concatenate([self.values, chunk])
-
-    def _update(self) -> None:
-        correction = self.values.mean(axis=0) - self.base(self.grid)
-        self.knots = np.concatenate([[0.0], self.grid, [1.0]])
-        self.shift = np.concatenate([[0.0], correction, [0.0]])
-        self.standard_error = float(self.values.std(axis=0, ddof=1).max() / math.sqrt(len(self.values)))
-
-    @property
-    def interpolation_error(self) -> float:
-        """An estimate of the error of interpolating the measured correction linearly between grid points: the
-        correction's deviation from the chord through its neighbours is (2 h)^2 / 8 |c''| = 4 times the error over one
-        interval (h^2 / 8 |c''|); the sampling noise of the deviation (standard error x 1.22) is taken off at 2 sigma. An
-        estimate (the correction is smooth, convex at small rho), not a bound."""
-        c = self.shift
-        deviation = np.abs(c[1:-1] - 0.5 * (c[:-2] + c[2:]))
-        return float(np.max(np.maximum(deviation - 2.45 * self.standard_error, 0.0)) / 4)
+        while len(self._chunks) * self.chunk_size < count:
+            self._chunks.append(self._draw_chunk(len(self._chunks)))
 
     def refine(self, error: float, max_samples: int = 50_000) -> "SampledMapView":
         """Return the deterministic prefix required by ``error``; cache growth cannot change the view."""
@@ -95,27 +81,30 @@ class SampledMap:
         self._ensure(count)
         return SampledMapView(self, count)
 
-    def __call__(self, rho):
-        rho = np.asarray(rho, dtype=float)
-        return self.base(rho) + np.sign(rho) * np.interp(np.abs(rho), self.knots, self.shift)
-
-
 class SampledMapView:
     """Immutable statistics of one exact prefix of a shared ``SampledMap``."""
 
     def __init__(self, source: SampledMap, count: int):
-        self.source = source
         self.rows, self.cols, self.base, self.device = source.rows, source.cols, source.base, source.device
         self.grid = source.grid
         self.values = source.values[:count]
         self._update()
 
-    _update = SampledMap._update
-    __call__ = SampledMap.__call__
-    interpolation_error = SampledMap.interpolation_error
+    def _update(self) -> None:
+        correction = self.values.mean(axis=0) - self.base(self.grid)
+        self.knots = np.concatenate([[0.0], self.grid, [1.0]])
+        self.shift = np.concatenate([[0.0], correction, [0.0]])
+        self.standard_error = float(self.values.std(axis=0, ddof=1).max() / math.sqrt(len(self.values)))
 
-    def refine(self, error: float, max_samples: int = 50_000) -> "SampledMapView":
-        return self.source.refine(error, max_samples)
+    @property
+    def interpolation_error(self) -> float:
+        """Noise-subtracted curvature estimate, not a bound; it can be zero when sampling noise masks curvature."""
+        deviation = np.abs(self.shift[1:-1] - 0.5 * (self.shift[:-2] + self.shift[2:]))
+        return float(np.max(np.maximum(deviation - 2.45 * self.standard_error, 0.0)) / 4)
+
+    def __call__(self, rho):
+        rho = np.asarray(rho, dtype=float)
+        return self.base(rho) + np.sign(rho) * np.interp(np.abs(rho), self.knots, self.shift)
 
 
 def sampled_correlation_map(direction: Callable, rows: int, cols: int, base: Callable[[np.ndarray], np.ndarray],
@@ -149,7 +138,7 @@ def null_correlation_map(transform, rows: int, cols: int, betas=None, device="cp
     at this shape (`SampledMap`, on ``device``; the caller refines it to the precision it needs), or, with the
     group's ``betas``, the stated map with the transform's early-step Gram (`EarlyMap`). Cached per
     (transform, shape, betas)."""
-    key = (transform, rows, cols, None if betas is None else tuple(betas))
+    key = (transform, rows, cols, None if betas is None else tuple(betas), str(torch.device(device)))
     if key not in _NULL_MAPS:
         base = transform.correlation_map(rows, cols)
         sampler = transform.null_map_sampler()

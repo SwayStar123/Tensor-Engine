@@ -127,6 +127,15 @@ def test_sampled_map_prefix_is_partition_independent_and_views_are_immutable():
     np.testing.assert_array_equal(view.shift, before[2])
 
 
+def test_sampled_map_memory_sub_batches_do_not_change_draws():
+    muon = transform_named("muon")
+    args = (muon.null_map_sampler(), 8, 8, muon.correlation_map(8, 8))
+    whole, sliced = sampled_map.SampledMap(*args, seed=19), sampled_map.SampledMap(*args, seed=19)
+    whole.batch_size = whole.chunk_size
+    sliced.batch_size = 3
+    np.testing.assert_array_equal(whole._draw_chunk(4), sliced._draw_chunk(4))
+
+
 def _noise_run(seed, steps=1200):
     gen = torch.Generator().manual_seed(seed)
     params = [torch.nn.Parameter(torch.randn(32, 32, generator=gen) / 6) for _ in range(4)]

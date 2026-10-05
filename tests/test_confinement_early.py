@@ -2,6 +2,7 @@
 null's own accuracy floor, the per-shape walk. Each derived value is checked against simulation of the executed
 step on pure noise."""
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -258,7 +259,7 @@ def test_a_detector_from_the_init_fires_at_different_steps_and_not_on_noise(kind
 
 
 def test_the_threshold_does_not_tighten_below_the_nulls_accuracy():
-    """At each shape, the shipped threshold includes the accuracy of that shape's sampled null map.
+    """The shipped threshold includes its null-model accuracy (at 48x48 the sampled map term can be zero).
 
     Sample counts are selected independently per shape, so comparing how ``floor / sd`` changes between shapes
     would test incidental Monte Carlo allocations rather than the protected property.
@@ -284,3 +285,12 @@ def test_the_threshold_does_not_tighten_below_the_nulls_accuracy():
         assert opt.checks[-1] == (60, statistic, spread)
         assert statistic < threshold_without_floor     # omitting the floor would switch here
         assert statistic > threshold_with_floor and opt.t0 is None
+
+
+def test_confinement_floor_uses_a_sampled_views_interpolation_error():
+    opt, _ = _noise_optimizer(["muon"], 0, window=30, size=16)
+    shape = opt.null_models[0][1]
+    null = [(2.0, 0.25, 3.0)]
+    view = SimpleNamespace(interpolation_error=0.02)
+    opt._confinement_views = lambda: ({shape: view}, null)
+    assert opt.confinement_floor() == pytest.approx(walk.confinement_floor([4.0], [3.0], [0.02]))
