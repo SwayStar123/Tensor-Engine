@@ -128,3 +128,20 @@ def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_t
     assert out.terms[Fraction(1)].coef.tolist() == [[14.0 * coef, 0.0]]
     assert out.terms[Fraction(1, 2)].coef.tolist() == [[0.0, pytest.approx(0.1 * coef ** 0.5)]]
     assert (tape.resolution.unresolved, tape.resolution.tested) == (1, 2)
+
+
+def test_gaussian_matrix_gram_residue_stays_at_the_order_of_the_vector_it_acts_on():
+    """The Gram sums inside `GaussianMatrix` are not tested against zero because a residue there cannot change an order: the
+    columns are scaled to unit RMS first, so every Gram entry is bounded by Cauchy-Schwarz (|g_ij| <= 1) and a spurious
+    correlation between independent vectors is of relative size n^-1/2 *of the vector acted on*, whatever the orders of the
+    vectors it is conditioned on differ by. A vector 1e-6 times the other's comes out 1e-6 times the matrix's usual output."""
+    from tensor_engine.tp.gaussian import GaussianMatrix
+    n = 4096
+    gen = torch.Generator().manual_seed(0)
+    matrix = GaussianMatrix("W", n, n, 1.0, gen)
+    big = torch.randn(n, 1, generator=gen, dtype=torch.float64)
+    small = 1e-6 * torch.randn(n, 1, generator=gen, dtype=torch.float64)
+    matrix.apply(big, {})
+    out, _ = matrix.apply(small, {})
+    ratio = out.pow(2).mean().sqrt() / small.pow(2).mean().sqrt()
+    assert ratio == pytest.approx(1.0, abs=6 / n ** 0.5)
