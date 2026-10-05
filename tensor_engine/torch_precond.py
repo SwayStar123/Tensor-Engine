@@ -8,7 +8,7 @@ L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius). Matrices ar
 * Shampoo: L, R = EMAs of G G^T, G^T G; update L^-e_left M R^-e_right (M: momentum of G), inverse
   roots by eigendecomposition every ``every`` steps, damping ``eps`` added to L and R.
 * SOAP: eigenbases Q_L, Q_R of the same statistics; Adam run on the rotated gradient Q_L^T G Q_R
-  (second moment kept in the rotated basis), rotated back.
+  (second moment kept in the rotated basis), rotated back. Stated approximation at a basis refresh: see `_soap`.
 * Lion: sign(b1 m + (1 - b1) g), then m <- b2 m + (1 - b2) g.
 * Muon: Nesterov momentum, then Newton-Schulz orthogonalisation (`newton_schulz.orthogonalise`).
 * Balanced (DeepSeek-V4.1-Flash's Sinkhorn-balanced update): Nesterov EMA momentum, then `balance`.
@@ -111,6 +111,18 @@ def _shampoo(g, state, t, betas, eps, e_left, e_right, stat_beta, every):
 
 
 def _soap(g, state, t, betas, eps, stat_beta, every):
+    """SOAP's direction: Adam on the gradient rotated into the eigenbasis of L and R, refreshed every ``every`` steps.
+
+    Stated approximation (an executor convention, not a derived rule): at a basis refresh the second moment v is reused
+    as it is in the new basis, with no transport. ``eigh`` returns eigenvalues in ascending order, so slot (i, j) of v
+    continues the direction of the (i-th, j-th) smallest eigenvalue, whatever direction that now is. This is exact while
+    the eigenvectors do not move. It can matter where eigenvalues are nearly degenerate (their order, and so the
+    directions, swap between refreshes) and right after a large rotation. Against a diagonal-preserving transport of v
+    (the expected second moment in the new coordinates, (Q_new^T Q_old)^2 applied on both sides) the update differs by
+    11-14% (relative Frobenius difference over the last 20 of 60 steps; a synthetic rank-4 plus noise gradient stream,
+    32 x 32, refresh every step and every 10 steps). The reference SOAP code is believed to reorder v by sort index only
+    (not verified; no clone in references/). Pinned by ``tests/test_calculus.py::
+    test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns``."""
     b1, b2 = betas
     _statistics(g, state, b1, stat_beta)
     if (t - 1) % every == 0:

@@ -170,13 +170,13 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, depths: Mapping[str, float] | None = None,
-                     optimizer=None) -> list[dict]:
+                     optimizer=None, base_weight_decay: float | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
-        engine-scaled lr (and eps); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also how
-        it is updated, for `torch_optim.EngineOptimizer`."""
+        engine-scaled lr (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
+        descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
         return param_groups(dict(model.named_parameters()), rules, self.ratios(width, depths), base_lr, base_eps,
                             optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
-                            transposed=self.transposed)
+                            transposed=self.transposed, base_weight_decay=base_weight_decay)
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],

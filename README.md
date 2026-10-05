@@ -125,8 +125,20 @@ The anytime recipe runs in two phases:
 
 1. Angle-space DoG on the hypersphere, until a derived confinement detector sees the weights' angle fall
    below the calibrated pure-noise walk.
-2. The engine's duration rules rendered for an open-ended run (η ∝ t^-½), plus a polynomial weight average
+2. The engine's duration LR and weight-decay rules rendered for an open-ended run (η ∝ t^-½), plus a polynomial weight average
    used for evaluation.
+
+`EngineOptimizer.state_dict()` also carries the lr-free state (step count, DoG's angle, the anytime switch, windows,
+averages), so a resumed run is exact given identical parameters and gradients
+under the same deterministic execution conditions. Use the same parameter layout and sphere geometry; loading
+checks ratios, transforms, tensor shapes, geometry, numerical settings and detector settings. Sampled null maps use
+deterministic, precision-specific prefixes, so cache history and diagnostic calls cannot change optimizer statistics.
+Pass
+`base_weight_decay=` to `param_groups` to give each group the engine's weight-decay rule; free groups decay as
+`θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`), and a sphere group refuses a nonzero decay (its radius replaces it).
+
+In lr-free training, free-group decay stays constant before the anytime switch; afterward it follows
+`sde.anytime`'s weight-decay factor alongside the LR factor (both proportional to t^-1/2).
 
 ### Structural probes
 

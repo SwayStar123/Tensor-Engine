@@ -18,7 +18,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Mono, sde
+from tensor_engine import Mono, sde, walk
 from tensor_engine.claims import (ANYTIME_INJECTED_NOISE, ANYTIME_RULE, AREAS, CONFINEMENT_NULL_SPREAD, GRADIENT_NOISE_SCALE,
                                   MOMENTUM_WALK_EMA_COVARIANCE, MOMENTUM_WALK_VARIANCE, POLYNOMIAL_AVERAGE_POWER_LAW,
                                   POLYNOMIAL_AVERAGE_WEIGHTS, SPHERE_WALK_COSINE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE,
@@ -555,7 +555,7 @@ def test_confinement_detector_tails():
 def test_shipped_detector_null_statistic_and_effective_dimension():
     """`confinement_null_spread` on the SHIPPED path (EngineOptimizer lr_free + anytime, HyperP, small model, pure-noise
     gradients): (i) D_eff = (sum_m Theta_m^2)^2 / sum_m (Theta_m^4 / D_m) computed from the optimizer's own anchors /
-    walk_window / sphere_ratio is <= D = sum_m D_m, with sqrt(2 / D) = null_spread; (ii) the executed statistic
+    derived walk scales / sphere_ratio is <= D = sum_m D_m, with sqrt(2 / D) = null_spread; (ii) the executed statistic
     moved / noise has mean ~1 (calibration within a few %) and a spread not above the Gaussian model's sqrt(2 / D_eff)
     by more than a loose factor (measured on HyperP width 1: mean 0.9957, sd 0.0034 < sqrt(2/D) = 0.0042).
     Loose assertions: a short run on a small model."""
@@ -576,7 +576,10 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     sphere = [p for p, _ in opt.anchors]
     D = sum(p.numel() for p in sphere)
     assert math.isclose(opt.null_spread, math.sqrt(2 / D), rel_tol=1e-12)
-    th2 = [math.acos(math.exp(-(2 ** -7 * r * w) ** 2 / 2)) ** 2 for r, w in zip(opt.sphere_ratio, opt.walk_window)]
+    walk_scales = [scale * walk.filter_walk(opt.calibration, kappa, r)
+                   for scale, kappa, r in opt.walk_filters]
+    th2 = [math.acos(math.exp(-(2 ** -7 * ratio * w) ** 2 / 2)) ** 2
+           for ratio, w in zip(opt.sphere_ratio, walk_scales)]
     D_eff = sum(th2) ** 2 / sum(t * t / p.numel() for t, p in zip(th2, sphere))
     assert D_eff <= D * (1 + 1e-12)
     gen = torch.Generator().manual_seed(3)
@@ -594,8 +597,8 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
                 continue
             moved = sum(_angle(p, q) ** 2 for p, q in zip(sphere, past))
             eta_rms = math.sqrt(sum(e * e for e in opt.etas[-opt.window:]) / opt.window)
-            noise = sum(math.acos(math.exp(-(eta_rms * r * w) ** 2 / 2)) ** 2
-                        for r, w in zip(opt.sphere_ratio, opt.walk_window))
+            noise = sum(math.acos(math.exp(-(eta_rms * ratio * w) ** 2 / 2)) ** 2
+                        for ratio, w in zip(opt.sphere_ratio, walk_scales))
             ratios.append(moved / noise)
     r = torch.tensor(ratios, dtype=torch.float64)
     assert len(ratios) >= 10
