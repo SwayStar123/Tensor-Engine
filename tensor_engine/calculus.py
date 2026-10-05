@@ -15,8 +15,9 @@ that uses it, `solve.derive_for`), ``vectors`` (the transform its vector paramet
 (display only), and its execution: ``executable``, ``entrywise`` (each entry's update depends on its own gradient
 history only, so a torch optimizer's param groups run it: `parameterize.Rule.plain_step`, codegen), ``variants()``
 (its executed instances: the by-name lookup, `transform_named`, the behaviour dump and the conformance tests read
-them), ``execute`` (the update direction on torch tensors; the torch code is in `torch_precond`, imported only when executing), its execution settings as
-fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh interval), ``momentum_filter`` and
+them), ``execute`` (the update direction on torch tensors; the torch code is in `torch_precond`, imported only
+when executing), its execution settings as fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh
+interval), ``momentum_filter`` and
 ``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`), ``null_from_start`` / ``early_steps``
 (whether, and how, the confinement null follows its steps from step 0: a preconditioner that is not stationary in the
 first steps states its early correlations, `adam_noise`) and ``limit_rule`` (its update in the Tensor Programs limit,
@@ -279,7 +280,7 @@ class Elementwise(Transform):
     power: int = 1
     damped: bool = True
     structure = Structure.SIGN
-    entrywise = True
+    entrywise = True            # Unexecuted Adafactor uses an entrywise scale model, not its factored implementation.
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     @property

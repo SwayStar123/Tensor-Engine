@@ -15,6 +15,7 @@ import torch
 from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit, derive_for,
                            parameterize, sde)
 from tensor_engine import calculus
+from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
 from tensor_engine.claims import SDE_WEIGHT_DECAY, WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
 from tests.models import deep_transformer, mlp
@@ -195,3 +196,61 @@ def test_sphere_decay_is_an_lr_rescaling():
         return r * v / v.norm()
 
     assert torch.allclose(retract(W - eta * (u + wd * W)), retract(W - eta / (1 - eta * wd) * u))
+
+
+# Expected flags are (input matrix, hidden matrix, vector, zero-init head).
+@pytest.mark.parametrize("opt, expected", [
+    (calculus.ADAM, (True, True, True, True)),
+    (calculus.SGD, (True, True, True, True)),
+    (calculus.LION, (True, True, True, True)),
+    (calculus.ADAFACTOR, (True, True, True, True)),
+    (calculus.MUON, (False, False, True, False)),
+    (calculus.SHAMPOO, (False, False, True, False)),
+    (calculus.SHAMPOO2, (False, False, True, False)),
+    (calculus.SOAP, (False, False, True, False)),
+    (HYPERP, (True, False, True, True)),
+    (NGPT, (False, False, True, True)),
+    (SYNTHESIS, (False, False, True, True)),
+    (MOONLIGHT, (True, False, True, True)),
+    (DEEPSEEK_V41, (False, False, True, False)),
+    (Sphere(ADAM), (False, False, True, True)),
+    (Sphere(SGD), (False, False, True, True)),
+    (Sphere(calculus.LION, per="row"), (False, False, True, True)),
+    (Sphere(MUON), (False, False, True, False)),
+    (Sphere(calculus.SHAMPOO), (False, False, True, False)),
+    (Sphere(ADAM, per="row", step="raw"), (False, False, True, True)),
+    (Sphere(MUON, edge=ADAM), (False, False, True, True)),
+    (Sphere(MUON, edge=ADAM, exclude_input=True), (True, False, True, True)),
+    (calculus.Chain(calculus.Grafted(calculus.Elementwise(), calculus.Kronecker())),
+     (False, False, True, False)),
+    (calculus.Chain(calculus.Grafted(calculus.Identity(), calculus.Orthogonal())),
+     (False, False, True, False)),
+], ids=lambda value: value.name if isinstance(value, calculus.Optimizer) else None)
+def test_plain_step_matches_each_optimizer_geometry(opt, expected):
+    from tensor_engine import Graph
+
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in")), n, "input")
+    h = g.act(h, "relu")
+    h = g.bias(g.linear(h, n, "hidden"), "bias")
+    g.loss(g.linear(h, g.dim("out"), "head", zero_init=True))
+    d, rules = _rules(opt, g)
+    assert not calculus.Manifold.holds(d.params["head"].param)
+    for name, plain in zip(("input", "hidden", "bias", "head"), expected):
+        r = d.params[name]
+        assert rules[name].plain_step is plain, name
+        assert (opt.manifold_for(r.param, r.geometry) is None
+                and opt.transform_for(r.param, r.geometry).entrywise) is plain, name
+
+
+def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
+    from tensor_engine.parameterize import Rule
+
+    with pytest.raises(TypeError, match="plain_step"):
+        Rule("w", "n", Mono(), Mono(), Mono(), None)
+    g = mlp(2)
+    g.freeze("W_h1")
+    _, rules = _rules(Sphere(MUON), g)
+    assert rules["W_h1"].lr is None
+    assert rules["W_h1"].plain_step is False

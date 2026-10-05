@@ -81,8 +81,11 @@ def regime(batch: float, noise_scale: float) -> Regime:
     # the claim's one term that reads the batch, noise_scale^a batch^b, is the noise term; it equals the constant term 1
     # (the boundary) where batch = noise_scale^(-a / b)
     terms = range(len(GRADIENT_NOISE_SCALE.terms))
-    ((noise_power, batch_power),) = [(GRADIENT_NOISE_SCALE.coef(i, "noise_scale"), GRADIENT_NOISE_SCALE.coef(i, "batch"))
-                                     for i in terms if GRADIENT_NOISE_SCALE.coef(i, "batch") != 0]
+    batch_terms = [(GRADIENT_NOISE_SCALE.coef(i, "noise_scale"), GRADIENT_NOISE_SCALE.coef(i, "batch"))
+                   for i in terms if GRADIENT_NOISE_SCALE.coef(i, "batch") != 0]
+    if len(batch_terms) != 1:
+        raise ValueError(f"gradient_noise_scale claim must have exactly one batch-reading term, got {len(batch_terms)}")
+    noise_power, batch_power = batch_terms[0]
     boundary = noise_scale ** float(-noise_power / batch_power)
     return Regime.SIGNAL if batch >= boundary else Regime.NOISE
 
