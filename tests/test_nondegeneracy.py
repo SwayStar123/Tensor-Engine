@@ -397,7 +397,7 @@ def read_graph(distinct: bool, normalised: bool = True) -> Graph:
 
 def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser():
     """A weighted read of identical copies is (the weights' sum) x; a normalising consumer ignores that scalar, so the gate's
-    gradient is identically zero in the first block (`nd.first_block_null`, `Primitive.free_inputs`). Not so for streams that
+    gradient is identically zero in the first block (`nd.first_block_null`, `Primitive.invariance`). Not so for streams that
     differ, for a reader that is not scale-invariant, nor for the parameters that other consumers also use."""
     assert nd.onset(read_graph(distinct=False)).first_block_null == {"W_gate", "xh"}      # and the norm gain that only feeds the gate
     assert nd.onset(read_graph(distinct=True)).first_block_null == frozenset()           # the symmetry-broken control

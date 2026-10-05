@@ -9,7 +9,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import KEYS, POSITION, Primitive
+from .base import KEYS, POSITION, Primitive, passes
 
 
 class Contract(Primitive):
@@ -76,10 +76,10 @@ class Contract(Primitive):
         return ()                           # a new space (scores over pairs of positions)
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
-    def null_shifts(self, op, out):
+    def invariance(self, op, out, copies):
         # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
         # along the keys (operand 1 is the keys', as in `backward`)
-        return [None, POSITION if out == KEYS else None]
+        return [passes(out), passes(out) | ({POSITION} if KEYS in out else set())]
 
     def forward_zero(self, op, z, pz):
         return z[0] or z[1]

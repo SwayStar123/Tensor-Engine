@@ -5,7 +5,7 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_DELTA, GAIN_FORWARD, GAIN_PARAM_GRADIENT
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import POSITION, Primitive
+from .base import POSITION, Primitive, passes
 
 
 def aligned(op, w):
@@ -62,8 +62,8 @@ class Gain(Primitive):
         return None if sigma is None else ins[0] + sigma
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def null_shifts(self, op, out):
-        return [out if out == POSITION else None]
+    def invariance(self, op, out, copies):
+        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0] or bool(pz)

@@ -33,9 +33,6 @@ class Expand(Primitive):
     def delta(self, op, xs, dxs, p, ctx):
         return rules._present(EXPAND_FORWARD, x=dxs[0])
 
-    def sums_copies(self, op):
-        return True
-
     def backward(self, op, xs, g, p, factor, a):
         # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
         # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
@@ -66,8 +63,10 @@ class Expand(Primitive):
         new = frozenset(op.output.dims[j].name for j in self.copy_axes(op))
         return super().copy_flow(op, copies) | new
 
-    def copy_axes(self, op):
-        return tuple(j for j, src in enumerate(copy_map(op.inputs[0].dims, op.output.dims)) if src is None)
+    def copy_axes(self, op, repeated=False):
+        ins, outs = op.inputs[0].dims, op.output.dims
+        return tuple(j for j, src in enumerate(copy_map(ins, outs))
+                     if src is None or (repeated and outs[j] is not ins[src]))
 
     def run(self, op, xs, w, ctx):
         return expand_copies(xs[0], op.inputs[0].dims, op.output.dims, ctx.size)

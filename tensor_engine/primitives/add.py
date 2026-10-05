@@ -5,7 +5,7 @@ from .. import provenance, rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, mix
+from .base import SHIFTS, Primitive, mix, passes
 
 
 class Add(Primitive):
@@ -38,8 +38,8 @@ class Add(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 
-    def null_shifts(self, op, out):
-        return [out] * len(op.inputs)       # a shift of one summand is a shift of the sum
+    def invariance(self, op, out, copies):
+        return [passes(out, SHIFTS)] * len(op.inputs)       # a shift of one summand is a shift of the sum
 
     def forward_zero(self, op, z, pz):
         return all(z)

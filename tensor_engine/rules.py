@@ -259,7 +259,7 @@ def _pick(terms: list, a: "Assumptions"):
 
 
 def pick_copy_sum(terms: list, a: "Assumptions", name: str):
-    """A sum over copies (``Primitive.sums_copies``): the coherent term when training has built a part of the copies' gradients
+    """A sum over copies (``Primitive.copy_axes``): the coherent term when training has built a part of the copies' gradients
     that they share (``name`` in `Assumptions.copy_common`; underived assumptions read every sum as having one) and the
     gradient scale is the training one, else the CLT term."""
     common = a.copy_common is None or name in a.copy_common

@@ -33,7 +33,7 @@ from ..claims import (COEFFICIENT_GRADIENT, DOUBLY_STOCHASTIC_CONTRACTION, HYPER
                       HYPER_STREAM_FORWARD, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from .base import Primitive, mix
+from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -146,11 +146,14 @@ class HyperResidual(Primitive):
             keep &= set(copies[i]) | (out - {d.name for d in op.inputs[i].dims})
         return frozenset(keep & out)
 
-    def free_inputs(self, op, scale_only, copies):
+    def invariance(self, op, out, copies):
         """For identical streams the mixing's column sums are one whatever it is: the output does not depend on it (the
         mixing's gradient <g_k, x_j> is the same for every source j, which the doubly-stochastic projection removes)."""
         n = op.output.dims[0].name
-        return [False, n in copies[0], False, False]
+        operands = [passes(out)] * (len(op.inputs) + (op.param is not None))
+        if n in copies[0]:
+            operands[1] = ALL
+        return operands
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

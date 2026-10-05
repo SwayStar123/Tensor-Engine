@@ -40,8 +40,19 @@ if TYPE_CHECKING:
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
-POSITION = "position"      # a shift the same at every position (a bias)
-KEYS = "keys"              # a shift constant along the key axis of a (query, key) tensor: softmax's invariance
+# Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
+ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
+SCALE = "scale"            # a rescaling by a nonzero factor per position: a normalisation's input
+POSITION = "position"      # adding a vector the same at every position (a bias)
+KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
+ALL = frozenset({ANY, SCALE, POSITION, KEYS})
+SHIFTS = frozenset({POSITION, KEYS})
+
+
+def passes(out: frozenset, kinds=()) -> frozenset:
+    """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
+    of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
+    return ALL if ANY in out else out & frozenset(kinds)
 
 
 class Primitive:
@@ -100,12 +111,6 @@ class Primitive:
         channels only for graphs with such a source, so other graphs are untouched."""
         return None
 
-    def sums_copies(self, op: Op) -> bool:
-        """Whether the op's backward SUMS the gradients of repeated copies of its input (e.g. ``expand``): the copies' gradients
-        have a common part that adds coherently and an independent part that adds as a CLT sum
-        (claims.BROADCAST_BACKWARD_SUM); `provenance.copy_common` derives whether the common part exists."""
-        return False
-
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
         tied head): `Graph.fans`, the stream sides of weights (`roles`)."""
@@ -126,11 +131,15 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
-    def copy_axes(self, op: Op) -> tuple[int, ...]:
+    def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
         e.g. a residual stream copied into n streams, which then deviate from their mean only through what the
-        blocks write (`primitives.hyper_residual`)."""
+        blocks write (`primitives.hyper_residual`); with ``repeated``, also the input dims it repeats into larger ones
+        (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
+        a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
+        `provenance.copy_common` derives whether the common part exists)."""
         return ()
+
     def keeps_history(self, op: Op) -> bool:
         """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
         later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once
@@ -175,7 +184,7 @@ class Primitive:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
 
-    # ----- copy symmetry (`onset.first_block_null`) -------------------------------------------------------------------
+    # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
     # that are identical stay identical: `copy_flow`'s default
     equivariant: bool = False
@@ -194,27 +203,13 @@ class Primitive:
             keep -= {d.name for d in op.param.shape}
         return frozenset(keep)
 
-    def scale_invariant(self, op: Op) -> tuple[int, ...]:
-        """The input slots whose positive rescaling (per position) leaves the output unchanged: a normalisation's input.
-        Default: none."""
-        return ()
-
-    def free_inputs(self, op: Op, scale_only: bool, copies: list[frozenset[str]]) -> list[bool]:
-        """Which inputs the loss does not depend on through this op, given that the output is read only up to a positive
-        rescaling (``scale_only``: every consumer is scale-invariant) and the inputs' ``copies``: a weighted sum of identical
-        copies is the weights' sum times the copy, so a rescaling-invariant reader ignores the weights. Default: none."""
-        return [False] * len(op.inputs)
-
-    def null_shifts(self, op: Op, out: str | None) -> list[str | None]:
-        """Invariances of the loss through the op (`onset._null_gradients`): given the kind of additive shift the loss is
-        invariant to at the output (``out``: ``POSITION``, a vector the same at every position, ``KEYS``, constant along the
-        key axis of a pairwise tensor, None: no invariance), the kind at each input. Default: none."""
-        return [None] * len(op.inputs)
-
-    def null_param(self, op: Op, out: str | None) -> bool:
-        """Is the op's parameter an additive shift of its output of kind ``out`` (so the loss does not depend on it and its
-        gradient is identically zero)? Default: no."""
-        return False
+    def invariance(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+        """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given those
+        of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the dims along which each input's slices
+        are identical (``copies``): an operand whose every change is one of the output's invariances (or none at all, for
+        the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
+        ignored (`passes`), nothing else."""
+        return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
