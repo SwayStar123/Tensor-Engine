@@ -58,7 +58,9 @@ def measure(model: str, optimizer: str = "adam", ratios=(1, 2, 4, 8), seeds: int
     out = {}
     names = {key[0] for key in data[ratios[0]][0]["values"][0]}
     for name in sorted(names):
-        for quantity, pick in (("value", lambda run, n: run["values"][0]), ("grad", lambda run, n: run["grads"][0])):
+        for quantity, pick in (("value", lambda run, n: run["values"][0]), ("grad", lambda run, n: run["grads"][0]),
+                               ("delta", lambda run, n: {k: run["values"][1][k] - v for k, v in run["values"][0].items()
+                                                         if k in run["values"][1]})):
             rms = []
             for r in ratios:
                 vals = []
@@ -69,6 +71,7 @@ def measure(model: str, optimizer: str = "adam", ratios=(1, 2, 4, 8), seeds: int
             if all(v > 0 for v in rms):
                 out[(quantity, name)] = (slope([float(r) for r in ratios], rms), rms)
     engine = {("value", n): width_exp(m) for n, m in d.forward.items()}
+    engine.update({("delta", n): width_exp(m) for n, m in d.delta.items() if m is not None})
     engine.update({("grad", n): width_exp(m) for n, m in at_init.grad.items() if m is not None})
     return {"slopes": out, "engine": engine}
 
@@ -82,10 +85,11 @@ def main():
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--positions", type=int, default=16)
     ap.add_argument("--randomize", default="")
+    ap.add_argument("--lr", type=float, default=0.02)
     args = ap.parse_args()
     ratios = tuple(int(x) for x in args.ratios.split(","))
     res = measure(args.model, args.optimizer, ratios, args.seeds, args.positions,
-                  randomize=tuple(x for x in args.randomize.split(",") if x))
+                  randomize=tuple(x for x in args.randomize.split(",") if x), base_lr=args.lr)
     wanted = {x for x in args.tensors.split(",") if x}
     for (quantity, name), (s, rms) in res["slopes"].items():
         if wanted and name not in wanted:
