@@ -1,6 +1,7 @@
 """EngineOptimizer's state: `state_dict` / `load_state_dict` carry the lr-free algorithm, so a resumed run is the
 uninterrupted one; weight decay on free groups; the anytime average retracted like the step."""
 import io
+from dataclasses import replace
 
 import pytest
 import torch
@@ -86,15 +87,24 @@ class MuonNoise(Restoring):
             self.optimizer.step()
 
 
-def fresh_process():
-    """Forget the null's measured correlation maps (a process-wide cache), as a restarted process has."""
-    sampled_map._NULL_MAPS.clear()
-
-
 def evaluated(run):
     """The parameters the run would be evaluated with: the anytime average if there is one."""
     with run.optimizer.use_average():
         return {k: p.detach().clone() for k, p in run.params.items()}
+
+
+def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
+    sampled_map._NULL_MAPS.clear()
+    first = MuonNoise(**ANYTIME)
+    first.run(0, first.steps)
+    second = MuonNoise(**ANYTIME)                         # constructed against first's warm cache
+    second.run(0, 10)
+    second.optimizer.confinement_null()
+    second.optimizer.confinement_floor()
+    second.run(10, second.steps)
+    assert (first.optimizer.checks, first.optimizer.t0) == (second.optimizer.checks, second.optimizer.t0)
+    for name in first.params:
+        assert torch.equal(first.params[name], second.params[name]), name
 
 
 @pytest.mark.parametrize("problem, kwargs, split, switched", [
@@ -108,11 +118,10 @@ def evaluated(run):
 def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     """N steps uninterrupted == ``split`` steps, save (through torch.save and a weights_only load), a freshly
     constructed optimizer and model, N - split steps: parameters, algorithm state and the evaluation average."""
-    fresh_process()
+    sampled_map._NULL_MAPS.clear()
     whole = problem(**kwargs)
     whole.run(0, whole.steps)
 
-    fresh_process()
     first = problem(**kwargs)
     first.run(0, split)
     if switched is not None:
@@ -121,7 +130,8 @@ def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     torch.save({"params": {k: p.detach() for k, p in first.params.items()}, "opt": first.optimizer.state_dict()}, buffer)
     saved = torch.load(io.BytesIO(buffer.getvalue()), weights_only=True)
 
-    fresh_process()
+    # Resume cold even though the saving run saw the warm cache left by ``whole``.
+    sampled_map._NULL_MAPS.clear()
     resumed = problem(**kwargs)
     with torch.no_grad():
         for k, p in resumed.params.items():
@@ -225,6 +235,50 @@ def test_lr_free_load_rejects_different_group_filters(settings):
         target.load_state_dict(saved)
 
 
+@pytest.mark.parametrize("setting,value", [("per", "row"), ("side", "out"), ("out_ndim", 2),
+                                             ("eps", 1e-6), ("sphere", False), ("step", "raw")])
+def test_lr_free_load_validates_geometry_and_numerics_before_mutation(setting, value):
+    parameter = torch.nn.Parameter(torch.ones(4, 4))
+    source = EngineOptimizer([{"params": [parameter], "lr": 1.0, "sphere": True,
+                               "direction": "adam"}], lr_free=True)
+    saved = source.state_dict()
+    target_parameter = torch.nn.Parameter(torch.ones(4, 4))
+    group = {"params": [target_parameter], "lr": 1.0, "sphere": True, "direction": "adam", setting: value}
+    if setting == "sphere":
+        group["sphere"] = True
+        saved["lr_free"]["config"]["groups"][0]["sphere"] = False
+    if setting == "step":
+        group["step"] = "normalized"
+        saved["lr_free"]["config"]["groups"][0]["step"] = "raw"
+    target = EngineOptimizer([group], lr_free=True)
+    old_lr = target.param_groups[0]["lr"]
+    with pytest.raises(ValueError, match="built with"):
+        target.load_state_dict(saved)
+    assert target.param_groups[0]["lr"] == old_lr and target.state == {}
+
+
+def test_lr_free_load_rejects_parameter_shape_before_mutation():
+    source = EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
+                               "sphere": True, "direction": "adam"}], lr_free=True)
+    target = EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 5))], "lr": 1.0,
+                               "sphere": True, "direction": "adam"}], lr_free=True)
+    with pytest.raises(ValueError, match="built with"):
+        target.load_state_dict(source.state_dict())
+    assert target.state == {}
+
+
+def test_lr_free_load_validates_nested_entries_before_mutation():
+    source = Restoring(**ANYTIME).optimizer
+    saved = source.state_dict()
+    del saved["lr_free"]["snapshots"][0][1][0]
+    target = Restoring(**ANYTIME).optimizer
+    before = [(g["lr"], g["weight_decay"]) for g in target.param_groups]
+    with pytest.raises(ValueError, match="snapshot"):
+        target.load_state_dict(saved)
+    assert [(g["lr"], g["weight_decay"]) for g in target.param_groups] == before
+    assert target.state == {}
+
+
 def test_load_refuses_sphere_decay():
     opt = Restoring().optimizer
     saved = opt.state_dict()
@@ -254,6 +308,7 @@ def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient)
     if not anytime_mode:
         return
     opt.t0, opt.eta0 = opt.t, eta
+    opt.duration_rules = replace(opt.duration_rules, weight_decay=-0.25)
     saved = opt.state_dict()
     for _ in range(3):
         before = free.detach().clone()

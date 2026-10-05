@@ -121,11 +121,11 @@ The anytime recipe runs in two phases:
    used for evaluation.
 
 `EngineOptimizer.state_dict()` also carries the lr-free state (step count, DoG's angle, the anytime switch, windows,
-averages, sampled null maps and their RNG states), so a resumed run is exact given identical parameters and gradients
+averages), so a resumed run is exact given identical parameters and gradients
 under the same deterministic execution conditions. Use the same parameter layout and sphere geometry; loading
-checks ratios, betas, transforms, momentum and detector settings.
-The null-map cache is process-wide: loading overwrites shared maps, and other optimizers or calls to
-`confinement_null()` can refine them and change later statistics. Pass
+checks ratios, transforms, tensor shapes, geometry, numerical settings and detector settings. Sampled null maps use
+deterministic, precision-specific prefixes, so cache history and diagnostic calls cannot change optimizer statistics.
+Pass
 `base_weight_decay=` to `param_groups` to give each group the engine's weight-decay rule; free groups decay as
 `θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`), and a sphere group refuses a nonzero decay (its radius replaces it).
 

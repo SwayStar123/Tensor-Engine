@@ -11,10 +11,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   average is retracted per row / column to the step's radii, not by the whole tensor's norm; group `weight_decay` is
   executed on free groups (theta <- theta (1 - lr wd), AdamW's convention, `param_groups(base_weight_decay=)` renders the
   rules) and refused on spheres; SOAP's second-moment convention at a basis refresh is documented as a stated
-  approximation and pinned by a test. Sampled null maps and generator states are checkpointed: Muon resumes before the switch have bit-identical
-  checks, switch and parameters given identical inputs and deterministic execution conditions. Loading validates group betas,
-  transforms and momentum, and refuses sphere decay. The process-wide map cache is overwritten on load;
-  other users can refine shared maps and change later statistics. Free-group decay is constant before the switch
+  approximation and pinned by a test. Sampled null maps are prefix-stable pure functions of identity and requested precision,
+  so Muon resumes before the switch have bit-identical checks without checkpointing megabytes of samples. Loading validates
+  transforms, shapes, group geometry and numerical settings, and refuses sphere decay. Free-group decay is constant before the switch
   and follows `sde.anytime`'s weight-decay factor afterward, alongside its LR factor.
 - **P0.9 Maintenance pass (2026-10-04).** Faster, leaner, no dead code, losing nothing: the behaviour dump stays
   byte-identical except for the removed features (their golden blocks are the only diff), no test assertion or Lean

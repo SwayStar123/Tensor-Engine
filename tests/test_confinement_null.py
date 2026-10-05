@@ -110,6 +110,23 @@ def test_orthogonal_null_map_is_measured_at_the_matrix_shape():
     assert adam(0.5) == 0.5                                       # stated maps are used as they are
 
 
+def test_sampled_map_prefix_is_partition_independent_and_views_are_immutable():
+    muon = transform_named("muon")
+    args = (muon.null_map_sampler(), 8, 8, muon.correlation_map(8, 8))
+    at_once, incremental = sampled_map.SampledMap(*args, seed=17), sampled_map.SampledMap(*args, seed=17)
+    count = 3 * at_once.chunk_size
+    at_once._ensure(count)
+    incremental._ensure(2 * incremental.chunk_size)
+    incremental._ensure(count)
+    np.testing.assert_array_equal(at_once.values[:count], incremental.values[:count])
+    view = at_once.refine(2e-2)
+    before = (view.values.copy(), view.standard_error, view.shift.copy(), view.interpolation_error)
+    at_once.refine(1e-3)
+    np.testing.assert_array_equal(view.values, before[0])
+    assert (view.standard_error, view.interpolation_error) == (before[1], before[3])
+    np.testing.assert_array_equal(view.shift, before[2])
+
+
 def _noise_run(seed, steps=1200):
     gen = torch.Generator().manual_seed(seed)
     params = [torch.nn.Parameter(torch.randn(32, 32, generator=gen) / 6) for _ in range(4)]

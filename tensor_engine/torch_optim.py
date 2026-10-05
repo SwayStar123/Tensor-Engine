@@ -31,6 +31,7 @@ from .calculus import Optimizer, group_transform, with_settings
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
 from .sampled_map import SampledMap, map_error, null_correlation_map
+from .sde import anytime, schedule
 from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, lag_correlation,
                    momentum_filter, sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
@@ -122,9 +123,9 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     `state_dict` / `load_state_dict` carry the lr-free algorithm too (step count, DoG's furthest angle, the anytime
     switch, the windows' snapshots and angles, the init anchors and the averages keyed by parameter index, plus
-    sampled null maps and their generators keyed by shape). A resumed run continues exactly given identical
-    parameters and gradients under the same deterministic execution conditions. The null-map cache is process-wide:
-    loading overwrites maps shared by other optimizers; their subsequent refinements also affect this optimizer.
+    init anchors and the averages keyed by parameter index). A resumed run continues exactly given identical
+    parameters and gradients under the same deterministic execution conditions. Sampled null maps are deterministic
+    prefixes derived from their identity and requested precision, so they need no checkpoint state.
     Use the same parameter layout and sphere geometry. Loading checks the groups' engine ratios, betas, transform,
     momentum, ``window``, ``check_every``, ``average_power`` and ``measure_every``: a mismatch raises.
     """
@@ -169,7 +170,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             if window % check_every:
                 raise ValueError(f"window {window} must be a multiple of check_every {check_every}")
             self.window, self.check_every = window, check_every
-            walks, self.walk_window, self.sphere_ratio, self.walk_filters = {}, [], [], []
+            walks, self.sphere_ratio, self.walk_filters = {}, [], []
             for g, ratio in zip(self.param_groups, self.ratios):
                 if not g["sphere"]:
                     continue
@@ -182,7 +183,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     if key not in walks:
                         walks[key] = derived_walk(*key[:2], config, (self.calibration,),
                                                   betas=g["betas"])[self.calibration]
-                    self.walk_window.append(walks[key])
                     kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"]))
                     self.walk_filters.append((walks[key] / filter_walk(self.calibration, kappa, r), kappa, r))
             # the anytime confinement test's exact null (`walk.window_null`), per sphere matrix: its step's
@@ -206,7 +206,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if anytime:
             if not lr_free:
                 raise ValueError("anytime needs lr_free")
-            from .sde import schedule
             self.duration_rules = schedule(normalises_gradient=True)
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
             self.average_powers = powers
@@ -240,7 +239,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def _lr_free_config(self) -> dict:
         """What a saved lr-free state must have been built with to be loaded here."""
         config = {"ratios": list(self.ratios), "measure_every": self.measure_every, "anytime": self.anytime,
-                  "groups": [(tuple(g["betas"]), repr(g["transform"]), g["momentum"]) for g in self.param_groups]}
+                  "groups": [{"betas": tuple(g["betas"]), "transform": repr(g["transform"]),
+                              "per": g["per"], "side": g["side"], "out_ndim": g["out_ndim"],
+                              "eps": g["eps"], "sphere": g["sphere"], "step": g["step"],
+                              "shapes": [tuple(p.shape) for p in g["params"]]}
+                             for g in self.param_groups]}
         if self.anytime:
             config |= {"window": self.window, "check_every": self.check_every, "average_powers": list(self.average_powers)}
         return config
@@ -250,26 +253,16 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         index = {id(p): i for i, p in enumerate(flat)}
         return flat, [index[id(p)] for p, _ in self.anchors]
 
-    def _sampled_null_maps(self):
-        maps = {}
-        for _, shape, *_ in self.null_models:
-            f = null_correlation_map(*shape, device=self.null_device)
-            if isinstance(f, SampledMap):
-                maps[repr(shape)] = f
-        return maps
-
     def state_dict(self) -> dict:
-        """The parameters' state and groups (torch's), plus ``lr_free``: the algorithm's state, as plain data (tensors
-        keyed by parameter index for parameter bookkeeping, and by shape for sampled null maps)."""
+        """The parameters' state and groups (torch's), plus ``lr_free``: the algorithm's state as plain data, with
+        tensors keyed by parameter index for parameter bookkeeping."""
         state = super().state_dict()
         if not self.lr_free:
             return state
         _, on_sphere = self._parameter_indices()
         saved = {"config": self._lr_free_config(), "t": self.t, "r_max": self.r_max,
                  "anchors": dict(zip(on_sphere, (q for _, q in self.anchors))),
-                 "weight_decays": list(self.weight_decays),
-                 "null_maps": {key: {"values": torch.from_numpy(f.values.copy()), "gen": f.gen.get_state()}
-                               for key, f in self._sampled_null_maps().items()}}
+                 "weight_decays": list(self.weight_decays)}
         if self.anytime:
             saved |= {"t0": self.t0, "eta0": self.eta0, "etas": list(self.etas),
                       "checks": [list(check) for check in self.checks],
@@ -286,23 +279,46 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if self.lr_free != (saved is not None):
             raise ValueError(f"the saved state is {'' if saved else 'not '}lr_free, this optimizer is "
                              f"{'' if self.lr_free else 'not '}lr_free")
-        if saved is not None and saved["config"] != self._lr_free_config():
-            raise ValueError(f"the saved lr-free state was built with {saved['config']}, this optimizer with "
+        if saved is not None and saved.get("config") != self._lr_free_config():
+            raise ValueError(f"the saved lr-free state was built with {saved.get('config')}, this optimizer with "
                              f"{self._lr_free_config()}")
         for group in state_dict["param_groups"]:
             self._validate_decay(group)
+        if saved is not None:
+            flat, sphere = self._parameter_indices()
+            required = {"t", "r_max", "anchors", "weight_decays"}
+            if self.anytime:
+                required |= {"t0", "eta0", "etas", "checks", "snapshots", "averages"}
+            missing = required - saved.keys()
+            if missing:
+                raise ValueError(f"saved lr-free state is missing {sorted(missing)}")
+            if set(saved["anchors"]) != set(sphere):
+                raise ValueError("saved lr-free anchors do not match the sphere parameters")
+            if len(saved["weight_decays"]) != len(self.param_groups):
+                raise ValueError("saved lr-free weight_decays do not match the parameter groups")
+            if self.anytime and len(saved["averages"]) != len(self.average_powers):
+                raise ValueError("saved lr-free averages do not match average_power")
+
+            def validate_tensors(label, tensors, indices):
+                if not isinstance(tensors, dict) or set(tensors) != set(indices):
+                    raise ValueError(f"saved lr-free {label} do not match the parameters")
+                for index in indices:
+                    if not isinstance(tensors[index], torch.Tensor) or tuple(tensors[index].shape) != tuple(flat[index].shape):
+                        raise ValueError(f"saved lr-free {label} parameter {index} has the wrong shape")
+
+            validate_tensors("anchors", saved["anchors"], sphere)
+            if self.anytime:
+                for snapshot in saved["snapshots"]:
+                    if not isinstance(snapshot, (list, tuple)) or len(snapshot) != 2:
+                        raise ValueError("saved lr-free snapshot is malformed")
+                    validate_tensors("snapshot", snapshot[1], sphere)
+                for average in saved["averages"]:
+                    validate_tensors("average", average, range(len(flat)))
         super().load_state_dict(state_dict)
-        for group in self.param_groups:
-            self._validate_decay(group)
         if saved is None:
             return
         flat, sphere = self._parameter_indices()
         self.weight_decays = list(saved["weight_decays"])
-        for key, f in self._sampled_null_maps().items():
-            data = saved["null_maps"][key]
-            f.values = data["values"].cpu().numpy().copy()
-            f._update()
-            f.gen.set_state(data["gen"].cpu())
 
         def own(tensors: dict, indices) -> list[torch.Tensor]:
             return [tensors[i].to(flat[i], copy=True) for i in indices]
@@ -321,7 +337,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         """The step angle the next step will take (lr_free): the DoG estimate, or, once the anytime noise regime has
         started, the decaying angle."""
         if self.anytime and self.t0 is not None:
-            from .sde import anytime
             return self.eta0 * anytime(self.duration_rules, self.t + 1, self.t0)["lr"]
         return self.r_max / self.walk(self.t + 1)
 
@@ -341,11 +356,11 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def step(self):
         if not self.lr_free:
             return self._step()
-        eta = self.angle
+        rule = anytime(self.duration_rules, self.t + 1, self.t0) if self.anytime and self.t0 is not None else None
+        eta = self.eta0 * rule["lr"] if rule is not None else self.r_max / self.walk(self.t + 1)
         decay_factor = 1.0
         if self.anytime and self.t0 is not None:
-            from .sde import anytime
-            decay_factor = anytime(self.duration_rules, self.t + 1, self.t0)["weight_decay"]
+            decay_factor = rule["weight_decay"]
         for group, ratio, decay in zip(self.param_groups, self.ratios, self.weight_decays):
             group["lr"] = ratio * eta
             group["weight_decay"] = decay * decay_factor
@@ -391,41 +406,52 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         A correlation map measured by sampling (`sampled_map.SampledMap`) is refined until its standard error
         can move the statistic by at most 0.1 null sd: the bound is each matrix's map sensitivity
         (`walk.sphere_walk_null`) times its weight, summed over the matrices sharing the map.
-        Calling this diagnostic refines the process-wide shared map and can change later statistics."""
-        for _ in range(3):
-            null = self._window_nulls()
-            weights = [1 / rel_var for _, rel_var, _ in null]
-            total = sum(weights)
-            sd = math.sqrt(1 / total)
-            impact: dict = {}
-            for (_, shape, *_), w, (_, _, sensitivity) in zip(self.null_models, weights, null):
-                impact[shape] = impact.get(shape, 0.0) + w / total * sensitivity
-            coarse = [(f, 0.1 * sd / s) for f, s in ((null_correlation_map(*shape, device=self.null_device), s)
-                                                     for shape, s in impact.items())
-                      if hasattr(f, "refine") and f.standard_error * s > 0.1 * sd]
-            if not coarse:
-                break
-            for f, error in coarse:
-                f.refine(error)
+        Shared samples may be drawn, but every calculation reads a deterministic precision-specific prefix;
+        calling this diagnostic therefore cannot change another consumer's statistics."""
+        _, null = self._confinement_views()
         return [(mean, rel_var) for mean, rel_var, _ in null]
 
     def confinement_floor(self) -> float:
         """The null's own accuracy as a relative error of the statistic (`walk.confinement_floor`): each matrix's map
         error (the early-step model's remainder, a measured map's interpolation error) times its map sensitivity,
         with the statistic's inverse-variance weights. The threshold is 3 sqrt(sd^2 + floor^2): it does not tighten
-        below what the null can resolve. Cache lookup can initialise a shared sampled map; unlike
-        ``confinement_null``, this diagnostic does not refine an existing map."""
-        null = self._window_nulls()
-        errors = [map_error(null_correlation_map(*shape, device=self.null_device)) for _, shape, *_ in self.null_models]
+        below what the null can resolve. It uses the same deterministic views as ``confinement_null`` and has no
+        effect on later statistics."""
+        views, null = self._confinement_views()
+        errors = [map_error(views.get(shape, null_correlation_map(*shape, device=self.null_device)))
+                  for _, shape, *_ in self.null_models]
         return confinement_floor([1 / rel_var for _, rel_var, _ in null], [s for _, _, s in null], errors)
 
-    def _window_nulls(self) -> list[tuple[float, float, float]]:
+    def _confinement_views(self):
+        views = {}
+        for _ in range(3):
+            null = self._window_nulls(views)
+            weights = [1 / rel_var for _, rel_var, _ in null]
+            total, sd = sum(weights), math.sqrt(1 / sum(weights))
+            impact = {}
+            for (_, shape, *_), weight, (_, _, sensitivity) in zip(self.null_models, weights, null):
+                impact[shape] = impact.get(shape, 0.0) + weight / total * sensitivity
+            changed = False
+            for shape, sensitivity in impact.items():
+                source = null_correlation_map(*shape, device=self.null_device)
+                if isinstance(source, SampledMap):
+                    view = source.refine(0.1 * sd / sensitivity)
+                    changed |= views.get(shape) is None or len(views[shape].values) != len(view.values)
+                    views[shape] = view
+            if not changed:
+                break
+        return views, self._window_nulls(views)
+
+    def _window_nulls(self, views=None) -> list[tuple[float, float, float]]:
         cache, out = {}, []
+        views = {} if views is None else views
         for key in self.null_models:
             if key not in cache:
                 filt, shape, dim, numel, ratio = key
                 angles = [ratio * e for e in self.etas]
                 f = null_correlation_map(*shape, device=self.null_device)
+                if isinstance(f, SampledMap):
+                    f = views.get(shape, f.refine(math.inf))
                 cache[key] = window_null(filt, f, angles, self.window, dim, numel)
             out.append(cache[key])
         return out
