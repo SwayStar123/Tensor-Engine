@@ -91,7 +91,7 @@ class _Entry:
     vjp: object
 
 
-NULL_Z = 4.0       # a sampled mean is distinguished from zero beyond this many standard errors (`Tape._split_null`)
+NULL_Z = 6.0       # a sampled mean is distinguished from zero beyond this many standard errors (`Tape._split_null`): a run tests ~1e6 entries, so 4 would let ~30 false alarms through, each then multiplied by r
 
 
 def _broadcast_dims(out_axes, in_axes) -> list:

@@ -122,7 +122,7 @@ class Trace:
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
     resolution: tuple = (0, 0)                     # (entries of law-of-large-numbers sums taken as zero-mean, all tested)
-    damping: float | None = None                   # the smallest width ratio at which an Adam damping neglected as beyond reach wins
+    damping: float | None = None                   # the smallest width ratio at which a damping neglected as beyond reach wins
 
 
 class GrownMatrix:

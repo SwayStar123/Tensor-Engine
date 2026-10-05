@@ -103,6 +103,10 @@ class FiniteRank:
         return self.exp + self.d.lead + self.x.lead, ms ** 0.5
 
 
+REACH = 1e6        # a width ratio no run reaches: a regime that starts beyond it is not the one a run sees
+UNREACHED: list[float] = []     # crossover ratios of damping regimes beyond REACH, neglected (`take_unreached`)
+
+
 def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0.0) -> torch.Tensor:
     """Muon's Newton-Schulz iteration on Y = D K X^T, in the span of the factors: A = D^T D, B = X^T X
     (true sums). Y Y^T Y = D (K B K^T A K) X^T, so the iteration acts on the core K only."""
@@ -123,6 +127,13 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
     b = x.T @ x * (base_in / x.shape[0] if grow_in else 1.0)
     e_norm = e_d + e_x + Fraction(grow_in + grow_out, 2)          # ||G||_F's exponent
     eps_c = 0.0
+    if eps is not None and eps.exp > e_norm and eps.coef > 0:
+        core = torch.diag(coefs)
+        norm = torch.trace(core.T @ a @ core @ b).clamp_min(0).sqrt().item()       # the gradient norm's coefficient
+        crossover = (norm / eps.coef) ** (1 / float(eps.exp - e_norm)) if norm > 0 else 0.0
+        if crossover > REACH:      # the damping wins only beyond any reachable width (`adam_direction`): undamped
+            UNREACHED.append(crossover)
+            eps = None
     if eps is not None and eps.exp >= e_norm:
         if eps.exp > e_norm:
             raise NotImplementedError("Muon damping dominates the gradient norm")
@@ -132,10 +143,6 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
 
 
 # ----- entrywise updates (Adam) --------------------------------------------------------------------
-
-REACH = 1e6        # a width ratio no run reaches: a regime that starts beyond it is not the one a run sees
-UNREACHED: list[float] = []     # crossover ratios of damping regimes beyond REACH, neglected (`take_unreached`)
-
 
 def take_unreached() -> list[float]:
     """The crossover ratios `adam_direction` neglected since the last call (the damping dominates the gradient only

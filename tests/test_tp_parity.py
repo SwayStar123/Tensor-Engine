@@ -63,15 +63,15 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
 
 def test_null_calibration_of_the_resolution():
     """The resolution test is calibrated against its null: a sum of V zero-mean terms exceeds NULL_Z standard errors
-    (sqrt of the sum of squares) with probability ~ 6e-5 per entry, far below the Monte Carlo noise it removes; a real
-    mean of one standard deviation per term is resolved at V = 100 (its sum is 10 standard errors)."""
+    (sqrt of the sum of squares) with probability ~ 2e-9 per entry (a run tests ~1e6 entries; at 4 standard errors, 6e-5, one in tens of thousands of tests fires and its growth factor makes it a spurious order); a real
+    mean of one standard deviation per term is resolved at V = 100 (its sum is 10 standard errors, above NULL_Z = 6)."""
     gen = torch.Generator().manual_seed(0)
     terms = torch.randn(200, 20000, generator=gen, dtype=torch.float64)
     total, second = terms.sum(0), terms.pow(2).sum(0)
     false_alarm = (total.abs() >= NULL_Z * second.sqrt()).double().mean().item()
-    assert false_alarm < 5e-4
+    assert false_alarm < 5e-4              # (the bound 2 exp(-NULL_Z^2 / 2) is 3e-8 for symmetric terms of any tails)
     shifted = terms[:100] + 1.0
-    assert (shifted.sum(0).abs() >= NULL_Z * shifted.pow(2).sum(0).sqrt()).double().mean().item() > 0.99
+    assert (shifted.sum(0).abs() >= NULL_Z * shifted.pow(2).sum(0).sqrt()).double().mean().item() > 0.97
 
 
 def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_the_rest_as_the_fluctuation():
@@ -80,10 +80,10 @@ def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_t
     d = graph.dim("d", width=1)
     tape = Tape(Layout(graph, {"d": 4}, 16))                     # n = 4 r, 64 particles: base / V = 1/16, one growing dim
     coef, power = tape.layout.sum_factor([d])
-    array = torch.tensor([[10.0, 0.1]], dtype=torch.float64)    # a big sum and one within its noise
-    second = torch.tensor([[4.0, 4.0]], dtype=torch.float64)    # standard error 2: the first entry is 5 se, the second 0.05
+    array = torch.tensor([[14.0, 0.1]], dtype=torch.float64)    # a big sum and one within its noise
+    second = torch.tensor([[4.0, 4.0]], dtype=torch.float64)    # standard error 2: the first entry is 7 se, the second 0.05
     out = Series()
     tape._split_null(out, Fraction(0), array, second, coef, power, {})
-    assert out.terms[Fraction(1)].coef.tolist() == [[10.0 * coef, 0.0]]
+    assert out.terms[Fraction(1)].coef.tolist() == [[14.0 * coef, 0.0]]
     assert out.terms[Fraction(1, 2)].coef.tolist() == [[0.0, pytest.approx(0.1 * coef ** 0.5)]]
     assert tape.unresolved == 1 and tape.sums == 2
