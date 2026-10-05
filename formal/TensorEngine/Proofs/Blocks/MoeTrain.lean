@@ -325,4 +325,64 @@ lemma wf_g1E (e : Fin N) : (g1E (D := D) df N kk η ys act e).WF :=
   wf_gatePE kk (fun A e => ⟨_, normGate_lip Real.exp Real.exp_pos zero_le_one log_exp_lip A e⟩)
     (fun e => wf_r1E df kk η ys hCa ha e) e
 
+/-! ### The step-0 and step-1 outputs as expressions -/
+
+variable (N act act')
+
+/-- The block contribution to the step-0 output: (1/ds) Σ a g0 act(u0). -/
+def f0v (v : Fin (2 + 4 * D) → ℝ) : ℝ :=
+  (1 / (ds : ℝ)) * ∑ e : Fin N, ∑ c : Fin df, jr v 3 (hc df N e c) * g0v N kk v e * act (jr v 2 (hc df N e c))
+
+def f0G (x : Fin (N + (2 + 4 * D)) → ℝ) : ℝ :=
+  (1 / (ds : ℝ)) * ∑ e : Fin N, ∑ c : Fin df,
+    jr (xv x) 3 (hc df N e c) * gmix (xs x) (r0v N (xv x)) e * act (jr (xv x) 2 (hc df N e c))
+
+def f0E : PExpr (2 + 4 * D) := mixE (f0G (ds := ds) df N act) (s0E N kk)
+
+lemma eval_f0E (v : Fin (2 + 4 * D) → ℝ) : (f0E (ds := ds) df N kk act).eval v = f0v (ds := ds) df N kk act v := by
+  rw [f0E, eval_mixE, s0E_vec]
+  simp only [f0G, xs_append, xv_append, f0v, g0v, gmix_sel]
+
+/-- The arguments of the step-1 output: a1 (flat), g1, u1 (flat). -/
+def f1Args : Fin ((N * df + N) + N * df) → PExpr (2 + 4 * D) :=
+  Fin.append (Fin.append (fun q : Fin (N * df) => a1E (ds := ds) df N kk η ys act (finProdFinEquiv.symm q).1
+    (finProdFinEquiv.symm q).2) (g1E df N kk η ys act))
+    (fun q : Fin (N * df) => u1E df N kk η ys act' (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm q).2)
+
+def f1F (y : Fin ((N * df + N) + N * df) → ℝ) : ℝ :=
+  (1 / (ds : ℝ)) * ∑ e : Fin N, ∑ c : Fin df, y (Fin.castAdd _ (Fin.castAdd _ (finProdFinEquiv (e, c))))
+    * y (Fin.castAdd _ (Fin.natAdd _ e)) * act (y (Fin.natAdd _ (finProdFinEquiv (e, c))))
+
+def f1E : PExpr (2 + 4 * D) := .comp (f1F (ds := ds) df N act) (f1Args (ds := ds) df N kk η ys act act')
+
+lemma eval_f1E (v : Fin (2 + 4 * D) → ℝ) :
+    (f1E (ds := ds) df N kk η ys act act').eval v = f1v (ds := ds) df N kk η ys act act' v := by
+  show f1F (ds := ds) df N act (fun i => (f1Args (ds := ds) df N kk η ys act act' i).eval v) = _
+  simp only [f1F, f1Args, Fin.append_left, Fin.append_right, Equiv.symm_apply_apply, eval_a1E, eval_g1E,
+    eval_u1E, f1v]
+
+variable {N act act'}
+
+include hCa ha in
+lemma wf_f0E : (f0E (D := D) (ds := ds) df N kk act).WF := by
+  refine wf_mixE ?_ (fun a => wf_selPE kk (fun a => wf_fnE (plx_jr _ _)) a)
+  unfold f0G
+  exact (PLx.const _).mul (PLx.sum _ fun e _ => PLx.sum _ fun c _ =>
+    ((plx_jr_xv _ _).mul (plx_gmix_xv e)).mul (PLx.lip1 act hCa ha (plx_jr_xv _ _)))
+
+include hCa ha hCd hd in
+lemma wf_f1E : (f1E (D := D) (ds := ds) df N kk η ys act act').WF := by
+  refine ⟨?_, fun i => ?_⟩
+  · unfold f1F
+    exact (PLx.const _).mul (PLx.sum _ fun e _ => PLx.sum _ fun c _ =>
+      ((PLx.coord _).mul (PLx.coord _)).mul (PLx.lip1 act hCa ha (PLx.coord _)))
+  · refine Fin.addCases (fun i' => ?_) (fun q => ?_) i
+    · refine Fin.addCases (fun q => ?_) (fun e => ?_) i'
+      · simp only [f1Args, Fin.append_left]
+        exact wf_a1E df kk η ys hCa ha _ _
+      · simp only [f1Args, Fin.append_left, Fin.append_right]
+        exact wf_g1E df kk η ys hCa ha e
+    · simp only [f1Args, Fin.append_right]
+      exact wf_u1E df kk η ys hCd hd _ _
+
 end TensorEngine.Blocks
