@@ -170,7 +170,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             if window % check_every:
                 raise ValueError(f"window {window} must be a multiple of check_every {check_every}")
             self.window, self.check_every = window, check_every
-            walks, self.sphere_ratio, self.walk_filters = {}, [], []
+            walks, self.walk_window, self.sphere_ratio, self.walk_filters = {}, [], [], []
             for g, ratio in zip(self.param_groups, self.ratios):
                 if not g["sphere"]:
                     continue
@@ -183,6 +183,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     if key not in walks:
                         walks[key] = derived_walk(*key[:2], config, (self.calibration,),
                                                   betas=g["betas"])[self.calibration]
+                    self.walk_window.append(walks[key])   # read by diagnostics (behaviour dump, experiments)
                     kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"]))
                     self.walk_filters.append((walks[key] / filter_walk(self.calibration, kappa, r), kappa, r))
             # the anytime confinement test's exact null (`walk.window_null`), per sphere matrix: its step's
