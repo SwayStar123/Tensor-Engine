@@ -106,10 +106,11 @@ def apply_multipliers(model):
         if torch.nn.utils.parametrize.is_parametrized(module, attribute):
             raise ValueError(f"{name}: a parameterization is already registered; apply multipliers only once")
         registrations.append((module, attribute, value))
+    factor_modules = [(modules[name], k) for name, k in FACTORS.items()]
     for module, attribute, value in registrations:
         torch.nn.utils.parametrize.register_parametrization(module, attribute, _Scale(value))
-    return [modules[name].register_forward_hook(lambda module, args, out, k=k: out * k)
-            for name, k in FACTORS.items()]
+    return [module.register_forward_hook(lambda module, args, out, k=k: out * k)
+            for module, k in factor_modules]
 
 
 def set_multipliers(store=None):

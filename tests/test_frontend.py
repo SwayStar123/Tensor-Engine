@@ -85,7 +85,11 @@ class ParameterOperation(nn.Module):
         elif self.operation == "neg": w = -w
         elif self.operation == "mul": w = w * 2.0
         elif self.operation == "abs": w = w.abs()
+        elif self.operation == "sqrt": w = w.sqrt()
         elif self.operation == "exp": w = w.exp()
+        elif self.operation == "float": w = w.float()
+        elif self.operation == "to_float": w = w.to(torch.float32)
+        elif self.operation == "overflow": w = (w * 30).exp()
         elif self.operation == "sigmoid": w = torch.sigmoid(w)
         elif self.operation == "softplus": w = F.softplus(w)
         elif self.operation == "dropout": w = F.dropout(w, 0.5, training=True)
@@ -127,11 +131,11 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
-@pytest.mark.parametrize("operation", ["sigmoid", "sqrt"])
+@pytest.mark.parametrize("operation", ["sigmoid", "sqrt", "softplus", "float", "to_float"])
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
                    lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
-    assert "weight" in traced.graph.params
+    assert traced.constant_parameter_maps == {"weight"}
 
 
 @pytest.mark.parametrize("operation", ["sum", "mean", "norm", "cumsum", "max", "floor", "sign", "round",
@@ -705,3 +709,38 @@ def test_a_constant_times_the_residual_stream_is_refused():
 
     with pytest.raises(FrontendError, match="residual stream"):
         trace(Net, lambda m: (torch.randn(2, 8),), (32, 64), {"x": "BF"}, stacks={"blocks": "depth"})
+
+
+def test_real_fp16_map_overflow_is_rejected():
+    with pytest.raises(FrontendError, match="non-finite output"):
+        trace(lambda width: ParameterOperation(width, "overflow", dtype=torch.float16),
+              lambda m: (torch.ones(2, m.weight.shape[1], dtype=torch.float16),), (16, 32), {"x": "BF"})
+
+
+@pytest.mark.parametrize("operation,message", [(lambda w, b: w * b, "non-uniform elementwise map"),
+                                                (lambda w, b: w + w.mean(), "not an elementwise map"),
+                                                (lambda w, b: w @ b, "not an elementwise map")])
+def test_parameter_probe_rejects_buffer_maps_and_coupling(operation, message):
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.ones(width, width))
+            buffer = torch.ones(width, width)
+            # Single-position probes see slope 1; only the dense probe reaches this entry.
+            buffer[1, 2] = 2
+            self.register_buffer("buffer", buffer)
+
+        def forward(self, x):
+            return x * operation(self.weight, self.buffer)[0]
+
+    with pytest.raises(FrontendError, match=message):
+        trace(Net, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+
+
+def test_probe_evaluation_exception_names_operation_and_parameter():
+    graph = torch.fx.Graph()
+    source_node = graph.placeholder("weight")
+    node = graph.call_method("view", (source_node, 3, 3))
+    with pytest.raises(FrontendError, match="probe of operation view on parameter 'weight' failed"):
+        _parameter_operation(node, {source_node.name: torch.ones(4, 4)}, source_node,
+                             torch.ones(4, 4), torch.ones(4, 4), {}, "weight")

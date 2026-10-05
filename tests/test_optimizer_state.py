@@ -1,6 +1,7 @@
 """EngineOptimizer's state: `state_dict` / `load_state_dict` carry the lr-free algorithm, so a resumed run is the
 uninterrupted one; weight decay on free groups; the anytime average retracted like the step."""
 import io
+import math
 from dataclasses import replace
 
 import pytest
@@ -94,6 +95,7 @@ def evaluated(run):
         return {k: p.detach().clone() for k, p in run.params.items()}
 
 
+@pytest.mark.slow
 def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
     sampled_map._NULL_MAPS.clear()
     first = MuonNoise(**ANYTIME)
@@ -113,8 +115,7 @@ def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
     (Transformer, dict(lr_free=True), 8, None),
     (Restoring, ANYTIME, 30, False),
     (Restoring, ANYTIME, 55, True),
-], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch",
-        ])
+], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch"])
 def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     """N steps uninterrupted == ``split`` steps, save (through torch.save and a weights_only load), a freshly
     constructed optimizer and model, N - split steps: parameters, algorithm state and the evaluation average."""
@@ -165,26 +166,54 @@ def test_resumed_run_shortly_before_the_switch_is_exact():
         test_resumed_run_is_the_uninterrupted_run(Restoring, ANYTIME, split, False)
 
 
+class MuonRestoring(MuonNoise):
+    """Sampled Muon directions under strong confinement, for resume on both sides of a switch."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.init = {k: p.detach().clone() for k, p in self.params.items()}
+
+    def run(self, start, stop):
+        for noise in self.noise[start:stop]:
+            for k, p in self.params.items():
+                p.grad = 10 * (p.detach() - self.init[k]) + noise[k]
+            self.optimizer.step()
+
+
+@pytest.mark.slow
 def test_muon_resume_splits_follow_this_platforms_switch():
     sampled_map._NULL_MAPS.clear()
-    probe = MuonNoise(**ANYTIME)
+    probe = MuonRestoring(**ANYTIME)
     probe.run(0, probe.steps)
     t0 = probe.optimizer.t0
-    splits = [7, 12] if t0 is None else sorted({max(1, t0 - 3), max(1, t0 - 1), min(probe.steps - 1, t0 + 1)})
+    assert t0 is not None
+    _, statistic, spread = probe.optimizer.checks[-1]
+    margin = (1 - statistic) / math.hypot(spread, probe.optimizer.confinement_floor())
+    assert margin > 6, margin
+    splits = sorted({max(1, t0 - 3), max(1, t0 - 1), min(probe.steps - 1, t0 + 1)})
     for split in splits:
-        test_resumed_run_is_the_uninterrupted_run(MuonNoise, ANYTIME, split,
-                                                  None if t0 is None else split >= t0)
+        test_resumed_run_is_the_uninterrupted_run(MuonRestoring, ANYTIME, split, split >= t0)
+
+
+@pytest.mark.slow
+def test_pure_noise_muon_resumes_with_a_cold_cache():
+    test_resumed_run_is_the_uninterrupted_run(MuonNoise, ANYTIME, 12, None)
 
 
 def test_load_state_dict_invalidates_confinement_view_cache():
     first, second = Restoring(**ANYTIME), Restoring(**ANYTIME)
+    second.noise = [{k: value * (-1) ** t for k, value in noise.items()}
+                    for t, noise in enumerate(second.noise)]
     first.run(0, 10)
     second.run(0, 10)
-    first.optimizer.confinement_null()
+    before = first.optimizer.confinement_null()
+    expected = second.optimizer.confinement_null()
+    assert before != expected
     assert hasattr(first.optimizer, "_confinement_view_cache")
     first.optimizer.load_state_dict(second.optimizer.state_dict())
     assert not hasattr(first.optimizer, "_confinement_view_cache")
-    assert first.optimizer.confinement_null() == second.optimizer.confinement_null()
+    assert first.optimizer.confinement_null() == expected
+    assert first.optimizer.confinement_null() != before
 
 
 def test_loading_needs_an_optimizer_built_like_the_saved_one():

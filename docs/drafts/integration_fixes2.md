@@ -53,26 +53,20 @@ for execution. Tests cover 5x5, 6x6, 7x5, and 9x3 in addition to 8x8 (`tensor_en
 
 ## F8 — sampling throughput and pilot
 
-Independent chunk inputs are concatenated up to the memory-derived batch bound before the vmapped direction is run,
-retaining chunk identity and prefix stability. The fixed pilot is 128 samples rather than 32: this reduces the
-variance of precision/count selection by four in variance (two in standard deviation) while remaining one modest
-chunk (`tensor_engine/sampled_map.py`).
+Chunk streams are drawn in slices of at most 2**20 floats, aligned to 16 elements, then packed into
+memory-bounded vmap batches. The CPU stream and sample values remain identical across draw and execution bounds,
+including odd matrix shapes. A whole chunk is never materialized or concatenated with other chunks.
 
-Wall-clock measurements on this CPU, including construction/pilot, using the requested shapes/counts:
-
-| shape / samples | reviewed regression | fixed implementation on this machine |
-|---|---:|---:|
-| 16x16 / 2048 | 1.94 s | 3.01 s |
-| 48x48 / 910 | 1.52 s | 12.31 s |
-
-These cross-machine absolute timings are not directly comparable (the review figures are from Windows/Python
-3.14/torch 2.13); the structural throughput regression is addressed by batching multiple independently seeded chunks
-into each vmap execution. The larger pilot deliberately trades startup work for steadier sample-count selection.
+On the reference Windows/Python 3.14/torch 2.13 machine, the reviewer's measurements show per-sample throughput
+about equal to master. Counts round up to multiples of 128. The fixed 128-sample pilot reduces count-selection
+variance, but costs about 4 s at 128x344 versus about 1 s for the former 32-sample pilot. This is a startup-cost
+tradeoff, not a demonstrated throughput improvement.
 
 ## F9 — platform-dependent Muon switch
 
-The fixture docstring is neutral. Resume splits are derived from the run's own switch: fixed cold-cache splits when it
-does not switch, or two before-switch and one after-switch splits when it does (`tests/test_optimizer_state.py`).
+A strongly restoring sampled-Muon fixture must switch with more than six null standard deviations of
+confinement. Resume checks choose two splits before and one after its observed switch, requiring exact equality.
+A separate pure-noise Muon fixture checks cold-cache resume without assuming a switch (`tests/test_optimizer_state.py`).
 
 ## F10 and review nits — coverage and diagnostics
 

@@ -264,3 +264,104 @@ def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names()
     runtime["init_"](model)
     expected = {original_parameter_name(name): parameter for name, parameter in model.named_parameters()}
     assert runtime["_parameters_by_original_name"](model) == expected
+
+
+class MappedGain(torch.nn.Module):
+    def __init__(self, width, init=1.0):
+        super().__init__()
+        self.fc = torch.nn.Linear(8, width)
+        self.head = torch.nn.Linear(width, 4)
+        self.g = torch.nn.Parameter(torch.full((width,), float(init)))
+
+    def forward(self, x):
+        return self.head(torch.relu(self.fc(x)) * torch.exp(self.g))
+
+
+def mapped_setup():
+    traced = trace(MappedGain, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    return traced, derivation, parameterize(derivation, ADAM, gauge=UnitInit())
+
+
+@pytest.mark.parametrize("generated", [False, True])
+@pytest.mark.parametrize("bad_kind", ["constant_map", "pretrained"])
+def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
+    from dataclasses import replace
+    from tensor_engine import Mono
+
+    class LateGain(MappedGain):
+        def __init__(self, width):
+            super().__init__(width)
+            gain = self.g
+            del self.g
+            self.gain = torch.nn.Module()
+            self.gain.register_parameter("g", gain)
+
+        def forward(self, x):
+            return self.head(torch.relu(self.fc(x)) * torch.exp(self.gain.g))
+
+    traced = trace(LateGain, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+    if bad_kind == "pretrained":
+        traced.graph.params["gain.g"] = replace(traced.graph.params["gain.g"], pretrained=True)
+    rules["fc.weight"] = replace(rules["fc.weight"], multiplier=Mono.of(width=-1))
+    rules["gain.g"] = replace(rules["gain.g"], multiplier=Mono.of(width=-1))
+    model = LateGain(64)
+    assert list(dict(model.named_parameters()))[-1] == "gain.g"
+    assert rules["fc.weight"].multiplier.value(traced.ratios(64)) != 1
+    with pytest.raises(ValueError, match="unit multiplier"):
+        if generated:
+            generate(traced, model, rules, 64, 1e-3)
+        else:
+            traced.apply_multipliers(model, rules, 64)
+    assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
+
+
+@pytest.mark.parametrize("generated", [False, True])
+def test_unknown_factor_leaves_setup_atomic(generated):
+    from tensor_engine import Mono
+
+    traced, _, rules = mapped_setup()
+    model = MappedGain(64)
+    if generated:
+        runtime = generate(traced, model, rules, 64, 1e-3).load()
+        runtime["FACTORS"]["missing"] = 2.0
+        apply = lambda: runtime["apply_multipliers"](model)
+    else:
+        apply = lambda: traced.apply_multipliers(model, rules, 64, factors={"missing": Mono()})
+    with pytest.raises((ValueError, KeyError), match="missing"):
+        apply()
+    assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
+
+
+def test_constant_map_assumption_and_initialization_survive_randomized_model():
+    traced, derivation, rules = mapped_setup()
+    assert "regular map of a constant parameter" in [s.name for s in derivation.stated]
+    model = MappedGain(64)
+    with torch.no_grad():
+        model.g.normal_()
+    assert ("g", "const", 1.0) in traced.init_plan(model, rules, 64)
+    code = generate(traced, model, rules, 64, 1e-3)
+    assert ("g", "const", 1.0) in code.init
+    code.load()["init_"](model)
+    assert torch.equal(model.g, torch.ones_like(model.g))
+
+
+@pytest.mark.parametrize("generated", [False, True])
+@pytest.mark.parametrize("init,message", [("random", r"fixed O\(1\) initial constant"),
+                                         (float("nan"), "non-finite initial values"),
+                                         (float("inf"), "non-finite initial values")])
+def test_invalid_mapped_initialization_is_rejected(init, message, generated):
+    from tensor_engine.frontend import FrontendError
+
+    def build(width):
+        model = MappedGain(width, 1.0 if init == "random" else init)
+        if init == "random":
+            with torch.no_grad():
+                model.g.normal_()
+        return model
+
+    with pytest.raises(FrontendError, match=message):
+        traced = trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
+        if generated:
+            generate(traced, build(64), parameterize(derive(traced.graph), ADAM), 64, 1e-3)

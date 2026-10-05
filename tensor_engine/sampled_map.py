@@ -17,6 +17,8 @@ from typing import Callable
 import numpy as np
 import torch
 
+RANDN_SLICE = 2 ** 20  # multiples of 16 preserve the CPU normal stream, including odd matrix shapes
+
 # input correlations at which the map is measured (the steps' lag correlations kappa r^d sweep (0, kappa];
 # the correction to the stated map is interpolated linearly, zero at 0 and 1). The correction is convex at
 # small rho (up to 0.03 at 128 x 344), so a sparse grid's chords bias the walk: at spacing 0.05 the
@@ -55,17 +57,34 @@ class SampledMap:
             return u / u.norm(dim=(1, 2), keepdim=True)
 
         rows, cols = self.rows, self.cols
-        # Generate each chunk's complete flat stream independently.  In particular, the shape of calls to randn
-        # never depends on the execution sub-batch (CPU randn handles non-16-element tails differently).
-        pairs = []
-        for chunk_index in chunk_indices:
-            gen = torch.Generator(device=self.device).manual_seed(self._chunk_seed(chunk_index))
-            flat = torch.randn(self.chunk_size * 2 * rows * cols, generator=gen, device=self.device)
-            pairs.append(flat.reshape(self.chunk_size, 2, rows, cols))
-        pair = torch.cat(pairs)
+        # Chunk lengths are multiples of 16. Splitting their flat CPU randn streams at aligned boundaries
+        # preserves the former single-draw values; sample boundaries need not be aligned (odd shapes).
+        def stream():
+            for chunk_index in chunk_indices:
+                gen = torch.Generator(device=self.device).manual_seed(self._chunk_seed(chunk_index))
+                remaining = self.chunk_size * 2 * rows * cols
+                while remaining:
+                    size = min(remaining, RANDN_SLICE)
+                    yield torch.randn(size, generator=gen, device=self.device)
+                    remaining -= size
+
+        draws = iter(stream())
+        pending = next(draws)
+        offset = 0
         results = []
-        for start in range(0, len(pair), self.batch_size):
-            batch = pair[start:start + self.batch_size]
+        total = len(chunk_indices) * self.chunk_size
+        for start in range(0, total, self.batch_size):
+            count = min(self.batch_size, total - start)
+            flat = torch.empty(count * 2 * rows * cols, device=self.device)
+            filled = 0
+            while filled < flat.numel():
+                if offset == pending.numel():
+                    pending, offset = next(draws), 0
+                size = min(flat.numel() - filled, pending.numel() - offset)
+                flat[filled:filled + size].copy_(pending[offset:offset + size])
+                filled += size
+                offset += size
+            batch = flat.reshape(count, 2, rows, cols)
             a, z = batch[:, 0], batch[:, 1]
             ua = unit(self.batched(a))
             results.append(np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
