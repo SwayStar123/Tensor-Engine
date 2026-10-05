@@ -54,6 +54,8 @@ class Rule:
     eps: Mono | None
     weight_decay: Mono | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
     one_minus_beta: Mono | None = ONE   # for momentum and second-moment EMAs (None: frozen)
+    plain_step: bool = True             # a plain per-parameter step (an entrywise transform, no manifold): what a torch
+                                        # optimizer given these lr / eps / wd groups executes (codegen)
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
@@ -87,7 +89,8 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             lr, beta = lr + extra.lr, extra.one_minus_beta
             wd = None if wd is None else wd + extra.weight_decay
             eps = None if eps is None else eps + extra.eps
-        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta)
+        plain = optimizer.manifold_for(r.param, r.geometry) is None and             optimizer.transform_for(r.param, r.geometry).entrywise
+        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta, plain)
     return rules
 
 

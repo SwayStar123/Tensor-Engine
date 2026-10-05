@@ -65,6 +65,24 @@ def test_sqrt_atom_enclosure(arg):
         assert not cc.atom_ok_sqrt(arg, (2 * out[1], 3 * out[1]))
 
 
+@pytest.mark.parametrize("q", [Q(1), Q(7, 3), Q(-123456789, 1000), Q(1, 10 ** 6), Q(9999999, 10 ** 7), Q(10 ** 5)])
+def test_round_out_keeps_six_significant_digits_and_encloses(q):
+    for up in (False, True):
+        r = cc._round_out(q, up)
+        assert (r >= q) == up or r == q
+        assert abs(r - q) <= abs(q) * Q(1, 10 ** (cc.SIGNIFICANT - 1))
+    assert cc._decimal_exponent(Q(10) ** 5) == 5 and cc._decimal_exponent(Q(99999, 10 ** 6)) == -2
+
+
+@pytest.mark.parametrize("exponent", [-5000, -1001, 1001, 5000])
+def test_round_out_beyond_the_float_range(exponent):
+    """|q| = 10^+-1000 and beyond overflows / underflows math.log10 on a Fraction; the exact exponent does not."""
+    for q in (Q(10) ** exponent, Q(3, 2) * Q(10) ** exponent, -Q(7, 3) * Q(10) ** exponent):
+        assert cc._decimal_exponent(q) == exponent
+        lo, hi = cc._round_out(q, up=False), cc._round_out(q, up=True)
+        assert lo <= q <= hi and hi - lo <= abs(q) * Q(1, 10 ** (cc.SIGNIFICANT - 1))
+
+
 def test_inverse_of_an_interval_containing_zero_fails():
     box = {"a": (Q(-1), Q(1)), "b": (Q(1), Q(2))}
     assert cc.interval(("inv", ("theta", "a")), box) is None

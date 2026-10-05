@@ -57,6 +57,7 @@ from scipy import sparse
 
 from . import primitives, rules
 from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
+from .errors import DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .param_geometry import ParamGeometry, param_geometry
@@ -65,10 +66,6 @@ from .rules import Assumptions, Channel, ParamScales
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
 CHANNELS = rules.CHANGE_CHANNELS   # equal to the strings "shared", "local", "prop"
 NO_CHANGE = {c: None for c in CHANNELS}
-
-
-class DerivationError(RuntimeError):
-    pass
 
 
 @dataclass

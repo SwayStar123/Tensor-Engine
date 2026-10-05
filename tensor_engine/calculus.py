@@ -12,9 +12,10 @@ Momentum and EMAs change no exponents.
 A transform owns everything about its optimizer, so supporting an optimizer is one `Transform` subclass:
 its exponents (above), ``assumes`` (the `Stated` assumptions its rules rest on, reported with every derivation
 that uses it, `solve.derive_for`), ``vectors`` (the transform its vector parameters, biases and gains, run), ``name``
-(display only), and its execution: ``executable``, ``variants()`` (its executed instances: the by-name lookup,
-`transform_named`, the behaviour dump and the conformance tests read them), ``execute`` (the update direction on
-torch tensors; the torch code is in `torch_precond`, imported only when executing), its execution settings as
+(display only), and its execution: ``executable``, ``entrywise`` (each entry's update depends on its own gradient
+history only, so a torch optimizer's param groups run it: `parameterize.Rule.plain_step`, codegen), ``variants()``
+(its executed instances: the by-name lookup, `transform_named`, the behaviour dump and the conformance tests read
+them), ``execute`` (the update direction on torch tensors; the torch code is in `torch_precond`, imported only when executing), its execution settings as
 fields (Muon's momentum, Shampoo's / SOAP's statistics EMA and refresh interval), ``momentum_filter`` and
 ``correlation_map`` (the two pieces of its derived pure-noise walk, `walk.py`), ``null_from_start`` / ``early_steps``
 (whether, and how, the confinement null follows its steps from step 0: a preconditioner that is not stationary in the
@@ -40,6 +41,7 @@ from .claims import (ADAM_DAMPING, ADAM_STEP_BOUND, FLAT_SINGULAR_VALUE, GRAFT_N
                      KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP, ORTHOGONAL_DAMPING,
                      ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS, ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP,
                      SPECTRAL_ENTRY_SCALE, WEIGHT_DECAY_EQUILIBRIUM)
+from .errors import DerivationError
 from .exponents import ONE, Envelope, Mono
 from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector
@@ -96,16 +98,22 @@ class Optimizer:
         so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-
         radius principle's content; a zero-init weight has no init radius and falls back to "update". Experiments
         validate these predictions; they do not select a constant for this theory-only engine.
+
+        When the ratio and the lr are both envelopes (e.g. a positions-dependent Adam lr), the claim is applied branch
+        by branch under the ASSUMPTION that their branches are aligned (the same regime wins in both: lr - ratio is one
+        offset on every branch); otherwise `DerivationError`.
         """
         radius = DecayRadius(radius).value
         # the radius is the step's own scale (ratio 1) unless the init reading has an init to hold
         ratio = r.mu - r.sigma if radius == "init" and r.sigma is not None else ONE
         if isinstance(ratio, Envelope) and isinstance(lr, Envelope):
-            # These envelopes are two views of the same piecewise update scale. Keep corresponding branches
-            # together; expanding them independently would create impossible cross-regime combinations.
-            if ratio.kind != lr.kind or len(ratio.terms) != len(lr.terms):
-                from .solve import DerivationError
-                raise DerivationError(f"incompatible weight-decay envelopes: ratio={ratio}, lr={lr}")
+            # ASSUMPTION (aligned branches): ratio and lr are two views of the same piecewise update scale, whose
+            # branches correspond by position (the same regime wins in both). That holds only when lr differs from the
+            # ratio by one offset on every branch; the claim is then applied branch by branch. Otherwise the pairing
+            # would be a guess (expanding the envelopes independently mixes regimes that cannot coincide): refuse.
+            offsets = {b - a for a, b in zip(ratio.terms, lr.terms)}
+            if ratio.kind != lr.kind or len(ratio.terms) != len(lr.terms) or len(offsets) != 1:
+                raise DerivationError(f"weight-decay envelopes with unaligned branches: ratio={ratio}, lr={lr}")
             return Envelope(ratio.kind, tuple(
                 WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=a, lr=b)[0]
                 for a, b in zip(ratio.terms, lr.terms)
@@ -143,6 +151,7 @@ class Transform:
     assumes: tuple = ()     # (Stated, ...): assumptions its rules rest on
     cap = None              # cap R on a "flat" update's rank (None: R >= every fan)
     null_from_start = False  # the confinement null follows its steps exactly from step 0 (see `early_steps`)
+    entrywise = False       # each entry's update depends on its own gradient history only: a plain torch step
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
@@ -227,6 +236,7 @@ class Transform:
 class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
+    entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
 
     @property
@@ -269,6 +279,7 @@ class Elementwise(Transform):
     power: int = 1
     damped: bool = True
     structure = Structure.SIGN
+    entrywise = True
     null_from_start = True      # Lion's sign is stateless given the filter; Adam's early second moment is modelled
 
     @property

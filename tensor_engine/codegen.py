@@ -21,8 +21,9 @@ import:
 
 The values are the engine's, computed once at generation. The generated file reproduces `Traced.init_` (the same
 torch RNG calls in the same order, so the same tensors) and `Traced.param_groups` (the same groups, in the same order)
-exactly. Only plain torch optimizers' groups are emitted: `EngineOptimizer` update configs (a sphere, a transform)
-are engine objects and stay with the engine.
+exactly. Only plain torch optimizers' groups are emitted: parameters whose rule says its update is not a plain
+per-parameter step (`Rule.plain_step`: a sphere, Muon, a preconditioner) are refused, since their update config is an
+engine object (`EngineOptimizer`) and stays with the engine.
 """
 from __future__ import annotations
 
@@ -73,8 +74,10 @@ def apply_factors(model):
 
 
 def set_multipliers(store=None):
-    """Write the marker multipliers into ``store`` (a dict the model reads; default: the marker table of
-    the engine's multiplier markers, when the model's code already imported them)."""
+    """Write the marker multipliers into ``store`` (a dict the model reads). Default: the table of the engine's
+    `multiplier` markers, which a model with markers has imported (a model without markers needs no engine)."""
+    if not MULTIPLIERS:
+        return
     if store is None:
         from tensor_engine.frontend import set_multiplier_values
         set_multiplier_values(MULTIPLIERS)
@@ -127,16 +130,19 @@ class Generated:
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
              base_eps: float | None = None, depths: Mapping[str, float] | None = None,
-             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
-             optimizer=None) -> Generated:
+             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None) -> Generated:
     """Evaluate the engine's setup of ``model`` (built at ``width`` / ``depths``) for a traced module ``traced``
     (`frontend.trace`), as `Traced.init_`, `Traced.set_multipliers` and `Traced.param_groups` would apply it.
     ``factors``: the derivation's factors (`Derivation.factors`), needed when the model has multiplier markers or free
     modules. ``base_weight_decay``: also give each group a weight decay, the base value times the rule's
-    (`Rule.weight_decay`; PyTorch-coupled, as torch.optim.AdamW uses it)."""
-    if optimizer is not None:
-        raise ValueError("codegen supports only plain per-group lr/eps/weight_decay optimizers, not engine optimizer "
-                         "transform or sphere configurations")
+    (`Rule.weight_decay`; PyTorch-coupled, as torch.optim.AdamW uses it).
+
+    Raises ValueError for rules of an optimizer a torch optimizer's param groups cannot express: any trainable
+    parameter whose rule is not a ``plain_step`` (a sphere or a matrix transform)."""
+    unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
+    if unsupported:
+        raise ValueError(f"codegen supports only plain per-group lr/eps/weight_decay optimizers, but {unsupported} "
+                         "are updated by an engine transform or sphere: use EngineOptimizer")
     ratios = traced.ratios(width, depths)
     init = traced.init_plan(model, rules, width, depths)
 

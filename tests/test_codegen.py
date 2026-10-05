@@ -5,7 +5,9 @@ import sys
 import pytest
 import torch
 
-from tensor_engine import ADAM, derive, parameterize
+from tensor_engine import ADAM, derive, derive_for, parameterize
+from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tensor_engine.geometry import HYPERP
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, trace
 
@@ -111,17 +113,30 @@ def test_generated_file_runs_without_the_engine(tmp_path):
     rules = parameterize(derive(traced.graph), ADAM)
     code = generate(traced, MLP(128), rules, 128, base_lr=3e-3, base_eps=1e-8)
     path = code.write(tmp_path / "rules_mlp.py")
-    script = (f"import sys; sys.path.insert(0, {str(tmp_path)!r}); import torch, rules_mlp\n"
+    # the engine is made unimportable (None in sys.modules raises ImportError), so any engine import fails
+    script = (f"import sys; sys.path.insert(0, {str(tmp_path)!r}); sys.modules['tensor_engine'] = None\n"
+              "import torch, rules_mlp\n"
               "model = torch.nn.Sequential(torch.nn.Linear(32, 128), torch.nn.ReLU(), torch.nn.Linear(128, 128))\n"
-              "print(len(rules_mlp.GROUPS), 'tensor_engine' in sys.modules)")
+              "rules_mlp.set_multipliers()          # a marker-free model sets nothing and needs no engine\n"
+              "rules_mlp.set_multipliers({})\n"
+              "print(len(rules_mlp.GROUPS))")
     out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, cwd=tmp_path)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.split() == [str(len(code.groups)), "False"]
+    assert out.stdout.split() == [str(len(code.groups))]
     assert path.read_text(encoding="utf-8") == code.source()
 
 
-def test_codegen_rejects_engine_optimizer_configs():
+def test_plain_optimizers_are_accepted():
     traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
-    rules = parameterize(derive(traced.graph), ADAM)
+    for optimizer in (ADAM, SGD, LION):
+        rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
+        assert generate(traced, MLP(128), rules, 128, 3e-3).groups
+
+
+@pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP])
+def test_codegen_refuses_what_it_cannot_express(optimizer):
+    """Rules of a sphere or a matrix transform are refused on the default path, not emitted as AdamW-style groups."""
+    traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
+    rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     with pytest.raises(ValueError, match="plain per-group"):
-        generate(traced, MLP(128), rules, 128, 3e-3, optimizer=ADAM)
+        generate(traced, MLP(128), rules, 128, 3e-3)

@@ -570,8 +570,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). Need a theory that includes
     the long horizon, or online estimation of a few per-group scalars.
 19. ~~Codegen~~ (done 2026-10-04: `tensor_engine/codegen.py`, `docs/done.md`). Plain torch param groups only;
-    `EngineOptimizer` update configs (sphere, transform objects) stay with the engine and `generate(optimizer=...)`
-    rejects them.
+    `EngineOptimizer` update configs (sphere, transform objects) stay with the engine and `generate` rejects rules
+    that are not a `Rule.plain_step`.
 19a. **The frontend never applies the derived factors of `free` modules** (found by codegen, 2026-10-04). `Traced`
     covers only `frontend.multiplier` markers, so a user of `trace(free=...)` applies the factor by hand;
     codegen's `apply_factors` does. Fix in the frontend (`Traced` applies the factors itself), so codegen and the

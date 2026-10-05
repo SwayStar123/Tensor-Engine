@@ -188,8 +188,7 @@ class Traced:
     def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
         ratios = self.ratios(width)
-        for name in self.multiplier_names:
-            set_multiplier_values({name: factors[name].value(ratios)})
+        set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,

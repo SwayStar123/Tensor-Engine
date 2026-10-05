@@ -69,23 +69,20 @@ class TrainingScale:
 def regime(batch: float, noise_scale: float) -> Regime:
     """The regime from a measured gradient noise scale B_noise = tr(H Sigma) / (G^T H G) at batch B.
 
-    Claim `gradient_noise_scale` is proved for SGD on a local quadratic. Using a metric-weighted B_noise for Adam is
-    an extension that is not proved. For SGD, the best
-    step is eps_max / (1 + B_noise / B), whose denominator is within a factor 2 of the max of the
-    claim's terms (1 and B_noise / B). Training is in the NOISE regime when the term that reads the
-    batch dominates (B < B_noise: eps* grows with B) and in the SIGNAL regime when the constant term
-    does (B >= B_noise: eps* saturates at eps_max). At B = B_noise both terms are equal and the
-    constant (first) term is taken. B_noise moves during training (it grows as the loss falls), so
-    the regime is a statement about the current point, not the whole run."""
+    Claim `gradient_noise_scale` is proved for SGD on a local quadratic; using a metric-weighted B_noise for Adam is an
+    unproved extension. For SGD the best step is eps_max / (1 + B_noise / B), whose denominator is within a factor 2
+    of the max of the claim's two terms: the constant 1 and the term that reads the batch, B_noise / B. Training is in
+    the NOISE regime when the batch-reading term dominates (B < B_noise: eps* grows with B) and in the SIGNAL regime
+    when the constant does (B >= B_noise: eps* saturates at eps_max). At B = B_noise the terms are equal and the
+    constant one is taken. B_noise moves during training (it grows as the loss falls), so the regime is a statement
+    about the current point, not the whole run."""
     if math.isnan(batch) or math.isnan(noise_scale) or not (batch > 0 and noise_scale > 0):
         raise ValueError(f"batch and noise scale must be positive, got {batch}, {noise_scale}")
-    # Read the claim's powers, but state its intended boundary explicitly rather than depending on term order.
-    batch_power = next(GRADIENT_NOISE_SCALE.coef(i, "batch")
-                       for i in range(len(GRADIENT_NOISE_SCALE.terms))
-                       if GRADIENT_NOISE_SCALE.coef(i, "batch") != 0)
-    noise_power = next(GRADIENT_NOISE_SCALE.coef(i, "noise_scale")
-                       for i in range(len(GRADIENT_NOISE_SCALE.terms))
-                       if GRADIENT_NOISE_SCALE.coef(i, "noise_scale") != 0)
+    # the claim's one term that reads the batch, noise_scale^a batch^b, is the noise term; it equals the constant term 1
+    # (the boundary) where batch = noise_scale^(-a / b)
+    terms = range(len(GRADIENT_NOISE_SCALE.terms))
+    ((noise_power, batch_power),) = [(GRADIENT_NOISE_SCALE.coef(i, "noise_scale"), GRADIENT_NOISE_SCALE.coef(i, "batch"))
+                                     for i in terms if GRADIENT_NOISE_SCALE.coef(i, "batch") != 0]
     boundary = noise_scale ** float(-noise_power / batch_power)
     return Regime.SIGNAL if batch >= boundary else Regime.NOISE
 

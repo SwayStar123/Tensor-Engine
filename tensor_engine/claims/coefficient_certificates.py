@@ -506,11 +506,23 @@ def arctan(a: Expr) -> Expr:
     return ("arctan", a, None)
 
 
+def _decimal_exponent(q: Fraction) -> int:
+    """floor(log10 |q|) for q != 0, exact and without floats, so a quantity beyond the float range is fine: the bit
+    lengths estimate it to within one, and exact comparisons settle it."""
+    a = abs(q)
+    e = math.floor((a.numerator.bit_length() - a.denominator.bit_length()) * math.log10(2))
+    while Fraction(10) ** (e + 1) <= a:
+        e += 1
+    while Fraction(10) ** e > a:
+        e -= 1
+    return e
+
+
 def _round_out(q: Fraction, up: bool) -> Fraction:
     """q rounded outward (down for a lower end, up for an upper end) to SIGNIFICANT digits."""
     if q == 0:
         return q
-    e = math.floor(math.log10(abs(q))) - SIGNIFICANT + 1
+    e = _decimal_exponent(q) - SIGNIFICANT + 1
     scale = Fraction(10) ** e
     k = q / scale
     k = math.ceil(k) if up else math.floor(k)

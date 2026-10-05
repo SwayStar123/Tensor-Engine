@@ -83,7 +83,7 @@ def claim_readers() -> dict[str, set[str]]:
     """Claim (Lean name) -> labels of the engine functions that read it, over every tensor_engine module."""
     import tensor_engine
     from tensor_engine import claims
-    from tensor_engine.claim_readers import claim_names, module_functions, names_used
+    from tensor_engine.claim_readers import claim_names, function_names, module_functions
     names = claim_names()
     found: dict[str, set[str]] = defaultdict(set)
     for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
@@ -92,7 +92,7 @@ def claim_readers() -> dict[str, set[str]]:
         module = importlib.import_module(info.name)
         for label, fn in module_functions(module):
             try:
-                used = names_used(fn) & names
+                used = function_names(fn) & names
             except (OSError, TypeError, SyntaxError):
                 continue
             for name in used:
@@ -299,7 +299,7 @@ def report(deps_file: Path | None = None) -> str:
 
     read_claims = [c for area, module in AREAS.items() for c in module.CLAIMS
                    if bridge(area, c) in ("rule", "executor")]
-    out = [f"**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
+    out = ["**Headlines (hand-written declaration lines reachable from the corresponding roots):**",
            f"- **single-source (claims the engine reads): {100 * single_source / total:.0f}%** "
            f"({single_source} of {total} lines); **claim-count share: {100 * len(read_claims) / len(claims):.0f}%** "
            f"({len(read_claims)} of {len(claims)} claims).",
@@ -390,7 +390,7 @@ def flags(readers, bridge=None) -> list[str]:
     import tensor_engine
     from tensor_engine import calculus
     from tensor_engine.assumptions import Stated
-    from tensor_engine.claim_readers import claim_names, functions, names_used
+    from tensor_engine.claim_readers import claim_names, function_names, functions
     from tensor_engine.claims import AREAS
     from tensor_engine.primitives import PRIMITIVES
     out = ["### Flags: the engine relies on it, nothing proves it", ""]
@@ -430,7 +430,7 @@ def flags(readers, bridge=None) -> list[str]:
         used = set()
         for _, fn in functions(cls) + functions(module):
             try:
-                used |= names_used(fn) & names
+                used |= function_names(fn) & names
             except (OSError, TypeError, SyntaxError):
                 pass
         if not used and not getattr(cls, "claims", ()):
@@ -439,7 +439,7 @@ def flags(readers, bridge=None) -> list[str]:
         used = set()
         for _, fn in functions(cls):
             try:
-                used |= names_used(fn) & names
+                used |= function_names(fn) & names
             except (OSError, TypeError, SyntaxError):
                 pass
         if not used:

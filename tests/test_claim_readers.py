@@ -1,8 +1,8 @@
 """The claims' "Read by" lines are generated from the engine's registries (`tensor_engine.claim_readers`)."""
 import sys
 
-from tensor_engine import claims
-from tensor_engine.claim_readers import readers
+from tensor_engine import calculus, claims
+from tensor_engine.claim_readers import claim_names, function_names, module_functions, readers
 from tensor_engine.primitives import CLAIMS_USED, PRIMITIVES
 
 
@@ -24,6 +24,16 @@ def test_readers_are_functions_that_name_the_claim():
     assert found[claims.LINEAR_INIT_FORWARD.name][0] == "primitives.linear.Linear.forward"
     assert "calculus.Identity.entry" in found[claims.SGD_MOMENTUM.name]       # a transform's rule
     assert "rules.sum_gains" in found[claims.EQUICORRELATED_SUM.name]         # a shared helper
+    assert "calculus.Optimizer.weight_decay" in found[claims.WEIGHT_DECAY_EQUILIBRIUM.name]   # a descriptor's rule
+
+
+def test_every_claim_calculus_names_has_its_reader():
+    """The optimizer descriptors (Optimizer, Manifold, Assignment), not only the transforms, are scanned."""
+    found = readers()
+    names = claim_names()
+    for label, fn in module_functions(calculus):
+        for claim in function_names(fn) & names:
+            assert label in found[getattr(claims, claim).name], (label, claim)
 
 
 def test_the_generated_lean_prints_them():
