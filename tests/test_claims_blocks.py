@@ -46,7 +46,11 @@ scan); this file validates what they say against executed torch programs, the TP
     energies equal the one-group Gaussian expectation;
   * `test_moe_shared_router_random_limit` (`block_moe_shared_router`): a router shared by m tokens: token average = the
     conditional mean at the realised router, Theta(1) spread across router draws, values 1/2 and 0 at R*, R**;
-  * `test_moe_expert_energy_positive` (`block_moe_expert_witness`): growing-expert output energy E gate² E act² > 0.
+  * `test_moe_expert_energy_positive` (`block_moe_expert_witness`): growing-expert output energy E gate² E act² > 0;
+  * `test_moe_train_exec_matches_torch` (`block_moe_train_exec`, `block_moe_train_grad`): one torch-autograd SGD step of
+    the top-k MoE layer equals the block-local step maps r1, u1, a1, f1 exactly; `test_moe_train_step_limit`
+    (`block_moe_train_step`): the executed step-1 output tends to the one-group Gaussian expectation of f1v at the limit
+    moments (c_x, f0) = (1, 0), and the trained router's selection frequency to its limit (k/N by exchangeability).
 """
 from __future__ import annotations
 
@@ -64,7 +68,8 @@ from tensor_engine.claims import (BLOCK_ATTENTION_BACKWARD, BLOCK_ATTENTION_HEAD
                                   BLOCK_SQUARE_CASE, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_GROUPS, BLOCK_GQA_WITNESS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT, BLOCK_RANDOM_STREAM, BLOCK_RANDOM_STREAM_GENERAL, BLOCK_TRAIN_ALL_ONE, BLOCK_TRAIN_EXEC, BLOCK_TRAIN_GRAD, BLOCK_TRAIN_LIMIT, BLOCK_TRAIN_WITNESS, BLOCK_ZDOT_RATIO,
                                   BLOCK_ZDOT_STEIN, TRANSPOSE_REUSE_ACTION, BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE,
                                   BLOCK_TOPK_GATES, BLOCK_MOE_TOPK, BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER,
-                                  BLOCK_MOE_EXPERT_WITNESS, BLOCK_MASTER_STAT_PIECEWISE)
+                                  BLOCK_MOE_EXPERT_WITNESS, BLOCK_MASTER_STAT_PIECEWISE, BLOCK_MOE_TRAIN_STEP,
+                                  BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD)
 from tensor_engine.claims import blocks as blocks_area
 from tensor_engine.tp.gaussian import GaussianMatrix
 
@@ -76,7 +81,7 @@ ALL = (BLOCK_EMBEDDING_EXACT, BLOCK_RESAMPLE_LAW, BLOCK_MASTER_THEOREM, BLOCK_MO
        BLOCK_MOE_GROUP, BLOCK_MOE_NORM, BLOCK_CLASS_ZDOT, BLOCK_CLASS_ZDOT_EXPANSION, BLOCK_GQA_WITNESS, BLOCK_GQA_GROUPS, BLOCK_MQA_KEY_GROUPS, BLOCK_RANDOM_STREAM,
        BLOCK_RANDOM_STREAM_GENERAL, BLOCK_RANDOM_KERNEL, BLOCK_RANDOM_OUT, BLOCK_MASTER_PIECEWISE, BLOCK_SINGLE_USE,
        BLOCK_TOPK_GATES, BLOCK_MOE_TOPK, BLOCK_MOE_TOPK_WITNESS, BLOCK_MOE_SHARED_ROUTER, BLOCK_MOE_EXPERT_WITNESS,
-       BLOCK_MASTER_STAT_PIECEWISE)
+       BLOCK_MASTER_STAT_PIECEWISE, BLOCK_MOE_TRAIN_STEP, BLOCK_MOE_TRAIN_EXEC, BLOCK_MOE_TRAIN_GRAD)
 
 
 def gen(seed: int) -> torch.Generator:
@@ -96,6 +101,8 @@ def test_claims_present_and_honest():
     assert "tau != 0" in BLOCK_ATTENTION_WITNESS.statement
     assert "NOT covered" in BLOCK_MOE_TOPK.statement and "shared" in BLOCK_MOE_TOPK.statement
     assert "not proved" in BLOCK_MOE_TOPK_WITNESS.statement            # the exact value k/N is numerical only
+    assert "one step only" in BLOCK_MOE_TRAIN_STEP.statement and "selection held fixed" in BLOCK_MOE_TRAIN_STEP.statement
+    assert "almost every initialisation" in BLOCK_MOE_TRAIN_GRAD.statement
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1095,3 +1102,97 @@ def test_moe_expert_energy_positive():
     lim = ((gate(z) ** 2).mean() * (act(w) ** 2).mean()).item()
     assert lim > 0.05
     assert np.mean(vals) == pytest.approx(lim, rel=0.1)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Round 4: one SGD step of the top-k MoE layer
+
+
+def _topk_gate(r, k):
+    """Softmax over the top-k logits (0 elsewhere), the selection held fixed (torch's autograd through topk)."""
+    sel = torch.zeros_like(r).scatter(-1, r.detach().topk(k, dim=-1).indices, 1.0)
+    w = sel * torch.exp(r - r.detach().max(-1, keepdim=True).values)
+    return w / w.sum(-1, keepdim=True)
+
+
+def _moe_train_run(ds, df, N, k, m, eta, ystar, g):
+    """`Blocks.mtSpec` executed with torch autograd: frozen stream x = W_0 1/sqrt(m), router R, W_up, W_down, readout
+    f = mean(y), loss (f - y*)^2/2, one SGD step with lr eta n on R, W_up, W_down. Returns step-0 and step-1 quantities."""
+    n, nh = m * ds, m * N * df
+    x = torch.randn(n, m, generator=g, dtype=D).sum(-1) / math.sqrt(m)
+    R = torch.randn(m * N, n, generator=g, dtype=D).requires_grad_()
+    U = torch.randn(nh, n, generator=g, dtype=D).requires_grad_()
+    W = torch.randn(n, nh, generator=g, dtype=D).requires_grad_()
+
+    def forward(R, U, W):
+        r = (R @ x / math.sqrt(n)).reshape(m, N)
+        u = (U @ x / math.sqrt(n)).reshape(m, N, df)
+        gate = _topk_gate(r, k)
+        ghat = gate[:, :, None] * torch.tanh(u)
+        y = W @ ghat.reshape(-1) / math.sqrt(nh)
+        return r, u, gate, y.mean()
+
+    r0, u0, g0, f0 = forward(R, U, W)
+    ((f0 - ystar) ** 2 / 2).backward()
+    with torch.no_grad():
+        a0 = (W.sum(0) / math.sqrt(nh)).reshape(m, N, df)
+        R1, U1, W1 = (P - eta * n * P.grad for P in (R, U, W))
+        r1, u1, _, f1 = forward(R1, U1, W1)
+        a1 = (W1.sum(0) / math.sqrt(nh)).reshape(m, N, df)
+    return x.reshape(m, ds), r0.detach(), u0.detach(), g0.detach(), a0, f0.item(), r1, u1, a1, f1.item()
+
+
+def _step_maps(cx, f0, r0, u0, a0, k, ds, df, N, eta, ystar):
+    """The block-local step maps of `MoeTrain.lean`: r1v, u1v, a1v and the block contribution to f1 (f1v)."""
+    g0 = _topk_gate(r0, k)
+    sel = (g0 > 0).to(D)
+    w = (a0 * torch.tanh(u0)).sum(-1)                                          # w_e = sum_c a act(u0)
+    jac = sel[:, :, None] * sel[:, None, :] * g0[:, :, None] * (torch.eye(N, dtype=D) - g0[:, None, :])   # [e', e]
+    dF = eta * (f0 - ystar) * cx
+    r1 = r0 - dF * torch.einsum("jpe,jp->je", jac, w)
+    u1 = u0 - dF * a0 * g0[:, :, None] * (1 - torch.tanh(u0) ** 2)
+    a1 = a0 - eta * (f0 - ystar) * (ds / (N * df)) * g0[:, :, None] * torch.tanh(u0)
+    g1 = _topk_gate(r1, k)
+    f1v = (a1 * g1[:, :, None] * torch.tanh(u1)).sum((1, 2)) / ds
+    return r1, u1, a1, f1v
+
+
+def test_moe_train_exec_matches_torch():
+    """`block_moe_train_exec` (`Blocks.mt_exec_r1`, `mt_exec_u1`, `mt_exec_a1`, `mt_exec_f1`) and `block_moe_train_grad`:
+    one torch-autograd SGD step of the top-k MoE layer (selection held fixed by topk, as `Blocks.mxGrad`) gives step-1
+    logits, pre-activations, readout adjoint and output EQUAL to the block-local maps at (c_x, f0) and the step-0 rows,
+    at every width."""
+    ds, df, N, k, eta, ystar = 2, 3, 4, 2, 0.7, 1.3
+    for m in (1, 5, 40):
+        x, r0, u0, g0, a0, f0, r1, u1, a1, f1 = _moe_train_run(ds, df, N, k, m, eta, ystar, gen(800 + m))
+        cx = (x ** 2).mean().item()
+        assert f0 == pytest.approx(((a0 * g0[:, :, None] * torch.tanh(u0)).sum((1, 2)) / ds).mean().item(), abs=1e-12)
+        r1m, u1m, a1m, f1v = _step_maps(cx, f0, r0, u0, a0, k, ds, df, N, eta, ystar)
+        assert torch.allclose(r1, r1m, atol=1e-10)
+        assert torch.allclose(u1, u1m, atol=1e-10)
+        assert torch.allclose(a1, a1m, atol=1e-10)
+        assert f1 == pytest.approx(f1v.mean().item(), abs=1e-10)
+        assert (r1 - r0).abs().max().item() > 1e-3                           # the router moved
+
+
+def test_moe_train_step_limit():
+    """`block_moe_train_step` / `block_moe_train_exec`: the executed step-1 output converges to E f1v(mu*, blockZ) with the
+    limit moments mu* = (c_x, f0) = (1, 0) and one group's limit row: x, r0, u0 iid N(0, 1), a iid N(0, ds/(N df)), all
+    independent; the trained router's selection frequency of expert 0 converges to its limit (k/N by exchangeability)."""
+    ds, df, N, k, eta, ystar, m = 1, 2, 4, 2, 0.8, 1.5, 700
+    f1s, freqs = [], []
+    for s in range(4):
+        _, r0, _, _, _, _, r1, _, _, f1 = _moe_train_run(ds, df, N, k, m, eta, ystar, gen(900 + s))
+        f1s.append(f1)
+        sel1 = torch.zeros_like(r1).scatter(-1, r1.topk(k, dim=-1).indices, 1.0)
+        freqs.append(sel1[:, 0].mean().item())
+    S = 400000
+    r0 = torch.randn(S, N, generator=gen(950), dtype=D)
+    u0 = torch.randn(S, N, df, generator=gen(951), dtype=D)
+    a0 = torch.randn(S, N, df, generator=gen(952), dtype=D) * math.sqrt(ds / (N * df))
+    r1, _, _, f1v = _step_maps(1.0, 0.0, r0, u0, a0, k, ds, df, N, eta, ystar)
+    lim = f1v.mean().item()
+    assert abs(lim) > 0.05                                                     # the step moved the output
+    se = f1v.std().item() / math.sqrt(4 * m)
+    assert abs(np.mean(f1s) - lim) < 5 * se + 0.01                             # + O(1/sqrt(m)) moment fluctuation
+    assert abs(np.mean(freqs) - k / N) < 5 * math.sqrt(k / N * (1 - k / N) / (4 * m))
