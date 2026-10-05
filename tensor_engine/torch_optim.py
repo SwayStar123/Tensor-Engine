@@ -30,7 +30,7 @@ from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import Optimizer, group_transform, with_settings
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
-from .sampled_map import map_error, null_correlation_map
+from .sampled_map import SampledMap, map_error, null_correlation_map
 from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, lag_correlation,
                    momentum_filter, sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
@@ -108,7 +108,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       random walk reads as confined at real angles (audit). Measured onset: steps ~100-250, varying
       with width, batch and task (findings).
     * From then (step t0, angle eta0) the engine's duration rules rendered anytime (`sde.anytime`):
-      eta = eta0 (t / t0)^-1/2.
+      eta = eta0 (t / t0)^-1/2; free-group weight decay follows the rule too.
+      Before the switch, weight decay stays at its configured value (no duration factor).
     * Polynomial averages of the parameters (weights ~ t^r; the window, ~t / (r + 1), grows with t),
       renormalised to each sphere; evaluate inside `use_average(r)`. ``average_power``: one r or a
       tuple of them (kept in parallel, e.g. to choose r on held-out data); the first is the default.
@@ -120,9 +121,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     training forward recorded.
 
     `state_dict` / `load_state_dict` carry the lr-free algorithm too (step count, DoG's furthest angle, the anytime
-    switch, the windows' snapshots and angles, the init anchors and the averages, as plain data keyed by parameter
-    index), so a resumed run continues exactly. The loading optimizer must be built like the saving one (the groups'
-    engine ratios, ``window``, ``check_every``, ``average_power``, ``measure_every``): a mismatch raises.
+    switch, the windows' snapshots and angles, the init anchors and the averages keyed by parameter index, plus
+    sampled null maps and their generators keyed by shape). A resumed run continues exactly given identical
+    parameters and gradients under the same deterministic execution conditions. The null-map cache is process-wide:
+    loading overwrites maps shared by other optimizers; their subsequent refinements also affect this optimizer.
+    Use the same parameter layout and sphere geometry. Loading checks the groups' engine ratios, betas, transform,
+    momentum, ``window``, ``check_every``, ``average_power`` and ``measure_every``: a mismatch raises.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
@@ -135,6 +139,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         self.lr_free = lr_free
         if lr_free:
             self.ratios = [g["lr"] for g in self.param_groups]
+            self.weight_decays = [g["weight_decay"] for g in self.param_groups]
             self.anchors = [(p, p.detach().clone()) for g in self.param_groups if g["sphere"] for p in g["params"]]
             if not self.anchors:
                 raise ValueError("lr_free measures angles on sphere parameters; the optimizer has none")
@@ -224,27 +229,47 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
+        self._validate_decay(group)
+
+    @staticmethod
+    def _validate_decay(group):
         if group["sphere"] and group["weight_decay"]:
             raise ValueError(f"param group {group.get('name', '')!r}: weight_decay {group['weight_decay']} on a sphere; "
                              "its radius replaces decay, so it must be 0")
 
     def _lr_free_config(self) -> dict:
         """What a saved lr-free state must have been built with to be loaded here."""
-        config = {"ratios": list(self.ratios), "measure_every": self.measure_every, "anytime": self.anytime}
+        config = {"ratios": list(self.ratios), "measure_every": self.measure_every, "anytime": self.anytime,
+                  "groups": [(tuple(g["betas"]), repr(g["transform"]), g["momentum"]) for g in self.param_groups]}
         if self.anytime:
             config |= {"window": self.window, "check_every": self.check_every, "average_powers": list(self.average_powers)}
         return config
 
+    def _parameter_indices(self):
+        flat = [p for g in self.param_groups for p in g["params"]]
+        index = {id(p): i for i, p in enumerate(flat)}
+        return flat, [index[id(p)] for p, _ in self.anchors]
+
+    def _sampled_null_maps(self):
+        maps = {}
+        for _, shape, *_ in self.null_models:
+            f = null_correlation_map(*shape, device=self.null_device)
+            if isinstance(f, SampledMap):
+                maps[repr(shape)] = f
+        return maps
+
     def state_dict(self) -> dict:
         """The parameters' state and groups (torch's), plus ``lr_free``: the algorithm's state, as plain data (tensors
-        keyed by the parameter's index in the groups' order, like torch's per-parameter state)."""
+        keyed by parameter index for parameter bookkeeping, and by shape for sampled null maps)."""
         state = super().state_dict()
         if not self.lr_free:
             return state
-        index = {id(p): i for i, p in enumerate(q for g in self.param_groups for q in g["params"])}
-        on_sphere = [index[id(p)] for p, _ in self.anchors]
+        _, on_sphere = self._parameter_indices()
         saved = {"config": self._lr_free_config(), "t": self.t, "r_max": self.r_max,
-                 "anchors": dict(zip(on_sphere, (q for _, q in self.anchors)))}
+                 "anchors": dict(zip(on_sphere, (q for _, q in self.anchors))),
+                 "weight_decays": list(self.weight_decays),
+                 "null_maps": {key: {"values": torch.from_numpy(f.values.copy()), "gen": f.gen.get_state()}
+                               for key, f in self._sampled_null_maps().items()}}
         if self.anytime:
             saved |= {"t0": self.t0, "eta0": self.eta0, "etas": list(self.etas),
                       "checks": [list(check) for check in self.checks],
@@ -264,12 +289,20 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if saved is not None and saved["config"] != self._lr_free_config():
             raise ValueError(f"the saved lr-free state was built with {saved['config']}, this optimizer with "
                              f"{self._lr_free_config()}")
+        for group in state_dict["param_groups"]:
+            self._validate_decay(group)
         super().load_state_dict(state_dict)
+        for group in self.param_groups:
+            self._validate_decay(group)
         if saved is None:
             return
-        flat = [p for g in self.param_groups for p in g["params"]]
-        index = {id(p): i for i, p in enumerate(flat)}
-        sphere = [index[id(p)] for p, _ in self.anchors]
+        flat, sphere = self._parameter_indices()
+        self.weight_decays = list(saved["weight_decays"])
+        for key, f in self._sampled_null_maps().items():
+            data = saved["null_maps"][key]
+            f.values = data["values"].cpu().numpy().copy()
+            f._update()
+            f.gen.set_state(data["gen"].cpu())
 
         def own(tensors: dict, indices) -> list[torch.Tensor]:
             return [tensors[i].to(flat[i], copy=True) for i in indices]
@@ -309,8 +342,13 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not self.lr_free:
             return self._step()
         eta = self.angle
-        for group, ratio in zip(self.param_groups, self.ratios):
+        decay_factor = 1.0
+        if self.anytime and self.t0 is not None:
+            from .sde import anytime
+            decay_factor = anytime(self.duration_rules, self.t + 1, self.t0)["weight_decay"]
+        for group, ratio, decay in zip(self.param_groups, self.ratios, self.weight_decays):
             group["lr"] = ratio * eta
+            group["weight_decay"] = decay * decay_factor
         self._step()
         self.t += 1
         if self.anytime:
@@ -320,14 +358,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     @torch.no_grad()
     def _anytime_update(self, eta: float) -> None:
+        pairs = [(g, p) for g in self.param_groups for p in g["params"]]
         for r, average in self.averages.items():
             c = (r + 1) / (self.t + r)
-            flat = iter(average)
-            for group in self.param_groups:
-                for p in group["params"]:
-                    a = next(flat)
-                    a.mul_(1 - c).add_(p.detach(), alpha=c)
-                    self._retract_like(group, p, a)       # extrinsic mean: back to the sphere the step keeps p on
+            for (group, p), a in zip(pairs, average):
+                a.mul_(1 - c).add_(p.detach(), alpha=c)
+                self._retract_like(group, p, a)       # extrinsic mean: back to the sphere the step keeps p on
         if self.t0 is not None:
             return
         self.etas.append(eta)
@@ -352,9 +388,10 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         ``window`` steps on pure noise, at the executed step angles (ratio x eta_s for every step so far):
         `walk.window_null`, the exact walk on its sphere (beyond the arccos(exp(-Theta^2 / 2)) bending).
 
-        A correlation map measured by sampling (`walk.SampledMap`) is refined until its standard error
+        A correlation map measured by sampling (`sampled_map.SampledMap`) is refined until its standard error
         can move the statistic by at most 0.1 null sd: the bound is each matrix's map sensitivity
-        (`walk.sphere_walk_null`) times its weight, summed over the matrices sharing the map."""
+        (`walk.sphere_walk_null`) times its weight, summed over the matrices sharing the map.
+        Calling this diagnostic refines the process-wide shared map and can change later statistics."""
         for _ in range(3):
             null = self._window_nulls()
             weights = [1 / rel_var for _, rel_var, _ in null]
@@ -376,7 +413,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         """The null's own accuracy as a relative error of the statistic (`walk.confinement_floor`): each matrix's map
         error (the early-step model's remainder, a measured map's interpolation error) times its map sensitivity,
         with the statistic's inverse-variance weights. The threshold is 3 sqrt(sd^2 + floor^2): it does not tighten
-        below what the null can resolve."""
+        below what the null can resolve. Cache lookup can initialise a shared sampled map; unlike
+        ``confinement_null``, this diagnostic does not refine an existing map."""
         null = self._window_nulls()
         errors = [map_error(null_correlation_map(*shape, device=self.null_device)) for _, shape, *_ in self.null_models]
         return confinement_floor([1 / rel_var for _, rel_var, _ in null], [s for _, _, s in null], errors)

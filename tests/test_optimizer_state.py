@@ -64,6 +64,28 @@ class Restoring:
             self.optimizer.step()
 
 
+class MuonNoise(Restoring):
+    """Two sampled Muon maps plus a free Adam vector; pure noise switches at step 15."""
+    steps = 30
+
+    def __init__(self, **kwargs):
+        generator = torch.Generator().manual_seed(0)
+        shapes = {"W": (32, 32), "V": (32, 24), "b": (4,)}
+        self.params = {k: torch.nn.Parameter(torch.randn(shape, generator=generator)) for k, shape in shapes.items()}
+        groups = [{"params": [p], "lr": 0.5 if k == "b" else 1.0,
+                   "direction": "adam" if k == "b" else "muon", "sphere": k != "b"}
+                  for k, p in self.params.items()]
+        self.optimizer = EngineOptimizer(groups, **kwargs)
+        self.noise = [{k: torch.randn(p.shape, generator=generator) for k, p in self.params.items()}
+                      for _ in range(self.steps)]
+
+    def run(self, start, stop):
+        for noise in self.noise[start:stop]:
+            for k, p in self.params.items():
+                p.grad = noise[k]
+            self.optimizer.step()
+
+
 def fresh_process():
     """Forget the null's measured correlation maps (a process-wide cache), as a restarted process has."""
     sampled_map._NULL_MAPS.clear()
@@ -80,7 +102,9 @@ def evaluated(run):
     (Transformer, dict(lr_free=True), 8, None),
     (Restoring, ANYTIME, 30, False),
     (Restoring, ANYTIME, 55, True),
-], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch"])
+    *[(MuonNoise, ANYTIME, split, False) for split in (7, 12, 14)],
+], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch",
+        "muon_at_7", "muon_at_12", "muon_at_14"])
 def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     """N steps uninterrupted == ``split`` steps, save (through torch.save and a weights_only load), a freshly
     constructed optimizer and model, N - split steps: parameters, algorithm state and the evaluation average."""
@@ -112,10 +136,9 @@ def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
         assert a.t == b.t == whole.steps and a.r_max == b.r_max
     if kwargs.get("anytime"):
         assert (a.t0, a.eta0, a.etas) == (b.t0, b.eta0, b.etas)
-        # the null's sampled map is re-measured after a restart: the statistics agree to a fraction of their sd
-        assert [t for t, *_ in a.checks] == [t for t, *_ in b.checks]
-        for (_, x, sd), (_, y, _) in zip(a.checks, b.checks):
-            assert abs(x - y) < 0.5 * sd
+        assert a.checks == b.checks
+        if problem is MuonNoise:
+            assert a.t0 == 15
         resumed_average = evaluated(resumed)
         for k, p in evaluated(whole).items():
             assert torch.equal(p, resumed_average[k]), k
@@ -189,3 +212,56 @@ def test_weight_decay_on_a_sphere_is_refused():
     with pytest.raises(ValueError, match="radius replaces decay"):
         EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.1}])
     EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.0}])
+
+
+@pytest.mark.parametrize("settings", [{"betas": (0.5, 0.9)}, {"direction": "muon"}, {"momentum": 0.8}])
+def test_lr_free_load_rejects_different_group_filters(settings):
+    def optimizer(settings):
+        return EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
+                                 "sphere": True, "direction": "adam", **settings}], lr_free=True)
+    saved = optimizer({}).state_dict()
+    target = optimizer(settings)
+    with pytest.raises(ValueError, match="built with"):
+        target.load_state_dict(saved)
+
+
+def test_load_refuses_sphere_decay():
+    opt = Restoring().optimizer
+    saved = opt.state_dict()
+    saved["param_groups"][0]["weight_decay"] = 0.1
+    with pytest.raises(ValueError, match="radius replaces decay"):
+        opt.load_state_dict(saved)
+    assert opt.param_groups[0]["weight_decay"] == 0
+
+
+@pytest.mark.parametrize("anytime_mode", [False, True])
+@pytest.mark.parametrize("gradient", [0.0, 2.0])
+def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient):
+    from tensor_engine.sde import anytime
+
+    sphere = torch.nn.Parameter(torch.ones(4, 4))
+    free = torch.nn.Parameter(torch.ones(4))
+    opt = EngineOptimizer([{"params": [sphere], "lr": 1.0, "sphere": True, "direction": "adam"},
+                           {"params": [free], "lr": 0.5, "direction": "sgd", "betas": (0.0, 0.0), "weight_decay": 0.3}],
+                          lr_free=True, anytime=anytime_mode, window=10, check_every=5)
+    for _ in range(3):
+        before = free.detach().clone()
+        free.grad = torch.full_like(free, gradient)
+        eta = opt.angle
+        opt.step()
+        assert opt.param_groups[1]["weight_decay"] == 0.3
+        assert torch.allclose(free, before * (1 - 0.5 * eta * 0.3) - 0.5 * eta * free.grad, atol=1e-7, rtol=0)
+    if not anytime_mode:
+        return
+    opt.t0, opt.eta0 = opt.t, eta
+    saved = opt.state_dict()
+    for _ in range(3):
+        before = free.detach().clone()
+        rule = anytime(opt.duration_rules, opt.t + 1, opt.t0)
+        lr, wd = 0.5 * opt.eta0 * rule["lr"], 0.3 * rule["weight_decay"]
+        opt.step()
+        assert opt.param_groups[1]["weight_decay"] == wd
+        assert torch.allclose(free, before * (1 - lr * wd) - lr * free.grad, atol=1e-7, rtol=0)
+    opt.load_state_dict(saved)
+    opt.step()
+    assert opt.param_groups[1]["weight_decay"] == 0.3 * anytime(opt.duration_rules, 4, 3)["weight_decay"]
