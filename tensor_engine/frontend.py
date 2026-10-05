@@ -377,7 +377,9 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
                 if node.op == "call_module":
                     return modules[target](*args, **kwargs)
         except Exception as exc:
-            raise FrontendError(f"{node.name}: probe of operation {target_name} on parameter {parameter!r} failed: {exc}") from exc
+            raise FrontendError(
+                f"{node.name}: operation {target_name} on parameter {parameter!r} "
+                f"is not an elementwise map: {exc}") from exc
         raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
 
     if not isinstance(output, torch.Tensor) or output.dtype == torch.bool:
@@ -385,7 +387,12 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     if output.untyped_storage().data_ptr() == source.untyped_storage().data_ptr():
         return "layout"
     if output.shape != source.shape or not source.is_floating_point():
-        raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} is not an elementwise map")
+
+    if (output.is_floating_point() and output.dtype != source.dtype
+            and torch.equal(output, source.to(dtype=output.dtype))):
+        return "layout"
 
     # These explicit storage-copy APIs are refused even at constant inputs, where equality cannot distinguish
     # a copy from a value map such as abs. Storage-sharing versions have already returned above.
@@ -397,42 +404,49 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     # a non-contiguous clone can itself be a copy, which used to silently discard the perturbation.
     probe = source.detach().to(dtype=torch.float64).clone(memory_format=torch.contiguous_format)
     flat = probe.reshape(-1)
-    positions = sorted({0, flat.numel() // 2, flat.numel() - 1}) if flat.numel() else []
     if not torch.isfinite(source).all():
-        raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} has non-finite initial values")
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} has non-finite initial values")
     if not (flat.numel() and torch.all(flat == flat[0])):
-        raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires a fixed O(1) initial constant")
+        raise FrontendError(f"{node.name}: value-changing map {target_name} "
+                            f"of parameter {parameter!r} requires a fixed O(1) initial constant")
     if not torch.isfinite(output).all():
-        raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} has non-finite output at its real dtype")
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} has non-finite output at its real dtype")
+    positions = sorted({0, flat.numel() // 2, flat.numel() - 1})
     derivatives = []
     baseline = evaluate(probe)
     if not isinstance(baseline, torch.Tensor) or baseline.shape != source.shape or baseline.dtype == torch.bool:
-        raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
-    precision = max(torch.finfo(probe.dtype).eps, torch.finfo(baseline.dtype).eps)
-    finfo = torch.finfo(probe.dtype) if precision == torch.finfo(probe.dtype).eps else torch.finfo(baseline.dtype)
-    step = math.sqrt(finfo.eps) * max(1.0, abs(float(flat[0]))) if positions else 0.0
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} is not an elementwise map")
+    finfo = max((torch.finfo(torch.float64), torch.finfo(baseline.dtype)), key=lambda info: info.eps)
+    step = math.sqrt(finfo.eps) * max(1.0, abs(float(flat[0])))
     for position in positions:
         replacement = probe.clone(memory_format=torch.contiguous_format)
         replacement.reshape(-1)[position] += step
         changed = evaluate(replacement)
         if not isinstance(changed, torch.Tensor) or changed.shape != source.shape:
-            raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
+            raise FrontendError(f"{node.name}: operation {target_name} "
+                                f"on parameter {parameter!r} is not an elementwise map")
         delta = (changed - baseline).reshape(-1)
         tolerance = 8 * finfo.eps * torch.maximum(baseline.abs(), changed.abs()).reshape(-1).clamp_min(1)
         affected = delta.abs() > tolerance
         if affected.sum().item() != 1 or not affected[position]:
-            raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
+            raise FrontendError(f"{node.name}: operation {target_name} "
+                                f"on parameter {parameter!r} is not an elementwise map")
         derivatives.append(delta[position] / step)
-    if positions:
-        generator = torch.Generator(device=probe.device).manual_seed(0)
-        perturbation = torch.rand(probe.shape, dtype=probe.dtype, device=probe.device, generator=generator).add_(0.5)
-        changed = evaluate(probe + step * perturbation)
-        slopes = (changed - baseline) / (step * perturbation)
-        if not torch.allclose(slopes, torch.full_like(slopes, derivatives[0]), rtol=max(1e-4, 16 * math.sqrt(finfo.eps)), atol=1e-6):
-            raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is a non-uniform elementwise map (dense perturbation)")
+    generator = torch.Generator(device=probe.device).manual_seed(0)
+    perturbation = torch.rand(probe.shape, dtype=probe.dtype, device=probe.device, generator=generator).add_(0.5)
+    changed = evaluate(probe + step * perturbation)
+    slopes = (changed - baseline) / (step * perturbation)
+    if not torch.allclose(slopes, torch.full_like(slopes, derivatives[0]),
+                          rtol=max(1e-4, 16 * math.sqrt(finfo.eps)), atol=1e-6):
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} is a non-uniform elementwise map (dense perturbation)")
     if not (torch.isfinite(baseline).all() and torch.all(baseline != 0)
-            and derivatives and all(torch.isfinite(d) and d != 0 for d in derivatives)):
-        raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires a fixed "
+            and all(torch.isfinite(d) and d != 0 for d in derivatives)):
+        raise FrontendError(f"{node.name}: value-changing map {target_name} "
+                            f"of parameter {parameter!r} requires a fixed "
                             "O(1) initial constant and finite, nonzero f and f' there")
     return "value"
 
@@ -688,8 +702,7 @@ class _Builder:
             if any(kind != "value" for kind in classifications):
                 raise FrontendError(f"{n1.name}: operation {target_name} on parameter {p.param!r} changes structure")
             constants = [x.detach().reshape(-1) for x in sources]
-            fixed = (all(x.numel() and torch.all(x == x[0]) for x in constants)
-                     and all(float(x[0]) == float(constants[0][0]) for x in constants[1:]))
+            fixed = all(float(x[0]) == float(constants[0][0]) for x in constants[1:])
             if not fixed:
                 raise FrontendError(f"{n1.name}: value-changing map {target_name} of parameter {p.param!r} requires "
                                     "a fixed O(1) initial constant and finite, nonzero f and f' there")

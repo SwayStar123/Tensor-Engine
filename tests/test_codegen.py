@@ -305,16 +305,25 @@ def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
     if bad_kind == "pretrained":
         traced.graph.params["gain.g"] = replace(traced.graph.params["gain.g"], pretrained=True)
     rules["fc.weight"] = replace(rules["fc.weight"], multiplier=Mono.of(width=-1))
-    rules["gain.g"] = replace(rules["gain.g"], multiplier=Mono.of(width=-1))
+    if not generated:
+        rules["gain.g"] = replace(rules["gain.g"], multiplier=Mono.of(width=-1))
     model = LateGain(64)
     assert list(dict(model.named_parameters()))[-1] == "gain.g"
     assert rules["fc.weight"].multiplier.value(traced.ratios(64)) != 1
-    with pytest.raises(ValueError, match="unit multiplier"):
-        if generated:
-            generate(traced, model, rules, 64, 1e-3)
-        else:
+    if generated:
+        runtime = generate(traced, model, rules, 64, 1e-3).load()
+        runtime["PARAMETER_MULTIPLIERS"]["gain.g"] = 2.0
+        torch.nn.utils.parametrize.register_parametrization(model.gain, "g", torch.nn.Identity())
+        before = dict(model.named_parameters())
+        with pytest.raises(ValueError, match="already registered"):
+            runtime["apply_multipliers"](model)
+        assert dict(model.named_parameters()).keys() == before.keys()
+        assert all(not torch.nn.utils.parametrize.is_parametrized(m)
+                   for m in model.modules() if m is not model.gain)
+    else:
+        with pytest.raises(ValueError, match="unit multiplier"):
             traced.apply_multipliers(model, rules, 64)
-    assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
+        assert all(not torch.nn.utils.parametrize.is_parametrized(m) for m in model.modules())
 
 
 @pytest.mark.parametrize("generated", [False, True])
@@ -347,11 +356,10 @@ def test_constant_map_assumption_and_initialization_survive_randomized_model():
     assert torch.equal(model.g, torch.ones_like(model.g))
 
 
-@pytest.mark.parametrize("generated", [False, True])
 @pytest.mark.parametrize("init,message", [("random", r"fixed O\(1\) initial constant"),
                                          (float("nan"), "non-finite initial values"),
                                          (float("inf"), "non-finite initial values")])
-def test_invalid_mapped_initialization_is_rejected(init, message, generated):
+def test_invalid_mapped_initialization_is_rejected(init, message):
     from tensor_engine.frontend import FrontendError
 
     def build(width):
@@ -362,6 +370,4 @@ def test_invalid_mapped_initialization_is_rejected(init, message, generated):
         return model
 
     with pytest.raises(FrontendError, match=message):
-        traced = trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})
-        if generated:
-            generate(traced, build(64), parameterize(derive(traced.graph), ADAM), 64, 1e-3)
+        trace(build, lambda m: (torch.ones(2, 8),), (16, 32), {"x": "BF"})

@@ -172,14 +172,8 @@ def test_shipped_detector_is_calibrated_on_pure_noise():
 
 
 @pytest.mark.parametrize("shape", [(8, 8), (5, 5), (7, 5), (9, 3)])
-def test_flat_normal_stream_and_sample_values_are_bound_independent(monkeypatch, shape):
+def test_sample_values_are_bound_independent(monkeypatch, shape):
     real_randn = torch.randn
-    total = 128 * 2 * math.prod(shape)
-    seed = 123
-    expected = real_randn(total, generator=torch.Generator().manual_seed(seed))
-    gen = torch.Generator().manual_seed(seed)
-    actual = torch.cat([real_randn(min(64, total - start), generator=gen) for start in range(0, total, 64)])
-    assert torch.equal(actual, expected)
     muon = transform_named("muon")
     args = (muon.null_map_sampler(), *shape, muon.correlation_map(*shape))
     reference = sampled_map.SampledMap(*args, seed=19)
@@ -194,7 +188,6 @@ def test_flat_normal_stream_and_sample_values_are_bound_independent(monkeypatch,
     bounded = sampled_map.SampledMap(*args, seed=19)
     assert sizes and max(sizes) <= 64
     np.testing.assert_array_equal(reference.values, bounded.values)
-
 
 
 def test_cpu_normal_stream_is_identical_at_the_production_slice_boundary():

@@ -131,11 +131,25 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
-@pytest.mark.parametrize("operation", ["sigmoid", "sqrt", "softplus", "float", "to_float"])
+@pytest.mark.parametrize("operation", ["sigmoid", "sqrt", "softplus"])
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
                    lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
     assert traced.constant_parameter_maps == {"weight"}
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("operation", ["float", "to_float"])
+def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
+    def build(width):
+        model = ParameterOperation(width, operation, dtype=dtype)
+        with torch.no_grad():
+            model.weight.normal_()
+        return model
+
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+    assert not traced.constant_parameter_maps
+    assert set(traced.graph.params) == {"weight"}
 
 
 @pytest.mark.parametrize("operation", ["sum", "mean", "norm", "cumsum", "max", "floor", "sign", "round",
@@ -741,6 +755,6 @@ def test_probe_evaluation_exception_names_operation_and_parameter():
     graph = torch.fx.Graph()
     source_node = graph.placeholder("weight")
     node = graph.call_method("view", (source_node, 3, 3))
-    with pytest.raises(FrontendError, match="probe of operation view on parameter 'weight' failed"):
+    with pytest.raises(FrontendError, match="operation view on parameter 'weight' is not an elementwise map: shape"):
         _parameter_operation(node, {source_node.name: torch.ones(4, 4)}, source_node,
                              torch.ones(4, 4), torch.ones(4, 4), {}, "weight")

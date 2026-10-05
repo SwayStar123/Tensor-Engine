@@ -95,7 +95,6 @@ def evaluated(run):
         return {k: p.detach().clone() for k, p in run.params.items()}
 
 
-@pytest.mark.slow
 def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
     sampled_map._NULL_MAPS.clear()
     first = MuonNoise(**ANYTIME)
@@ -180,8 +179,7 @@ class MuonRestoring(MuonNoise):
             self.optimizer.step()
 
 
-@pytest.mark.slow
-def test_muon_resume_splits_follow_this_platforms_switch():
+def test_muon_resumes_identically_before_and_after_confinement():
     sampled_map._NULL_MAPS.clear()
     probe = MuonRestoring(**ANYTIME)
     probe.run(0, probe.steps)
@@ -195,7 +193,6 @@ def test_muon_resume_splits_follow_this_platforms_switch():
         test_resumed_run_is_the_uninterrupted_run(MuonRestoring, ANYTIME, split, split >= t0)
 
 
-@pytest.mark.slow
 def test_pure_noise_muon_resumes_with_a_cold_cache():
     test_resumed_run_is_the_uninterrupted_run(MuonNoise, ANYTIME, 12, None)
 
