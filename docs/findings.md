@@ -210,8 +210,8 @@ missing: the function-space step's energy was under-predicted because of the rea
   lerp 0.80-1.19, shortconv 0.83-1.22; Shampoo / SOAP / UnitRMS on an MLP 0.89-1.18.
 - Against the Tensor Programs limit (MLP, tanh, depth 2, batch 4, 24 draws): the first-order gain of Adam is 22.67 +- 0.21 in the limit, 22.54 finite at width x64, engine 23.42 at x64 (+3.3% of the limit, so not finite
   width: finite-width effects are <= 1% by x16; the attribution to the engine's step-1 modelling is by elimination, not tested); SGD 2.188 +- 0.066 vs engine 2.194 (+0.3%); Muon 6.438 +- 0.14 vs 6.397 (-0.6%).
-- The key bias is a structural zero (softmax is shift invariant along keys). `Primitive.null_shifts` / `null_param` (kinds of additive shift the loss is invariant to, `POSITION`, `KEYS`; reverse sweep in
-  `onset._null_params`; no role names) derive it: on `tests.models.gpt` the key biases are exactly the null parameters, the autograd gradient is 0 to 1e-17, and a key bias behind rope or a norm is not null.
+- The key bias is a structural zero (softmax is shift invariant along keys). `Primitive.invariance` (per operand, the transformations the loss is invariant to: `ANY`, `SCALE`, `POSITION`, `KEYS`; one reverse sweep,
+  `onset.invariant_params`; no role names; after the integration pass, which replaced T11's `null_shifts` / `null_param`) derives it: on `tests.models.gpt` the key biases are exactly the null parameters, the autograd gradient is 0 to 1e-17, and a key bias behind rope or a norm is not null.
 
 **The function-space step per class (round 3: four general mechanisms).** GPT V 256, T 127, B 16, base d 128, RMS step predicted / measured (2 seeds at d 64-256, 2 at d 512; one fixed-seed draw for the engine's
 spectral quantities):
@@ -398,8 +398,8 @@ What remains, each with finite-width evidence (GraphModel / nn.Module, 3-4 seeds
   gradient <g, x> for every stream and a mix feeding a normalisation has g orthogonal to its input, (sum_s A_s) <g, x> = 0 exactly (the limit has no first-layer gradient; the finite float32 network 1e-3 of the next block's). In later
   blocks the streams differ only through the dynamic gates (alpha ~ 0.01). Finite DeepSeek-V4 (3 seeds, widths 64-512): `collapse.base` slope -1.07, `collapse.fn` -0.96, `base_pre` of block 1 -0.97, res gates 1e-9 against base_post 1e-3;
   with the static biases drawn at random the same gradients are ~100 times larger with slopes -0.49, -0.47, -0.55: the engine's exponent. The limit with the symmetry broken agrees on every row. Verdict: a stated assumption
-  difference, not an engine bug: the engine's value is the generic-stream exponent and an upper bound at the symmetric point. **Round 3 derives the exact part**: `onset.first_block_null` (`Primitive.copy_flow`, with `equivariant`,
-  `scale_invariant`, `free_inputs` hooks; a reverse sweep of two flags) gives the parameters whose gradient in the first block of their stream is identically zero at every step: on the mHC conformance graph `{S_pre, W_pre, S_res, W_res}`,
+  difference, not an engine bug: the engine's value is the generic-stream exponent and an upper bound at the symmetric point. **Round 3 derives the exact part**: `onset.first_block_null` (`Primitive.copy_flow` and `equivariant`, the forward
+  half: which tensors are identical copies; then the same `invariance` sweep at the copies, `onset.invariant_params(graph, copies)`) gives the parameters whose gradient in the first block of their stream is identically zero at every step: on the mHC conformance graph `{S_pre, W_pre, S_res, W_res}`,
   DeepSeek-V4 `blocks.0.csa.hc.{alpha_pre, base_pre, alpha_res, base_res}`, V4.1 `enc.0.attn.hc.{...}`; the symmetry-broken control, a non-normalising reader and the non-mHC graphs give the empty set. Not derived: the *onset* "nonzero from
   update 2" of the mixing gates in later blocks and the r^-1 of later read gates (second- and first-order effects of the streams' deviation from copies, r^-1/2 at init and O(1) after one Adam update); `DISTINCT_STREAMS` remains
   stated for them. A limit artifact found on the way: with random static biases the limit's step-1 gradient of the *first* layer's read gate is 9e-5 at order r^0 where the finite network has 1e-10, because the backward differentiates at
@@ -440,10 +440,19 @@ What remains, each with finite-width evidence (GraphModel / nn.Module, 3-4 seeds
 - `offset` with a table raises. The finite side of `limit_vs_finite` is `GraphModel` on hand-built graphs.
 - Pre-existing failures at the merged baseline e03ae8a (not caused by round 3): `tests/test_copy_sum.py::test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train[sgd]` (limit values 0.102 / 0.060 at r = 16 / 64,
   expected flat within 1%; identical on a clean archive of the baseline; the [adam] variant fails the same way with round-3 code) and the `tests/golden/execution.txt` float32 drift.
-- General engine changes outside the limit (round 3, asked for by the lead): `solve.py` (`grad_init`, `grad_peak`), `calculus.py` (`Chain.lr`, `SGD_PEAK`), `onset.py` (`first_block_null`), `primitives/base.py` hooks `equivariant`,
-  `copy_flow`, `scale_invariant`, `free_inputs` and one-line markers on `act`, `add`, `bias`, `expand`, `gain`, `hyper_residual`, `linear`, `mix`, `mul`, `norm`, `residual`, `scale`, `stream`. **Hook growth to review:** four small hooks serve one
-  family (copy symmetry), and `copy_flow` / `free_inputs` are overridden by `expand`, `hyper_residual`, `mix` only.
-- Full suite after round 3: 4022 passed, 96 skipped, 4 failed, 34 errors, then the one new failure fixed (`kimi_kda` has no experts: its own run / trace test). Remaining: `test_behaviour_dump[execution]` and `test_copy_sum[sgd|adam]` (pre-existing),
+- General engine changes outside the limit (round 3, asked for by the lead): `solve.py` (`grad_init`, `grad_peak`), `calculus.py` (`Chain.lr`, `SGD_PEAK`), `onset.py` (`first_block_null`), `primitives/base.py` hooks for copy symmetry. **Consolidated in the integration pass (2026-10-05):** T11's `null_shifts` / `null_param`
+  and T12's `scale_invariant` / `free_inputs` are one hook, `Primitive.invariance(op, out, copies)` (per operand, the loss's invariances `ANY` ⊇
+  `SCALE`, `POSITION`, `KEYS`), with one reverse sweep `onset.invariant_params` (every-block zeros without copies, first-block zeros at the copies,
+  `first_block_null` their difference); T9's `sums_copies` folded into `copy_axes(op, repeated=True)`. `equivariant` / `copy_flow` remain (the
+  forward half: which tensors are copies). Old against new on 56 graphs: identical zeros and `copy_common`; derivation dump byte-identical.
+- `test_copy_sum[sgd|adam]` (failing after the T12 round-2 merge) was a limit bug, fixed in the integration pass: with parity parts kept apart, a part
+  that flips sign with a random weight was read as zero-mean over ANY growing dim, though a weight shared by every copy (V, in x slot) gives it a nonzero
+  mean over the copies (the spurious coefficient grew like sqrt(particles): 0.27 / 0.36 / 0.48 at 128 / 512 / 2048); `Layout.add_source` records each
+  weight's dims and a sign-flip zero is kept only for sums along them (tape, series, `GaussianMatrix`, `FiniteRank`, `AdamPairs`); and
+  `GaussianMatrix.parts` keeps its Gaussian and Z-dot parts apart. The test's "flat in r within 1%" premise was the old reading's: the limit is an r^0
+  term (consumers train) plus r^-1/2 (finite Adam shows the drift, 0.023 / 0.020 at r = 16 / 64); regression test
+  `test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims`.
+- Full suite after round 3: 4022 passed, 96 skipped, 4 failed, 34 errors, then the one new failure fixed (`kimi_kda` has no experts: its own run / trace test). Remaining: `test_behaviour_dump[execution]` and `test_copy_sum[sgd|adam]` (the latter fixed in the integration pass, above),
   and the 34 `tests/test_xarch_smoke.py` errors (the byte-level text data is not on the box). The derivation dump passes byte-identical: the SGD peak rule changes no derivation in it.
 
 
@@ -597,7 +606,7 @@ is L^0.90 at branch L^-1 (W_q 0.90, W_k 0.90, W_v 1.0, W_o 0.99, W_up 0.93, W_do
 near-identical-inputs reading holds while the stream is dominated by what precedes the blocks' writes and weakens when the writes dominate; the engine reads the coherent worst case there and states it. A graph with several streams reads each by its own tie
 (the hourglass with only the middle stream tied changes only that stream). Not derived: how near-identical the inputs are; the size of the partial coherence at L^-1/2.
 
-**5. The coherence of a sum over repeated uses is derived per sum** (`Primitive.sums_copies`, `expand` True; `provenance.copy_common`, `Assumptions.copy_common`, `rules.pick_copy_sum`). The shared K / V of GQA, the copies of any `expand`, sum their copies'
+**5. The coherence of a sum over repeated uses is derived per sum** (`Primitive.copy_axes(op, repeated=True)`, which subsumes T9's `sums_copies`; `provenance.copy_common`, `Assumptions.copy_common`, `rules.pick_copy_sum`). The shared K / V of GQA, the copies of any `expand`, sum their copies'
 gradients (`BROADCAST_BACKWARD_SUM`: K^2 m^2 + K s^2, m the part the copies share, s the independent part). The old engine read every such sum by one knob (`gradient_scale`: coherent at training, CLT at init). The first drafts claimed that reading
 overstated the shared gradient by r^1/2; **that is corrected**: it is true only at init or where nothing trainable lies on or after the copies' consumers; with trainable consumers a common part is built (through the Stein term E[W^T u] = E[u'] v once the
 downstream gradient depends on the copies' own values) and the coherent reading is right. `copy_common` marks a sum common when a trainable weight is not upstream of the expand and is an ancestor-or-self of an op downstream of it (structural, no role names;

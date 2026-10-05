@@ -85,7 +85,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
     - engine finding 7 explained; tied heads, shared QK and GQA's K / V unchanged at the exponent level; GQA K / V init n^-1 is
       the stable one (GQA-muP's n^-1/2 breaks at width ~ 1/b);
     - depth-tied blocks (`Graph.tie_depth`, `Assumptions.depth_tied`, per stream; engine finding 8) and the coherence of sums
-      over repeated uses (`Primitive.sums_copies`, `copy_common`) derived; the Lean rule model carries them (`depthTied`,
+      over repeated uses (`copy_axes(op, repeated=True)`, `copy_common`) derived; the Lean rule model carries them (`depthTied`,
       `copyCommon`, `forward_residual_tied_sound`, `backward_expand_sound`).
   - **T10, the master theorem with dimension classes and per-head blocks** (P0.7.2; remainders in todo; area `Blocks`, 40 claims):
     - exact embedding of block programs into the square program (`block_embedding_exact`), master theorem, moments, moment-free
@@ -186,7 +186,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - **T9:** the propagation derivation (`provenance.built_parts`, `solve._derived_propagation`), depth-tied blocks and copy sums
     derived per stream / sum; the stated entries `depth-tied blocks` and `common part of copy sums`.
   - **T11:** `Primitive.first_step` / `Transform.first_step`, `step_constants.py`, `use_kernels.py`; the key bias's structural zero from
-    `Primitive.null_shifts` (softmax shift invariance); a rank-deficient gradient's null directions stay zero in spectral first steps.
+    `Primitive.invariance` (softmax shift invariance; consolidated with T12's copy-symmetry zeros in the integration pass); a rank-deficient gradient's null directions stay zero in spectral first steps.
   - **T12:** fixes: `torch_ops.gain` over a leading feature dim was multiplied along the wrong axis; feature slices are executed by
     the frontend; `GraphModel` runs traced graphs; SGD is sized by the larger of the init-scale and training-scale gradient
     (`ParamResult.grad_peak`, stated `SGD_PEAK`); `onset.first_block_null` derives the exact first-block zeros of identical stream

@@ -175,9 +175,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       - the Z-dot theorem for rectangular classes: T10 proved the exact class-level adjoint identity and the
         activation-expansion closed form (`block_class_zdot*`), `propagation_zdot` is still for square classes (item 2.4);
       - uniqueness of the share fixed point beyond the contraction class (consumers coupled through one tensor's total);
-      - `tests/test_copy_sum.py::test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train[sgd|adam]` fails at the
-        merged baseline (limit values 0.102 / 0.060 at r = 16 / 64, expected flat within 1%): find whether T12's null
-        resolution moved the limit's constant or the test's premise is wrong.
    2. **Rectangular weights and per-head blocks in the master theorem** (done 2026-10-04/05, T10, `docs/done.md`, area `Blocks`: the
       init-time forward and backward pass, one attention layer's T-step trained limit with frozen stream / readout, one step with
       every parameter trained, MoE with smooth gates and top-k over a fixed N per block including one SGD step, GQA / MQA, the
@@ -286,7 +283,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          tied weights, grouped linears; and the 4 excluded transform cases;
       6. the sweep's data law: only a unigram law is modelled, not the context dependence of the targets;
       7. Lean: the Stein / Daleckii-Krein divergence weights (checked against autograd to 1e-14 only), the population gradient,
-         the null-shift invariance (`Primitive.null_shifts`);
+         the invariance sweep (`Primitive.invariance`, `onset.invariant_params`);
       8. fallback if the engine cannot predict the constants: online estimation of a few per-class scalars (item 18).
 
 8. **Close the gap between the engine and the formalization** (2026-10-03 review). Today the Lean rule model is a
@@ -603,9 +600,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   `deferred_inputs`, `visible_keys`, `keeps_history`, `bilinear_score`, `homogeneous`, `traced`,
   `conformance_case`. Each is general in principle, but the hook count grows with each architecture family. Check
   whether a smaller set of concepts (e.g. one description of which axes an op reads, sums and keeps) subsumes them.
-  Cloud wave 2 added more: `sums_copies` (T9); `first_step`, `first_step_excluded`, `null_shifts`, `null_param` (T11);
-  `equivariant`, `copy_flow`, `scale_invariant`, `free_inputs` (T12: four hooks for one family, copy symmetry, with
-  `copy_flow` / `free_inputs` overridden only by `expand`, `hyper_residual`, `mix`). Include them in the review.
+  Cloud wave 2 added `first_step`, `first_step_excluded` (T11), `equivariant`, `copy_flow` (T12) and `invariance` (the
+  integration pass's consolidation of T11's `null_shifts` / `null_param` and T12's `scale_invariant` / `free_inputs`; T9's
+  `sums_copies` became `copy_axes(op, repeated=True)`). Include them in the review; open: declare the sound invariances not
+  yet declared (`SCALE` through linear / gain / scale), which may add first-block zeros.
 
 18. **O(1) constants.** Per-group constants matter (~0.05 nats; pre-fix). T11 (2026-10-05): no step-1 criterion explains
     the sweep's constants; the horizon compresses the embedding's to ~3 octaves (sweep 2.4) and not the vector class's.
