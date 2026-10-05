@@ -203,3 +203,38 @@ Sinkhorn-balanced embedding / head update; 3-point lr grids, so several optima s
   plus AdamW groups), and the engine's rules drift by ~0.3-0.5 octaves per doubling at 300-600 steps: much better, not
   exact; the grids for V4.1 / K3 are too coarse to fit the engine's residual drift well. K3 with a plain residual and the
   depth / experts axes for V4.1 and K3 were not run (the K3 runs cost ~7 min each on the shared GPU).
+
+**(b) mHC along depth: the predicted L^1/2 growth of the mixing's updates under DeepSeek's constant gate does not occur in
+this replica, and the engine's L^-1/2 makes the mixing lazy.** `experiments/frontier_mhc_depth.py`: DeepSeek-V4 replica,
+width 64, 4 experts, L = 2 / 4 / 8 / 16 / 32 blocks, constant lr 2^-6 (`MOONLIGHT`), 3 seeds, probes after 1 / 3 / 10 / 30 / 100 /
+300 steps on a fixed batch. Per sublayer: the stream deviation from its mean over streams at init and at step t (`dev`), the
+change of the Sinkhorn matrix from the sublayer's own updates (`dB_own`), that change applied to the input streams
+(`mixX_own`: the mixing's own effect on the stream), the branch's own change (`d_br_own`), their ratio. Log-log slopes vs L,
+mean over blocks, mean ± sd over seeds:
+
+| quantity | engine @10 | engine @300 | engine predicted | published @10 | published @300 | published predicted |
+|---|---:|---:|---:|---:|---:|---:|
+| stream deviation dev(t) | -0.97 ± .02 | -1.11 ± .10 | -1/2 | +0.02 ± .09 | -0.01 ± .10 | +1/2 |
+| dB_own | -1.64 ± .02 | -0.52 ± .04 | -1/2 | -0.55 ± .04 | -0.11 ± .02 | 0 |
+| mixX_own | -2.05 ± .04 | -1.51 ± .06 | -1 | -0.54 ± .06 | -0.11 ± .02 | +1/2 |
+| d_br_own | -0.93 ± .02 | -0.72 ± .06 | -1 | -0.10 ± .01 | +0.22 ± .02 | 0 |
+| mixX_own / d_br_own | -1.14 ± .05 | -0.67 ± .09 | 0 | -0.43 ± .07 | -0.35 ± .09 | +1/2 |
+
+- **Prediction failed** (published arm): the stream deviation is flat in L at every step (not L^1/2) and the mixing's own
+  effect shrinks with L (-0.1 to -0.8), at every probe up to step 300. The engine arm's branch change conforms (-0.93 → -0.72
+  vs -1), but its mixing effect falls ~L^-1/2 to L^-1 *below* the engine's own exponent: under the engine's rules the mixing is
+  lazy along depth.
+- **Why (theory):** `hyper_stream_deviation` bounds the deviation by sum_l ||V_l||^2, using only that each (P - J/n) is a
+  contraction (norm <= 1). The replica initialises the static bias base_res = 0, so every Sinkhorn matrix is near uniform
+  (RMS distance from J/n ~0.03 at init): (P - J/n) is a *strong* contraction on the deviation subspace, so earlier blocks'
+  deviations are wiped out by later mixings and the deviation is one block's write asymmetry, not a sum over L of them. That
+  gives L^0 for the published arm (flat, measured +0.02) and the branch's L^-1 under the engine's rules (measured -0.97 to
+  -1.11). The bound is not attained here; the engine's exponent reading treats it as two-sided. The streams also start as
+  copies with equal write vectors (C = 2 sigmoid(~0) = 1), so the deviation is O(1e-3) of the stream at init.
+- **What would decide it:** an identity-like static bias (P ~ I, no contraction on the deviation) should make the published
+  arm's deviation grow as L^1/2 as the claim reads. Not run. The research note already flags that the released checkpoint's
+  base_res (uniform vs identity-like) decides which regime DeepSeek is in. Candidate engine change (for the cloud side, not
+  done here): the mixing's contraction on the deviation subspace (its spectral gap at init) as a structural input to the
+  `hyper_stream_deviation` reading, instead of the worst case.
+- The published arm's total stream change grows as L^+0.6 → +1.0 (d_out_tot), the missing L^-1 branch factor (CompleteP's
+  point), as expected.
