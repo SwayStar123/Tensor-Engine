@@ -491,3 +491,51 @@ theorem mt_r1_noTie (μv : Fin 2 → ℝ) :
 end Main
 
 end TensorEngine.Blocks
+
+namespace TensorEngine.Blocks
+
+open Programs Programs.GenX Programs.GenX.NonSmooth
+
+section Limit
+
+variable {ds df N : ℕ} (kk : ℕ) (η ys : ℝ) {act act' : ℝ → ℝ} (hds : 0 < ds) (hdf : 0 < df) {Ca Cd : ℝ}
+  (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) (hact0 : volume {x : ℝ | act x = 0} = 0)
+  (hCd : 0 ≤ Cd) (hd : ∀ x y, |act' x - act' y| ≤ Cd * |x - y|)
+
+include hdf hCa ha hact0 hCd hd in
+/-- **One SGD step of the top-k MoE layer, block-local level: the step-1 output converges** (every hypothesis of the
+    piecewise statistics theorem discharged). -/
+theorem moe_train_f1_limit :
+    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, f1v (ds := ds) df N kk η ys act act'
+        (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4))
+          (bvars (mtSpec ds df N hds) m W 4 j))) / m)
+      (∫ ξ, f1v (ds := ds) df N kk η ys act act' (joint (mtMomLim (hds := hds) (df := df) (N := N) (kk := kk)
+        (act := act)) (blockZ (mtSpec ds df N hds) 4 ξ)) ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) :=
+  mt_f1_limit hds df N kk η ys act hCa ha hCd hd
+    (mt_r1_noTie (hds := hds) (kk := kk) (η := η) (ys := ys) (act := act) hdf hCa ha hact0 _)
+
+include hdf hCa ha hact0 in
+/-- **The step-1 selection frequency converges**: the fraction of groups in which expert e0 is among the top k of the
+    TRAINED logits r1. -/
+theorem moe_train_sel_limit (e0 : Fin N) :
+    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, selInd kk (r1v df N kk η ys act
+        (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4))
+          (bvars (mtSpec ds df N hds) m W 4 j))) e0) / m)
+      (∫ ξ, selInd kk (r1v df N kk η ys act (joint (mtMomLim (hds := hds) (df := df) (N := N) (kk := kk)
+        (act := act)) (blockZ (mtSpec ds df N hds) 4 ξ))) e0 ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) := by
+  have h := block_master_stat_pw _ (mtPW hds) 4 2 (mt_rankStable hds) (mt_kinks hds 4)
+    (selPE kk (r1E df N kk η ys act) e0) (wf_selPE kk (fun e => wf_r1E df kk η ys hCa ha e) e0)
+    (mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act))
+    (noKink_selPE _ _ kk (fun e => noKink_r1E df kk η ys (mt_r0_noTie (hds := hds) (df := df) (N := N) _) e) e0
+      fun e' he => by
+        simp only [eval_r1E]
+        exact mt_r1_noTie (hds := hds) (kk := kk) (η := η) (ys := ys) (act := act) hdf hCa ha hact0 _ e0 e' he)
+    (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act))
+    (measurable_mtMom (ds := ds) (df := df) (N := N) (kk := kk) act hCa ha)
+    (mtMom_bcvp (hds := hds) (df := df) (N := N) (kk := kk) act hCa ha)
+  simp only [eval_selPE, eval_r1E] at h
+  exact h
+
+end Limit
+
+end TensorEngine.Blocks
