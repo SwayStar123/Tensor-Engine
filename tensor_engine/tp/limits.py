@@ -81,7 +81,7 @@ class Linear(LimitRule):
                 if d.is_zero or x.is_zero:
                     continue
                 k = torch.eye(d.terms[d.lead].coef.shape[1], dtype=d.terms[d.lead].coef.dtype) * c
-                added.append(FiniteRank(d, x, k, h.lr.exp + 2 * h.mult.exp, m.base_in, m.base_out))
+                added.append(FiniteRank(d, x, k, h.lr.exp + 2 * h.mult.exp, m.base_in, m.base_out, m.resolution, m.key))
         return added
 
     def explicit_step(self, model, key, node, g, t, h, state):
@@ -110,7 +110,7 @@ class Orthogonal(LimitRule):
             return [self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px)]
         k, k_exp = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, 1, 1, _stored_eps(h))
         return [FiniteRank(Series.of(ds, e_d, pd), Series.of(xs, e_x, px), -h.lr.coef * h.mult.coef * k,
-                           h.lr.exp + h.mult.exp + k_exp, m.base_in, m.base_out)]
+                           h.lr.exp + h.mult.exp + k_exp, m.base_in, m.base_out, m.resolution, m.key)]
 
     @staticmethod
     def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px):
@@ -127,7 +127,7 @@ class Orthogonal(LimitRule):
         d_new = torch.cat(blocks, 0)
         eye = torch.eye(d_new.shape[1], dtype=d_new.dtype) * (-h.lr.coef * h.mult.coef)
         return FiniteRank(Series.of(d_new, e_d, pd), Series.of(xs, e_x, px), eye, h.lr.exp + h.mult.exp + k_exp,
-                          m.base_in, m.base_out)
+                          m.base_in, m.base_out, m.resolution, m.key)
 
     def explicit_step(self, model, key, node, g, t, h, state):
         """On a weight with at most one growing side: the quintic through the Gram matrix of the fixed side (a
@@ -171,7 +171,8 @@ class AdamEntrywise(LimitRule):
     correction and damping as executed (`updates.adam_direction`)."""
 
     def grown_state(self, m):
-        return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen)
+        return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen, resolution=m.resolution,
+                         name=m.key)
 
     def grown_step(self, m, t):
         m.own.add_step(leading_common(m.history[-1]))

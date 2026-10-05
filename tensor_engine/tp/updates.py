@@ -24,8 +24,11 @@ from fractions import Fraction
 
 import torch
 
+import math
+
 from ..calculus import Transform
 from ..newton_schulz import NEWTON_SCHULZ, NEWTON_SCHULZ_STEPS     # Muon's quintic, as executed
+from .nulltest import Resolution
 from .series import Scalar, Series, WINDOW, odd_product, par_merge
 
 
@@ -65,6 +68,19 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px
 
 
+def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Resolution | None, name: str):
+    """base * mean over the rows of the products ``left`` (n, a)^T ``right`` (n, b), a sum over the particles of a growing
+    side (one power of r), split by the null test (`nulltest`): the entries told from zero are the law of large numbers
+    (scaled by base / n), the others a zero-mean sum read as its CLT fluctuation (sqrt(base / n) x the particles' sum,
+    half a power of r less, a random variable of the limit). Returns (law of large numbers, fluctuation or None)."""
+    n = left.shape[0]
+    raw = left.T @ right
+    if resolution is None:
+        return raw * (base / n), None
+    resolved = resolution.resolved(name, raw, (left * left).T @ (right * right), n)
+    return raw * resolved * (base / n), (raw * ~resolved * math.sqrt(base / n) if not bool(resolved.all()) else None)
+
+
 # ----- finite-rank updates (SGD, Muon) -------------------------------------------------------------
 
 @dataclass
@@ -76,6 +92,8 @@ class FiniteRank:
     exp: Fraction
     base_in: float
     base_out: float
+    resolution: Resolution | None = None      # the run's null tests (`moment`)
+    name: str = ""
 
     def apply(self, y: Series, transpose: bool = False) -> Series:
         """Delta W y (y: (c_in, m)), or Delta W^T y (y: (c_out, m))."""
@@ -86,10 +104,11 @@ class FiniteRank:
             for ey, ty in y.terms.items():
                 if odd_product(tr.parity, ty.parity):
                     continue
-                inner = tr.coef.T @ ty.coef * (base / tr.coef.shape[0])        # moment: base * mean
-                core = k @ inner
+                inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name)
                 for el, tl in left.terms.items():
-                    out.add_term(el + self.exp + er + ey + 1, tl.coef @ core, tl.parity)
+                    out.add_term(el + self.exp + er + ey + 1, tl.coef @ (k @ inner), tl.parity)
+                    if fluctuation is not None:
+                        out.add_term(el + self.exp + er + ey + Fraction(1, 2), tl.coef @ (k @ fluctuation), {})
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
@@ -219,6 +238,8 @@ class AdamPairs:
     sample: int
     gen: torch.Generator
     chunk: int = 1024
+    resolution: Resolution | None = None         # the run's null tests (`moment`)
+    name: str = ""
     hist: list = field(default_factory=list)     # per step: (D, X, e_G) or None
     rows: torch.Tensor | None = None
     cols: torch.Tensor | None = None
@@ -278,20 +299,27 @@ class AdamPairs:
             if odd_product(self.par_d if transpose else self.par_x, ty.parity):
                 continue
             parts: dict = {}
+            fluctuations: dict = {}
             if transpose:                      # (Delta W^T y)_j = n_out E_i[Delta W_ij y_i]
                 for start in range(0, self.c_in, self.chunk):
                     cols = torch.arange(start, min(start + self.chunk, self.c_in))
                     for shift, blk in self._block(self.rows, cols).items():
-                        parts.setdefault(shift, []).append(blk.T @ ty.coef[self.rows] * (self.base_out / len(self.rows)))
+                        mean, fluct = moment(blk, ty.coef[self.rows], self.base_out, self.resolution, self.name)
+                        parts.setdefault(shift, []).append(mean)
+                        fluctuations.setdefault(shift, []).append(fluct if fluct is not None else torch.zeros_like(mean))
                 par = self.par_x
             else:                              # (Delta W y)_i = n_in E_j[Delta W_ij y_j]
                 for start in range(0, self.c_out, self.chunk):
                     rows = torch.arange(start, min(start + self.chunk, self.c_out))
                     for shift, blk in self._block(rows, self.cols).items():
-                        parts.setdefault(shift, []).append(blk @ ty.coef[self.cols] * (self.base_in / len(self.cols)))
+                        mean, fluct = moment(blk.T, ty.coef[self.cols], self.base_in, self.resolution, self.name)
+                        parts.setdefault(shift, []).append(mean)
+                        fluctuations.setdefault(shift, []).append(fluct if fluct is not None else torch.zeros_like(mean))
                 par = self.par_d
             for shift, chunks in parts.items():
                 out.add_term(self.exp + shift + ey + 1, torch.cat(chunks, 0), par)
+                if any(bool(f.any()) for f in fluctuations[shift]):
+                    out.add_term(self.exp + shift + ey + Fraction(1, 2), torch.cat(fluctuations[shift], 0), {})
         return out.prune()
 
     def entry_rms(self) -> tuple[Fraction, float] | None:

@@ -43,12 +43,15 @@ class Row:
     coef: float
     verdict: str = ""
     note: str = ""         # an "agree" under a stated reading of the engine's claim (`init_gradient_shifts`, `UNPHYSICAL`)
+    floor: float | None = None   # the weakest mean (in per-term standard deviations) its sums tell from zero (`nulltest`)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
         t = "0" if self.tp is None else str(self.tp)
         note = f"  [{self.note}]" if self.note else ""
-        return f"{self.quantity:7s} {self.name:14s} step {self.step}  engine r^{e:5s} TP r^{t:5s} ({self.coef:.3g})  {self.verdict}{note}"
+        floor = "" if self.floor is None else f"  [sums resolve means above {self.floor:.2g} sd]"
+        return (f"{self.quantity:7s} {self.name:14s} step {self.step}  engine r^{e:5s} TP r^{t:5s} ({self.coef:.3g})  "
+                f"{self.verdict}{note}{floor}")
 
 
 def width_exp(m) -> Fraction | None:
@@ -257,11 +260,12 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                 r.verdict = "agree"
                 r.note = ("at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
                           + (f" ({later})" if later else ""))
-    if trace.resolution[1]:
-        from .tape import NULL_Z
-        out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree",
-                       f"{trace.resolution[0]} of {trace.resolution[1]} backward-sum entries within {NULL_Z:g} standard "
-                       f"errors of zero were taken as zero-mean sums (`Tape._split_null`)"))
+    if trace.resolution is not None and trace.resolution.tested:
+        out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree", f"{trace.resolution} (`nulltest`)"))
+        floors = trace.resolution.floors
+        for r in out:       # the floor of the sums that built a tensor's gradient
+            r.floor = max((f for node, f in floors.items() if node.rsplit("@", 1)[0] == r.name), default=None) \
+                if r.quantity == "grad" else None
     if trace.damping is not None:
         out.append(Row("limit", "damping", 0, None, None, 0.0, "agree",
                        f"an optimizer damping exceeds its gradient only beyond r ~ {trace.damping:.0e}: those steps are the "

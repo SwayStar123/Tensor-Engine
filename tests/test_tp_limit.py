@@ -268,6 +268,6 @@ def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():
     d = derive_for(g, ADAM)
     rules = {k: replace(r, lr=Mono()) for k, r in parameterize(d, ADAM).items()}
     rows = compare(g, d, rules, ADAM, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256)
-    (saturated,) = [r for r in rows if r.quantity == "limit"]
+    (saturated,) = [r for r in rows if r.quantity == "limit" and r.name == "saturation"]
     assert saturated.step == 1 and saturated.verdict.startswith("LIMIT SATURATES: step 1: act")
     assert all(r.step <= 1 for r in rows if r.quantity != "update")

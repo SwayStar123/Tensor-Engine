@@ -6,6 +6,7 @@ exactly zero (an integrand odd under an init source) the sampled mean is Monte C
 factor r would turn into a spurious larger order. The limit keeps the exact zeros it can prove (parity), and what parity
 cannot prove it resolves from zero only by a calibrated test.
 """
+import math
 from fractions import Fraction
 
 import pytest
@@ -13,7 +14,8 @@ import torch
 
 from tensor_engine.provenance import source
 from tensor_engine.tp.series import Series, Term, bilinear
-from tensor_engine.tp.tape import NULL_Z, Layout, Tape
+from tensor_engine.tp.nulltest import Resolution, resolution_floor, threshold
+from tensor_engine.tp.tape import Layout, Tape
 
 
 def particles(n: int, seed: int) -> torch.Tensor:
@@ -61,17 +63,56 @@ def test_a_clt_fluctuation_is_a_global_constant_for_a_later_coordinatewise_momen
     assert bilinear(inner, later, Series.of(particles(n, 4), 0), moment=True).is_zero
 
 
+def test_the_resolution_threshold_follows_from_the_number_of_tests_and_the_false_alarm_rate():
+    """z solves n 2 exp(-z^2 / 2) = alpha (the self-normalised statistic's tail for symmetric terms, any m), so it grows
+    only like sqrt(2 ln(n / alpha)): 5.9 for the 1e6 entries of a run at alpha = 0.05 (the value 6 it replaces), 7.0 for 1e9; and the
+    weakest mean a sum of m terms resolves, z / sqrt(m - z^2) standard deviations, is infinite while m <= z^2."""
+    assert threshold(10 ** 6, 0.05) == pytest.approx(5.92, abs=0.01)
+    assert threshold(10 ** 9, 0.05) == pytest.approx(6.99, abs=0.01)
+    assert threshold(10 ** 6, 0.05) < threshold(10 ** 6, 0.005) < threshold(10 ** 9, 0.005)
+    z = threshold(10 ** 6, 0.05)
+    m = 100
+    mu = resolution_floor(z, m)                    # terms all equal to mu with unit spread: the statistic is exactly z
+    assert math.sqrt(m) * mu / math.sqrt(mu * mu + 1) == pytest.approx(z)
+    assert resolution_floor(z, 30) == math.inf and resolution_floor(z, 1000) < resolution_floor(z, 100)
+
+
 def test_null_calibration_of_the_resolution():
-    """The resolution test is calibrated against its null: a sum of V zero-mean terms exceeds NULL_Z standard errors
-    (sqrt of the sum of squares) with probability ~ 2e-9 per entry (a run tests ~1e6 entries; at 4 standard errors, 6e-5, one in tens of thousands of tests fires and its growth factor makes it a spurious order); a real
-    mean of one standard deviation per term is resolved at V = 100 (its sum is 10 standard errors, above NULL_Z = 6)."""
+    """No zero-mean entry is told from zero at the derived threshold, at the family-wise false-alarm rate (alpha = 0.05: a run of
+    these 20000 tests would see a false alarm one time in twenty; a fixed seed has none), for Gaussian terms and for a
+    heavy-tailed product of two Gaussians (the product g x of a gradient and an activation), both symmetric as the bound
+    needs. Skewed terms (a centred exponential) are outside the bound, and their largest statistic is within 5% of the
+    threshold (a few percent of runs would fire); a real mean of one standard deviation per term over 100 terms (ten
+    standard errors) is resolved."""
     gen = torch.Generator().manual_seed(0)
-    terms = torch.randn(200, 20000, generator=gen, dtype=torch.float64)
-    total, second = terms.sum(0), terms.pow(2).sum(0)
-    false_alarm = (total.abs() >= NULL_Z * second.sqrt()).double().mean().item()
-    assert false_alarm < 5e-4              # (the bound 2 exp(-NULL_Z^2 / 2) is 3e-8 for symmetric terms of any tails)
-    shifted = terms[:100] + 1.0
-    assert (shifted.sum(0).abs() >= NULL_Z * shifted.pow(2).sum(0).sqrt()).double().mean().item() > 0.97
+    z = threshold(20000, 0.05)
+    gaussian = torch.randn(200, 20000, generator=gen, dtype=torch.float64)
+    product = torch.randn(200, 20000, generator=gen, dtype=torch.float64) * torch.randn(200, 20000, generator=gen, dtype=torch.float64)
+    skewed = -torch.log(torch.rand(200, 20000, generator=gen, dtype=torch.float64)) - 1.0
+    statistic = lambda terms: (terms.sum(0).abs() / terms.pow(2).sum(0).sqrt())      # noqa: E731
+    assert statistic(gaussian).max() < z and statistic(product).max() < z
+    assert statistic(skewed).max() < z
+    shifted = gaussian[:100] + 1.0
+    assert (statistic(shifted) >= z).double().mean().item() > 0.99
+
+
+def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
+    """Epoch k tests at level alpha / 2^(k+1) over its budget FIRST_BUDGET GROWTH^k: the levels sum to alpha over any number of
+    epochs, so the run's total need not be known; the threshold of a family is that of the epoch that holds it and grows slowly
+    (5.9 to 6.6 around 1e6 tests), and a tensor's floor is that of its weakest family (fewest terms)."""
+    resolution = Resolution()
+    total, second = torch.zeros(1000, dtype=torch.float64), torch.ones(1000, dtype=torch.float64)
+    resolution.resolved("a", total, second, 400)
+    first = resolution.z_max
+    for _ in range(99):
+        resolution.resolved("b", total, second, 100)
+    assert resolution.families == 100 and resolution.z_max > first and resolution.z_min == first
+    assert resolution.epoch >= 1 and resolution.floors["a"] < resolution.floors["b"]
+    assert resolution.unresolved == resolution.tested == 100 * 1000
+    big = Resolution()
+    big.level(10 ** 6)
+    assert 5.9 < threshold(big.budget, big.alpha / 2 ** (big.epoch + 1)) < 6.7
+    assert sum(0.05 / 2 ** (k + 1) for k in range(60)) <= 0.05
 
 
 def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_the_rest_as_the_fluctuation():
@@ -86,4 +127,4 @@ def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_t
     tape._split_null(out, Fraction(0), array, second, coef, power, {})
     assert out.terms[Fraction(1)].coef.tolist() == [[14.0 * coef, 0.0]]
     assert out.terms[Fraction(1, 2)].coef.tolist() == [[0.0, pytest.approx(0.1 * coef ** 0.5)]]
-    assert tape.unresolved == 1 and tape.sums == 2
+    assert (tape.resolution.unresolved, tape.resolution.tested) == (1, 2)

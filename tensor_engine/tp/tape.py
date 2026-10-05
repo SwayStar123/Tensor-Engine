@@ -21,6 +21,7 @@ import torch
 
 from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
                      par_even, par_generic, par_mul, smooth as series_smooth)
+from .nulltest import Resolution
 from ..graph import Dim, Graph
 
 
@@ -60,6 +61,10 @@ class Layout:
                 power += 1
         return coef, power
 
+    def particles(self, dims) -> int:
+        """The number of particles a sum over these dims has: the terms of one entry of its gradient."""
+        return math.prod(self.vsize(d) for d in dims if isinstance(d, Dim))
+
     def space(self, dims) -> tuple[int, float, int]:
         """(virtual size, base size, number of growing dims) of the flattened dims."""
         c = math.prod(self.vsize(d) for d in dims)
@@ -91,9 +96,6 @@ class _Entry:
     vjp: object
 
 
-NULL_Z = 6.0       # a sampled mean is distinguished from zero beyond this many standard errors (`Tape._split_null`): a run tests ~1e6 entries, so 4 would let ~30 false alarms through, each then multiplied by r
-
-
 def _broadcast_dims(out_axes, in_axes) -> list:
     """Dims of the output that an input was broadcast along (summed in its gradient)."""
     present = {a for a in in_axes if isinstance(a, Dim)}
@@ -101,11 +103,11 @@ def _broadcast_dims(out_axes, in_axes) -> list:
 
 
 class Tape:
-    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True):
+    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True, resolution: Resolution | None = None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
         self.recording = True
-        self.unresolved = self.sums = 0     # LLN sums entries taken as zero-mean / all tested (`_split_null`)
+        self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
 
     def record(self, out: Node, inputs: list, vjp) -> Node:
         if self.recording:
@@ -159,7 +161,7 @@ class Tape:
                 out.add_parts(e + power, even)
         return out.prune()
 
-    def _summed_map(self, g: Series, mapfn, dims) -> Series:
+    def _summed_map(self, g: Series, mapfn, dims, name: str = "") -> Series:
         """``_summed`` of ``g`` under the linear map ``mapfn`` that sums coordinates (an unbroadcast, the transpose of a
         copy): the summed squares (``mapfn`` of the squared entries, which a map with 0/1 entries sums) give each even
         order's standard error for `_split_null`."""
@@ -174,7 +176,7 @@ class Tape:
                 out.add_term(e + Fraction(power, 2), total * math.sqrt(coef), {})
             for c, p in t.parts():
                 if not odd_product(p, {}):
-                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p)
+                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
         return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
@@ -188,8 +190,8 @@ class Tape:
         node = Node(out.prune(), axes, shape, name)
 
         def vjp(g: Series):
-            return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes)),
-                    self._summed_map(g, lambda c: self._unbroadcast(c, b.shape), _broadcast_dims(node.axes, b.axes))]
+            return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes), a.name),
+                    self._summed_map(g, lambda c: self._unbroadcast(c, b.shape), _broadcast_dims(node.axes, b.axes), b.name)]
         return self.record(node, [a, b], vjp)
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
@@ -205,7 +207,7 @@ class Tape:
 
         def vjp(g: Series):
             _, back = torch.func.vjp(fn, x.zeros(self.dtype))
-            return [self._summed_map(g, lambda c: back(c)[0], sums)]
+            return [self._summed_map(g, lambda c: back(c)[0], sums, x.name)]
         return self.record(node, [x], vjp)
 
     def detach(self, x: Node, name: str = "") -> Node:
@@ -274,24 +276,24 @@ class Tape:
         elif odd_product(par_g, par_other):
             out.add_term(exponent + Fraction(power, 2), array * math.sqrt(coef), {})
         else:
-            self._split_null(out, exponent, array, second, coef, power, parity)
+            self._split_null(out, exponent, array, second, coef, power, parity, inp.name,
+                             self.layout.particles(_broadcast_dims(node.axes, inp.axes)))
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
-                    power: int, parity: dict) -> None:
+                    power: int, parity: dict, name: str = "", terms: int = 0) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero. Its sample mean over the
         V particles has standard error sqrt(second) (the sum of squares: the sum of V terms of zero mean has exactly that
-        spread), so an entry within `NULL_Z` standard errors of zero is *not resolved from a zero-mean sum* at this particle
-        count; the Monte Carlo residue of such a sum, scaled by r^power, would otherwise be read as a growing term of the
+        spread), so an entry within the threshold z (`nulltest.threshold`) standard errors of zero is *not resolved from a zero-mean
+        sum* at this particle count; the Monte Carlo residue of such a sum, scaled by r^power, would otherwise be read as a growing term of the
         limit (a mean exactly zero by an independence parity cannot see, e.g. a gradient against the activation it
         is a function of, E[g x] = sigma^2 E[g'] = O(1/n) by Stein's lemma). Those entries are taken as zero-mean sums,
-        their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`LimitModel.resolved`). Entries
-        beyond it are the law of large numbers. ``second`` None: no test (every entry is the LLN)."""
+        their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`nulltest`: the threshold is
+        derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of ``terms`` particles).
+        Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the LLN)."""
         if second is None:
             out.add_term(exponent + power, array * coef, parity)
             return
-        resolved = array.abs() >= NULL_Z * second.clamp_min(0).sqrt()
-        self.unresolved += int((~resolved).sum())
-        self.sums += resolved.numel()
+        resolved = self.resolution.resolved(name, array, second, terms)
         if bool(resolved.any()):
             out.add_term(exponent + power, array * resolved * coef, parity)
         if not bool(resolved.all()):
