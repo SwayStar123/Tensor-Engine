@@ -189,6 +189,9 @@ def block_table(rec_blocks: list[str], per_sub: list[dict]) -> dict:
     return out
 
 
+BASE_RES_DIAG = 0.0   # --base-res-diag: static mixing bias c I (identity-like Sinkhorn) instead of the replica's 0 (uniform)
+
+
 def build_at(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules):
     """`experiments.frontier_transfer.build` at explicit sizes (its width-only signature fixes the depth)."""
     from experiments.models.frontier import REPLICAS
@@ -199,6 +202,11 @@ def build_at(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, ru
     depths = {a: sizes[a] for a in rep.trace_axes if a not in traced.bases}
     if arm == "engine":
         traced.init_(net, rules, widths, depths)
+    if BASE_RES_DIAG:
+        with torch.no_grad():
+            for m in net.modules():
+                if hasattr(m, "base_res"):
+                    m.base_res.copy_(BASE_RES_DIAG * torch.eye(m.base_res.shape[-1]))
     net = net.to(DEVICE)
     groups = traced.param_groups(net, rules, widths, lr, EPS, depths, optimizer=MOONLIGHT)
     if arm == "published":
@@ -263,7 +271,10 @@ def key_of(r: dict) -> tuple:
 
 
 def context(args) -> dict:
-    return {"model": args.model, "lr": args.lr, "width": args.width, "experts": args.experts, "batch": args.batch}
+    ctx = {"model": args.model, "lr": args.lr, "width": args.width, "experts": args.experts, "batch": args.batch}
+    if args.base_res_diag:
+        ctx["base_res_diag"] = args.base_res_diag
+    return ctx
 
 
 def load(path: str, ctx: dict) -> list[dict]:
@@ -354,7 +365,11 @@ def main():
     ap.add_argument("--batch", type=int, default=8)
     ap.add_argument("--out", required=True)
     ap.add_argument("--summary-only", action="store_true")
+    ap.add_argument("--base-res-diag", type=float, default=0.0,
+                    help="static Sinkhorn bias c I (identity-like mixing) instead of 0 (uniform mixing at init)")
     args = ap.parse_args()
+    global BASE_RES_DIAG
+    BASE_RES_DIAG = args.base_res_diag
     depths = [int(v) for v in args.depths.split(",")]
     steps = [int(v) for v in args.steps.split(",")]
     arms = args.arms.split(",")
