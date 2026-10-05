@@ -190,4 +190,99 @@ lemma mx_f (Wt : MW m ds df N) :
   rw [Finset.sum_comm]
   exact Finset.sum_congr rfl fun q _ => Finset.sum_congr rfl fun i _ => by ring
 
+/-! ### The executed network of `mtSpec`: the base rows are the executed step-0 quantities -/
+
+section Bridge
+
+variable {ds df N : ℕ} (hds : 0 < ds) {m : ℕ} (Wd : DIdx (mtSpec ds df N hds) m → ℝ)
+
+lemma mt_M : (mtSpec ds df N hds).M = 4 := rfl
+
+/-- The executed initial weights. -/
+def mtW0 : MW m ds df N where
+  R := wblk Wd ⟨1, by rw [mt_M]; norm_num⟩
+  U := wblk Wd ⟨2, by rw [mt_M]; norm_num⟩
+  W := wblk Wd ⟨3, by rw [mt_M]; norm_num⟩
+
+/-- The executed (frozen) stream x = W_0 1 / √m. -/
+def mtX : Fin (m * ds) → ℝ := Ops.linear (cs m 1) (wblk Wd ⟨0, by rw [mt_M]; norm_num⟩) (fun _ => 1)
+
+lemma mt_binp0 (G : Fin m → Fin 0 → Fin (ds + N * df + N) → ℝ) :
+    binp (mtSpec ds df N hds) m G = fun _ _ => 1 := by
+  funext j b
+  simp [binp, mtSpec, mtPhi]
+
+lemma mt_binp3 (G : Fin m → Fin 3 → Fin (ds + N * df + N) → ℝ) :
+    binp (mtSpec ds df N hds) m G = fun _ _ => 1 := by
+  funext j b
+  simp [binp, mtSpec, mtPhi]
+
+lemma flatIn_one {D : ℕ} (m d : ℕ) (hd : d ≤ D) : flatIn (D := D) m d (fun _ _ => 1) = fun _ => 1 := by
+  funext i
+  unfold flatIn
+  rw [dif_pos (lt_of_lt_of_le (finProdFinEquiv.symm i).2.isLt hd)]
+
+lemma mt_row0 (j : Fin m) (b : ℕ) (hb : b < ds) :
+    bvars (mtSpec ds df N hds) m Wd 4 j ⟨0, by norm_num⟩ ⟨b, by omega⟩ = mtX hds Wd (finProdFinEquiv (j, ⟨b, hb⟩)) := by
+  rw [bvars_col _ m Wd (by norm_num : 0 < 4) j]
+  unfold bnext
+  rw [if_neg (by simp [mtSpec])]
+  rw [mt_binp0, flatIn_one m _ (by simp [mtSpec, moeMat, mgDI]; omega)]
+  unfold readOut
+  rw [dif_pos (by simp [mtSpec, moeMat, mgDO]; exact hb)]
+  rfl
+
+
+lemma mt_flat_x {k : ℕ} (hk1 : 1 ≤ k) (hk : k ≤ 4)
+    (hbin : ∀ j b, binp (mtSpec ds df N hds) m (bvars (mtSpec ds df N hds) m Wd k) j b
+      = rdc (bvars (mtSpec ds df N hds) m Wd k j) 0 b) :
+    flatIn m ds (binp (mtSpec ds df N hds) m (bvars (mtSpec ds df N hds) m Wd k)) = mtX hds Wd := by
+  funext i
+  obtain ⟨⟨j, b⟩, rfl⟩ := finProdFinEquiv.surjective i
+  rw [flatIn_flat (by omega), hbin]
+  unfold rdc
+  rw [dif_pos (by omega), dif_pos (by have := b.isLt; simp; omega)]
+  have hr := congrFun (congrFun (bvars_restrict (mtSpec ds df N hds) m Wd hk) j) ⟨0, by omega⟩
+  rw [← hr]
+  exact mt_row0 hds Wd j b b.isLt
+
+lemma mt_row1 (j : Fin m) (e : ℕ) (he : e < N) :
+    bvars (mtSpec ds df N hds) m Wd 4 j ⟨1, by norm_num⟩ ⟨e, by omega⟩
+      = mxR (mtX hds Wd) (mtW0 hds Wd) (finProdFinEquiv (j, ⟨e, he⟩)) := by
+  rw [bvars_col _ m Wd (by norm_num : 1 < 4) j]
+  unfold bnext
+  rw [if_neg (by simp [mtSpec])]
+  show readOut (D := ds + N * df + N) m N (Ops.linear (cs m ds) (mtW0 hds Wd).R
+    (flatIn m ds (binp (mtSpec ds df N hds) m (bvars (mtSpec ds df N hds) m Wd 1)))) j ⟨e, by omega⟩ = _
+  rw [mt_flat_x hds Wd le_rfl (by norm_num) fun j b => by simp [binp, mtSpec, mtPhi]]
+  unfold readOut
+  rw [dif_pos he]
+  rfl
+
+lemma mt_row2 (j : Fin m) (q : ℕ) (hq : q < N * df) :
+    bvars (mtSpec ds df N hds) m Wd 4 j ⟨2, by norm_num⟩ ⟨q, by omega⟩
+      = mxU (mtX hds Wd) (mtW0 hds Wd) (finProdFinEquiv (j, ⟨q, hq⟩)) := by
+  rw [bvars_col _ m Wd (by norm_num : 2 < 4) j]
+  unfold bnext
+  rw [if_neg (by simp [mtSpec])]
+  show readOut (D := ds + N * df + N) m (N * df) (Ops.linear (cs m ds) (mtW0 hds Wd).U
+    (flatIn m ds (binp (mtSpec ds df N hds) m (bvars (mtSpec ds df N hds) m Wd 2)))) j ⟨q, by omega⟩ = _
+  rw [mt_flat_x hds Wd (by norm_num) (by norm_num) fun j b => by simp [binp, mtSpec, mtPhi]]
+  unfold readOut
+  rw [dif_pos hq]
+  rfl
+
+lemma mt_row3 (j : Fin m) (q : ℕ) (hq : q < N * df) :
+    bvars (mtSpec ds df N hds) m Wd 4 j ⟨3, by norm_num⟩ ⟨q, by omega⟩
+      = mxA (mtW0 hds Wd) (finProdFinEquiv (j, ⟨q, hq⟩)) := by
+  rw [bvars_col _ m Wd (by norm_num : 3 < 4) j]
+  unfold bnext
+  rw [if_pos (by simp [mtSpec])]
+  rw [mt_binp3, flatIn_one m _ (by simp [mtSpec, moeMat, mgDO]; omega)]
+  unfold readOut
+  rw [dif_pos (by simp [mtSpec, moeMat, mgDI]; exact hq)]
+  rfl
+
+end Bridge
+
 end TensorEngine.Blocks
