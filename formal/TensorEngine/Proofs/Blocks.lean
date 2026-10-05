@@ -29,6 +29,7 @@ import TensorEngine.Proofs.Blocks.GqaG
 import TensorEngine.Proofs.Blocks.MoeShared
 import TensorEngine.Proofs.Blocks.MoeWit
 import TensorEngine.Proofs.Blocks.StatPw
+import TensorEngine.Proofs.Blocks.MoeTrainAE
 
 open MeasureTheory ProbabilityTheory
 
@@ -222,5 +223,26 @@ theorem block_moe_expert_witness_identity_holds : block_moe_expert_witness_ident
 theorem block_master_stat_piecewise_identity_holds : block_master_stat_piecewise_identity := by
   intro D S P K N hRS hKO Fh hF μs hFk Mm hMm hμ
   exact Blocks.block_master_stat_pw S P K N hRS hKO Fh hF μs hFk Mm hMm hμ
+
+theorem block_moe_train_step_identity_holds : block_moe_train_step_identity := by
+  intro ds df N kk η ys act act' hds hdf Ca Cd hCa ha hact0 hCd hd
+  exact ⟨fun μv => Blocks.mt_r1_noTie kk η ys act hds hdf hCa ha hact0 μv,
+    Blocks.moe_train_f1_limit kk η ys hds hdf hCa ha hact0 hCd hd,
+    fun e0 => Blocks.moe_train_sel_limit kk η ys hds hdf hCa ha hact0 e0⟩
+
+theorem block_moe_train_exec_identity_holds : block_moe_train_exec_identity := by
+  intro ds df N kk η ys act act' hds
+  refine ⟨fun m Wd hm => ⟨fun j e => Blocks.mt_exec_r1 kk η ys act act' hds Wd hm j e,
+    fun hN => Blocks.mt_exec_f1 kk η ys act act' hds Wd hm hN⟩, ?_⟩
+  intro hdf hN Ca Cd hCa ha hact0 hCd hd
+  exact ⟨Blocks.moe_train_exec_f1 kk η ys hds hdf hN hCa ha hact0 hCd hd,
+    fun e0 => Blocks.moe_train_exec_sel kk η ys hds hdf hCa ha hact0 e0⟩
+
+theorem block_moe_train_grad_identity_holds : block_moe_train_grad_identity := by
+  refine ⟨fun kk η ys act act' x W => Blocks.mxStep_eq kk η ys act act' x W, ?_, ?_⟩
+  · intro m ds df N kk ys act act' x W D hnt hact
+    exact Blocks.mxStep_grad kk ys act act' x D hnt hact
+  · intro ds df N hds m kk ys act act' hm hact
+    exact Blocks.moe_step_grad_ae hds kk ys hm hact
 
 end TensorEngine

@@ -451,6 +451,18 @@ def BLOCK_MOE_TOPK : Claim :=
 def BLOCK_MOE_TOPK_WITNESS : Claim :=
   { name := "block_moe_topk_witness", terms := [], constants := [] }
 
+/-- `block_moe_train_exec` -/
+def BLOCK_MOE_TRAIN_EXEC : Claim :=
+  { name := "block_moe_train_exec", terms := [], constants := [] }
+
+/-- `block_moe_train_grad` -/
+def BLOCK_MOE_TRAIN_GRAD : Claim :=
+  { name := "block_moe_train_grad", terms := [], constants := [] }
+
+/-- `block_moe_train_step` -/
+def BLOCK_MOE_TRAIN_STEP : Claim :=
+  { name := "block_moe_train_step", terms := [], constants := [] }
+
 /-- `block_moments` -/
 def BLOCK_MOMENTS : Claim :=
   { name := "block_moments", terms := [], constants := [] }

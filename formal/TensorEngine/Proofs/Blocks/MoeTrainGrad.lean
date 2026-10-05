@@ -132,36 +132,36 @@ variable (W D : MW m ds df N)
 
 /-! Tangents along D. -/
 
-def tR : Fin (m * N) → ℝ := Ops.linear (cs m ds) D.R x
-def tU : Fin (m * (N * df)) → ℝ := Ops.linear (cs m ds) D.U x
+def tanR : Fin (m * N) → ℝ := Ops.linear (cs m ds) D.R x
+def tanU : Fin (m * (N * df)) → ℝ := Ops.linear (cs m ds) D.U x
 
-def tG (j : Fin m) (e : Fin N) : ℝ :=
-  ∑ e2 : Fin N, jacN (topSet kk (mxRB x W j)) e e2 (mxRB x W j) * tR x D (finProdFinEquiv (j, e2))
+def tanG (j : Fin m) (e : Fin N) : ℝ :=
+  ∑ e2 : Fin N, jacN (topSet kk (mxRB x W j)) e e2 (mxRB x W j) * tanR x D (finProdFinEquiv (j, e2))
 
-def tGh : Fin (m * (N * df)) → ℝ := fun q =>
-  tG kk x W D (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1 * act (mxU x W q)
+def tanGh : Fin (m * (N * df)) → ℝ := fun q =>
+  tanG kk x W D (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1 * act (mxU x W q)
     + mxG kk x W (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1
-      * (act' (mxU x W q) * tU x D q)
+      * (act' (mxU x W q) * tanU x D q)
 
-def tY (i : Fin (m * ds)) : ℝ :=
-  (∑ q, (D.W i q * mxGh kk act x W q + W.W i q * tGh kk act act' x W D q)) * ch m df N
+def tanY (i : Fin (m * ds)) : ℝ :=
+  (∑ q, (D.W i q * mxGh kk act x W q + W.W i q * tanGh kk act act' x W D q)) * ch m df N
 
-def tF : ℝ := (∑ i, tY kk act act' x W D i) / ((m * ds : ℕ) : ℝ)
+def tanF : ℝ := (∑ i, tanY kk act act' x W D i) / ((m * ds : ℕ) : ℝ)
 
-lemma dR (a : Fin (m * N)) : HasDerivAt (fun t => mxR x (W.line D t) a) (tR x D a) 0 := by
+lemma dRm (a : Fin (m * N)) : HasDerivAt (fun t => mxR x (W.line D t) a) (tanR x D a) 0 := by
   have h := AttnNet.hd_lin (fun i => W.R a i) (fun i => D.R a i) x (cs m ds)
-  simpa [mxR, tR, MW.line] using h
+  simpa [mxR, tanR, MW.line] using h
 
-lemma dU (q : Fin (m * (N * df))) : HasDerivAt (fun t => mxU x (W.line D t) q) (tU x D q) 0 := by
+lemma dUm (q : Fin (m * (N * df))) : HasDerivAt (fun t => mxU x (W.line D t) q) (tanU x D q) 0 := by
   have h := AttnNet.hd_lin (fun i => W.U q i) (fun i => D.U q i) x (cs m ds)
-  simpa [mxU, tU, MW.line] using h
+  simpa [mxU, tanU, MW.line] using h
 
 variable {W}
 
-lemma dG (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e') (j : Fin m) (e : Fin N) :
-    HasDerivAt (fun t => mxG kk x (W.line D t) j e) (tG kk x W D j e) 0 := by
-  have hr : ∀ a, HasDerivAt (fun t => mxRB x (W.line D t) j a) (tR x D (finProdFinEquiv (j, a))) 0 :=
-    fun a => dR x W D _
+lemma dGm (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e') (j : Fin m) (e : Fin N) :
+    HasDerivAt (fun t => mxG kk x (W.line D t) j e) (tanG kk x W D j e) 0 := by
+  have hr : ∀ a, HasDerivAt (fun t => mxRB x (W.line D t) j a) (tanR x D (finProdFinEquiv (j, a))) 0 :=
+    fun a => dRm x W D _
   have hev := topSet_eventually kk (r := fun t => mxRB x (W.line D t) j) (fun a => (hr a).continuousAt)
     (by simpa only [MW.line_zero] using hnt j)
   simp only [MW.line_zero] at hev
@@ -171,25 +171,25 @@ lemma dG (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e') (j : Fi
   filter_upwards [hev] with t ht
   simp only [mxG, ht]
 
-lemma dGh (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
+lemma dGhm (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
     (hact : ∀ q, HasDerivAt act (act' (mxU x W q)) (mxU x W q)) (q : Fin (m * (N * df))) :
-    HasDerivAt (fun t => mxGh kk act x (W.line D t) q) (tGh kk act act' x W D q) 0 := by
+    HasDerivAt (fun t => mxGh kk act x (W.line D t) q) (tanGh kk act act' x W D q) 0 := by
   have h2 : HasDerivAt act (act' (mxU x W q)) (mxU x (W.line D 0) q) := by
     rw [MW.line_zero]
     exact hact q
-  have h := (dG kk x D hnt (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1).mul
-    (h2.comp 0 (dU x W D q))
+  have h := (dGm kk x D hnt (finProdFinEquiv.symm q).1 (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1).mul
+    (h2.comp 0 (dUm x W D q))
   simp only [MW.line_zero] at h
   convert h using 1
   · funext t
     rfl
-  · simp [tGh, MW.line_zero]
+  · simp [tanGh, MW.line_zero]
 
-lemma dY (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
+lemma dYm (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
     (hact : ∀ q, HasDerivAt act (act' (mxU x W q)) (mxU x W q)) (i : Fin (m * ds)) :
-    HasDerivAt (fun t => mxY kk act x (W.line D t) i) (tY kk act act' x W D i) 0 := by
+    HasDerivAt (fun t => mxY kk act x (W.line D t) i) (tanY kk act act' x W D i) 0 := by
   have h := (HasDerivAt.fun_sum (u := univ) fun q _ =>
-    (AttnNet.hasDerivAt_affine'' (W.W i q) (D.W i q)).mul (dGh kk act act' x D hnt hact q)).mul_const (ch m df N)
+    (AttnNet.hasDerivAt_affine'' (W.W i q) (D.W i q)).mul (dGhm kk act act' x D hnt hact q)).mul_const (ch m df N)
   simp only [MW.line_zero] at h
   have hfun : (fun t => mxY kk act x (W.line D t) i)
       = fun t => (∑ q, (W.W i q + t * D.W i q) * mxGh kk act x (W.line D t) q) * ch m df N := by
@@ -197,24 +197,24 @@ lemma dY (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
     simp [mxY, MW.line]
   rw [hfun]
   convert h using 1
-  simp [tY]
+  simp [tanY]
 
-lemma dF (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
+lemma dFm (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
     (hact : ∀ q, HasDerivAt act (act' (mxU x W q)) (mxU x W q)) :
-    HasDerivAt (fun t => mxF kk act x (W.line D t)) (tF kk act act' x W D) 0 :=
-  (HasDerivAt.fun_sum (u := univ) fun i _ => dY kk act act' x D hnt hact i).div_const _
+    HasDerivAt (fun t => mxF kk act x (W.line D t)) (tanF kk act act' x W D) 0 :=
+  (HasDerivAt.fun_sum (u := univ) fun i _ => dYm kk act act' x D hnt hact i).div_const _
 
 /-- The adjoint identity: (f − y*) ḟ = ⟨mxGrad, D⟩. -/
-theorem adjointM : (mxF kk act x W - ys) * tF kk act act' x W D = (mxGrad kk ys act act' x W).dot D := by
+theorem adjointM : (mxF kk act x W - ys) * tanF kk act act' x W D = (mxGrad kk ys act act' x W).dot D := by
   have hDY : ∀ i, mxDY kk ys act x W i = (mxF kk act x W - ys) / ((m * ds : ℕ) : ℝ) := fun i => rfl
   -- the readout layer
-  have h1 : (mxF kk act x W - ys) * tF kk act act' x W D
+  have h1 : (mxF kk act x W - ys) * tanF kk act act' x W D
       = (∑ i, ∑ q, (mxDY kk ys act x W i * mxGh kk act x W q * ch m df N) * D.W i q)
-        + ∑ q, mxDGh kk ys act x W q * tGh kk act act' x W D q := by
-    have e1 : (mxF kk act x W - ys) * tF kk act act' x W D = ∑ i, mxDY kk ys act x W i * tY kk act act' x W D i := by
-      simp only [tF, hDY, mul_div_assoc', div_mul_eq_mul_div, Finset.mul_sum, Finset.sum_div]
+        + ∑ q, mxDGh kk ys act x W q * tanGh kk act act' x W D q := by
+    have e1 : (mxF kk act x W - ys) * tanF kk act act' x W D = ∑ i, mxDY kk ys act x W i * tanY kk act act' x W D i := by
+      simp only [tanF, hDY, mul_div_assoc', div_mul_eq_mul_div, Finset.mul_sum, Finset.sum_div]
     rw [e1]
-    simp only [tY, mul_add, add_mul, Finset.sum_add_distrib, Finset.mul_sum, Finset.sum_mul]
+    simp only [tanY, mul_add, add_mul, Finset.sum_add_distrib, Finset.mul_sum, Finset.sum_mul]
     congr 1
     · refine Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun q _ => by ring
     · rw [Finset.sum_comm]
@@ -222,36 +222,36 @@ theorem adjointM : (mxF kk act x W - ys) * tF kk act act' x W D = (mxGrad kk ys 
       simp only [mxDGh, Ops.linearT_apply, Finset.sum_mul]
       exact Finset.sum_congr rfl fun i _ => by ring
   -- the expert up-projection and the router
-  have h2 : ∑ q, mxDGh kk ys act x W q * tGh kk act act' x W D q
+  have h2 : ∑ q, mxDGh kk ys act x W q * tanGh kk act act' x W D q
       = (∑ a, ∑ i, (mxDR kk ys act x W a * x i * cs m ds) * D.R a i)
         + ∑ q, ∑ i, (mxDU kk ys act act' x W q * x i * cs m ds) * D.U q i := by
     have eU : ∑ q, mxDGh kk ys act x W q * (mxG kk x W (finProdFinEquiv.symm q).1
-        (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1 * (act' (mxU x W q) * tU x D q))
+        (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1 * (act' (mxU x W q) * tanU x D q))
         = ∑ q, ∑ i, (mxDU kk ys act act' x W q * x i * cs m ds) * D.U q i := by
       refine Finset.sum_congr rfl fun q _ => ?_
-      simp only [tU, mxDU, Ops.linear_apply, Finset.mul_sum, Finset.sum_mul]
+      simp only [tanU, mxDU, Ops.linear_apply, Finset.mul_sum, Finset.sum_mul]
       exact Finset.sum_congr rfl fun i _ => by ring
-    have eR : ∑ q, mxDGh kk ys act x W q * (tG kk x W D (finProdFinEquiv.symm q).1
+    have eR : ∑ q, mxDGh kk ys act x W q * (tanG kk x W D (finProdFinEquiv.symm q).1
         (finProdFinEquiv.symm (finProdFinEquiv.symm q).2).1 * act (mxU x W q))
         = ∑ a, ∑ i, (mxDR kk ys act x W a * x i * cs m ds) * D.R a i := by
       rw [sum_hix]
       simp only [hix, Equiv.symm_apply_apply]
       have e3 : ∀ j : Fin m, ∀ e : Fin N, ∑ c : Fin df, mxDGh kk ys act x W (finProdFinEquiv (j, finProdFinEquiv (e, c)))
-          * (tG kk x W D j e * act (mxU x W (finProdFinEquiv (j, finProdFinEquiv (e, c)))))
-          = mxDGate kk ys act x W j e * tG kk x W D j e := by
+          * (tanG kk x W D j e * act (mxU x W (finProdFinEquiv (j, finProdFinEquiv (e, c)))))
+          = mxDGate kk ys act x W j e * tanG kk x W D j e := by
         intro j e
         simp only [mxDGate, hix, Finset.sum_mul]
         exact Finset.sum_congr rfl fun c _ => by ring
       simp only [e3]
       rw [sum_flat m N]
       refine Finset.sum_congr rfl fun j _ => ?_
-      simp only [tG, Finset.mul_sum]
+      simp only [tanG, Finset.mul_sum]
       rw [Finset.sum_comm]
       refine Finset.sum_congr rfl fun e2 _ => ?_
-      simp only [mxDR, Equiv.symm_apply_apply, tR, Ops.linear_apply, Finset.sum_mul, Finset.mul_sum]
+      simp only [mxDR, Equiv.symm_apply_apply, tanR, Ops.linear_apply, Finset.sum_mul, Finset.mul_sum]
       rw [Finset.sum_comm]
       exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun e _ => by ring
-    simp only [tGh, mul_add, Finset.sum_add_distrib]
+    simp only [tanGh, mul_add, Finset.sum_add_distrib]
     rw [eR, eU]
   rw [h1, h2, MW.dot]
   simp only [mxGrad]
@@ -263,7 +263,7 @@ theorem adjointM : (mxF kk act x W - ys) * tF kk act act' x W D = (mxGrad kk ys 
 theorem mxStep_grad (hnt : ∀ j e e', e ≠ e' → mxRB x W j e ≠ mxRB x W j e')
     (hact : ∀ q, HasDerivAt act (act' (mxU x W q)) (mxU x W q)) :
     HasDerivAt (fun t => lossM kk ys act x (W.line D t)) ((mxGrad kk ys act act' x W).dot D) 0 := by
-  have h := (((dF kk act act' x D hnt hact).sub_const ys).pow 2).div_const 2
+  have h := (((dFm kk act act' x D hnt hact).sub_const ys).pow 2).div_const 2
   simp only [MW.line_zero] at h
   rw [← adjointM]
   unfold lossM

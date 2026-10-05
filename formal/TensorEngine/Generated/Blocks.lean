@@ -21,6 +21,7 @@ import TensorEngine.Proofs.Blocks.GqaG
 import TensorEngine.Proofs.Blocks.MoeShared
 import TensorEngine.Proofs.Blocks.MoeWit
 import TensorEngine.Proofs.Blocks.StatPw
+import TensorEngine.Proofs.Blocks.MoeTrainAE
 
 open MeasureTheory ProbabilityTheory
 
@@ -513,5 +514,63 @@ def block_master_stat_piecewise_identity : Prop :=
     (∀ i, Blocks.BCvP S (fun m W => Mm m (Blocks.bvars S m W K) i) (μs i)) →
     Blocks.BCvP S (fun m W => (∑ j, Fh.eval (Blocks.joint (Mm m (Blocks.bvars S m W K)) (Blocks.bvars S m W K j))) / m)
       (∫ ξ, Fh.eval (Blocks.joint μs (Blocks.blockZ S K ξ)) ∂(Programs.stdPi (K * (D * D))))
+
+/-- One SGD step of a top-k MoE layer (round 4). `Blocks.mtSpec ds df N`: m groups (the growing width), each N experts with its own router (N logits per group) and hidden size df per expert; frozen stream x = W_0 1/√m (ds per group), dense router R (m N x m ds), W_up (m N df x m ds), W_down (m ds x m N df), iid N(0, 1), fused factors of `Ops.linear`. Forward: logits r = R x, pre-activations u = W_up x, gate g_e = softmax of the logits over the selected set `topSet k r` (0 off it), ĝ = g act(u), y = W_down ĝ, readout f = (1/n) Σ y (n = m ds); loss (f − y*)²/2; one SGD step with learning rate η n on R, W_up and W_down (stream and readout frozen), backward with the selection held fixed (`Blocks.mxStep`, as torch's autograd). Step-0 block rows: x, r0, u0 and the readout adjoint a = W_downᵀ 1/√(m N df); moments c_x = (1/n) Σ x² and f0. Step-1 block maps (`Blocks.r1v`, `u1v`, `a1v`, `g1v`, `f1v`): r1 = r0 − η (f0 − y*) c_x J0ᵀ w (J0 the softmax-on-the-selected-set Jacobian `jacN`, w_e = Σ_c a act(u0)), u1 = u0 − η (f0 − y*) c_x a g0 act'(u0), a1 = a − η (f0 − y*) (ds/(N df)) g0 act(u0), f1 = (1/m) Σ_j (1/ds) Σ a1 g1 act(u1) with g1 the top-k gate of r1. Block-local level: if df ≥ 1, act is Lipschitz with a Lebesgue-null zero set and act' is Lipschitz, then (i) for EVERY moment value μ the step-1 logits of a group have no ties under the limit law (`Blocks.mt_r1_noTie`: proved, not assumed; a tie is a nonconstant affine equation in the Gaussian coordinate of an expert's own router row, or, where the step-0 selection is a singleton or excludes the expert, in its step-0 logit), so every kink of the step-1 selection is atom-free; (ii) the block average of f1v at the executed moments converges in probability to E f1v(μ*, blockZ) (`Blocks.moe_train_f1_limit`); (iii) the fraction of groups whose step-1 top-k contains expert e0 converges in probability (`Blocks.moe_train_sel_limit`). Both by `block_master_stat_piecewise` with every hypothesis discharged (single use, so rank stable; step-0 ties null by `Blocks.mt_r0_noTie`; the moment hypothesis by `Blocks.mtMom_bcvp`). Convergence in probability, no rate; one step only.
+    Used by: validation (tests/test_claims_blocks.py::test_moe_train_step_limit): the infinite-width limit of one training step of a top-k MoE layer, the selection moved by training; extends `block_moe_topk` (init only). -/
+def block_moe_train_step_identity : Prop :=
+  ∀ (ds df N kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ) (hds : 0 < ds), 0 < df → ∀ (Ca Cd : ℝ), 0 ≤ Ca →
+    (∀ x y, |act x - act y| ≤ Ca * |x - y|) → MeasureTheory.volume {x : ℝ | act x = 0} = 0 → 0 ≤ Cd →
+    (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
+    (∀ μv : Fin 2 → ℝ, Blocks.R1NoTie df (N := N) kk η ys (act := act) (Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => Blocks.joint μv (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))) ∧
+    Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act'
+        (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4 j))) / m)
+      (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hds df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))
+        ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
+    ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => (∑ j, Blocks.selInd kk (Blocks.r1v df N kk η ys act
+        (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4)) (Blocks.bvars (Blocks.mtSpec ds df N hds) m W 4 j))) e0) / m)
+      (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hds df N kk act)
+        (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))))
+
+/-- One SGD step of a top-k MoE layer (round 4). `Blocks.mtSpec ds df N`: m groups (the growing width), each N experts with its own router (N logits per group) and hidden size df per expert; frozen stream x = W_0 1/√m (ds per group), dense router R (m N x m ds), W_up (m N df x m ds), W_down (m ds x m N df), iid N(0, 1), fused factors of `Ops.linear`. Forward: logits r = R x, pre-activations u = W_up x, gate g_e = softmax of the logits over the selected set `topSet k r` (0 off it), ĝ = g act(u), y = W_down ĝ, readout f = (1/n) Σ y (n = m ds); loss (f − y*)²/2; one SGD step with learning rate η n on R, W_up and W_down (stream and readout frozen), backward with the selection held fixed (`Blocks.mxStep`, as torch's autograd). Step-0 block rows: x, r0, u0 and the readout adjoint a = W_downᵀ 1/√(m N df); moments c_x = (1/n) Σ x² and f0. Step-1 block maps (`Blocks.r1v`, `u1v`, `a1v`, `g1v`, `f1v`): r1 = r0 − η (f0 − y*) c_x J0ᵀ w (J0 the softmax-on-the-selected-set Jacobian `jacN`, w_e = Σ_c a act(u0)), u1 = u0 − η (f0 − y*) c_x a g0 act'(u0), a1 = a − η (f0 − y*) (ds/(N df)) g0 act(u0), f1 = (1/m) Σ_j (1/ds) Σ a1 g1 act(u1) with g1 the top-k gate of r1. Exact, every width m > 0 and every weight value: the executed step-1 logits of group j (`Blocks.mxR` after `Blocks.mxStep`) are r1v at (the executed moments, block row j) (`Blocks.mt_exec_r1`; likewise the pre-activations `mt_exec_u1` and the readout adjoint `mt_exec_a1`), and the executed step-1 output `Blocks.mxF` is (1/m) Σ_j f1v (`Blocks.mt_exec_f1`, by the adjoint identity f = (1/n) ⟨W_downᵀ 1/√(m N df), ĝ⟩). Hence, with the hypotheses of `block_moe_train_step` and N ≥ 1, the EXECUTED step-1 output converges in probability to E f1v(μ*, blockZ) (`Blocks.moe_train_exec_f1`) and the fraction of groups whose executed trained logits put e0 in the top k converges (`Blocks.moe_train_exec_sel`). The executed backward is the gradient a.s.: `block_moe_train_grad`.
+    Used by: validation (tests/test_claims_blocks.py::test_moe_train_exec_matches_torch): the executed one-step top-k MoE run IS the block-local recursion of `block_moe_train_step`, so the executed step-1 output and the executed trained router's selection frequency converge. -/
+def block_moe_train_exec_identity : Prop :=
+  ∀ (ds df N kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ) (hds : 0 < ds),
+    (∀ (m : ℕ) (Wd : Blocks.DIdx (Blocks.mtSpec ds df N hds) m → ℝ), 0 < m →
+      (∀ (j : Fin m) (e : Fin N),
+        Blocks.mxR (Blocks.mtX hds Wd) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds Wd) (Blocks.mtW0 hds Wd))
+            (finProdFinEquiv (j, e))
+          = Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4))
+              (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4 j)) e) ∧
+      (0 < N * df → Blocks.mxF kk act (Blocks.mtX hds Wd) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds Wd) (Blocks.mtW0 hds Wd))
+          = (∑ j, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMom df N kk act m (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4))
+              (Blocks.bvars (Blocks.mtSpec ds df N hds) m Wd 4 j))) / m)) ∧
+    (0 < df → 0 < N → ∀ (Ca Cd : ℝ), 0 ≤ Ca → (∀ x y, |act x - act y| ≤ Ca * |x - y|) →
+      MeasureTheory.volume {x : ℝ | act x = 0} = 0 → 0 ≤ Cd → (∀ x y, |act' x - act' y| ≤ Cd * |x - y|) →
+      Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => Blocks.mxF kk act (Blocks.mtX hds W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds W) (Blocks.mtW0 hds W)))
+        (∫ ξ, Blocks.f1v (ds := ds) df N kk η ys act act' (Blocks.joint (Blocks.mtMomLim hds df N kk act) (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))
+          ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) ∧
+      ∀ e0 : Fin N, Blocks.BCvP (Blocks.mtSpec ds df N hds) (fun m W => (∑ j, Blocks.selInd kk
+          (Blocks.mxRB (Blocks.mtX hds W) (Blocks.mxStep kk η ys act act' (Blocks.mtX hds W) (Blocks.mtW0 hds W)) j) e0) / m)
+        (∫ ξ, Blocks.selInd kk (Blocks.r1v df N kk η ys act (Blocks.joint (Blocks.mtMomLim hds df N kk act)
+          (Blocks.blockZ (Blocks.mtSpec ds df N hds) 4 ξ))) e0 ∂(Programs.stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))))
+
+/-- The executed SGD step of the top-k MoE layer (`Blocks.mxStep`: W − η n `Blocks.mxGrad`, the backward pass with the selection held fixed) is gradient descent on the loss (f − y*)²/2 (`Blocks.lossM`). Deterministic, every width, every stream x and weights W: if no two logits of a group tie and act has derivative act' at every executed pre-activation, then for every direction D in (R, W_up, W_down), d/dt loss(W + t D) at t = 0 is ⟨mxGrad, D⟩ (`Blocks.mxStep_grad`; the selection is locally constant near a tie-free point, `Blocks.topSet_eventually`, and the softmax over a fixed set differentiates to `jacN`, `Blocks.normGate_hasDerivAt`). Almost surely under the dense Gaussian law of `Blocks.mtSpec`, at every width m > 0, no two step-0 logits of a group tie and no pre-activation is 0 (`Blocks.mt_tie_null`, `Blocks.mt_preact_null`: each is the zero set of a function affine in one router / W_up entry with slope ∝ x_0, and x_0 ≠ 0 a.s.), so for an activation differentiable away from 0 (ReLU, GELU, SiLU, tanh) the executed step is gradient descent for almost every initialisation (`Blocks.moe_step_grad_ae`).
+    Used by: the executed top-k MoE step of `block_moe_train_exec` is gradient descent on the loss (almost surely), so the limit is the limit of real SGD, not of a surrogate update. -/
+def block_moe_train_grad_identity : Prop :=
+  (∀ {m ds df N : ℕ} (kk : ℕ) (η ys : ℝ) (act act' : ℝ → ℝ) (x : Fin (m * ds) → ℝ) (W : Blocks.MW m ds df N),
+    Blocks.mxStep kk η ys act act' x W
+      = ⟨fun a i => W.R a i - η * ((m * ds : ℕ) : ℝ) * (Blocks.mxGrad kk ys act act' x W).R a i,
+         fun a i => W.U a i - η * ((m * ds : ℕ) : ℝ) * (Blocks.mxGrad kk ys act act' x W).U a i,
+         fun i q => W.W i q - η * ((m * ds : ℕ) : ℝ) * (Blocks.mxGrad kk ys act act' x W).W i q⟩) ∧
+  (∀ {m ds df N : ℕ} (kk : ℕ) (ys : ℝ) (act act' : ℝ → ℝ) (x : Fin (m * ds) → ℝ) (W D : Blocks.MW m ds df N),
+    (∀ j e e', e ≠ e' → Blocks.mxRB x W j e ≠ Blocks.mxRB x W j e') →
+    (∀ q, HasDerivAt act (act' (Blocks.mxU x W q)) (Blocks.mxU x W q)) →
+    HasDerivAt (fun t => Blocks.lossM kk ys act x (W.line D t)) ((Blocks.mxGrad kk ys act act' x W).dot D) 0) ∧
+  (∀ {ds df N : ℕ} (hds : 0 < ds) {m : ℕ} (kk : ℕ) (ys : ℝ) (act act' : ℝ → ℝ), 0 < m →
+    (∀ u, u ≠ 0 → HasDerivAt act (act' u) u) →
+    ∀ᵐ W ∂(Blocks.denseLaw (Blocks.mtSpec ds df N hds) m), ∀ D : Blocks.MW m ds df N,
+      HasDerivAt (fun t => Blocks.lossM kk ys act (Blocks.mtX hds W) ((Blocks.mtW0 hds W).line D t))
+        ((Blocks.mxGrad kk ys act act' (Blocks.mtX hds W) (Blocks.mtW0 hds W)).dot D) 0)
 
 end TensorEngine

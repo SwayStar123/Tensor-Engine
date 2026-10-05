@@ -194,12 +194,12 @@ lemma jmix_sel (k : ℕ) (r : Fin N → ℝ) (e' e : Fin N) :
     jmix (selInd k r) r e' e = jacN (topSet k r) e' e r := sum_chiA_sel k r _
 
 /-- The selection part and the variable part of x = (s, v). -/
-def xs {d : ℕ} (x : Fin (N + d) → ℝ) : Fin N → ℝ := fun a => x (Fin.castAdd d a)
+def mxs {d : ℕ} (x : Fin (N + d) → ℝ) : Fin N → ℝ := fun a => x (Fin.castAdd d a)
 def xv {d : ℕ} (x : Fin (N + d) → ℝ) : Fin d → ℝ := fun i => x (Fin.natAdd N i)
 
-@[simp] lemma xs_append {d : ℕ} (s : Fin N → ℝ) (v : Fin d → ℝ) : xs (Fin.append s v) = s := by
+@[simp] lemma mxs_append {d : ℕ} (s : Fin N → ℝ) (v : Fin d → ℝ) : mxs (Fin.append s v) = s := by
   funext a
-  simp [xs]
+  simp [mxs]
 
 @[simp] lemma xv_append {d : ℕ} (s : Fin N → ℝ) (v : Fin d → ℝ) : xv (Fin.append s v) = v := by
   funext a
@@ -208,15 +208,15 @@ def xv {d : ℕ} (x : Fin (N + d) → ℝ) : Fin d → ℝ := fun i => x (Fin.na
 variable (N)
 
 def r1G (x : Fin (N + (2 + 4 * D)) → ℝ) (e : Fin N) : ℝ :=
-  r0v N (xv x) e - dFv η ys (xv x) * ∑ e' : Fin N, jmix (xs x) (r0v N (xv x)) e' e * wv df N act (xv x) e'
+  r0v N (xv x) e - dFv η ys (xv x) * ∑ e' : Fin N, jmix (mxs x) (r0v N (xv x)) e' e * wv df N act (xv x) e'
 
 def u1G (x : Fin (N + (2 + 4 * D)) → ℝ) (e : Fin N) (c : Fin df) : ℝ :=
-  jr (xv x) 2 (hc df N e c) - dFv η ys (xv x) * (jr (xv x) 3 (hc df N e c) * gmix (xs x) (r0v N (xv x)) e
+  jr (xv x) 2 (hc df N e c) - dFv η ys (xv x) * (jr (xv x) 3 (hc df N e c) * gmix (mxs x) (r0v N (xv x)) e
     * act' (jr (xv x) 2 (hc df N e c)))
 
 def a1G (x : Fin (N + (2 + 4 * D)) → ℝ) (e : Fin N) (c : Fin df) : ℝ :=
   jr (xv x) 3 (hc df N e c) - η * (jm (xv x) 1 - ys) * ((ds : ℝ) / (N * df))
-    * (gmix (xs x) (r0v N (xv x)) e * act (jr (xv x) 2 (hc df N e c)))
+    * (gmix (mxs x) (r0v N (xv x)) e * act (jr (xv x) 2 (hc df N e c)))
 
 /-- The step-0 selection indicators. -/
 def s0E (e : Fin N) : PExpr (2 + 4 * D) := selPE kk (fun a => fnE (fun v => jr v 1 a)) e
@@ -236,17 +236,17 @@ lemma s0E_vec (v : Fin (2 + 4 * D) → ℝ) : (fun a => (s0E (D := D) N kk a).ev
 
 lemma eval_r1E (e : Fin N) (v : Fin (2 + 4 * D) → ℝ) : (r1E df N kk η ys act e).eval v = r1v df N kk η ys act v e := by
   rw [r1E, eval_mixE, s0E_vec]
-  simp only [r1G, xs_append, xv_append, r1v, j0v, jmix_sel]
+  simp only [r1G, mxs_append, xv_append, r1v, j0v, jmix_sel]
 
 lemma eval_u1E (e : Fin N) (c : Fin df) (v : Fin (2 + 4 * D) → ℝ) :
     (u1E df N kk η ys act' e c).eval v = u1v df N kk η ys act' v e c := by
   rw [u1E, eval_mixE, s0E_vec]
-  simp only [u1G, xs_append, xv_append, u1v, g0v, gmix_sel]
+  simp only [u1G, mxs_append, xv_append, u1v, g0v, gmix_sel]
 
 lemma eval_a1E (e : Fin N) (c : Fin df) (v : Fin (2 + 4 * D) → ℝ) :
     (a1E (ds := ds) df N kk η ys act e c).eval v = a1v (ds := ds) df N kk η ys act v e c := by
   rw [a1E, eval_mixE, s0E_vec]
-  simp only [a1G, xs_append, xv_append, a1v, g0v, gmix_sel]
+  simp only [a1G, mxs_append, xv_append, a1v, g0v, gmix_sel]
 
 lemma eval_g1E (e : Fin N) (v : Fin (2 + 4 * D) → ℝ) : (g1E df N kk η ys act e).eval v = g1v df N kk η ys act v e := by
   rw [g1E, eval_gatePE]
@@ -270,22 +270,22 @@ lemma plx_jr_xv (t c : ℕ) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => jr (
 
 lemma plx_jm_xv (i : Fin 2) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => jm (xv x) i) := PLx.coord _
 
-lemma plx_chiA_xs (A : Finset (Fin N)) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => chiA A (xs x)) := by
-  unfold chiA xs
+lemma plx_chiA_mxs (A : Finset (Fin N)) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => chiA A (mxs x)) := by
+  unfold chiA mxs
   exact (PLx.prod _ fun a _ => PLx.coord _).mul (PLx.prod _ fun a _ => PLx.one_sub_coord _)
 
 lemma plx_r0_xv (F : (Fin N → ℝ) → ℝ) (hF : PLx F) :
     PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => F (r0v N (xv x))) :=
   PLx.comp_pl hF fun j => plx_jr_xv 1 j
 
-lemma plx_gmix_xv (e : Fin N) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => gmix (xs x) (r0v N (xv x)) e) := by
+lemma plx_gmix_xv (e : Fin N) : PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => gmix (mxs x) (r0v N (xv x)) e) := by
   unfold gmix
-  exact PLx.sum _ fun A _ => (plx_chiA_xs A).mul (plx_r0_xv _ (plx_normGate_exp A e))
+  exact PLx.sum _ fun A _ => (plx_chiA_mxs A).mul (plx_r0_xv _ (plx_normGate_exp A e))
 
 lemma plx_jmix_xv (e' e : Fin N) :
-    PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => jmix (xs x) (r0v N (xv x)) e' e) := by
+    PLx (fun x : Fin (N + (2 + 4 * D)) → ℝ => jmix (mxs x) (r0v N (xv x)) e' e) := by
   unfold jmix
-  exact PLx.sum _ fun A _ => (plx_chiA_xs A).mul (plx_r0_xv _ (plx_jacN A e' e))
+  exact PLx.sum _ fun A _ => (plx_chiA_mxs A).mul (plx_r0_xv _ (plx_jacN A e' e))
 
 variable {act act'} {Ca Cd : ℝ} (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|)
   (hCd : 0 ≤ Cd) (hd : ∀ x y, |act' x - act' y| ≤ Cd * |x - y|)
@@ -335,13 +335,13 @@ def f0v (v : Fin (2 + 4 * D) → ℝ) : ℝ :=
 
 def f0G (x : Fin (N + (2 + 4 * D)) → ℝ) : ℝ :=
   (1 / (ds : ℝ)) * ∑ e : Fin N, ∑ c : Fin df,
-    jr (xv x) 3 (hc df N e c) * gmix (xs x) (r0v N (xv x)) e * act (jr (xv x) 2 (hc df N e c))
+    jr (xv x) 3 (hc df N e c) * gmix (mxs x) (r0v N (xv x)) e * act (jr (xv x) 2 (hc df N e c))
 
 def f0E : PExpr (2 + 4 * D) := mixE (f0G (ds := ds) df N act) (s0E N kk)
 
 lemma eval_f0E (v : Fin (2 + 4 * D) → ℝ) : (f0E (ds := ds) df N kk act).eval v = f0v (ds := ds) df N kk act v := by
   rw [f0E, eval_mixE, s0E_vec]
-  simp only [f0G, xs_append, xv_append, f0v, g0v, gmix_sel]
+  simp only [f0G, mxs_append, xv_append, f0v, g0v, gmix_sel]
 
 /-- The arguments of the step-1 output: a1 (flat), g1, u1 (flat). -/
 def f1Args : Fin ((N * df + N) + N * df) → PExpr (2 + 4 * D) :=

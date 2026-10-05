@@ -43,6 +43,9 @@ namespace TensorEngine
 #print axioms block_moe_shared_router_identity_holds
 #print axioms block_moe_expert_witness_identity_holds
 #print axioms block_master_stat_piecewise_identity_holds
+#print axioms block_moe_train_step_identity_holds
+#print axioms block_moe_train_exec_identity_holds
+#print axioms block_moe_train_grad_identity_holds
 #print axioms Blocks.emb_eq_dense
 #print axioms Blocks.momF_asm
 #print axioms Blocks.contract_channels
@@ -204,5 +207,27 @@ namespace TensorEngine
 #print axioms Blocks.moe_expert_witness
 #print axioms Blocks.block_master_stat_pw
 #print axioms Blocks.dense_rows_law
+#print axioms Blocks.mt_r1_noTie
+#print axioms Blocks.mt_r0_noTie
+#print axioms Blocks.moe_train_f1_limit
+#print axioms Blocks.moe_train_sel_limit
+#print axioms Blocks.mt_exec_r1
+#print axioms Blocks.mt_exec_u1
+#print axioms Blocks.mt_exec_a1
+#print axioms Blocks.mt_exec_f1
+#print axioms Blocks.moe_train_exec_f1
+#print axioms Blocks.moe_train_exec_sel
+#print axioms Blocks.mx_r1
+#print axioms Blocks.mx_u1
+#print axioms Blocks.mx_a1
+#print axioms Blocks.mx_f
+#print axioms Blocks.topSet_eventually
+#print axioms Blocks.normGate_hasDerivAt
+#print axioms Blocks.adjointM
+#print axioms Blocks.mxStep_grad
+#print axioms Blocks.pi_null_of_sections
+#print axioms Blocks.mt_tie_null
+#print axioms Blocks.mt_preact_null
+#print axioms Blocks.moe_step_grad_ae
 
 end TensorEngine
