@@ -54,7 +54,10 @@ DISTINCT_STREAMS = Stated(
     "while the static gate biases are zero and the dynamic gates, alpha ~ 0.01 in mHC, are small) give the read weights "
     "the same gradient <g, x> for every stream, and a mix that feeds a normalisation has g orthogonal to its input, so "
     "(sum_s A_s) <g, x> = 0: exactly zero in the first block, and smaller by n^-1/2 (and a constant of order alpha) in the "
-    "later ones, as is the collapse weights' gradient. The exponent is therefore an upper bound at that symmetric point and "
+    "later ones, as is the collapse weights' gradient; the mixing matrix's gate (the Sinkhorn input) has an exactly zero first "
+    "update (the limit: zero at update 1, the engine's order from update 2, once the first update, which differs between "
+    "streams through the dynamic gates, has broken the symmetry). The exponent is therefore an upper bound at that "
+    "symmetric point and "
     "exact for generic streams (random static biases), where finite widths follow it (DeepSeek-V4 replica: slopes -1 at "
     "zero biases, -1/2 with random ones; tests/test_tp_primitives.py::"
     "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
