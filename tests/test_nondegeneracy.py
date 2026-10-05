@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive, derive_for, rules, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import solver_certificates as sc
 
@@ -375,3 +375,42 @@ def _attention(keys):
                                         (lambda g, k: g.norm(k, "qk_norm", over=(k.dims[-1],)), False)])
 def test_only_a_position_wide_key_shift_is_invariant(keys, null):
     assert (nd.onset(_attention(keys)).unused == ["b_k"]) is null
+
+
+# ----- copy symmetry: identical streams at the first block ---------------------------------------------------
+
+def read_graph(distinct: bool, normalised: bool = True) -> Graph:
+    """tokens -> n streams (copies of one embedding, or distinct per-stream embeddings) -> a gated read of the streams
+    (weights from a learned projection) -> optionally a normalisation -> head."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    tokens = g.input("tokens", vocab)
+    start = g.linear(tokens, (n, d), "embed") if distinct else g.expand(g.linear(tokens, d, "embed"), (n, d), "copies")
+    streams = g.stream(start, "stream", depth=Mono.of(depth=1))
+    xh = g.norm(streams, "xh", over=(n, d))
+    weights = g.act(g.linear(xh, (n,), "W_gate"), "sigmoid", name="A")
+    read = g.mix(weights, streams, n, "read")
+    out = g.norm(read, "ln") if normalised else read
+    g.loss(g.linear(out, vocab, "head"))
+    return g
+
+
+def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser():
+    """A weighted read of identical copies is (the weights' sum) x; a normalising consumer ignores that scalar, so the gate's
+    gradient is identically zero in the first block (`nd.first_block_null`, `Primitive.invariance`). Not so for streams that
+    differ, for a reader that is not scale-invariant, nor for the parameters that other consumers also use."""
+    assert nd.onset(read_graph(distinct=False)).first_block_null == {"W_gate", "xh"}      # and the norm gain that only feeds the gate
+    assert nd.onset(read_graph(distinct=True)).first_block_null == frozenset()           # the symmetry-broken control
+    assert nd.onset(read_graph(distinct=False, normalised=False)).first_block_null == frozenset()
+    assert nd.onset(mlp()).first_block_null == frozenset()                                # no copies at all
+
+
+@pytest.mark.parametrize("random_biases", [False, True])
+def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(random_biases):
+    """mHC: the read gate (A) and the mixing gate (Sinkhorn input) of the first block, whatever the static biases (they
+    differ between the streams, the copies do not): doubly-stochastic mixing of identical streams does not depend on the
+    mixing. The write gate, the head's collapse and the later blocks are live."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    on = nd.onset(conformance_graph(random_biases=random_biases))
+    assert on.first_block_null == {"W_pre", "S_pre", "W_res", "S_res"}
+    assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))

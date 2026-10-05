@@ -5,11 +5,12 @@ from .. import rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import POSITION, Primitive
+from .base import ALL, POSITION, SHIFTS, Primitive, passes
 
 
 class Bias(Primitive):
     kind = "bias"
+    equivariant = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
@@ -42,11 +43,9 @@ class Bias(Primitive):
         return ins[0]
 
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
-    def null_shifts(self, op, out):
-        return [out]                        # a shift of x is a shift of x + b of the same kind
-
-    def null_param(self, op, out):
-        return out == POSITION              # b is a shift the same at every position
+    def invariance(self, op, out, copies):
+        # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
+        return [passes(out, SHIFTS), ALL if POSITION in out else passes(out)]
 
     def forward_zero(self, op, z, pz):
         return z[0] and pz

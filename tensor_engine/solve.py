@@ -52,7 +52,7 @@ import itertools
 from contextlib import ExitStack
 from contextvars import ContextVar
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from functools import reduce
 from math import gcd
@@ -107,11 +107,23 @@ class ParamResult:
     activation: Mono     # activation multiplying the parameter in its gradient
     geometry: ParamGeometry   # its operator geometry (`param_geometry`), which an optimizer assignment reads
     structure: Structure | Beta = Structure.ALIGNED   # matrix-update structure the derivation assumed
+    # entry scale of the same gradient at init scale (`GradientScale.INIT`), for the parameters whose update grows with
+    # the gradient (`Optimizer.noise_powers`); None where it was not evaluated
+    grad_init: Mono | None = None
 
     @property
     def grad(self) -> Mono:
         """Entry scale of the gradient w.r.t. the *effective* parameter."""
         return self.grad_out + self.activation
+
+    @property
+    def grad_peak(self) -> Mono:
+        """The largest gradient entry scale of the run, training scale or init scale. A gradient that divides by an
+        activation (a normaliser) is *larger* at init, where the activation has not yet grown to its trained scale, so the
+        training scale is not always the larger one; an update that grows with the gradient is bounded by this one."""
+        if self.grad_init is None or not isinstance(self.grad, Mono):
+            return self.grad
+        return self.grad.max(self.grad_init)
 
 
 @dataclass
@@ -586,6 +598,14 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
     trained parameters run (`calculus.Transform.assumes`)."""
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
+    if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
+            optimizer.noise_powers(p, geometry[name])[0] for name, p in graph.params.items() if p.trainable):
+        # an update that grows with the gradient (SGD) is sized by the largest gradient of the run: the init-scale
+        # gradient of the same parameterization, where a normaliser divides by an activation that has not grown yet
+        at_init = _evaluate(graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT), d.evaluated_factors)
+        for name, r in d.params.items():
+            if name in at_init.params:
+                r.grad_init = at_init.params[name].grad
     used = tuple(s for name, p in graph.params.items() if p.trainable
                  for s in optimizer.transform_for(p, geometry[name]).assumes)
     d.stated = tuple(dict.fromkeys(d.stated + used))

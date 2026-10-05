@@ -510,7 +510,7 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
 # ----- sums over copies: is there a common part? (`Assumptions.copy_common`) ---------------------------------------------
 
 def copy_common(graph: Graph) -> list[str]:
-    """The output names of the sums over repeated copies in a backward pass (`Primitive.sums_copies`, e.g. ``expand``) whose
+    """The output names of the sums over repeated copies in a backward pass (`Primitive.copy_axes`, e.g. ``expand``) whose
     copies' gradients have a COMMON part, which adds coherently (claims.BROADCAST_BACKWARD_SUM: K^2 m^2 + K s^2).
 
     A copy's gradient is its consumers' backward: the downstream gradient times operands that differ per copy (independent
@@ -541,7 +541,7 @@ def copy_common(graph: Graph) -> list[str]:
 
     out = []
     for op in graph.ops:
-        if not of(op).sums_copies(op):
+        if not of(op).copy_axes(op, repeated=True):
             continue
         shared = upstream(op)
         reach, down = {op.output}, []

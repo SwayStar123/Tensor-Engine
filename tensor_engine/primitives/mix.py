@@ -23,7 +23,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import COEFFICIENT_GRADIENT, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import Primitive
+from .base import ALL, SCALE, Primitive, passes
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -83,6 +83,12 @@ class Mix(Primitive):
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the values' dims {values.dims}")
         return graph._op(Mix.kind, (weights, values), values.dims[len(over):], name, over=over, factor=scale,
                          free_axes=free_axes, keys=keys)
+
+    def invariance(self, op, out, copies):
+        """sum_i w_i x_i of values that are identical along the summed dims is (sum_i w_i) x: a change of the weights
+        rescales the output, so read up to a rescaling the weights do not matter."""
+        identical = SCALE in out and {d.name for d in op.attrs["over"]} <= set(copies[1])
+        return [ALL if identical else passes(out), passes(out)]
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):

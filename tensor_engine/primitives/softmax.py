@@ -6,7 +6,7 @@ from ..assumptions import SPREAD_ATTENTION
 from ..claims import SOFTMAX_DERIVATIVE, SOFTMAX_UNIFORM_INIT
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import KEYS, Primitive, visible_keys
+from .base import KEYS, Primitive, passes, visible_keys
 
 MASKS = ("causal", "none")      # which keys a query sees (`Graph.softmax`)
 
@@ -54,8 +54,8 @@ class Softmax(Primitive):
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
 
-    def null_shifts(self, op, out):
-        return [KEYS]                       # softmax(s + c) = softmax(s) for any c constant along the keys
+    def invariance(self, op, out, copies):
+        return [passes(out) | {KEYS}]       # softmax(s + c) = softmax(s) for any c constant along the keys
 
     def forward_zero(self, op, z, pz):
         return False                        # weights summing to 1

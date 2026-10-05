@@ -217,3 +217,30 @@ class KimiK3(nn.Module):
         for block in self.blocks:
             x = block(x)
         return self.head(self.norm(x))
+
+
+class KDALayer(nn.Module):
+    def __init__(self, d: int):
+        super().__init__()
+        self.norm, self.mixer = nn.RMSNorm(d), KDA(d)
+
+    def forward(self, x):
+        return x + self.mixer(self.norm(x))
+
+
+class KDAOnly(nn.Module):
+    """One K3 block reduced to its delta-rule layers: a plain residual stream of ``depth`` KDA layers (no MoE, no MLA).
+    The smallest graph that has K3's per-head projections, the delta rule and its head-wise RMSNorm."""
+
+    def __init__(self, width: int = 64, depth: int = 1, experts: int = 4, vocab: int = 256):
+        super().__init__()
+        self.embed = nn.Embedding(vocab, width)
+        self.layers = nn.ModuleList([KDALayer(width) for _ in range(depth)])
+        self.norm = nn.RMSNorm(width)
+        self.head = nn.Linear(width, vocab, bias=False)
+
+    def forward(self, idx):
+        x = self.embed(idx)
+        for layer in self.layers:
+            x = layer(x)
+        return self.head(self.norm(x))

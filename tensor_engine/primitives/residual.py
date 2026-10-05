@@ -13,7 +13,7 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
-from .base import POSITION, Primitive, mix
+from .base import POSITION, Primitive, mix, passes
 
 
 def _tied(op, a) -> bool:
@@ -27,6 +27,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    equivariant = True
     stream_role = "update"
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
@@ -122,10 +123,9 @@ class Residual(Primitive):
         return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
-    def null_shifts(self, op, out):
-        if _normalized(op) or out != POSITION:
-            return [None, None]
-        return [out, out]                   # s + f (b + c) = s + f b + f c
+    def invariance(self, op, out, copies):
+        shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
+        return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         if _normalized(op):

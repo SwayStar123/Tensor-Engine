@@ -6,7 +6,7 @@ import math
 from .. import rules
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import POSITION, Primitive
+from .base import POSITION, Primitive, passes
 
 
 class Reshape(Primitive):
@@ -54,8 +54,8 @@ class Reshape(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 
-    def null_shifts(self, op, out):
-        return [out if out == POSITION and not op.attrs.get("slice") else None]   # a slice may fold positions into features
+    def invariance(self, op, out, copies):
+        return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features
 
     def forward_zero(self, op, z, pz):
         return z[0]

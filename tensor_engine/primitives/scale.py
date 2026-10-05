@@ -5,11 +5,12 @@ from .. import rules
 from ..claims import GAIN_BACKWARD, GAIN_FORWARD
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from .base import POSITION, Primitive
+from .base import POSITION, Primitive, passes
 
 
 class Scale(Primitive):
     kind = "scale"
+    equivariant = True
     output_factor = True
 
     claims = ("GAIN_FORWARD", "GAIN_BACKWARD")
@@ -46,8 +47,8 @@ class Scale(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0] + ctx.factor(op)
 
-    def null_shifts(self, op, out):
-        return [out if out == POSITION else None]
+    def invariance(self, op, out, copies):
+        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0]

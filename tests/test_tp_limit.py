@@ -268,6 +268,25 @@ def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():
     d = derive_for(g, ADAM)
     rules = {k: replace(r, lr=Mono()) for k, r in parameterize(d, ADAM).items()}
     rows = compare(g, d, rules, ADAM, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256)
-    (saturated,) = [r for r in rows if r.quantity == "limit"]
+    (saturated,) = [r for r in rows if r.quantity == "limit" and r.name == "saturation"]
     assert saturated.step == 1 and saturated.verdict.startswith("LIMIT SATURATES: step 1: act")
     assert all(r.step <= 1 for r in rows if r.quantity != "update")
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_update_null_tests_run_on_the_update_sums(opt):
+    """``test_updates=True`` tests the update rules' sums (SGD's finite-rank moments, Adam's incremental totals,
+    `updates.moment`) like the tape's: more entries are tested, and on an MLP, whose update sums are strong means, the
+    engine's verdicts are unchanged."""
+    g = mlp(depth=3, act="tanh")
+    d = derive_for(g, opt, init_independent_of=("depth",))
+    rules = parameterize(d, opt)
+    tested = {}
+    for flag in (False, True):
+        model = LimitModel(g, d, rules, opt, MLP_BASE, base_lr=0.02, virtual=64, sample=256, test_updates=flag)
+        model.train(TOKENS, TARGETS, 2)
+        tested[flag] = model.resolution.tested
+    assert tested[True] > tested[False]
+    rows = compare(g, d, rules, opt, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
+                   test_updates=True)
+    assert [str(r) for r in _bad(rows)] == []

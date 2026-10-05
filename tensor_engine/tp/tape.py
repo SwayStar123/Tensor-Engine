@@ -21,7 +21,9 @@ import torch
 
 from .series import (Saturated, Scalar, Series, Term, WINDOW, base_points, bilinear as series_bilinear, odd_product,
                      par_even, par_generic, par_mul, smooth as series_smooth)
+from .nulltest import Resolution
 from ..graph import Dim, Graph
+from ..provenance import OWN
 
 
 # Orders kept below a gradient's leading one: the updates read only the leading order of a gradient (the module docstring),
@@ -35,6 +37,7 @@ class Layout:
 
     def __init__(self, graph: Graph, base: dict, virtual: int):
         self.graph, self.base, self.virtual = graph, dict(base), virtual
+        self.sources: dict[str, frozenset[str]] = {}    # parity source -> the growing dims its random entries vary along
         for d in graph.dims.values():
             w = d.size.get("width")
             if w not in (0, 1):
@@ -43,6 +46,20 @@ class Layout:
     @staticmethod
     def grows(d: Dim) -> bool:
         return d.size.get("width") == 1
+
+    def add_source(self, key: str, dims) -> None:
+        """Register a random init (a parity source, `provenance.source`) with the dims of its entries."""
+        self.sources[key] = frozenset(d.name for d in dims if isinstance(d, Dim) and self.grows(d))
+
+    def along(self, parity: dict, dims) -> dict:
+        """The part of ``parity`` that can zero a sum over the particles of ``dims``: the sources whose entries vary
+        along one of them. A source not indexed by the summed dims is one draw shared by every particle of the sum (a
+        weight of fixed size, or one indexed by other dims, e.g. a value copied along the summed dim by `expand`): a part
+        odd under it has a nonzero mean over those particles for the draw, since its flip zeroes only the mean over
+        draws. (Unregistered keys are kept.)"""
+        names = {d.name for d in dims if isinstance(d, Dim) and self.grows(d)}
+        return {k: v for k, v in parity.items()
+                if not (self.sources.get(k.removesuffix(OWN)) is not None and not self.sources[k.removesuffix(OWN)] & names)}
 
     def vsize(self, d: Dim) -> int:
         return self.base[d.name] * self.virtual if self.grows(d) else self.base[d.name]
@@ -59,6 +76,10 @@ class Layout:
                 coef *= self.base[d.name] / self.vsize(d)
                 power += 1
         return coef, power
+
+    def particles(self, dims) -> int:
+        """The number of particles a sum over these dims has: the terms of one entry of its gradient."""
+        return math.prod(self.vsize(d) for d in dims if isinstance(d, Dim))
 
     def space(self, dims) -> tuple[int, float, int]:
         """(virtual size, base size, number of growing dims) of the flattened dims."""
@@ -91,9 +112,6 @@ class _Entry:
     vjp: object
 
 
-NULL_Z = 6.0       # a sampled mean is distinguished from zero beyond this many standard errors (`Tape._split_null`): a run tests ~1e6 entries, so 4 would let ~30 false alarms through, each then multiplied by r
-
-
 def _broadcast_dims(out_axes, in_axes) -> list:
     """Dims of the output that an input was broadcast along (summed in its gradient)."""
     present = {a for a in in_axes if isinstance(a, Dim)}
@@ -101,11 +119,11 @@ def _broadcast_dims(out_axes, in_axes) -> list:
 
 
 class Tape:
-    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True):
+    def __init__(self, layout: Layout, dtype=torch.float64, fluctuations: bool = True, resolution: Resolution | None = None):
         self.layout, self.dtype, self.fluctuations = layout, dtype, fluctuations
         self.entries: list[_Entry] = []
         self.recording = True
-        self.unresolved = self.sums = 0     # LLN sums entries taken as zero-mean / all tested (`_split_null`)
+        self.resolution = resolution or Resolution()    # the null tests of the run's law-of-large-numbers sums (`_split_null`)
 
     def record(self, out: Node, inputs: list, vjp) -> Node:
         if self.recording:
@@ -150,8 +168,8 @@ class Tape:
             return gs
         out = Series()
         for e, t in gs.terms.items():
-            odd = [(c, p) for c, p in t.parts() if odd_product(p, {})]
-            even = [(c * coef, p) for c, p in t.parts() if not odd_product(p, {})]
+            odd = [(c, p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
+            even = [(c * coef, p) for c, p in t.parts() if not odd_product(self.layout.along(p, dims), {})]
             if odd:       # one Gaussian: the particles' sum of every odd part (their joint sample)
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
                 out.add_term(e + Fraction(power, 2), total * math.sqrt(coef), {})
@@ -159,7 +177,7 @@ class Tape:
                 out.add_parts(e + power, even)
         return out.prune()
 
-    def _summed_map(self, g: Series, mapfn, dims) -> Series:
+    def _summed_map(self, g: Series, mapfn, dims, name: str = "") -> Series:
         """``_summed`` of ``g`` under the linear map ``mapfn`` that sums coordinates (an unbroadcast, the transpose of a
         copy): the summed squares (``mapfn`` of the squared entries, which a map with 0/1 entries sums) give each even
         order's standard error for `_split_null`."""
@@ -168,13 +186,13 @@ class Tape:
             return g.map(mapfn)
         out = Series()
         for e, t in g.terms.items():
-            odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(p, {})]
+            odd = [(mapfn(c), p) for c, p in t.parts() if odd_product(self.layout.along(p, dims), {})]
             if odd:
                 total = sum((c for c, _ in odd[1:]), odd[0][0])
                 out.add_term(e + Fraction(power, 2), total * math.sqrt(coef), {})
             for c, p in t.parts():
-                if not odd_product(p, {}):
-                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p)
+                if not odd_product(self.layout.along(p, dims), {}):
+                    self._split_null(out, e, mapfn(c), mapfn(c * c), coef, power, p, name, self.layout.particles(dims))
         return out.prune()
 
     # ----- primitives -----------------------------------------------------------------------
@@ -188,8 +206,8 @@ class Tape:
         node = Node(out.prune(), axes, shape, name)
 
         def vjp(g: Series):
-            return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes)),
-                    self._summed_map(g, lambda c: self._unbroadcast(c, b.shape), _broadcast_dims(node.axes, b.axes))]
+            return [self._summed_map(g, lambda c: self._unbroadcast(c, a.shape), _broadcast_dims(node.axes, a.axes), a.name),
+                    self._summed_map(g, lambda c: self._unbroadcast(c, b.shape), _broadcast_dims(node.axes, b.axes), b.name)]
         return self.record(node, [a, b], vjp)
 
     def scale(self, x: Node, s: Scalar, name: str = "") -> Node:
@@ -205,7 +223,7 @@ class Tape:
 
         def vjp(g: Series):
             _, back = torch.func.vjp(fn, x.zeros(self.dtype))
-            return [self._summed_map(g, lambda c: back(c)[0], sums)]
+            return [self._summed_map(g, lambda c: back(c)[0], sums, x.name)]
         return self.record(node, [x], vjp)
 
     def detach(self, x: Node, name: str = "") -> Node:
@@ -237,7 +255,7 @@ class Tape:
         fluctuation = (Fraction(shift) + Fraction(power, 2), math.sqrt(coef)) \
             if moment and fixed_output and self.fluctuations else None
         value = series_bilinear(fn, a.value, b.value, shift=Fraction(shift) + power, rescale=coef, moment=bool(moment),
-                                fluctuation=fluctuation)
+                                fluctuation=fluctuation, along=lambda p: self.layout.along(p, moment))
         shape = tuple(fn(a.zeros(self.dtype), b.zeros(self.dtype)).shape)
         node = Node(value, axes, shape, name)
 
@@ -267,31 +285,32 @@ class Tape:
         of r per dim); with an odd one (exactly zero mean in the limit: the output gradient and the other operand are
         independent mean-zero programs) its CLT fluctuation sqrt(n) x rms, a random variable of the limit (the particles'
         sum scaled by sqrt(base / V) is the same Gaussian in law)."""
-        coef, power = self.layout.sum_factor(_broadcast_dims(node.axes, inp.axes))
+        summed = _broadcast_dims(node.axes, inp.axes)
+        coef, power = self.layout.sum_factor(summed)
         parity = par_mul(par_g, par_other)
         if power == 0:
             out.add_term(exponent, array, parity)
-        elif odd_product(par_g, par_other):
+        elif odd_product(self.layout.along(parity, summed), {}):
             out.add_term(exponent + Fraction(power, 2), array * math.sqrt(coef), {})
         else:
-            self._split_null(out, exponent, array, second, coef, power, parity)
+            self._split_null(out, exponent, array, second, coef, power, parity, inp.name,
+                             self.layout.particles(_broadcast_dims(node.axes, inp.axes)))
 
     def _split_null(self, out: Series, exponent, array: torch.Tensor, second: torch.Tensor | None, coef: float,
-                    power: int, parity: dict) -> None:
+                    power: int, parity: dict, name: str = "", terms: int = 0) -> None:
         """A law-of-large-numbers sum (base * mean, r^power) whose mean parity cannot prove zero. Its sample mean over the
         V particles has standard error sqrt(second) (the sum of squares: the sum of V terms of zero mean has exactly that
-        spread), so an entry within `NULL_Z` standard errors of zero is *not resolved from a zero-mean sum* at this particle
-        count; the Monte Carlo residue of such a sum, scaled by r^power, would otherwise be read as a growing term of the
+        spread), so an entry within the threshold z (`nulltest.threshold`) standard errors of zero is *not resolved from a zero-mean
+        sum* at this particle count; the Monte Carlo residue of such a sum, scaled by r^power, would otherwise be read as a growing term of the
         limit (a mean exactly zero by an independence parity cannot see, e.g. a gradient against the activation it
         is a function of, E[g x] = sigma^2 E[g'] = O(1/n) by Stein's lemma). Those entries are taken as zero-mean sums,
-        their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`LimitModel.resolved`). Entries
-        beyond it are the law of large numbers. ``second`` None: no test (every entry is the LLN)."""
+        their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`nulltest`: the threshold is
+        derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of ``terms`` particles).
+        Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the LLN)."""
         if second is None:
             out.add_term(exponent + power, array * coef, parity)
             return
-        resolved = array.abs() >= NULL_Z * second.clamp_min(0).sqrt()
-        self.unresolved += int((~resolved).sum())
-        self.sums += resolved.numel()
+        resolved = self.resolution.resolved(name, array, second, terms)
         if bool(resolved.any()):
             out.add_term(exponent + power, array * resolved * coef, parity)
         if not bool(resolved.all()):

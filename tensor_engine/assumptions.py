@@ -307,7 +307,7 @@ class Assumptions:
         coincide and their inputs are near-identical, so the L branch outputs, the propagated and rotated changes, and the
         tied weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
         derived per stream from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
-    copy_common: output names of the sums over copies in a backward pass (`Primitive.sums_copies`: ``expand``'s gradient
+    copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
         summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
         updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
         coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero

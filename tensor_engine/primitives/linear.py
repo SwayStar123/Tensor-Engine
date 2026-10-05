@@ -10,7 +10,7 @@ from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_IN
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import POSITION, Primitive, base_std, weight_std
+from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
 def read_fans(op) -> tuple:
@@ -29,6 +29,7 @@ def summed_side(op) -> tuple:
 
 class Linear(Primitive):
     kind = "linear"
+    equivariant = True
     output_factor = True
     applies_matrix = True
 
@@ -143,8 +144,9 @@ class Linear(Primitive):
         return ()                           # a new coordinate space
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
-    def null_shifts(self, op, out):
-        return [out if out == POSITION else None]                  # W (x + c) = W x + W c: a position-wide shift stays one
+    def invariance(self, op, out, copies):
+        # W (x + c) = W x + W c: a position-wide shift stays one
+        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0] or pz
