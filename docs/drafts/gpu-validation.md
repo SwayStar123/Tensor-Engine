@@ -231,11 +231,15 @@ mean over blocks, mean ± sd over seeds:
   gives L^0 for the published arm (flat, measured +0.02) and the branch's L^-1 under the engine's rules (measured -0.97 to
   -1.11). The bound is not attained here; the engine's exponent reading treats it as two-sided. The streams also start as
   copies with equal write vectors (C = 2 sigmoid(~0) = 1), so the deviation is O(1e-3) of the stream at init.
-- **What would decide it:** an identity-like static bias (P ~ I, no contraction on the deviation) should make the published
-  arm's deviation grow as L^1/2 as the claim reads. Not run. The research note already flags that the released checkpoint's
-  base_res (uniform vs identity-like) decides which regime DeepSeek is in. Candidate engine change (for the cloud side, not
-  done here): the mixing's contraction on the deviation subspace (its spectral gap at init) as a structural input to the
-  `hyper_stream_deviation` reading, instead of the worst case.
+- **Identity-like static mixing (run, `--base-res-diag 4`: base_res = 4 I, so B ~ 0.95 I at init; same grid, 3 seeds):**
+  published arm at step 300: mixX_own **+0.42 ± 0.29** (uniform mixing: -0.11 ± 0.02; predicted +1/2), mixX_own / d_br_own
+  +0.25 ± 0.29; at step 10 still -0.07 ± 0.15. Engine arm at step 300: mixX_own / d_br_own -0.17 ± 0.18 (predicted 0; uniform
+  mixing: -0.67). So **the predicted growth appears only in the identity-like regime, and only after ~100+ steps**. But it
+  does not come the way the claim says: the deviation stays flat (dev(t) +0.01 ± 0.13 at step 300; +0.20 at init) and the growth
+  is in the mixing's own update dB_own (+0.25 ± 0.31, predicted 0). Seed spread is large (±0.3) at L <= 32. Which regime
+  DeepSeek is in depends on the released checkpoint's base_res (the research note's open check). Candidate engine change (cloud
+  side, not done here): the mixing's contraction on the deviation subspace as a structural input to the
+  `hyper_stream_deviation` reading, instead of its worst case.
 - The published arm's total stream change grows as L^+0.6 → +1.0 (d_out_tot), the missing L^-1 branch factor (CompleteP's
   point), as expected.
 
