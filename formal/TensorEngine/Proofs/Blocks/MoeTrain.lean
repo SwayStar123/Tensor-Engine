@@ -465,4 +465,104 @@ lemma mt_r0_noTie (μv : Fin 2 → ℝ) :
     Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
   nlinarith
 
+/-- The joint vector with zero moments, as expressions of the flat block rows. -/
+def jtf : Fin (2 + 4 * D) → PExpr (4 * D) := Fin.addCases (fun _ => zeroE) (fun q => PExpr.var q)
+
+lemma eval_jtf (r : Fin 4 → Fin D → ℝ) : (fun i => (jtf (D := D) i).eval (flatB r)) = joint 0 r := by
+  funext i
+  refine Fin.addCases (fun j => ?_) (fun q => ?_) i
+  · simp only [jtf, Fin.addCases_left, joint_castAdd]
+    rfl
+  · simp only [jtf, Fin.addCases_right, joint, Fin.append_right]
+    rfl
+
+lemma wf_jtf (i : Fin (2 + 4 * D)) : (jtf (D := D) i).WF := by
+  refine Fin.addCases (fun j => ?_) (fun q => ?_) i
+  · simp only [jtf, Fin.addCases_left]
+    exact wf_zeroE
+  · simp only [jtf, Fin.addCases_right]
+    trivial
+
+lemma noKink_jtf {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (u : Ω → Fin (4 * D) → ℝ) (i : Fin (2 + 4 * D)) :
+    (jtf (D := D) i).NoKinkAtom μ u := by
+  refine Fin.addCases (fun j => ?_) (fun q => ?_) i
+  · simp only [jtf, Fin.addCases_left]
+    exact noKink_zeroE _ _
+  · simp only [jtf, Fin.addCases_right]
+    trivial
+
+/-- **Moment-free statistics of the base rows** (expressions of the joint vector at zero moments): the block average
+    converges to its limit. -/
+lemma mt_flat_limit (F : PExpr (2 + 4 * (ds + N * df + N))) (hF : F.WF)
+    (hk : F.NoKinkAtom (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => joint 0 (blockZ (mtSpec ds df N hds) 4 ξ))) :
+    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, F.eval (joint 0 (bvars (mtSpec ds df N hds) m W 4 j))) / m)
+      (∫ ξ, F.eval (joint 0 (blockZ (mtSpec ds df N hds) 4 ξ))
+        ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) := by
+  intro ε hε
+  have hfk : (psubst F jtf).NoKinkAtom (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => flatB (blockZ (mtSpec ds df N hds) 4 ξ)) := by
+    refine noKink_psubst _ _ _ (noKink_jtf _ _) F ?_
+    convert hk using 2 with ξ
+    exact eval_jtf _
+  have h := block_master_pw _ (mtPW hds) 4 (mt_rankStable hds) (mt_kinks hds 4) (psubst F jtf)
+    (wf_psubst _ wf_jtf F hF) hfk ε hε
+  simp only [eval_psubst, eval_jtf] at h
+  exact h
+
+/-- c_x = (1/ds) Σ_b x_b², a moment-free expression. -/
+def cxE : PExpr (2 + 4 * D) := fnE (fun v => (1 / (ds : ℝ)) * ∑ b : Fin ds, jr v 0 b * jr v 0 b)
+
+lemma wf_cxE : (cxE (D := D) (ds := ds)).WF :=
+  wf_fnE ((PLx.const _).mul (PLx.sum _ fun _ _ => (plx_jr _ _).mul (plx_jr _ _)))
+
+/-- The executed moments (c_x, f0) as functions of the block rows. -/
+def mtMom (m : ℕ) (G : Fin m → Fin 4 → Fin (ds + N * df + N) → ℝ) : Fin 2 → ℝ :=
+  ![(∑ j, (cxE (ds := ds)).eval (joint 0 (G j))) / m, (∑ j, (f0E (ds := ds) df N kk act).eval (joint 0 (G j))) / m]
+
+/-- The limit moments. -/
+def mtMomLim : Fin 2 → ℝ :=
+  ![∫ ξ, (cxE (ds := ds)).eval (joint 0 (blockZ (mtSpec ds df N hds) 4 ξ))
+      ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))),
+    ∫ ξ, (f0E (ds := ds) df N kk act).eval (joint 0 (blockZ (mtSpec ds df N hds) 4 ξ))
+      ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))]
+
+include hCa ha in
+lemma mtMom_bcvp (i : Fin 2) :
+    BCvP (mtSpec ds df N hds) (fun m W => mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4) i)
+      ((mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act)) i) := by
+  fin_cases i
+  · exact mt_flat_limit (hds := hds) (df := df) (N := N) _ wf_cxE (noKink_fnE _ _ _)
+  · exact mt_flat_limit (hds := hds) (df := df) (N := N) _ (wf_f0E df kk hCa ha) (noKink_f0E df kk (mt_r0_noTie (hds := hds) (df := df) (N := N) 0))
+
+include hCa ha in
+lemma measurable_mtMom (m : ℕ) :
+    Measurable (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m) := by
+  have hj : ∀ (F : PExpr (2 + 4 * (ds + N * df + N))), F.WF →
+      Measurable fun G : Fin m → Fin 4 → Fin (ds + N * df + N) → ℝ => (∑ j, F.eval (joint 0 (G j))) / m := by
+    intro F hF
+    refine (Finset.measurable_sum _ fun j _ => ?_).div_const _
+    exact (PExpr.measurable_eval F hF).comp (measurable_joint.comp (measurable_const.prodMk (measurable_pi_apply j)))
+  refine measurable_pi_iff.2 fun i => ?_
+  fin_cases i
+  · exact hj _ wf_cxE
+  · exact hj _ (wf_f0E df kk hCa ha)
+
+include hCa ha hCd hd in
+/-- **The step-1 output converges** (the trained limit at the block-local level), given no ties between the limit
+    step-1 logits. -/
+theorem mt_f1_limit
+    (h1 : R1NoTie (N := N) (act := act) df kk η ys (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => joint ((mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act))) (blockZ (mtSpec ds df N hds) 4 ξ))) :
+    BCvP (mtSpec ds df N hds) (fun m W => (∑ j, f1v (ds := ds) df N kk η ys act act'
+        (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m W 4)) (bvars (mtSpec ds df N hds) m W 4 j))) / m)
+      (∫ ξ, f1v (ds := ds) df N kk η ys act act' (joint ((mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act))) (blockZ (mtSpec ds df N hds) 4 ξ))
+        ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))) := by
+  have h := block_master_stat_pw _ (mtPW hds) 4 2 (mt_rankStable hds) (mt_kinks hds 4)
+    (f1E (ds := ds) df N kk η ys act act') (wf_f1E df kk η ys hCa ha hCd hd) ((mtMomLim (hds := hds) (df := df) (N := N) (kk := kk) (act := act)))
+    (noKink_f1E df kk η ys (mt_r0_noTie (hds := hds) (df := df) (N := N) _) h1) (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act)) (measurable_mtMom (ds := ds) (df := df) (N := N) (kk := kk) act hCa ha)
+    (mtMom_bcvp (hds := hds) (df := df) (N := N) (kk := kk) act hCa ha)
+  simp only [eval_f1E] at h
+  exact h
+
 end TensorEngine.Blocks
