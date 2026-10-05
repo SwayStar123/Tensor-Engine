@@ -120,6 +120,11 @@ The anytime recipe runs in two phases:
 2. The engine's duration rules rendered for an open-ended run (η ∝ t^-½), plus a polynomial weight average
    used for evaluation.
 
+`EngineOptimizer.state_dict()` also carries the lr-free state (step count, DoG's angle, the anytime switch, windows,
+averages), so a resumed run continues exactly; load it into an optimizer built the same way. Pass
+`base_weight_decay=` to `param_groups` to give each group the engine's weight-decay rule; free groups decay as
+`θ ← θ (1 − lr·wd)` (as `torch.optim.AdamW`), and a sphere group refuses a nonzero decay (its radius replaces it).
+
 ### Structural probes
 
 `tensor_engine.probes` measures the structural inputs the theory takes as assumptions (gradient noise scale, `P_eff`,

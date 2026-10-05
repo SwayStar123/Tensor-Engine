@@ -6,6 +6,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **Optimizer executor fixes (2026-10-05, review).** `EngineOptimizer.state_dict` / `load_state_dict` carry the lr-free
+  and anytime state (resume equivalence tests, fixed lr / lr-free / anytime before and after the switch); the anytime
+  average is retracted per row / column to the step's radii, not by the whole tensor's norm; group `weight_decay` is
+  executed on free groups (theta <- theta (1 - lr wd), AdamW's convention, `param_groups(base_weight_decay=)` renders the
+  rules) and refused on spheres; SOAP's second-moment convention at a basis refresh is documented as a stated
+  approximation and pinned by a test. The null's sampled correlation maps are a process cache and re-measured after a
+  restart (statistics agree to a fraction of their sd, the trajectory and switch are exact in the tests).
 - **P0.9 Maintenance pass (2026-10-04).** Faster, leaner, no dead code, losing nothing: the behaviour dump stays
   byte-identical except for the removed features (their golden blocks are the only diff), no test assertion or Lean
   theorem is lost. Totals against master 966e6f8 (same machine, back to back):
