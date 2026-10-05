@@ -83,14 +83,14 @@ def test_shortconv_limit():
 
 def test_hyper_residual_limit():
     """mHC: copies of the embedding in n streams, a sigmoid read, a sigmoid write and a Sinkhorn mixing per block, the
-    streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together. The static gate
-    biases are random (generic streams): with zero biases the streams stay identical copies, the gates' gradients vanish
-    to leading order and a finite float32 Adam step normalises their rounding noise into full-size updates
-    (`test_identical_stream_copies_give_the_gates_no_gradient`)."""
+    streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together. With zero static
+    biases the streams stay identical copies and the first block's gates have an exactly zero gradient
+    (`test_identical_stream_copies_give_the_first_read_gate_no_gradient`); Adam would normalise the finite network's rounding
+    noise there into full steps, so both sides run with a damping of 1e-6 (far above rounding, far below the gradients)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    cmp = limit_vs_finite(conformance_graph(random_biases=True), ADAM, base, tokens, targets, 2, base_depth={"stream": 2},
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
 
