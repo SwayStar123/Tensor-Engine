@@ -426,4 +426,43 @@ lemma noKink_f1E (h0 : R0NoTie (N := N) μ u) (h1 : R1NoTie (N := N) (act := act
 
 end Kinks
 
+/-! ### The limit of the base program: step-0 logits without ties, the moments -/
+
+variable (N act)
+
+lemma mt_bell_router (e : Fin (ds + N * df + N)) (he : (e : ℕ) < N) :
+    bell (mtSpec ds df N hds) (1 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * e) ≠ 0 := by
+  have hb := bell_router (mtSpec ds df N hds) Nat.one_pos rfl rfl (fun _ _ _ => rfl) rfl
+    (by simp [mtSpec, moeMat, mgDI]) (by simp [mtSpec, moeMat, mgDO]; exact hds) (fun _ _ _ => rfl) rfl
+    (by simp [mtSpec, moeMat, mgDI]; exact hds) e (by simp [mtSpec, moeMat, mgDO]; exact he)
+  simp only [zero_add] at hb
+  rw [hb]
+  have : (0 : ℝ) < 1 / ((mtSpec ds df N hds).dI ((mtSpec ds df N hds).mat 1) : ℝ) := by
+    simp [mtSpec, moeMat, mgDI]
+    exact hds
+  exact (Real.sqrt_pos.2 this).ne'
+
+lemma mt_rdc_blockZ (ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ) (t : Fin 4) (c : Fin (ds + N * df + N)) :
+    rdc (blockZ (mtSpec ds df N hds) 4 ξ) t c = asmRow (ds + N * df + N) (diagRow (bell (mtSpec ds df N hds)) ξ) t c := by
+  unfold rdc
+  rw [dif_pos t.isLt, dif_pos c.isLt, blockZ_singleUse (mt_singleUse hds) (mt_psi hds)]
+
+/-- **No ties between the limit step-0 logits** (at any moment vector: r0 does not read the moments). -/
+lemma mt_r0_noTie (μv : Fin 2 → ℝ) :
+    R0NoTie (N := N) (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) := by
+  intro e e' hne
+  have hN : N ≤ ds + N * df + N := by omega
+  simp only [jr_joint]
+  have e1 : ∀ ξ (a : Fin N), rdc (blockZ (mtSpec ds df N hds) 4 ξ) 1 a
+      = asmRow (ds + N * df + N) (diagRow (bell (mtSpec ds df N hds)) ξ) 1 ⟨a, by omega⟩ := fun ξ a =>
+    mt_rdc_blockZ (hds := hds) (df := df) (N := N) ξ ⟨1, by norm_num⟩ ⟨a, by omega⟩
+  simp only [e1]
+  refine diag_noTie _ 1 _ _ (fun h' => hne (Fin.ext (by simpa using congrArg Fin.val h'))) ?_
+    (mt_bell_router (hds := hds) (df := df) (N := N) ⟨e', by omega⟩ e'.isLt)
+  have := e'.isLt
+  have h2 : (ds + N * df + N) * (e' : ℕ) < (ds + N * df + N) * (ds + N * df + N) :=
+    Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
+  nlinarith
+
 end TensorEngine.Blocks
