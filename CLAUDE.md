@@ -105,7 +105,10 @@ run, sweep or fitted constant to produce a rule.
 
 ## Subagents
 
-- **Workers run on Sonnet whenever their output is verifiable**, e.g. by tests, a Lean build with the
+- **Codex writes the code whenever it can.** Implementation and fixes go to Codex Cloud first (`codex cloud exec`, model
+  gpt-6.1-sol), then local `codex exec`, and only then to a Claude worker. Claude subagents review Codex's diffs, verify
+  findings, lead, and do work that needs this machine (the GPU, the Windows execution golden).
+- **Claude workers run on Sonnet whenever their output is verifiable**, e.g. by tests, a Lean build with the
   axiom scan, a differential or conformance check, a measured coordinate check, or a reviewer reading a
   diff. That covers nearly all implementation, proof, debugging and review work. Benchmarked on this
   repo: Sonnet 5.5 matched Opus 5.5 on code review, Lean proofs and bug fixing.
