@@ -211,16 +211,19 @@ class LimitModel:
     ``base``: base size per dim (sizes are base * r^width_exponent, as `Shape`); ``base_depth``: blocks per
     stream; ``ratios``: other axes' ratios (depth, ...), width is the limit's variable. ``virtual``:
     particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
-    entrywise updates; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
+    entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
+    (`nulltest`; False reads them all as laws of large numbers: the sums of an update are weak means of sign-like or
+    low-rank factors, which the test's resolution floor at few particles reads as zero); ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
     mean-field network, every mask replaced by its mean)."""
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
-                 dtype=torch.float64, fluctuations: bool = True, training: bool = True):
+                 dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = True):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
+        self.update_resolution = self.resolution if test_updates else None
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
         self.base_depth = dict(base_depth or {})
         self.dtype, self.sample = dtype, sample
@@ -303,9 +306,9 @@ class LimitModel:
                 scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
             if group and not stacked:
                 return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
-                                     self.sample, self.resolution)
+                                     self.sample, self.update_resolution)
             matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample,
-                                 self.resolution)
+                                 self.update_resolution)
             if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
                 matrix.members = math.prod(self.layout.vsize(d) for d in group)
             return matrix
