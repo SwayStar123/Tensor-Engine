@@ -87,6 +87,7 @@ def test_the_engine_functions_read_the_claims_they_apply():
     assert "step_constants.chi_mean" in found["step_norm_mean"]
     assert any(label.startswith("primitives.softmax") for label in found["softmax_backward_second_moment"])
     assert "step_constants._rank_cap_constants" in found["muon_rank_cap"]
+    assert "step_constants.shared_factor" in found["step_function_space_coherent"]
 
 
 # ----- step_gaussian_atoms ------------------------------------------------------------------------------------------------
