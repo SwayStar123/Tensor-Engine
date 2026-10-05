@@ -1463,6 +1463,10 @@ def QK_CLIP : Claim :=
 def RANK_ONE_FROBENIUS : Claim :=
   { name := "rank_one_frobenius", terms := [[("entry", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("fan_out", (1 / 2 : Rat))]], constants := [] }
 
+/-- `readout_coherence` -/
+def READOUT_COHERENCE : Claim :=
+  { name := "readout_coherence", terms := [], constants := [] }
+
 /-- `relu_shift_tail_lower` -/
 def RELU_SHIFT_TAIL_LOWER : Claim :=
   { name := "relu_shift_tail_lower", terms := [], constants := [] }
