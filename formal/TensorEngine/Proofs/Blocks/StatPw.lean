@@ -175,8 +175,6 @@ theorem block_master_stat_pw (P : BlockPW S) (K N : ℕ)
   intro ε hε
   refine (hlln ε hε).congr fun m => ?_
   rw [dense_rows_law hX _ (hmeasH m)]
-  congr 1
-  ext E
-  simp only [Set.mem_setOf_eq]
+  rfl
 
 end TensorEngine.Blocks
