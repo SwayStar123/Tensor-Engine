@@ -17,10 +17,55 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
+class FunctionalNorms(nn.Module):
+    def __init__(self, width, p=2, weighted=False):
+        super().__init__()
+        self.fc = nn.Linear(8, width)
+        self.weight = nn.Parameter(torch.ones(width)) if weighted else None
+        self.p = p
+
+    def forward(self, x):
+        x = self.fc(x)
+        return F.rms_norm(F.normalize(x, p=self.p, dim=-1), (x.shape[-1],), self.weight, eps=1e-5)
+
+
+class ParameterMath(nn.Module):
+    def __init__(self, width, operation):
+        super().__init__()
+        self.fc = nn.Linear(8, width)
+        self.a = nn.Parameter(torch.ones(width))
+        self.b = nn.Parameter(torch.ones(width))
+        self.operation = operation
+
+    def forward(self, x):
+        gain = {"sqrt": lambda: self.a.sqrt(), "square": lambda: self.a.square(),
+                "sum": lambda: self.a + self.b}[self.operation]()
+        return self.fc(x) * gain
+
+
 def rules_for(build, example, layouts, free=None):
     t = trace(build, example, (32, 64), layouts, free)
     d = derive(t.graph)
     return t, d, parameterize(d, ADAM)
+
+
+def test_parameter_only_math_is_explicit():
+    example = lambda m: (torch.randn(2, 8),)  # noqa: E731
+    traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"})
+    assert "a" in traced.graph.params
+    with pytest.raises(FrontendError, match="square.*parameter 'a'"):
+        trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
+    with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
+        trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
+
+
+def test_functional_norm_arguments_are_not_silently_changed():
+    example = lambda m: (torch.randn(2, 8),)  # noqa: E731
+    with pytest.raises(FrontendError, match="only p=2"):
+        trace(lambda width: FunctionalNorms(width, p=1), example, (16, 32), {"x": "BF"})
+    traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"})
+    norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.param is not None)
+    assert norm.param.name == "weight"
 
 
 def test_mlp_is_mup():

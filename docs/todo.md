@@ -572,10 +572,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 19. ~~Codegen~~ (done 2026-10-04: `tensor_engine/codegen.py`, `docs/done.md`). Plain torch param groups only;
     `EngineOptimizer` update configs (sphere, transform objects) stay with the engine and `generate` rejects rules
     that are not a `Rule.plain_step`.
-19a. **The frontend never applies the derived factors of `free` modules** (found by codegen, 2026-10-04). `Traced`
-    covers only `frontend.multiplier` markers, so a user of `trace(free=...)` applies the factor by hand;
-    codegen's `apply_factors` does. Fix in the frontend (`Traced` applies the factors itself), so codegen and the
-    traced model agree by construction.
+19a. ~~Frontend application of derived `free` module factors~~ (done 2026-10-05). `Traced.apply_multipliers`
+    applies both parameter gauge multipliers and free module factors; standalone codegen mirrors it.
 20. Envelopes for init scales (sigma is still pinned to per-axis values).
 21. SOAP's spread: derived from the gradient covariance's spectral decay (2026-10-03, T7: `Rotated(decay=...)`,
     `gradient_spectrum`; spread = clip(2 (1 − a), 0, 1), asymptotic: over a 4x range of widths the apparent spread is a

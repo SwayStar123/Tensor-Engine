@@ -8,6 +8,7 @@ import torch
 from tensor_engine import ADAM, derive, derive_for, parameterize
 from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
+from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import _MULTIPLIERS, multiplier, trace
 
@@ -98,6 +99,46 @@ def test_marker_multiplier_uses_public_frontend_setter():
     rules = parameterize(d, ADAM)
     code = _check(traced, lambda: MarkerGPT(128, tied=True), rules, 128, 1e-2, 1e-8, factors=d.factors)
     assert code.multipliers["logits"] == d.factors["logits"].value(traced.ratios(128))
+
+
+@pytest.mark.parametrize(
+    "build,example,layouts,width",
+    [(MLP, lambda m: (torch.randn(3, 32),), {"x": "BF"}, 128),
+     (lambda w: GPT(w, n_layer=1), TOKENS, {"idx": "BT"}, 64)],
+)
+def test_gauges_have_the_same_forward_and_first_update_in_frontend_and_codegen(build, example, layouts, width):
+    """Gauge multipliers are executable, including all parameter uses, rather than merely reported in Rule."""
+    traced = trace(build, example, (32, 64), layouts)
+    derivation = derive(traced.graph)
+    mup = parameterize(derivation, ADAM, gauge=MultiplierFree())
+    unit = parameterize(derivation, ADAM, gauge=UnitInit())
+    inputs = example(build(width))
+
+    def prepared(rules, generated=False):
+        model = build(width)
+        torch.manual_seed(123)
+        if generated:
+            runtime = generate(traced, model, rules, width, 2e-3, 1e-8).load()
+            runtime["init_"](model)
+            groups = runtime["param_groups"](model)
+            runtime["apply_multipliers"](model)
+        else:
+            traced.init_(model, rules, width)
+            groups = traced.param_groups(model, rules, width, 2e-3, 1e-8)
+            traced.apply_multipliers(model, rules, width)
+        return model, torch.optim.Adam(groups)
+
+    models = [prepared(mup), prepared(unit), prepared(unit, generated=True)]
+    before = [model(*inputs) for model, _ in models]
+    for output in before[1:]:
+        assert torch.allclose(output, before[0], rtol=2e-5, atol=2e-6)
+    for model, optimizer in models:
+        optimizer.zero_grad()
+        model(*inputs).square().mean().backward()
+        optimizer.step()
+    after = [model(*inputs) for model, _ in models]
+    for output in after[1:]:
+        assert torch.allclose(output, after[0], rtol=3e-4, atol=3e-5)
 
 
 def test_small_gpt_with_depth_and_weight_decay():

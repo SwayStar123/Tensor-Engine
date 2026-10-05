@@ -53,6 +53,7 @@ import torch
 import torch.fx as fx
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn.utils import parametrize
 
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
 from .exponents import ONE, Mono
@@ -128,6 +129,7 @@ class Traced:
     bases: dict[str, float]                  # base value of each width-like axis
     base_init: dict[str, tuple[str, float]] = field(default_factory=dict)   # name -> ("const"|"normal", value)
     multiplier_names: list[str] = field(default_factory=list)
+    free_modules: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # module prefix -> depth axis
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
@@ -158,8 +160,14 @@ class Traced:
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
               depths: Mapping[str, float] | None = None) -> None:
-        """Re-initialise with the base model's init (measured at the base width) scaled by the rules."""
-        for (name, p), (_, kind, value) in zip(model.named_parameters(), self.init_plan(model, rules, width, depths)):
+        """Re-initialise fresh parameters with the scaled base-model init.
+
+        Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
+        frozen parameters are still initialised.
+        """
+        params = dict(model.named_parameters())
+        for name, kind, value in self.init_plan(model, rules, width, depths):
+            p = params[name]
             if kind == "zero":
                 p.zero_()
             elif kind == "const":
@@ -173,6 +181,9 @@ class Traced:
         ratios = self.ratios(width, depths)
         plan = []
         for name, _ in model.named_parameters():
+            graph_param = self.graph.params.get(self.engine_name(name))
+            if graph_param is not None and graph_param.pretrained:
+                continue
             kind, value = self.base_init[self.engine_name(name)]
             if kind == "const" and value == 0:
                 plan.append((name, "zero", 0.0))
@@ -184,6 +195,49 @@ class Traced:
             scale = rule.init_std.value(ratios)
             plan.append((name, kind, value * scale))
         return plan
+
+    def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
+                          width: float | Mapping[str, float], depths: Mapping[str, float] | None = None,
+                          factors: Mapping[str, Mono] | None = None) -> list:
+        """Apply gauge multipliers to every parameter use and derived ``free`` module factors.
+
+        Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
+        multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
+        Call this once, after :meth:`init_` and after constructing optimizer parameter groups. The returned handles
+        are the forward-hook handles for free module factors (parameterizations live with ``model``).
+        """
+        ratios = self.ratios(width, depths)
+
+        class _Scale(nn.Module):
+            def __init__(self, value: float):
+                super().__init__()
+                self.value = value
+
+            def forward(self, parameter):
+                return parameter * self.value
+
+        for name, _ in list(model.named_parameters(remove_duplicate=False)):
+            value = rules[self.engine_name(name)].multiplier.value(ratios)
+            if value == 1:
+                continue
+            path, attribute = name.rsplit(".", 1) if "." in name else ("", name)
+            module = model.get_submodule(path) if path else model
+            if parametrize.is_parametrized(module, attribute):
+                raise ValueError(f"{name}: a parameterization is already registered; apply multipliers only once")
+            parametrize.register_parametrization(module, attribute, _Scale(value))
+
+        factors = dict(factors or {})
+        missing = [name for name in self.free_modules if name not in factors]
+        if missing:
+            raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
+        modules = dict(model.named_modules())
+        free_names = [name for name in factors if name not in self.multiplier_names]
+        unknown = [name for name in free_names if name not in modules]
+        if unknown:
+            raise ValueError(f"derived factors name no module of the model: {unknown}")
+        return [modules[name].register_forward_hook(
+            lambda module, args, output, value=factors[name].value(ratios): output * value)
+                for name in free_names]
 
     def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
@@ -492,7 +546,28 @@ class _Builder:
             return Value(None, [], "const")
         values = [v for v in tensor_args if isinstance(v, Value)]
         if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
-            return next(v for v in values if v.kind == "param")   # e.g. scale.sqrt()[:, None, None]
+            params = sorted({v.param for v in values if v.kind == "param"})
+            if len(params) > 1:
+                raise FrontendError(f"{n1.name}: arithmetic between parameters {params} is not modelled")
+            p = next(v for v in values if v.kind == "param")
+            layout = (n1.op == "call_method" and n1.target in
+                      ("view", "reshape", "unsqueeze", "expand", "repeat", "contiguous", "to", "type_as",
+                       "float", "clone")) or n1.target is operator.getitem
+            if layout:
+                return p
+            if n1.target in (torch.sqrt, "sqrt"):
+                observed = [r[n1.args[0].name] for r in self.records]
+                if any(torch.any(x <= 0) for x in observed):
+                    raise FrontendError(f"{n1.name}: sqrt of parameter {p.param!r} requires it to be strictly positive")
+                constants = [x.detach().flatten() for x in observed]
+                if any(not torch.all(x == x[0]) for x in constants) or \
+                        any(float(x[0]) != float(constants[0][0]) for x in constants[1:]):
+                    raise FrontendError(f"{n1.name}: sqrt of parameter {p.param!r} is modelled only for a fixed "
+                                        "positive O(1) initial value")
+                # For this explicit assumption, sqrt and its derivative are O(1), so the scale and chain-rule
+                # exponents are unchanged. This covers HDiT's learned attention temperature.
+                return p
+            raise FrontendError(f"{n1.name}: {n1.target!r} of parameter {p.param!r} is not modelled")
         if not isinstance(r1, torch.Tensor):
             # integers from size()/shape, tuples from split(): keep python-side values
             if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
@@ -603,6 +678,8 @@ class _Builder:
             return self.g.linear(x, out, name, zero_init=self.is_zero(name))
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         self.traced.aliases[name] = owner
+        if free is not None:
+            self.traced.free_modules.append(module)
         return self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE, free_axes=free)
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor) -> Tensor:
@@ -644,9 +721,19 @@ class _Builder:
         if t is F.rms_norm:
             x = args[0]
             count = len(n1.args[1]) if len(n1.args) > 1 else len(n1.kwargs["normalized_shape"])
-            return Value(self.g.norm(x.tensor, n1.name, gain=False, over=self.feat_dims(x.axes)[-count:]), x.axes)
+            weight_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("weight")
+            gain = isinstance(weight_node, fx.Node)
+            name = self.val(weight_node).param if gain else n1.name
+            if gain:
+                self.record_param(name, self.params[0][name])
+            # eps affects only O(1) constants under the norm primitive's nondegeneracy assumption, just as for the
+            # nn.LayerNorm / nn.RMSNorm module path above; it therefore does not enter the exponent IR.
+            return Value(self.g.norm(x.tensor, name, gain=gain, over=self.feat_dims(x.axes)[-count:]), x.axes)
         if t is F.normalize:
             x = args[0]
+            p = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 2.0)
+            if p != 2:
+                raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
             dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
             if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
                 raise FrontendError(f"{n1.name}: F.normalize only over the last (feature) axis")

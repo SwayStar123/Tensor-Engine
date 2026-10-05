@@ -16,8 +16,9 @@ import:
     # in the training script
     import mup_rules
     mup_rules.init_(model)                      # = traced.init_(model, rules, 1024)
-    mup_rules.apply_factors(model)              # the free modules' derived multipliers (forward hooks)
-    opt = torch.optim.AdamW(mup_rules.param_groups(model))   # = traced.param_groups(model, rules, 1024, 3e-3, 1e-8)
+    groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, 1024, 3e-3, 1e-8)
+    mup_rules.apply_multipliers(model)           # gauge multipliers and free-module factors
+    opt = torch.optim.AdamW(groups)
 
 The values are the engine's, computed once at generation. The generated file reproduces `Traced.init_` (the same
 torch RNG calls in the same order, so the same tensors) and `Traced.param_groups` (the same groups, in the same order)
@@ -73,6 +74,27 @@ def apply_factors(model):
             for name, k in FACTORS.items()]
 
 
+class _Scale(torch.nn.Module):
+    def __init__(self, value):
+        super().__init__()
+        self.value = value
+
+    def forward(self, parameter):
+        return parameter * self.value
+
+
+def apply_multipliers(model):
+    """Parameterize every parameter use with its gauge multiplier; call once after init/group creation."""
+    modules = dict(model.named_modules())
+    for name, value in PARAMETER_MULTIPLIERS.items():
+        path, attribute = name.rsplit(".", 1) if "." in name else ("", name)
+        module = modules[path]
+        if torch.nn.utils.parametrize.is_parametrized(module, attribute):
+            raise ValueError(f"{name}: a parameterization is already registered; apply multipliers only once")
+        torch.nn.utils.parametrize.register_parametrization(module, attribute, _Scale(value))
+    return apply_factors(model)
+
+
 def set_multipliers(store=None):
     """Write the marker multipliers into ``store`` (a dict the model reads). Default: the table of the engine's
     `multiplier` markers, which a model with markers has imported (a model without markers needs no engine)."""
@@ -92,12 +114,13 @@ class Generated:
 
     ``init``: (torch parameter name, kind, value) in `named_parameters` order; kind "zero", "const" (fill with value)
     or "normal" (std value). ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
-    name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output. ``groups``: one dict
-    per param group (its torch parameter ``name`` and the scalar hyperparameters: lr, and eps / weight_decay where
-    set)."""
+    name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
+    ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
+    param group (its torch parameter ``name`` and scalar hyperparameters)."""
     init: tuple[tuple[str, str, float], ...]
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
+    parameter_multipliers: dict[str, float] = field(default_factory=dict)
     groups: tuple[dict, ...] = ()
     note: str = ""
 
@@ -113,6 +136,8 @@ class Generated:
                 f"MULTIPLIERS = {dict(sorted(self.multipliers.items()))!r}\n\n"
                 "# free module -> derived multiplier of its output\n"
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
+                "# torch parameter use -> gauge multiplier\n"
+                f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
@@ -150,6 +175,9 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
     missing = [name for name in traced.multiplier_names if name not in factors]
     if missing:
         raise ValueError(f"the model has multiplier markers {missing}: pass the derivation's factors")
+    missing = [name for name in traced.free_modules if name not in factors]
+    if missing:
+        raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
     marker_ratios = traced.ratios(width)                   # as Traced.set_multipliers evaluates them
     multipliers = {name: factors[name].value(marker_ratios) for name in traced.multiplier_names}
     modules = dict(model.named_modules())
@@ -170,4 +198,7 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
         groups.append(plain)
 
     note = f"width {width}" + (f", depths {dict(depths)}" if depths else "")
-    return Generated(tuple(init), multipliers, free, tuple(groups), note)
+    parameter_multipliers = {name: rules[traced.engine_name(name)].multiplier.value(ratios)
+                             for name, _ in model.named_parameters(remove_duplicate=False)
+                             if rules[traced.engine_name(name)].multiplier.value(ratios) != 1}
+    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(groups), note)

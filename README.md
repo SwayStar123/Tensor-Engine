@@ -78,7 +78,9 @@ rules = parameterize(derive(traced.graph), ADAM)
 
 model = MLP(1024)
 traced.init_(model, rules, width=1024)                                   # engine-scaled init
-opt = torch.optim.AdamW(traced.param_groups(model, rules, 1024, base_lr=3e-3, base_eps=1e-8))
+groups = traced.param_groups(model, rules, 1024, base_lr=3e-3, base_eps=1e-8)
+traced.apply_multipliers(model, rules, width=1024)                        # gauge multipliers in every forward use
+opt = torch.optim.AdamW(groups)
 ```
 
 - **Transformers, ViTs, ResNets, U-Nets and LoRA** trace the same way.
