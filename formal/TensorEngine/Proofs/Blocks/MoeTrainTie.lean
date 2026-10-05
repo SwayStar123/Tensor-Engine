@@ -319,6 +319,175 @@ lemma upd_readings (μv : Fin 2 → ℝ) (a : Fin N) (ξ : Fin (4 * ((ds + N * d
         exact hch (Nat.eq_of_mul_eq_mul_left (by omega) h')
       rw [add_zero, key, key]
 
+
+lemma measurable_jr_limit (μv : Fin 2 → ℝ) (t ch : ℕ) :
+    Measurable fun ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ =>
+      jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) t ch := by
+  have hu : Measurable fun ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ =>
+      joint μv (blockZ (mtSpec ds df N hds) 4 ξ) :=
+    measurable_joint.comp (measurable_const.prodMk (measurable_blockZ_mt hds))
+  unfold jr rdc
+  split_ifs
+  · exact (measurable_pi_apply _).comp hu
+  · exact measurable_const
+  · exact measurable_const
+
+include hdf hCa ha hact0 in
+/-- **No ties between the limit step-1 logits** (at every moment vector). -/
+theorem mt_r1_noTie (μv : Fin 2 → ℝ) :
+    R1NoTie (N := N) (act := act) df kk η ys (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) := by
+  intro e e' hne
+  set n := 4 * ((ds + N * df + N) * (ds + N * df + N)) with hn
+  have hcont := continuous_of_lip act ha
+  have hu : Measurable fun ξ : Fin n → ℝ => joint μv (blockZ (mtSpec ds df N hds) 4 ξ) :=
+    measurable_joint.comp (measurable_const.prodMk (measurable_blockZ_mt hds))
+  have hr1m : ∀ a, Measurable fun ξ : Fin n → ℝ => r1v df N kk η ys act (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) a :=
+    fun a => by
+      have := (PExpr.measurable_eval _ (wf_r1E df kk η ys hCa ha a)).comp hu
+      simpa only [Function.comp_def, eval_r1E] using this
+  have hselm : ∀ a, MeasurableSet {ξ : Fin n → ℝ |
+      a ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)))} := by
+    intro a
+    have hm := (PExpr.measurable_eval _ (wf_selPE kk (fun a => wf_fnE (plx_jr (D := ds + N * df + N) 1 a)) a)).comp hu
+    have e1 : {ξ : Fin n → ℝ | a ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)))}
+        = (fun ξ => (s0E N kk a).eval (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ⁻¹' {1} := by
+      ext ξ
+      simp only [Set.mem_setOf_eq, Set.mem_preimage, Set.mem_singleton_iff, eval_s0E, selInd]
+      split_ifs <;> simp_all
+    rw [e1]
+    exact hm (measurableSet_singleton 1)
+  -- the coefficient of the step
+  set dF0 := η * (μv 1 - ys) * μv 0 with hdF0
+  have hdFv : ∀ ξ : Fin n → ℝ, dFv η ys (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) = dF0 := fun ξ => by
+    simp only [dFv, jm_joint, hdF0]
+  have hr0e : ∀ ξ : Fin n → ℝ, {ξ | jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) 1 e'
+      + (-1) * jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) 1 e = 0} = _ := fun _ => rfl
+  have hZ0 := mt_r0_noTie (hds := hds) (df := df) (N := N) μv e e' hne
+  by_cases hdF : dF0 = 0
+  · -- no step: r1 = r0
+    refine measure_mono_null (fun ξ hξ => ?_) hZ0
+    simp only [Set.mem_setOf_eq] at hξ ⊢
+    simp only [r1v, hdFv, hdF, zero_mul, sub_zero] at hξ
+    exact hξ
+  -- the null pieces
+  have hZact : ∀ a : Fin N, stdPi n {ξ : Fin n → ℝ |
+      act (jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) 2 (hc df N a ⟨0, hdf⟩)) = 0} = 0 := by
+    intro a
+    have hlt := hc_lt hdf a
+    have hju : 2 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * hc df N a ⟨0, hdf⟩ < n := by
+      have : (ds + N * df + N) * hc df N a ⟨0, hdf⟩ < (ds + N * df + N) * (ds + N * df + N) :=
+        Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
+      omega
+    have hset : {ξ : Fin n → ℝ | act (jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) 2 (hc df N a ⟨0, hdf⟩)) = 0}
+        = (fun ξ => jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) 2 (hc df N a ⟨0, hdf⟩)) ⁻¹' {y | act y = 0} := rfl
+    rw [hset]
+    refine NonSmooth.stdPi_preimage_null_of_affine ⟨_, hju⟩ (measurable_jr_limit hds μv 2 _) (fun ξ => ?_)
+      (isClosed_eq hcont continuous_const).measurableSet hact0
+    refine ⟨bell (mtSpec ds df N hds) (2 * ((ds + N * df + N) * (ds + N * df + N))
+      + (ds + N * df + N) * hc df N a ⟨0, hdf⟩), jr (joint μv (blockZ (mtSpec ds df N hds) 4
+        (Function.update ξ ⟨_, hju⟩ 0))) 2 (hc df N a ⟨0, hdf⟩), bell_up_ne hds hdf a, fun x => ?_⟩
+    rw [jr_limit hds μv _ 2 (by norm_num), jr_limit hds μv _ 2 (by norm_num),
+      rowF_upd_self _ _ _ _ _ _ (by omega) rfl]
+    ring
+  have hT : ∀ a b : Fin N, b ≠ a → stdPi n {ξ : Fin n → ℝ |
+      r1v df N kk η ys act (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) b
+        + (-1) * r1v df N kk η ys act (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) a = 0 ∧
+      a ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧
+      (∃ c, c ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧ c ≠ a) ∧
+      act (jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) 2 (hc df N a ⟨0, hdf⟩)) ≠ 0} = 0 := by
+    intro a b hba
+    have hlt := hc_lt hdf a
+    have hj : 3 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * hc df N a ⟨0, hdf⟩ < n := by
+      have : (ds + N * df + N) * hc df N a ⟨0, hdf⟩ < (ds + N * df + N) * (ds + N * df + N) :=
+        Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
+      omega
+    set j : Fin n := ⟨_, hj⟩ with hjdef
+    have hmeas : MeasurableSet {ξ : Fin n → ℝ |
+        r1v df N kk η ys act (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) b
+          + (-1) * r1v df N kk η ys act (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) a = 0 ∧
+        a ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧
+        (∃ c, c ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧ c ≠ a) ∧
+        act (jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) 2 (hc df N a ⟨0, hdf⟩)) ≠ 0} := by
+      refine MeasurableSet.inter ?_ (MeasurableSet.inter (hselm a) (MeasurableSet.inter ?_ ?_))
+      · exact ((hr1m b).add ((hr1m a).const_mul _)) (measurableSet_singleton 0)
+      · have e1 : {ξ : Fin n → ℝ | ∃ c ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))), c ≠ a}
+            = ⋃ c : Fin N, ({ξ : Fin n → ℝ | c ∈ topSet kk (r0v N (joint μv
+              (blockZ (mtSpec ds df N hds) 4 ξ)))} ∩ {_ξ | c ≠ a}) := by
+          ext ξ
+          simp
+        show MeasurableSet {ξ : Fin n → ℝ | ∃ c ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))), c ≠ a}
+        rw [e1]
+        exact MeasurableSet.iUnion fun c => (hselm c).inter (MeasurableSet.const _)
+      · exact (measurableSet_singleton 0).compl.preimage (hcont.measurable.comp (measurable_jr_limit hds μv 2 _))
+    refine NonSmooth.stdPi_null_of_affine j hmeas fun ξ => ?_
+    -- readings at the base point ξ0 = update ξ j 0
+    set v0 := joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j 0)) with hv0
+    have hshift : ∀ x (e₁ : Fin N), r1v df N kk η ys act (joint μv (blockZ (mtSpec ds df N hds) 4
+        (Function.update ξ j x))) e₁ = r1v df N kk η ys act v0 e₁ - dFv η ys v0 * (jacN (topSet kk (r0v N v0)) a e₁
+          (r0v N v0) * (bell (mtSpec ds df N hds) j * x * act (jr v0 2 (hc df N a ⟨0, hdf⟩)))) := by
+      intro x e₁
+      obtain ⟨hm1, h1, h2, h3⟩ := upd_readings hds hdf μv a ξ j rfl x
+      exact r1v_shift kk η ys act hdf a _ v0 _ hm1 h1 h2 h3 e₁
+    have hsame : ∀ x, r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j x))) = r0v N v0 ∧
+        jr (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j x))) 2 (hc df N a ⟨0, hdf⟩)
+          = jr v0 2 (hc df N a ⟨0, hdf⟩) := by
+      intro x
+      obtain ⟨-, h1, h2, -⟩ := upd_readings hds hdf μv a ξ j rfl x
+      exact ⟨funext fun e => h1 e, h2 _⟩
+    by_cases hc : a ∈ topSet kk (r0v N v0) ∧ (∃ c, c ∈ topSet kk (r0v N v0) ∧ c ≠ a) ∧
+        act (jr v0 2 (hc df N a ⟨0, hdf⟩)) ≠ 0
+    · obtain ⟨haA, ⟨c, hcA, hca⟩, hact⟩ := hc
+      have hJ := jacN_diff_neg hba haA hcA hca (r0v N v0)
+      refine ⟨-(dFv η ys v0 * (jacN (topSet kk (r0v N v0)) a b (r0v N v0) - jacN (topSet kk (r0v N v0)) a a (r0v N v0))
+        * bell (mtSpec ds df N hds) j * act (jr v0 2 (hc df N a ⟨0, hdf⟩))),
+        r1v df N kk η ys act v0 b + (-1) * r1v df N kk η ys act v0 a, ?_, fun x hx => ?_⟩
+      · have h1 : dFv η ys v0 ≠ 0 := by rw [hdFv]; exact hdF
+        have h2 := bell_adj_ne hds hdf a
+        exact neg_ne_zero.2 (mul_ne_zero (mul_ne_zero (mul_ne_zero h1 hJ.ne) h2) hact)
+      · have := hx.1
+        rw [hshift x b, hshift x a] at this
+        linear_combination this
+    · refine ⟨1, 0, one_ne_zero, fun x hx => absurd ?_ hc⟩
+      obtain ⟨-, h2, h3, h4⟩ := hx
+      obtain ⟨hr0, hu0⟩ := hsame x
+      rw [hr0] at h2 h3
+      rw [hu0] at h4
+      exact ⟨h2, h3, h4⟩
+  -- the cover
+  refine measure_mono_null (fun ξ hξ => ?_) (measure_union_null (measure_union_null (measure_union_null
+    (measure_union_null hZ0 (hZact e)) (hZact e')) (hT e e' hne)) (hT e' e hne.symm))
+  simp only [Set.mem_setOf_eq] at hξ
+  simp only [Set.mem_union, Set.mem_setOf_eq]
+  by_contra hcon
+  push Not at hcon
+  obtain ⟨⟨⟨⟨hz0, hza⟩, hza'⟩, hte⟩, hte'⟩ := hcon
+  have hcol : ∀ a : Fin N, ¬ (a ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧
+      ∃ c, c ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧ c ≠ a) →
+      r1v df N kk η ys act (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) a
+        = r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) a := by
+    intro a ha
+    have hz : a ∉ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∨
+        topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) = {a} := by
+      by_cases haA : a ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)))
+      · right
+        refine Finset.eq_singleton_iff_unique_mem.2 ⟨haA, fun c hc => ?_⟩
+        by_contra hca
+        exact ha ⟨haA, c, hc, hca⟩
+      · exact Or.inl haA
+    unfold r1v j0v
+    rw [Finset.sum_eq_zero fun e'' _ => by rw [jacN_col_zero hz, zero_mul], mul_zero, sub_zero]
+  have hne1 : ¬ (e ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧
+      ∃ c, c ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧ c ≠ e) := by
+    rintro ⟨h1, h2⟩
+    exact hte ⟨hξ, h1, h2, hza⟩
+  have hne2 : ¬ (e' ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧
+      ∃ c, c ∈ topSet kk (r0v N (joint μv (blockZ (mtSpec ds df N hds) 4 ξ))) ∧ c ≠ e') := by
+    rintro ⟨h1, h2⟩
+    exact hte' ⟨by linarith, h1, h2, hza'⟩
+  rw [hcol e hne1, hcol e' hne2] at hξ
+  exact hz0 hξ
+
 end Main
 
 end TensorEngine.Blocks
