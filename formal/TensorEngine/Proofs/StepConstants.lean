@@ -10,6 +10,7 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.StepConstants.Gain
 import TensorEngine.Proofs.StepConstants.Expect
 import TensorEngine.Proofs.StepConstants.Chi
+import TensorEngine.Proofs.StepConstants.ChiMean
 import TensorEngine.Proofs.StepConstants.Coherent
 import TensorEngine.Proofs.StepConstants.Softmax
 
@@ -48,7 +49,7 @@ theorem step_function_space_sign_identity_holds : step_function_space_sign_ident
 theorem step_norm_mean_identity_holds : step_norm_mean_identity := by
   intro Ω _ _ K σ Z hZ
   obtain ⟨hup, hK⟩ := StepConstants.norm_mean σ Z hZ
-  exact ⟨hup, StepConstants.norm_mean_lower σ Z hZ, hK⟩
+  exact ⟨hup, StepConstants.norm_mean_lower σ Z hZ, hK, fun hK0 => StepConstants.norm_mean_exact hK0 σ Z hZ⟩
 
 theorem softmax_backward_second_moment_identity_holds : softmax_backward_second_moment_identity := by
   intro Ω _ _ T q s σ dP hL2 horth hmean hvar k

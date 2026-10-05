@@ -217,22 +217,26 @@ STEP_NORM_MEAN = ConstClaim(
     name="step_norm_mean",
     used_by=_USED_BY_SIDE + ": the expected input norm of a weight used at K positions with Gaussian inputs",
     statement=("The mean of the Euclidean norm of K iid N(0, sigma^2) inputs, which a sign step's gain on a dense layer reads "
-               "(`step_gain_gaussian` with random x), bracketed exactly: |sigma| K / sqrt(K + 2) <= E||x|| <= |sigma| sqrt(K). "
-               "Upper: Jensen with E||x||^2 = K sigma^2. Lower: pointwise Y >= (3c/2) Y^2 - (c^3/2) Y^4 integrated against "
-               "E||x||^2 = K sigma^2 and E||x||^4 = K (K + 2) sigma^4 (the Gaussian fourth moment 3, by Stein's identity, and "
-               "independence) at c = 1 / (|sigma| sqrt(K + 2)). The interval is tight to relative width 1/K (for K = 8 it is "
-               "[0.894, 1] sigma sqrt(K); the chi mean is 0.969 of it); at K = 1 the value is exactly sqrt(2/pi) |sigma| "
-               "(`step_gaussian_atoms`). The engine uses the chi mean sigma sqrt(2) Gamma((K+1)/2) / Gamma(K/2) = "
-               "sigma sqrt(K) (1 - 1/(4K) + ...), the classical chi distribution; that equality is NOT proved, only that it "
-               "lies in the proved interval (a test), so the engine's constant is certified only to the interval's relative "
-               "width, 10.6% at K = 8, 5.7% at K = 16 and 1.5% at K = 64."),
+               "(`step_gain_gaussian` with random x): exactly E||x|| = |sigma| sqrt(2) Gamma((K+1)/2) / Gamma(K/2) (the chi mean; "
+               "sqrt(2/pi) |sigma| at K = 1, |sigma| sqrt(K) (1 - 1/(4K) + ...) at large K). Proof: the joint law has the product "
+               "density (2 pi)^(-K/2) exp(-||x||^2/2) against Lebesgue measure; in polar coordinates (Mathlib's "
+               "`integral_fun_norm_addHaar`) the mean of h(||x||) is a constant C times the radial integral of y^(K-1) h(y) "
+               "exp(-y^2/2); C is fixed by total mass 1 (h = 1), and the two radial integrals are Gamma integrals "
+               "(int_0^inf y^s exp(-y^2/2) dy = 2^((s-1)/2) Gamma((s+1)/2)), whose ratio is the stated constant. Two elementary "
+               "consequences are kept as their own conjuncts, proved earlier by other routes: the upper bound |sigma| sqrt(K) "
+               "(Jensen with E||x||^2 = K sigma^2) and the lower bound |sigma| K / sqrt(K + 2) (pointwise Y >= (3c/2) Y^2 - "
+               "(c^3/2) Y^4 against E||x||^4 = K (K + 2) sigma^4, the Gaussian fourth moment by Stein's identity); the exact value "
+               "lies between them (for K = 8: [0.894, 1] sigma sqrt(K), the chi mean 0.969). The engine's `chi_mean` is the "
+               "exact formula, so its constant carries no interval."),
     terms=(),
     exact=(("sign_mean", SIGN_MEAN),),
     lean_identity=PROBABILITY + """
   (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
   (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
   (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
-  (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * {k_sign_mean})
+  (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * {k_sign_mean}) ∧
+  (0 < K → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
+    |σ| * (Real.sqrt 2 * Real.Gamma (((K : ℝ) + 1) / 2) / Real.Gamma ((K : ℝ) / 2)))
 """,
 )
 

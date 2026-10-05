@@ -18,11 +18,11 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.validate import _ratios_of, measure_first_step
 from tests.models import gpt, mlp
 
-def predict(graph, optimizer, base, ratios, batch, seq, token_probs=None):
+def predict(graph, optimizer, base, ratios, batch, seq, data=None):
     d = derive_for(graph, optimizer, init_independent_of=("depth",))
     rules = parameterize(d, optimizer)
     model = GraphModel(graph, d, rules, Shape(base, _ratios_of(ratios), {}))
-    return step_constants(model, optimizer, batch=batch, seq_len=seq, token_probs=token_probs)
+    return step_constants(model, optimizer, batch=batch, seq_len=seq, data=data)
 
 
 def measure(graph, optimizer, base, ratios, batch, seq, seeds, **kw):

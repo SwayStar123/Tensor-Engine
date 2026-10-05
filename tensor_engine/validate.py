@@ -315,13 +315,68 @@ class StepMeasure:
     loss_gradient_ms: float
 
 
+def _draw_inputs(graph, shape, batch: int, T: int, data=None) -> dict:
+    """A random batch of the graph's inputs (float64): dense inputs standard normal, token inputs i.i.d. from ``data.tokens``
+    (uniform by default), position indices as the encoding builds them."""
+    from .torch_ops import ENCODINGS
+    inputs = {}
+    for t in (t for t in graph.tensors.values() if t.producer is None):
+        enc = ENCODINGS[t.encoding]
+        size = shape.size(graph, t.dims[0].name)
+        if enc.build is None:
+            inputs[t.name] = torch.randn(batch, T, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
+        elif enc.from_ids:
+            p = None if data is None or data.tokens is None else torch.as_tensor(data.tokens, dtype=torch.float64)
+            ids = (torch.randint(0, size, (batch, T)) if p is None else torch.multinomial(p, batch * T, True).view(batch, T))
+            inputs[t.name] = enc.build(ids, size).double()
+        else:
+            inputs[t.name] = enc.build(torch.zeros(batch, T, dtype=torch.long), size).double()
+    return inputs
+
+
+def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
+                    base_depth: dict | None = None, data=None, derivation: Derivation | None = None,
+                    init_independent_of=("depth",)):
+    """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`, float64, the
+    loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the second-moment matrix
+    of its feature vectors over the batch's uses (activations, and loss gradients with respect to them)."""
+    from .assumptions import SpectralProbe
+    from .parameterize import parameterize
+    d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    shape = Shape(base, _ratios_of(ratios), base_depth or {})
+    torch.manual_seed(seed)
+    model = GraphModel(graph, d, parameterize(d, optimizer), shape).double()
+    inputs = _draw_inputs(graph, shape, batch, seq, data)
+    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
+    (t_out,) = graph.loss_inputs
+    if data is None or data.targets is None:
+        targets = torch.randint(0, logits.shape[-1], (batch, seq))
+    else:
+        targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * seq, True).view(batch, seq)
+    _objective(t_out, logits, targets, batch).backward()
+
+    def eigenvalues(x):
+        flat = x.detach().reshape(batch * seq, -1)
+        return (torch.linalg.svdvals(flat) ** 2 / flat.shape[0]).numpy()
+    forward, backward = {}, {}
+    for name, values in rec.items():
+        tensor = graph.tensors[name]
+        for layer, x in enumerate(values):
+            if x.dim() != 2 + len(tensor.dims):          # not (batch, positions, *features): a pairwise tensor
+                continue
+            forward[(name, layer)] = eigenvalues(x)
+            if x.grad is not None:
+                backward[(name, layer)] = eigenvalues(x.grad)
+    return SpectralProbe(forward, backward)
+
+
 def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
                        base_depth: dict | None = None, groups: Mapping[str, Sequence[str]] | None = None,
-                       eta: float = 1e-6, token_probs=None, derivation: Derivation | None = None,
+                       eta: float = 1e-6, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",)) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`, `EngineOptimizer`), in
-    float64 with the loss summed over positions and averaged over the batch (as `measure`). ``token_probs``: the unigram
-    law of the one-hot token inputs (default uniform); ``groups``: group name -> engine parameter names, whose
+    float64 with the loss summed over positions and averaged over the batch (as `measure`). ``data``: the data's laws
+    (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name -> engine parameter names, whose
     function-space steps are measured (one group stepped at a time). ``eta``: the base lr of the measured steps, small
     enough that the loss is linear in it (the gains are then its first-order coefficients)."""
     from .parameterize import parameterize
@@ -331,22 +386,13 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     torch.manual_seed(seed)
     model = GraphModel(graph, d, rules, shape).double()
     T = seq
-    from .torch_ops import ENCODINGS
-    inputs = {}
-    for t in (t for t in graph.tensors.values() if t.producer is None):
-        enc = ENCODINGS[t.encoding]
-        size = shape.size(graph, t.dims[0].name)
-        if enc.build is None:
-            inputs[t.name] = torch.randn(batch, T, *(shape.size(graph, dim.name) for dim in t.dims), dtype=torch.float64)
-        elif enc.from_ids:
-            p = None if token_probs is None else torch.as_tensor(token_probs, dtype=torch.float64)
-            ids = (torch.randint(0, size, (batch, T)) if p is None else torch.multinomial(p, batch * T, True).view(batch, T))
-            inputs[t.name] = enc.build(ids, size).double()
-        else:
-            inputs[t.name] = enc.build(torch.zeros(batch, T, dtype=torch.long), size).double()
+    inputs = _draw_inputs(graph, shape, batch, T, data)
     (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
     (t_out,) = graph.loss_inputs
-    targets = torch.randint(0, logits.shape[-1], (batch, T))
+    if data is None or data.targets is None:
+        targets = torch.randint(0, logits.shape[-1], (batch, T))
+    else:
+        targets = torch.multinomial(torch.as_tensor(data.targets, dtype=torch.float64), batch * T, True).view(batch, T)
     loss = _objective(t_out, logits, targets, batch)
     loss.backward()
     dl = rec[t_out.name][0].grad.detach()

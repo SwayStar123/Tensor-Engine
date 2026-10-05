@@ -141,13 +141,15 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     return Coherence(float(effective), sign_action, max(shared, 1.0), s, g, batch)
 
 
-def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator) -> np.ndarray:
+def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:
     """A (rows x K) Gaussian matrix whose K columns (uses, sequence-major) have the correlation structure ``u``: every
     sequence shares one vector (weight across) and adds its own colouring of independent noise (the within-sequence
-    correlation less the shared part, clipped to be positive semidefinite)."""
+    correlation less the shared part, clipped to be positive semidefinite). ``spectrum`` (one entry per row, mean 1): the
+    rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows)."""
     t = u.seq
     inner = u.within - u.across * np.ones((t, t))
     w, v = np.linalg.eigh((inner + inner.T) / 2)
     colour = v * np.sqrt(np.clip(w, 0.0, None))
     shared = rng.standard_normal((rows, 1)) * np.sqrt(max(u.across, 0.0))
-    return np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
+    out = np.concatenate([shared + rng.standard_normal((rows, t)) @ colour.T for _ in range(batch)], axis=1)
+    return out if spectrum is None else np.sqrt(spectrum)[:, None] * out

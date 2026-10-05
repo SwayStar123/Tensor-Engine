@@ -52,6 +52,7 @@ from typing import Callable, Mapping, Sequence
 import numpy as np
 
 from . import constants
+from .assumptions import DataLaw, SpectralProbe, Stated
 from .use_kernels import Coherence, Uses, coherence, draw, equicorrelated, indicator_uses, mean_offdiagonal
 from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_FUNCTION_SPACE_SIGN, STEP_GAIN_GAUSSIAN,
                      STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
@@ -63,8 +64,8 @@ def sign_mean() -> float:
 
 
 def chi_mean(k: float) -> float:
-    """E||x|| / sigma for k i.i.d. N(0, sigma^2) coordinates: sqrt(2) Gamma((k + 1) / 2) / Gamma(k / 2). Claim
-    `step_norm_mean` proves it is at most sqrt(k) and equals sqrt(2/pi) at k = 1; the Gamma form is classical."""
+    """E||x|| / sigma for k i.i.d. N(0, sigma^2) coordinates: sqrt(2) Gamma((k + 1) / 2) / Gamma(k / 2), exactly (claim
+    `step_norm_mean`, for integer k; a non-integer k is its analytic continuation, used for effective counts)."""
     if k == 1:
         return STEP_NORM_MEAN.value("sign_mean")
     return math.sqrt(2.0) * math.exp(math.lgamma((k + 1) / 2) - math.lgamma(k / 2))
@@ -89,6 +90,8 @@ class Stat:
     mixed: bool = False
     rows_sum_zero: bool = False         # a gradient on softmax scores: its rows sum to zero along the keys (shift invariance)
     gram: Uses | None = field(default=None, compare=False, repr=False)   # the Jacobian's Gram matrix across uses, if not ``uses``
+    # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
+    spectrum: object = field(default=None, compare=False, repr=False)
 
     @property
     def abs(self) -> float:
@@ -443,12 +446,23 @@ def ns_iterate(steps: int, t: float) -> float:
     return t
 
 
+def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
+    """The relative eigenvalues (mean 1) of the covariance of ``stat``'s ``n`` feature coordinates: the probe's measured
+    spectrum when it has one for this many features, else flat (independent coordinates)."""
+    s = None if stat is None else stat.spectrum
+    if s is None or len(s) != n:
+        return np.ones(n)
+    s = np.clip(np.asarray(s, dtype=float), 0.0, None)
+    return s / s.mean() if s.mean() > 0 else np.ones(n)
+
+
 def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
     """The singular values of the summed gradient of K uses and its Frobenius norm: those of one fixed-seed draw from the
     assumed ensemble, G = k Delta X^T with Delta (rows x K) i.i.d. N(0, sigma^2) and X (cols x K) i.i.d. with the input's RMS
-    (a lookup: the active columns with their energies; correlated uses: `use_kernels.draw`), rescaled to the predicted
-    ||G||_F (random matrix theory: the draw's spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved). A
-    spectral transform's first step is a function of it."""
+    (a lookup: the active columns with their energies; correlated uses: `use_kernels.draw`; a probe's covariance spectra of x and
+    Delta, `assumptions.SpectralProbe`, colour the rows), rescaled to the predicted ||G||_F (random matrix theory: the draw's
+    spectrum is within O(1/min(rows, cols)) of the ensemble's; not proved). A spectral transform's first step is a function
+    of it."""
     k, m = int(round(law.uses)), law.rows
     rng = np.random.default_rng(0)
     frob = math.sqrt(law.grad_f2())
@@ -462,11 +476,15 @@ def gradient_spectrum(law: GradientLaw) -> tuple[np.ndarray, float]:
     elif coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k and k <= 4096:
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
         # part shared by all uses is a spike above the bulk
-        g = draw(coh.signals, coh.batch, m, rng) @ draw(coh.inputs, coh.batch, int(law.cols), rng).T
+        g = (draw(coh.signals, coh.batch, m, rng, _spectrum(law.delta, m))
+             @ draw(coh.inputs, coh.batch, int(law.cols), rng, _spectrum(law.x, int(law.cols))).T)
     elif k > 8 * max(m, int(law.cols)):                  # many uses: the sum is an i.i.d. Gaussian matrix
         g = rng.standard_normal((m, int(law.cols)))
+        if law.x is not None:
+            g = g * np.sqrt(np.outer(_spectrum(law.delta, m), _spectrum(law.x, int(law.cols))))
     else:
-        g = rng.standard_normal((m, k)) @ rng.standard_normal((int(law.cols), k)).T
+        g = (rng.standard_normal((m, k)) * np.sqrt(_spectrum(law.delta, m))[:, None]) @ (
+            rng.standard_normal((int(law.cols), k)) * np.sqrt(_spectrum(law.x, int(law.cols)))[:, None]).T
     s = np.linalg.svd(g, compute_uv=False)
     return s * (frob / np.linalg.norm(s)), frob
 
@@ -557,6 +575,12 @@ class StepConstants:
     batch: int = 1
     seq_len: int = 1
     classes: int = 1
+    data: DataLaw = field(default_factory=DataLaw)
+
+    @property
+    def stated(self) -> tuple[Stated, ...]:
+        """The structural inputs the constants were computed under (the data's laws)."""
+        return self.data.statements()
 
     @property
     def uses(self) -> float:
@@ -607,14 +631,15 @@ class StepConstants:
         return {g: fs[reference][by] / fs[g][by] for g in fs}
 
 
-def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_probs: Sequence[float] | None = None,
-                   target_probs: Sequence[float] | None = None, base_lr: float = 1.0) -> StepConstants:
+def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: DataLaw | None = None,
+                   probe: SpectralProbe | None = None, base_lr: float = 1.0) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
     primitives' and transforms' rules (module docstring). ``batch``, ``seq_len``: the sequences and positions of the
     batch the gradient is summed over (loss summed over positions, averaged over the batch, as `validate.measure`);
-    ``token_probs``: the unigram law of the token inputs (default uniform); ``target_probs``: the law of the targets, independent
-    of the inputs (default uniform). The targets' law is a structural input of the data, not derivable from the graph
-    (`assumptions.TargetLaw`): a skewed one gives every use the same loss gradient, whose shared part sums coherently."""
+    ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
+    structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
+    part sums coherently. ``probe``: measured covariance spectra of activations and backward signals
+    (`assumptions.SpectralProbe`), which spectral transforms read; default flat."""
     from dataclasses import replace as _replace
 
     from .primitives import of
@@ -622,7 +647,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
 
     graph = model.graph
     ctx = _replace(model.ctx, seq_len=seq_len, notes={})
-    sc = StepContext(ctx, batch, seq_len, token_probs)
+    data = data or DataLaw()
+    sc = StepContext(ctx, batch, seq_len, data.tokens)
     state: dict = {}                        # tensor -> instance id of its current producer (None: a graph input)
     instances: list[tuple] = []             # (op, layer, input instance ids)
     for t in graph.tensors.values():
@@ -644,7 +670,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
         rule = of(op).first_step(op, xs, y, sc)
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
-        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses)
+        stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
+                    spectrum=None if probe is None else probe.forward.get((op.output.name, layer)))
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
@@ -655,7 +682,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
     raw = constants.cross_entropy_gradient_ms(classes, stats[state[t]].rms)
     loss_ms = raw / batch ** 2
     # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p (uniform y)
-    seed = _loss_stat(classes, loss_ms, batch, seq_len, target_probs, classes * raw)
+    seed = _loss_stat(classes, loss_ms, batch, seq_len, data.targets, classes * raw)
 
     def sweep(seed_stat: Stat) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
@@ -694,13 +721,14 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, token_
             group = groups.get(model.key(op.param.name, layer))
             if group is None:                    # frozen
                 continue
-            law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None))
+            law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
+                                        spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
             transform = group["transform"]
             jacobian = g.rms ** 2 / loss_unit if loss_unit else 0.0
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  transform.action_ratio(law), g.mixed, g.share, law.coherence)
-    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes)
+    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data)
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,

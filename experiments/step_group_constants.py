@@ -14,6 +14,10 @@ over |dL/df|) and the RMS of the whole change, per unit base lr. The multiplier 
 ``greedy``: the lr that minimises the loss after one step of one class alone (measured), against the engine's quadratic model.
 ``coherence``: where the RMS step exceeds the independent-uses prediction (the part shared by all uses, correlations).
 ``fresh``: a class's gain on its own batch against fresh batches of the same data (bytes of this repository's text).
+``limit``: the lr each class would want after T online steps, computed in the Tensor Programs limit (`tp.LimitModel`, theory
+only: width -> infinity, no finite-width run): one class trained alone at a grid of lrs on a teacher task (the target is a fixed
+permutation of the input token), the loss after T steps on the next fresh batch, the optimum by a parabola in log lr. The
+limit's cost grows like T^2 (a width series with a column per step and sample), which is why T stops at tens of steps.
 """
 from __future__ import annotations
 
@@ -27,6 +31,7 @@ import torch
 import torch.nn.functional as F
 
 from tensor_engine import ADAM, MUON, SGD, derive_for, parameterize
+from tensor_engine.assumptions import DataLaw
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, fixed_fan_out, is_vector, param_geometry
 from tensor_engine.step_constants import step_constants
@@ -82,9 +87,9 @@ class Gpt:
         torch.manual_seed(seed)
         return GraphModel(self.graph, self.derivation, self.rules, self.shape).double()
 
-    def predicted(self, batch, probs=None):
+    def predicted(self, batch, data=None):
         return step_constants(GraphModel(self.graph, self.derivation, self.rules, self.shape), self.optimizer, batch=batch,
-                              seq_len=self.seq, token_probs=probs)
+                              seq_len=self.seq, data=data)
 
     def inputs(self, ids):
         out = {}
@@ -95,11 +100,13 @@ class Gpt:
                 out[t.name] = enc.build(ids if enc.from_ids else torch.zeros_like(ids), size).double()
         return out
 
-    def random_batch(self, batch, probs=None):
-        """Random tokens (the unigram law ``probs``, uniform by default) and targets independent of them."""
-        ids = (torch.randint(0, self.vocab, (batch, self.seq)) if probs is None
-               else torch.multinomial(torch.as_tensor(probs), batch * self.seq, True).view(batch, self.seq))
-        return self.inputs(ids), torch.randint(0, self.vocab, (batch, self.seq))
+    def random_batch(self, batch, data=None):
+        """Random tokens and targets independent of them, from the laws of ``data`` (uniform by default)."""
+        def draw(law):
+            return (torch.randint(0, self.vocab, (batch, self.seq)) if law is None
+                    else torch.multinomial(torch.as_tensor(law), batch * self.seq, True).view(batch, self.seq))
+        data = data or DataLaw()
+        return self.inputs(draw(data.tokens)), draw(data.targets)
 
     def text_batch(self, batch, data, rng):
         starts = rng.integers(0, len(data) - self.seq - 1, batch)
@@ -131,14 +138,14 @@ class Gpt:
         return moved, restore
 
 
-def first_step_table(optimizer, widths, seeds, vocab, seq, batch, base_width, probs):
+def first_step_table(optimizer, widths, seeds, vocab, seq, batch, base_width, data):
     """Per width and class: predicted and measured aligned / rms steps (mean and sd over seeds)."""
     out = {}
     for width in widths:
         setup = Gpt(optimizer, vocab, seq, base_width, width)
-        predicted = setup.predicted(batch, probs)
+        predicted = setup.predicted(batch, data)
         measured = [measure_first_step(setup.graph, optimizer, setup.base, setup.ratios, batch=batch, seq=seq, seed=s,
-                                       token_probs=probs, groups=setup.groups) for s in range(seeds)]
+                                       data=data, groups=setup.groups) for s in range(seeds)]
         row = {}
         for cls, names in setup.groups.items():
             f = predicted.function_space(set(names))
@@ -205,7 +212,7 @@ def tp_limit_table(optimizer, ratios, draws, batch=4, base=None, act="tanh", lr=
     return out
 
 
-def greedy_table(optimizer, widths, seeds, vocab, seq, batch, base_width, probs):
+def greedy_table(optimizer, widths, seeds, vocab, seq, batch, base_width, data):
     """The one-step optimum of each class alone, measured on the batch the gradient came from (float64, targets independent
     of the inputs): the lr minimising the loss after one step of that class alone, against the engine's quadratic-model
     prediction (`function_space`'s ``greedy``). Lr grid 2^-14 .. 2^4 in steps of 1/4 octave; the minimum is refined by a
@@ -214,11 +221,11 @@ def greedy_table(optimizer, widths, seeds, vocab, seq, batch, base_width, probs)
     out = {}
     for width in widths:
         setup = Gpt(optimizer, vocab, seq, base_width, width)
-        predicted = setup.predicted(batch, probs)
+        predicted = setup.predicted(batch, data)
         measured = {cls: [] for cls in setup.groups}
         for seed in range(seeds):
             model = setup.model(seed)
-            inputs, targets = setup.random_batch(batch, probs)
+            inputs, targets = setup.random_batch(batch, data)
             setup.loss(model, inputs, targets, batch).backward()
             for cls, names in setup.groups.items():
                 losses = []
@@ -339,9 +346,74 @@ def fresh_gain_table(optimizer, widths, seeds, seq, batch, base_width, fresh=4):
     return out
 
 
+def limit_table(model: str, optimizer, classes, steps, grid, seeds, batch=16, virtual=32, sample=128):
+    """Per class: the loss after T = 1 .. ``steps`` online steps against the class's lr (one value per entry of ``grid``, as a
+    multiple of the engine's own per-parameter lr), in the Tensor Programs limit, and its optimum. One run gives the losses at
+    every T <= ``steps`` (the loss at step T is that of the model after T updates on the fresh batch T + 1)."""
+    from dataclasses import replace
+
+    from tensor_engine.tp.program import LimitModel
+    from tensor_engine.tp.series import Scalar
+    if model == "mlp":
+        graph, base, positions, vocab = mlp(depth=2, act="tanh", biases=True), {"in": 8, "hidden": 16, "out": 8}, 1, 8
+    else:
+        graph, base, positions, vocab = (gpt(1), {"vocab": 16, "ctx": 4, "d_model": 16, "heads": 2, "head_dim": 8,
+                                                  "d_ff": 32}, 4, 16)
+    derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+    rules = parameterize(derivation, optimizer)
+    groups = classify(graph)
+    key = (graph.loss_inputs[0].name, 0)
+
+    def data(rng):
+        tokens = torch.randint(0, vocab, (batch, positions), generator=rng)
+        return tokens, (3 * tokens + 1) % vocab                     # a teacher: a fixed permutation of the token
+
+    def run(members, lr, seed):
+        rng = torch.Generator().manual_seed(seed)
+        m = LimitModel(graph, derivation, rules, optimizer, base, base_lr=1.0, virtual=virtual, sample=sample, seed=seed)
+        for name, h in m.hyper.items():
+            if h.lr is not None:
+                h.lr = Scalar(h.lr.coef * (lr if name in members else 0.0), h.lr.exp)
+        losses = []
+        for t in range(steps + 1):
+            tokens, targets = data(rng)
+            values = m.forward(tokens, step=t)
+            logits = values[key].value.coef(0)
+            logits = torch.zeros(batch, positions, vocab, dtype=torch.float64) if logits is None else logits
+            losses.append(float(F.cross_entropy(logits.reshape(-1, vocab), targets.reshape(-1), reduction="sum")) / batch)
+            if t < steps:
+                m.backward(targets)
+                m.step(t + 1)
+        m.tape.clear()
+        return losses
+
+    out = {}
+    for cls in classes:
+        names = set(groups[cls])
+        table = np.array([[run(names, g, seed) for seed in range(seeds)] for g in grid])    # (lrs, seeds, steps + 1)
+        mean = table.mean(axis=1)
+        row = {"grid_log2": [math.log2(g) for g in grid], "loss": mean.tolist(), "optimum_log2": {}}
+        for t in range(1, steps + 1):
+            curve = mean[:, t]
+            i = int(np.argmin(curve))
+            x = math.log2(grid[i])
+            if 0 < i < len(grid) - 1:
+                a, b, c = (curve[i - 1], curve[i], curve[i + 1])
+                step = math.log2(grid[i + 1]) - math.log2(grid[i])
+                if a - 2 * b + c > 0:
+                    x += 0.5 * step * (a - c) / (a - 2 * b + c)
+                row["optimum_log2"][t] = x
+            else:
+                row["optimum_log2"][t] = float("nan")             # the optimum is at the grid's edge
+        out[cls] = row
+        print(f"{model} {optimizer.name} class {cls}: loss after T steps vs log2 lr, optimum log2 lr by T: "
+              + ", ".join(f"T={t}: {v:.2f}" for t, v in row["optimum_log2"].items()), flush=True)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["first", "tp", "greedy", "coherence", "fresh"])
+    ap.add_argument("mode", choices=["first", "tp", "greedy", "coherence", "fresh", "limit"])
     ap.add_argument("--optimizer", default="adam", choices=sorted(OPTIMIZERS))
     ap.add_argument("--widths", default="64,128,256")
     ap.add_argument("--base-width", type=int, default=128)
@@ -349,22 +421,34 @@ def main():
     ap.add_argument("--vocab", type=int, default=256)
     ap.add_argument("--seq", type=int, default=127)
     ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--tokens", choices=["uniform", "zipf"], default="uniform")
+    ap.add_argument("--tokens", choices=["uniform", "zipf", "text"], default="uniform",
+                    help="the data law: uniform tokens and targets, a Zipf unigram for the tokens, or the byte unigram of this "
+                         "repository's text for both tokens and targets")
     ap.add_argument("--ratios", default="1,4,16,64")
     ap.add_argument("--draws", type=int, default=16)
+    ap.add_argument("--model", default="mlp", choices=["mlp", "gpt"])
+    ap.add_argument("--classes", default=None, help="limit mode: classes to run, comma separated (default: all)")
+    ap.add_argument("--steps", type=int, default=10)
+    ap.add_argument("--grid", default="-10,-8,-6,-5,-4,-3,-2,-1,0,1", help="limit mode: log2 of the lr grid")
     ap.add_argument("--out", default=None)
     args = ap.parse_args()
     optimizer = OPTIMIZERS[args.optimizer]
     widths = [int(w) for w in args.widths.split(",")]
-    probs = zipf(args.vocab) if args.tokens == "zipf" else None
+    data = {"uniform": None, "zipf": DataLaw(tokens=tuple(zipf(args.vocab))),
+            "text": DataLaw.from_counts(np.bincount(corpus_bytes().numpy(), minlength=args.vocab)[:args.vocab] + 1)}[args.tokens]
     if args.mode == "first":
-        result = first_step_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width, probs)
+        result = first_step_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width, data)
     elif args.mode == "greedy":
-        result = greedy_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width, probs)
+        result = greedy_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width, data)
     elif args.mode == "coherence":
         result = coherence_table(optimizer, widths, args.seeds, args.vocab, args.seq, args.batch, args.base_width)
     elif args.mode == "fresh":
         result = fresh_gain_table(optimizer, widths, args.seeds, args.seq, args.batch, args.base_width)
+    elif args.mode == "limit":
+        graph = mlp(depth=2, act="tanh", biases=True) if args.model == "mlp" else gpt(1)
+        classes = args.classes.split(",") if args.classes else list(classify(graph))
+        result = limit_table(args.model, optimizer, classes, args.steps, [2.0 ** float(k) for k in args.grid.split(",")],
+                             args.seeds)
     else:
         result = tp_limit_table(optimizer, [float(w) for w in args.ratios.split(",")], args.draws)
     if args.out:

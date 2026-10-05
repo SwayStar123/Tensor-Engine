@@ -243,3 +243,66 @@ def test_the_softmax_backward_energy_reads_the_claims_formula(monkeypatch):
     patch_claim(monkeypatch, claims_package, "SOFTMAX_BACKWARD_SECOND_MOMENT", doubled)
     after = softmax_module.Softmax().first_step(op, [], None, Context).backward(Stat(1.0))[0].rms
     assert after == pytest.approx(2 * before, rel=1e-9)
+
+
+# ----- step_function_space_coherent: the use-correlation algebra --------------------------------------------------------------
+
+def _full(u, batch):
+    """The K x K correlation matrix of the uses of ``u`` (batch sequences of T positions) written out."""
+    t = u.seq
+    ones = np.ones((t, t))
+    return np.kron(np.eye(batch), u.within - u.across * ones) + np.kron(np.ones((batch, batch)), u.across * ones)
+
+
+def test_the_block_algebra_of_the_uses_equals_the_explicit_matrices():
+    """`use_kernels.coherence` computes with T x T blocks what the K x K matrices S (inputs), Gamma (signals), M (Jacobian Gram)
+    give: tr(Gamma S), tr(M S Gamma S) / (K tr(Gamma S)) and K tr((S M)^2) / tr(S M)^2 (no spread: deterministic correlations)."""
+    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+    rng = np.random.default_rng(3)
+    batch, t = 3, 4
+
+    def uses():
+        a = rng.standard_normal((t, t))
+        within = a @ a.T
+        d = np.sqrt(np.diag(within))
+        within = 0.8 * within / d[:, None] / d[None, :] + 0.2 * equicorrelated(t, float(rng.uniform(0.0, 0.3)))
+        return Uses(within, float(rng.uniform(0.0, 0.2)))        # unit diagonal; the algebra holds for any such pair
+    s, g, m = uses(), uses(), uses()
+    k = batch * t
+    S, G, M = _full(s, batch), _full(g, batch), _full(m, batch)
+    coh = coherence(s, g, batch, mixing=m)
+    effective = float((G * S).sum())
+    assert coh.effective_uses == pytest.approx(effective, rel=1e-10)
+    assert coh.sign_action == pytest.approx(float(np.trace(M @ S @ G @ S)) / (k * effective), rel=1e-10)
+    sm = S @ M
+    assert coh.shared == pytest.approx(max(k * float(np.trace(sm @ sm)) / float(np.trace(sm)) ** 2, 1.0), rel=1e-10)
+
+
+def test_uncorrelated_uses_have_no_coherence():
+    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+    u = Uses(equicorrelated(4, 0.0), 0.0)
+    coh = coherence(u, u, 2)
+    assert coh.effective_uses == pytest.approx(8.0)
+    assert coh.shared == pytest.approx(1.0)
+    assert coh.sign_action == pytest.approx(1.0 / 8.0)
+
+
+def test_the_coherent_energy_factor_reads_its_claim(monkeypatch):
+    from tensor_engine.claims.step_constants import STEP_FUNCTION_SPACE_COHERENT
+    from tensor_engine.use_kernels import Coherence
+    coh = Coherence(effective_uses=4.0, sign_action=0.1, shared=3.0)
+    assert sc.shared_factor(coh, 0.5) == pytest.approx(1 + 0.25 * (3.0 - 1.0))
+    assert sc.shared_factor(coh, 0.0) == 1.0 and sc.shared_factor(None, 1.0) == 1.0
+    changed = ConstClaim(**{**STEP_FUNCTION_SPACE_COHERENT.__dict__, "formula": lambda shared, share: 2 * shared})
+    patch_claim(monkeypatch, sc, "STEP_FUNCTION_SPACE_COHERENT", changed)
+    assert sc.shared_factor(coh, 0.5) == pytest.approx(6.0)
+
+
+def test_the_data_law_is_an_explicit_structural_input():
+    from tensor_engine.assumptions import DataLaw
+    law = DataLaw.from_counts([4, 3, 2, 1])
+    assert law.tokens == pytest.approx((0.4, 0.3, 0.2, 0.1)) and law.targets == law.tokens
+    (statement,) = law.statements()
+    assert "collision probability 0.3" in statement.statement
+    assert "uniform" in DataLaw().statements()[0].statement
+    assert DataLaw.from_counts([1, 1], [3, 1]).targets == pytest.approx((0.75, 0.25))
