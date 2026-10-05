@@ -238,3 +238,49 @@ mean over blocks, mean ± sd over seeds:
   `hyper_stream_deviation` reading, instead of the worst case.
 - The published arm's total stream change grows as L^+0.6 → +1.0 (d_out_tot), the missing L^-1 branch factor (CompleteP's
   point), as expected.
+
+## 2026-10-04 — Gradient noise scale along the shipped lr-free runs (todo P1.9a): four hypotheses, mostly failed
+
+Code: `experiments/noise_probe.py` on branch `gpu-validation-noise` (= this branch merged with master 1a29fa7). Every B_noise
+is the shipped `tensor_engine.probes.gradient_noise_scale` (McCandlish two-batch estimator, jackknife sd), from K = 8
+micro-batch gradients of the training batch size B at the current weights, drawn with a separate RNG through
+`torch.autograd.grad`: a probed run's training losses are bit-identical to an unprobed one (checked on CPU). Metrics:
+`euclid` (identity everywhere; for the Muon / MuonH hidden matrices this is a labelled **proxy**, since the module refuses
+Muon by design), `adam` (diag 1/(sqrt(v_hat) + eps) from the optimizer's live, bias-corrected second moment on the Adam groups,
+identity on Muon groups), `adam_sq` (its square, the P^2 variant without H ~ P^-1). Runs: the shipped anytime optimizer (HyperP)
+on the GPT task (d_model 64 / 128 / 256 / 512, depth x1, B = 16 sequences, 4000 steps) and on ViT / CIFAR-10 (width 64-512,
+depth 6, B = 128 images, 2000 steps), 3 seeds each; plus a candidate B_noise-driven schedule (below). Probes every 10 steps to
+300, every 50 to 2000, then every 200, pooled over +-2 probes. Results `results/gpu2/noise_probe_v1*.{jsonl,txt}`.
+
+**Metric caveat.** On the GPT the `adam` and `adam_sq` metrics are unusable: the byte embedding's rare rows have v ~ 0 (eps
+1e-12), so P is enormous there and B_noise reads 1e3-1e15 with jackknife sd larger than the value. Everything below for the
+GPT is `euclid`. On ViT the three metrics agree within ~30%.
+
+1. **"The confinement switch t0 is where B_noise(t) ~ B": failed as a timing rule, same order of magnitude.**
+   GPT: pooled B_noise first exceeds B = 16 at steps 50-110, while t0 = 140 / 160 / 180-200 / 240 at d_model 64 / 128 / 256 /
+   512 (all seeds). B_noise(t0) / B = 0.95-1.36 at d_model 64, 1.5-1.7 at 128, 1.9-2.1 at 256, 2.1-2.6 at 512: t0 moves later
+   with width while the crossing does not. ViT (B = 128): B_noise > B from the first probe (step 0), t0 = 140-200, B_noise(t0) / B
+   = 1.4-6.3. The switch is not the noise-scale crossing.
+2. **"The post-switch level follows from B_noise and DoG's distance" (T6's P5, read through the noisy-quadratic law for a
+   normalised step, eta ~ eta0 sqrt((1 + Bn(t0)/B) / (1 + Bn(t)/B))): failed.** After the switch B_noise grows only as
+   t^0.20-0.38 (GPT, euclid; ViT 0.26-0.39), so the law decays the angle as ~t^-0.1 to t^-0.19, much slower than any good
+   schedule of the level sweep (d_model 128: predicted eta(T) / eta0 = 0.73 / 0.76 / 0.63 at 1k / 2k / 4k against 0.40 / 0.28 /
+   0.20 for the shipped t^-1/2 and 0.59 / 0.37 / 0.23 for the best (2/3, level 2)). Run as a schedule (d_model 128, 8000 steps,
+   3 seeds, B_noise smoothed with the shipped `OnlineNoiseScale`): test 0.991 / 0.990 / 0.981 (r = 16) against 0.849 for the
+   shipped anytime and 0.836 for tuned cosine: **+0.15 worse**. (Curiously, half the measured B_noise growth exponent, ~0.14 at
+   d_model 128, is close to the local horizon exponent of the tuned cosine peak at 4k-16k, ~0.17 (level-sweep entry); a
+   coincidence until tested.)
+3. **"At fixed loss B_noise is width-independent": held to within ~2x, not exactly.** GPT (euclid), geometric mean over seeds
+   at common probe losses, max / min across d_model 64-512: 1.06-1.27 at losses 5.7-3.0, 3.4 at 2.34 (the steep rise of B_noise,
+   which happens at slightly different losses), 1.22 at 1.67, 1.83 at 1.0 (the narrowest model highest). ViT: 1.04-1.6 at most
+   losses, 2.3-2.5 at one (1.73-1.77).
+4. **"Per-group B_noise explains the per-group lr constants": failed (wrong direction on the GPT).** GPT per-category B_noise
+   relative to the overall (euclid, at t0 / step 1000 / end): head 0.65-0.94 (lowest), embedding 1.4-8, hidden 1.1-8, vectors
+   1.0-8, the spread growing with width and time. The noise law gives the smallest-B_noise group the largest step, but the
+   measured HyperP constants (2026-09-30) give the head a ~4x SMALLER angle and vectors a ~1.5x larger lr. ViT: head 0.9-2.7x
+   (highest), vectors 0.45-0.8x (lowest), embedding 0.6-1.9x; ViT's per-group constants were not measured, so no comparison.
+
+**Reading.** B_noise is a usable, cheap, width-robust (to ~2x at fixed loss) diagnostic, but in this setting it does not
+locate the switch, does not set the level, and does not order the per-group constants. The euclid proxy for the Muon
+groups (the bulk of the parameters) is the main caveat for 1, 2 and 4; a Muon-consistent metric does not exist in the shipped
+module by design. Hypothesis 5 of the todo (r follows the noise / drift ratio) was not tested.
