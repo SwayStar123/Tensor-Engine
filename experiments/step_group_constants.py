@@ -412,24 +412,42 @@ def limit_table(model: str, optimizer, classes, steps, grid, seeds, batch=16, vi
     for cls in classes:
         names = set(groups[cls])
         table = np.array([[run(names, g, seed) for seed in range(seeds)] for g in grid])    # (lrs, seeds, steps + 1)
-        mean = table.mean(axis=1)
-        row = {"grid_log2": [math.log2(g) for g in grid], "loss": mean.tolist(), "optimum_log2": {}}
-        for t in range(1, steps + 1):
-            curve = mean[:, t]
-            i = int(np.argmin(curve))
-            x = math.log2(grid[i])
-            if 0 < i < len(grid) - 1:
-                a, b, c = (curve[i - 1], curve[i], curve[i + 1])
-                step = math.log2(grid[i + 1]) - math.log2(grid[i])
-                if a - 2 * b + c > 0:
-                    x += 0.5 * step * (a - c) / (a - 2 * b + c)
-                row["optimum_log2"][t] = x
-            else:
-                row["optimum_log2"][t] = float("nan")             # the optimum is at the grid's edge
+        row = limit_optima(grid, table.mean(axis=1))
         out[cls] = row
-        print(f"{model} {optimizer.name} class {cls}: loss after T steps vs log2 lr, optimum log2 lr by T: "
-              + ", ".join(f"T={t}: {v:.2f}" for t, v in row["optimum_log2"].items()), flush=True)
+        print(f"{model} {optimizer.name} class {cls}: log2 lr by T (minimum / half-gain): "
+              + ", ".join(f"T={t}: {row['minimum'][t]:.2f} / {row['half_gain'][t]:.2f}" for t in range(1, steps + 1)), flush=True)
     return out
+
+
+def limit_optima(grid, loss):
+    """Per T: the lr the class wants after T steps, from the losses ``loss[lr, T]`` (``loss[:, 0]``: the loss before any step).
+    ``minimum``: the minimiser of the loss over the grid refined by a parabola in log lr (NaN at the grid's edge, where it is
+    not bracketed). ``half_gain``: the smallest lr, interpolated in log lr, that achieves half of the best decrease of the
+    loss on the grid (defined for every curve that decreases at all, also where the loss has a plateau at its floor and no
+    minimiser, the readout learning a teacher outright)."""
+    logs = [math.log2(g) for g in grid]
+    start = float(loss[:, 0].mean())
+    minimum, half = {}, {}
+    for t in range(1, loss.shape[1]):
+        curve = loss[:, t]
+        i = int(np.argmin(curve))
+        x = logs[i]
+        if 0 < i < len(grid) - 1:
+            a, b, c = curve[i - 1], curve[i], curve[i + 1]
+            if a - 2 * b + c > 0:
+                x += 0.5 * (logs[i + 1] - logs[i]) * (a - c) / (a - 2 * b + c)
+        minimum[t] = x if 0 < i < len(grid) - 1 else float("nan")
+        target = start - 0.5 * (start - curve[i])
+        half[t] = float("nan")
+        for j in range(i + 1):
+            if curve[j] <= target:
+                if j == 0:
+                    half[t] = logs[0]
+                else:
+                    f = (curve[j - 1] - target) / (curve[j - 1] - curve[j])
+                    half[t] = logs[j - 1] + f * (logs[j] - logs[j - 1])
+                break
+    return {"grid_log2": logs, "loss": loss.tolist(), "minimum": minimum, "half_gain": half}
 
 
 def main():
