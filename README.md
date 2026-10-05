@@ -78,8 +78,16 @@ rules = parameterize(derive(traced.graph), ADAM)
 
 model = MLP(1024)
 traced.init_(model, rules, width=1024)                                   # engine-scaled init
-opt = torch.optim.AdamW(traced.param_groups(model, rules, 1024, base_lr=3e-3, base_eps=1e-8))
+groups = traced.param_groups(model, rules, 1024, base_lr=3e-3, base_eps=1e-8)
+traced.apply_multipliers(model, rules, width=1024)                        # gauge multipliers in every forward use
+opt = torch.optim.AdamW(groups)
 ```
+
+`init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
+once. PyTorch parametrization renames state-dict keys (for example, `fc.weight` becomes
+`fc.parametrizations.weight.original`), so save and load checkpoints with the model in the same parametrization
+state. A pretrained checkpoint parameter cannot receive a non-unit gauge multiplier: checkpoint tensors already
+store effective values in their own gauge.
 
 - **Transformers, ViTs, ResNets, U-Nets and LoRA** trace the same way.
 - **Depth axes:** pass `axes={"width": (32, 64), "depth": (1, 2)}` and the frontend finds the repeated

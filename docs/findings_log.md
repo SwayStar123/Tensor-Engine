@@ -155,12 +155,12 @@ P1.9a, formal item 1). New claim `gradient_noise_scale` (`tensor_engine/claims/s
   - if B transfers and A drifts, flip the default (one line in `parameterize`, then regenerate the golden dumps).
 
 **D. Codegen** (todo P3.19). `tensor_engine/codegen.py`: `generate(traced, model, rules, width, base_lr, base_eps,
-depths, factors, base_weight_decay, optimizer=...)` evaluates the engine's setup of one concrete model.
+depths, factors, base_weight_decay)` evaluates the engine's setup of one concrete model.
 `Generated.source()` / `write()` emit a standalone module that imports only torch and provides:
 - `INIT`, `init_`: the same RNG calls as `Traced.init_`, so the same tensors bit for bit (both now use one
   `Traced.init_plan`, a review fix, so the initialization decision tree exists once);
 - `GROUPS`, `param_groups`: the same groups as `Traced.param_groups`, optionally with each rule's weight decay;
-- `FACTORS`, `apply_factors`: forward hooks applying the derived multipliers of `free` modules;
+- `FACTORS`: forward hooks applied together with parameter multipliers by the single `apply_multipliers` entry point;
 - `MULTIPLIERS`, `set_multipliers`: the marker multipliers, via the public `frontend.set_multiplier_values`.
 
 `tests/test_codegen.py` checks exact reproduction on the README's MLP and on a small GPT (the tied head with a derived
@@ -168,10 +168,10 @@ depths, factors, base_weight_decay, optimizer=...)` evaluates the engine's setup
 `base_weight_decay * rule.weight_decay.value(ratios)`), and an end-to-end marker test on a tied-weight GPT. It also
 runs the written file in a fresh interpreter, where `tensor_engine` is never imported.
 - Only plain torch optimizer groups are emitted. `EngineOptimizer` update configs (sphere, transform objects) stay
-  with the engine: `generate(optimizer=...)` fails clearly for them instead of dropping them (regression test).
-- **Frontend gap found (not fixed here):** `Traced` never applies the derived factors of `free` modules. A user of
-  `trace(free=...)` has to apply the factor by hand; codegen's `apply_factors` does. (The first draft also said
-  `trace` never filled `Traced.multiplier_names`; it now does, `frontend.py` line 621, so only the `free` gap remains.)
+  with the engine: `generate` refuses rules whose update is not a plain per-parameter step (`Rule.plain_step`: a sphere,
+  Muon, a preconditioner) instead of emitting AdamW-style groups for them (regression tests).
+- **Frontend gaps found and subsequently fixed:** `Traced.apply_multipliers` and generated `apply_multipliers` now
+  apply the derived factors of `free` modules, and `trace` fills `Traced.multiplier_names`.
 
 **E. TorchLean / FloatLib spike** (todo P3). Scratch directory outside the repo (`D:\Scratch\te_torchlean_spike`,
 Windows, native); the project's toolchain was Lean v4.34.1 and Mathlib v4.34.1, with FloatLib / TorchLean as path

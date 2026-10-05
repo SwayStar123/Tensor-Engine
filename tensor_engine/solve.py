@@ -57,6 +57,7 @@ from scipy import sparse
 
 from . import primitives, rules
 from .assumptions import Beta, Coherence, GradientScale, Stated, Structure
+from .errors import DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .param_geometry import ParamGeometry, param_geometry
@@ -65,10 +66,6 @@ from .rules import Assumptions, Channel, ParamScales
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
 CHANNELS = rules.CHANGE_CHANNELS   # equal to the strings "shared", "local", "prop"
 NO_CHANGE = {c: None for c in CHANNELS}
-
-
-class DerivationError(RuntimeError):
-    pass
 
 
 @dataclass
@@ -990,7 +987,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
 def _stated(graph: Graph) -> tuple:
     """The stated assumptions of the graph's primitives (`Primitive.assumes`), each once, in graph order."""
-    return tuple(dict.fromkeys(s for op in graph.ops for s in primitives.of(op).assumes))
+    return tuple(dict.fromkeys([*graph.stated, *(s for op in graph.ops for s in primitives.of(op).assumes)]))
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

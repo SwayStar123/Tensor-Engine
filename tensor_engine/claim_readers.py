@@ -48,7 +48,7 @@ def _module_label(module: ModuleType) -> str:
 
 # engine modules outside the primitive / transform registries whose rules read claims (scanned whole: their functions
 # and the methods of the classes they define)
-RULE_MODULES = ("sde",)
+RULE_MODULES = ("sde", "calculus")
 
 
 def module_functions(module: ModuleType) -> list[tuple[str, FunctionType]]:
@@ -68,22 +68,20 @@ def claim_names() -> set[str]:
     return {name for name, value in vars(claims).items() if isinstance(value, Claim)}
 
 
-def names_used(fn) -> set[str]:
-    """The identifiers a function's code uses (public form of `_names`, for other scanners)."""
-    return function_names(fn)
-
-
 @cache
 def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
     ``primitives.linear.Linear.forward``)."""
     from . import calculus, claims, rules
-    from .claims.core import Claim
     from .primitives import PRIMITIVES
     names = claim_names()
     found: dict[str, list[str]] = {}
+    scanned: set[str] = set()      # labels already read (the transforms are in `calculus`, a rule module, too)
 
     def scan(label: str, fn) -> set[str]:
+        if label in scanned:
+            return set()
+        scanned.add(label)
         used = function_names(fn) & names
         for claim in used:
             found.setdefault(claim, []).append(label)

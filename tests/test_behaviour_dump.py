@@ -23,3 +23,23 @@ def test_behaviour_matches_golden(section):
         pytest.fail(f"{section} dump differs from {behaviour_dump.golden_path(section).name} ({changed} lines); "
                     f"regenerate with `python tools/behaviour_dump.py {section} --update` if intended:\n"
                     + "\n".join(line[:300] for line in diff[:80]))
+
+
+@pytest.mark.parametrize("plain", [False, True])
+def test_frozen_rules_round_trip_plain_step(monkeypatch, tmp_path, plain):
+    from types import SimpleNamespace
+    from tensor_engine import Mono
+    from tensor_engine.parameterize import Rule
+    import tensor_engine
+
+    rule = Rule("w", "n", Mono(), Mono(), Mono(), None, plain_step=plain)
+    monkeypatch.setattr(behaviour_dump, "GOLDEN", tmp_path)
+    monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
+    monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})
+    monkeypatch.setattr(behaviour_dump, "_optimizers", lambda: {"opt": None})
+    monkeypatch.setattr(tensor_engine, "derive_for", lambda *args, **kw: SimpleNamespace(factors={}))
+    monkeypatch.setattr(tensor_engine, "parameterize", lambda *args, **kw: {"w": rule})
+    behaviour_dump.freeze_rules()
+    loaded = behaviour_dump._load_frozen()
+    assert loaded["model/opt/mup"][1]["w"] == rule
+    assert loaded["model/opt/unit"][1]["w"] == rule

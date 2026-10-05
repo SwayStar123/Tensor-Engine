@@ -16,13 +16,15 @@ import:
     # in the training script
     import mup_rules
     mup_rules.init_(model)                      # = traced.init_(model, rules, 1024)
-    mup_rules.apply_factors(model)              # the free modules' derived multipliers (forward hooks)
-    opt = torch.optim.AdamW(mup_rules.param_groups(model))   # = traced.param_groups(model, rules, 1024, 3e-3, 1e-8)
+    groups = mup_rules.param_groups(model)       # = traced.param_groups(model, rules, 1024, 3e-3, 1e-8)
+    mup_rules.apply_multipliers(model)           # gauge multipliers and free-module factors
+    opt = torch.optim.AdamW(groups)
 
 The values are the engine's, computed once at generation. The generated file reproduces `Traced.init_` (the same
 torch RNG calls in the same order, so the same tensors) and `Traced.param_groups` (the same groups, in the same order)
-exactly. Only plain torch optimizers' groups are emitted: `EngineOptimizer` update configs (a sphere, a transform)
-are engine objects and stay with the engine.
+exactly. Only plain torch optimizers' groups are emitted: parameters whose rule says its update is not a plain
+per-parameter step (`Rule.plain_step`: a sphere, Muon, a preconditioner) are refused, since their update config is an
+engine object (`EngineOptimizer`) and stays with the engine.
 """
 from __future__ import annotations
 
@@ -47,8 +49,8 @@ _RUNTIME = '''
 
 @torch.no_grad()
 def init_(model):
-    """Re-initialise every parameter (torch's global RNG, in named_parameters order)."""
-    params = dict(model.named_parameters())
+    """Re-initialise fresh parameters; pretrained checkpoint parameters are omitted."""
+    params = _parameters_by_original_name(model)
     for name, kind, value in INIT:
         p = params[name]
         if kind == "zero":
@@ -61,20 +63,60 @@ def init_(model):
 
 def param_groups(model):
     """One param group per trainable parameter, for a torch optimizer."""
-    params = dict(model.named_parameters())
+    params = _parameters_by_original_name(model)
     return [{"params": [params[g["name"]]], **g} for g in GROUPS]
 
 
-def apply_factors(model):
-    """Multiply each free module's output by its derived factor (forward hooks; returns their handles)."""
+def _parameters_by_original_name(model):
+    suffix = ".original"
+    marker = ".parametrizations."
+    result = {}
+    for name, parameter in model.named_parameters():
+        parametrized = name.startswith("parametrizations.") or marker in name
+        if parametrized and name.endswith(suffix):
+            prefix, attribute = (("", name[:-len(suffix)].removeprefix("parametrizations."))
+                                 if name.startswith("parametrizations.") else
+                                 name[:-len(suffix)].rsplit(marker, 1))
+            name = f"{prefix}.{attribute}" if prefix else attribute
+        result[name] = parameter
+    return result
+
+
+class _Scale(torch.nn.Module):
+    def __init__(self, value):
+        super().__init__()
+        self.value = value
+
+    def forward(self, parameter):
+        return parameter * self.value
+
+
+def apply_multipliers(model):
+    """Apply parameter and free-module multipliers once, in any order relative to init_/param_groups.
+
+    Parameterization renames state-dict keys from ``module.weight`` to
+    ``module.parametrizations.weight.original``; save and load in the same parametrization state.
+    """
     modules = dict(model.named_modules())
+    for name, value in PARAMETER_MULTIPLIERS.items():
+        if name in PRETRAINED_PARAMETERS:
+            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+        if name in CONSTANT_PARAMETER_MAPS:
+            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+        path, attribute = name.rsplit(".", 1) if "." in name else ("", name)
+        module = modules[path]
+        if torch.nn.utils.parametrize.is_parametrized(module, attribute):
+            raise ValueError(f"{name}: a parameterization is already registered; apply multipliers only once")
+        torch.nn.utils.parametrize.register_parametrization(module, attribute, _Scale(value))
     return [modules[name].register_forward_hook(lambda module, args, out, k=k: out * k)
             for name, k in FACTORS.items()]
 
 
 def set_multipliers(store=None):
-    """Write the marker multipliers into ``store`` (a dict the model reads; default: the marker table of
-    the engine's multiplier markers, when the model's code already imported them)."""
+    """Write the marker multipliers into ``store`` (a dict the model reads). Default: the table of the engine's
+    `multiplier` markers, which a model with markers has imported (a model without markers needs no engine)."""
+    if not MULTIPLIERS:
+        return
     if store is None:
         from tensor_engine.frontend import set_multiplier_values
         set_multiplier_values(MULTIPLIERS)
@@ -89,12 +131,15 @@ class Generated:
 
     ``init``: (torch parameter name, kind, value) in `named_parameters` order; kind "zero", "const" (fill with value)
     or "normal" (std value). ``multipliers``: marker name -> value (`frontend.multiplier`). ``factors``: free module
-    name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output. ``groups``: one dict
-    per param group (its torch parameter ``name`` and the scalar hyperparameters: lr, and eps / weight_decay where
-    set)."""
+    name -> its derived multiplier (`frontend.trace(free=...)`), applied to the module's output.
+    ``parameter_multipliers`` maps each torch parameter use to its gauge multiplier. ``groups`` has one dict per
+    param group (its torch parameter ``name`` and scalar hyperparameters)."""
     init: tuple[tuple[str, str, float], ...]
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
+    parameter_multipliers: dict[str, float] = field(default_factory=dict)
+    pretrained_parameters: tuple[str, ...] = ()
+    constant_parameter_maps: tuple[str, ...] = ()
     groups: tuple[dict, ...] = ()
     note: str = ""
 
@@ -110,6 +155,10 @@ class Generated:
                 f"MULTIPLIERS = {dict(sorted(self.multipliers.items()))!r}\n\n"
                 "# free module -> derived multiplier of its output\n"
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
+                "# torch parameter use -> gauge multiplier\n"
+                f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
+                f"PRETRAINED_PARAMETERS = {tuple(sorted(self.pretrained_parameters))!r}\n\n"
+                f"CONSTANT_PARAMETER_MAPS = {tuple(sorted(self.constant_parameter_maps))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
@@ -127,16 +176,19 @@ class Generated:
 
 def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
              base_eps: float | None = None, depths: Mapping[str, float] | None = None,
-             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None,
-             optimizer=None) -> Generated:
+             factors: Mapping[str, Mono] | None = None, base_weight_decay: float | None = None) -> Generated:
     """Evaluate the engine's setup of ``model`` (built at ``width`` / ``depths``) for a traced module ``traced``
     (`frontend.trace`), as `Traced.init_`, `Traced.set_multipliers` and `Traced.param_groups` would apply it.
     ``factors``: the derivation's factors (`Derivation.factors`), needed when the model has multiplier markers or free
     modules. ``base_weight_decay``: also give each group a weight decay, the base value times the rule's
-    (`Rule.weight_decay`; PyTorch-coupled, as torch.optim.AdamW uses it)."""
-    if optimizer is not None:
-        raise ValueError("codegen supports only plain per-group lr/eps/weight_decay optimizers, not engine optimizer "
-                         "transform or sphere configurations")
+    (`Rule.weight_decay`; PyTorch-coupled, as torch.optim.AdamW uses it).
+
+    Raises ValueError for rules of an optimizer a torch optimizer's param groups cannot express: any trainable
+    parameter whose rule is not a ``plain_step`` (a sphere or a matrix transform)."""
+    unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
+    if unsupported:
+        raise ValueError(f"codegen supports only plain per-group lr/eps/weight_decay optimizers, but {unsupported} "
+                         "are updated by an engine transform or sphere: use EngineOptimizer")
     ratios = traced.ratios(width, depths)
     init = traced.init_plan(model, rules, width, depths)
 
@@ -144,6 +196,9 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
     missing = [name for name in traced.multiplier_names if name not in factors]
     if missing:
         raise ValueError(f"the model has multiplier markers {missing}: pass the derivation's factors")
+    missing = [name for name in traced.free_modules if name not in factors]
+    if missing:
+        raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
     marker_ratios = traced.ratios(width)                   # as Traced.set_multipliers evaluates them
     multipliers = {name: factors[name].value(marker_ratios) for name in traced.multiplier_names}
     modules = dict(model.named_modules())
@@ -164,4 +219,18 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
         groups.append(plain)
 
     note = f"width {width}" + (f", depths {dict(depths)}" if depths else "")
-    return Generated(tuple(init), multipliers, free, tuple(groups), note)
+    parameter_multipliers = {}
+    pretrained_parameters = []
+    constant_parameter_maps = []
+    for name, _ in model.named_parameters(remove_duplicate=False):
+        engine_name = traced.engine_name(name)
+        value = rules[engine_name].multiplier.value(ratios)
+        if value == 1:
+            continue
+        parameter_multipliers[name] = value
+        if traced.graph.params.get(engine_name) is not None and traced.graph.params[engine_name].pretrained:
+            pretrained_parameters.append(name)
+        if engine_name in traced.constant_parameter_maps:
+            constant_parameter_maps.append(name)
+    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(pretrained_parameters),
+                     tuple(constant_parameter_maps), tuple(groups), note)

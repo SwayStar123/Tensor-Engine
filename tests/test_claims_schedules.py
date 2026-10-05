@@ -607,3 +607,14 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     assert opt.checks[0][0] == opt.window + opt.first_start
     assert abs(shipped.mean().item() - 1) < 0.02
     assert ((shipped - 1).abs() < torch.tensor([3 * sp for _, _, sp in opt.checks])).all()
+
+
+@pytest.mark.parametrize("terms, count", [
+    (((),), 0),
+    (((), (("batch", F(-1)),), (("batch", F(-2)),)), 2),
+])
+def test_regime_rejects_ambiguous_batch_terms(monkeypatch, terms, count):
+    patched = _with_terms(GRADIENT_NOISE_SCALE, terms)
+    patch_claim(monkeypatch, sde, "GRADIENT_NOISE_SCALE", patched)
+    with pytest.raises(ValueError, match=f"exactly one batch-reading term, got {count}"):
+        regime(32, 64)
