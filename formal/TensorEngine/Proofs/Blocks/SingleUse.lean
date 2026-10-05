@@ -185,4 +185,15 @@ lemma bell_embed (h0 : ∀ m u b, S.Φ 0 m u b = 1) (hσ : S.σ 0 = 1) (hdI : S.
   simp_rw [eφ_block S 0 a b, h0]
   split_ifs <;> simp
 
+/-- The block variables of the limit block point are the limit block rows. -/
+lemma viewB_blockPt {K k : ℕ} (ξ : Fin (K * (D * D)) → ℝ) (t : Fin k) (c : Fin D) :
+    viewB (blockPt S K k ξ) t c
+      = asmRow D (zG (eMat S) (eTr S) (eσ S) (eφ S) (K * (D * D)) (thetaB S K) ξ) t c := by
+  simp only [viewB, blockPt, Fin.append_right, Equiv.symm_apply_apply]
+
+lemma viewB_blockPt_singleUse {K k : ℕ} (h : SingleUse S K) (hΨ : ∀ k m u, S.Ψ k m u = 0)
+    (ξ : Fin (K * (D * D)) → ℝ) (t : Fin k) (c : Fin D) :
+    viewB (blockPt S K k ξ) t c = asmRow D (diagRow (bell S) ξ) t c := by
+  rw [viewB_blockPt, zG_singleUse h hΨ _ le_rfl]
+
 end TensorEngine.Blocks

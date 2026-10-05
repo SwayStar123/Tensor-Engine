@@ -128,7 +128,7 @@ lemma moeTop_psi : ∀ k m u, (moeTopSpec ds df N kk h act hds).Ψ k m u = 0 := 
 
 /-- The limit logits of a block: channel e of the limit row 1 (independent Gaussians, `bell_router`). -/
 def lgLim (S : Spec (ds + N * df + N)) (ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ) (e : Fin N) : ℝ :=
-  asmRow (ds + N * df + N) (diagRow (bell S) ξ) 1 ⟨e, by have := e.isLt; omega⟩
+  asmRow (ds + N * df + N) (diagRow (bell S) ξ) 1 ⟨e, Nat.lt_of_lt_of_le e.isLt (Nat.le_add_left N (ds + N * df))⟩
 
 /-- **Router logits of an embedding-router program are nondegenerate in the limit**: if instruction 0 applies a
     (dO × 1) matrix to the constant 1 and instruction 1 a (dO' × ds) matrix to the stream (forward, σ = 1), the limit
@@ -190,5 +190,97 @@ lemma bell_router {D : ℕ} (S : Spec D) (htr0 : S.tr 0 = false) (htr1 : S.tr 1 
     rw [mul_pow, div_pow, one_pow, Real.sq_sqrt (by positivity)]
   simp_rw [h3]
   rw [integral_const_mul, gauss_sq, mul_one]
+
+/-! ### The no-atom hypothesis, discharged -/
+
+variable (h act)
+
+lemma moeTop_bell_ne (e : Fin (ds + N * df + N)) (he : (e : ℕ) < N) :
+    bell (moeTopSpec ds df N kk h act hds)
+      (1 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * (e : ℕ)) ≠ 0 := by
+  have hb := bell_router (moeTopSpec ds df N kk h act hds) rfl rfl (fun _ _ _ => rfl) rfl
+    (by simp [moeTopSpec, moeMat, mgDI]) (by simp [moeTopSpec, moeMat, mgDO]; omega) (fun _ _ _ => rfl) rfl
+    (by simp [moeTopSpec, moeMat, mgDI]; omega) e (by simp [moeTopSpec, moeMat, mgDO]; exact he)
+  simp only [zero_add] at hb
+  rw [hb]
+  have : (0 : ℝ) < 1 / ((moeTopSpec ds df N kk h act hds).dI ((moeTopSpec ds df N kk h act hds).mat 1) : ℝ) := by
+    simp [moeTopSpec, moeMat, mgDI]
+    exact hds
+  exact (Real.sqrt_pos.2 this).ne'
+
+/-- **No ties between the limit logits of a block** (two experts e ≠ e' of the block). -/
+theorem moeTop_noTie (e e' : Fin N) (hne : e' ≠ e) :
+    stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))
+      {ξ | lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ e' + (-1) * lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ e
+        = 0} = 0 := by
+  have hD : N ≤ ds + N * df + N := by omega
+  refine diag_noTie _ 1 _ _ (fun h' => hne (Fin.ext (by simpa using congrArg Fin.val h'))) ?_
+    (moeTop_bell_ne ds df N kk h act hds ⟨e', by omega⟩ e'.isLt)
+  have := e'.isLt
+  have h2 : (ds + N * df + N) * (e' : ℕ) < (ds + N * df + N) * (ds + N * df + N) :=
+    Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
+  nlinarith
+
+variable {h act}
+
+lemma lgB_blockPt (k : ℕ) (hk : 1 < k) (ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ) (e : Fin N) :
+    lgB N (ds + N * df + N) k e (blockPt (moeTopSpec ds df N kk h act hds) 4 k ξ)
+      = lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ e := by
+  unfold lgB rdc lgLim
+  rw [dif_pos hk, dif_pos (by have := e.isLt; omega)]
+  exact viewB_blockPt_singleUse (moeTop_singleUse ds df N kk hds) (moeTop_psi ds df N kk hds) ξ ⟨1, hk⟩ _
+
+/-- **The block-level no-atom hypothesis of the top-k MoE layer holds** (from the no-tie theorem). -/
+theorem moeTop_kinks (hh : ∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) (Ca : ℝ) (hCa : 0 ≤ Ca)
+    (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) :
+    BlockKinksOK (moeTopPW ds df N kk hds hh Ca hCa ha) 4 := by
+  refine ⟨fun k hk b _ => ?_, fun k _ => noKink_zeroE _ _⟩
+  show (moeTopE df N kk h act (ds + N * df + N) k b).NoKinkAtom _ _
+  unfold moeTopE
+  split_ifs with h0 h1 h2 h3 hb
+  · exact noKink_fnE _ _ _
+  · exact noKink_fnE _ _ _
+  · exact noKink_fnE _ _ _
+  · subst h3
+    intro i
+    fin_cases i
+    · refine noKink_gateE _ _ kk h _ _ fun a e' hne => ?_
+      simp only [lgB_blockPt ds df N kk hds 3 (by norm_num)]
+      exact moeTop_noTie ds df N kk h act hds a e' hne
+    · exact noKink_fnE _ _ _
+  · exact noKink_zeroE _ _
+  · exact noKink_zeroE _ _
+
+/-! ### The limit theorem -/
+
+/-- **Top-k MoE layer at init: the master theorem with every hypothesis discharged.** For every well-formed
+    piecewise test statistic f of the block rows with no atoms at its kinks under the limit law,
+    (1/m) Σ_j f(block j) → E f(blockZ) in probability (m groups of N experts, fixed sizes ds, df, N, k). -/
+theorem moe_topk_limit (hh : ∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) (Ca : ℝ) (hCa : 0 ≤ Ca)
+    (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) (f : PExpr (4 * (ds + N * df + N))) (hf : f.WF)
+    (hfk : f.NoKinkAtom (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => flatB (blockZ (moeTopSpec ds df N kk h act hds) 4 ξ))) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun m => denseLaw (moeTopSpec ds df N kk h act hds) m
+        {Wd | ε ≤ |(∑ j, f.eval (flatB (bvars (moeTopSpec ds df N kk h act hds) m Wd 4 j))) / m
+          - ∫ ξ, f.eval (flatB (blockZ (moeTopSpec ds df N kk h act hds) 4 ξ))
+              ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))|}) atTop (𝓝 0) :=
+  block_master_pw _ (moeTopPW ds df N kk hds hh Ca hCa ha) 4
+    (singleUse_rankStable (moeTop_singleUse ds df N kk hds)) (moeTop_kinks ds df N kk hds hh Ca hCa ha) f hf hfk ε hε
+
+lemma fnE_flatB {D K : ℕ} (g : (Fin K → Fin D → ℝ) → ℝ) (x : Fin K → Fin D → ℝ) :
+    (fnE (blockFlat g)).eval (flatB x) = g x := by
+  show blockFlat g (fun q => flatB x q) = g x
+  simp only [blockFlat, flatB, Equiv.symm_apply_apply]
+
+/-- The pseudo-Lipschitz case: the block average of every pseudo-Lipschitz statistic converges to `blockLimit`. -/
+theorem moe_topk_limit_pl (hh : ∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) (Ca : ℝ) (hCa : 0 ≤ Ca)
+    (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) (g : (Fin 4 → Fin (ds + N * df + N) → ℝ) → ℝ)
+    (hg : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (blockFlat g) L p) (ε : ℝ) (hε : 0 < ε) :
+    Tendsto (fun m => denseLaw (moeTopSpec ds df N kk h act hds) m
+        {Wd | ε ≤ |(∑ j, g (bvars (moeTopSpec ds df N kk h act hds) m Wd 4 j)) / m
+          - blockLimit (moeTopSpec ds df N kk h act hds) 4 g|}) atTop (𝓝 0) := by
+  have := moe_topk_limit ds df N kk hds hh Ca hCa ha (fnE (blockFlat g)) (wf_fnE hg) (noKink_fnE _ _ _) ε hε
+  simp only [fnE_flatB] at this
+  exact this
 
 end TensorEngine.Blocks
