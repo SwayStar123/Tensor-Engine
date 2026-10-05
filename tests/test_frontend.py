@@ -67,6 +67,7 @@ class ParameterOperation(nn.Module):
                                                                                                      dtype=dtype)
         self.weight = nn.Parameter(weight)
         self.operation = operation
+        self.register_buffer("ones", torch.ones_like(weight, dtype=torch.float32))
 
     def forward(self, x):
         w = self.weight
@@ -89,6 +90,12 @@ class ParameterOperation(nn.Module):
         elif self.operation == "exp": w = w.exp()
         elif self.operation == "float": w = w.float()
         elif self.operation == "to_float": w = w.to(torch.float32)
+        elif self.operation == "bf16_float": w = w.to(torch.bfloat16).float()
+        elif self.operation == "to_double": w = w.to(torch.float64)
+        elif self.operation == "ones_like": w = torch.ones_like(w, dtype=torch.float32)
+        elif self.operation == "softmax_dtype": w = torch.softmax(w.view(-1, 1), 1, dtype=torch.float32).view(w.shape)
+        elif self.operation == "ones_buffer": w = w * self.ones
+        elif self.operation == "to_int": w = w.to(torch.int32)
         elif self.operation == "overflow": w = (w * 30).exp()
         elif self.operation == "sigmoid": w = torch.sigmoid(w)
         elif self.operation == "softplus": w = F.softplus(w)
@@ -138,8 +145,8 @@ def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operati
     assert traced.constant_parameter_maps == {"weight"}
 
 
-@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
-@pytest.mark.parametrize("operation", ["float", "to_float"])
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])
+@pytest.mark.parametrize("operation", ["float", "to_float", "bf16_float", "to_double"])
 def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
     def build(width):
         model = ParameterOperation(width, operation, dtype=dtype)
@@ -150,6 +157,23 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
     traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
     assert not traced.constant_parameter_maps
     assert set(traced.graph.params) == {"weight"}
+
+
+@pytest.mark.parametrize("operation, dtype", [
+    ("ones_like", torch.bfloat16), ("ones_like", torch.float64),
+    ("softmax_dtype", torch.bfloat16), ("ones_buffer", torch.bfloat16),
+    ("to_int", torch.float32),
+])
+def test_dtype_changing_noncasts_are_rejected(operation, dtype):
+    def build(width):
+        model = ParameterOperation(width, operation, dtype=dtype)
+        if operation == "ones_buffer":
+            with torch.no_grad():
+                model.weight.normal_()
+        return model
+
+    with pytest.raises(FrontendError, match="not an elementwise map|requires a fixed"):
+        trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
 
 
 @pytest.mark.parametrize("operation", ["sum", "mean", "norm", "cumsum", "max", "floor", "sign", "round",

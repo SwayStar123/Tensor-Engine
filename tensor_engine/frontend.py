@@ -357,12 +357,12 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     target = node.target
     target_name = getattr(target, "__name__", str(target))
 
-    def evaluate(replacement):
+    def evaluate(replacement, *, preserve_dtypes=False):
         def resolve(arg):
             if arg.name == source_node.name:
                 return replacement
             value = record[arg.name]
-            if isinstance(value, torch.Tensor) and value.is_floating_point():
+            if not preserve_dtypes and isinstance(value, torch.Tensor) and value.is_floating_point():
                 return value.to(dtype=replacement.dtype)
             return value
         args = fx.map_arg(node.args, resolve)
@@ -392,7 +392,18 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
 
     if (output.is_floating_point() and output.dtype != source.dtype
             and torch.equal(output, source.to(dtype=output.dtype))):
-        return "layout"
+        # Use high-precision inputs and preserve other operands' real dtypes: promoting a
+        # low-precision parameter by multiplying an fp32 buffer is not a cast operation.
+        generator = torch.Generator(device=source.device).manual_seed(0)
+        probe = source.detach().to(torch.float64).clone(memory_format=torch.contiguous_format)
+        random = torch.rand(probe.shape, dtype=probe.dtype, device=probe.device, generator=generator)
+        for replacement in (probe + random + 0.5, random * 4 - 2):
+            changed = evaluate(replacement, preserve_dtypes=True)
+            if (not isinstance(changed, torch.Tensor) or changed.dtype != output.dtype
+                    or not torch.equal(changed, replacement.to(output.dtype))):
+                break
+        else:
+            return "layout"
 
     # These explicit storage-copy APIs are refused even at constant inputs, where equality cannot distinguish
     # a copy from a value map such as abs. Storage-sharing versions have already returned above.
@@ -416,7 +427,7 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     positions = sorted({0, flat.numel() // 2, flat.numel() - 1})
     derivatives = []
     baseline = evaluate(probe)
-    if not isinstance(baseline, torch.Tensor) or baseline.shape != source.shape or baseline.dtype == torch.bool:
+    if not isinstance(baseline, torch.Tensor) or baseline.shape != source.shape or not baseline.is_floating_point():
         raise FrontendError(f"{node.name}: operation {target_name} "
                             f"on parameter {parameter!r} is not an elementwise map")
     finfo = max((torch.finfo(torch.float64), torch.finfo(baseline.dtype)), key=lambda info: info.eps)

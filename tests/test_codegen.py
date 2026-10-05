@@ -283,8 +283,8 @@ def mapped_setup():
     return traced, derivation, parameterize(derivation, ADAM, gauge=UnitInit())
 
 
-@pytest.mark.parametrize("generated", [False, True])
-@pytest.mark.parametrize("bad_kind", ["constant_map", "pretrained"])
+@pytest.mark.parametrize("generated, bad_kind", [(False, "constant_map"), (False, "pretrained"),
+                                              (True, "already_registered")])
 def test_bad_late_parameter_leaves_setup_atomic(generated, bad_kind):
     from dataclasses import replace
     from tensor_engine import Mono
