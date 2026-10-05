@@ -376,6 +376,68 @@ lemma mt_moms (hm : 0 < m) (j : Fin m) :
   rw [jm_joint, jm_joint]
   exact ⟨mt_mom0 kk act hds Wd hm, mt_mom1 kk act hds Wd hm⟩
 
+
+
+/-- **Executed-run equality, logits.** -/
+theorem mt_exec_r1 (hm : 0 < m) (j : Fin m) (e : Fin N) :
+    mxR (mtX hds Wd) (mxStep kk η ys act act' (mtX hds Wd) (mtW0 hds Wd)) (finProdFinEquiv (j, e))
+      = r1v df N kk η ys act (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j)) e := by
+  obtain ⟨h0, h1⟩ := mt_moms kk act hds Wd hm j
+  rw [mx_r1 kk η ys act act' _ (Nat.mul_pos hm hds)]
+  simp only [r1v, dFv, h0, h1, mt_r0v, j0v, wv, mt_jr2, mt_jr3, mxW]
+
+/-- **Executed-run equality, pre-activations.** -/
+theorem mt_exec_u1 (hm : 0 < m) (j : Fin m) (e : Fin N) (c : Fin df) :
+    mxU (mtX hds Wd) (mxStep kk η ys act act' (mtX hds Wd) (mtW0 hds Wd)) (hix j e c)
+      = u1v df N kk η ys act' (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j)) e c := by
+  obtain ⟨h0, h1⟩ := mt_moms kk act hds Wd hm j
+  rw [mx_u1 kk η ys act act' _ (Nat.mul_pos hm hds)]
+  simp only [u1v, dFv, h0, h1, g0v, mt_r0v, mt_jr2, mt_jr3, mxG]
+
+/-- **Executed-run equality, readout adjoint.** -/
+theorem mt_exec_a1 (hm : 0 < m) (hN : 0 < N * df) (j : Fin m) (e : Fin N) (c : Fin df) :
+    mxA (mxStep kk η ys act act' (mtX hds Wd) (mtW0 hds Wd)) (hix j e c)
+      = a1v (ds := ds) df N kk η ys act (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j)) e c := by
+  obtain ⟨h0, h1⟩ := mt_moms kk act hds Wd hm j
+  rw [mx_a1 kk η ys act act' _ hm hds hN]
+  simp only [a1v, h1, g0v, mt_r0v, mt_jr2, mt_jr3, mxGh_hix, mxG]
+
+/-- **Executed-run equality, output**: f1 = (1/m) Σ_j f1v. -/
+theorem mt_exec_f1 (hm : 0 < m) (hN : 0 < N * df) :
+    mxF kk act (mtX hds Wd) (mxStep kk η ys act act' (mtX hds Wd) (mtW0 hds Wd))
+      = (∑ j, f1v (ds := ds) df N kk η ys act act' (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j))) / m := by
+  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
+  have hds' : (ds : ℝ) ≠ 0 := by exact_mod_cast hds.ne'
+  rw [mx_f, sum_hix]
+  have hT : ∀ j e c, mxA (mxStep kk η ys act act' (mtX hds Wd) (mtW0 hds Wd)) (hix j e c)
+      * mxGh kk act (mtX hds Wd) (mxStep kk η ys act act' (mtX hds Wd) (mtW0 hds Wd)) (hix j e c)
+      = a1v (ds := ds) df N kk η ys act (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j)) e c
+        * g1v df N kk η ys act (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j)) e
+        * act (u1v df N kk η ys act' (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j)) e c) := by
+    intro j e c
+    have hr : mxRB (mtX hds Wd) (mxStep kk η ys act act' (mtX hds Wd) (mtW0 hds Wd)) j
+        = r1v df N kk η ys act (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m
+          (bvars (mtSpec ds df N hds) m Wd 4)) (bvars (mtSpec ds df N hds) m Wd 4 j)) :=
+      funext fun e => mt_exec_r1 (kk := kk) (η := η) (ys := ys) (act := act) (act' := act') (hds := hds) (Wd := Wd) hm j e
+    rw [mxGh_hix, mt_exec_a1 (kk := kk) (η := η) (ys := ys) (act := act) (act' := act') (hds := hds) (Wd := Wd) hm hN,
+      mt_exec_u1 (kk := kk) (η := η) (ys := ys) (act := act) (act' := act') (hds := hds) (Wd := Wd) hm]
+    simp only [mxG, g1v, hr]
+    ring
+  simp only [hT, f1v]
+  push_cast
+  rw [Finset.sum_div]
+  field_simp
+  rw [Finset.mul_sum]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  field_simp
+
 end Exec
 
 end TensorEngine.Blocks
