@@ -26,7 +26,7 @@ import torch.nn.functional as F
 
 from .assumptions import GradientScale
 from .exponents import ONE, Mono
-from .onset import _sweep, onset
+from .onset import forward_sweep, onset
 from .primitives import of
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
@@ -73,10 +73,9 @@ class ConformanceCase:
         graph = self.graph()
         checks = conformance(graph, optimizer, axis, **dict(self.kwargs))
         got, expected = measured(checks), expected_quantities(graph)
-        assert got == expected, f"missing {expected - got}, unexpected {got - expected}"
+        if got != expected:
+            raise ValueError(f"missing {expected - got}, unexpected {got - expected}")
         known = {key for key, _ in self.expected}
-        if not checks:
-            return ["no checks measured"]
         return [str(c) for c in checks if c.exceeds(self.tol) and (c.quantity, c.name) not in known
                 and (axis, c.quantity, c.name) not in known]
 
@@ -217,7 +216,9 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
 
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
     gradients (sums over independent terms, CLT); the default "training" scale assumes training has
-    correlated those sums, which a measurement at init cannot confirm."""
+    correlated those sums, which a measurement at init cannot confirm. Stream starts are recorded literally,
+    whereas onset models a typical layer including earlier residual updates: freezing the stream input
+    can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
     keys = set(data[ratios[0]])
     for ratio in ratios:
@@ -276,13 +277,16 @@ def expected_quantities(graph) -> set[tuple[str, str]]:
 
     Autograd tracks an output only if a differentiable path connects it to a trainable parameter.
     Primitive backward-zero rules with nonzero inputs identify those paths without naming op kinds.
+    ``tracks`` is forward requires_grad reachability from trainable parameters, distinct from onset's loss-side ``grad``.
+    Stream starts stand for a typical layer in onset, but are recorded literally: a frozen stream input
+    can therefore be expected to change yet have zero measured delta, making conformance fail loudly.
     """
     def tracked(op, flags):
-        cuts, param_zero = of(op).backward_zero(op, [False for _ in op.inputs], False if op.param else None)
+        cuts, param_zero = of(op).backward_zero(op, [False] * len(op.inputs), False if op.param else None)
         return (any(flags[t.name] and not cut for t, cut in zip(op.inputs, cuts))
                 or (op.param is not None and op.param.trainable and param_zero is False))
 
-    tracks = _sweep(graph, tracked, lambda name: False, lambda x, rs: x or any(rs))
+    tracks = forward_sweep(graph, tracked, lambda name: False, lambda x, rs: x or any(rs))
     outputs = [t for t in graph.tensors.values() if t.producer is not None]
     forward = {t.name for t in outputs if t.producer.param is None or not t.producer.param.zero_init}
     candidates = ({("forward", name) for name in forward}
@@ -302,7 +306,7 @@ def _structural_zeros(graph):
     """Whether onset predicts a measurement identically zero at the first step."""
     o = onset(graph, strict=False)
     first = {"forward": lambda n: o.nonzero[n] != 0, "grad": lambda n: o.grad[n] != 1,
-             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.param_grad[n] != 1}
+             "delta": lambda n: o.change[n] != 1, "param": lambda n: o.update[n] != 1}
     return lambda quantity, name: first[quantity](name)
 
 

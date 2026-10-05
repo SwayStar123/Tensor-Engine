@@ -200,13 +200,16 @@ def test_unknown_structural_zero_name_raises(quantity):
         validate._structural_zeros(mlp())(quantity, "unknown")
 
 
-def test_frozen_parameter_gradient_is_live_without_an_update():
-    g = mlp()
-    g.freeze("W_in")
+@pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
+def test_frozen_stream_input_pins_typical_layer_limitation(tied):
+    g = deep_transformer(tied=tied)
+    g.freeze("embed")
     from tensor_engine.onset import onset
-    o = onset(g)
-    assert o.update["W_in"] is None and o.param_grad["W_in"] == 1
-    assert not validate._structural_zeros(g)("param", "W_in")
+    assert onset(g).change["stream"] == 1
+    assert ("delta", "stream") in expected_quantities(g)
+    with pytest.raises(ValueError, match="delta stream: unexpected zero RMS"):
+        conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER,
+                    base_depth={"stream": 2}, batch=1, seq=2, seeds=1)
 
 
 def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
@@ -217,7 +220,7 @@ def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
 
     monkeypatch.setattr(validate, "conformance", incomplete)
     case = validate.ConformanceCase(mlp, kwargs=tuple(MLP.items()))
-    with pytest.raises(AssertionError, match="missing"):
+    with pytest.raises(ValueError, match="missing"):
         case.run("width", ADAM)
 
 

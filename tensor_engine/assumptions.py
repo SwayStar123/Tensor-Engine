@@ -128,11 +128,9 @@ SPREAD_ATTENTION = Stated(
 # stated by the norm primitive and the normalised residual (which renormalises like a norm)
 NORM_EPS_DOMINANCE = Stated(
     "norm eps dominance",
-    "the input's mean square (a unit-L2 norm: its sum of squares) is much larger than the normaliser's eps (the "
-    "executor's torch_ops.norm uses 1e-12, i.e. inputs far above the 1e-6 RMS level), so x / sqrt(ms + eps) = x / rms: "
-    "the output has the gain's scale, whatever the input's, and the backward is g + gain - x. Below that level the "
-    "output shrinks by ms / (ms + eps) and the rules over-estimate it; an exactly zero input is handled structurally "
-    "(`Primitive.eps_dominated`), not by this reading. eps is not carried in the IR")
+    "the normalised input's mean square (unit-L2: sum of squares) is much larger than eps, so the output "
+    "has the scale stated by the claim. Otherwise its squared scale is shrunk by ms / (ms + eps); "
+    "exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR")
 
 
 @dataclass(frozen=True)
