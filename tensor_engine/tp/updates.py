@@ -19,7 +19,7 @@ eps) invariant to the scale of G, so only G's leading order enters.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from fractions import Fraction
 
 import torch
@@ -155,62 +155,76 @@ def take_unreached() -> list[float]:
 def adam_direction(gs: list[torch.Tensor | None], exps: list, betas, eps: Scalar | None,
                    window: Fraction = WINDOW) -> list:
     """Adam's normalised steps psi_1..psi_T (bias-corrected m / (sqrt(v) + eps)) from gradient arrays at
-    exponents ``exps`` (None: exactly zero), each as {order shift: array}: the step is psi = sum r^shift array. At each
-    step only the gradients of the largest exponent so far count. eps of that exponent adds to the denominator (shift 0:
-    the step is O(1)); a larger eps dominates it and the step is SGD-like with the damping as its learning rate,
-    psi = m / eps - m sqrt(v) / eps^2 + ... in powers of sqrt(v) / eps, whose orders (the gradient's exponent minus eps's,
-    per power) are kept down to ``window`` below the first. That regime is the limit r -> infinity of exponents alone: when
-    the damping's coefficient is so small that it exceeds the gradient only beyond a width ratio no run reaches (``REACH``,
-    crossover (|g| / eps)^(1 / gap), recorded in ``UNREACHED``), the step a run sees is the undamped one and that is what is
-    returned (the series of m / eps would otherwise carry coefficients of 1e9 that no Adam step can take)."""
-    b1, b2 = betas
-    out = []
-    for t in range(1, len(gs) + 1):
-        live = [e for e in exps[:t] if e is not None]
-        if not live:
-            out.append(None)
-            continue
-        top = max(live)
-        m = v = None
-        for s in range(t):
-            g = gs[s] if exps[s] == top else None
-            m = (m * b1 if m is not None else 0) + ((1 - b1) * g if g is not None else 0)
-            v = (v * b2 if v is not None else 0) + ((1 - b2) * g * g if g is not None else 0)
-        m_hat, v_hat = m / (1 - b1 ** t), v / (1 - b2 ** t)
-        if eps is not None and eps.exp > top and eps.coef > 0:
-            size = max(float(g.abs().pow(2).mean().sqrt()) for g, e in zip(gs[:t], exps[:t]) if g is not None and e == top)
-            crossover = (size / eps.coef) ** (1 / float(eps.exp - top)) if size > 0 else 0.0
+    exponents ``exps`` (None: exactly zero), each as {order shift: array} (`AdamRunning`, which keeps the same state
+    incrementally, including the damping that no run reaches, `REACH`)."""
+    adam = AdamRunning(betas, eps, window)
+    return [adam.push(g, e) for g, e in zip(gs, exps)]
+
+
+class AdamRunning:
+    """Adam's normalised step on a stream of gradient arrays at exponents (None: exactly zero): psi_t = bias-corrected
+    m / (sqrt(v) + eps) as {order shift: array}, the step being psi = sum r^shift array. Only the gradients of the largest
+    exponent so far count: a gradient of a larger exponent restarts the EMAs (the earlier ones are of lower order). eps of
+    that exponent adds to the denominator (shift 0: the step is O(1)); a larger eps dominates it and the step is SGD-like
+    with the damping as its learning rate, psi = m / eps - m sqrt(v) / eps^2 + ... in powers of sqrt(v) / eps, whose orders
+    (the gradient's exponent minus eps's, per power) are kept down to ``window`` below the first. That regime is the limit
+    r -> infinity of exponents alone: when the damping's coefficient is so small that it exceeds the gradient only beyond a
+    width ratio no run reaches (``REACH``, crossover (|g| / eps)^(1 / gap), recorded in ``UNREACHED``), the step a run sees
+    is the undamped one and that is what is returned (the series of m / eps would otherwise carry coefficients of 1e9 that
+    no Adam step can take). The EMAs and the largest gradient RMS at the top exponent are the state, so a step costs
+    O(entries) whatever the number of steps before it."""
+
+    def __init__(self, betas, eps: Scalar | None, window: Fraction = WINDOW):
+        self.betas, self.eps, self.window = betas, eps, window
+        self.t = 0
+        self.top: Fraction | None = None
+        self.m = self.v = None
+        self.size = 0.0           # the largest gradient RMS at the top exponent so far (the damping's reach)
+
+    def push(self, g: torch.Tensor | None, e) -> dict | None:
+        b1, b2 = self.betas
+        self.t += 1
+        if e is not None and (self.top is None or e > self.top):
+            self.top, self.m, self.v, self.size = e, torch.zeros_like(g), torch.zeros_like(g), 0.0
+        if self.top is None:
+            return None
+        self.m = self.m * b1
+        self.v = self.v * b2
+        if e == self.top:
+            self.m = self.m + (1 - b1) * g
+            self.v = self.v + (1 - b2) * g * g
+            self.size = max(self.size, float(g.abs().pow(2).mean().sqrt()))
+        m_hat, v_hat = self.m / (1 - b1 ** self.t), self.v / (1 - b2 ** self.t)
+        eps = self.eps
+        if eps is not None and eps.exp > self.top and eps.coef > 0:
+            crossover = (self.size / eps.coef) ** (1 / float(eps.exp - self.top)) if self.size > 0 else 0.0
             if crossover > REACH:
                 UNREACHED.append(crossover)
                 eps = None
-        if eps is not None and eps.exp > top:
-            gap = top - eps.exp
+        if eps is not None and eps.exp > self.top:
+            gap = self.top - eps.exp
             step, root, j = {}, v_hat.sqrt(), 0
-            while j == 0 or j * -gap <= window:
+            while j == 0 or j * -gap <= self.window:
                 step[(j + 1) * gap] = (-1) ** j * m_hat * root ** j / eps.coef ** (j + 1)
                 j += 1
-            out.append(step)
-            continue
-        eps_c = eps.coef if eps is not None and eps.exp == top else 0.0
+            return step
+        eps_c = eps.coef if eps is not None and eps.exp == self.top else 0.0
         den = v_hat.sqrt() + eps_c
-        out.append({Fraction(0): torch.where(den > 0, m_hat / torch.where(den > 0, den, torch.ones_like(den)),
-                                             torch.zeros_like(den))})
-    return out
+        return {Fraction(0): torch.where(den > 0, m_hat / torch.where(den > 0, den, torch.ones_like(den)),
+                                         torch.zeros_like(den))}
 
 
-def accumulate(steps: list, scale: float) -> dict:
-    """The sum over steps of ``scale`` times each step's {shift: array} (`adam_direction`)."""
-    total: dict = {}
-    for step in steps:
-        for shift, psi in (step or {}).items():
-            total[shift] = total[shift] + scale * psi if shift in total else scale * psi
-    return total
+def _add_into(total: dict, step: dict | None, scale: float) -> None:
+    for shift, psi in (step or {}).items():
+        total[shift] = total[shift] + scale * psi if shift in total else scale * psi
 
 
 @dataclass
 class AdamPairs:
     """Adam on a weight whose two sides grow: Delta W_ij from the gradient history at coordinates (i, j),
-    integrated over a fixed sample of input coordinates (and of output ones for Delta W^T)."""
+    integrated over a fixed sample of input coordinates (and of output ones for Delta W^T). Delta W is kept on the two
+    blocks the products read, all rows x the sampled columns and the sampled rows x all columns, each with its Adam state
+    (`AdamRunning`) and the sum of its steps."""
     c_in: int
     c_out: int
     base_in: float
@@ -218,8 +232,6 @@ class AdamPairs:
     hyper: Hyper
     sample: int
     gen: torch.Generator
-    chunk: int = 1024
-    hist: list = field(default_factory=list)     # per step: (D, X, e_G) or None
     rows: torch.Tensor | None = None
     cols: torch.Tensor | None = None
     par_d: dict | None = None
@@ -228,34 +240,33 @@ class AdamPairs:
     def __post_init__(self):
         self.cols = torch.randperm(self.c_in, generator=self.gen)[:min(self.sample, self.c_in)]
         self.rows = torch.randperm(self.c_out, generator=self.gen)[:min(self.sample, self.c_out)]
+        eps = self._stored_eps()
+        self.on_cols = AdamRunning(self.hyper.betas, eps)       # Delta W[:, cols]
+        self.on_rows = AdamRunning(self.hyper.betas, eps)       # Delta W[rows, :]
+        self.total_cols: dict = {}
+        self.total_rows: dict = {}
+        self.last_rows: dict | None = None
+        self.live = False
 
     def add_step(self, factors) -> None:
+        scale = -self.hyper.lr.coef * self.hyper.mult.coef
         if factors is None:
-            self.hist.append(None)
-            return
-        d, x, e_d, e_x, pd, px = factors
-        self.hist.append((d, x, e_d + e_x))
-        self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
-        self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
+            g_cols = g_rows = e = None
+        else:
+            d, x, e_d, e_x, pd, px = factors
+            e = e_d + e_x
+            g_cols, g_rows = d @ x[self.cols].T, d[self.rows] @ x.T
+            self.par_d = pd if self.par_d is None else par_merge(self.par_d, pd)
+            self.par_x = px if self.par_x is None else par_merge(self.par_x, px)
+            self.live = True
+        _add_into(self.total_cols, self.on_cols.push(g_cols, e), scale)
+        self.last_rows = self.on_rows.push(g_rows, e)
+        _add_into(self.total_rows, self.last_rows, scale)
 
     @property
     def exp(self) -> Fraction:
         """Exponent of Delta W's entries (Adam's step is O(1) per unit lr)."""
         return self.hyper.lr.exp + self.hyper.mult.exp
-
-    def _block(self, rows: torch.Tensor, cols: torch.Tensor) -> dict:
-        """Delta W restricted to (rows, cols), in units of r^exp, per order shift (`adam_direction`)."""
-        gs, exps = [], []
-        for h in self.hist:
-            if h is None:
-                gs.append(None)
-                exps.append(None)
-            else:
-                d, x, e = h
-                gs.append(d[rows] @ x[cols].T)
-                exps.append(e)
-        steps = adam_direction(gs, exps, self.hyper.betas, self._stored_eps())
-        return accumulate(steps, -self.hyper.lr.coef * self.hyper.mult.coef)
 
     def _stored_eps(self) -> Scalar | None:
         # Adam sees the stored gradient mult * G: compare eps with it in effective units
@@ -264,42 +275,41 @@ class AdamPairs:
             return None
         return Scalar(eps.coef / self.hyper.mult.coef, eps.exp - self.hyper.mult.exp)
 
-    def hist_dtype(self):
-        for h in self.hist:
-            if h is not None:
-                return h[0].dtype
-        return torch.float64
-
     def apply(self, y: Series, transpose: bool = False) -> Series:
         out = Series()
-        if not any(h is not None for h in self.hist):
+        if not self.live:
             return out
         for ey, ty in y.terms.items():
             if odd_product(self.par_d if transpose else self.par_x, ty.parity):
                 continue
-            parts: dict = {}
             if transpose:                      # (Delta W^T y)_j = n_out E_i[Delta W_ij y_i]
-                for start in range(0, self.c_in, self.chunk):
-                    cols = torch.arange(start, min(start + self.chunk, self.c_in))
-                    for shift, blk in self._block(self.rows, cols).items():
-                        parts.setdefault(shift, []).append(blk.T @ ty.coef[self.rows] * (self.base_out / len(self.rows)))
+                parts = {s: blk.T @ ty.coef[self.rows] * (self.base_out / len(self.rows))
+                         for s, blk in self.total_rows.items()}
                 par = self.par_x
             else:                              # (Delta W y)_i = n_in E_j[Delta W_ij y_j]
-                for start in range(0, self.c_out, self.chunk):
-                    rows = torch.arange(start, min(start + self.chunk, self.c_out))
-                    for shift, blk in self._block(rows, self.cols).items():
-                        parts.setdefault(shift, []).append(blk @ ty.coef[self.cols] * (self.base_in / len(self.cols)))
+                parts = {s: blk @ ty.coef[self.cols] * (self.base_in / len(self.cols))
+                         for s, blk in self.total_cols.items()}
                 par = self.par_d
-            for shift, chunks in parts.items():
-                out.add_term(self.exp + shift + ey + 1, torch.cat(chunks, 0), par)
+            for shift, part in parts.items():
+                out.add_term(self.exp + shift + ey + 1, part, par)
         return out.prune()
+
+    def _corner(self, blocks: dict) -> dict:
+        """The blocks on the first 256 sampled rows and columns (the RMS estimates)."""
+        return {s: b[:256][:, self.cols[:256]] for s, b in blocks.items()}
 
     def entry_rms(self) -> tuple[Fraction, float] | None:
         """(exponent, RMS) of Delta W's entries at the leading order."""
-        if not any(h is not None for h in self.hist):
+        if not self.live or not self.total_rows:
             return None
-        blocks = self._block(self.rows[:256], self.cols[:256])
-        if not blocks:
-            return None
+        blocks = self._corner(self.total_rows)
         shift = max(blocks)
         return self.exp + shift, blocks[shift].pow(2).mean().sqrt().item()
+
+    def step_rms(self) -> tuple[Fraction, float] | None:
+        """(exponent, RMS) of the last update's entries at the leading order."""
+        if not self.last_rows:
+            return None
+        psi = self._corner(self.last_rows)
+        shift = max(psi)
+        return self.exp + shift, abs(self.hyper.lr.coef * self.hyper.mult.coef) * psi[shift].pow(2).mean().sqrt().item()

@@ -229,7 +229,7 @@ class Linear(Primitive):
         def backward(g):
             # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
             # outputs); a one-hot input has no gradient
-            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2),)
+            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in),)
 
         def gradient(g):
             uses = sc.uses(op)

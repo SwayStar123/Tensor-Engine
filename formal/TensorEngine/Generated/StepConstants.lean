@@ -23,7 +23,7 @@ def step_gaussian_atoms_identity : Prop :=
 
 /-- The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so this is the first-order loss decrease per unit lr, i.e. the part of the function-space step along the loss gradient (the incoherent part of the step is not in it). One use only: a weight used at K positions has a gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is `step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 ||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0. (3) Muon, `steps` Newton-Schulz iterations at damping eps >= 0, delta != 0, x != 0, k != 0: G has the one singular value s = |k| ||delta||_2 ||x||_2, the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so <G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, `newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the normalisation removes at eps = 0.)
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): `Identity`, `Elementwise` and `Orthogonal` `first_step` (the gain <G, T(G)> and the step size ||T(G)||_F).
-    Read by (generated): step_constants.ns_iterate. -/
+    Read by (generated): step_constants.ns_iterate, step_constants.ns_derivative. -/
 def step_first_order_gain_identity : Prop :=
   (∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
     (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
@@ -122,5 +122,16 @@ def step_function_space_coherent_identity : Prop :=
       (∀ k k' v w i i', ∫ ω, W k v i ω * W k' w i' ω = if v = w ∧ i = i' then σ2 * ρ k k' else 0) →
       ∀ (v : Fin V) (i : Fin m),
         ∫ ω, W q v i ω * ∑ k, S q k * ∑ w, W k w i ω * l k w = σ2 * ∑ k, S q k * ρ q k * l k v)
+
+/-- The second moments of a Gaussian random map composed after a fixed Jacobian. Let W be p x n with independent standard Gaussian entries (columns W_a, a < n, independent standard Gaussian vectors) and A a fixed symmetric p x p matrix (A = J^T J for the Jacobian J from the map's output to the logits). Then B = W^T A W has exactly E tr(B) = n tr(A) and E tr(B^2) = n (n + 1) tr(A^2) + n tr(A)^2 (the columns' quadratic forms: E (W_a^T A W_a)^2 = tr(A)^2 + 2 tr(A^2) for a Gaussian vector, E (W_a^T A W_b)^2 = tr(A^2) for two independent ones). Consequence used by the engine (ratio of expectations, not a Lean theorem): the Gram matrix H' = J W W^T J^T of the composed Jacobian has V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n; starting from the logits (H = I: 1), a readout of fan-in d gives 1 + (V + 1) / d, and every further independent map of fan-in n adds (V + 1) / n up to the factor (1 + 1/n) (`wishart_inv_width`). The coherent part of a step's change of the logits is H l, not l, so its energy is the aligned energy times this moment: 1 + (V + 1) / d = 5 for a width-64 readout of 256 logits. Approximations: the maps independent of each other and Gaussian (the Tensor Programs init), elementwise derivative modulations between them not counted, paths that merge sharing their readout (their anisotropies averaged by energy, `step_constants._total`).
+    Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), which multiplies the coherent part of a step's function-space change (`StepConstants.function_space`).
+    Read by (generated): step_constants.wishart_inv_width. -/
+def readout_coherence_identity : Prop :=
+  ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
+    {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →
+    ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) →
+    (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧
+    (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
+      = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
 
 end TensorEngine

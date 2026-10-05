@@ -106,6 +106,17 @@ class Coherence:
     inputs: Uses | None = field(default=None, compare=False, repr=False)      # the structures it was computed from
     signals: Uses | None = field(default=None, compare=False, repr=False)
     batch: int = 0
+    # S M at the mean correlations: the uses' weights of the coherent logit change, whose overlap between two parameters is
+    # their cross coherence (`cross_shared`)
+    template: "Block | None" = field(default=None, compare=False, repr=False)
+    loss: Uses | None = field(default=None, compare=False, repr=False)      # the loss gradient's correlation it used
+    kernel: "Block | None" = field(default=None, compare=False, repr=False)  # S M (the template without the loss correlation)
+
+
+def dense(u: Uses, batch: int) -> np.ndarray:
+    """The K x K matrix of a use structure (sequence-major uses): within-sequence blocks ``within``, ``across`` elsewhere."""
+    b = Block.of(u, batch)
+    return np.kron(np.eye(batch), b.e) + np.kron(np.ones((batch, batch)), b.f)
 
 
 def finite_width(s: Uses, n: float) -> Uses:
@@ -120,11 +131,16 @@ def finite_width(s: Uses, n: float) -> Uses:
     return Uses(s.within, s.across, spread, (1.0 + s.across ** 2) / n + s.spread_across)
 
 
-def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None) -> Coherence:
+def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: float | None = None,
+              loss: Uses | None = None) -> Coherence:
     """The coherence of the uses with input structure ``s`` and backward-signal structure ``g`` (``batch`` sequences).
     ``mixing``: the Gram matrix of the weight's Jacobian to the logits across uses, M = A^T A (the backward structure of an
     i.i.d. loss gradient: attention reads each value at many queries); None: ``g`` (an i.i.d. loss gradient).
-    ``inputs``: the number n of the weight's dense input coordinates (None: a lookup, or the limit n -> infinity)."""
+    ``inputs``: the number n of the weight's dense input coordinates (None: a lookup, or the limit n -> infinity).
+    ``loss``: the correlation Lambda of the loss gradient across uses (its population part follows the logits,
+    `step_constants._loss_stat`; None: independent): the coherent energy over the aligned one is then
+    K tr(S M Lambda M S) / tr(S M Lambda)^2 (the claim's sum over positions with correlated loss gradients), the template
+    S M Lambda."""
     if inputs is not None:
         s = finite_width(s, inputs)
     t = s.seq
@@ -140,7 +156,34 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     sign_action = float(ysy / (k * effective)) if effective > 1e-12 else 1.0 / k
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
     mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
-    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch)
+    template = sm
+    if loss is not None:
+        bl = Block.of(loss, batch)
+        template = sm @ bl
+        bms = Block(sm.e.T, sm.f.T, batch)
+        tr_t = template.trace()
+        if tr_t > 0:
+            shared = float(k * ((template @ bms).trace() + yy) / tr_t ** 2)
+    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch, template, loss, sm)
+
+
+def project(matrix: np.ndarray, batch: int) -> Block:
+    """The Block (I_B (x) E + 1 1^T (x) F) nearest to a K x K matrix over sequence-major uses: F the mean of its between-sequence
+    T x T blocks, E + F the mean of its within-sequence ones (the model is exchangeable over sequences)."""
+    t = matrix.shape[0] // batch
+    blocks = matrix.reshape(batch, t, batch, t).transpose(0, 2, 1, 3)
+    within = np.mean([blocks[b, b] for b in range(batch)], axis=0)
+    across = (blocks.sum(axis=(0, 1)) - batch * within) / (batch * (batch - 1)) if batch > 1 else np.zeros((t, t))
+    return Block(within - across, across, batch)
+
+
+def cross_shared(a: Block, b: Block, b_kernel: Block, uses: float) -> float:
+    """K tr(A B'^T) / (tr A tr B) for two parameters' templates S M Lambda (`Coherence.template`; B' = S' M', b's `kernel`): the
+    overlap of their coherent logit changes over the uses relative to their aligned parts (for one parameter it is
+    `Coherence.shared` at the mean correlations)."""
+    bt = Block(b_kernel.e.T, b_kernel.f.T, b_kernel.batch)
+    ta, tb = a.trace(), b.trace()
+    return float(uses * (a @ bt).trace() / (ta * tb)) if ta > 0 and tb > 0 else 1.0
 
 
 def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:

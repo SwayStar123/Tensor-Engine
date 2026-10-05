@@ -517,13 +517,15 @@ class LimitModel:
         return self.tape.record(node, [x], vjp)
 
     # ----- loss, backward, update ----------------------------------------------------------------
-    def backward(self, targets: torch.Tensor) -> None:
+    def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None) -> None:
         """Seed every loss input and differentiate the tape once. A loss input is the cross-entropy over its classes
         against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch,
         queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
         cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
         averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
-        single one is the mean over positions (`torch_model.loss_fn`)."""
+        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
+        instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
+        positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
         seeds = []
         for t in self.graph.loss_inputs:
             node = self.values[(t.name, self._final_layer(t))]
@@ -535,6 +537,10 @@ class LimitModel:
             par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
             if len(node.shape) == 3 + len(t.dims):
                 grad = self._objective_seed(node, base)
+            elif weights is not None:
+                goal = targets[:, :node.shape[1]]
+                dist = goal.to(self.dtype) if goal.is_floating_point() else F.one_hot(goal, base.shape[-1]).to(self.dtype)
+                grad = (torch.softmax(base, -1) - dist) * weights[:, :node.shape[1], None].to(self.dtype)
             else:
                 goal = targets[:, :node.shape[1]]
                 norm = goal.numel() if len(self.graph.loss_inputs) == 1 else node.shape[0]

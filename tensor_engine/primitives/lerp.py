@@ -81,7 +81,7 @@ class Lerp(Primitive):
 
         import numpy as np
 
-        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mix_uses, sum_kurtosis
+        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mix_uses, population_gradient, sum_kurtosis
         from ..use_kernels import mean_offdiagonal
         from .base import weight_std
         a, b = xs
@@ -105,8 +105,14 @@ class Lerp(Primitive):
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             n = sc.uses(op) * ctx.numel(op.output.dims) / rows
+            # the population gradient (`step_constants.population_gradient`): the output y = a + w (b - a) has
+            # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
+            # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a
+            # part with the sign of the weight's init value w ~ N(0, s^2) (its spread)
+            mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
+            spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
             return GradientLaw(rows, dense_columns(1, n, diff), ctx.multiplier(op), g, n, False, diff,
-                               corr=sc.pair_correlation(diff), coherence=sc.coherence(diff, g))
+                               corr=sc.pair_correlation(diff), coherence=sc.coherence(diff, g), mean=mean, mean_sd=spread)
 
         def through(g, factor):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with

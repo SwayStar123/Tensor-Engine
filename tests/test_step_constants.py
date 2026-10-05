@@ -79,12 +79,14 @@ def test_transform_first_steps_are_spectral_functions_of_one_draw():
     law = _law()
     s, frob = gradient_spectrum(law)
     assert frob == pytest.approx(math.sqrt(law.grad_f2()))
+    rank = int((s > 1e-12 * s.max()).sum())          # 8 uses: the null directions of G stay zero (no 0^0 = 1)
+    assert rank == 8
     shampoo = Kronecker(0.25, 0.25).first_step(law)
-    assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(len(s)))
+    assert shampoo.gain == pytest.approx(s.sum()) and shampoo.fro == pytest.approx(math.sqrt(rank))
     shampoo = Kronecker(0.125, 0.25).first_step(law)             # power 1/4
     assert shampoo.gain == pytest.approx((s ** 1.25).sum()) and shampoo.fro == pytest.approx(math.sqrt((s ** 0.5).sum()))
     soap = Rotated().first_step(law)
-    assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(len(s)))
+    assert soap.gain == pytest.approx(s.sum()) and soap.fro == pytest.approx(math.sqrt(rank))
     muon = Orthogonal().first_step(law)
     rms = UnitRMS(Orthogonal(), 0.2).first_step(law)
     assert rms.gain == pytest.approx(muon.gain * 0.2 / Orthogonal().full_rank_rms(16, 16))
@@ -260,15 +262,14 @@ NEW_PRIMITIVES = {
 @pytest.mark.parametrize("batch, seq", [(1, 1), (8, 4)])
 def test_first_step_rules_of_the_covered_primitives_match_the_measured_step(kind, optimizer, batch, seq):
     """Every parameter's gain around the op (the layers before and after it, and its own parameter): predicted / measured within
-    the documented accuracy. Known gaps, kept visible: lerp's weight and shortconv's taps use K = 32 positions, whose
-    coherent (aligned) part the independent-uses model misses (a lower bound there)."""
+    the documented accuracy. Known gaps, kept visible: shortconv's taps use K = 32 positions, whose coherent (aligned) part
+    the independent-uses model misses (a lower bound there). Lerp's weight carries the population gradient (the gradient of the
+    expected loss at init, `step_constants.population_gradient`), which dominates its gradient at K > 1."""
     build, base = NEW_PRIMITIVES[kind]
     sc = predict(build(), optimizer, base, {"width": 1.0}, batch, seq)
     ms = measure(build(), optimizer, base, {"width": 1.0}, batch, seq, seeds=6)
     for key, (ratio, se) in ratios_of_gain(sc, ms).items():
-        if kind == "lerp" and key[0] == "w_lerp" and batch * seq > 1:
-            assert 0.4 < ratio < 1.15, (kind, key, ratio)
-        elif kind == "shortconv" and key[0] == "sc" and batch * seq > 1:
+        if kind == "shortconv" and key[0] == "sc" and batch * seq > 1:
             assert abs(ratio - 1) < 0.3 + 3 * se, (kind, key, ratio)
         else:
             assert abs(ratio - 1) < 0.25 + 3 * se, (kind, key, ratio)
