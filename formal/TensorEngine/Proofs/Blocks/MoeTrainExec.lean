@@ -285,4 +285,63 @@ lemma mt_row3 (j : Fin m) (q : ℕ) (hq : q < N * df) :
 
 end Bridge
 
+/-! ### Readings and moments of the executed run -/
+
+section Exec
+
+variable {ds df N : ℕ} (hds : 0 < ds) {m : ℕ} (Wd : DIdx (mtSpec ds df N hds) m → ℝ)
+
+lemma fpf_hc (e : Fin N) (c : Fin df) :
+    (finProdFinEquiv (e, c) : Fin (N * df)) = ⟨hc df N e c, by have := e.isLt; have := c.isLt; simp [hc]; nlinarith⟩ := by
+  apply Fin.ext
+  simp [finProdFinEquiv, hc]
+
+lemma mt_jr1 (μ : Fin 2 → ℝ) (j : Fin m) (e : Fin N) :
+    jr (joint μ (bvars (mtSpec ds df N hds) m Wd 4 j)) 1 e = mxRB (mtX hds Wd) (mtW0 hds Wd) j e := by
+  rw [jr_joint]
+  unfold rdc
+  rw [dif_pos (by norm_num), dif_pos (by have := e.isLt; omega)]
+  exact mt_row1 hds Wd j e e.isLt
+
+lemma mt_jr2 (μ : Fin 2 → ℝ) (j : Fin m) (e : Fin N) (c : Fin df) :
+    jr (joint μ (bvars (mtSpec ds df N hds) m Wd 4 j)) 2 (hc df N e c) = mxU (mtX hds Wd) (mtW0 hds Wd) (hix j e c) := by
+  rw [jr_joint]
+  have hlt : hc df N e c < N * df := by have := e.isLt; have := c.isLt; simp [hc]; nlinarith
+  unfold rdc
+  rw [dif_pos (by norm_num), dif_pos (by omega), hix, fpf_hc]
+  exact mt_row2 hds Wd j _ hlt
+
+lemma mt_jr3 (μ : Fin 2 → ℝ) (j : Fin m) (e : Fin N) (c : Fin df) :
+    jr (joint μ (bvars (mtSpec ds df N hds) m Wd 4 j)) 3 (hc df N e c) = mxA (mtW0 hds Wd) (hix j e c) := by
+  rw [jr_joint]
+  have hlt : hc df N e c < N * df := by have := e.isLt; have := c.isLt; simp [hc]; nlinarith
+  unfold rdc
+  rw [dif_pos (by norm_num), dif_pos (by omega), hix, fpf_hc]
+  exact mt_row3 hds Wd j _ hlt
+
+lemma mt_jr0 (μ : Fin 2 → ℝ) (j : Fin m) (b : Fin ds) :
+    jr (joint μ (bvars (mtSpec ds df N hds) m Wd 4 j)) 0 b = mtX hds Wd (finProdFinEquiv (j, b)) := by
+  rw [jr_joint]
+  unfold rdc
+  rw [dif_pos (by norm_num), dif_pos (by have := b.isLt; omega)]
+  exact mt_row0 hds Wd j b b.isLt
+
+lemma mt_r0v (μ : Fin 2 → ℝ) (j : Fin m) :
+    r0v N (joint μ (bvars (mtSpec ds df N hds) m Wd 4 j)) = mxRB (mtX hds Wd) (mtW0 hds Wd) j :=
+  funext fun e => mt_jr1 hds Wd μ j e
+
+lemma mt_mom0 (hm : 0 < m) :
+    mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m Wd 4) 0
+      = mxCx (mtX hds Wd) := by
+  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
+  have hds' : (ds : ℝ) ≠ 0 := by exact_mod_cast hds.ne'
+  simp only [mtMom, Matrix.cons_val_zero, cxE, fnE, PExpr.eval, mxCx]
+  simp only [mt_jr0]
+  rw [sum_flat m ds]
+  push_cast
+  rw [← Finset.mul_sum]
+  field_simp
+
+end Exec
+
 end TensorEngine.Blocks
