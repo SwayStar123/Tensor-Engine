@@ -48,10 +48,9 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
-from .series import Saturated, Scalar, Series, par_generic, source
+from .series import Saturated, Scalar, Series, Term, par_generic, source
 from .tape import Layout, Node, Tape
-from .limits import Orthogonal
-from .updates import Hyper
+from .updates import Hyper, take_unreached
 
 
 class _Ones(dict):
@@ -89,10 +88,10 @@ def mark_init(value: Series, init: Series | None) -> None:
     """Record in each order of ``value`` the part that is the same random variable as at init."""
     if init is None:
         return
-    for e, t in value.terms.items():
+    for e, t in list(value.terms.items()):
         t0 = init.terms.get(e)
-        if t0 is not None and t0.coef.shape == t.coef.shape and t.init is None:
-            t.init = (t0.coef, t0.parity)
+        if t0 is not None and t0.coef.shape == t.coef.shape and not t.comps and not torch.equal(t0.coef, t.coef):
+            value.terms[e] = Term.of([(t0.coef, t0.parity), (t.coef - t0.coef, t.parity)])
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -122,6 +121,8 @@ class Trace:
     issues: list = field(default_factory=list)
     masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
     saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
+    resolution: tuple = (0, 0)                     # (entries of law-of-large-numbers sums taken as zero-mean, all tested)
+    damping: float | None = None                   # the smallest width ratio at which a damping neglected as beyond reach wins
 
 
 class GrownMatrix:
@@ -133,6 +134,7 @@ class GrownMatrix:
         self.c_out, self.base_out, _ = layout.space(out_dims)
         self.c_in, self.base_in, _ = layout.space(in_dims)
         self.scale = scale
+        self.members = 1                          # members of a stack that a per-member rule treats on their own
         self.gauss = None if scale is None else GaussianMatrix(key, self.c_in, self.c_out,
                                                                 self.base_out / self.base_in, gen, dtype)
         self.updates: list = []
@@ -297,12 +299,13 @@ class LimitModel:
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)
                 scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
-            if stacked and h.transform is not None and isinstance(h.transform.limit_rule(), Orthogonal):
-                raise NotImplementedError(f"{p.name}: per-member orthogonalisation of a stack with a growing group")
             if group and not stacked:
                 return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
                                      self.sample)
-            return GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
+            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
+            if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
+                matrix.members = math.prod(self.layout.vsize(d) for d in group)
+            return matrix
         if init is None:
             return Node(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
@@ -597,6 +600,7 @@ class LimitModel:
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:
         trace = Trace()
+        take_unreached()
         self.fluctuations = trace.fluctuations
         self.issues = trace.issues
         for t in range(steps + 1):
@@ -616,4 +620,7 @@ class LimitModel:
             for v in values.values():
                 v.grad = None
         self.tape.clear()
+        trace.resolution = (self.tape.unresolved, self.tape.sums)
+        unreached = take_unreached()
+        trace.damping = min(unreached, default=None)
         return trace

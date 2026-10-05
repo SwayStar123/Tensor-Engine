@@ -54,6 +54,30 @@ class Shape:
         return max(1, round(self.base_depth[stream] * depth.value(self.ratios)))
 
 
+class _Params(torch.nn.ParameterDict):
+    """A `ParameterDict` whose keys may contain '.', which torch forbids in a module's names (frontend-traced graphs name
+    their parameters by module path): stored under the one-dot leader U+2024, read back as given."""
+    DOT = "\u2024"
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key.replace(".", self.DOT), value)
+
+    def __getitem__(self, key):
+        return super().__getitem__(key.replace(".", self.DOT))
+
+    def __contains__(self, key):
+        return super().__contains__(key.replace(".", self.DOT))
+
+    def keys(self):
+        return [k.replace(self.DOT, ".") for k in super().keys()]
+
+    def __iter__(self):
+        return iter(self.keys())
+
+    def items(self):
+        return [(k.replace(self.DOT, "."), v) for k, v in super().items()]
+
+
 class GraphModel(torch.nn.Module):
     def __init__(self, graph: Graph, derivation: Derivation, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
@@ -78,7 +102,7 @@ class GraphModel(torch.nn.Module):
         for op in graph.ops:
             if op.param is not None:
                 self.first_use.setdefault(op.param.name, op)
-        self.params = torch.nn.ParameterDict()
+        self.params = _Params()
         for op in graph.ops:
             if op.param is None:
                 continue

@@ -38,11 +38,14 @@ def traced(model: str):
 
 def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, positions: int = 32, virtual: int = 8,
                sample: int = 256, depth: float = 2.0, base_lr: float = 0.02, seed: int = 0, robust: bool = False,
-               **kwargs):
+               randomize: tuple = (), **kwargs):
     """The comparison rows of one replica / optimizer: the limit of its graph at ``depth`` blocks per stack, trained
     ``steps`` steps from a fixed token batch, against `derive_for`'s exponents. Returns (rows, trace issues)."""
     t = traced(model)
     graph, opt = t.graph, OPTIMIZERS[optimizer]
+    for name, p in graph.params.items():          # zero-initialised parameters the variant draws at random instead
+        if p.zero_init and any(name.endswith(s) for s in randomize):
+            p.zero_init = False
     d = derive_for(graph, opt)
     at_init = derive_for(graph, opt, replace(d.assumptions, gradient_scale="init"))
     rules = parameterize(d, opt, PRESETS["mup"].gauge)
@@ -58,10 +61,14 @@ def limit_rows(model: str, optimizer: str, steps: int = 2, *, batch: int = 1, po
 
 
 def report(rows) -> str:
+    """Rows that do not agree with the engine's claim, then those that agree only under a stated reading (a note)."""
     bad = [r for r in rows if r.verdict != "agree"]
-    counts = Counter(r.verdict.split(";")[0] for r in rows)
-    lines = [f"{len(rows)} rows: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))]
+    noted = [r for r in rows if r.verdict == "agree" and r.note]
+    counts = Counter(r.verdict.split(";")[0] for r in rows if not (r.verdict == "agree" and r.note))
+    counts["agree under a note"] = len(noted)
+    lines = [f"{len(rows)} rows: " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items()) if v)]
     lines += [str(r) for r in bad]
+    lines += ["-- agree under a stated reading:"] + [str(r) for r in noted] if noted else []
     return "\n".join(lines)
 
 
@@ -72,12 +79,15 @@ def main():
     ap.add_argument("--steps", type=int, default=2)
     ap.add_argument("--virtual", type=int, default=8)
     ap.add_argument("--positions", type=int, default=32)
+    ap.add_argument("--randomize", default="", help="comma-separated suffixes of zero-initialised parameters to initialise at random "
+                    "instead (e.g. mHC's static gate biases: the replicas start with identical stream copies, a symmetric point)")
     ap.add_argument("--robust", action="store_true", help="re-run with a quarter of the particles and flag residues that "
                     "shrink like N^-1/2 (Monte Carlo noise of a moment that is exactly zero)")
     args = ap.parse_args()
     for model in args.model or sorted(REPLICAS):
         for name in args.optimizer or ("sgd", "adam"):
-            rows, _ = limit_rows(model, name, args.steps, virtual=args.virtual, positions=args.positions, robust=args.robust)
+            rows, _ = limit_rows(model, name, args.steps, virtual=args.virtual, positions=args.positions, robust=args.robust,
+                                 randomize=tuple(x for x in args.randomize.split(",") if x))
             print(f"== {model} / {name}\n{report(rows)}\n", flush=True)
 
 

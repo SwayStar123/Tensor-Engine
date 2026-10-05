@@ -103,6 +103,10 @@ class FiniteRank:
         return self.exp + self.d.lead + self.x.lead, ms ** 0.5
 
 
+REACH = 1e6        # a width ratio no run reaches: a regime that starts beyond it is not the one a run sees
+UNREACHED: list[float] = []     # crossover ratios of damping regimes beyond REACH, neglected (`take_unreached`)
+
+
 def newton_schulz_core(k: torch.Tensor, a: torch.Tensor, b: torch.Tensor, eps: float = 0.0) -> torch.Tensor:
     """Muon's Newton-Schulz iteration on Y = D K X^T, in the span of the factors: A = D^T D, B = X^T X
     (true sums). Y Y^T Y = D (K B K^T A K) X^T, so the iteration acts on the core K only."""
@@ -123,6 +127,13 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
     b = x.T @ x * (base_in / x.shape[0] if grow_in else 1.0)
     e_norm = e_d + e_x + Fraction(grow_in + grow_out, 2)          # ||G||_F's exponent
     eps_c = 0.0
+    if eps is not None and eps.exp > e_norm and eps.coef > 0:
+        core = torch.diag(coefs)
+        norm = torch.trace(core.T @ a @ core @ b).clamp_min(0).sqrt().item()       # the gradient norm's coefficient
+        crossover = (norm / eps.coef) ** (1 / float(eps.exp - e_norm)) if norm > 0 else 0.0
+        if crossover > REACH:      # the damping wins only beyond any reachable width (`adam_direction`): undamped
+            UNREACHED.append(crossover)
+            eps = None
     if eps is not None and eps.exp >= e_norm:
         if eps.exp > e_norm:
             raise NotImplementedError("Muon damping dominates the gradient norm")
@@ -133,6 +144,14 @@ def muon_core(d: torch.Tensor, x: torch.Tensor, e_d: Fraction, e_x: Fraction, co
 
 # ----- entrywise updates (Adam) --------------------------------------------------------------------
 
+def take_unreached() -> list[float]:
+    """The crossover ratios `adam_direction` neglected since the last call (the damping dominates the gradient only
+    beyond them), cleared."""
+    out = list(UNREACHED)
+    UNREACHED.clear()
+    return out
+
+
 def adam_direction(gs: list[torch.Tensor | None], exps: list, betas, eps: Scalar | None,
                    window: Fraction = WINDOW) -> list:
     """Adam's normalised steps psi_1..psi_T (bias-corrected m / (sqrt(v) + eps)) from gradient arrays at
@@ -140,7 +159,10 @@ def adam_direction(gs: list[torch.Tensor | None], exps: list, betas, eps: Scalar
     step only the gradients of the largest exponent so far count. eps of that exponent adds to the denominator (shift 0:
     the step is O(1)); a larger eps dominates it and the step is SGD-like with the damping as its learning rate,
     psi = m / eps - m sqrt(v) / eps^2 + ... in powers of sqrt(v) / eps, whose orders (the gradient's exponent minus eps's,
-    per power) are kept down to ``window`` below the first."""
+    per power) are kept down to ``window`` below the first. That regime is the limit r -> infinity of exponents alone: when
+    the damping's coefficient is so small that it exceeds the gradient only beyond a width ratio no run reaches (``REACH``,
+    crossover (|g| / eps)^(1 / gap), recorded in ``UNREACHED``), the step a run sees is the undamped one and that is what is
+    returned (the series of m / eps would otherwise carry coefficients of 1e9 that no Adam step can take)."""
     b1, b2 = betas
     out = []
     for t in range(1, len(gs) + 1):
@@ -155,6 +177,12 @@ def adam_direction(gs: list[torch.Tensor | None], exps: list, betas, eps: Scalar
             m = (m * b1 if m is not None else 0) + ((1 - b1) * g if g is not None else 0)
             v = (v * b2 if v is not None else 0) + ((1 - b2) * g * g if g is not None else 0)
         m_hat, v_hat = m / (1 - b1 ** t), v / (1 - b2 ** t)
+        if eps is not None and eps.exp > top and eps.coef > 0:
+            size = max(float(g.abs().pow(2).mean().sqrt()) for g, e in zip(gs[:t], exps[:t]) if g is not None and e == top)
+            crossover = (size / eps.coef) ** (1 / float(eps.exp - top)) if size > 0 else 0.0
+            if crossover > REACH:
+                UNREACHED.append(crossover)
+                eps = None
         if eps is not None and eps.exp > top:
             gap = top - eps.exp
             step, root, j = {}, v_hat.sqrt(), 0

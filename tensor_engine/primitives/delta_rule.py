@@ -62,6 +62,17 @@ GRADIENT_INDEPENDENCE = Stated(
     "sums over the value channels and the memory are CLT sums); in a real backward pass the gradient is computed from "
     "a forward pass that used them")
 
+INTEGRABLE_READ = Stated(
+    "integrable normalised read",
+    "a normalisation after the read (Kimi's head-wise RMSNorm of the delta rule's output) divides the gradient by the "
+    "output's norm and the exponents are those of the bulk of the heads (the median), which takes E[1 / |o|^2] finite. The "
+    "read at the first position is o_0 = beta (k_0 . q_0) v_0, a scalar k . q (a density at zero) times a vector: "
+    "E[1 / |o_0|^2] is infinite, the smallest |o| among n heads falls like 1 / n and carries the gradient's mean square, "
+    "which then grows like n^(1/2) (finite widths: the top 1% of heads hold 50-63% of the squared gradient, the first "
+    "position's gradient is 7-9 times the others'; tests/test_tp_primitives.py::"
+    "test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient). A rule that is linear in the gradient "
+    "(SGD) sized from the bulk then over-steps those heads")
+
 SLOTS = ("q", "k", "v", "beta", "decay")
 
 
@@ -71,7 +82,7 @@ class DeltaRule(Primitive):
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
-    assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, GRADIENT_INDEPENDENCE)
+    assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, GRADIENT_INDEPENDENCE, INTEGRABLE_READ)
 
     claims = ("DELTA_RULE_UNROLL", "DELTA_RULE_CONTRACTION", "DELTA_RULE_STATE_BOUND", "DELTA_RULE_READOUT_MOMENT",
               "DELTA_RULE_BACKWARD_QUERY", "DELTA_RULE_BACKWARD_VALUE", "DELTA_RULE_BACKWARD_KEY",

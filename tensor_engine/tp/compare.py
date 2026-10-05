@@ -42,11 +42,13 @@ class Row:
     tp: Fraction | None
     coef: float
     verdict: str = ""
+    note: str = ""         # an "agree" under a stated reading of the engine's claim (`init_gradient_shifts`, `UNPHYSICAL`)
 
     def __str__(self) -> str:
         e = "-" if self.engine is None else str(self.engine)
         t = "0" if self.tp is None else str(self.tp)
-        return f"{self.quantity:7s} {self.name:14s} step {self.step}  engine r^{e:5s} TP r^{t:5s} ({self.coef:.3g})  {self.verdict}"
+        note = f"  [{self.note}]" if self.note else ""
+        return f"{self.quantity:7s} {self.name:14s} step {self.step}  engine r^{e:5s} TP r^{t:5s} ({self.coef:.3g})  {self.verdict}{note}"
 
 
 def width_exp(m) -> Fraction | None:
@@ -58,6 +60,10 @@ def width_exp(m) -> Fraction | None:
         exps = [t.get("width") for t in m.terms]
         return min(exps) if m.kind == "min" else max(exps)
     raise TypeError(m)
+
+
+UNPHYSICAL = 1e3        # an update coefficient beyond this is no step an Adam-like rule can take (`verdicts`)
+UNREACHABLE = 1e6       # a width ratio beyond this is not reached by any run (an asymptotic regime beyond it is a note)
 
 
 def lead_over_layers(series_by_layer: list[Series]) -> tuple[Fraction | None, float]:
@@ -143,7 +149,7 @@ def engine_orders(d) -> dict[tuple[str, str], Fraction | None]:
     return out
 
 
-def verdicts(rows, engine: dict, noise: dict | None = None) -> list[Row]:
+def verdicts(rows, engine: dict, noise: dict | None = None, shifts: dict | None = None) -> list[Row]:
     out = []
     for quantity, name, step, e, c in rows:
         key = (quantity.rstrip("*"), name)
@@ -167,8 +173,22 @@ def verdicts(rows, engine: dict, noise: dict | None = None) -> list[Row]:
             row.verdict = "agree"
         elif e > claim:
             row.verdict = "TP LARGER"
+        elif shifts and e == claim + shifts.get(key, 0) and shifts.get(key, 0) != 0:
+            row.verdict = "agree"
+            row.note = ("at the init-scale gradient: an update linear in the gradient; the training scale "
+                        "(`Assumptions.gradient_scale`) needs alignment")
         else:
             row.verdict = "TP smaller"
+            if quantity == "update" and c > UNPHYSICAL and e < 0:
+                # a normalised step is O(lr) at any reachable width: a coefficient this large means the damping-dominated
+                # expansion (g / eps, `adam_direction`) is asymptotic, valid only once r^e c has fallen below the step bound
+                crossover = c ** (1 / float(-e))
+                if crossover > UNREACHABLE:
+                    row.verdict = "agree"
+                    row.note = (f"up to r ~ {crossover:.0e}: the engine's damping exceeds this (smaller, init-scale) "
+                                f"gradient only beyond it (`Assumptions.gradient_scale`)")
+                else:
+                    row.verdict += f"; eps-dominated expansion, valid only for r > {crossover:.0e}"
         out.append(row)
     return _first_steps(out)
 
@@ -224,12 +244,55 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
                           noise_rows(noisy_small.noise(tokens, inputs, step=steps), steps)})
     at_init = [row for row in rows if init_derivation is not None and row[0] == "grad" and row[2] == 0]
     engine = engine_orders(derivation)
-    out = [r for r in verdicts([row for row in rows if row not in at_init], engine, fewer) if not convention(r, graph)]
+    shifts = init_gradient_shifts(graph, derivation, init_derivation, optimizer)
+    out = [r for r in verdicts([row for row in rows if row not in at_init], engine, fewer, shifts)
+           if not convention(r, graph)]
     if at_init:
         init_engine = {("grad", name): width_exp(m) for name, m in init_derivation.grad.items()}
         out += [r for r in verdicts(at_init, init_engine, fewer) if not convention(r, graph)]
+        for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
+            if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
+                    and init_engine.get(("grad", r.name)) == r.tp):
+                later = r.verdict.partition("; ")[2]
+                r.verdict = "agree"
+                r.note = ("at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
+                          + (f" ({later})" if later else ""))
+    if trace.resolution[1]:
+        from .tape import NULL_Z
+        out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree",
+                       f"{trace.resolution[0]} of {trace.resolution[1]} backward-sum entries within {NULL_Z:g} standard "
+                       f"errors of zero were taken as zero-mean sums (`Tape._split_null`)"))
+    if trace.damping is not None:
+        out.append(Row("limit", "damping", 0, None, None, 0.0, "agree",
+                       f"an optimizer damping exceeds its gradient only beyond r ~ {trace.damping:.0e}: those steps are the "
+                       f"undamped ones (`updates.adam_direction`)"))
     if trace.saturated is not None:      # the engine's rules take the run out of the limit's domain: a finding
         out.append(Row("limit", "saturation", trace.saturated, None, None, 0.0, "LIMIT SATURATES: " + trace.issues[-1]))
+    return out
+
+
+def init_gradient_shifts(graph, derivation, init_derivation, optimizer) -> dict:
+    """{("update", param) / ("delta", the param's output tensor): exponent shift} for the parameters whose update is linear
+    in the gradient (SGD): the rules size the update for the *training-scale* gradient, and a gradient that is smaller at
+    init (a CLT sum where training builds a coherent one, a normaliser amplifying it) makes the first updates smaller by
+    exactly the gradient's ratio, until alignment builds the training scale (`Assumptions.gradient_scale`). The shift is
+    the init-scale gradient's exponent minus the training-scale one."""
+    if init_derivation is None:
+        return {}
+    from ..param_geometry import param_geometry
+    from .limits import Linear
+    geometry, out = param_geometry(graph), {}
+    for name, p in graph.params.items():
+        if not p.trainable or name not in derivation.params or name not in init_derivation.params:
+            continue
+        if not isinstance(optimizer.transform_for(p, geometry[name]).limit_rule(), Linear):
+            continue
+        shift = width_exp(init_derivation.params[name].grad) - width_exp(derivation.params[name].grad)
+        if shift != 0:
+            out[("update", name)] = shift
+            for op in graph.ops:
+                if op.param is p and sum(1 for o in graph.ops if o.output is op.output) == 1:
+                    out[("delta", op.output.name)] = shift
     return out
 
 

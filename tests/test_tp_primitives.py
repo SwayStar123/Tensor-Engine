@@ -83,13 +83,38 @@ def test_shortconv_limit():
 
 def test_hyper_residual_limit():
     """mHC: copies of the embedding in n streams, a sigmoid read, a sigmoid write and a Sinkhorn mixing per block, the
-    streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together."""
+    streams collapsed by a mix: expand, mix, sinkhorn, hyper_residual and the stream machinery together. With zero static
+    biases the streams stay identical copies and the first block's gates have an exactly zero gradient
+    (`test_identical_stream_copies_give_the_first_read_gate_no_gradient`); Adam would normalise the finite network's rounding
+    noise there into full steps, so both sides run with a damping of 1e-6 (far above rounding, far below the gradients)."""
     from tensor_engine.primitives.hyper_residual import conformance_graph
     tokens, targets, _ = data(positions=6)
     base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
-    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2},
+    cmp = limit_vs_finite(conformance_graph(), ADAM, base, tokens, targets, 2, base_depth={"stream": 2}, eps=1e-6,
                           other={"depth": 1.0})
     assert_matches(cmp, 32, names={"res", "read", "collapse", "ln_f", "xh", "xf", "B", "head"}, at_least=8)
+
+
+def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
+    """The first block of an mHC reads n identical copies of the embedding: whatever the gates, A X is (sum A) x, the
+    read weights' gradient <g, x> is the same for every stream and, the mix feeding a normalisation (g orthogonal to its
+    input), (sum A) <g, x> = 0: exactly zero. The limit has no first-layer gradient, the finite float32 network has
+    rounding (1e-3 of the next block's gradient, whose streams the first write made generic)."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    from tensor_engine.tp.finite import finite_trace
+    from tensor_engine.tp.program import LimitModel
+    tokens, targets, _ = data(positions=6)
+    base = {"vocab": 16, "d": 16, "n": 4, "d_ff": 32}
+    graph = conformance_graph(random_biases=True)
+    d = derive_for(graph, ADAM, init_independent_of=("depth",))
+    rules = parameterize(d, ADAM)
+    trace = LimitModel(graph, d, rules, ADAM, base, {"stream": 2}, {"depth": 1.0}, base_lr=0.02, virtual=32, sample=256,
+                       seed=0, base_eps=None).train(tokens, targets, 1)
+    fin = finite_trace(graph, d, rules, ADAM, base, {"width": 16.0, "depth": 1.0}, tokens, targets, 1,
+                       base_depth={"stream": 2}, base_lr=0.02, base_eps=None, seed=0)
+    assert ("S_pre", 0) not in trace.grads[0] and ("S_pre", 1) in trace.grads[0]
+    first, second = (float(fin["grads"][0][("S_pre", layer)].double().pow(2).mean().sqrt()) for layer in (0, 1))
+    assert first < 1e-3 * second
 
 
 def test_expand_over_growing_heads_limit():
@@ -106,6 +131,19 @@ def test_expand_over_growing_heads_limit():
     # without the sum's factor the shared value's gradient is 59% off at r = 16, with it 13% (tolerance 14%)
     errors = cmp.errors(16, {"grad W_v"})
     assert errors and all(abs(err) <= tol + 0.1 for _, err, tol in errors)
+
+
+def test_expand_repeating_a_fixed_kv_dim_sums_the_gradient_over_the_growing_heads():
+    """GQA with a fixed number of kv heads: the query heads (growing) repeat the one kv head, so the shared key's and value's
+    gradient is a sum over the growing repetition. Without that sum the limit's gradient falls like r^-1 against the finite
+    network's r^-1/2 (2.7 times too small at r = 64)."""
+    from .models import deep_transformer
+    tokens, targets, _ = data(vocab=16, positions=6)
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32, "kv_heads": 1}
+    cmp = limit_vs_finite(deep_transformer(kv_groups=True), SGD, base, tokens, targets, 1, ratios=(16, 64), virtual=8,
+                          base_depth={"stream": 2}, limit_seeds=3, finite_seeds=4, gradients=True, lr=0.05)
+    errors = cmp.errors(64, {"grad W_k", "grad W_v"})
+    assert len(errors) >= 3 and all(abs(err) <= tol + 0.15 for _, err, tol in errors)
 
 
 def test_delta_rule_limit():
@@ -219,26 +257,16 @@ def test_grouped_stack_limit(optimizer):
     assert_matches(cmp, 32, at_least=6)
 
 
-@pytest.mark.parametrize("optimizer", [SGD, ADAM], ids=["sgd", "adam"])
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, MUON], ids=["sgd", "adam", "muon"])
 def test_grouped_heads_limit(optimizer):
     """Per-head matrices with the heads growing with the width (Kimi's per-head projections): a broadcast stack with a
-    growing group is one Gaussian matrix with the group among its output dims; a batched one is block-diagonal with fixed
-    blocks, an explicit array of the limit."""
+    growing group is one Gaussian matrix with the group among its output dims (per-head Muon orthogonalises each member's
+    block on its own, `Orthogonal.per_member`); a batched one is block-diagonal with fixed blocks, an explicit array of the
+    limit."""
     tokens, targets, _ = data(positions=8)
     base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "merged": 16}
     cmp = limit_vs_finite(grouped_heads(), optimizer, base, tokens, targets, 2, lr=0.05 if optimizer is SGD else 0.02)
     assert_matches(cmp, 32, at_least=4)
-
-
-def test_per_member_orthogonalisation_of_a_growing_stack_is_refused():
-    """Muon on a broadcast stack with a growing group orthogonalises each member on its own, which is not the Gaussian
-    matrix's joint update: the limit refuses rather than run the wrong one (stated limitation)."""
-    from tensor_engine.tp.program import LimitModel
-    g = grouped_heads()
-    d = derive_for(g, MUON)
-    with pytest.raises(NotImplementedError, match="per-member orthogonalisation"):
-        LimitModel(g, d, parameterize(d, MUON), MUON, {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8,
-                                                      "merged": 16}, virtual=4)
 
 
 # ----- coverage: every registered primitive has a limit, and a value check against finite width ---------------------
@@ -276,3 +304,21 @@ def test_every_primitive_limit_has_a_value_check():
     from tensor_engine.primitives import PRIMITIVES
     assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED) - set(NO_LIMIT)) == []
     assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []
+
+
+def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient():
+    """The delta rule's read at the first position is o_0 = beta (k_0 . q_0) v_0 for unit k, q: the scalar k . q has a density
+    at zero, so the head-wise RMSNorm after it (gradient g / |o|) has E[1 / |o|^2] = infinity. The mean square of the gradient
+    over n heads is then set by the smallest |o| (min |k . q| ~ 1 / n, so a single head contributes ~ n^2 / n) and grows
+    like n^(1/2) instead of staying at the bulk's value; the median stays at it. This is why a second-moment (RMS) comparison of
+    Kimi-style replicas shows a gradient that grows with width where the engine's bulk exponent (the median's) falls like
+    r^-1/2, and why SGD on the projections that feed it saturates (`docs/drafts/T12.md`, finding on K3)."""
+    gen = torch.Generator().manual_seed(0)
+    rows = []
+    for n in (10 ** 3, 10 ** 4, 10 ** 5):
+        k = torch.nn.functional.normalize(torch.randn(n, 16, generator=gen, dtype=torch.double), dim=-1)
+        q = torch.nn.functional.normalize(torch.randn(n, 16, generator=gen, dtype=torch.double), dim=-1)
+        grad = ((k * q).sum(-1)).abs().reciprocal()           # |g_in| for unit g_out and |v| = 1: 1 / |o|
+        rows.append((grad.pow(2).mean().sqrt().item(), grad.median().item()))
+    assert rows[2][0] > 3 * rows[0][0]                        # the RMS grows with n
+    assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not

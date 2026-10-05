@@ -47,6 +47,21 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "over the streams) are read with the output gradient independent of the vectors it multiplies at init and fully "
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
+DISTINCT_STREAMS = Stated(
+    "distinct streams",
+    "the coefficient gradients (sums of g x_s over the features) are read as CLT sums at init for streams that differ. "
+    "n identical copies of one vector (the embedding copied into n streams: the first block's input always; later blocks' "
+    "while the static gate biases are zero and the dynamic gates, alpha ~ 0.01 in mHC, are small) give the read weights "
+    "the same gradient <g, x> for every stream, and a mix that feeds a normalisation has g orthogonal to its input, so "
+    "(sum_s A_s) <g, x> = 0: exactly zero in the first block, and smaller by n^-1/2 (and a constant of order alpha) in the "
+    "later ones, as is the collapse weights' gradient; the mixing matrix's gate (the Sinkhorn input) has an exactly zero first "
+    "update (the limit: zero at update 1, the engine's order from update 2, once the first update, which differs between "
+    "streams through the dynamic gates, has broken the symmetry). The exponent is therefore an upper bound at that "
+    "symmetric point and "
+    "exact for generic streams (random static biases), where finite widths follow it (DeepSeek-V4 replica: slopes -1 at "
+    "zero biases, -1/2 with random ones; tests/test_tp_primitives.py::"
+    "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
+
 
 def mix_streams(mixing, stream):
     """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
@@ -80,7 +95,7 @@ class HyperResidual(Primitive):
         "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
         "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
+    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE, DISTINCT_STREAMS)
 
     claims = ("DOUBLY_STOCHASTIC_CONTRACTION", "HYPER_STREAM_FORWARD", "HYPER_STREAM_DEVIATION", "HYPER_DEPTH_BOUND",
               "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
@@ -255,8 +270,10 @@ class HyperResidual(Primitive):
                                expected=expected)
 
 
-def conformance_graph(scale: Mono | None = None) -> Graph:
-    """An mHC stack: the embedding copied into n streams; per block a read vector A = sigmoid, a write vector
+def conformance_graph(scale: Mono | None = None, random_biases: bool = False) -> Graph:
+    """``random_biases``: draw the static gate biases at random instead of zero. At zero the n streams stay copies of one
+    vector (every gate then reads and writes them alike), a symmetric point at which the read / mix gates' gradients vanish
+    exactly to leading order; random biases make the streams generic. An mHC stack: the embedding copied into n streams; per block a read vector A = sigmoid, a write vector
     C = sigmoid and a Sinkhorn mixing B, each from a learned projection of the normalised stream plus a static bias;
     the branch is an MLP of norm(A X); X' = B X + scale C (x) branch. The streams are collapsed by a sigmoid-weighted
     mix, normalised and read out."""
@@ -267,7 +284,7 @@ def conformance_graph(scale: Mono | None = None) -> Graph:
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):
-        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name)
+        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name, zero_init=not random_biases)
 
     A = g.act(gate((n,), "pre"), "sigmoid", name="A")
     C = g.act(gate((n,), "post"), "sigmoid", name="C")
@@ -276,7 +293,7 @@ def conformance_graph(scale: Mono | None = None) -> Graph:
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
     xf = g.norm(X, "xf", gain=False)
-    pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre"), "sigmoid", name="head_pre")
+    pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre", zero_init=not random_biases), "sigmoid", name="head_pre")
     y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f")
     g.loss(g.linear(y, vocab, "head"))
     return g

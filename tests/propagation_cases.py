@@ -10,7 +10,7 @@ derived reading with it. Regenerate with `python tools/propagation_prereg.py`.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from tensor_engine import ADAM, MUON, SGD, Assumptions, derive_for
 from tensor_engine.provenance import contractions
@@ -154,19 +154,20 @@ def tp_rows(case: Case, optimizer_name: str, assumptions: Assumptions | None = N
     graph = case.build()
     opt = OPTIMIZERS[optimizer_name]
     d = derive_for(graph, opt, assumptions or Assumptions(), init_independent_of=("depth",))
+    at_init = derive_for(graph, opt, replace(d.assumptions, gradient_scale="init"), init_independent_of=("depth",))
     rules = parameterize(d, opt)
     tokens, targets = data(graph, case.base)
     try:
         rows = compare(graph, d, rules, opt, case.base, tokens, targets, steps, base_depth=case.base_depth, robust=True,
-                       base_lr=LR[optimizer_name], virtual=virtual, sample=sample)
+                       base_lr=LR[optimizer_name], virtual=virtual, sample=sample, init_derivation=at_init)
     except RuntimeError as e:        # the limit refuses a parameterization whose logits grow with width
         return [["error", "limit", 0, None, None, str(e)]]
     names = set()
     for op in contractions(graph):
         names |= {op.inputs[0].name, op.output.name, op.param.name}
-    keep = [r for r in rows if r.name in names and r.quantity in ("delta", "update", "forward", "forward*")]
+    keep = [r for r in rows if r.name in names and r.quantity in ("delta", "update", "forward", "forward*", "grad")]
     return [[r.quantity, r.name, r.step, None if r.engine is None else str(r.engine),
-             None if r.tp is None else str(r.tp), r.verdict] for r in keep] + [
+             None if r.tp is None else str(r.tp), r.verdict + (f' [{r.note}]' if r.note else '')] for r in keep] + [
         ["summary", "all", 0, None, None, f"{sum(r.verdict == 'agree' for r in rows)}/{len(rows)} agree"]]
 
 
