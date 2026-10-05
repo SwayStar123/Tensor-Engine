@@ -125,4 +125,64 @@ lemma r1v_shift (hdf : 0 < df) (e : Fin N) (δ : ℝ) (v v' : Fin (2 + 4 * D) �
   simp only [hw, mul_add, Finset.sum_add_distrib, mul_ite, mul_zero, Finset.sum_ite_eq', Finset.mem_univ, if_true]
   ring
 
+/-! ### Diagonal rows under a coordinate update -/
+
+section Rows
+
+variable {n : ℕ} (ℓ : ℕ → ℝ)
+
+/-- Channel ch of block row t of the diagonal limit row (0 beyond D). -/
+def rowF (ξ : Fin n → ℝ) (t ch : ℕ) : ℝ :=
+  if h : ch < D then asmRow D (diagRow ℓ ξ) t ⟨ch, h⟩ else 0
+
+lemma rowF_upd_ne (ξ : Fin n → ℝ) (j : Fin n) (x : ℝ) (t ch : ℕ)
+    (h : ∀ b : Fin D, t * (D * D) + ((b : ℕ) + D * ch) ≠ j.val) :
+    rowF (D := D) ℓ (Function.update ξ j x) t ch = rowF (D := D) ℓ ξ t ch := by
+  unfold rowF
+  split_ifs with hch
+  · unfold asmRow
+    refine Finset.sum_congr rfl fun b _ => ?_
+    rw [rd_diag_update, if_neg (h b)]
+  · rfl
+
+lemma rowF_upd_self (ξ : Fin n → ℝ) (j : Fin n) (x : ℝ) (t ch : ℕ) (hch : ch < D)
+    (hj : j.val = t * (D * D) + D * ch) :
+    rowF (D := D) ℓ (Function.update ξ j x) t ch = rowF (D := D) ℓ (Function.update ξ j 0) t ch + ℓ j * x := by
+  have hD : 0 < D := lt_of_le_of_lt (Nat.zero_le _) hch
+  unfold rowF
+  rw [dif_pos hch, dif_pos hch]
+  unfold asmRow
+  simp_rw [rd_diag_update]
+  have hterm : ∀ b : Fin D, (if t * (D * D) + ((b : ℕ) + D * ch) = j.val then ℓ j * x
+      else rd (diagRow ℓ ξ) (t * (D * D) + ((b : ℕ) + D * ch)))
+      = (if t * (D * D) + ((b : ℕ) + D * ch) = j.val then ℓ j * 0
+        else rd (diagRow ℓ ξ) (t * (D * D) + ((b : ℕ) + D * ch))) + (if b = ⟨0, hD⟩ then ℓ j * x else 0) := by
+    intro b
+    by_cases hb : (b : ℕ) = 0
+    · have hb' : b = ⟨0, hD⟩ := Fin.ext hb
+      rw [if_pos (by rw [hj, hb]; ring), if_pos (by rw [hj, hb]; ring), if_pos hb']
+      ring
+    · have hb' : b ≠ ⟨0, hD⟩ := fun h => hb (congrArg Fin.val h)
+      rw [if_neg (by rw [hj]; omega), if_neg (by rw [hj]; omega), if_neg hb']
+      ring
+  simp_rw [hterm]
+  rw [Finset.sum_add_distrib, Finset.sum_ite_eq']
+  simp
+
+end Rows
+
+lemma bell_const {D : ℕ} (S : Spec D) {t : ℕ} (h0 : ∀ m u b, S.Φ t m u b = 1) (hσ : S.σ t = 1) (a b : Fin D) :
+    bell S (t * (D * D) + ((b : ℕ) + D * (a : ℕ)))
+      = if (a : ℕ) < S.outD t ∧ (b : ℕ) < S.inD t then 1 / Real.sqrt (S.dI (S.mat t)) else 0 := by
+  have hσ' : eσ S (t * (D * D) + ((b : ℕ) + D * (a : ℕ))) = 1 / Real.sqrt (S.dI (S.mat t)) := by
+    unfold eσ
+    rw [block_div S.hD t a b, hσ]
+  rw [bell_eq, hσ']
+  simp_rw [eφ_block S t a b, h0]
+  split_ifs
+  · simp only [mul_one, integral_const, smul_eq_mul]
+    simp only [probReal_univ, one_mul]
+    rw [Real.sqrt_sq (by positivity)]
+  · simp
+
 end TensorEngine.Blocks
