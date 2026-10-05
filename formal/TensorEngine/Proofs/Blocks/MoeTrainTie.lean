@@ -263,4 +263,62 @@ lemma bell_up_ne (e : Fin N) :
 
 end Tie
 
+section Main
+
+variable (hds : 0 < ds) (hdf : 0 < df) {Ca : ℝ} (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|)
+  (hact0 : volume {x : ℝ | act x = 0} = 0)
+
+/-- The readings after updating the coordinate j_a = 3 D² + D (df a) of the readout adjoint. -/
+lemma upd_readings (μv : Fin 2 → ℝ) (a : Fin N) (ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ)
+    (j : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))))
+    (hjv : j.val = 3 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * hc df N a ⟨0, hdf⟩) (x : ℝ) :
+    (∀ i, jm (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j x))) i
+      = jm (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j 0))) i) ∧
+    (∀ ch, jr (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j x))) 1 ch
+      = jr (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j 0))) 1 ch) ∧
+    (∀ ch, jr (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j x))) 2 ch
+      = jr (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j 0))) 2 ch) ∧
+    (∀ ch, jr (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j x))) 3 ch
+      = jr (joint μv (blockZ (mtSpec ds df N hds) 4 (Function.update ξ j 0))) 3 ch
+        + if ch = hc df N a ⟨0, hdf⟩ then bell (mtSpec ds df N hds) j * x else 0) := by
+  have hlt := hc_lt hdf a
+  have hDt : N * df < ds + N * df + N := by omega
+  have hrow : ∀ t (ht : t < 3) (ξ' : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ) (y : ℝ) ch,
+      rowF (D := (ds + N * df + N)) (bell (mtSpec ds df N hds)) (Function.update ξ' j y) t ch
+        = rowF (D := (ds + N * df + N)) (bell (mtSpec ds df N hds)) ξ' t ch := by
+    intro t ht ξ' y ch
+    refine rowF_upd_ne _ _ _ _ _ _ fun hch b => ?_
+    rw [hjv]
+    have : (b : ℕ) + (ds + N * df + N) * ch < (ds + N * df + N) * (ds + N * df + N) := by
+      have := b.isLt
+      nlinarith
+    have : t * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * (ds + N * df + N) ≤ 3 * ((ds + N * df + N) * (ds + N * df + N)) := by nlinarith
+    omega
+  refine ⟨fun i => by simp only [jm_joint], fun ch => ?_, fun ch => ?_, fun ch => ?_⟩
+  · rw [jr_limit hds μv _ 1 (by norm_num), jr_limit hds μv _ 1 (by norm_num), hrow 1 (by norm_num),
+      hrow 1 (by norm_num)]
+  · rw [jr_limit hds μv _ 2 (by norm_num), jr_limit hds μv _ 2 (by norm_num), hrow 2 (by norm_num),
+      hrow 2 (by norm_num)]
+  · rw [jr_limit hds μv _ 3 (by norm_num), jr_limit hds μv _ 3 (by norm_num)]
+    split_ifs with hch
+    · subst hch
+      exact rowF_upd_self _ _ _ _ _ _ (by omega) hjv
+    · have key : ∀ y, rowF (D := (ds + N * df + N)) (bell (mtSpec ds df N hds)) (Function.update ξ j y) 3 ch
+          = rowF (D := (ds + N * df + N)) (bell (mtSpec ds df N hds)) ξ 3 ch := by
+        intro y
+        refine rowF_upd_ne _ _ _ _ _ _ fun hch' b => ?_
+        rw [hjv]
+        intro h
+        have h' : (b : ℕ) + (ds + N * df + N) * ch = (ds + N * df + N) * hc df N a ⟨0, hdf⟩ := by omega
+        have hb := b.isLt
+        have h1 : (b : ℕ) = 0 := by
+          have := congrArg (· % (ds + N * df + N)) h'
+          simp only [Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hb, Nat.mul_mod_right] at this
+          exact this
+        rw [h1, zero_add] at h'
+        exact hch (Nat.eq_of_mul_eq_mul_left (by omega) h')
+      rw [add_zero, key, key]
+
+end Main
+
 end TensorEngine.Blocks
