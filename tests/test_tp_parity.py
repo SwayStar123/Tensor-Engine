@@ -145,3 +145,16 @@ def test_gaussian_matrix_gram_residue_stays_at_the_order_of_the_vector_it_acts_o
     out, _ = matrix.apply(small, {})
     ratio = out.pow(2).mean().sqrt() / small.pow(2).mean().sqrt()
     assert ratio == pytest.approx(1.0, abs=6 / n ** 0.5)
+
+
+def test_an_input_against_itself_is_never_a_null_sum():
+    """An update's inner product of an input with the factor it was built from is a sum of squares, positive whatever its
+    standard error says; with 30 particles no entry can be resolved at the derived threshold (the statistic is at most
+    sqrt(30)), and the squares must still be laws of large numbers while the cross terms are tested."""
+    from tensor_engine.tp.nulltest import Resolution
+    from tensor_engine.tp.updates import moment
+    x = particles(30, 1).repeat(1, 3) * torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64)
+    x[:, 1:] = x[:, 1:] * torch.randn(30, 2, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
+    law, fluctuation = moment(x, x, 1.0, Resolution(), "x", squares=True)
+    assert law.diagonal().min() > 0 and fluctuation is not None
+    assert fluctuation.diagonal().abs().max() == 0 and law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())

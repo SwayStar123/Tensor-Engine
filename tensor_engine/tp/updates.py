@@ -68,16 +68,21 @@ def leading_common(pairs: list[tuple[Series, Series]]):
     return torch.cat(ds, 1), torch.cat(xs, 1), best, Fraction(0), pd, px
 
 
-def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Resolution | None, name: str):
+def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Resolution | None, name: str,
+           squares: bool = False):
     """base * mean over the rows of the products ``left`` (n, a)^T ``right`` (n, b), a sum over the particles of a growing
     side (one power of r), split by the null test (`nulltest`): the entries told from zero are the law of large numbers
     (scaled by base / n), the others a zero-mean sum read as its CLT fluctuation (sqrt(base / n) x the particles' sum,
-    half a power of r less, a random variable of the limit). Returns (law of large numbers, fluctuation or None)."""
+    half a power of r less, a random variable of the limit). ``squares``: a column of ``left`` that equals a column of
+    ``right`` is a sum of squares, positive whatever the sample says (an input against itself): never null. Returns (law of
+    large numbers, fluctuation or None)."""
     n = left.shape[0]
     raw = left.T @ right
     if resolution is None:
         return raw * (base / n), None
     resolved = resolution.resolved(name, raw, (left * left).T @ (right * right), n)
+    if squares:
+        resolved = resolved | (left.T[:, None, :] == right.T[None, :, :]).all(-1)
     return raw * resolved * (base / n), (raw * ~resolved * math.sqrt(base / n) if not bool(resolved.all()) else None)
 
 
@@ -104,7 +109,7 @@ class FiniteRank:
             for ey, ty in y.terms.items():
                 if odd_product(tr.parity, ty.parity):
                     continue
-                inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name)
+                inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():
                     out.add_term(el + self.exp + er + ey + 1, tl.coef @ (k @ inner), tl.parity)
                     if fluctuation is not None:
