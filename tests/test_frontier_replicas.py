@@ -33,7 +33,7 @@ def rules(model, optimizer):
     return d, parameterize(d, opt, gauge)
 
 
-@pytest.mark.parametrize("model", sorted(REPLICAS))
+@pytest.mark.parametrize("model", sorted(set(REPLICAS) - {"kimi_kda"}))
 def test_replica_runs_and_traces_along_width_depth_and_experts(model):
     rep = REPLICAS[model]
     net = rep.build(**rep.defaults)
@@ -42,6 +42,16 @@ def test_replica_runs_and_traces_along_width_depth_and_experts(model):
     t = traced(model)
     assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
     assert {op.kind for op in t.graph.ops} >= {"route", "grouped"}
+
+
+def test_the_delta_rule_only_replica_runs_and_traces():
+    """`kimi_kda` (K3's delta-rule layers alone, the class-C diagnostic of `docs/drafts/T12.md`) has no experts and no routing."""
+    rep = REPLICAS["kimi_kda"]
+    y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
+    assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
+    t = traced("kimi_kda")
+    assert set(t.bases) == {"width", "experts"} and set(t.stacks.values()) == {"depth"}
+    assert {op.kind for op in t.graph.ops} >= {"grouped", "delta_rule"} and "route" not in {op.kind for op in t.graph.ops}
 
 
 # every replica under Adam and Muon; HyperP and each model's own published optimizer assignment where it applies (all
