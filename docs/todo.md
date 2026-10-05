@@ -585,6 +585,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     `calculus.DAMPING_ABOVE_ROUNDOFF` on two-sided rank-one `Rotated`. Open: a dtype-aware damping floor in the
     executor relative to ||G||_F (a numerical constant, not a fitted one; a clean floor needs ~sqrt(n) u ||G||_F,
     which starts to damp genuine dense coordinates near n ~ 4096 in float32): decide with evidence.
+23. SOAP's second moment at a basis refresh stays with the eigenvalue rank (stated approximation, 2026-10-05).
+    Open: a transport option (rotate v with the basis change) and evidence on which one tracks the true second
+    moment near degenerate eigenvalues.
+24. Conformance with a frozen stream start: freezing a depth-scaled stack's embedding fails conformance loudly
+    (onset's stream start stands for a typical layer's stream, but the recorded tensor is the frozen embedding's
+    output). Pinned by a test; needs onset and the recording to refer to the same quantity.
+25. Confinement detector on pure-noise Muon: one fixture's statistic sat ~3 null sd from the threshold and its
+    switch flipped with the map samples (findings 2026-10-05). Measure the detector's firing rate on pure noise for
+    sampled-map transforms across seeds (it should be calibrated to its nominal level).
+26. The execution golden is platform-sensitive (float round-off on another OS / torch changes thousands of rows), so
+    cloud workers cannot validate it. Consider tolerance-based comparison for float rows.
 
 ## Open questions (not tasks yet)
 

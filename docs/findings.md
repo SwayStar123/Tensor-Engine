@@ -122,6 +122,10 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+**2026-10-05**
+
+- [Repository review: execution-layer bugs fixed, sampled null maps made deterministic](findings_log.md#2026-10-05--repository-review-execution-layer-bugs-fixed-sampled-null-maps-made-deterministic)
+
 **2026-10-04**
 
 - [Noise-scale claim, weight-decay principle, codegen, formalization map (PR #3)](findings_log.md#2026-10-04--noise-scale-claim-weight-decay-principle-codegen-formalization-map-pr-3)

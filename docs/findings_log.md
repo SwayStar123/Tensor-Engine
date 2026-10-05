@@ -3,6 +3,60 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-05 — Repository review: execution-layer bugs fixed, sampled null maps made deterministic
+
+A whole-repository review by Codex (gpt-6.1-sol, read-only), with each finding verified against the shipped code,
+found 10 problems. Nine were real; one (SOAP's second moment at a basis refresh) is a convention. None were in the
+derivation; all were in the execution layer, which has no Lean or differential backing: the torch frontend, codegen,
+the optimizer executors and validation. None affected a shipped preset or experiment; each bit on a path a user could
+take. Fixed over several review rounds (every fix diff reviewed separately); a retroactive review of the PR #3 and T14
+fix commits found and fixed one more regression (generated `set_multipliers` imported the engine).
+
+**Frontend and codegen.**
+- Gauge multipliers were never applied by `Traced` or the generated file: a traced model in the unit or synthesis gauge
+  was a different network (pre-activations ~1.9x at width 128). `apply_multipliers` now parametrizes every parameter
+  use (tied uses, biases) and applies `free` module factors (closes P3.19a); unit and μP gauges give the same forward and
+  updates through `Traced` and the generated file. Setup calls work in any order; non-unit multipliers on pretrained or
+  constant-map parameters are refused (a checkpoint stores values in its own gauge).
+- Parameter-only expressions collapsed to their first parameter (`x * g.square()` traced as a gain on g; `a + b`
+  dropped b). The dispatch is now structural: storage-sharing views and metadata pass through; an elementwise map of
+  one parameter is accepted only with a fixed O(1) constant init, finite nonzero f and f', a diagonal Jacobian checked
+  at the actual init (single positions plus a dense perturbation, on a float64 copy, RNG untouched) and a unit
+  multiplier, and it adds the stated assumption "regular map of a constant parameter"; everything else (reductions,
+  scans, floor / sign / round, active clamps, copies, multi-parameter arithmetic) is a named `FrontendError`. HDiT's
+  `scale.sqrt()` is an instance of the rule.
+- `init_` no longer overwrites pretrained parameters; `F.normalize(p != 2)` is refused; a `F.rms_norm` weight is its gain.
+- `codegen.generate` refuses rules that are not a plain per-parameter step (`Rule.plain_step`, required; an executable
+  entrywise transform with no manifold) instead of emitting AdamW-style groups for sphere / Muon / preconditioner rules.
+
+**Optimizer executors.**
+- `EngineOptimizer` checkpoints now carry the lr-free / anytime state (resume is bit-exact before and after the switch,
+  including Muon) and validate the whole configuration before loading anything.
+- Weight decay was accepted and ignored; it is executed on free groups (AdamW's convention), follows `sde.anytime`'s
+  weight-decay factor after the switch, and is refused on spheres.
+- Anytime averages of row spheres were retracted by the whole tensor's norm; now per row / column to the step's radii.
+- **Sampled null maps were history-dependent.** Muon's measured correlation map was a process-wide cache that grew as
+  consumers asked for precision, so a run's confinement statistics depended on what ran earlier in the process (two
+  identical optimizers built one after another diverged; the execution golden failed intermittently under pytest-xdist;
+  a diagnostic call changed later checks). Samples are now a pure function of (map, index): per-chunk SplitMix64 seeds,
+  counts from a fixed 128-sample pilot rounded to whole chunks, immutable prefix views, draws in bounded 16-aligned
+  slices. Checkpoints store no maps. The Muon golden rows moved by ~0.1%.
+- Observation: the old pure-noise Muon test fixture switched at step 15 with the old samples and does not with the new
+  ones; its statistic sits ~3 null sd from the threshold, so the detector's decision on that fixture turned on map
+  samples. Resume tests now use a fixture that switches ~19 sd below the null (todo P3.25).
+- SOAP keeps its second moment attached to the eigenvalue rank at a basis refresh (no transport); stated as an
+  approximation (11-14% update difference from a diagonal-preserving transport on a synthetic stream) and pinned by a test.
+
+**Validation.** Conformance silently dropped NaN, infinite, missing or unexpectedly zero measurements (`abs(nan) > tol`
+is false). Every conformance case now requires the measured quantities to equal the expected set at every width (frozen
+parameters and detached outputs excluded by gradient reachability, not op names), and a zero is skipped only when the
+engine predicts it. The norm rules' ε-dominance condition (mean square far above the executor's eps 1e-12) is a stated
+assumption (`NORM_EPS_DOMINANCE`), the single source of the regime in the generated Lean doc comments.
+
+**Process.** Codex's reports were not reliable on their own: twice a diff said its tests passed while the suite here
+failed deterministically, one removed "dead" code that three places read, and one fix removed a memory bound an
+earlier round had asked for. Each was caught by the full suite on this machine or by the separate reviewer.
+
 ## 2026-10-04 — Noise-scale claim, weight-decay principle, codegen, formalization map (PR #3)
 
 PR #3 has five parts: a proved gradient-noise-scale claim, the formalization map, weight decay derived from one

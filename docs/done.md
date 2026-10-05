@@ -6,13 +6,17 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **Execution-layer fixes from the repository review (2026-10-05).** Frontend: per-use gauge multipliers and `free`
+  factors (P3.19a), any-order setup, structural parameter dispatch with a stated assumption, pretrained parameters
+  kept by `init_` and guarded against gauge changes, functional norm arguments checked. Codegen refuses rules that
+  are not a plain step. Validation: exhaustive, NaN-safe conformance; norm ε-dominance stated. Findings 2026-10-05.
 - **Optimizer executor fixes (2026-10-05, review).** `EngineOptimizer.state_dict` / `load_state_dict` carry the lr-free
   and anytime state (resume equivalence tests, fixed lr / lr-free / anytime before and after the switch); the anytime
   average is retracted per row / column to the step's radii, not by the whole tensor's norm; group `weight_decay` is
   executed on free groups (theta <- theta (1 - lr wd), AdamW's convention, `param_groups(base_weight_decay=)` renders the
   rules) and refused on spheres; SOAP's second-moment convention at a basis refresh is documented as a stated
   approximation and pinned by a test. Sampled null maps are prefix-stable pure functions of identity and requested precision,
-  so Muon resumes before the switch have bit-identical checks without checkpointing megabytes of samples. Loading validates
+  so Muon resumes before and after the switch have bit-identical checks without checkpointing megabytes of samples. Loading validates
   transforms, shapes, group geometry and numerical settings, and refuses sphere decay. Free-group decay is constant before the switch
   and follows `sde.anytime`'s weight-decay factor afterward, alongside its LR factor.
 - **P0.9 Maintenance pass (2026-10-04).** Faster, leaner, no dead code, losing nothing: the behaviour dump stays
