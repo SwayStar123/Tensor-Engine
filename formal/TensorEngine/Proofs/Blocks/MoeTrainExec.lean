@@ -342,6 +342,40 @@ lemma mt_mom0 (hm : 0 < m) :
   rw [← Finset.mul_sum]
   field_simp
 
+
+lemma mxGh_hix (x : Fin (m * ds) → ℝ) (Wt : MW m ds df N) (j : Fin m) (e : Fin N) (c : Fin df) :
+    mxGh kk act x Wt (hix j e c) = mxG kk x Wt j e * act (mxU x Wt (hix j e c)) := by
+  simp [mxGh, hix]
+
+lemma sum_hix {F : Fin (m * (N * df)) → ℝ} : ∑ q, F q = ∑ j : Fin m, ∑ e : Fin N, ∑ c : Fin df, F (hix j e c) := by
+  rw [sum_flat m (N * df)]
+  refine Finset.sum_congr rfl fun j _ => ?_
+  rw [sum_flat N df]
+
+lemma mt_mom1 (hm : 0 < m) :
+    mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m Wd 4) 1
+      = mxF kk act (mtX hds Wd) (mtW0 hds Wd) := by
+  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
+  have hds' : (ds : ℝ) ≠ 0 := by exact_mod_cast hds.ne'
+  simp only [mtMom, Matrix.cons_val_one, Matrix.head_cons, eval_f0E, f0v, g0v, mt_r0v, mt_jr2, mt_jr3]
+  rw [mx_f, sum_hix]
+  simp only [mxGh_hix]
+  push_cast
+  rw [← Finset.mul_sum]
+  field_simp
+  refine Finset.sum_congr rfl fun j _ => Finset.sum_congr rfl fun e _ => Finset.sum_congr rfl fun c _ => ?_
+  unfold mxG
+  ring
+
+/-- The executed moments are (c_x, f0). -/
+lemma mt_moms (hm : 0 < m) (j : Fin m) :
+    jm (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m Wd 4))
+        (bvars (mtSpec ds df N hds) m Wd 4 j)) 0 = mxCx (mtX hds Wd) ∧
+    jm (joint (mtMom (ds := ds) (df := df) (N := N) (kk := kk) (act := act) m (bvars (mtSpec ds df N hds) m Wd 4))
+        (bvars (mtSpec ds df N hds) m Wd 4 j)) 1 = mxF kk act (mtX hds Wd) (mtW0 hds Wd) := by
+  rw [jm_joint, jm_joint]
+  exact ⟨mt_mom0 kk act hds Wd hm, mt_mom1 kk act hds Wd hm⟩
+
 end Exec
 
 end TensorEngine.Blocks
