@@ -106,4 +106,83 @@ lemma blockZ_singleUse {K : ℕ} (h : SingleUse S K) (hΨ : ∀ k m u, S.Ψ k m 
   unfold blockZ
   rw [zG_singleUse h hΨ _ le_rfl]
 
+/-! ### Limit rows: no ties, embedding rows -/
+
+lemma rd_diag_update {n : ℕ} (ℓ : ℕ → ℝ) (ξ : Fin n → ℝ) (j : Fin n) (x : ℝ) (i : ℕ) :
+    rd (diagRow ℓ (Function.update ξ j x)) i = if i = j.val then ℓ j * x else rd (diagRow ℓ ξ) i := by
+  unfold rd diagRow
+  by_cases h : i < n
+  · rw [dif_pos h, dif_pos h]
+    by_cases hij : i = j.val
+    · rw [if_pos hij]
+      have hj : j = ⟨i, h⟩ := Fin.ext hij.symm
+      subst hj
+      simp
+    · rw [if_neg hij, Function.update_of_ne (fun h' => hij (congrArg Fin.val h'))]
+  · have : i ≠ j.val := fun hij => h (by rw [hij]; exact j.isLt)
+    rw [dif_neg h, dif_neg h, if_neg this]
+
+lemma measurable_diagRow {n : ℕ} (ℓ : ℕ → ℝ) : Measurable (diagRow ℓ (k := n)) :=
+  measurable_pi_iff.2 fun i => (measurable_pi_apply i).const_mul _
+
+/-- **No ties in a diagonal limit row.** Channels e' ≠ e of block row t: their difference is affine with nonzero
+    slope ℓ_j in the coordinate j = t D² + D e' (which only channel e' reads), so it vanishes with probability 0. -/
+theorem diag_noTie (ℓ : ℕ → ℝ) {n : ℕ} (t : ℕ) (e e' : Fin D) (hne : e' ≠ e) (hj : t * (D * D) + D * e' < n)
+    (hℓ : ℓ (t * (D * D) + D * e') ≠ 0) :
+    stdPi n {ξ | asmRow D (diagRow ℓ ξ) t e' + (-1) * asmRow D (diagRow ℓ ξ) t e = 0} = 0 := by
+  have hD : 0 < D := lt_of_le_of_lt (Nat.zero_le _) e.isLt
+  set j : Fin n := ⟨t * (D * D) + D * e', hj⟩ with hjdef
+  have hmeas : Measurable fun ξ : Fin n → ℝ =>
+      asmRow D (diagRow ℓ ξ) t e' + (-1) * asmRow D (diagRow ℓ ξ) t e :=
+    (((measurable_pi_apply e').comp (measurable_asmRow (D := D) t)).comp (measurable_diagRow ℓ)).add
+      ((((measurable_pi_apply e).comp (measurable_asmRow (D := D) t)).comp (measurable_diagRow ℓ)).const_mul _)
+  refine NonSmooth.stdPi_zero_null_of_affine j hmeas fun ξ => ⟨ℓ j, (∑ b : Fin D,
+      if (b : ℕ) = 0 then 0 else rd (diagRow ℓ ξ) (t * (D * D) + ((b : ℕ) + D * (e' : ℕ))))
+      + (-1) * asmRow D (diagRow ℓ ξ) t e, hℓ, fun x => ?_⟩
+  have h1 : asmRow D (diagRow ℓ (Function.update ξ j x)) t e' = ℓ j * x + ∑ b : Fin D,
+      (if (b : ℕ) = 0 then 0 else rd (diagRow ℓ ξ) (t * (D * D) + ((b : ℕ) + D * (e' : ℕ)))) := by
+    unfold asmRow
+    simp_rw [rd_diag_update]
+    have hterm : ∀ b : Fin D, (if t * (D * D) + ((b : ℕ) + D * (e' : ℕ)) = j.val then ℓ j * x
+        else rd (diagRow ℓ ξ) (t * (D * D) + ((b : ℕ) + D * (e' : ℕ))))
+        = (if b = ⟨0, hD⟩ then ℓ j * x else 0)
+          + (if (b : ℕ) = 0 then 0 else rd (diagRow ℓ ξ) (t * (D * D) + ((b : ℕ) + D * (e' : ℕ)))) := by
+      intro b
+      by_cases hb : (b : ℕ) = 0
+      · have hb' : b = ⟨0, hD⟩ := Fin.ext hb
+        rw [if_pos (by rw [hjdef]; simp [hb]), if_pos hb', if_pos hb, add_zero]
+      · have hb' : b ≠ ⟨0, hD⟩ := fun h => hb (congrArg Fin.val h)
+        rw [if_neg (by rw [hjdef]; simp only; omega), if_neg hb', if_neg hb, zero_add]
+    simp_rw [hterm]
+    rw [Finset.sum_add_distrib, Finset.sum_ite_eq']
+    simp
+  have h2 : asmRow D (diagRow ℓ (Function.update ξ j x)) t e = asmRow D (diagRow ℓ ξ) t e := by
+    unfold asmRow
+    refine Finset.sum_congr rfl fun b _ => ?_
+    rw [rd_diag_update, if_neg]
+    rw [hjdef]
+    simp only
+    intro hc
+    have hb := b.isLt
+    have hc' : (b : ℕ) + D * (e : ℕ) = D * (e' : ℕ) := by omega
+    rcases lt_or_gt_of_ne (fun h => hne (Fin.ext h)) with hlt | hlt
+    · have : D * ((e' : ℕ) + 1) ≤ D * (e : ℕ) := Nat.mul_le_mul_left D hlt
+      nlinarith
+    · have : D * ((e : ℕ) + 1) ≤ D * (e' : ℕ) := Nat.mul_le_mul_left D hlt
+      nlinarith
+  rw [h1, h2]
+  ring
+
+/-- The limit standard deviations of an embedding instruction 0 (a (dO × 1) matrix applied to the constant 1):
+    ℓ = 1 on the valid pairs, 0 elsewhere. -/
+lemma bell_embed (h0 : ∀ m u b, S.Φ 0 m u b = 1) (hσ : S.σ 0 = 1) (hdI : S.dI (S.mat 0) = 1) (a b : Fin D) :
+    bell S (0 * (D * D) + ((b : ℕ) + D * (a : ℕ))) = if (a : ℕ) < S.outD 0 ∧ (b : ℕ) < S.inD 0 then 1 else 0 := by
+  have hσ' : eσ S (0 * (D * D) + ((b : ℕ) + D * (a : ℕ))) = 1 := by
+    unfold eσ
+    rw [block_div S.hD 0 a b, hσ, hdI]
+    simp
+  rw [bell_eq, hσ']
+  simp_rw [eφ_block S 0 a b, h0]
+  split_ifs <;> simp
+
 end TensorEngine.Blocks
