@@ -385,4 +385,45 @@ lemma wf_f1E : (f1E (D := D) (ds := ds) df N kk η ys act act').WF := by
     · simp only [f1Args, Fin.append_right]
       exact wf_u1E df kk η ys hCd hd _ _
 
+/-! ### Kinks -/
+
+section Kinks
+
+variable {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (u : Ω → Fin (2 + 4 * D) → ℝ)
+
+/-- No ties between the step-0 logits at the evaluation point u. -/
+def R0NoTie : Prop :=
+  ∀ e e' : Fin N, e' ≠ e → μ {ω | jr (u ω) 1 e' + (-1) * jr (u ω) 1 e = 0} = 0
+
+/-- No ties between the step-1 logits at the evaluation point u. -/
+def R1NoTie : Prop :=
+  ∀ e e' : Fin N, e' ≠ e → μ {ω | r1v df N kk η ys act (u ω) e' + (-1) * r1v df N kk η ys act (u ω) e = 0} = 0
+
+variable {μ u}
+
+lemma noKink_s0E (h0 : R0NoTie (N := N) μ u) (e : Fin N) : (s0E N kk e).NoKinkAtom μ u :=
+  noKink_selPE μ u kk (fun _ => noKink_fnE _ _ _) e fun e' he => h0 e e' he
+
+lemma noKink_r1E (h0 : R0NoTie (N := N) μ u) (e : Fin N) : (r1E df N kk η ys act e).NoKinkAtom μ u :=
+  noKink_mixE _ (noKink_s0E kk h0)
+
+lemma noKink_f0E (h0 : R0NoTie (N := N) μ u) : (f0E (ds := ds) df N kk act).NoKinkAtom μ u :=
+  noKink_mixE _ (noKink_s0E kk h0)
+
+lemma noKink_f1E (h0 : R0NoTie (N := N) μ u) (h1 : R1NoTie (N := N) (act := act) df kk η ys μ u) :
+    (f1E (ds := ds) df N kk η ys act act').NoKinkAtom μ u := by
+  intro i
+  refine Fin.addCases (fun i' => ?_) (fun q => ?_) i
+  · refine Fin.addCases (fun q => ?_) (fun e => ?_) i'
+    · simp only [f1Args, Fin.append_left]
+      exact noKink_mixE _ (noKink_s0E kk h0)
+    · simp only [f1Args, Fin.append_left, Fin.append_right]
+      refine noKink_gatePE μ u kk _ (fun e => noKink_r1E df kk η ys h0 e) e fun a e' he => ?_
+      simp only [eval_r1E]
+      exact h1 a e' he
+  · simp only [f1Args, Fin.append_right]
+    exact noKink_mixE _ (noKink_s0E kk h0)
+
+end Kinks
+
 end TensorEngine.Blocks
