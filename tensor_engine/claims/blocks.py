@@ -314,7 +314,9 @@ BLOCK_MOE_EXPERTS = Claim(
                "global order statistic of the m router logits, not on one block and not on finitely many "
                "averages; a fixed-threshold gate 1[r_e > t] is a per-block function but discontinuous, covered "
                "only by the piecewise master theorem of the NonSmooth area) and softmax-normalised gates (a "
-               "division by an average of the router logits' exponentials: not pseudo-Lipschitz in the moment)."),
+               "division by an average of the router logits' exponentials: not pseudo-Lipschitz in the moment). Top-k "
+               "over a FIXED number N of experts per block is covered by `block_moe_topk` (round 4); a nondegenerate "
+               "witness for this layer is `block_moe_expert_witness`."),
     terms=(),
     lean_identity="""
 ∀ (ds df : ℕ) (act gate : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (Ca Cg : ℝ), 0 ≤ Ca → 0 ≤ Cg →
@@ -700,9 +702,9 @@ BLOCK_MOE_GROUP = Claim(
                "statistic converges. This is the regime of a number of EXPERTS PER GROUP held fixed while the number of "
                "groups (the width) grows. NOT covered: a single router over a fixed number N of experts shared by the "
                "whole layer, whose logits are a fixed-dimensional random vector (a random limit, as multi-query attention, "
-               "`block_mqa_conditional_limit`); top-k routing over the N logits (a discontinuous selection: the limit "
-               "theorem for piecewise nonlinearities `netsor_piecewise_master_theorem` would need the block embedding of "
-               "its piecewise expressions and the no-tie (no atom) hypothesis, which holds for Gaussian logits; not done)."),
+               "`block_mqa_conditional_limit`; covered by `block_moe_shared_router`, round 4); top-k routing over the N logits (a "
+               "discontinuous selection; covered by `block_moe_topk`, round 4, through the piecewise block master theorem "
+               "`block_master_piecewise` with the no-tie hypothesis proved for the Gaussian limit logits)."),
     terms=(),
     lean_identity="""
 ∀ (ds df N : ℕ) (act : ℝ → ℝ) (hds : 0 < ds) (hdf : 0 < df) (hN : 0 < N) (Ca : ℝ), 0 ≤ Ca →
