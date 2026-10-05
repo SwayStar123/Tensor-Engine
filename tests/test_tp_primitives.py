@@ -304,3 +304,21 @@ def test_every_primitive_limit_has_a_value_check():
     from tensor_engine.primitives import PRIMITIVES
     assert sorted(set(PRIMITIVES) - set(VALUE_CHECKED) - set(NO_LIMIT)) == []
     assert sorted(set(VALUE_CHECKED) - set(PRIMITIVES)) == []
+
+
+def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient():
+    """The delta rule's read at the first position is o_0 = beta (k_0 . q_0) v_0 for unit k, q: the scalar k . q has a density
+    at zero, so the head-wise RMSNorm after it (gradient g / |o|) has E[1 / |o|^2] = infinity. The mean square of the gradient
+    over n heads is then set by the smallest |o| (min |k . q| ~ 1 / n, so a single head contributes ~ n^2 / n) and grows
+    like n^(1/2) instead of staying at the bulk's value; the median stays at it. This is why a second-moment (RMS) comparison of
+    Kimi-style replicas shows a gradient that grows with width where the engine's bulk exponent (the median's) falls like
+    r^-1/2, and why SGD on the projections that feed it saturates (`docs/drafts/T12.md`, finding on K3)."""
+    gen = torch.Generator().manual_seed(0)
+    rows = []
+    for n in (10 ** 3, 10 ** 4, 10 ** 5):
+        k = torch.nn.functional.normalize(torch.randn(n, 16, generator=gen, dtype=torch.double), dim=-1)
+        q = torch.nn.functional.normalize(torch.randn(n, 16, generator=gen, dtype=torch.double), dim=-1)
+        grad = ((k * q).sum(-1)).abs().reciprocal()           # |g_in| for unit g_out and |v| = 1: 1 / |o|
+        rows.append((grad.pow(2).mean().sqrt().item(), grad.median().item()))
+    assert rows[2][0] > 3 * rows[0][0]                        # the RMS grows with n
+    assert rows[2][1] < 1.2 * rows[0][1]                      # the median does not
