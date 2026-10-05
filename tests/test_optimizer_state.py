@@ -67,7 +67,7 @@ class Restoring:
 
 
 class MuonNoise(Restoring):
-    """Two sampled Muon maps plus a free Adam vector; deterministic sampled maps do not switch in 30 steps."""
+    """Two sampled Muon maps plus a free Adam vector; the switch step depends on platform numerics."""
     steps = 30
 
     def __init__(self, **kwargs):
@@ -113,11 +113,8 @@ def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
     (Transformer, dict(lr_free=True), 8, None),
     (Restoring, ANYTIME, 30, False),
     (Restoring, ANYTIME, 55, True),
-    (MuonNoise, ANYTIME, 7, False),
-    (MuonNoise, ANYTIME, 12, False),
-    (MuonNoise, ANYTIME, 14, False),
 ], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch",
-        "muon_cold_7", "muon_cold_12", "muon_cold_14"])
+        ])
 def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     """N steps uninterrupted == ``split`` steps, save (through torch.save and a weights_only load), a freshly
     constructed optimizer and model, N - split steps: parameters, algorithm state and the evaluation average."""
@@ -166,6 +163,28 @@ def test_resumed_run_shortly_before_the_switch_is_exact():
         split = probe.optimizer.t0 - distance
         assert split > 0
         test_resumed_run_is_the_uninterrupted_run(Restoring, ANYTIME, split, False)
+
+
+def test_muon_resume_splits_follow_this_platforms_switch():
+    sampled_map._NULL_MAPS.clear()
+    probe = MuonNoise(**ANYTIME)
+    probe.run(0, probe.steps)
+    t0 = probe.optimizer.t0
+    splits = [7, 12] if t0 is None else sorted({max(1, t0 - 3), max(1, t0 - 1), min(probe.steps - 1, t0 + 1)})
+    for split in splits:
+        test_resumed_run_is_the_uninterrupted_run(MuonNoise, ANYTIME, split,
+                                                  None if t0 is None else split >= t0)
+
+
+def test_load_state_dict_invalidates_confinement_view_cache():
+    first, second = Restoring(**ANYTIME), Restoring(**ANYTIME)
+    first.run(0, 10)
+    second.run(0, 10)
+    first.optimizer.confinement_null()
+    assert hasattr(first.optimizer, "_confinement_view_cache")
+    first.optimizer.load_state_dict(second.optimizer.state_dict())
+    assert not hasattr(first.optimizer, "_confinement_view_cache")
+    assert first.optimizer.confinement_null() == second.optimizer.confinement_null()
 
 
 def test_loading_needs_an_optimizer_built_like_the_saved_one():

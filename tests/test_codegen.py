@@ -11,7 +11,7 @@ from tensor_engine.calculus import LION, MUON, SGD, Sphere
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import MultiplierFree, UnitInit
 from tensor_engine.codegen import generate
-from tensor_engine.frontend import _MULTIPLIERS, multiplier, trace
+from tensor_engine.frontend import _MULTIPLIERS, multiplier, original_parameter_name, trace
 
 from .torch_models import GPT, MLP
 
@@ -259,4 +259,8 @@ def test_codegen_accepts_an_already_parametrized_model_and_uses_original_names()
     generated = generate(traced, model, rules, 128, 1e-3, 1e-8)
     names = {name for name, *_ in generated.init} | {g["name"] for g in generated.groups}
     assert names and all("parametrizations" not in name for name in names)
-    generated.load()["param_groups"](model)
+    runtime = generated.load()
+    runtime["param_groups"](model)
+    runtime["init_"](model)
+    expected = {original_parameter_name(name): parameter for name, parameter in model.named_parameters()}
+    assert runtime["_parameters_by_original_name"](model) == expected

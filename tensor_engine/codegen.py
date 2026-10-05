@@ -101,10 +101,6 @@ def apply_multipliers(model):
     modules = dict(model.named_modules())
     registrations = []
     for name, value in PARAMETER_MULTIPLIERS.items():
-        if name in PRETRAINED_PARAMETERS:
-            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
-        if name in CONSTANT_PARAMETER_MAPS:
-            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         path, attribute = name.rsplit(".", 1) if "." in name else ("", name)
         module = modules[path]
         if torch.nn.utils.parametrize.is_parametrized(module, attribute):
@@ -142,8 +138,6 @@ class Generated:
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
-    pretrained_parameters: tuple[str, ...] = ()
-    constant_parameter_maps: tuple[str, ...] = ()
     groups: tuple[dict, ...] = ()
     note: str = ""
 
@@ -161,8 +155,6 @@ class Generated:
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
                 "# torch parameter use -> gauge multiplier\n"
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
-                f"PRETRAINED_PARAMETERS = {tuple(sorted(self.pretrained_parameters))!r}\n\n"
-                f"CONSTANT_PARAMETER_MAPS = {tuple(sorted(self.constant_parameter_maps))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
@@ -220,8 +212,6 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
 
     note = f"width {width}" + (f", depths {dict(depths)}" if depths else "")
     parameter_multipliers = {}
-    pretrained_parameters = []
-    constant_parameter_maps = []
     for stored_name, _ in model.named_parameters(remove_duplicate=False):
         name = original_parameter_name(stored_name)
         engine_name = traced.engine_name(name)
@@ -233,5 +223,4 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
         if engine_name in traced.constant_parameter_maps:
             raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         parameter_multipliers[name] = value
-    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(pretrained_parameters),
-                     tuple(constant_parameter_maps), tuple(groups), note)
+    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(groups), note)

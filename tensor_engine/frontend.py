@@ -355,13 +355,15 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
     coincidental values in a synthetic input and never mutates either the recorded output or the model parameter.
     """
     target = node.target
+    target_name = getattr(target, "__name__", str(target))
 
     def evaluate(replacement):
         def resolve(arg):
             return replacement if arg.name == source_node.name else record[arg.name]
         args = fx.map_arg(node.args, resolve)
         kwargs = fx.map_arg(node.kwargs, resolve)
-        with torch.random.fork_rng():
+        devices = [replacement.device] if replacement.device.type == "cuda" else []
+        with torch.random.fork_rng(devices=devices):
             if node.op == "call_method":
                 return getattr(args[0], target)(*args[1:], **kwargs)
             if node.op == "call_function":
@@ -371,35 +373,49 @@ def _parameter_operation(node, record, source_node, source, output, modules, par
         raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
 
     if not isinstance(output, torch.Tensor) or output.dtype == torch.bool:
-        raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} must return a tensor")
+        raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} must return a tensor")
     if output.untyped_storage().data_ptr() == source.untyped_storage().data_ptr():
         return "layout"
     if output.shape != source.shape or not source.is_floating_point():
-        raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
+        raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
 
-    flat = source.detach().reshape(-1)
+    if target_name in {"clone", "contiguous", "reshape"}:
+        raise FrontendError(f"{node.name}: copying operation {target_name} on parameter {parameter!r} is not supported")
+
+    # Probe in float64: finite differences at the source dtype cannot distinguish the signal from rounding for
+    # low-slope maps in fp16/bf16.  A contiguous clone is also essential for a transposed/sliced source: reshape on
+    # a non-contiguous clone can itself be a copy, which used to silently discard the perturbation.
+    probe = source.detach().to(dtype=torch.float64).clone(memory_format=torch.contiguous_format)
+    flat = probe.reshape(-1)
     positions = sorted({0, flat.numel() // 2, flat.numel() - 1}) if flat.numel() else []
-    finfo = torch.finfo(source.dtype)
+    finfo = torch.finfo(probe.dtype)
     step = math.sqrt(finfo.eps) * max(1.0, abs(float(flat[0]))) if positions else 0.0
     derivatives = []
-    baseline = evaluate(source.detach().clone())
+    baseline = evaluate(probe)
     if not isinstance(baseline, torch.Tensor) or baseline.shape != source.shape or baseline.dtype == torch.bool:
         raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
     for position in positions:
-        replacement = source.detach().clone()
+        replacement = probe.clone(memory_format=torch.contiguous_format)
         replacement.reshape(-1)[position] += step
         changed = evaluate(replacement)
         if not isinstance(changed, torch.Tensor) or changed.shape != source.shape:
-            raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
+            raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
         delta = (changed - baseline).reshape(-1)
         tolerance = 8 * finfo.eps * torch.maximum(baseline.abs(), changed.abs()).reshape(-1).clamp_min(1)
         affected = delta.abs() > tolerance
         if affected.sum().item() != 1 or not affected[position]:
-            raise FrontendError(f"{node.name}: operation {target!r} on parameter {parameter!r} is not an elementwise map")
+            raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
         derivatives.append(delta[position] / step)
+    if positions:
+        generator = torch.Generator(device=probe.device).manual_seed(0)
+        perturbation = torch.rand(probe.shape, dtype=probe.dtype, device=probe.device, generator=generator).add_(0.5)
+        changed = evaluate(probe + step * perturbation)
+        slopes = (changed - baseline) / (step * perturbation)
+        if not torch.allclose(slopes, torch.full_like(slopes, derivatives[0]), rtol=1e-4, atol=1e-6):
+            raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} is not an elementwise map")
     if not (torch.isfinite(baseline).all() and torch.all(baseline != 0)
             and derivatives and all(torch.isfinite(d) and d != 0 for d in derivatives)):
-        raise FrontendError(f"{node.name}: value-changing map {target!r} of parameter {parameter!r} requires a fixed "
+        raise FrontendError(f"{node.name}: value-changing map {target_name} of parameter {parameter!r} requires a fixed "
                             "O(1) initial constant and finite, nonzero f and f' there")
     return "value"
 

@@ -316,6 +316,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                 for average in saved["averages"]:
                     validate_tensors("average", average, range(len(flat)))
         super().load_state_dict(state_dict)
+        self.__dict__.pop("_confinement_view_cache", None)
         if saved is None:
             return
         flat, sphere = self._parameter_indices()

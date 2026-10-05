@@ -2,8 +2,6 @@
 traces through the frontend, gets engine param groups for each preset, and trains a few steps under
 every optimizer arm (tuned and lr-free) with a finite loss."""
 import math
-from pathlib import Path
-
 import numpy as np
 import pytest
 import torch
@@ -19,7 +17,7 @@ SIZES = {"vit": (64, 2), "resnet": (16, 2), "lora": (64, 2)}
 
 @pytest.fixture(scope="module")
 def data():
-    if not Path("data/cifar-10-batches-py").is_dir():
+    if not (X.ROOT / "data" / "cifar-10-batches-py").is_dir():
         pytest.skip("data/cifar-10-batches-py is absent")
     rng = np.random.default_rng(0)
     text = X.Text({k: rng.integers(0, 256, 4000, dtype=np.uint8) for k in ("train", "val", "test")}, eval_windows=16)

@@ -32,7 +32,8 @@ class SampledMap:
         self.rows, self.cols, self.base, self.device, self.seed = rows, cols, base, device, seed
         self.batched = torch.func.vmap(direction)       # the executed function, per sample (bit-identical)
         self.grid = np.array(NULL_MAP_GRID)
-        self.chunk_size = 32
+        # A larger fixed pilot makes the requested precision substantially less sensitive to 32-sample noise.
+        self.chunk_size = 128
         self.batch_size = max(1, 2 ** 21 // (rows * cols))
         self._chunks: list[np.ndarray] = []
         self._ensure(self.chunk_size)                    # fixed pilot: also fixes every requested count
@@ -48,26 +49,40 @@ class SampledMap:
         x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & ((1 << 64) - 1)
         return (x ^ (x >> 31)) & ((1 << 63) - 1)
 
-    def _draw_chunk(self, chunk_index: int) -> np.ndarray:
+    def _draw_chunks(self, chunk_indices: list[int]) -> list[np.ndarray]:
         def unit(u):
             u = u.double()
             return u / u.norm(dim=(1, 2), keepdim=True)
 
         rows, cols = self.rows, self.cols
-        gen = torch.Generator(device=self.device).manual_seed(self._chunk_seed(chunk_index))
-        pieces = []
-        for start in range(0, self.chunk_size, self.batch_size):
-            count = min(self.batch_size, self.chunk_size - start)
-            pair = torch.randn(count, 2, rows, cols, generator=gen, device=self.device)
-            a, z = pair[:, 0], pair[:, 1]
+        # Generate each chunk's complete flat stream independently.  In particular, the shape of calls to randn
+        # never depends on the execution sub-batch (CPU randn handles non-16-element tails differently).
+        pairs = []
+        for chunk_index in chunk_indices:
+            gen = torch.Generator(device=self.device).manual_seed(self._chunk_seed(chunk_index))
+            flat = torch.randn(self.chunk_size * 2 * rows * cols, generator=gen, device=self.device)
+            pairs.append(flat.reshape(self.chunk_size, 2, rows, cols))
+        pair = torch.cat(pairs)
+        results = []
+        for start in range(0, len(pair), self.batch_size):
+            batch = pair[start:start + self.batch_size]
+            a, z = batch[:, 0], batch[:, 1]
             ua = unit(self.batched(a))
-            pieces.append(np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
+            results.append(np.stack([(ua * unit(self.batched(rho * a + math.sqrt(1 - rho * rho) * z)))
                                     .sum(dim=(1, 2)).cpu().numpy() for rho in self.grid], axis=1))
-        return np.concatenate(pieces)
+        values = np.concatenate(results)
+        return list(np.split(values, len(chunk_indices)))
+
+    def _draw_chunk(self, chunk_index: int) -> np.ndarray:
+        return self._draw_chunks([chunk_index])[0]
 
     def _ensure(self, count: int) -> None:
         while len(self._chunks) * self.chunk_size < count:
-            self._chunks.append(self._draw_chunk(len(self._chunks)))
+            missing = math.ceil((count - len(self._chunks) * self.chunk_size) / self.chunk_size)
+            # Concatenate as many independent chunks as fit the memory execution bound and vmap them together.
+            at_once = max(1, self.batch_size // self.chunk_size)
+            indices = list(range(len(self._chunks), len(self._chunks) + min(missing, at_once)))
+            self._chunks.extend(self._draw_chunks(indices))
 
     def refine(self, error: float, max_samples: int = 50_000) -> "SampledMapView":
         """Return the deterministic prefix required by ``error``; cache growth cannot change the view."""
