@@ -3,6 +3,95 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-06 — GPU validation: anytime level, frontier replicas, LoRA gap, larger GPT, noise scale
+
+About 43 h of GPU queue (2026-10-04 to 10-06; the GPU was shared with other load at times, which affects wall time
+only). 3 seeds unless stated. Experiment scripts: `experiments/anytime_level*.py`, `frontier_transfer*.py`,
+`frontier_mhc_depth.py`, `lora_gap.py`, `gpt_long.py`, `noise_probe.py`; raw outputs in `results/` (gitignored). A
+separate review checked the numbers against the raw outputs and corrected the draft's wording; the statements below
+are the reviewed ones.
+
+**1. Anytime schedule against per-length tuned cosine (T6's P1-P4; d_model 128, 16 arms, checkpoints 1k-16k).**
+The arms override only the post-switch decay exponent α and level; the shipped detector fired at t0 = 160 in every
+seed. Cosine baselines are tuned per seed and length and bracketed.
+- The shipped schedule's gap grows with length in the mean: -0.001, +0.004, +0.009, +0.013, +0.017 at 1k-16k
+  (monotone in 2 of 3 seeds; the third's cosine baseline is weaker at 16k).
+- No constant level fixes it at α ½ (best level 1.4 from 8k; gap still +0.003 → +0.014) or α ⅓ (best 0.7; +0.006 →
+  +0.021).
+- A faster decay from a higher level helps: the region α ⅔-0.8, level 2-2.8 is paired-better than shipped at 2k-16k
+  in 3 of 3 seeds (by 0.0005-0.012; worse at 1k by 0.004-0.007), about 0.010 better at 8k-16k. Its absolute gap to
+  tuned cosine is +0.002 ± 0.007 at 4k-8k (sd as large as the mean: one seed sits at +0.010). The arm set was widened
+  adaptively while test gaps were visible and the reported r is chosen per (arm, seed, T) on validation, so this
+  supports the region, not a specific optimal pair; the per-T gaps come from one run per arm (checkpoints), so they
+  are correlated.
+- T6: P1 (α ⅓ best at low levels) held; "the gap is T-independent with η0 scaled" failed; the level is a cause only in
+  part, and in the wrong direction: the best schedules sit 1.4-2x above DoG's level, not below. P2 (best α at the DoG
+  level): at level 1 the parabola vertex over 3 α falls 0.57 → 0.47 from 1k to 16k, consistent with the prediction
+  within ~0.05 (no uncertainty estimate); no other level brackets α. P3 (r drifts up only when α > γ): not confirmed;
+  r typically moves 8 → 16 in most arms, including α ⅓. P4 (the last iterate's best α above the average's): held
+  qualitatively, smaller than predicted late. The local γ read off the tuned-cosine peaks falls with T (≈0.67 at 1k-2k,
+  0.17 at 4k-16k, half-octave grid), where T6 predicts it rises.
+
+**2. Larger GPT (8 blocks, d_model 512, ~25M parameters; TinyStories, the only text corpus on disk; 8000 steps use 0.8
+of it).**
+- Width transfer 128 → 512 at 4k steps: best-lr drift -0.19 per doubling, regret +0.002 (two doublings, 4-point grid:
+  a small drift, not resolved from 0).
+- The shipped lr-free gap: +0.001 ± 0.004 (2k), +0.004 (4k), +0.008 (8k, one seed): growing, but one seed at the end.
+- (α ⅔, level 2), chosen at d_model 128, is below half-octave-tuned cosine at 2k and 4k (3 seeds: -0.009, -0.004) and
+  8k (one seed, -0.002), with no retuning. One configuration; 16k and 32k not run; a lr-free arm 0.009 below tuned
+  cosine at 2k should be rechecked against a finer cosine grid (cosine has no weight averaging). The baselines mix
+  protocols across T (per-seed tuned at 2k, one shared peak from a 4-point grid at 4k, one seed at 8k).
+
+**3. Frontier replicas** (`MOONLIGHT` optimizer assignment in both arms).
+- **DeepSeek-V4 width transfer (64-256, 600 steps):** one shared lr ("published") drifts about -0.8 to -1.0 octaves per
+  doubling (fit -0.77 from two widths; the width-64 optimum sits at the grid edge, so its regret +0.083 is a lower
+  bound), consistent with the predicted -½ to -1 (RMS-matched Muon hidden matrices n^-½, readout-like and AdamW groups
+  n^-1). The engine's rules drift -0.31 per doubling (3-point parabola, 1-octave grid; it was 0 at 300 steps), regret
+  +0.003: a small residual drift, not resolved from 0. The draft's "engine better at width 64" is not a valid
+  comparison (published under-tuned there).
+- **Experts axis (4 / 8 / 16):** the best lr is 2^-6 at every N: consistent with no lr move (≤ ±0.3 octave).
+- **V4.1 and K3 (AttnRes), 300 steps, 3-point grids, several optima on grid edges:** the engine's drift is smaller than
+  the published single lr's in every case (published about -1 octave per doubling; engine about -0.4 on V4.1 with
+  ±0.3 resolution); its size is unresolved. Not run: K3 with a plain residual, the depth axis for the replicas.
+- **mHC along depth (L = 2-32, up to 300 steps), DeepSeek's constant gate:** in this replica (base_res = 0, so the
+  Sinkhorn mixing starts near uniform; width 64, 4 experts) the mixing's own update does not grow ~L^½. The engine's
+  reading of `hyper_stream_deviation` is an upper bound (`upper_only` in `claims/streammix.py`), and both arms measure
+  below it (engine -0.97 vs -½, published +0.02 vs +½): the bound is not attained, so the engine's L^-½ on the mixing
+  is safe but makes it lazy (mixing-to-branch exponent -0.67 vs 0). In absolute terms the mixing's update is ~1e-4 of
+  the branch update. Why (contraction between blocks at near-uniform mixing) is a hypothesis: the identity-like run
+  (base_res = 4 I, memory ~20 blocks, inside the L range) is inconclusive (+0.42 ± 0.29 at step 300, from the
+  mixing's own update, not the deviation). At L = 32 the engine arm's loss at step 300 is lower (single lr, untuned).
+  The decisive tests were not run: base_res ≥ 8 I or L ≥ 128, and depth lr-transfer with and without the mixing's L^-½.
+
+**4. LoRA gap (width 256; 1024 untuned, see below).**
+- On the sphere, scaling A's init radius by k equals multiplying B's lr by k: an exact symmetry, confirmed per seed to
+  ≤ 2e-4 (same A angle, η0 and t0 in both arms).
+- The sphere executor is not the cause: taking A off the sphere (same executor, μP's ratio for A) gives μP within seed
+  sd (1.508 vs 1.508). Free A's norm grows 5-8x in training; on the sphere it stays at its init norm, and a radius x8
+  recovers μP (1.513, against tuned HyperP's 1.583).
+- lr-free: DoG measures only A, and B gets ratio x A's angle. B's lr x8 with level x2 takes the anytime gap from +0.242
+  to +0.031 against tuned SP (+0.022 against μP). That is two knobs (B x8 alone: +0.083), one pre-chosen combination
+  among a few follow-ups, not a grid. Scaling B carries the gain; A-angle arms are confounded (the detector fired at
+  30-50 there). Radius x16 was tried only at two lrs (stuck at 2.85-2.92); by the gauge it needs a smaller lr.
+- The detector fires at 170-180 and moves with the dynamics (30-180 across variants); a forced switch at 100 is worse,
+  at 500 better.
+- Width 1024 (baselines copied from 256, not retuned; SP unstable there): B x16 still improving (x8 1.485 → x16 1.457),
+  so the factor's width dependence is unresolved (consistent with a fixed factor ≥ 16).
+
+**5. Gradient noise scale (P1.9a; shipped `tensor_engine.probes`, GPT and ViT, d_model 64-512).** Caveats: Muon groups
+use a Euclidean proxy (the module refuses Muon; they hold most entries); on the GPT the Adam metrics blow up on rare
+embedding rows with near-zero second moments, so GPT numbers are Euclidean; on ViT the metrics agree within ~30%. The
+probe leaves training bit-identical (CPU check; GPU t0 matches the unprobed runs).
+- (1) t0 at B_noise ≈ B: fails as a timing rule. B_noise(t0)/B is O(1) (0.95-2.6, growing 2.7x with width); before t0
+  B_noise stays ~1.2-1.5 B, so "first crosses B" (steps 50-110) is ill-conditioned; ViT has B_noise > B from step 0. No
+  threshold was fitted.
+- (2) level / schedule from B_noise and DoG's distance: fails. B_noise grows only as t^0.2-0.4, so the law decays far
+  too slowly; run as a schedule it is +0.14 worse than shipped and +0.155 worse than tuned cosine at 8k.
+- (3) width-independent at fixed loss: 1.1-1.3x spread at high loss, up to 3.4x in the steep region.
+- (4) per-group B_noise explains the per-group lr constants: fails on the Euclidean reading (the head has the lowest
+  relative B_noise but needs the smallest angle); the head's Adam-metric ratio (0.94-0.99) is the right one but the
+  embedding's rare rows dominate that metric.
+
 ## 2026-10-05 — Repository review: execution-layer bugs fixed, sampled null maps made deterministic
 
 A whole-repository review by Codex (gpt-6.1-sol, read-only), with each finding verified against the shipped code,

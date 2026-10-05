@@ -6,6 +6,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **GPU validation queue (2026-10-04 to 10-06).** T6's level sweep (P1-P4), frontier replicas (V4 / V4.1 / K3 width,
+  experts, mHC depth), the LoRA gap diagnosis, a 25M-parameter GPT run and the noise-scale hypotheses (P1.9a);
+  experiment scripts reviewed and smoke-run on master. Findings 2026-10-06; follow-ups in P1.7, P1.9a, P2.17a-b.
 - **Execution-layer fixes from the repository review (2026-10-05).** Frontend: per-use gauge multipliers and `free`
   factors (P3.19a), any-order setup, structural parameter dispatch with a stated assumption, pretrained parameters
   kept by `init_` and guarded against gauge changes, functional norm arguments checked. Codegen refuses rules that

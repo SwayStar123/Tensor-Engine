@@ -401,7 +401,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - Still to decide: whether `sde` reports the D exponent as undetermined / a measured structural input (also in
      the fixed-horizon rule lr ~ sqrt(B) D^-gamma).
    - Then: how to measure gamma online from the run itself (structural probe), so it stays lr-free.
-   - New (T6):
+   - **GPU results (2026-10-06, findings):** the shipped gap grows to +0.017 at 16k; no constant level fixes it; the
+     region α ⅔-0.8, level 2-2.8 is paired-better than shipped at 2k-16k (3/3 seeds) and the best levels sit 1.4-2x
+     above DoG's (T6's direction is wrong). Next, before any default change: (a) 32k at d_model 128 and a second
+     width/depth at 2k-16k, 3 seeds, with neighbouring arms and a fixed r = 8 report; (b) an identity check that
+     (α ½, level 1) reproduces the shipped run; (c) a theory for the faster decay from a higher level (the model has
+     the level's direction wrong and γ rising with T, measured falling).
+   - New (T6) (items 1-2 run 2026-10-06, see above):
      1. GPU: level sweep (η0 × 0.5, 0.7, 1, 1.4) times α ∈ {1/3, 1/2}, T up to 32k (predictions P1, P2 in the findings
         entry): the cheapest experiment that separates "level" from the other causes;
      2. GPU: rerun the α sweep printing the last-iterate loss per α (P4), and the best r per α and T (P3);
@@ -429,10 +435,13 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - model/data mismatch: m = 1 predicts r_opt 1-4 (r = 2 better than r = 8), while the transformer shows r = 8-16 and
      r = 2 worse by 0.018; m = 0 predicts averaging worthless. p ≈ 1 fits both observations but is an inference from
      them, not a measurement;
-   - GPU prediction P3 (untested): the best r drifts up with T when α > γ.
+   - GPU prediction P3: not confirmed (2026-10-06): r typically moves 8 → 16 in most arms, including α < γ.
 9a. **Gradient noise scale as the lr-free schedule's live input** (2026-10-04). B_noise(t) = tr(PΣ) / (Gᵀ P G), in
     the optimizer's metric P. It grows as the model fits the data, so it absorbs model size, data difficulty and
     training progress in one measured quantity: a structural input like a shape, not a fitted constant (also P2.12).
+    - **GPU result (2026-10-06, findings): hypotheses 1, 2 and 4 failed, 3 held only to 1.1-3.4x.** So formal items 2
+      and 3 below (conditional on 1-2) are dropped. Open: the per-group comparison with the Adam metric once rare
+      embedding rows (v ≈ 0) are masked; a Muon-consistent metric only if the estimator supports one.
     - **Hypotheses:**
       - the confinement switch t0 is where B_noise(t) ≈ B;
       - the post-switch anytime level is a function of B_noise and DoG's distance estimate (T6's P5);
@@ -532,14 +541,26 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     executor's base constant is fixed; the engine side still assumes O(1) inputs. Vocab as a scaling
     axis; the u-muP vs muS embedding-lr question.
 
-17a. **Validate the frontier rules in training** (GPU; after `frontier-arch` merges). So far the replicas have
-    coordinate checks and one lr-transfer run. Next:
+17a. **Validate the frontier rules in training** (GPU; after `frontier-arch` merges). Run 2026-10-06 (findings):
+    width transfer (V4, V4.1, K3), experts axis, mHC depth. Follow-ups:
+    - V4: extend the published grid at width 64 (optimum on the edge) and add a seed bootstrap of fitted optima and
+      drift to the transfer reports; V4.1 / K3: wider grids (several optima on edges), K3 with a plain residual, the
+      depth axis;
+    - mHC: make the mixing's contraction on the deviation subspace a structural input to the `hyper_stream_deviation`
+      reading (it is `upper_only` today), retest with base_res ≥ 8 I or L ≥ 128, and run depth lr-transfer with and
+      without the mixing's L^-½ (is a lazy mixing harmful?);
+    - LoRA (P1): tune the width-1024 baselines (copied from 256), B x32 and level x2 at 1024, radius x16 at a lower lr, a
+      HyperP-pretrained base, a derivation of A's trained norm, and a B-aware distance for DoG.
+    Original list:
     - width transfer of update-RMS-matched Muon with one shared lr (the engine predicts drift ~ n^-1/2 for hidden
       matrices) against engine rules;
     - mHC's depth prediction: mixing updates grow ~ L^1/2 under a constant gate, measured past 8 blocks;
     - transfer along the experts axis;
     - Block AttnRes: no depth factor needed.
-17b. **Larger and longer runs.** Every validation so far is width ≤ 1024, ≤ 3000 steps (8000 for anytime), on
+17b. **Larger and longer runs.** Run 2026-10-06 at 25M parameters / 8000 steps on TinyStories (findings): width
+    transfer holds (small drift); the shipped lr-free gap grows; (α ⅔, level 2) transfers at 2k-4k. Open: 16k-32k,
+    one protocol for the baselines at every T, a finer cosine grid at 2k, and a larger text corpus (TinyStories is the
+    only one on disk). Earlier: every validation was width ≤ 1024, ≤ 3000 steps (8000 for anytime), on
     small tasks. Pick one GPT-style run on real text that is as large and long as the single GPU allows. Check that
     transfer, the lr-free gap, and the gap's growth with length hold there.
 17c. ~~Refresh `findings.md` "Current beliefs"~~ (done 2026-10-04, `docs/done.md`).

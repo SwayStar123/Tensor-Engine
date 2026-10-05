@@ -9,7 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
-## Current beliefs (summary; updated 2026-10-04)
+## Current beliefs (summary; updated 2026-10-06)
 
 The dated log (`findings_log.md`) is the record; this section is what is currently believed, and how firmly.
 Where a log entry disagrees with this summary, the newer of the two wins. **Scale note:** experiments before commit dc7c72e
@@ -59,14 +59,17 @@ before they are relied on.
   - Batch and duration exponents follow from each transform.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
   - Update-RMS-matched Muon with one shared lr does not transfer across width: the engine wants hidden matrices
-    ∝ n^-½. On the DeepSeek-V4 replica (3 seeds, 300 steps), engine rules keep the optimum fixed over widths 64-256,
-    while one global lr drifts about one octave per doubling.
+    ∝ n^-½. On the DeepSeek-V4 replica (3 seeds, widths 64-256) one shared lr drifts about -0.8 to -1 octave per
+    doubling; the engine's rules drift less than 0.5 (0 at 300 steps, -0.31 at 600: not resolved from 0). V4.1 and K3
+    agree qualitatively (coarse grids). Along the experts axis the lr does not move (2026-10-06).
 - **lr-free training.**
   - Anytime beats Prodigy and AdamG on every task tested (ViT, ResNet, LoRA), by 0.15-1.6 nats.
   - It is within 0.01-0.04 of the best tuned baseline on ViT and ResNet (ViT at depth 12: -0.003).
   - Most of the win over Prodigy comes from the HyperP geometry: tuned HyperP beats tuned AdamW by 0.2-0.3.
-  - Against per-length tuned cosine, anytime matches up to 2000 steps and trails by 0.008-0.015 at 8000. The gap
-    grows with length.
+  - Against per-length tuned cosine (d_model 128, 3 seeds), the shipped schedule's gap grows with length: -0.001 at 1k
+    to +0.017 at 16k (mean; monotone in 2 of 3 seeds). No constant post-switch level fixes it at α ½ or ⅓. A faster
+    decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (~0.010 at
+    8k-16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
 - **LR transfer** (3 seeds):
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
@@ -79,9 +82,15 @@ before they are relied on.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
   - The lr-free gap (+0.21) is caused neither by the frozen base nor by A's init.
+  - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
+    cause (A off the sphere matches μP). The gap is the O(1) radius / B-lr constant: radius x8 recovers μP at width
+    256 (2026-10-06).
 - **Dropout:** a constant rate is maximal, and its effect fades in μP logits and in α = 1 streams.
 
 **Likely, not established** (single seed and/or pre-fix):
+- (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
+  seed): one configuration, not a default yet;
+- the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
 - the nGPT-preset results;
 - per-group lr constants (~0.05 nats; they transfer across width);
 - HyperP is the best geometry preset, and the nGPT stream hurts at this scale;
@@ -89,11 +98,15 @@ before they are relied on.
 - depth-coherence magnitudes (blocks' own updates coherent, propagated changes incoherent);
 - "a near-zero embedding init is an lr schedule in disguise", which is likely tied to the pre-fix embedding scale.
 
-**Theory, not yet tested on GPU** (validation running 2026-10-04):
-- **The long-horizon lr-free gap:** the noisy-quadratic model (cloud task T6) puts it on the anytime lr level after
-  the switch. It is not caused by averaging, the switch transient, or γ varying with T. Predictions P1-P5 are in that
-  entry.
-- **mHC under DeepSeek's constant gate:** the mixing updates grow ~ L^½.
+**Tested on GPU, mixed** (2026-10-06):
+- **The long-horizon lr-free gap (T6):** the level is a cause only in part, and the best levels sit 1.4-2x *above*
+  DoG's, the opposite of the model's reading; P1 and P4 held qualitatively, P3 not confirmed; the measured local γ falls
+  with T where the model has it rise.
+- **mHC under DeepSeek's constant gate:** the engine's `hyper_stream_deviation` reading is an upper bound
+  (`upper_only`); in the replica at base_res = 0 it is not attained, so the mixing's L^-½ is safe but lazy. Whether the
+  bound is attained for a near-identity mixing is untested (inconclusive run).
+- **Gradient noise scale as the lr-free input (P1.9a):** it does not set the switch time or the level and does not
+  explain per-group constants (Euclidean metric; Muon proxied).
 - **HyperP's lr optimum** drifts slightly negative on every vision task (-0.18 to -0.28 octaves per doubling) for an
   unknown reason.
 
@@ -116,11 +129,16 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - **Primitive coverage:** TP limits and rule-model coverage for the frontier primitives (T12, todo P0.8).
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
   certificates (T13, T14).
-- **The LoRA gap, the anytime level, and frontier validation in training** (GPU validation, 2026-10-04).
+- **The anytime schedule's decay and level from theory** (T6's model mis-predicts the level's direction), the LoRA
+  radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups (todo P1.7, P1.9a, P2.17a-b).
 - **Parameter gradients summing over positions** (unmodelled; overlaps the batch ε rule).
 - **Rerun the key pre-fix results** with 3 seeds.
 
 ## Index of entries (newest first; full text in `findings_log.md`)
+
+**2026-10-06**
+
+- [GPU validation: anytime level, frontier replicas, LoRA gap, larger GPT, noise scale](findings_log.md#2026-10-06--gpu-validation-anytime-level-frontier-replicas-lora-gap-larger-gpt-noise-scale)
 
 **2026-10-05**
 

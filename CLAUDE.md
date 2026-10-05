@@ -160,9 +160,9 @@ Presets: mup, unit, hyperp, ngpt, synthesis. Update structure can differ per par
   schedule-free (averaging on the sphere) and `CurvatureFeedback` variants were removed in the maintenance
   pass (findings has the restore pointers). `anytime=True` runs DoG until the weights are confined (windowed
   angle below the calibrated noise walk), then the duration rules rendered anytime (`sde.anytime`,
-  eta ~ t^-1/2) and a polynomial weight average (r ~ 8) for evaluation. Matches cosine tuned for each
-  length in one seed. The audit (findings) qualifies this: the switch fired at its first possible check,
-  and the baselines and selection need hardening. Status and numbers in `docs/findings.md`.
+  eta ~ t^-1/2) and a polynomial weight average (r ~ 8) for evaluation. Against cosine tuned for each
+  length it trails by a gap that grows with length (+0.017 at 16k steps, 3 seeds); a faster decay from a
+  higher level closes most of it (2026-10-06, not yet the default). Status and numbers in `docs/findings.md`.
 - `validate` — coordinate checks, width/depth LR-transfer sweeps, per-layer
   function-space learning rates (FSLR) as a gauge-invariant verifier.
 
