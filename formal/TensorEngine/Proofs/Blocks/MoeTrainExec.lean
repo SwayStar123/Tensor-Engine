@@ -111,4 +111,83 @@ lemma mxDGh_eq (Wt : MW m ds df N) (i : Fin (m * (N * df))) :
   rw [Finset.sum_mul, Finset.sum_mul, Finset.mul_sum]
   exact Finset.sum_congr rfl fun k _ => by ring
 
+/-- The router's backward signal per expert of group j: w = Σ_c a act(u). -/
+def mxW (Wt : MW m ds df N) (j : Fin m) (e : Fin N) : ℝ :=
+  ∑ c : Fin df, mxA Wt (hix j e c) * act (mxU x Wt (hix j e c))
+
+lemma mxDGate_eq (hn : 0 < m * ds) (Wt : MW m ds df N) (j : Fin m) (e : Fin N) :
+    ((m * ds : ℕ) : ℝ) * mxDGate kk ys act x Wt j e = (mxF kk act x Wt - ys) * mxW act x Wt j e := by
+  have hn' : ((m * ds : ℕ) : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  unfold mxDGate mxW
+  simp only [mxDGh_eq, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun c _ => ?_
+  field_simp
+
+/-- **Executed step-1 logits.** -/
+lemma mx_r1 (hn : 0 < m * ds) (Wt : MW m ds df N) (j : Fin m) (e : Fin N) :
+    mxR x (mxStep kk η ys act act' x Wt) (finProdFinEquiv (j, e))
+      = mxRB x Wt j e - η * (mxF kk act x Wt - ys) * mxCx x
+          * ∑ e' : Fin N, jacN (topSet kk (mxRB x Wt j)) e' e (mxRB x Wt j) * mxW act x Wt j e' := by
+  unfold mxR
+  simp only [mxStep]
+  rw [lin_step_x η x hn]
+  have hB : ((m * ds : ℕ) : ℝ) * mxDR kk ys act x Wt (finProdFinEquiv (j, e))
+      = (mxF kk act x Wt - ys) * ∑ e' : Fin N, jacN (topSet kk (mxRB x Wt j)) e' e (mxRB x Wt j) * mxW act x Wt j e' := by
+    simp only [mxDR, Equiv.symm_apply_apply, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun e' _ => ?_
+    have := mxDGate_eq kk ys act x hn Wt j e'
+    calc ((m * ds : ℕ) : ℝ) * (jacN (topSet kk (mxRB x Wt j)) e' e (mxRB x Wt j) * mxDGate kk ys act x Wt j e')
+        = jacN (topSet kk (mxRB x Wt j)) e' e (mxRB x Wt j) * (((m * ds : ℕ) : ℝ) * mxDGate kk ys act x Wt j e') := by ring
+      _ = _ := by rw [this]; ring
+  rw [hB]
+  unfold mxRB mxR
+  ring
+
+/-- **Executed step-1 pre-activations.** -/
+lemma mx_u1 (hn : 0 < m * ds) (Wt : MW m ds df N) (j : Fin m) (e : Fin N) (c : Fin df) :
+    mxU x (mxStep kk η ys act act' x Wt) (hix j e c)
+      = mxU x Wt (hix j e c) - η * (mxF kk act x Wt - ys) * mxCx x
+          * (mxA Wt (hix j e c) * mxG kk x Wt j e * act' (mxU x Wt (hix j e c))) := by
+  have hn' : ((m * ds : ℕ) : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  unfold mxU
+  simp only [mxStep]
+  rw [lin_step_x η x hn]
+  simp only [mxDU, mxDGh_eq, Equiv.symm_apply_apply]
+  unfold mxU
+  field_simp
+
+/-- **Executed step-1 readout adjoint.** -/
+lemma mx_a1 (hm : 0 < m) (hds : 0 < ds) (hN : 0 < N * df) (Wt : MW m ds df N) (q : Fin (m * (N * df))) :
+    mxA (mxStep kk η ys act act' x Wt) q
+      = mxA Wt q - η * (mxF kk act x Wt - ys) * ((ds : ℝ) / (N * df)) * mxGh kk act x Wt q := by
+  have hn : 0 < m * ds := Nat.mul_pos hm hds
+  have hn' : ((m * ds : ℕ) : ℝ) ≠ 0 := by exact_mod_cast hn.ne'
+  have hh : 0 < m * (N * df) := Nat.mul_pos hm hN
+  have hc := ch_sq (m := m) (df := df) (N := N) hh
+  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
+  have hN' : ((N * df : ℕ) : ℝ) ≠ 0 := by exact_mod_cast hN.ne'
+  have hdy : ∀ i : Fin (m * ds), mxDY kk ys act x Wt i = (mxF kk act x Wt - ys) / ((m * ds : ℕ) : ℝ) := fun i => rfl
+  simp only [mxA, mxStep, Ops.linearT_apply, hdy]
+  have e : ∀ i : Fin (m * ds), 1 * (Wt.W i q - η * ((m * ds : ℕ) : ℝ) * ((mxF kk act x Wt - ys) / ((m * ds : ℕ) : ℝ)
+      * mxGh kk act x Wt q * ch m df N))
+      = 1 * Wt.W i q - η * (mxF kk act x Wt - ys) * mxGh kk act x Wt q * ch m df N := by
+    intro i
+    field_simp
+  simp_rw [e, Finset.sum_sub_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul, sub_mul]
+  congr 1
+  have e2 : ((m * ds : ℕ) : ℝ) * (η * (mxF kk act x Wt - ys) * mxGh kk act x Wt q * ch m df N) * ch m df N
+      = ((m * ds : ℕ) : ℝ) * (η * (mxF kk act x Wt - ys) * mxGh kk act x Wt q) * (ch m df N * ch m df N) := by ring
+  rw [e2, hc]
+  push_cast at hN' ⊢
+  field_simp
+
+/-- **The adjoint identity**: f = (1/n) Σ_q a_q ĝ_q. -/
+lemma mx_f (Wt : MW m ds df N) :
+    mxF kk act x Wt = (∑ q, mxA Wt q * mxGh kk act x Wt q) / ((m * ds : ℕ) : ℝ) := by
+  unfold mxF mxY mxA
+  congr 1
+  simp only [Ops.linear_apply, Ops.linearT_apply, one_mul, Finset.sum_mul]
+  rw [Finset.sum_comm]
+  exact Finset.sum_congr rfl fun q _ => Finset.sum_congr rfl fun i _ => by ring
+
 end TensorEngine.Blocks
