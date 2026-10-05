@@ -987,7 +987,7 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
 
 def _stated(graph: Graph) -> tuple:
     """The stated assumptions of the graph's primitives (`Primitive.assumes`), each once, in graph order."""
-    return tuple(dict.fromkeys(s for op in graph.ops for s in primitives.of(op).assumes))
+    return tuple(dict.fromkeys([*graph.stated, *(s for op in graph.ops for s in primitives.of(op).assumes)]))
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

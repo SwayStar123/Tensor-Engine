@@ -203,7 +203,9 @@ def test_sphere_decay_is_an_lr_rescaling():
     (calculus.ADAM, (True, True, True, True)),
     (calculus.SGD, (True, True, True, True)),
     (calculus.LION, (True, True, True, True)),
-    (calculus.ADAFACTOR, (True, True, True, True)),
+    # The calculus models Adafactor's factored transform but does not execute it; torch groups would run different
+    # (entrywise) semantics, so none are plain executable steps.
+    (calculus.ADAFACTOR, (False, False, False, False)),
     (calculus.MUON, (False, False, True, False)),
     (calculus.SHAMPOO, (False, False, True, False)),
     (calculus.SHAMPOO2, (False, False, True, False)),
@@ -240,8 +242,9 @@ def test_plain_step_matches_each_optimizer_geometry(opt, expected):
     for name, plain in zip(("input", "hidden", "bias", "head"), expected):
         r = d.params[name]
         assert rules[name].plain_step is plain, name
+        transform = opt.transform_for(r.param, r.geometry)
         assert (opt.manifold_for(r.param, r.geometry) is None
-                and opt.transform_for(r.param, r.geometry).entrywise) is plain, name
+                and transform.executable and transform.entrywise) is plain, name
 
 
 def test_rule_requires_plain_step_and_frozen_rules_have_no_step():

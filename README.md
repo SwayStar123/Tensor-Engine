@@ -83,6 +83,12 @@ traced.apply_multipliers(model, rules, width=1024)                        # gaug
 opt = torch.optim.AdamW(groups)
 ```
 
+`init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
+once. PyTorch parametrization renames state-dict keys (for example, `fc.weight` becomes
+`fc.parametrizations.weight.original`), so save and load checkpoints with the model in the same parametrization
+state. A pretrained checkpoint parameter cannot receive a non-unit gauge multiplier: checkpoint tensors already
+store effective values in their own gauge.
+
 - **Transformers, ViTs, ResNets, U-Nets and LoRA** trace the same way.
 - **Depth axes:** pass `axes={"width": (32, 64), "depth": (1, 2)}` and the frontend finds the repeated
   residual stacks.

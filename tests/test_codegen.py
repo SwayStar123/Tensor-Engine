@@ -2,6 +2,7 @@
 and `Traced.param_groups` exactly, without importing the engine."""
 import subprocess
 import sys
+import itertools
 import pytest
 import torch
 
@@ -87,7 +88,7 @@ def test_small_gpt_with_tied_head_multiplier():
     assert code.factors == {"lm_head": d.factors["lm_head"].value(traced.ratios(256))} == {"lm_head": 32 / 256}
     model, idx = GPT(256, tied=True), torch.randint(0, 64, (2, 16))
     plain = model(idx)
-    handles = code.load()["apply_factors"](model)
+    handles = code.load()["apply_multipliers"](model)
     assert torch.allclose(model(idx), plain * 32 / 256)
     for h in handles:
         h.remove()
@@ -181,3 +182,69 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     rules = parameterize(derive_for(traced.graph, optimizer), optimizer)
     with pytest.raises(ValueError, match="plain per-group"):
         generate(traced, MLP(128), rules, 128, 3e-3)
+
+
+@pytest.mark.parametrize("generated", [False, True])
+def test_setup_operations_work_in_every_order_and_apply_only_once(generated):
+    traced = trace(MLP, lambda m: (torch.randn(2, 32),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+    for order in itertools.permutations(("init", "groups", "apply")):
+        model = MLP(128)
+        runtime = generate(traced, model, rules, 128, 1e-3, 1e-8).load() if generated else None
+        operations = ({"init": lambda: runtime["init_"](model),
+                       "groups": lambda: runtime["param_groups"](model),
+                       "apply": lambda: runtime["apply_multipliers"](model)} if generated else
+                      {"init": lambda: traced.init_(model, rules, 128),
+                       "groups": lambda: traced.param_groups(model, rules, 128, 1e-3, 1e-8),
+                       "apply": lambda: traced.apply_multipliers(model, rules, 128)})
+        for operation in order:
+            operations[operation]()
+        with pytest.raises(ValueError, match="apply multipliers only once"):
+            operations["apply"]()
+
+
+class FrozenHidden(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a = torch.nn.Linear(8, width)
+        self.b = torch.nn.Linear(width, width)
+        self.c = torch.nn.Linear(width, 8)
+        self.b.weight.requires_grad_(False)
+        self.b.bias.requires_grad_(False)
+
+    def forward(self, x):
+        return self.c(torch.relu(self.b(torch.relu(self.a(x)))))
+
+
+@pytest.mark.parametrize("generated", [False, True])
+def test_pretrained_checkpoint_rejects_a_nonunit_multiplier(generated):
+    traced = trace(FrozenHidden, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
+    rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+    model = FrozenHidden(64)
+    apply = (generate(traced, model, rules, 64, 1e-3).load()["apply_multipliers"] if generated else
+             lambda model: traced.apply_multipliers(model, rules, 64))
+    with pytest.raises(ValueError, match="pretrained checkpoint parameters require a unit multiplier"):
+        apply(model)
+
+
+class TiedHidden(torch.nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.a = torch.nn.Linear(width, width, bias=False)
+        self.b = torch.nn.Linear(width, width, bias=False)
+        self.b.weight = self.a.weight
+
+    def forward(self, x):
+        return self.b(torch.relu(self.a(x)))
+
+
+def test_tied_parameter_uses_share_one_original_and_one_multiplier_each():
+    traced = trace(TiedHidden, lambda m: (torch.randn(2, m.a.in_features),), (32, 64), {"x": "BF"})
+    rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+    model = TiedHidden(128)
+    traced.apply_multipliers(model, rules, 128)
+    embedding = model.a.parametrizations.weight
+    head = model.b.parametrizations.weight
+    assert len(embedding) == len(head) == 1
+    assert embedding.original is head.original
+    assert embedding[0].value == head[0].value

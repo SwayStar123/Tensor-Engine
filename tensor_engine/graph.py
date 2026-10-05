@@ -21,6 +21,7 @@ from fractions import Fraction
 
 from .activations import of_scale
 from .exponents import ONE, Mono, Number
+from .assumptions import Stated
 
 
 @dataclass(frozen=True)
@@ -159,6 +160,7 @@ class Graph:
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
+        self.stated: list[Stated] = []
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, **axes: Number) -> Dim:

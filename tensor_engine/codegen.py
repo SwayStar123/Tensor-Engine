@@ -49,8 +49,8 @@ _RUNTIME = '''
 
 @torch.no_grad()
 def init_(model):
-    """Re-initialise every parameter (torch's global RNG, in named_parameters order)."""
-    params = dict(model.named_parameters())
+    """Re-initialise fresh parameters; pretrained checkpoint parameters are omitted."""
+    params = _parameters_by_original_name(model)
     for name, kind, value in INIT:
         p = params[name]
         if kind == "zero":
@@ -63,15 +63,23 @@ def init_(model):
 
 def param_groups(model):
     """One param group per trainable parameter, for a torch optimizer."""
-    params = dict(model.named_parameters())
+    params = _parameters_by_original_name(model)
     return [{"params": [params[g["name"]]], **g} for g in GROUPS]
 
 
-def apply_factors(model):
-    """Multiply each free module's output by its derived factor (forward hooks; returns their handles)."""
-    modules = dict(model.named_modules())
-    return [modules[name].register_forward_hook(lambda module, args, out, k=k: out * k)
-            for name, k in FACTORS.items()]
+def _parameters_by_original_name(model):
+    suffix = ".original"
+    marker = ".parametrizations."
+    result = {}
+    for name, parameter in model.named_parameters():
+        parametrized = name.startswith("parametrizations.") or marker in name
+        if parametrized and name.endswith(suffix):
+            prefix, attribute = (("", name[:-len(suffix)].removeprefix("parametrizations."))
+                                 if name.startswith("parametrizations.") else
+                                 name[:-len(suffix)].rsplit(marker, 1))
+            name = f"{prefix}.{attribute}" if prefix else attribute
+        result[name] = parameter
+    return result
 
 
 class _Scale(torch.nn.Module):
@@ -84,15 +92,24 @@ class _Scale(torch.nn.Module):
 
 
 def apply_multipliers(model):
-    """Parameterize every parameter use with its gauge multiplier; call once after init/group creation."""
+    """Apply parameter and free-module multipliers once, in any order relative to init_/param_groups.
+
+    Parameterization renames state-dict keys from ``module.weight`` to
+    ``module.parametrizations.weight.original``; save and load in the same parametrization state.
+    """
     modules = dict(model.named_modules())
     for name, value in PARAMETER_MULTIPLIERS.items():
+        if name in PRETRAINED_PARAMETERS:
+            raise ValueError(f"{name}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+        if name in CONSTANT_PARAMETER_MAPS:
+            raise ValueError(f"{name}: a value-changing map of a parameter requires a unit multiplier, got {value}")
         path, attribute = name.rsplit(".", 1) if "." in name else ("", name)
         module = modules[path]
         if torch.nn.utils.parametrize.is_parametrized(module, attribute):
             raise ValueError(f"{name}: a parameterization is already registered; apply multipliers only once")
         torch.nn.utils.parametrize.register_parametrization(module, attribute, _Scale(value))
-    return apply_factors(model)
+    return [modules[name].register_forward_hook(lambda module, args, out, k=k: out * k)
+            for name, k in FACTORS.items()]
 
 
 def set_multipliers(store=None):
@@ -121,6 +138,8 @@ class Generated:
     multipliers: dict[str, float] = field(default_factory=dict)
     factors: dict[str, float] = field(default_factory=dict)
     parameter_multipliers: dict[str, float] = field(default_factory=dict)
+    pretrained_parameters: tuple[str, ...] = ()
+    constant_parameter_maps: tuple[str, ...] = ()
     groups: tuple[dict, ...] = ()
     note: str = ""
 
@@ -138,6 +157,8 @@ class Generated:
                 f"FACTORS = {dict(sorted(self.factors.items()))!r}\n\n"
                 "# torch parameter use -> gauge multiplier\n"
                 f"PARAMETER_MULTIPLIERS = {dict(sorted(self.parameter_multipliers.items()))!r}\n\n"
+                f"PRETRAINED_PARAMETERS = {tuple(sorted(self.pretrained_parameters))!r}\n\n"
+                f"CONSTANT_PARAMETER_MAPS = {tuple(sorted(self.constant_parameter_maps))!r}\n\n"
                 f"GROUPS = [\n{block(self.groups)}]\n")
         return _HEADER.format(title=title) + data + _RUNTIME
 
@@ -198,7 +219,18 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
         groups.append(plain)
 
     note = f"width {width}" + (f", depths {dict(depths)}" if depths else "")
-    parameter_multipliers = {name: rules[traced.engine_name(name)].multiplier.value(ratios)
-                             for name, _ in model.named_parameters(remove_duplicate=False)
-                             if rules[traced.engine_name(name)].multiplier.value(ratios) != 1}
-    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(groups), note)
+    parameter_multipliers = {}
+    pretrained_parameters = []
+    constant_parameter_maps = []
+    for name, _ in model.named_parameters(remove_duplicate=False):
+        engine_name = traced.engine_name(name)
+        value = rules[engine_name].multiplier.value(ratios)
+        if value == 1:
+            continue
+        parameter_multipliers[name] = value
+        if traced.graph.params.get(engine_name) is not None and traced.graph.params[engine_name].pretrained:
+            pretrained_parameters.append(name)
+        if engine_name in traced.constant_parameter_maps:
+            constant_parameter_maps.append(name)
+    return Generated(tuple(init), multipliers, free, parameter_multipliers, tuple(pretrained_parameters),
+                     tuple(constant_parameter_maps), tuple(groups), note)

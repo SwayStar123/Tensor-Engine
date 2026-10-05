@@ -56,6 +56,7 @@ import torch.nn.functional as F
 from torch.nn.utils import parametrize
 
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
+from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Tensor
 from .parameterize import Rule
@@ -63,6 +64,24 @@ from .primitives import of
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
+_PARAMETRIZATION_NAME = re.compile(r"^(?:(.*)\.)?parametrizations\.([^.]+)\.original$")
+
+
+def original_parameter_name(name: str) -> str:
+    """The model's parameter name before torch parametrization renamed its state-dict key."""
+    match = _PARAMETRIZATION_NAME.match(name)
+    if not match:
+        return name
+    return f"{match.group(1)}.{match.group(2)}" if match.group(1) else match.group(2)
+
+
+class _Scale(nn.Module):
+    def __init__(self, value: float):
+        super().__init__()
+        self.value = value
+
+    def forward(self, parameter):
+        return parameter * self.value
 
 
 @fx.wrap
@@ -133,8 +152,10 @@ class Traced:
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # module prefix -> depth axis
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
+    constant_parameter_maps: set[str] = field(default_factory=set)
 
     def engine_name(self, torch_name: str) -> str:
+        torch_name = original_parameter_name(torch_name)
         for prefix in self.stacks:
             m = re.match(rf"^{re.escape(prefix)}\.(\d+)\.(.*)$", torch_name)
             if m:
@@ -203,27 +224,28 @@ class Traced:
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
-        Call this once, after :meth:`init_` and after constructing optimizer parameter groups. The returned handles
-        are the forward-hook handles for free module factors (parameterizations live with ``model``).
+        It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
+        changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
+        checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
+        module factors (parameterizations live with ``model``).
         """
         ratios = self.ratios(width, depths)
 
-        class _Scale(nn.Module):
-            def __init__(self, value: float):
-                super().__init__()
-                self.value = value
-
-            def forward(self, parameter):
-                return parameter * self.value
-
         for name, _ in list(model.named_parameters(remove_duplicate=False)):
-            value = rules[self.engine_name(name)].multiplier.value(ratios)
+            original = original_parameter_name(name)
+            engine_name = self.engine_name(name)
+            value = rules[engine_name].multiplier.value(ratios)
+            graph_param = self.graph.params.get(engine_name)
+            if graph_param is not None and graph_param.pretrained and value != 1:
+                raise ValueError(f"{original}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+            if engine_name in self.constant_parameter_maps and value != 1:
+                raise ValueError(f"{original}: a value-changing map of a parameter requires a unit multiplier, got {value}")
             if value == 1:
                 continue
-            path, attribute = name.rsplit(".", 1) if "." in name else ("", name)
+            path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
             module = model.get_submodule(path) if path else model
             if parametrize.is_parametrized(module, attribute):
-                raise ValueError(f"{name}: a parameterization is already registered; apply multipliers only once")
+                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
             parametrize.register_parametrization(module, attribute, _Scale(value))
 
         factors = dict(factors or {})
@@ -545,34 +567,68 @@ class _Builder:
         if tensor_args and all(isinstance(v, Value) and v.kind == "const" for v in tensor_args):
             return Value(None, [], "const")
         values = [v for v in tensor_args if isinstance(v, Value)]
+        if not isinstance(r1, torch.Tensor):
+            # Metadata reads from parameters and activations are Python-side values, not scale operations.
+            if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
+                return self.tuple_value(n1)
+            return tuple(r[n1.name] for r in self.records)
         if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
             params = sorted({v.param for v in values if v.kind == "param"})
             if len(params) > 1:
                 raise FrontendError(f"{n1.name}: arithmetic between parameters {params} is not modelled")
             p = next(v for v in values if v.kind == "param")
-            layout = (n1.op == "call_method" and n1.target in
-                      ("view", "reshape", "unsqueeze", "expand", "repeat", "contiguous", "to", "type_as",
-                       "float", "clone")) or n1.target is operator.getitem
-            if layout:
+            source_node = next(a for a in n1.args if isinstance(a, fx.Node) and self.val(a).kind == "param")
+            sources = [r[source_node.name] for r in self.records]
+            outputs = [r[n1.name] for r in self.records]
+            perturbed_outputs = []
+            perturbations = []
+            structural_outputs = []
+            structural_inputs = []
+            for node, record, source in zip(self.groups[n1.name], self.records, sources):
+                eps = 1e-4 * max(1.0, abs(float(source.detach().reshape(-1)[0])))
+                changed = source.detach() + eps
+                probe = torch.linspace(-2.0, -1.0, source.numel(), device=source.device,
+                                       dtype=source.dtype).reshape(source.shape)
+                def evaluate(replacement):
+                    resolve = lambda arg: replacement if arg.name == source_node.name else record[arg.name]
+                    call_args = fx.map_arg(node.args, resolve)
+                    call_kwargs = fx.map_arg(node.kwargs, resolve)
+                    return (getattr(call_args[0], node.target)(*call_args[1:], **call_kwargs)
+                            if node.op == "call_method" else node.target(*call_args, **call_kwargs))
+                perturbed = evaluate(changed)
+                perturbations.append((changed, eps))
+                perturbed_outputs.append(perturbed)
+                structural_inputs.append(probe)
+                structural_outputs.append(evaluate(probe))
+            # Structural classification, rather than an operation-name allowlist: a layout operation preserves the
+            # exact values under a probe as well as at the (possibly symmetric) initial point.
+            if all(torch.isin(y.detach().reshape(-1), x.reshape(-1)).all()
+                   for x, y in zip(structural_inputs, structural_outputs)):
                 return p
-            if n1.target in (torch.sqrt, "sqrt"):
-                observed = [r[n1.args[0].name] for r in self.records]
-                if any(torch.any(x <= 0) for x in observed):
-                    raise FrontendError(f"{n1.name}: sqrt of parameter {p.param!r} requires it to be strictly positive")
-                constants = [x.detach().flatten() for x in observed]
-                if any(not torch.all(x == x[0]) for x in constants) or \
-                        any(float(x[0]) != float(constants[0][0]) for x in constants[1:]):
-                    raise FrontendError(f"{n1.name}: sqrt of parameter {p.param!r} is modelled only for a fixed "
-                                        "positive O(1) initial value")
-                # For this explicit assumption, sqrt and its derivative are O(1), so the scale and chain-rule
-                # exponents are unchanged. This covers HDiT's learned attention temperature.
-                return p
-            raise FrontendError(f"{n1.name}: {n1.target!r} of parameter {p.param!r} is not modelled")
-        if not isinstance(r1, torch.Tensor):
-            # integers from size()/shape, tuples from split(): keep python-side values
-            if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
-                return self.tuple_value(n1)
-            return tuple(r[n1.name] for r in self.records)
+            constants = [x.detach().reshape(-1) for x in sources]
+            fixed = (all(x.numel() and torch.all(x == x[0]) for x in constants)
+                     and all(float(x[0]) == float(constants[0][0]) for x in constants[1:]))
+            derivatives = []
+            for source, output, perturbed, (_, eps) in zip(sources, outputs, perturbed_outputs, perturbations):
+                if output.requires_grad:
+                    derivative = torch.autograd.grad(output.sum(), source, retain_graph=True, allow_unused=True)[0]
+                else:
+                    derivative = (perturbed - output) / eps
+                derivatives.append(derivative)
+            regular = all(d is not None and torch.isfinite(d).all() and torch.all(d != 0) for d in derivatives)
+            finite = all(torch.isfinite(y).all() and torch.all(y != 0) for y in outputs)
+            if not (fixed and finite and regular):
+                raise FrontendError(f"{n1.name}: value-changing map {n1.target!r} of parameter {p.param!r} requires "
+                                    "a fixed O(1) initial constant and finite, nonzero f and f' there")
+            self.traced.constant_parameter_maps.add(p.param)
+            assumption = Stated(
+                "regular map of a constant parameter",
+                "a value-changing elementwise map f of one parameter is represented by that parameter when its "
+                "initial value is a fixed O(1) constant, its gauge multiplier is one, and f and f' are finite and "
+                "nonzero there; consequently its forward and chain-rule exponents are unchanged")
+            if assumption not in self.g.stated:
+                self.g.stated.append(assumption)
+            return p
         if op == "call_module":
             return self.call_module(n1)
         return self.call_function(n1)
@@ -722,8 +778,9 @@ class _Builder:
             x = args[0]
             count = len(n1.args[1]) if len(n1.args) > 1 else len(n1.kwargs["normalized_shape"])
             weight_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("weight")
-            gain = isinstance(weight_node, fx.Node)
-            name = self.val(weight_node).param if gain else n1.name
+            weight = self.val(weight_node) if isinstance(weight_node, fx.Node) else None
+            gain = isinstance(weight, Value) and weight.kind == "param"
+            name = weight.param if gain else n1.name
             if gain:
                 self.record_param(name, self.params[0][name])
             # eps affects only O(1) constants under the norm primitive's nondegeneracy assumption, just as for the

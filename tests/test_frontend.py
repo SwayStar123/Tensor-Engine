@@ -1,12 +1,13 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import math
+from dataclasses import replace
 
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, UnitInit, derive, parameterize
 from experiments.models.vit import ViT
 from tensor_engine.frontend import FrontendError, trace
 
@@ -53,10 +54,52 @@ def test_parameter_only_math_is_explicit():
     example = lambda m: (torch.randn(2, 8),)  # noqa: E731
     traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"})
     assert "a" in traced.graph.params
-    with pytest.raises(FrontendError, match="square.*parameter 'a'"):
-        trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
+    squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
+    assert "a" in squared.constant_parameter_maps
     with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
         trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
+
+
+class ParameterOperation(nn.Module):
+    def __init__(self, width, operation):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(width, width))
+        self.operation = operation
+
+    def forward(self, x):
+        w = self.weight
+        if self.operation == "t": w = w.t()
+        elif self.operation == "T": w = w.T
+        elif self.operation == "transpose": w = w.transpose(0, 1)
+        elif self.operation == "squeeze": w = w.unsqueeze(0).squeeze(0)
+        elif self.operation == "flatten": w = w.flatten().reshape(w.shape)
+        elif self.operation == "reshape": w = torch.reshape(w, w.shape)
+        elif self.operation == "detach": w = w.detach()
+        elif self.operation == "shape": w = w.reshape(w.shape[0], w.shape[1])
+        elif self.operation == "size": w = w.reshape(w.size(0), w.size(1))
+        elif self.operation == "neg": w = -w
+        elif self.operation == "mul": w = w * 2.0
+        elif self.operation == "abs": w = w.abs()
+        elif self.operation == "exp": w = w.exp()
+        elif self.operation == "sigmoid": w = torch.sigmoid(w)
+        elif self.operation == "softplus": w = F.softplus(w)
+        return x * w[0]
+
+
+@pytest.mark.parametrize("operation", ["t", "T", "transpose", "squeeze", "flatten", "reshape", "detach",
+                                       "shape", "size", "neg", "mul", "abs", "exp", "sigmoid", "softplus"])
+def test_parameter_operations_are_classified_structurally(operation):
+    traced = trace(lambda width: ParameterOperation(width, operation),
+                   lambda m: (torch.randn(2, m.weight.shape[1]),),
+                   (16, 32), {"x": "BF"})
+    if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
+        assert traced.constant_parameter_maps == {"weight"}
+        rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+        rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
+        with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
+            traced.apply_multipliers(ParameterOperation(64, operation), rules, 64)
+    else:
+        assert not traced.constant_parameter_maps
 
 
 def test_functional_norm_arguments_are_not_silently_changed():
@@ -66,6 +109,21 @@ def test_functional_norm_arguments_are_not_silently_changed():
     traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"})
     norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.param is not None)
     assert norm.param.name == "weight"
+
+
+def test_functional_rms_norm_accepts_a_constant_gain():
+    class ConstantGain(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(8, width)
+            self.register_buffer("gain", torch.full((width,), 2.0))
+
+        def forward(self, x):
+            x = self.fc(x)
+            return F.rms_norm(x, (x.shape[-1],), self.gain)
+
+    traced = trace(ConstantGain, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    assert "gain" not in traced.graph.params
 
 
 def test_mlp_is_mup():

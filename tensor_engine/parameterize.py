@@ -90,8 +90,9 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
             lr, beta = lr + extra.lr, extra.one_minus_beta
             wd = None if wd is None else wd + extra.weight_decay
             eps = None if eps is None else eps + extra.eps
+        transform = optimizer.transform_for(r.param, r.geometry)
         plain = (optimizer.manifold_for(r.param, r.geometry) is None
-                 and optimizer.transform_for(r.param, r.geometry).entrywise)
+                 and transform.executable and transform.entrywise)
         rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta, plain_step=plain)
     return rules
 
