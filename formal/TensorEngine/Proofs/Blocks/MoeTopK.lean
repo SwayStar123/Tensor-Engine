@@ -18,6 +18,7 @@
    1 (the dense mixture, every expert active, has 1) for 1 ≤ k < N. -/
 import TensorEngine.Proofs.Blocks.TopK
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
+import TensorEngine.Proofs.Blocks.AttnWitness
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -281,6 +282,211 @@ theorem moe_topk_limit_pl (hh : ∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| �
           - blockLimit (moeTopSpec ds df N kk h act hds) 4 g|}) atTop (𝓝 0) := by
   have := moe_topk_limit ds df N kk hds hh Ca hCa ha (fnE (blockFlat g)) (wf_fnE hg) (noKink_fnE _ _ _) ε hε
   simp only [fnE_flatB] at this
+  exact this
+
+/-! ### Witness: the selection frequency of an expert has a limit strictly between 0 and 1 -/
+
+/-- A [0, 1]-valued measurable function equal to 1 on a nonempty open set and to 0 on another has Gaussian mean in
+    (0, 1). -/
+lemma integral_strict_unit {n : ℕ} {g : (Fin n → ℝ) → ℝ} (hg : Measurable g) (h0 : ∀ ξ, 0 ≤ g ξ)
+    (h1 : ∀ ξ, g ξ ≤ 1) {U V : Set (Fin n → ℝ)} (hU : IsOpen U) (hV : IsOpen V) (hUne : U.Nonempty)
+    (hVne : V.Nonempty) (hgU : ∀ ξ ∈ U, g ξ = 1) (hgV : ∀ ξ ∈ V, g ξ = 0) :
+    0 < ∫ ξ, g ξ ∂(stdPi n) ∧ ∫ ξ, g ξ ∂(stdPi n) < 1 := by
+  have := openPos_stdPi n
+  have hint : Integrable g (stdPi n) :=
+    (integrable_const (1 : ℝ)).mono' hg.aestronglyMeasurable (Eventually.of_forall fun ξ => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (h0 ξ)]; exact h1 ξ)
+  have hUpos : 0 < (stdPi n).real U :=
+    ENNReal.toReal_pos (hU.measure_ne_zero _ hUne) (measure_ne_top _ _)
+  have hVpos : 0 < (stdPi n).real V :=
+    ENNReal.toReal_pos (hV.measure_ne_zero _ hVne) (measure_ne_top _ _)
+  have hIU : Integrable (U.indicator 1) (stdPi n) := (integrable_const (1 : ℝ)).indicator hU.measurableSet
+  have hIV : Integrable (V.indicator 1) (stdPi n) := (integrable_const (1 : ℝ)).indicator hV.measurableSet
+  constructor
+  · have hle : ∫ ξ, U.indicator 1 ξ ∂(stdPi n) ≤ ∫ ξ, g ξ ∂(stdPi n) := by
+      refine integral_mono hIU hint fun ξ => ?_
+      by_cases hξ : ξ ∈ U
+      · rw [Set.indicator_of_mem hξ, hgU ξ hξ]
+        rfl
+      · rw [Set.indicator_of_notMem hξ]
+        exact h0 ξ
+    rw [integral_indicator_one hU.measurableSet] at hle
+    linarith
+  · have hle : ∫ ξ, g ξ ∂(stdPi n) ≤ ∫ ξ, (1 - V.indicator 1 ξ) ∂(stdPi n) := by
+      refine integral_mono hint ((integrable_const 1).sub hIV) fun ξ => ?_
+      by_cases hξ : ξ ∈ V
+      · rw [Set.indicator_of_mem hξ, hgV ξ hξ]
+        simp
+      · rw [Set.indicator_of_notMem hξ]
+        simpa using h1 ξ
+    rw [integral_sub (integrable_const 1) hIV, integral_indicator_one hV.measurableSet] at hle
+    have hu : ∫ (_ : Fin n → ℝ), (1 : ℝ) ∂(stdPi n) = 1 := by simp
+    linarith
+
+/-- The router logits read from the flat block rows (row 1). -/
+def lgT (D : ℕ) (e : Fin N) (x : Fin (4 * D) → ℝ) : ℝ :=
+  rdc (fun (t : Fin 4) (c : Fin D) => x (finProdFinEquiv (t, c))) 1 e
+
+lemma lgT_flatB {D : ℕ} (x : Fin 4 → Fin D → ℝ) (e : Fin N) : lgT N D e (flatB x) = rdc x 1 e := by
+  simp only [lgT, flatB, Equiv.symm_apply_apply]
+
+lemma lgT_blockZ (ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ) (e : Fin N) :
+    lgT N (ds + N * df + N) e (flatB (blockZ (moeTopSpec ds df N kk h act hds) 4 ξ))
+      = lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ e := by
+  rw [lgT_flatB]
+  unfold rdc lgLim
+  rw [dif_pos (by norm_num), dif_pos (by have := e.isLt; omega),
+    blockZ_singleUse (moeTop_singleUse ds df N kk hds) (moeTop_psi ds df N kk hds)]
+
+/-- The limit logits at a point with a single nonzero coordinate j0 = D² + D e0 (the router block of expert e0). -/
+lemma lgLim_single (S : Spec (ds + N * df + N)) (e0 e : Fin N) (x : ℝ)
+    (hj : 1 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * (e0 : ℕ)
+      < 4 * ((ds + N * df + N) * (ds + N * df + N))) :
+    lgLim ds df N S (Function.update 0 ⟨_, hj⟩ x) e
+      = if e = e0 then bell S (1 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * (e0 : ℕ)) * x
+        else 0 := by
+  unfold lgLim asmRow
+  simp_rw [rd_diag_update]
+  have hD : 0 < ds + N * df + N := by have := e0.isLt; omega
+  by_cases he : e = e0
+  · subst he
+    rw [if_pos rfl, Finset.sum_eq_single ⟨0, hD⟩]
+    · rw [if_pos (by simp)]
+    · intro b _ hb
+      have hbv : (b : ℕ) ≠ 0 := fun h' => hb (Fin.ext h')
+      rw [if_neg (by omega)]
+      unfold rd diagRow
+      split_ifs <;> simp
+    · intro h'
+      exact absurd (Finset.mem_univ _) h'
+  · rw [if_neg he]
+    refine Finset.sum_eq_zero fun b _ => ?_
+    rw [if_neg]
+    · unfold rd diagRow
+      split_ifs <;> simp
+    · intro hc
+      have hb := b.isLt
+      have hc' : (b : ℕ) + (ds + N * df + N) * (e : ℕ) = (ds + N * df + N) * (e0 : ℕ) := by omega
+      rcases lt_or_gt_of_ne (fun h' => he (Fin.ext h')) with hlt | hlt
+      · have : (ds + N * df + N) * ((e : ℕ) + 1) ≤ (ds + N * df + N) * (e0 : ℕ) := Nat.mul_le_mul_left _ hlt
+        nlinarith
+      · have : (ds + N * df + N) * ((e0 : ℕ) + 1) ≤ (ds + N * df + N) * (e : ℕ) := Nat.mul_le_mul_left _ hlt
+        nlinarith
+
+lemma continuous_lgLim (S : Spec (ds + N * df + N)) (e : Fin N) : Continuous fun ξ => lgLim ds df N S ξ e := by
+  unfold lgLim asmRow
+  refine continuous_finset_sum _ fun b _ => ?_
+  unfold rd
+  split_ifs
+  · exact continuous_const.mul (continuous_apply _)
+  · exact continuous_const
+
+/-- **The limit selection frequency of an expert is strictly between 0 and 1** (1 ≤ k < N): with positive
+    probability the expert's limit logit is the strict maximum of its block (selected), and with positive probability
+    the strict minimum (not selected, since N - 1 ≥ k experts beat it). The dense mixture (every expert active) has
+    frequency 1. -/
+theorem moeTop_sel_strict (hk1 : 1 ≤ kk) (hkN : kk < N) (e0 : Fin N) :
+    0 < ∫ ξ, selInd kk (lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ) e0
+        ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) ∧
+      ∫ ξ, selInd kk (lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ) e0
+        ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) < 1 := by
+  have hj0 : 1 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * (e0 : ℕ)
+      < 4 * ((ds + N * df + N) * (ds + N * df + N)) := by
+    have := e0.isLt
+    have h2 : (ds + N * df + N) * (e0 : ℕ) < (ds + N * df + N) * (ds + N * df + N) :=
+      Nat.mul_lt_mul_of_pos_left (by omega) (by omega)
+    nlinarith
+  set S := moeTopSpec ds df N kk h act hds with hS
+  set n := 4 * ((ds + N * df + N) * (ds + N * df + N))
+  set ℓ0 := bell S (1 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * (e0 : ℕ)) with hℓ0
+  have hℓpos : 0 < ℓ0 := by
+    have h1 : 0 ≤ ℓ0 := by rw [hℓ0, bell_eq]; exact Real.sqrt_nonneg _
+    exact lt_of_le_of_ne h1 (moeTop_bell_ne ds df N kk h act hds ⟨e0, by omega⟩ e0.isLt).symm
+  -- measurability: the selection is the evaluation of a well-formed expression at the (continuous) logits
+  have hmeas : Measurable fun ξ => selInd kk (lgLim ds df N S ξ) e0 := by
+    have hE := PExpr.measurable_eval (selE kk (fun e (r : Fin N → ℝ) => r e) e0)
+      (wf_selE kk (fun e => PLx.coord e) e0)
+    have hc : Measurable fun ξ => fun e => lgLim ds df N S ξ e :=
+      measurable_pi_iff.2 fun e => (continuous_lgLim ds df N S e).measurable
+    have e : (fun ξ => selInd kk (lgLim ds df N S ξ) e0)
+        = (selE kk (fun e (r : Fin N → ℝ) => r e) e0).eval ∘ fun ξ e => lgLim ds df N S ξ e := by
+      funext ξ
+      simp only [Function.comp, eval_selE]
+    rw [e]
+    exact hE.comp hc
+  set U : Set (Fin n → ℝ) := ⋂ e ∈ (Finset.univ.erase e0), {ξ | lgLim ds df N S ξ e < lgLim ds df N S ξ e0}
+  set V : Set (Fin n → ℝ) := ⋂ e ∈ (Finset.univ.erase e0), {ξ | lgLim ds df N S ξ e0 < lgLim ds df N S ξ e}
+  have hUo : IsOpen U := isOpen_biInter_finset fun e _ =>
+    isOpen_lt (continuous_lgLim ds df N S e) (continuous_lgLim ds df N S e0)
+  have hVo : IsOpen V := isOpen_biInter_finset fun e _ =>
+    isOpen_lt (continuous_lgLim ds df N S e0) (continuous_lgLim ds df N S e)
+  refine integral_strict_unit hmeas (fun ξ => by unfold selInd; split_ifs <;> norm_num)
+    (fun ξ => by unfold selInd; split_ifs <;> norm_num) hUo hVo ⟨Function.update 0 ⟨_, hj0⟩ 1, ?_⟩
+    ⟨Function.update 0 ⟨_, hj0⟩ (-1), ?_⟩ (fun ξ hξ => ?_) (fun ξ hξ => ?_)
+  · simp only [U, Set.mem_iInter]
+    intro e he
+    rw [Set.mem_setOf_eq, lgLim_single _ _ _ _ _ _ _ hj0, lgLim_single _ _ _ _ _ _ _ hj0, if_neg (Finset.ne_of_mem_erase he), if_pos rfl]
+    linarith
+  · simp only [V, Set.mem_iInter]
+    intro e he
+    rw [Set.mem_setOf_eq, lgLim_single _ _ _ _ _ _ _ hj0, lgLim_single _ _ _ _ _ _ _ hj0, if_neg (Finset.ne_of_mem_erase he), if_pos rfl]
+    linarith
+  · simp only [U, Set.mem_iInter] at hξ
+    have hc : topCnt (lgLim ds df N S ξ) e0 = 0 := by
+      unfold topCnt
+      rw [Finset.card_eq_zero, Finset.filter_eq_empty_iff]
+      intro e _ hlt
+      by_cases he : e = e0
+      · subst he
+        exact lt_irrefl _ hlt
+      · exact lt_asymm hlt (hξ e (Finset.mem_erase.2 ⟨he, Finset.mem_univ _⟩))
+    simp [selInd, topSet, hc]
+    omega
+  · simp only [V, Set.mem_iInter] at hξ
+    have hc : topCnt (lgLim ds df N S ξ) e0 = N - 1 := by
+      unfold topCnt
+      have : (Finset.univ.filter fun e' => lgLim ds df N S ξ e0 < lgLim ds df N S ξ e') = Finset.univ.erase e0 := by
+        ext e
+        simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_erase, and_true]
+        constructor
+        · intro hlt he
+          subst he
+          exact lt_irrefl _ hlt
+        · intro he
+          exact hξ e (Finset.mem_erase.2 ⟨he, Finset.mem_univ _⟩)
+      rw [this, Finset.card_erase_of_mem (Finset.mem_univ _), Finset.card_univ, Fintype.card_fin]
+    simp [selInd, topSet, hc]
+    omega
+
+/-- **Top-k MoE witness.** The fraction of blocks (groups of N experts) in which expert e0 is selected converges in
+    probability to the Gaussian probability that its limit logit is among the top k of its block, and for 1 ≤ k < N
+    this limit is strictly between 0 and 1 (the dense mixture has 1): the top-k routing is visible in the limit. -/
+theorem moe_topk_witness (hh : ∀ A e, ∃ C, ∀ r r', |h A e r - h A e r'| ≤ C * ‖r - r'‖) (Ca : ℝ) (hCa : 0 ≤ Ca)
+    (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) (hk1 : 1 ≤ kk) (hkN : kk < N) (e0 : Fin N) :
+    (∀ ε > 0, Tendsto (fun m => denseLaw (moeTopSpec ds df N kk h act hds) m
+        {Wd | ε ≤ |(∑ j, selInd kk (fun e => rdc (bvars (moeTopSpec ds df N kk h act hds) m Wd 4 j) 1 e) e0) / m
+          - ∫ ξ, selInd kk (lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ) e0
+              ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))|}) atTop (𝓝 0)) ∧
+    0 < ∫ ξ, selInd kk (lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ) e0
+        ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) ∧
+    ∫ ξ, selInd kk (lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ) e0
+        ∂(stdPi (4 * ((ds + N * df + N) * (ds + N * df + N)))) < 1 := by
+  refine ⟨fun ε hε => ?_, moeTop_sel_strict ds df N kk hds hk1 hkN e0⟩
+  have hf : (selE kk (lgT N (ds + N * df + N)) e0).WF := wf_selE kk (fun e => plx_rdcFlat 4 (ds + N * df + N) 1 e) e0
+  have hfk : (selE kk (lgT N (ds + N * df + N)) e0).NoKinkAtom (stdPi (4 * ((ds + N * df + N) * (ds + N * df + N))))
+      (fun ξ => flatB (blockZ (moeTopSpec ds df N kk h act hds) 4 ξ)) := by
+    refine noKink_selE _ _ kk _ e0 fun e' hne => ?_
+    simp only [lgT_blockZ]
+    exact moeTop_noTie ds df N kk h act hds e0 e' hne
+  have e1 : ∀ X : Fin 4 → Fin (ds + N * df + N) → ℝ, (selE kk (lgT N (ds + N * df + N)) e0).eval (flatB X)
+      = selInd kk (fun e => rdc X 1 e) e0 := fun X => by
+    rw [eval_selE]
+    simp only [lgT_flatB]
+  have e2 : ∀ ξ (e : Fin N), rdc (blockZ (moeTopSpec ds df N kk h act hds) 4 ξ) 1 e
+      = lgLim ds df N (moeTopSpec ds df N kk h act hds) ξ e := fun ξ e => by
+    rw [← lgT_flatB, lgT_blockZ]
+  have := moe_topk_limit ds df N kk hds hh Ca hCa ha (selE kk (lgT N (ds + N * df + N)) e0) hf hfk ε hε
+  simp only [e1, e2] at this
   exact this
 
 end TensorEngine.Blocks
