@@ -136,13 +136,13 @@ def rowF (ξ : Fin n → ℝ) (t ch : ℕ) : ℝ :=
   if h : ch < D then asmRow D (diagRow ℓ ξ) t ⟨ch, h⟩ else 0
 
 lemma rowF_upd_ne (ξ : Fin n → ℝ) (j : Fin n) (x : ℝ) (t ch : ℕ)
-    (h : ∀ b : Fin D, t * (D * D) + ((b : ℕ) + D * ch) ≠ j.val) :
+    (h : ch < D → ∀ b : Fin D, t * (D * D) + ((b : ℕ) + D * ch) ≠ j.val) :
     rowF (D := D) ℓ (Function.update ξ j x) t ch = rowF (D := D) ℓ ξ t ch := by
   unfold rowF
   split_ifs with hch
   · unfold asmRow
     refine Finset.sum_congr rfl fun b _ => ?_
-    rw [rd_diag_update, if_neg (h b)]
+    rw [rd_diag_update, if_neg (h hch b)]
   · rfl
 
 lemma rowF_upd_self (ξ : Fin n → ℝ) (j : Fin n) (x : ℝ) (t ch : ℕ) (hch : ch < D)
@@ -184,5 +184,83 @@ lemma bell_const {D : ℕ} (S : Spec D) {t : ℕ} (h0 : ∀ m u b, S.Φ t m u b 
     simp only [probReal_univ, one_mul]
     rw [Real.sqrt_sq (by positivity)]
   · simp
+
+/-! ### No ties between the limit step-1 logits -/
+
+section Tie
+
+variable (hds : 0 < ds) (hdf : 0 < df) {Ca : ℝ} (hCa : 0 ≤ Ca) (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|)
+  (hact0 : volume {x : ℝ | act x = 0} = 0)
+
+lemma continuous_of_lip {Ca : ℝ} (ha : ∀ x y, |act x - act y| ≤ Ca * |x - y|) : Continuous act := by
+  refine (LipschitzWith.of_dist_le_mul (K := ⟨|Ca|, abs_nonneg _⟩) fun x y => ?_).continuous
+  rw [Real.dist_eq, Real.dist_eq]
+  exact (ha x y).trans (mul_le_mul_of_nonneg_right (le_abs_self _) (abs_nonneg _))
+
+/-- Readings of the limit joint vector: the diagonal limit rows. -/
+lemma jr_limit (μv : Fin 2 → ℝ) (ξ : Fin (4 * ((ds + N * df + N) * (ds + N * df + N))) → ℝ) (t : ℕ) (ht : t < 4)
+    (ch : ℕ) :
+    jr (joint μv (blockZ (mtSpec ds df N hds) 4 ξ)) t ch = rowF (D := ds + N * df + N) (bell (mtSpec ds df N hds)) ξ t ch := by
+  rw [jr_joint]
+  unfold rdc rowF
+  rw [dif_pos ht]
+  split_ifs with hch
+  · rw [blockZ_singleUse (mt_singleUse hds) (mt_psi hds)]
+  · rfl
+
+lemma measurable_rowF {n : ℕ} (ℓ : ℕ → ℝ) (t ch : ℕ) : Measurable fun ξ : Fin n → ℝ => rowF (D := D) ℓ ξ t ch := by
+  unfold rowF
+  split_ifs with hch
+  · exact ((measurable_pi_apply _).comp (measurable_asmRow (D := D) t)).comp (measurable_diagRow ℓ)
+  · exact measurable_const
+
+lemma measurable_blockZ_mt : Measurable (blockZ (mtSpec ds df N hds) 4) := by
+  have e : blockZ (mtSpec ds df N hds) 4
+      = fun ξ (t : Fin 4) => asmRow (ds + N * df + N) (diagRow (bell (mtSpec ds df N hds)) ξ) (t : ℕ) :=
+    funext fun ξ => funext fun t => blockZ_singleUse (mt_singleUse hds) (mt_psi hds) ξ t
+  rw [e]
+  exact measurable_pi_iff.2 fun t => (measurable_asmRow (D := ds + N * df + N) t).comp (measurable_diagRow _)
+
+lemma hc_lt (e : Fin N) : hc df N e ⟨0, hdf⟩ < N * df := by
+  have := e.isLt
+  simp only [hc, zero_add]
+  nlinarith
+
+include hdf in
+lemma bell_adj_ne (e : Fin N) :
+    bell (mtSpec ds df N hds) (3 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * hc df N e ⟨0, hdf⟩)
+      ≠ 0 := by
+  have hlt := hc_lt hdf e
+  have hb := bell_const (mtSpec ds df N hds) (t := 3) (fun _ _ _ => rfl) rfl ⟨hc df N e ⟨0, hdf⟩, by omega⟩
+    ⟨0, by omega⟩
+  simp only [zero_add] at hb
+  rw [hb, if_pos]
+  · have : (0 : ℝ) < Real.sqrt ((mtSpec ds df N hds).dI ((mtSpec ds df N hds).mat 3)) := by
+      apply Real.sqrt_pos.2
+      simp only [mtSpec, moeMat, mgDI]
+      simp
+      exact_mod_cast Nat.mul_pos (lt_of_le_of_lt (Nat.zero_le _) e.isLt) hdf
+    positivity
+  · simp only [Spec.outD, Spec.inD, mtSpec, moeMat, mgDO, mgDI]
+    simp
+    exact ⟨hlt, hds⟩
+
+include hdf in
+lemma bell_up_ne (e : Fin N) :
+    bell (mtSpec ds df N hds) (2 * ((ds + N * df + N) * (ds + N * df + N)) + (ds + N * df + N) * hc df N e ⟨0, hdf⟩)
+      ≠ 0 := by
+  have hlt := hc_lt hdf e
+  have hb := bell_router (mtSpec ds df N hds) (t := 2) (by norm_num) rfl rfl (fun _ _ _ => rfl) rfl
+    (by simp [mtSpec, moeMat, mgDI]) (by simp [mtSpec, moeMat, mgDO]; exact hds) (fun _ _ _ => rfl) rfl
+    (by simp [mtSpec, moeMat, mgDI]; exact hds) ⟨hc df N e ⟨0, hdf⟩, by omega⟩
+    (by simp only [mtSpec, moeMat, mgDO]; simp; exact hlt)
+  simp only [zero_add] at hb
+  rw [hb]
+  have : (0 : ℝ) < 1 / ((mtSpec ds df N hds).dI ((mtSpec ds df N hds).mat 2) : ℝ) := by
+    simp [mtSpec, moeMat, mgDI]
+    exact hds
+  exact (Real.sqrt_pos.2 this).ne'
+
+end Tie
 
 end TensorEngine.Blocks
