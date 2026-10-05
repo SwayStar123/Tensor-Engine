@@ -3,7 +3,8 @@
 Branch `gpu-validation` (worktree pinned at master 2862127; the noise-scale item ran from `gpu-validation-noise`, the same
 branch merged with master 1a29fa7 for `tensor_engine.probes`). Raw outputs: `results/gpu2/` (gitignored). One job at a time
 on the RTX 3090. Protocol: 3 seeds, every constant selected on validation, losses reported on test, baselines tuned per
-condition.
+condition. Wall time 2026-10-04 09:44 to 2026-10-06 04:22 (~43 h of GPU queue); from the night of 10-04 the GPU and CPU were
+shared with other heavy workloads (a game at 99% GPU, Lean builds), which slowed runs 2-5x at times.
 
 ## 2026-10-04 — Anytime schedule on the transformer: T6's level / decay-exponent predictions (P1-P4)
 
@@ -288,3 +289,29 @@ GPT is `euclid`. On ViT the three metrics agree within ~30%.
 locate the switch, does not set the level, and does not order the per-group constants. The euclid proxy for the Muon
 groups (the bulk of the parameters) is the main caveat for 1, 2 and 4; a Muon-consistent metric does not exist in the shipped
 module by design. Hypothesis 5 of the todo (r follows the noise / drift ratio) was not tested.
+
+## 2026-10-04 — A larger GPT run (todo P2.17b): 8 blocks, d_model 512, 8000 steps
+
+Code: `experiments/gpt_long.py` (cosine-to-0 peak sweep and report) and `experiments/anytime_level.py` at width x8, depth x4
+(8 blocks; ~25M parameters at d_model 512), HyperP, TinyStories bytes, batch 16 x 128 (8000 steps = 16M tokens, 0.8 of the
+20 MB training split: no repetition). The only text corpus on disk is the TinyStories validation file, so "larger" is bounded
+by data as much as by the GPU. 3 seeds unless stated; ~11 GPU hours on a shared GPU.
+
+**Width transfer of the engine's rules** (cosine to 0, 4000 steps, half-octave peaks, val, 3 seeds):
+d_model 128: -7.5 / -7 / -6.5 / -6 → 0.816 / 0.805 / **0.803** / 0.805 (fit 2^-6.49); d_model 512: 0.736 / **0.729** / 0.731 /
+0.737 (fit 2^-6.87). Drift **-0.19 octaves per doubling**, regret of the d_model-128 peak at 512: **+0.002**. Depth: the same
+peak (2^-6.5) as the 2-block d_model 128 model at 4000 steps (level-sweep entry). **Held, with the same small residual drift**
+seen on the vision tasks and the frontier replicas.
+
+**lr-free gap at d_model 512** (test; the anytime arm's r chosen on validation; baselines: adaptive half-octave tuned cosine at
+2k (3 seeds) and 8k (seed 0 only), the 4k sweep above):
+
+| schedule | 2k | 4k | 8k (seed 0) |
+|---|---:|---:|---:|
+| shipped (alpha 1/2, level 1) | +0.001 ± .004 | +0.004 ± .001 | +0.008 |
+| alpha 2/3, level 2 | **-0.009 ± .005** | **-0.004 ± .003** | **-0.002** |
+
+The switch fires at t0 = 120 (all seeds; 160 at d_model 128 with 2 blocks), DoG angle 2^-6.8. **The gap of the shipped schedule
+grows with length here too** (+0.001 → +0.004 → +0.008; at d_model 128 / 2 blocks: +0.004 → +0.009 → +0.013), **and the level
+sweep's best pair transfers to the larger model without retuning:** alpha 2/3 at level 2 is below tuned cosine at 2k and 4k
+in every seed and level with it at 8k (one seed). 16k was not run at this size (the 8k cosine baseline alone cost ~1.6 h).
