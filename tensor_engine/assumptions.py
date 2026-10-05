@@ -125,6 +125,14 @@ SPREAD_ATTENTION = Stated(
     "sharp heads or attention sinks (K_eff ~ O(1)) make the rules under-estimate")
 
 
+# stated by the norm primitive and the normalised residual (which renormalises like a norm)
+NORM_EPS_DOMINANCE = Stated(
+    "norm eps dominance",
+    "the normalised input's mean square (unit-L2: sum of squares) is much larger than eps, so the output "
+    "has the scale stated by the claim. Otherwise its squared scale is shrunk by ms / (ms + eps); "
+    "exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR")
+
+
 @dataclass(frozen=True)
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.

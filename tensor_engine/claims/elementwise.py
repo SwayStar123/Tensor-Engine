@@ -7,6 +7,7 @@ Lean: statements generated into `formal/TensorEngine/Generated/Elementwise.lean`
 torch by `tests/test_lean_differential_elementwise.py`)."""
 from __future__ import annotations
 
+from ..assumptions import NORM_EPS_DOMINANCE
 from .core import F, Claim, PROBABILITY
 
 AREA = "Elementwise"
@@ -547,6 +548,7 @@ BROADCAST_BACKWARD_SUM = Claim(
 """,
 )
 
+# This sum reads the supplied x and dy scales; any normalisation regime belongs to their producers.
 GAIN_PARAM_GRADIENT = Claim(
     name="gain_param_gradient",
     used_by="rules.param_activation (gain, lerp weight, normalized-residual step)",
@@ -655,8 +657,9 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
                "the root): h_i = (1 - c_i) x_i + c_i branch_i with c_i = factor step_i (an interpolation), and "
                "for every x, branch, step: ms(out) = ms(h) / (ms(h) + eps) <= 1. Deterministic. So the output "
                "has unit RMS up to the factor ms(h) / (ms(h) + eps) = 1 - O(eps / ms(h)) (exactly 1 for "
-               "eps = 0, h != 0; it assumes ms(h) >> eps, i.e. a stream not at the 1e-6 RMS level); the "
-               "rule's [ONE] is this. The unit RMS holds whatever the scales of the stream and the branch "
+               "eps = 0, h != 0); the rule's [ONE] is this, conditional on ms(h) >> eps (a stream far above the "
+               "1e-6 RMS level; the stated assumption `norm eps dominance`). The unit RMS holds whatever the scales "
+               "of the stream and the branch "
                "(it is the norm's output scale, `rms_norm_output` with gain 1)."),
     terms=((),),
     lean_identity="""
@@ -671,6 +674,7 @@ NORMALIZED_RESIDUAL_FORWARD = Claim(
     lean_scaling="""
 ∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
 """,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 NORMALIZED_RESIDUAL_BACKWARD = Claim(
@@ -710,6 +714,7 @@ NORMALIZED_RESIDUAL_BACKWARD = Claim(
 ∀ (N γ κ : ℝ), 0 < N →
   (N ^ γ) ^ 2 * (N ^ κ) ^ 2 = (N ^ ({c0_g} * γ + {c0_factor} * κ)) ^ 2
 """,
+    regime=NORM_EPS_DOMINANCE,
 )
 
 # ----- lerp (HDiT skips) ----------------------------------------------------------------------------------

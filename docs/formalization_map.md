@@ -182,6 +182,7 @@ Found by Lean, not by area name: a theorem root counts when its statement (throu
 - mask-independent gradient: `primitives.dropout.MASK_INDEPENDENT_GRADIENT`, `primitives.dropout.Dropout.assumes`
 - mixing independent of the writes: `primitives.hyper_residual.FIXED_MIXING`, `primitives.hyper_residual.HyperResidual.assumes`
 - negligible sinkhorn eps: `primitives.sinkhorn.NEGLIGIBLE_EPS`, `primitives.sinkhorn.Sinkhorn.assumes`
+- norm eps dominance: `assumptions.NORM_EPS_DOMINANCE`, `primitives.norm.NORM_EPS_DOMINANCE`, `primitives.norm.Norm.assumes`, `primitives.residual.NORM_EPS_DOMINANCE`
 - orthogonal mixed terms: `primitives.mix.ORTHOGONAL_TERMS`, `primitives.mix.Mix.assumes`
 - orthogonal_flat_spectrum: `calculus.FLAT_SPECTRUM`
 - query update as a readout: `primitives.depth_read.QUERY_UPDATE`, `primitives.depth_read.DepthRead.assumes`
