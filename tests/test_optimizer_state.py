@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from tensor_engine import derive_for, parameterize, sampled_map
+from tensor_engine.exponents import Mono
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -112,9 +113,7 @@ def test_muon_anytime_is_identical_with_a_warm_cache_and_diagnostics():
     (Transformer, dict(lr_free=True), 8, None),
     (Restoring, ANYTIME, 30, False),
     (Restoring, ANYTIME, 55, True),
-    *[(MuonNoise, ANYTIME, split, False) for split in (7, 12, 14)],
-], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch",
-        "muon_at_7", "muon_at_12", "muon_at_14"])
+], ids=["fixed_lr", "lr_free", "anytime_before_switch", "anytime_after_switch"])
 def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     """N steps uninterrupted == ``split`` steps, save (through torch.save and a weights_only load), a freshly
     constructed optimizer and model, N - split steps: parameters, algorithm state and the evaluation average."""
@@ -147,11 +146,22 @@ def test_resumed_run_is_the_uninterrupted_run(problem, kwargs, split, switched):
     if kwargs.get("anytime"):
         assert (a.t0, a.eta0, a.etas) == (b.t0, b.eta0, b.etas)
         assert a.checks == b.checks
-        if problem is MuonNoise:
-            assert a.t0 == 15
         resumed_average = evaluated(resumed)
         for k, p in evaluated(whole).items():
             assert torch.equal(p, resumed_average[k]), k
+
+
+def test_resumed_run_shortly_before_the_switch_is_exact():
+    """Choose checkpoint positions from the uninterrupted run's observed switch, rather than baking in a
+    sample-dependent switch step.  Both checkpoints are still before, and close to, the switch."""
+    sampled_map._NULL_MAPS.clear()
+    probe = Restoring(**ANYTIME)
+    probe.run(0, probe.steps)
+    assert probe.optimizer.t0 is not None
+    for distance in (3, 1):
+        split = probe.optimizer.t0 - distance
+        assert split > 0
+        test_resumed_run_is_the_uninterrupted_run(Restoring, ANYTIME, split, False)
 
 
 def test_loading_needs_an_optimizer_built_like_the_saved_one():
@@ -224,7 +234,7 @@ def test_weight_decay_on_a_sphere_is_refused():
     EngineOptimizer([{"params": [w], "lr": 0.1, "direction": "adam", "sphere": True, "weight_decay": 0.0}])
 
 
-@pytest.mark.parametrize("settings", [{"betas": (0.5, 0.9)}, {"direction": "muon"}, {"momentum": 0.8}])
+@pytest.mark.parametrize("settings", [{"betas": (0.5, 0.9)}, {"direction": "muon"}])
 def test_lr_free_load_rejects_different_group_filters(settings):
     def optimizer(settings):
         return EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
@@ -233,6 +243,18 @@ def test_lr_free_load_rejects_different_group_filters(settings):
     target = optimizer(settings)
     with pytest.raises(ValueError, match="built with"):
         target.load_state_dict(saved)
+
+
+def test_adam_ignores_the_muon_momentum_setting_when_loading():
+    """The generic ``momentum`` group option configures transforms that expose momentum (not Adam, whose filters
+    are its betas), so changing it leaves both the executed transform and checkpoint-compatible state unchanged."""
+    def optimizer(momentum):
+        return EngineOptimizer([{"params": [torch.nn.Parameter(torch.ones(4, 4))], "lr": 1.0,
+                                 "sphere": True, "direction": "adam", "momentum": momentum}], lr_free=True)
+
+    source, target = optimizer(0.95), optimizer(0.8)
+    assert source.param_groups[0]["transform"] == target.param_groups[0]["transform"]
+    target.load_state_dict(source.state_dict())
 
 
 @pytest.mark.parametrize("setting,value", [("per", "row"), ("side", "out"), ("out_ndim", 2),
@@ -308,7 +330,7 @@ def test_lr_free_decay_before_direction_and_anytime_rule(anytime_mode, gradient)
     if not anytime_mode:
         return
     opt.t0, opt.eta0 = opt.t, eta
-    opt.duration_rules = replace(opt.duration_rules, weight_decay=-0.25)
+    opt.duration_rules = replace(opt.duration_rules, weight_decay=Mono.of(tokens=-0.25))
     saved = opt.state_dict()
     for _ in range(3):
         before = free.detach().clone()
