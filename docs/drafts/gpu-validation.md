@@ -181,3 +181,25 @@ same lr at every N". Val at log2 lr -7 / -6 / -5: N=4 1.592 / **1.553** / 1.580;
 **1.541** / 1.572. Best -6 at every N, fitted -5.91 / -6.17 / -6.18 (drift -0.13 per doubling of N, within the fit's
 resolution), regret 0. **Held.** Test at the best lr: 1.539 ± .015 / 1.539 ± .001 / 1.522 ± .008. (The published arm differs
 from the engine arm along experts only in init and eps, so it was not run along this axis.)
+
+**(d) DeepSeek-V4.1 and Kimi K3 (Block AttnRes) replicas, 300 steps** (both arms still `MOONLIGHT`, not V4.1's own
+Sinkhorn-balanced embedding / head update; 3-point lr grids, so several optima sit at an edge):
+
+| replica | width | engine: val at -7 / -6 / -5 | published: val at -8 / -7 / -6 |
+|---|---|---|---|
+| V4.1 | 64 | 1.793 / 1.751 / **1.747** (edge) | 1.885 / 1.792 / **1.750** (edge) |
+| V4.1 | 128 | 1.667 / **1.627** / 1.641 | 1.685 / **1.642** / 1.648 |
+| V4.1 | 256 | 1.559 / **1.526** / 1.584 | **1.516** / 1.516 / 1.577 (edge) |
+| K3 | 64 | 1.381 / **1.365** / 1.394 | 1.447 / 1.383 / **1.377** (edge) |
+| K3 | 256 | **1.224** / 1.234 / 1.265 (edge) | **1.229** / 1.232 / 1.253 (edge) |
+
+- V4.1: engine optimum -5 (edge, tied with -6 within 0.004) → -5.76 → -6.14 (fitted), **~-0.4 per doubling**; published -6 → -7
+  → -8 (two edges), **~-1 per doubling**. Regret of the width-64 lr at 256: engine +0.058 using its edge point -5, but 0.000 / +0.004
+  using -6 (the near-tie); published +0.061. Best-lr test at 256: published 1.497 ± .004 vs engine 1.506 ± .006.
+- K3 (AttnRes; the engine derives no depth factor for it, and none was swept): engine -6 → -7 (edge) over 4x width,
+  regret +0.011; published -6 (edge) → -8 (edge), regret +0.025. Best at 256: engine 1.224 vs published 1.229 (test 1.228 ±
+  .005 vs 1.233 ± .006).
+- **Reading:** on all three replicas one shared lr drifts by ~2 octaves over 4x width (as predicted for RMS-matched Muon
+  plus AdamW groups), and the engine's rules drift by ~0.3-0.5 octaves per doubling at 300-600 steps: much better, not
+  exact; the grids for V4.1 / K3 are too coarse to fit the engine's residual drift well. K3 with a plain residual and the
+  depth / experts axes for V4.1 and K3 were not run (the K3 runs cost ~7 min each on the shared GPU).
