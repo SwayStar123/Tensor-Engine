@@ -212,14 +212,15 @@ class LimitModel:
     stream; ``ratios``: other axes' ratios (depth, ...), width is the limit's variable. ``virtual``:
     particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
     entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
-    (`nulltest`; False reads them all as laws of large numbers: the sums of an update are weak means of sign-like or
-    low-rank factors, which the test's resolution floor at few particles reads as zero); ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
+    (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
+    floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
+    `docs/drafts/T12.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
     mean-field network, every mask replaced by its mean)."""
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
-                 dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = True):
+                 dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
         self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)

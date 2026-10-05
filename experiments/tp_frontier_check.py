@@ -81,9 +81,9 @@ def main():
     ap.add_argument("--positions", type=int, default=32)
     ap.add_argument("--randomize", default="", help="comma-separated suffixes of zero-initialised parameters to initialise at random "
                     "instead (e.g. mHC's static gate biases: the replicas start with identical stream copies, a symmetric point)")
-    ap.add_argument("--untested-updates", action="store_true", help="read the update rules' inner products as laws of large numbers "
-                    "(`LimitModel(test_updates=False)`); the default tests them against zero like the tape's sums, whose "
-                    "resolution floor at few particles moves a few delta rows to r^-1/2")
+    ap.add_argument("--test-updates", action="store_true", help="test the update rules' inner products against zero like the "
+                    "tape's sums (`LimitModel(test_updates=True)`); off by default: the test's resolution floor at few "
+                    "particles moves 3-23 delta rows per K3 run to r^-1/2")
     ap.add_argument("--robust", action="store_true", help="re-run with a quarter of the particles and flag residues that "
                     "shrink like N^-1/2 (Monte Carlo noise of a moment that is exactly zero)")
     args = ap.parse_args()
@@ -91,7 +91,7 @@ def main():
         for name in args.optimizer or ("sgd", "adam"):
             rows, _ = limit_rows(model, name, args.steps, virtual=args.virtual, positions=args.positions, robust=args.robust,
                                  randomize=tuple(x for x in args.randomize.split(",") if x),
-                                 test_updates=not args.untested_updates)
+                                 test_updates=args.test_updates)
             print(f"== {model} / {name}\n{report(rows)}\n", flush=True)
 
 
