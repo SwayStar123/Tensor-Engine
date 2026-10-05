@@ -102,6 +102,7 @@ class Coherence:
     effective_uses: float       # tr(Gamma S) = sum(Gamma o S): the gradient's variance over ms_delta ms_x
     sign_action: float          # tr(M S Gamma S) / (K tr(Gamma S)): per use, E gamma_q^2 / (w ms_x) summed over the keys' mixing M
     shared: float               # K tr((S M)^2) / tr(S M)^2, at least 1 for correlated uses of equal strength
+    mixed_uses: float = 1.0     # tr(S M) / K: the cross-use terms of E sum_uu' M_uu' <x_u, x_u'> over the diagonal's (1: none)
     inputs: Uses | None = field(default=None, compare=False, repr=False)      # the structures it was computed from
     signals: Uses | None = field(default=None, compare=False, repr=False)
     batch: int = 0
@@ -138,7 +139,8 @@ def coherence(s: Uses, g: Uses, batch: int, mixing: Uses | None = None, inputs: 
     ysy = (bm @ bs @ bg @ bs).trace() + ysy_extra
     sign_action = float(ysy / (k * effective)) if effective > 1e-12 else 1.0 / k
     shared = float(k * tr_smsm / tr_sm ** 2) if tr_sm > 0 else 1.0
-    return Coherence(float(effective), sign_action, max(shared, 1.0), s, g, batch)
+    mixed = float(tr_sm / k) if tr_sm > 0 else 1.0
+    return Coherence(float(effective), sign_action, max(shared, 1.0), mixed, s, g, batch)
 
 
 def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.ndarray | None = None) -> np.ndarray:

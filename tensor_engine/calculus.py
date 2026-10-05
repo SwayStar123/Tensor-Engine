@@ -166,6 +166,11 @@ class Transform:
         acted on coherently); 1 for inputs without one. A transform without a rule reads the step as isotropic."""
         return 1.0
 
+    # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
+    # two-sided SOAP): its Gram T^T T then acts on the span of the inputs as a scalar, which fixes how the step's changes at
+    # different uses add (`step_constants.ParamStep.coupling`)
+    spectral = False
+
     def first_step(self, law) -> "StepResponse":
         """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
         E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
@@ -406,6 +411,8 @@ class Orthogonal(Transform):
         elif self.rank not in ("full", "one", "auto"):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
+    spectral = True
+
     @property
     def name(self):
         return "muon"
@@ -556,6 +563,8 @@ class Kronecker(Transform):
     stat_beta: float = 0.99  # executed: EMA of the statistics L, R
     every: int = 10          # executed: steps between inverse roots
 
+    spectral = True
+
     @property
     def name(self):
         return "shampoo"
@@ -665,6 +674,10 @@ class Rotated(Transform):
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
+
+    @property
+    def spectral(self):
+        return self.left and self.right and self.block is None
 
     @property
     def name(self):
@@ -800,6 +813,10 @@ class Grafted(Transform):
     def eps(self, g, fi, fo):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
         return out
+
+    @property
+    def spectral(self):
+        return self.direction.spectral
 
     def vectors(self):
         return self.norm.vectors()

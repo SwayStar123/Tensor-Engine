@@ -363,6 +363,11 @@ class StepResponse:
     and ``fro`` = ||T(G)||_F."""
     gain: float
     fro: float
+    spike: float = 1.0                  # a spectral step: the share of the gain from the gradient's top singular direction
+
+    def __post_init__(self):
+        if not 0.0 <= self.spike <= 1.0 + 1e-12:
+            raise ValueError(f"StepResponse spike {self.spike}: a share in [0, 1]")
 
 
 @dataclass(frozen=True)
@@ -498,7 +503,8 @@ def muon_spectrum_response(law: GradientLaw, steps: int = 5) -> StepResponse:
     monotone (it oscillates between 0.6 and 1.2), so the spectrum's spread matters, not only its mean."""
     s, frob = gradient_spectrum(law)
     p = np.array([ns_iterate(steps, float(t)) for t in s / frob]) if frob > 0 else np.zeros(0)
-    return StepResponse(float(np.sum(s * p)), math.sqrt(float(np.sum(p ** 2))))
+    gain = float(np.sum(s * p))
+    return StepResponse(gain, math.sqrt(float(np.sum(p ** 2))), float(s[0] * p[0]) / gain if gain > 0 else 1.0)
 
 
 def _rank_cap_constants() -> tuple[Fraction, Fraction, Fraction]:
@@ -529,7 +535,8 @@ def spectral_response(law: GradientLaw, power: float) -> StepResponse:
     vectors): <G, T(G)> = Sum_j s_j^(1 + power), ||T(G)||_F^2 = Sum_j s_j^(2 power), over the spectrum of `gradient_spectrum`;
     the singular directions the gradient does not have stay zero."""
     s, _ = gradient_spectrum(law)
-    return StepResponse(float(np.sum(s ** (1 + power))), math.sqrt(float(np.sum(s ** (2 * power)))))
+    gain = float(np.sum(s ** (1 + power)))
+    return StepResponse(gain, math.sqrt(float(np.sum(s ** (2 * power)))), float(s[0] ** (1 + power)) / gain if gain > 0 else 1.0)
 
 
 # ----- the composition -------------------------------------------------------------------------------------------------
@@ -552,6 +559,26 @@ class ParamStep:
     mixed: bool = False                 # the Jacobian to the logits is a random matrix (False: the identity, e.g. a readout)
     share: float = 1.0                  # correlation between two uses' Jacobians to the logits (`Stat.share`)
     coherence: Coherence | None = None
+    spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
+
+    @property
+    def coupling(self) -> float:
+        """The factor of a spectral step's non-aligned energy from the cross-use terms: its Gram T^T T acts on the span of the
+        inputs as a scalar, so the change at use u has inner product c <x_u, x_u'> with the change at use u', and the
+        logits' change sums them through the Jacobians' Gram M (correlation ``share`` between two uses): E ||f'||^2 =
+        (incoherent energy per use) K (1 + share (tr(S M) / K - 1)) for a random Jacobian, 1 for the readout's identity.
+        (Sign and SGD steps do not have this form: their coherent energy goes through the aligned part, `shared_factor`.)"""
+        if not self.mixed or self.coherence is None:
+            return 1.0
+        return 1.0 + self.share * (self.coherence.mixed_uses - 1.0)
+
+    @property
+    def coherent_amplitude(self) -> float:
+        """The factor of the aligned amplitude in the coherent energy: sqrt(shared_factor) for a step whose aligned part is spread
+        over all its entries (sign, SGD); for a spectral step only the top singular direction (the part of G the uses share,
+        ``response.spike`` of the gain) adds coherently across uses, the rest enters through `coupling`."""
+        root = math.sqrt(self.shared_factor)
+        return self.response.spike * root + (1.0 - self.response.spike) if self.spectral else root
 
     @property
     def shared_factor(self) -> float:
@@ -636,8 +663,8 @@ class StepConstants:
         aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
         # the coherent part: parameters with a random Jacobian add their aligned changes and the parts shared by all uses
         # (aligned energy x shared_factor); a readout's (Jacobian = identity) is inside its incoherent term
-        coherent = sum(p.gain * math.sqrt(p.shared_factor) for p in params if p.mixed) ** 2 / grad_sq if grad_sq else 0.0
-        total = coherent + k * sum(p.incoherent(v) for p in params)
+        coherent = sum(p.gain * p.coherent_amplitude for p in params if p.mixed) ** 2 / grad_sq if grad_sq else 0.0
+        total = coherent + k * sum(p.incoherent(v) * (p.coupling if p.spectral else 1.0) for p in params)
         rms_sq = total / (k * v)
         curvature = k * (1 - 1 / v) * rms_sq / self.batch if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
@@ -752,7 +779,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             jacobian = g.rms ** 2 / loss_unit if loss_unit else 0.0
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
-                                 transform.action_ratio(law), g.mixed, g.share, law.coherence)
+                                 transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral)
     return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data)
 
 

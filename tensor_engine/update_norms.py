@@ -68,6 +68,10 @@ class UnitRMS(Transform):
         return (cls(),)                 # Moonlight / Kimi's 0.2; DeepSeek's 0.18 by `with_settings(gamma=0.18)`
 
     @property
+    def spectral(self):
+        return self.inner.spectral
+
+    @property
     def executable(self):
         shaped = self.by == "actual" or type(self.inner).full_rank_rms is not Transform.full_rank_rms
         return self.inner.executable and shaped

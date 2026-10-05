@@ -313,3 +313,32 @@ def test_the_rank_cap_constants_are_the_claims():
 
     from tensor_engine.step_constants import _rank_cap_constants
     assert _rank_cap_constants() == (Fraction(121, 100), Fraction(17, 25), Fraction(7, 2500))
+
+
+@pytest.mark.slow
+def test_a_spectral_probe_corrects_muons_gain_for_many_uses():
+    """Muon's gain reads the singular values of the summed gradient, which depend on the covariance spectra of the inputs and
+    backward signals (`assumptions.SpectralProbe`), not only their traces: with the default flat spectra the hidden matrix of an
+    MLP fed K = 256 uses is predicted 1.7x too high; with the spectra measured by a probe (on another seed) it is within 10%."""
+    from tensor_engine.validate import measure_spectra
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    d = derive_for(graph, MUON, init_independent_of=("depth",))
+    model = GraphModel(graph, d, parameterize(d, MUON), Shape(base, _ratios_of({"width": 1.0}), {}))
+    ms = measure(graph, MUON, base, {"width": 1.0}, 256, 1, seeds=3)
+    measured = np.mean([m.gain[("W_h1", 0)] for m in ms])
+    flat = step_constants(model, MUON, batch=256, seq_len=1).params[("W_h1", 0)].gain / measured
+    probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=256, seq=1, seed=9)
+    probed = step_constants(model, MUON, batch=256, seq_len=1, probe=probe).params[("W_h1", 0)].gain / measured
+    assert flat > 1.5
+    assert abs(probed - 1.0) < 0.1
+
+
+def test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified():
+    """A batch with fewer uses than a tensor has features gives a sample covariance with zero eigenvalues the population need not
+    have: the probe records nothing for it."""
+    from tensor_engine.validate import measure_spectra
+    graph, base = mlp(depth=2, act="gelu", biases=True), {"in": 32, "hidden": 128, "out": 10}
+    probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=8, seq=1, seed=0)
+    assert not probe.forward and not probe.backward
+    probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=200, seq=1, seed=0)
+    assert all(len(v) <= 200 for v in probe.forward.values()) and probe.forward

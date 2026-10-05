@@ -339,7 +339,8 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
                     init_independent_of=("depth",)):
     """The probe of `assumptions.SpectralProbe`: one forward and backward pass of the shipped model (`GraphModel`, float64, the
     loss of `measure_first_step`), recording for every tensor with a position axis the eigenvalues of the second-moment matrix
-    of its feature vectors over the batch's uses (activations, and loss gradients with respect to them)."""
+    of its feature vectors over the batch's uses (activations, and loss gradients with respect to them), for the tensors with
+    at most as many features as the batch has uses."""
     from .assumptions import SpectralProbe
     from .parameterize import parameterize
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
@@ -356,7 +357,11 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
     _objective(t_out, logits, targets, batch).backward()
 
     def eigenvalues(x):
+        """None when the batch has fewer uses than features: the sample covariance then has zero eigenvalues that the
+        population's need not (the spectrum is not identified), and the engine keeps the flat default."""
         flat = x.detach().reshape(batch * seq, -1)
+        if flat.shape[0] < flat.shape[1]:
+            return None
         return (torch.linalg.svdvals(flat) ** 2 / flat.shape[0]).numpy()
     forward, backward = {}, {}
     for name, values in rec.items():
@@ -364,9 +369,10 @@ def measure_spectra(graph, optimizer, base: dict, ratios: Mapping, *, batch: int
         for layer, x in enumerate(values):
             if x.dim() != 2 + len(tensor.dims):          # not (batch, positions, *features): a pairwise tensor
                 continue
-            forward[(name, layer)] = eigenvalues(x)
-            if x.grad is not None:
-                backward[(name, layer)] = eigenvalues(x.grad)
+            for table, tensor_ in ((forward, x), (backward, x.grad)):
+                spectrum = None if tensor_ is None else eigenvalues(tensor_)
+                if spectrum is not None:
+                    table[(name, layer)] = spectrum
     return SpectralProbe(forward, backward)
 
 
