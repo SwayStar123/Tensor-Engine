@@ -251,10 +251,12 @@ def compare(graph, derivation, rules, optimizer, base: dict, tokens, targets, st
         init_engine = {("grad", name): width_exp(m) for name, m in init_derivation.grad.items()}
         out += [r for r in verdicts(at_init, init_engine, fewer) if not convention(r, graph)]
         for r in out:     # a later step's gradient still at the init scale: the training scale needs alignment
-            if (r.quantity == "grad" and r.step > 0 and r.verdict == "TP smaller"
+            if (r.quantity == "grad" and r.step > 0 and r.verdict.startswith("TP smaller")
                     and init_engine.get(("grad", r.name)) == r.tp):
+                later = r.verdict.partition("; ")[2]
                 r.verdict = "agree"
-                r.note = "at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
+                r.note = ("at the init-scale gradient: the training scale (`Assumptions.gradient_scale`) needs alignment"
+                          + (f" ({later})" if later else ""))
     if trace.resolution[1]:
         from .tape import NULL_Z
         out.append(Row("limit", "resolution", 0, None, None, 0.0, "agree",
