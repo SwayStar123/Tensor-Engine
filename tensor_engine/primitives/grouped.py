@@ -83,9 +83,6 @@ class Grouped(Linear):
         return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),
                                  op.attrs["batched"], ctx.factor(op))
 
-    def limit(self, op, model, xs, layer, name):
-        raise NotImplementedError("grouped: no Tensor Programs limit (a stack of matrices is not one Gaussian matrix)")
-
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):
         return (grouped_linear,)

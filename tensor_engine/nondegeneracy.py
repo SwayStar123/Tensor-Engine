@@ -48,8 +48,8 @@ from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 # =============================================================================================================
 
 # Row classes, easiest to witness first; the penalty of a row in the dual re-solve.
-PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "grown": 20,
-           "stream": 50}
+PENALTY = {"stability": 1, "init": 1, "update": 2, "requirement": 3, "local": 10, "prop": 10, "noise": 10,
+           "grown": 20, "stream": 50, "desideratum": 100}
 
 _TERM = re.compile(r"^term of (\w+)\[(.*)\]$")
 _STREAM = re.compile(r"^change of stream (.*)$")
@@ -224,11 +224,12 @@ def _capture(run) -> tuple[list[sc.LexSolve], dict[int, tuple]]:
         rec.reset()
         rec.building = True
         try:
-            rows = build(*args, **kwargs)
+            built = build(*args, **kwargs)
         finally:
             rec.building = False
+        rows = built[0]
         rec.builds[id(rows)] = (rows, list(rec.row_ops), dict(rec.calls), dict(rec.emitted))
-        return rows
+        return built
 
     patches = [(claims_core.Claim, "exponent", rec_exponent), (claims_core.Claim, "coef", rec_coef),
                (claims_core.Claim, "value", rec_value), (rules, "forward", rec_forward), (rules, "delta", rec_delta),
@@ -256,6 +257,8 @@ def _classify(why: str, term: Affine | None, op: Op | None) -> tuple[str, str | 
             return ("grown" if "mu" in kinds else "init"), channel, owner, None
         if channel == "Dshared":
             return ("grown" if "mu" in kinds and changes else "update"), channel, owner, None
+        if channel.startswith("N"):                  # a fresh-per-step noise channel (`rules.NOISE_CHANNELS`)
+            return "noise", channel, owner, None
         return ("local" if channel == "Dlocal" else "prop"), channel, owner, None
     m = _STREAM.match(why)
     if m:
@@ -327,6 +330,8 @@ def _row_infos(call: sc.LexSolve, build: tuple) -> list[RowInfo]:
         elif channel in ("Dshared", "Dlocal", "Dprop"):
             c = channel[1:]
             phases = [c] + [p for p in emitted.get((id(op), c), []) if p != c]
+        elif channel is not None and channel.startswith("N"):
+            phases = [channel[1:]]                   # the noise channel's own delta rule (the op's noise terms)
         elif channel == "S":
             phases = list(solve.CHANNELS)
         elif cls == "requirement":       # a rule's own `require_le(x, 1)`: x is the bounded quantity
@@ -470,6 +475,9 @@ def witnesses(run, penalty: dict[str, float] | None = None):
     for k, call in enumerate(calls):
         cert = sc.certify(call, f"lp{k}")
         infos = _row_infos(call, builds[id(call.rows)])
+        # the rows after the engine's own: the solver's single-alternative desiderata (`Assumptions.desiderata`)
+        infos += [RowInfo(r, cert.whys[r], "desideratum", None, None, None, None, False)
+                  for r in range(len(infos), len(cert.rows))]
         weights = [penalty[info.cls] for info in infos]
         fixed = {i: cert.point[i] for i in cert.pins}
         steps, found = [], {}
@@ -517,6 +525,7 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     """(status, basis) of a witness row, from the attainment table (`attains_table`; the row's direction is
     "forward" for init rows, "delta" for training rows). Status:
     "target":      a stability row (``scale <= 1`` itself; its terms are separate rows);
+    "desideratum": a stated requirement of the solver (nondegenerate reads, non-lazy tensors), not a bound of the scales;
     "requirement": a rule's own bound (e.g. the residual depth sum at init); attained iff the bounded quantity is;
     "assumption":  attained only under a named structural assumption (stream rows: depth coherence);
     "attained":    a cited claim term is exact or has a lower-bound claim (cited terms are alternatives);
@@ -529,6 +538,8 @@ def row_status(row: RowInfo, table: dict | None = None) -> tuple[str, list[str]]
     direction = "forward" if row.init else "delta"
     found = [(ref, value) for ref in row.cited for value in _entries(table, row, direction, ref)]
     reasons = [f"{ref.claim}#{ref.term}: {detail}" for ref, (how, detail) in found if how == "upper_only"]
+    if row.cls == "desideratum":
+        return "desideratum", [row.why]
     if row.cls == "requirement":
         return "requirement", [f"{ref.claim}#{ref.term}" for ref in row.cited]
     if row.assumption:

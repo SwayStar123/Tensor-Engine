@@ -13,7 +13,12 @@ from ..claims import (ADD_BACKWARD, GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BAC
                       RESIDUAL_BACKWARD, RESIDUAL_DEPTH_BOUND, RESIDUAL_FORWARD)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Op, Tensor
-from .base import Primitive, mix
+from .base import POSITION, Primitive, mix, passes
+
+
+def _tied(op, a) -> bool:
+    """Whether the op's block has the same weights at every layer (`Assumptions.depth_tied`)."""
+    return a.depth_tied is not None and op.output.name in a.depth_tied
 
 
 def _normalized(op) -> bool:
@@ -22,6 +27,7 @@ def _normalized(op) -> bool:
 
 class Residual(Primitive):
     kind = "residual"
+    equivariant = True
     stream_role = "update"
 
     claims = ("RESIDUAL_FORWARD", "RESIDUAL_DEPTH_BOUND", "RESIDUAL_BACKWARD", "NORMALIZED_RESIDUAL_FORWARD",
@@ -68,10 +74,17 @@ class Residual(Primitive):
         kept, _ = RESIDUAL_FORWARD.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
                                             branch=branch)
         # claims.RESIDUAL_DEPTH_BOUND: the stream stays bounded over depth iff factor + depth/2 + branch - stream <= 0
-        (gap,) = RESIDUAL_DEPTH_BOUND.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
-                                              branch=branch)
-        ctx.require_le(gap, ONE,
-                       f"branches of {op.output.name} summed over depth stay within the stream's scale at init")
+        if _tied(op, ctx.assumptions):
+            # the layers share their weights and read near-identical inputs: the L branch outputs are the same vector, a
+            # coherent sum (L), not the random one (sqrt L) the claim reads
+            gaps = [ctx.factor(op) + gain + branch - stream
+                    for gain in rules.sum_gains(op.attrs["depth"], Coherence.ALIGNED, op.attrs.get("dilution", ONE))]
+        else:
+            gaps = RESIDUAL_DEPTH_BOUND.exponent(stream=stream, factor=ctx.factor(op), depth=op.attrs["depth"],
+                                                 branch=branch)
+        for gap in gaps:
+            ctx.require_le(gap, ONE,
+                           f"branches of {op.output.name} summed over depth stay within the stream's scale at init")
         return [kept]
 
     def delta(self, op, xs, dxs, p, ctx):
@@ -85,8 +98,11 @@ class Residual(Primitive):
         mu = p.mu if p else None
         stream_change, branch_change = dxs
         # any other channel (a noise channel, drawn independently per block) is a random sum over blocks
-        how = {rules.Channel.SHARED: a.depth_alignment, rules.Channel.LOCAL: a.local_depth_alignment,
-               rules.Channel.PROP: a.prop_depth_alignment}.get(ctx.channel, Coherence.INDEPENDENT)
+        tied = _tied(op, a)         # the layers' Jacobians coincide: what they rotate and propagate adds coherently
+        how = {rules.Channel.SHARED: a.depth_alignment,
+               rules.Channel.LOCAL: Coherence.ALIGNED if tied else a.local_depth_alignment,
+               rules.Channel.PROP: Coherence.ALIGNED if tied else rules.prop_depth_alignment(a)
+               }.get(ctx.channel, Coherence.INDEPENDENT)
         over_depth = rules.sum_gains(op.attrs["depth"], how, op.attrs.get("dilution", ONE))
         k = _branch_factor(op, p, ctx.factor(op))
         own = [] if mu is None else [rules._sum(mu, gain, x) for gain in over_depth for x in xs]
@@ -111,6 +127,10 @@ class Residual(Primitive):
         return mono_max([v for v in (stream, None if branch is None else branch + ctx.factor(op)) if v is not None])
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
+    def invariance(self, op, out, copies):
+        shift = () if _normalized(op) else {POSITION}        # s + f (b + c) = s + f b + f c
+        return [passes(out, shift)] * 2 + [passes(out)] * (op.param is not None)
+
     def forward_zero(self, op, z, pz):
         if _normalized(op):
             return z[0] and (z[1] or pz)
@@ -148,6 +168,16 @@ class Residual(Primitive):
         import torch
         base = ctx.base_std.get(op.param.name, 1 / ctx.base_residuals(op))
         return torch.ones(shape) * base * scale
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, mix_uses, scaled, sum_kurtosis
+        if _normalized(op):
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a normalised residual")
+        a = sc.ctx.factor(op)
+        energies = [xs[0].rms ** 2, (a * xs[1].rms) ** 2]
+        uses = mix_uses(sc, list(zip(xs, energies))) if sum(energies) > 0 else None
+        return StepRule(lambda g: (g, scaled(g, abs(a))), kurt=sum_kurtosis(xs[0], scaled(xs[1], a)), uses=uses)                  # claims.RESIDUAL_BACKWARD: the branch gets factor * dy
 
     def limit(self, op, model, xs, layer, name):
         """x + f branch, or nGPT's h = x + f step (branch - x) renormalised as the executor does (its

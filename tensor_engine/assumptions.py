@@ -8,7 +8,7 @@ selecting another branch.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
 
@@ -38,10 +38,34 @@ class Coherence(Choice):
     DILUTED = "diluted"           # a shared direction diluted by a given count K_eff: max(K / sqrt(K_eff), sqrt(K))
 
 
-class Propagation(Choice):
-    """How a fixed init weight W acts on a *change* of its input (`rules.propagation_gain`)."""
-    SPECTRAL = "spectral"         # bounded by W's operator norm (attained by changes backpropagated through W^T)
-    INDEPENDENT = "independent"   # CLT, as at init
+@dataclass(frozen=True)
+class Propagation:
+    """How each linear use's fixed init weight W acts on a *change* of its input, derived from the graph
+    (`provenance.derive_propagation`): the size of the part of the input's change that was built through W^T, relative
+    to the change.
+
+    A change dx decomposes into a part built through W^T (by backpropagation: the gradient of an upstream update passed
+    through this use's own transpose, so it depends on W) and an independent rest. W acts on the rest with the CLT gain
+    and on the built part with the coherent gain: the exponent of W dx is max(CLT gain + |dx|, coherent gain + |built|)
+    (`rules.propagation_gain`, claims.PROPAGATION_SPLIT). ``shares`` maps a use (its output tensor's name) to the built
+    part's exponent relative to |dx|: 0 (the whole change is built: the operator-norm bound), a negative exponent (a
+    vanishing share, e.g. a use that is one of many consumers of the gradient), or None (nothing is built: the change is
+    independent of W, as a dropout mask's noise is). ``default`` is read for the uses not listed (0: fully built, the
+    worst case). Only uses with fan_in > fan_out on some axis are sensitive to it (otherwise the coherent gain does not
+    exceed the CLT one)."""
+    shares: tuple[tuple[str, Mono | None], ...] = ()
+    default: Mono | None = Mono()
+
+    def __post_init__(self):
+        # one entry per use (the last given wins), in name order: equal assumptions compare equal
+        object.__setattr__(self, "shares", tuple(sorted(dict(self.shares).items(), key=lambda item: item[0])))
+
+    def share(self, use: str) -> Mono | None:
+        return dict(self.shares).get(use, self.default)
+
+    def __str__(self) -> str:
+        parts = [f"{use}: {'-' if share is None else share}" for use, share in self.shares]
+        return f"Propagation({', '.join(parts)}; default {'-' if self.default is None else self.default})"
 
 
 class GradientScale(Choice):
@@ -135,6 +159,117 @@ NORM_EPS_DOMINANCE = Stated(
 
 
 @dataclass(frozen=True)
+class DataLaw:
+    """The data's own laws, a structural input of the first-step constants (`step_constants.step_constants`): not derivable
+    from the graph, so stated, and measured by a probe where they matter (as SOAP's spectral decay, todo P2.12).
+
+    ``tokens``: the unigram law of the one-hot token inputs, i.i.d. over positions (None: uniform over the vocabulary).
+    ``targets``: the law of the targets, drawn independently of the inputs (None: uniform, a *random target*: every use's
+    cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
+    shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
+    Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
+    law does not see, so the measured text law is a bound on how much the target law can matter.
+    ``transitions``: a Markov chain instead (row v: the law of the next token after v): a sequence starts from ``tokens``
+    (uniform if None) and the target of each position is the chain's next token, so the targets depend on the inputs (a
+    first-order language model, whose loss floor is the chain's conditional entropy). The first-step constants do not model it
+    (they assume targets independent of the inputs); `sample` draws from it."""
+    tokens: tuple[float, ...] | None = None
+    targets: tuple[float, ...] | None = None
+    transitions: tuple[tuple[float, ...], ...] | None = None
+
+    @classmethod
+    def from_counts(cls, tokens=None, targets=None) -> "DataLaw":
+        """The empirical laws of token counts (``targets``: the counts of the next-token labels, default the tokens' own)."""
+        def law(counts):
+            counts = tuple(float(c) for c in counts)
+            total = sum(counts)
+            return tuple(c / total for c in counts)
+        return cls(None if tokens is None else law(tokens),
+                   law(targets if targets is not None else tokens) if (targets is not None or tokens is not None) else None)
+
+    def statements(self) -> tuple[Stated, ...]:
+        """What the constants assume about the data, for the report."""
+        def describe(law):
+            return "uniform" if law is None else f"a given law (collision probability {sum(p * p for p in law):.3g})"
+        if self.transitions is not None:
+            return (Stated("data law", f"a Markov chain over {len(self.transitions)} tokens (conditional entropy "
+                                       f"{self.entropy():.3g} nats), started from {describe(self.tokens)}; the target is the "
+                                       "next token"),)
+        return (Stated("data law", f"token inputs i.i.d. {describe(self.tokens)}; targets independent of the inputs, "
+                                   f"{describe(self.targets)}"),)
+
+    @classmethod
+    def markov(cls, counts) -> "DataLaw":
+        """The Markov chain of a bigram count matrix (counts[v][w]: w followed v), started from the counts' unigram law."""
+        rows = [tuple(float(c) / sum(r) for c in r) for r in counts]
+        total = [sum(r) for r in counts]
+        return cls(tuple(t / sum(total) for t in total), None, tuple(rows))
+
+    def entropy(self) -> float:
+        """The chain's conditional entropy H(next | current) in nats, under its starting law (the loss floor of a model that
+        sees the current token)."""
+        import math
+        start = self.tokens or tuple(1.0 / len(self.transitions) for _ in self.transitions)
+        return -sum(p * sum(q * math.log(q) for q in row if q > 0) for p, row in zip(start, self.transitions))
+
+    def sample(self, vocab: int, batch: int, seq: int, generator=None):
+        """(tokens, targets), each (batch, seq) long: a Markov chain's sequences and their next tokens, or tokens and targets
+        drawn independently from their laws (uniform where None)."""
+        import torch
+
+        def law(p):
+            return torch.full((vocab,), 1.0 / vocab, dtype=torch.float64) if p is None else torch.as_tensor(p, dtype=torch.float64)
+        if self.transitions is None:
+            tokens = torch.multinomial(law(self.tokens), batch * seq, True, generator=generator).view(batch, seq)
+            return tokens, torch.multinomial(law(self.targets), batch * seq, True, generator=generator).view(batch, seq)
+        rows = torch.as_tensor(self.transitions, dtype=torch.float64)
+        chain = [torch.multinomial(law(self.tokens), batch, True, generator=generator)]
+        for _ in range(seq):
+            chain.append(torch.multinomial(rows[chain[-1]], 1, generator=generator).squeeze(1))
+        chain = torch.stack(chain, 1)
+        return chain[:, :-1], chain[:, 1:]
+
+
+@dataclass(frozen=True)
+class SpectralProbe:
+    """The eigenvalues of the second-moment matrix of a tensor's feature vectors over the uses of a batch, measured by a probe
+    (a validation-only input to probe-conditioned first-step diagnostics, never to derived group constants): the
+    activations' (``forward``) and the backward signals' (``backward``), by (tensor name, layer), in descending order, one per
+    feature (the tensor's feature dims flattened) and measured at the shape they are used at. A spectral transform (Muon,
+    Shampoo, SOAP) acts on the singular values of the gradient G = Delta X^T, which depend on the two covariances' spectra and
+    not only their traces; the engine's default is flat spectra (independent coordinates), which over-estimates the response
+    of Muon by 10-35% on a GPT's hidden matrices (docs/findings_log.md). Not derivable from the graph."""
+    forward: dict = field(default_factory=dict, compare=False)
+    backward: dict = field(default_factory=dict, compare=False)
+
+
+# The desiderata the solver enforces on top of stability ("scale <= 1"), by name (`Assumptions.desiderata`), in
+# canonical serialization order. Enforcement is all-or-nothing: if the requested requirements cannot all hold,
+# the solver keeps its upstream-first stability solution and reports the unmet requirements. Stability
+# alone leaves rescaling gauges and the residual multiplier against the block's learning rates undetermined; these
+# two are what the solver's upstream-first order used to supply silently (docs/findings.md 2026-10-03 "Is the derived
+# parameterization unique?"). This order does not define a priority or minimize violations.
+DESIDERATA = ("non_lazy", "nondegenerate")
+
+NONDEGENERATE = Stated(
+    "nondegenerate reads",
+    "a tensor an op reads through a saturating function (an op whose rule requires the input to be O(1): a softmax, "
+    "a bounded activation) has init scale Theta(1), so the nonlinearity is neither linearised nor saturated at init. "
+    "Enforced as a lower bound on its exact init scale when one is available (every rule on its path is a single "
+    "term), else on the bound variables of the linear program (a relaxation: the bound variable can sit above the "
+    "scale, so the exact status is checked on the derived point, `Derivation.degenerate`).")
+
+NON_LAZY = Stated(
+    "non-lazy tensors",
+    "every computed tensor outside a residual stream changes under its own parameters' updates at least as much as "
+    "its init scale (`Derivation.lazy` empty): the layer is not asymptotically linear in its parameters. It is a "
+    "disjunction over the terms of the tensor's own change (any mechanism may carry it), enforced on the linear "
+    "program's change bound variables (a relaxation, as for nondegeneracy; the exact status is `Derivation.lazy`).")
+
+STATED_DESIDERATA = {"nondegenerate": NONDEGENERATE, "non_lazy": NON_LAZY}
+
+
+@dataclass(frozen=True)
 class Assumptions:
     """Modelling choices that the derivation depends on. They are config, not truths.
 
@@ -142,10 +277,10 @@ class Assumptions:
         (see `solve.derive_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon, MuonH), whose
         same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a random
         matrix. ``structures``: per-parameter overrides.
-    delta_propagation: how a fixed initial W acts on a *change* of its input (`Propagation`).
-        SPECTRAL: worst case, bounded by W's operator norm. This covers the correlation created by backprop
-        through W^T (e.g. readout weights and feature updates), and is what the spectral condition for
-        feature learning uses. INDEPENDENT: CLT, as at initialisation.
+    propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
+        was built through W^T, per use. None (default): derived from the graph and the parameterization by
+        `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
+        (`Propagation()`: the operator-norm bound). An explicit value overrides the derivation.
     activation_alignment: how the *change* of one activation contracts with another (e.g. dq . k in
         attention), a `Coherence`: ALIGNED (training correlates them, LLN, which is why muP uses 1/d
         attention) or INDEPENDENT (CLT).
@@ -164,18 +299,37 @@ class Assumptions:
     local_depth_alignment: the same for the "local" channel (update-driven change that passed through a
         block's own random init matrix).
     prop_depth_alignment: the same for the "prop" channel (a stream change carried through each block's
-        Jacobian). INDEPENDENT (default): the blocks' propagated changes are orthogonal, so they add like a
-        random sum (L); this holds when each block's last matrix is independent of the earlier changes (init,
-        independently initialised blocks) and is measured near-orthogonal in trained stacks, but it is an
-        assumption: blocks sharing a matrix add coherently. ALIGNED is the worst case (L^2), which holds for
-        any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth multiplier L^-1 both readings give the
-        same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
+        Jacobian). None (default): INDEPENDENT: each block's last matrix is independent of the earlier changes, so the
+        blocks' propagated changes are orthogonal and add like a random sum (L) (also measured near-orthogonal in
+        trained stacks); a residual whose block shares every weight across depth reads ALIGNED instead (``depth_tied``).
+        ALIGNED is the worst case (L^2), which holds for any trained network (claims.RESIDUAL_DEPTH_SUMS). At depth
+        multiplier L^-1 both readings give the same exponents; at L^-1/2 they differ (docs/formalization.md, round 5).
+        Given explicitly, it applies to every residual.
     value_independence: beta in [0, 1]; the values attention averages over T key positions behave like
         T^beta independent ones (the coherence beta in `rules.sum_gains`). 1 = independent positions;
         smaller = correlated (repeated tokens, shared context). At init (uniform attention) the output is
         then ~ T^(-beta/2) of the value scale. See docs/findings.md for measured values.
     update_ranks: per-parameter cap R on a FLAT update's rank (see `rules.update_gains`): a Mono, or `POSITIONS_RANK`
         (R grows like each use's independent positions per step, the linear rule's ``positions``).
+    depth_tied: output names of the residual ops whose block has the SAME weights at every layer
+        (`Graph.tie_depth`: one matrix used at all L layers, a looped / universal transformer). Their layers' Jacobians
+        coincide and their inputs are near-identical, so the L branch outputs, the propagated and rotated changes, and the
+        tied weights' gradient contributions all add coherently (L), not as a random sum (sqrt L). None (default):
+        derived per stream from the graph's structure by `derive` (`roles.depth_tied_residuals`); a tuple overrides it.
+    copy_common: output names of the sums over copies in a backward pass (`Primitive.copy_axes`: ``expand``'s gradient
+        summed over the repeated copies) whose copies' gradients have a COMMON part at training scale, built by the
+        updates of weights that act on the copies' paths and are not upstream of the shared value: that part adds
+        coherently (copies), the rest as a CLT sum (copies / 2). At init the copies are independent and mean zero
+        (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
+    desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
+        (a tensor read by a saturating op has init scale Theta(1)) and "non_lazy" (no computed tensor outside a
+        residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
+        enforce all requested requirements together. If that attempt fails or its evaluated solution still violates
+        a requirement, it keeps the upstream-first solution and reports the unmet requirements; it does not minimize
+        violations or prioritize requirements. ``()`` is the pure upstream-first order
+        (what `docs/findings.md` 2026-10-03 analysed).
+        ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
+        the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
     init_coherent: output names of the growing contractions (a linear use summing over a growing side, or
         a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
@@ -188,15 +342,18 @@ class Assumptions:
 
     update_alignment: Structure | Beta = Structure.ALIGNED
     structures: tuple[tuple[str, Structure | Beta], ...] = ()
-    delta_propagation: Propagation = Propagation.SPECTRAL
+    propagation: Propagation | None = None
     activation_alignment: Coherence = Coherence.ALIGNED
     gradient_scale: GradientScale = GradientScale.TRAINING
     depth_alignment: Coherence | Beta = Coherence.DILUTED
     local_depth_alignment: Coherence | Beta = Coherence.DILUTED
-    prop_depth_alignment: Coherence | Beta = Coherence.INDEPENDENT
+    prop_depth_alignment: Coherence | Beta | None = None
     value_independence: Beta = Beta("1")
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
     init_coherent: tuple[str, ...] | None = None
+    depth_tied: tuple[str, ...] | None = None
+    copy_common: tuple[str, ...] | None = None
+    desiderata: tuple[str, ...] = DESIDERATA
 
     def __post_init__(self):
         def put(name: str, value) -> None:
@@ -205,7 +362,8 @@ class Assumptions:
         put("update_alignment", _unit(structure(self.update_alignment), "update_alignment"))
         put("structures", tuple((name, _unit(structure(how), f"structure of {name}"))
                                 for name, how in self.structures))
-        put("delta_propagation", _parse(self.delta_propagation, Propagation, False, "delta_propagation"))
+        if self.propagation is not None and not isinstance(self.propagation, Propagation):
+            raise ValueError(f"propagation must be a Propagation or None, not {self.propagation!r}")
         activation = _parse(self.activation_alignment, Coherence, False, "activation_alignment")
         if activation == Coherence.DILUTED:
             raise ValueError("activation_alignment must be 'aligned' or 'independent'")
@@ -213,12 +371,20 @@ class Assumptions:
         put("gradient_scale", _parse(self.gradient_scale, GradientScale, False, "gradient_scale"))
         put("depth_alignment", _unit(coherence(self.depth_alignment), "depth_alignment"))
         put("local_depth_alignment", _unit(coherence(self.local_depth_alignment), "local_depth_alignment"))
-        put("prop_depth_alignment", _unit(coherence(self.prop_depth_alignment), "prop_depth_alignment"))
+        if self.prop_depth_alignment is not None:
+            put("prop_depth_alignment", _unit(coherence(self.prop_depth_alignment), "prop_depth_alignment"))
         try:
             beta = Beta(self.value_independence)
         except ValueError:
             raise ValueError(f"unknown value_independence {self.value_independence!r}: expected a fraction") from None
         put("value_independence", _unit(beta, "value_independence"))
+        for name in ("depth_tied", "copy_common"):
+            if getattr(self, name) is not None:
+                put(name, tuple(getattr(self, name)))
+        unknown = sorted(set(self.desiderata) - set(DESIDERATA))
+        if unknown:
+            raise ValueError(f"unknown desiderata {unknown}: expected a subset of {DESIDERATA}")
+        put("desiderata", tuple(d for d in DESIDERATA if d in self.desiderata))
 
 
 def _unit(value, what: str):

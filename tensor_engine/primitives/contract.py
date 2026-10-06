@@ -9,7 +9,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import CONTRACT_BACKWARD_KEYS, CONTRACT_BACKWARD_QUERIES, CONTRACT_INIT_FORWARD, CONTRACT_SELF_DIAGONAL
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import Primitive
+from .base import KEYS, POSITION, Primitive, passes
 
 
 class Contract(Primitive):
@@ -83,6 +83,11 @@ class Contract(Primitive):
         return ()                           # a new space (scores over pairs of positions)
 
     # ----- structural zeros: a . b ---------------------------------------------------------------------------------
+    def invariance(self, op, out, copies):
+        # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
+        # along the keys (operand 1 is the keys', as in `backward`)
+        return [passes(out), passes(out) | ({POSITION} if KEYS in out else set())]
+
     def forward_zero(self, op, z, pz):
         return z[0] or z[1]
 
@@ -130,6 +135,33 @@ class Contract(Primitive):
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""
         return value / math.sqrt(math.prod(ctx.base_size(d) for d in op.attrs["over"]))
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..step_constants import StepRule, wishart_inv_width
+        from ..use_kernels import Uses, equicorrelated
+        f = sc.ctx.factor(op)
+        # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
+        # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
+        # _QUERIES, independent keys); the position average of the row sums is that of the column sums
+        a, b = xs
+        t = sc.seq_len
+        independent = Uses(equicorrelated(t, 0.0), 0.0)
+        # the gradient of the keys sums to zero over the positions when the score gradient's rows sum to zero along the keys:
+        # Sum_s dk_s = f Sum_t (Sum_s dS_ts) q_t = 0, i.e. pair correlation -1 / (T - 1) between two keys' gradients
+        summed_to_zero = Uses(equicorrelated(t, -1.0 / (t - 1) if t > 1 else 0.0), 0.0)
+
+        # the other operand acts on each operand as a random map, block-diagonal over the free dims (heads): the Jacobian's
+        # anisotropy adds the total fan-in, the operand's own size (a head's bottleneck is averaged over the heads)
+        sizes = [sc.ctx.numel(t.dims) for t in op.inputs]
+
+        def passed(g, other, uses, fan_in):
+            return replace(g, rms=abs(f) * other.rms * g.rms, abs_mean=None, kurt=3.0, rho=uses.mean, rho_across=uses.across,
+                           uses=uses, mixed=True, rows_sum_zero=False, inv_width=wishart_inv_width(g.inv_width, fan_in))
+        return StepRule(lambda g: (passed(g, b, independent, sizes[0]),
+                                   passed(g, a, summed_to_zero if g.rows_sum_zero else independent, sizes[1])))
 
     def limit(self, op, model, xs, layer, name):
         a, b = xs

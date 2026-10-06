@@ -43,6 +43,11 @@ class StopGradient(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import Stat, StepRule
+        return StepRule(lambda g: (Stat(0.0),), abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
+
     # ----- structural zeros ------------------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
         return z[0]
@@ -62,6 +67,11 @@ class StopGradient(Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[0]
+
+    limit_masked = True
+
+    def limit(self, op, model, xs, layer, name):
+        return model.tape.detach(xs[0], name)       # the same series; nothing is recorded, so no gradient reaches xs[0]
 
     # ----- frontend --------------------------------------------------------------------------------------------------
     def traced(self):

@@ -13,6 +13,10 @@ from .base import Primitive, visible_keys
 
 class Concat(Primitive):
     kind = "concat"
+    first_step_excluded = (
+        "executed only along positions: each part's parameters are then used at a fixed fraction of the "
+        "output's positions, while `StepContext.uses` gives every parameter batch x seq uses (a per-tensor "
+        "position count is not carried by `Stat`)")
 
     claims = ("CONCAT_FORWARD", "RESHAPE_FORWARD")
 
@@ -97,6 +101,23 @@ class Concat(Primitive):
         power = sum(r * r for r, _ in xs) / len(xs)
         rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
         return power ** 0.5, rho
+
+    limit_masked = True
+
+    def limit(self, op, model, xs, layer, name):
+        """The parts placed side by side along the positions (or the keys of a pairwise tensor), a linear sum of the
+        parts' series; their key masks are concatenated too (a part without a mask is fully visible)."""
+        if op.attrs.get("along") != "positions":
+            raise NotImplementedError(f"concat {op.output.name} along features is not executed")
+        import torch
+        pairwise = len(xs[0].shape) == 3 + len(op.output.dims)
+        dim = 2 if pairwise else 1
+        axes = (("B", "P", "K") if pairwise else ("B", "P")) + tuple(op.output.dims)
+        out = model.tape.concat(xs, dim, axes, name)
+        if any(x.mask is not None for x in xs):
+            out.mask = torch.cat([torch.zeros(x.shape, dtype=torch.bool) if x.mask is None else x.mask for x in xs],
+                                 dim)
+        return out
 
 
 def _scale(op, parts: list) -> list:

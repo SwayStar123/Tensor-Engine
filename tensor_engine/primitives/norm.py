@@ -9,13 +9,14 @@ from ..assumptions import NORM_EPS_DOMINANCE, Stated
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import Primitive
+from .base import SCALE, Primitive, passes
 
 STATS = ("features", "batch_positions")     # what a statistic is computed over (`Graph.norm`)
 
 
 class Norm(Primitive):
     kind = "norm"
+    equivariant = True
     assumes = (NORM_EPS_DOMINANCE,       # every norm variant (rms, l2, with or without a gain)
                Stated("bounded radial share",
                       "a norm's input gradient is the output gradient times the gain over the input's RMS: exact in "
@@ -84,6 +85,10 @@ class Norm(Primitive):
         return rules._pick(GAIN_PARAM_GRADIENT.exponent(copies=rules._broadcast(op), x=l2_shift(op), mean=ONE,
                                                         noise=ONE), a)
 
+    def invariance(self, op, out, copies):
+        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale)
+        return [passes(out) | {SCALE}] + [passes(out)] * (op.param is not None)
+
     def homogeneous(self, op):
         return ("param",) if op.param is not None else ()  # degree 0 in x; its gain scales it
 
@@ -124,6 +129,33 @@ class Norm(Primitive):
     def init(self, op, shape, scale, ctx):
         import torch
         return torch.ones(shape) * scale        # gains start at their scale
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled
+        if op.attrs.get("norm_kind", "rms") != "rms":
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
+        _feature_statistics(op)
+        ctx, x = sc.ctx, xs[0]
+        n, eps = ctx.numel(op.attrs["over"]), 1e-12                  # torch_ops.norm's default eps
+        ms = x.rms ** 2
+        r = ms / (ms + eps)
+        gain = y[0]
+        if op.param is not None and ctx.multiplier(op) != 1.0:
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a gain with a forward multiplier")
+        # claims.RMS_NORM_BACKWARD: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - r) / (n^2 (ms + eps)^2), u = gain dy,
+        # E T^2 = n mean(u^2) ms for a gradient independent of x
+
+        def backward(g):
+            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - r * (2 - r) / n)),)
+
+        def gradient(g):
+            rows = ctx.numel(op.param.shape)
+            uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
+            xhat = Stat(math.sqrt(r), kurt=x.kurt)
+            return GradientLaw(rows, dense_columns(1, uses, xhat), ctx.multiplier(op), g, uses, False, xhat,
+                               corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
+        return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
 
     def limit(self, op, model, xs, layer, name):
         """The normalisation (the executor's, without its gain), then the gain as a product. An L2 norm over growing

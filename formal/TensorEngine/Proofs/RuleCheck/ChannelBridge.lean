@@ -123,7 +123,7 @@ theorem muQ_scale' {qmu : ℝ → ℝ} {mu : Option Exp} (h : OptScale A r qmu m
 theorem deltaChannels_linear_sound_none (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx) (st : String)
     (hst : structureOf op ctx.assumptions = pure st) (rk : Option Exp) (hrank : rankOf op ctx.assumptions = pure rk)
     (gs : List Exp) (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg)
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ : Exp) (mu gr dL dP : Option Exp) (xr : List Exp) (dr1 dr2 dr3 : List (Option Exp)) (s : Effects)
     (tS tL tP : List Exp) (s' : Effects)
     (h : (deltaChannels op (x :: xr) (none :: dr1) (dL :: dr2) (dP :: dr3) (some ⟨some σ, mu, gr⟩) ctx).run s
@@ -193,7 +193,7 @@ theorem deltaHyp_linear_sound {op : OpInfo} {σ : Exp} {mu gr : Option Exp} {ctx
     (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg) (hmu : OptScale A r qmu mu)
+    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
     (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
     (hGq : UpperSum A r Gq gs)
     (hn : Nonneg q1.1 ∧ Nonneg (chq q1 0) ∧ Nonneg (chq q1 1) ∧ Nonneg (chq q1 2) ∧ Nonneg qmu ∧ Nonneg qG ∧
@@ -242,19 +242,22 @@ theorem delta_concat_run (op : OpInfo) (hk : op.kind = "concat") (x : Exp) (xr :
     (delta op (x :: xr) (d :: dr) p ctx).run s = (concat op (d :: dr)).run s := by
   simp [delta, hk, nth, need]
 
-/-- The depth coherence each channel sums its blocks with (`rules.delta` for `residual`). -/
-def chHow (a : Assumptions) : Fin 3 → String
+/-- The depth coherence each channel sums its blocks with (`rules.delta` for `residual`): the layers of a depth-tied stream
+    (`Assumptions.depthTied`) add their propagated and rotated changes coherently. -/
+def chHow (op : OpInfo) (a : Assumptions) : Fin 3 → String
   | 0 => a.depthAlignment
-  | 1 => a.localDepthAlignment
-  | 2 => a.propDepthAlignment
+  | 1 => if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment
+  | 2 => if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment
 
-theorem chHow_spec (ctx : Ctx) (c : Fin 3) :
+theorem chHow_spec (op : OpInfo) (ctx : Ctx) (c : Fin 3) :
     (({ ctx with channel := chName c } : Ctx).channel = "shared" ∧
-        chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.depthAlignment) ∨
+        chHow op ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.depthAlignment) ∨
       (({ ctx with channel := chName c } : Ctx).channel = "local" ∧
-        chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.localDepthAlignment) ∨
+        chHow op ctx.assumptions c = (if ({ ctx with channel := chName c } : Ctx).assumptions.depthTied.contains op.outputName
+          then "aligned" else ({ ctx with channel := chName c } : Ctx).assumptions.localDepthAlignment)) ∨
       (({ ctx with channel := chName c } : Ctx).channel = "prop" ∧
-        chHow ctx.assumptions c = ({ ctx with channel := chName c } : Ctx).assumptions.propDepthAlignment) := by
+        chHow op ctx.assumptions c = (if ({ ctx with channel := chName c } : Ctx).assumptions.depthTied.contains op.outputName
+          then "aligned" else ({ ctx with channel := chName c } : Ctx).assumptions.propDepthAlignment)) := by
   match c with
   | 0 => exact Or.inl ⟨rfl, rfl⟩
   | 1 => exact Or.inr (Or.inl ⟨rfl, rfl⟩)
@@ -507,7 +510,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
       (hk : op.kind = "linear") (hst : structureOf op ctx.assumptions = pure st)
       (hrank : rankOf op ctx.assumptions = pure rk)
       (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-      (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg) (hmu : OptScale A r qmu mu)
+      (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) (hmu : OptScale A r qmu mu)
       (hG : OptScale A r qG gr) (hs2 : Upper A r s2 σ) (hkk : Upper A r kk k) (hP : Upper A r P pg)
       (hGq : UpperSum A r Gq gs)
       (hn : Nonneg q1.1 ∧ Nonneg (chq q1 0) ∧ Nonneg (chq q1 1) ∧ Nonneg (chq q1 2) ∧ Nonneg qmu ∧ Nonneg qG ∧
@@ -532,7 +535,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
   | residual {op : OpInfo} {ctx : Ctx} {q1 q2 : ChangeQ} {rest : List ChangeQ} {qz : ChangeQ} {k d : Exp}
       {ods : Fin 3 → List Exp} {kk : ℝ → ℝ} {D : Fin 3 → ℝ → ℝ} (hk : op.kind = "residual")
       (hn : op.normalized = false) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hsg : ∀ c, sumGains d (chHow ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
       (hkk : Upper A r kk k) (hD : ∀ c, UpperSum A r (D c) (ods c))
       (h0 : Nonneg kk ∧ ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
       (hid : ∀ c (N : ℝ), 1 ≤ N → chq qz c N ≤ K * (chq q1 c N + kk N * D c N * chq q2 c N)) :
@@ -540,7 +543,7 @@ inductive DeltaHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option 
   | residualNormalized {op : OpInfo} {σs : Exp} {mu gr : Option Exp} {ctx : Ctx} {q1 q2 : ChangeQ} {qz : ChangeQ}
       {k d : Exp} {ods : Fin 3 → List Exp} {kk qa qmu : ℝ → ℝ} {D : Fin 3 → ℝ → ℝ} (hk : op.kind = "residual")
       (hn : op.normalized = true) (hf : ctx.factor = some k) (hd : op.depth = some d)
-      (hsg : ∀ c, sumGains d (chHow ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+      (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
       (hmu : OptScale A r qmu mu) (hkk : Upper A r kk k) (hqa : Upper A r qa σs) (hD : ∀ c, UpperSum A r (D c) (ods c))
       (h0 : Nonneg kk ∧ Nonneg qa ∧ Nonneg qmu ∧ Nonneg q1.1 ∧ Nonneg q2.1 ∧
         ∀ c, Nonneg (D c) ∧ Nonneg (chq q1 c) ∧ Nonneg (chq q2 c)) (K : ℝ)
@@ -591,7 +594,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     cases hvs with | cons h1 hvs => cases hvs with | cons h2 _ =>
     simp only [List.map_cons] at h
     rw [chParam_none] at h
-    exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _ (chHow_spec ctx c) _
+    exact delta_residual_sound op hk hn { ctx with channel := chName c } _ _ one hf hd _ (chHow_spec op ctx c) _
       (hsg c) _ _ _ _ _ _ s ts s' h _ _ _ _ _ (h1.ch c) (h2.ch c) hkk (hD c)
       ⟨(h0.2 c).2.1, (h0.2 c).2.2, h0.1, (h0.2 c).1⟩ K (hid c)
   | residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 K hid =>
@@ -601,7 +604,7 @@ theorem deltaHyp_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option ParamSc
     simp only [List.map_cons, List.map_nil] at h
     rw [chParam_some] at h
     obtain ⟨n1, n2, n3, n4, n5, n6⟩ := h0
-    exact delta_residual_normalized_sound op hk hn { ctx with channel := chName c } _ _ _ hf hd _ (chHow_spec ctx c) _
+    exact delta_residual_normalized_sound op hk hn { ctx with channel := chName c } _ _ _ hf hd _ (chHow_spec op ctx c) _
       (hsg c) _ _ _ _ _ _ _ s ts s' h _ _ _ _ _ (muQ _ c) _ _ _ (h1.ch c) (h2.ch c) h1.fwd h2.fwd
       (muQ_scale' hmu c) hkk hqa (hD c)
       ⟨(n6 c).2.1, (n6 c).2.2, n4, n5, muQ_nonneg n3 c, n1, n2, (n6 c).1⟩ K (hid c)

@@ -13,7 +13,8 @@ material"):
   batch_limit, adam_batch, muon_batch, adam_relu, norm_limit, residual_limit, attention_limit, stable_degree,
   training_noatom, rates_pair, erf_bridge; round 5: trained_deep, trained_attention, prenorm_limit, attention_heads; round 6 (cloud wave 1): new areas
   AdamPositions and TrainedStack, new claims in PreNormLimit, TrainedDeep, TrainedAttention, AttentionLimit, AdamBatch, MuonBatch,
-  Coefficients;
+  Coefficients; wave 2 (T8-T12, 2026-10-04/05): new areas Blocks and StepConstants, new claims in TrainedRules (the propagation
+  split) and a reworked Solver uniqueness certificate;
   registry in `claims/__init__.py`);
 - the rules compute from it;
 - the Lean statements are generated from it (`python -m tensor_engine.claims --write` writes
@@ -190,6 +191,35 @@ Levels, after a sidechat's estimate; the first three level-2 claims took an agen
 - [x] Newton–Schulz: the executed `orthogonalise` maps singular values exactly by the quintic (`newton_schulz_spectral`); after ≥ 5 steps they lie in [0.68, 1.21] for t ≥ 0.0028 (`newton_schulz_band`) — NOT unit; differential test ≤ 4.5e-15 (or: a bound on the singular
   values after 5 steps) — ties `orthogonalise` to the Orthogonal transform
 
+## L2 — first-step coefficients (wave 2, T11: `claims/step_constants.py`, `Primitive.first_step`, `Transform.first_step`, `step_constants.py`)
+New area `StepConstants` (`Proofs/StepConstants.lean`, `Proofs/StepConstants/{Gain,Expect,Chi,ChiMean,Coherent,Softmax,Wishart}.lean`, `Generated` /
+`Axioms/StepConstants.lean`); 8 claims, axioms propext / Classical.choice / Quot.sound only. The engine's `step_constants` functions read them.
+- [x] Gaussian atoms: E abs S = sqrt(2/pi) sqrt v, E S^2 = v, E S sign S, sign^2 = 1 a.s. (`step_gaussian_atoms`; `sign_mean` reads it)
+- [x] Exact first-order gain and step size of SGD / sign / Muon for a rank-one gradient, over the executed `Ops.orthogonalise` (`step_first_order_gain`); p^5(1) in [0.69643, 0.69644] by exact rational arithmetic
+- [x] Expected gains of Gaussian backward signals: E abs G_ij, E G_ij^2, E ||G||_1, E ||G||_F^2 (`step_gain_gaussian`; `expected_l1` reads it)
+- [x] The sign step's function-space law from the Jacobian side, exact mean and second moment (`step_function_space_sign`; `sign_function_space` reads it)
+- [x] The coherent function-space second moment of a step summed over K uses: second moment given the loss gradient, at least the independent part, per-term bound, the Jacobian-gradient covariance (`step_function_space_coherent`, `Coherent.lean`: `coherent_second_moment`, `coherent_second_moment_ge`, `coherent_term_le`, `jacobian_gradient_covariance`; `shared_factor` reads it)
+- [x] The exact norm mean E ||x|| = |sigma| sqrt 2 Gamma((K+1)/2)/Gamma(K/2) for K >= 1 iid N(0, sigma^2) (`step_norm_mean`, `StepConstants.norm_mean_exact`, `ChiMean.lean`: product density, Mathlib's polar integration), with the Jensen upper and fourth-moment lower bounds as conjuncts; `chi_mean` is exact for integer K
+- [x] Softmax backward second moment on the executed `Ops.causalSoftmaxBackRow` (`softmax_backward_second_moment`; `Softmax.claims` names it)
+- [x] The readout's anisotropy (`readout_coherence`, `Wishart.lean`: `isserlis_four`, `quad_second`, `bilinear_second`, `wishart_moments`): E tr(W^T A W) = n tr A and E tr((W^T A W)^2) = n (n + 1) tr(A^2) + n tr(A)^2 for a Gaussian W and fixed symmetric A; `wishart_inv_width` and `logit_moment` read it
+- [x] The rank-capped Muon bracket (T3's `muon_rank_cap`) is read by the engine (`muon_rank_cap_range`) and checked against the engine's model and the measured step size
+- [ ] The partial divergence of spectral maps (Daleckii-Krein, `spectral_divergence`) and its Stein use (`stein_shared`): checked against autograd of the executed quintic (1e-14) and finite differences of a power map, not in Lean
+- [ ] The population part of the loss gradient (`_loss_stat`, `population_gradient`): derived, measured, not in Lean
+- [ ] The Gamma-matched root for heavy-tailed entries, the scale-mixture kurtosis rule, Muon's spectrum for K > 1 uses, the cross-use factors (`pair_correlation`, `action_ratio`, the block algebra of `use_kernels`, `ParamStep.coupling`): derived and validated, not proved
+- [ ] First-step rules and claims for the 11 excluded primitive kinds and the 4 excluded transform cases (todo P0.7.6; reasons in `first_step_excluded`)
+- [ ] The invariance sweep (`Primitive.invariance`, `onset.invariant_params`): the softmax shift invariance is tested against autograd; a Lean statement (a loss invariant to a key shift has gradient 0 there) is not written
+Statement review (what each says; what it does not):
+- `step_gaussian_atoms`: closed forms of Gaussian integrals only; real gradient entries are heavy-tailed (E abs / sqrt(E sq) < sqrt(2/pi)), so the sign constant over-estimates there and the engine corrects through the Gamma-matched roots, which are NOT part of the claim.
+- `step_first_order_gain`: the executed ops for a rank-one gradient (ONE use). A weight used at K positions has a gradient of rank up to K: not covered (Muon's response for K > 1 reads a Gaussian-ensemble spectrum, unproved; `muon_rank_cap` brackets the step size). It is the first-order LOSS decrease, not "the function-space step" (reworded).
+- `step_gain_gaussian`: the engine's model of a summed gradient with backward signals independent over positions (fails for repeated tokens, attention averaging, backward correlation: `effective_uses` = tr(Gamma S) replaces K outside the claim) and Gaussian given the forward (fails after step 1).
+- `step_function_space_sign`: iid Gaussian Jacobian entries; in a real network the Jacobian is correlated across uses, so this is a lower bound, completed by `step_function_space_coherent`.
+- `step_function_space_coherent`: the T3 Gaussian positions model with the stated cross-use covariance; it fails when the engine's S, Gamma, M, share (computed from the primitives' rules, not proved) are not the true cross-use covariance, for steps that are not sign steps (spectral steps use `ParamStep.coupling`), and past step 1.
+- `step_norm_mean`: iid Gaussian inputs (fails for gelu outputs and heavy tails); the upgrade from the bracket to the exact value is the only change in strength.
+- `softmax_backward_second_moment`: P deterministic, dP pairwise uncorrelated with equal variance (true at init when values are independent, false once trained values correlate).
+- `readout_coherence`: Gaussian, independent entries, A fixed; true in the TP init, false after training (W and A correlate). The engine uses the ratio of the two expectations, not the expectation of the ratio (exact as dimensions grow, not at d 64: a stated approximation), and composes maps as independent.
+- `muon_rank_cap`: a bracket of +-40% on the op, not a point estimate.
+- `step_constants` itself is tests, not a theorem: validated against `measure_first_step` and the TP limit.
+
 ## L2 — schedules and lr-free (`sde.py`, `torch_optim.py`)
 - [x] momentum_walk closed form: Σ_ij β^|i-j| = tτ − 2β(1−β^t)/(1−β)² (exact; checked against the executed formula, a closed form with no coefficient to route)
 - [x] polynomial averaging: weights (r+1)(s)_r/(T)_{r+1} exactly for natural r; sum 1, nonnegative (checked against the executed `_anytime_update`)
@@ -279,6 +309,30 @@ Not done:
   `rejects_lex_dual`). Python still rejects the same controls for every derivation when it renders a file. The
   `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `envelopes_exact`, `unique`,
   `*_identity_holds`) are unchanged. Generator: `python -m tensor_engine.claims.solver_certificates --write`.
+
+- [x] Wave 2 (T8, 2026-10-04): uniqueness over the rows PLUS the stated desiderata (`Uniqueness` with `lex`, `Solver.uniqueOk`,
+  `Uniqueness.Sound`). The feasible set S is the union an enforced solve makes (the rows and, for each desideratum, a disjunction of
+  alternatives): `lexMaxS_of_lexOk` (x* is the lexicographic maximum over S in the engine's order, by one proof tree per objective,
+  with case-split proofs where the union branches; replaces the per-step dual multipliers, which survive only for solves the rows
+  alone certify, `Certificate.branched`), `pivots_first` (any order listing the pivots first in the engine's relative order and then
+  every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
+  the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
+  in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
+  `Solver.<Name>.lex_max` / `.envelopes_exact` (both over S) / `.unique` (11 derivations, 51 solves, `decide +kernel`; the new one is
+  `PrenormTanhHalfSgd`, an enforced solve with imposed alpha = 1/2 under SGD); `envelope_certificate_identity_holds` restated over
+  `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
+  `rejects_branched_without_the_split`, `rejects_wrong_lex_fixing`, `rejects_missing_lex`, `rejects_non_maximum`.
+  What this says: x* is the lexicographic maximum over S (S relaxes the exact desiderata through auxiliary variables but contains the
+  exact set; a witness is a point of S and `Tradeoff.exact` says whether it is exact); every certified solve is order independent
+  up to a gauge (0 choices, 58 gauge directions). Statement review: the headline theorems bound the engine's LP (captured rows), not
+  the executed network; the symmetry of a gauge direction is an LP symmetry up to `Frozen` rows, and that it is a symmetry of the
+  derivation's tensors is checked by `solve.evaluate` in Python (`uniqueness.symmetry_problems`), not Lean; the orbit conjunct is
+  one-sided (moving the pivots down only) and is NOT a quotient claim; the all-orders claim "every order's lexicographic maximum lies on
+  the orbit" is not proved and its two-sided form is false for the lexicographic order (`test_the_gauge_orbit_is_one_sided_not_a_product`);
+  the case-split proof is exercised by a synthetic union and Lean's control, since no real enforced solve branched; the fixed-point
+  iteration over `known` scales is not covered.
+- Still open: the quotient claim (needs the Pareto frontier of S); symmetry of the derivation's tensors in Lean (a rule-level homogeneity
+  theorem per primitive); a real branched enforcement. Todo P0.7.5 follow-ups.
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
@@ -975,6 +1029,69 @@ T5 (LoRA and pretrained graphs; the two rule-level items are under Rule-level ve
 - [ ] The orders the engine claims for the adapter stack from step 2 (not step 1) are an engine property the Lean statements do not carry (`first_steps` in
   `provenance.py` handles exact zeros only).
 
+## Rules and limits — wave 2, T9 (2026-10-04): the propagation split, tied residuals, copy sums (`claims/trained_rules.py`, `Rules/`)
+Lean: only propext / Classical.choice / Quot.sound; `lake build` of the T9 branch completed with no `sorry`.
+- [x] The propagation split (`propagation_split`, `Proofs/TrainedRules/Split.lean`, `SplitWitness.lean`; the rest in `Proofs/TrainedRules/` and `Proofs/RuleCheck/`): finite width, any p x m Gaussian Z, a change b + e with b ANY dependence on Z and e independent of Z:
+  E[1_E ms(k Z (b + e))] <= 128 k^2 (m + m^2/p) E ms(b) + 2 k^2 m E ms(e) on the operator-norm event E, whose probability is >= 1 - (9 e^-8)^(m+p). `propagation_split_scaling`: within the constant 130 of the max of the coherent and CLT terms (share <= 0).
+  `propagation_split_nonvacuous`: a witness b = k Z^T 1, e Gaussian, both nonzero, Z not independent of b. `trained_propagation_gain`: the model's `propagationGain fi fo s` >= fi/2, >= fi - fo/2 + t when s = some t, = fi/2 for no share.
+  The node theorem `nodeHyp_linear_split` (`nodeHyp_linear_trained` with the split in place of the operator-norm bound on the whole change; share 0, B = dx, Ee = 0 is that theorem), `EQ_linRV_split_le`, `upper_split_gain`. The rule model's `propagationGain` takes the share; the differential test covers it (`pr` / `prd` keys, a share grid on `propagation_gain` queries, `weak_shares` and `init_grads` assumption sets, `two_heads` on the graph grid; 216 grid queries).
+- [x] Z-dot structure (`propagation_zdot`, `ZdotBound.lean`): for a NETSOR-T-plus program's limit, Sum_t (c*_tk)^2 <= E res_k^2 over the earlier uses t of the opposite class (Bessel), and c*_tk = 0 when res_k does not depend on xi_t (GIA). Square dimension classes only.
+- [x] The lower side and node instances (`SplitTight.lean`, `SplitNode.lean`, `SplitNodeB.lean`): `propagation_split_tight` (the gain is attained by b = k W^T v: E sum z^2 >= k^2 s^2 ((m + p - 1) E|b|^2 + p E|e|^2), from `transpose_reuse_mixed` and s^4 <= mu4);
+  `node_split_has_instances` (`nodeHyp_linear_split` on a concrete layer at the share N^-1/2: fan-in ceil(N) + 1, fan-out 1, Gaussian row of W0, nonzero independent input change truncated to the operator-norm event, B = 0, zero own update);
+  `node_split_has_instances_built` (the same layer with the input change the truncation of B + Ee, B_j = N^-1/2 Z_j built through W0^T and nonzero, Ee independent Gaussians, `hshare` with qs = 2 N^-1).
+- [x] Tied residuals and copy sums (`Proofs/RuleCheck/ForwardTied.lean`, `Lower.lean`): the rule model's `depthTied`, `copyCommon`, `pickCopySum` / `copyCommonAt`, the `residualTied` constructors of `FwdHyp` / `LowHyp`, `chHow` over the op; `forward_residual_tied_sound` (with the requirements the rule records,
+  E[out^2] <= K (x0^2 + L^2 k^2 s^2) has the stream's scale: the coherent worst case, Cauchy-Schwarz K = 2 for ANY branch correlation), `forward_residual_tied_lower`, `backward_expand_sound` (the picked term by `copyCommonAt`); the differential test's `dt` / `cc` keys (graphs `deep_tied`, `deep_tied_modern`, `copy_sum_trainable`, `copy_sum_frozen`, with a wiring-bug test for each).
+- Not covered: the share's derivation (`provenance.derive_propagation`, an engine computation whose injected sweep is not in the Lean sweep model); the rectangular Z-dot (T10 proves the exact class-level adjoint identity, below; `propagation_zdot` is square); the built part of a TRAINED network's change (its size enters as the hypothesis `hshare`);
+  a node instance with a nontrivial training history of the layer's own update; Gaussian entries (the operator-norm tail); the tie derivation and `copy_common` (engine computations; the model reads the resolved assumptions `depthTied` / `copyCommon`); the tied weight's gradient gain `solve._tied_gradient_gains` (a parameter-gradient rule outside the rule model);
+  the delta of a tied residual is covered per op and per channel (`chHow`), not a tied instance of the whole-graph theorems.
+Statement review (what each says; tied to the shipped code by; what it does not say):
+- `propagation_split`: the finite-width bound for any b in L^2 and e in L^2 independent of Z on `OpEv Z`, plus the probability of its complement; tied to `Ops.linear` and `Ops.meanSquare`, its exponent terms are what `rules.propagation_gain` reads (`PROPAGATION_SPLIT.exponent`, checked by `test_claims_trained_rules`). Does not say: the size of b (a hypothesis), that a trained network's change splits this way, non-Gaussian entries.
+- `propagation_split_scaling` is a fixed-N statement within 130 of the two terms, share <= 0; `propagation_split_nonvacuous` gives a real space (`SIdx`, iid Gaussian coordinates) but not a witness at a share < 0 inside a network (that is the node instances).
+- `propagation_split_tight`: v is fixed and independent of W (the gradient-independence approximation of `transpose_reuse_mixed`), not a trained network's built part; s^4 <= mu4 holds for any law.
+- `node_split_has_instances(_built)`: the hypotheses of `nodeHyp_linear_split` are met by a concrete layer; both have a trivial history of the layer's own update, and the built part is the canonical one (N^-1/2 of the row of W0), with the instance's constant qs = 2 N^-1 rather than the model's share exactly (the theorem needs only qs <= C N^-1).
+- `forward_residual_tied_sound`: the identity E[out^2] <= K(...) is a hypothesis (Cauchy-Schwarz gives it); that the layers' inputs are near-identical is not claimed (that is why the aligned reading is chosen and stated).
+- `trained_propagation_gain`: about the model's `propagationGain` (differentially tested against `rules.propagation_gain`); it does not say which share s is right for a use.
+
+## L4 — wave 2, T10 (2026-10-04/05): the master theorem with dimension classes and per-head blocks (`claims/blocks.py`; `Proofs/Blocks.lean`, `Proofs/Blocks/*.lean`)
+New area `Blocks` (40 claims, 50 Lean files, ~17,600 lines; `Generated` / `Axioms/Blocks.lean`; tests `tests/test_claims_blocks.py`); axioms propext / Classical.choice / Quot.sound only. A block program has width m and a fixed block size per vector; matrices are dense (m dO) x (m dI); nonlinearities act per block.
+- [x] Block programs and the exact embedding into the square NETSOR-transpose-plus program (`block_embedding_exact`, `Blocks/Defs.lean`, `Embed.lean`).
+- [x] Exact resampling law, master theorem, moments, moment-free master theorem (`block_resample_law`, `block_master_theorem`, `block_moments`, `block_master_free`; `PL.lean`, `Meas.lean`, `Law.lean`, `Block.lean`).
+- [x] Square case as the block-size-1 corollary (`block_square_case`, `Square.lean`); Stein form (`block_zdot_stein`); the ratio-correct Z-dot witness, expansion d (`block_zdot_ratio`, `Witness.lean`).
+- [x] Class-level Z-dot: exact adjoint identity for any block program, its limit form, the activation-expansion closed form d E[act'], the tie to `transpose_reuse_mean` (`block_class_zdot`, `block_class_zdot_expansion`; `ClassZdot.lean`, `ClassExp.lean`).
+- [x] Per-head attention (MHA, GQA), its backward pass, MoE experts as block programs (`block_attention_heads`, `block_attention_backward`, `block_moe_experts`; `PLx.lean`, `Attention.lean`, `Heads.lean`, `Backward.lean`, `Moe.lean`); the nondegenerate attention witness (`block_attention_witness`, `Iid.lean`, `AttnWitness.lean`).
+- [x] Multi-query attention: conditional LLN, random limit, no deterministic limit (`block_mqa_conditional_limit`, `CondLLN.lean`, `FixedKV.lean`); MQA with G key heads (`block_mqa_key_groups`, `MqaG.lean`); GQA witnesses for any group size (`block_gqa_witness`, `block_gqa_groups`, `GqaWit.lean`, `GqaG.lean`).
+- [x] Trained fixed-head_dim limit: statistics that read moments (`block_master_stat`, `Stat.lean`), the moment-free training base program, the state recursion, the nondegenerate witness (`block_train_limit`, `block_train_witness`; `Train.lean`, `TrainWit.lean`); executed-run equality (`block_train_exec`, `TrainExec.lean`), gradient correctness of the executed SGD steps (`block_train_grad`, `HeadGrad.lean`, `TrainGrad.lean`), one step with every parameter trained (`block_train_all_one`, `TrainAll.lean`, `TrainAllExec.lean`), witness with computed limit loss gradient and moving attention weights (`TrainWit2.lean`).
+- [x] Random-stream attention: S = 2 (`block_random_stream`, `RandStream.lean`); any S, any (also singular) kernel, values (`block_random_stream_general`, `block_random_kernel`; `GaussRows.lean`, `CondGauss.lean`, `RandGen.lean`); the output projection with Levy continuity of Gaussians (`block_random_out`, `RandOut.lean`).
+- [x] MoE softmax gates over a fixed number of experts per block and moment-normalised gates (`block_moe_group_softmax`, `block_moe_normalised_gate`; `MoeGroup.lean`).
+- [x] Piecewise block nonlinearities and top-k MoE: the piecewise master theorem lifted through the block embedding with a block-level no-atom hypothesis (`block_master_piecewise`, `PwBlock.lean`); single-use programs (rank stable, diagonal limit row map, no ties; `block_single_use`, `SingleUse.lean`); top-k selection and gates as piecewise expressions (`block_topk_gates`, `TopK.lean`); the top-k MoE layer with every hypothesis discharged and its witness (`block_moe_topk`, `block_moe_topk_witness`, `MoeTopK.lean`); the shared router (`block_moe_shared_router`, `MoeShared.lean`); the growing-expert witness (`block_moe_expert_witness`, `MoeWit.lean`); piecewise statistics with moment-dependent kinks (`block_master_stat_piecewise`, `StatPw.lean`).
+- [x] One SGD step of the top-k MoE layer: block-local limit with the step-1 no-tie lemma proved (`block_moe_train_step`, `TopKExpr.lean`, `MoeTrain.lean`, `MoeTrainTie.lean`), executed-run equality and executed limits (`block_moe_train_exec`, `MoeTrainExec.lean`), gradient correctness at tie-free weights and almost surely (`block_moe_train_grad`, `MoeTrainGrad.lean`, `MoeTrainAE.lean`).
+- [ ] Next (todo P0.7.2): T >= 2 steps with a trained stream / readout (rank stability of the training program, or a hypercontractive L^p bound for W delta), MoE training beyond one step and a trained MoE witness, top-k over a growing number of experts, a closed-form class-level recursion, unbounded random-stream statistics, irrational ratios.
+Statement review (executed = the dense network run with `Ops.linear` / `Ops.linearT` / `Ops.contract` / `Ops.causalSoftmax` / ..., Gaussian weights at init; embedded = the square program of `Programs.GenX`):
+- Identities (`block_embedding_exact`, `block_train_exec`, `block_train_grad`, `block_class_zdot`, `block_moe_train_exec`): hold at every width and weight value; they are not limit statements. `block_train_exec`: the executed network is a frozen-stream, readout r = 1, SGD lr eta n run on Q, K, V, O (muP gauge). `block_moe_train_exec` is the step with the selection held fixed in the backward, as torch's autograd; `block_moe_train_grad` is a directional (Gateaux) derivative at tie-free weights with act differentiable at the pre-activations, almost surely, at the initial weights only.
+- Limit statements (`block_master_theorem`, `block_master_free`, `block_moments`, `block_attention_heads`, `block_attention_backward`, `block_train_limit`, `block_train_all_one`, the random-stream and MoE theorems): convergence in probability for Gaussian weights, no rate. Hypotheses that can fail: BlockPL (division by a moment, top-k and discontinuities need the piecewise route); rank stability of the embedded program with moments (vacuous without zero pivots, implied without moment-dependent inputs); `block_master_free` needs inputs that do not read moments; the limit is defined through the embedded row map, not a class-level recursion; the init theorems say nothing about the weights after training. `block_train_all_one` needs distinct tokens and exactly one step; `block_train_limit` freezes the stream and readout.
+- Witnesses (`block_zdot_ratio`, `block_attention_witness`, `block_mqa_conditional_limit`, `block_gqa_*`, `block_train_witness`, `block_moe_*_witness`): the Z-dot witness has a nonzero limit d with Chebyshev bound 2d/(eps^2 m), nontrivial from m ~ 2d/eps^2; the attention witnesses use deterministic orthogonal inputs and two positions (the stream is not random there), tau != 0 (exactly 0 at tau = 0), and rows exactly iid at every m; the MQA witness shows the limit is random (continuous conditional limit, 0 at K = 0, positive at K_0 = e_0); the trained witness has probe points with explicit nonzero values; the top-k witness shows a strict (0, 1) frequency, the exact value k/N is numerical only; no Lean witness exists for the all-trained program, for the trained MoE statistics (f1's limit is 0.17 numerically) or for the shared router's d -> infinity regime.
+- Prose limits: `block_attention_backward` has no separate computation that its own Z-dot contribution is nonzero (nondegeneracy by the general theorem plus Monte Carlo: the gradient energy's spread shrinks like 1/sqrt(m), 0.79 -> 0.086 for m = 8 -> 512); `block_moe_experts` and `block_moe_group_softmax` have Monte Carlo evidence only for a nonzero limit; `block_moe_train_step` needs an activation with a Lebesgue-null zero set; GQA witnesses read the key matrix as a submatrix of a square W_K and cover two-head statistics; MQA is bounded statistics and contiguous equal groups, with the spread Var(h)/G tested not proved; `block_random_*` are bounded statistics with `K_o` a master-theorem moment, not a closed form; test functions of two different block positions are not block statistics.
+
+## Tensor Programs limit calculator (wave 2, T12; not formalized)
+No Lean was written or changed. Not started: "TP limit of each primitive (`Primitive.limit`): numerical value checks only (`tests/test_tp_primitives.py`, `test_tp_parity.py`)". Statements worth proving:
+- the top-k limit (lexicographic order of the score series);
+- the odd / even backward sum (`Tape._summed`: base x mean for an even order, sqrt(n) x rms for an odd one; the LLN case is `BROADCAST_BACKWARD_SUM`);
+- the self-normalised bound behind `nulltest.threshold` (P(|sum| >= t sqrt(sum of squares)) <= 2 exp(-t^2/2) for symmetric independent terms; the epoch spending: levels alpha / 2^(k+1) sum to alpha);
+- the SGD peak rule (a gradient-linear step is bounded by the largest gradient over the run; the init-scale gradient of a normaliser's input exceeds the trained one by the ratio of the activation scales);
+- class A's first-block fact is a finite identity: for identical copies x_s = x and a mix feeding a norm (g . y = 0 for y = mix / |mix|), (sum_s A_s) <g, x> = 0, and a doubly-stochastic mixing of identical streams does not depend on the mixing; the engine derives it structurally (`onset.first_block_null`, `Primitive.invariance`), so it could join the `mix` / `hyper_residual` claims;
+- the attention-probability dropout rule composes `DROPOUT_NOISE`, the attend's sum over keys and `SPREAD_ATTENTION`; its exact finite-size identity (variance rho^2 sum_k p_k^2 |v_k|^2) is a one-line claim for `claims/elementwise.py`;
+- `Gain.run` aligned by dim (`primitives/gain.aligned`): `Ops.gainMul` states x_i * w_i elementwise, which the aligned layout realises; `primcheck` could include a leading-dim gain case.
+
+## Engine findings (wave 2)
+Recorded in `docs/findings.md`; each traceable to the claim or test that found it.
+19. (T9, updates finding 7) The default 'spectral' reading was the share-0 case of a derived quantity: a readout is the loss's only consumer of its input, so the whole change of its input is built through its own transpose; tied heads, shared QK and GQA's K / V derive the same share 0 (they are the largest consumers of what they read). `delta_propagation` is gone
+   (`propagation_split`, `trained_propagation_gain`, the differential test's `pr` keys). The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
+20. (T9, updates findings 8 and 14) Tied blocks are derived per stream (`Assumptions.depth_tied`: coherent forward bound, aligned propagated and rotated channels, tied-gradient gain L); the global `prop_depth_alignment` is explicit-only again. Measured: the tied stream is coherent at branch L^-1 (response and forward sum flat, tied gradient L^0.90) and between the readings at
+   L^-1/2 (gradient L^0.38 .. 0.71): the near-identical-inputs reading is stated (`Derivation.stated`: depth-tied blocks), not derived (`forward_residual_tied_sound`).
+21. (T9) A sum over copies (`expand`) is coherent only where a common part is built (a trainable weight on or after the copies' consumers); the first drafts' claim that the training-scale reading overstates the shared gradient by r^1/2 is corrected (`backward_expand_sound`, `copyCommonAt`). The Tensor Programs limit's apparent contradiction on GQA was a limit bug, fixed in T12.
+22. (T8) The solver's priority order was standing in for two desiderata (hidden tensors Theta(1) where a saturating op reads them; blocks not lazy). They are constraints now (`lexMaxS_of_lexOk`); alpha = 1 follows from non-laziness given the stated depth alignment (coherent own updates), alpha = 1/2 given incoherent ones. An upper bound that is not attained cannot support a desideratum: `Claim.unattained` marks `SINKHORN_STEP_DERIVATIVE`.
+23. (T10) At fixed head_dim with a fixed number of key-value heads (MQA, GQA with a fixed group count) the init-time head average has no deterministic limit (`mqa_no_deterministic_limit`, `block_mqa_key_groups`): validation of head-averaged statistics there fluctuates by Theta(1) across seeds. The unit-scaling attention constants (`attend_moments`) do not assume uniform attention; they are off by O(1/head_dim) at fixed head_dim.
+
 ## Engine findings (round 3)
 Recorded in `docs/findings.md`; listed here so each is traceable to the claim that found it.
 1. The softmax backward / delta reading (−keys) assumes spread attention (K_eff ~ K); it under-estimates for
@@ -1049,3 +1166,6 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    exponent violation). The engine's value-independence reading (`value_independence` = 1) needs distinct tokens: repeated
    tokens (Θ(1) vocabulary, T → ∞) make the attention output Θ(ms v) instead of ms v / T (an assumption already exposed as
    `value_independence`; now measured).
+
+
+PR #4 review scope corrections (2026-10-06): depth-tied TP execution is tested numerically (`test_depth_tied_stack_finite_width_converges_to_limit`: a three-layer shared-weight stack, SGD, width ratio 32, three seeds, one-step feature/logit changes within 10% of the limit), but first-step constants reject joint depth ties. Fading-width dropout has no supported TP series limit. The null-test exponential bound covers independent symmetric null terms only; Stein-zero integrands require additional theory. Probe-assisted step constants are validation diagnostics; unprobed group constants are the theory path. Desiderata certificates do not establish priority or minimum-violation optimization.

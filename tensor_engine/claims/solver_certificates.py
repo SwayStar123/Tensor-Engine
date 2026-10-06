@@ -14,12 +14,18 @@ the solution. It does not rebuild the LPs itself, so the certificate is about ex
 `verify` checks a certificate in exact `Fraction` arithmetic, the same check as Lean's `Solver.check`
 (formal/TensorEngine/Proofs/Solver/Check.lean). `envelope_rules` / `verify_envelope` (claim
 `envelope_certificate`): every mu / alpha rule `derive` reports as an `Envelope` reproduces the certified optimum
-of its variable at every solve (as Lean's `Solver.envelopeOk`). `certify_uniqueness` / `verify_uniqueness` (claim
-`uniqueness_certificate`, analysis in `tensor_engine/uniqueness.py`): which objectives the constraints determine
-(duals with only the pins fixed), which the priority order decides (an alternative point beating x*, a recession
-direction if unbounded alone) and bounds on every reported quantity over the lexicographic optimal face, checked as
-Lean's `Solver.uniqueOk`. `render_lean_file` renders the certificates, envelope rules and uniqueness data of one
-derivation; the kernel evaluates the checkers on them (`decide +kernel`, no extra axiom). The checker's own negative
+of its variable at every solve (as Lean's `Solver.envelopeOk`). The uniqueness certificate (claim
+`uniqueness_certificate`, analysis in `tensor_engine/uniqueness.py`, checked as Lean's `Solver.uniqueOk`) says that the
+solve is order independent up to gauge: proof trees (dual multipliers at the leaves, Farkas certificates at empty
+cases, case splits over a desideratum's alternatives) that bound each objective by x* with only the pins and a minimal
+set of pivots fixed, the symmetry directions that move each pivot (the gauge), the witnesses of any choices (trade-offs
+the constraints do not decide), and bounds on every reported quantity over the lexicographic optimal face. A solve's
+`desiderata` (nondegenerate reads, non-lazy tensors: disjunctions) enter as rows with their alternatives, relaxed by the
+level x* is held to when the desideratum is forced to fail (`Certificate.levels`). `render_lean_file` renders the
+certificates, envelope rules and uniqueness data of one
+derivation; the kernel evaluates the checkers on them (`decide +kernel`, no extra axiom). The solve certified is the one
+`derive` returned: where it enforced the desiderata, the point is the maximum over the union they make
+(`LexSolve.enforced`; `Certificate.branched` when the rows alone do not certify it), proved by the `lex` bounds. The checker's own negative
 controls are in Check.lean (rejected in Python for each derivation by `_uniqueness_controls`).
 
 This module is general: it certifies whatever derivation it is given. Which derivations are certified (the
@@ -39,11 +45,10 @@ from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
-import numpy as np
-from scipy.optimize import linprog
-
 from .. import solve
-from ..exponents import Envelope, Var
+from ..assumptions import DESIDERATA
+from ..exponents import Affine, Envelope, Mono, Var
+from ..lp import Polyhedron, Row
 
 CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Solver"
 DENOMINATOR = 1000      # rationalisation of HiGHS's floats, as `_solve_axis` does
@@ -59,6 +64,9 @@ class LexSolve:
     axis: str | dict
     pinned: dict[Var, Fraction]
     solution: dict[Var, Fraction]
+    desiderata: tuple = ()  # the `solve.Desideratum`s of the derivation's final solve (`capture` fills them in)
+    loss: tuple = ()        # names of the tensors the loss reads (`capture` fills them in)
+    enforced: bool = False  # solved over the union the desiderata make (`solve._enforce`), not over the rows alone
 
 
 @dataclass
@@ -71,6 +79,19 @@ class Certificate:
     pins: list[int]
     point: list[Fraction]
     steps: list[tuple[int, dict[int, Fraction]]]       # (target, dual multipliers by row)
+    # What else the solve's feasible set must satisfy (`solve.Desideratum`, with the single-alternative ones already
+    # rows): ``disjunctions`` lists the alternatives (rows) of each desideratum with several, x* satisfying one of
+    # each; ``levels`` the violation of each family x* is held to (0: the desideratum holds at x*; see `_levels`)
+    disjunctions: list[list[Row]] = field(default_factory=list)
+    levels: list[Fraction] = field(default_factory=list)
+    disjunction_whys: list[str] = field(default_factory=list)
+    # rows built from the previous solve's exact scales (`solve.Frozen`): a symmetry of the derivation moves them
+    frozen: list[int] = field(default_factory=list)
+    # the bound variables of the tensors the loss reads: a symmetry of the derivation does not move them (the loss would)
+    loss: list[int] = field(default_factory=list)
+    # x* is the lexicographic maximum over the union the desiderata make, not over the rows alone (`LexSolve.enforced`):
+    # the steps' multipliers are empty, and the maximality is proved over the union (`UniquenessCertificate.lex`)
+    branched: bool = False
 
     @property
     def order(self) -> list[int]:
@@ -84,20 +105,36 @@ def capture(run) -> list[LexSolve]:
     calls, state = [], {"final": False}
     solve_axis, solve_ = solve._solve_axis, solve._solve
 
-    def recording_axis(rows, variables, order, axis, pinned):
-        solution = solve_axis(rows, variables, order, axis, pinned)
+    def recording_axis(rows, variables, order, axis, pinned, desiderata=()):
+        solution = solve_axis(rows, variables, order, axis, pinned, desiderata)
         if state["final"]:
-            calls.append(LexSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution)))
+            calls.append(LexSolve(rows, list(variables), list(order), axis, dict(pinned), dict(solution),
+                                  tuple(desiderata), enforced=bool(desiderata)))
         return solution
 
     def recording_solve(*args, couplings=False, **kwargs):
         state["final"] = couplings
         calls.clear()
-        return solve_(*args, couplings=couplings, **kwargs)
+        derivation = solve_(*args, couplings=couplings, **kwargs)
+        state["derivation"] = derivation
+        return derivation
 
     with mock.patch.object(solve, "_solve_axis", recording_axis), mock.patch.object(solve, "_solve", recording_solve):
         run()
-    return calls
+    # Each solve once, the last of its repeats. A solve with desiderata is `derive`'s attempt to do better than the order
+    # on an axis where it violated one: kept (`Derivation.enforced`) only if its point satisfied them exactly, and then it
+    # is what `derive` returns, so it is the one certified; a rejected attempt is followed by the order's own solve of the
+    # same problem, which replaces it.
+    seen: dict = {}
+    for call in calls:
+        axis = call.axis if isinstance(call.axis, str) else tuple(sorted(call.axis.items()))
+        seen[(axis, tuple(call.pinned.items()), tuple(call.order))] = call
+    final = state["derivation"].desiderata
+    loss = tuple(t.name for t in state["derivation"].graph.loss_inputs)
+    for call in seen.values():
+        call.desiderata = final        # the requirements the solve's feasible set must also satisfy
+        call.loss = loss
+    return list(seen.values())
 
 
 # ----- exact linear algebra --------------------------------------------------------------------------
@@ -139,23 +176,90 @@ def _rational(x: float) -> Fraction:
 
 # ----- building a certificate --------------------------------------------------------------------------
 
-def _exact_rows(call: LexSolve, index: dict[Var, int]) -> list[tuple[dict[int, Fraction], Fraction]]:
-    weights = {call.axis: Fraction(1)} if isinstance(call.axis, str) else call.axis
-    rows = []
-    for expr, _ in call.rows:
-        form = {index[v]: Fraction(c) for v, c in expr.coeffs}
-        rows.append((form, -sum(w * expr.const.get(a) for a, w in weights.items())))
-    return rows
+def _weights(call: LexSolve) -> dict:
+    return {call.axis: Fraction(1)} if isinstance(call.axis, str) else call.axis
 
 
-def _dense(rows, n):
-    a = np.zeros((len(rows), n))
-    b = np.zeros(len(rows))
-    for r, (form, bound) in enumerate(rows):
-        for i, c in form.items():
-            a[r, i] = float(c)
-        b[r] = float(bound)
-    return a, b
+def _row_of(expr: Affine, index: dict[Var, int], weights: dict, shift: Fraction = Fraction(0)) -> Row:
+    """``expr <= 0`` along ``weights`` as form . x <= bound (``shift``: the relaxation, expr + shift <= 0)."""
+    form = {index[v]: Fraction(c) for v, c in expr.coeffs}
+    return form, -sum(w * expr.const.get(a) for a, w in weights.items()) - shift
+
+
+def _exact_rows(call: LexSolve, index: dict[Var, int]) -> list[Row]:
+    weights = _weights(call)
+    return [_row_of(expr, index, weights) for expr, _ in call.rows]
+
+
+MAX_CASES = 500
+
+
+def _shift(call: LexSolve, level: Fraction) -> Mono:
+    """The constant that adds ``level`` to a row's weighted exponent along the solve's axis (or ray)."""
+    axis, weight = next((a, w) for a, w in _weights(call).items() if w > 0)
+    return Mono.from_dict({axis: level / weight})
+
+
+def _levels(call: LexSolve) -> list[Fraction]:
+    """The violation (<= 0 as a level: the exponent by which it may be missed) each desideratum is held to: the least
+    violation compatible with x*'s objectives, over the LP's bound variables. The certificate machinery, not the solver,
+    orders these diagnostic levels by family (`assumptions.DESIDERATA`), then graph order, each with the earlier ones
+    held to their levels. The solver enforces all requested desiderata together or retains the order solution.
+    All 0 where x* satisfies them; a forced violation (nothing stable avoids it) is a level below 0, for that
+    desideratum alone."""
+    order = sorted(range(len(call.desiderata)), key=lambda k: DESIDERATA.index(call.desiderata[k].family))
+    levels = [Fraction(0)] * len(call.desiderata)
+    fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
+    for step, k in enumerate(order):
+        slack = Var("slack", str(k))
+        held = [solve.Desideratum(d.family, tuple(alt + _shift(call, levels[j]) for alt in d.alternatives), d.why)
+                for j in order[:step] for d in [call.desiderata[j]]]
+        this = call.desiderata[k]
+        pending = held + [solve.Desideratum(this.family, tuple(alt + Affine.var(slack) for alt in this.alternatives),
+                                            this.why)]
+        caps = [(Affine.var(slack), "the violation is nonnegative")]
+        solution = solve._split(call.rows + caps, call.variables + [slack], [slack], call.axis, fixed, pending,
+                                [MAX_CASES])
+        levels[k] = solution[slack]
+    return levels
+
+
+def _desiderata_rows(call: LexSolve, index: dict[Var, int], levels: list[Fraction]):
+    """The solve's desiderata relaxed by their family's level: the single-alternative ones as rows (with their
+    reasons), the others as lists of alternative rows."""
+    weights = _weights(call)
+    plain, whys, disjunctions, reasons = [], [], [], []
+    for d, level in zip(call.desiderata, levels):
+        alts = [_row_of(alt, index, weights, level) for alt in d.alternatives]
+        if len(alts) == 1:
+            plain.append(alts[0])
+            whys.append(d.why)
+        else:
+            disjunctions.append(alts)
+            reasons.append(d.why)
+    return plain, whys, disjunctions, reasons
+
+
+def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions: list[list[Row]]) -> list[Row]:
+    """One alternative of each disjunction such that the rows with the fixed variables fixed and these alternatives
+    are feasible (depth-first): where x*'s bound variables can sit."""
+    poly = Polyhedron(rows, n)
+    chosen: list[Row] = []
+
+    def go(k: int) -> bool:
+        if k == len(disjunctions):
+            return True
+        for alt in disjunctions[k]:
+            if poly.maximize({}, fixed, chosen + [alt]).optimal:
+                chosen.append(alt)
+                if go(k + 1):
+                    return True
+                chosen.pop()
+        return False
+
+    if not go(0):
+        raise ValueError("no choice of alternatives of the desiderata is feasible at the engine's point")
+    return chosen
 
 
 def _feasible(rows, x) -> bool:
@@ -164,18 +268,16 @@ def _feasible(rows, x) -> bool:
 
 def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     """x* with the fixed values, the other (auxiliary) variables from a feasibility solve; exact."""
-    a, b = _dense(rows, n)
-    bounds = [(float(fixed[i]),) * 2 if i in fixed else (None, None) for i in range(n)]
     # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals)
-    c = np.array([0.0 if i in fixed else 1.0 for i in range(n)])
-    res = linprog(c, A_ub=a, b_ub=b, bounds=bounds, method="highs")
-    if res.status != 0:
-        raise ValueError(f"the engine's solution is infeasible for its own LP: {res.message}")
-    x = [fixed[i] if i in fixed else _rational(res.x[i]) for i in range(n)]
+    result = Polyhedron(rows, n).maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)
+    if not result.optimal:
+        raise ValueError(f"the engine's solution is infeasible for its own LP ({result.status})")
+    x = [fixed[i] if i in fixed else _rational(result.x[i]) for i in range(n)]
     if _feasible(rows, x):
         return x
     # rounding broke a row: recompute the free coordinates exactly from the rows tight at the float vertex
-    tight = [(form, bound) for (form, bound), slack in zip(rows, b - a @ res.x) if abs(slack) < TOL]
+    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items()) for form, bound in rows]
+    tight = [row for row, s in zip(rows, slack) if abs(s) < TOL]
     free = [i for i in range(n) if i not in fixed]
     eqs = [({i: c for i, c in form.items() if i not in fixed},
             bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)) for form, bound in tight]
@@ -188,29 +290,34 @@ def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
     return x
 
 
+def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction], form: dict[int, Fraction],
+               extra: list[Row] = ()) -> dict[int, Fraction] | None:
+    """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) such that sum_r y_r form_r - ``form`` vanishes
+    off the fixed variables: they bound the form over the rows with the fixed variables fixed. HiGHS's multipliers,
+    rationalised and, if rounding broke the identity, repaired by an exact solve on their support. None: the form is
+    unbounded above (or the rows infeasible)."""
+    rows = poly.rows + list(extra)
+    result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)
+    if not result.optimal:
+        return None
+    y = {r: _rational(m) for r, m in enumerate(result.dual) if m > TOL}
+    if _residual_of(rows, y, fixed, form) == {} and all(v >= 0 for v in y.values()):
+        return y
+    support = sorted(y)
+    equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, form.get(i, Fraction(0)))
+                 for i in range(poly.n) if i not in fixed]
+    sol = _solve_exact(equations, support)
+    if sol is None or any(v < 0 for v in sol.values()):
+        raise ValueError(f"could not repair the dual multipliers of {form}")
+    return {r: v for r, v in sol.items() if v != 0}
+
+
 def _dual(rows, n, fixed: dict[int, Fraction], target: int) -> dict[int, Fraction]:
     """Multipliers y >= 0 certifying max x_target, as HiGHS returns them (rationalised, repaired if needed)."""
-    a, b = _dense(rows, n)
-    bounds = [(float(fixed[i]),) * 2 if i in fixed else (None, None) for i in range(n)]
-    c = np.zeros(n)
-    c[target] = -1.0
-    res = linprog(c, A_ub=a, b_ub=b, bounds=bounds, method="highs")
-    if res.status != 0:
-        raise ValueError(f"step {target}: {res.message}")
-    y = {r: _rational(-m) for r, m in enumerate(res.ineqlin.marginals) if abs(m) > TOL}
-    if _residual(rows, y, fixed, target) == {} and all(v >= 0 for v in y.values()):
-        return y
-    # repair: solve sum_r y_r form_r = e_target exactly on the free coordinates, y supported where HiGHS's is
-    support = sorted(y)
-    eqs = []
-    for i in range(n):
-        if i in fixed:
-            continue
-        eqs.append(({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(int(i == target))))
-    sol = _solve_exact(eqs, support)
-    if sol is None or any(v < 0 for v in sol.values()):
-        raise ValueError(f"step {target}: could not repair the dual multipliers")
-    return {r: v for r, v in sol.items() if v != 0}
+    y = exact_dual(Polyhedron(rows, n), fixed, {target: Fraction(1)})
+    if y is None:
+        raise ValueError(f"step {target}: not bounded above")
+    return y
 
 
 def _combination(rows, dual) -> dict[int, Fraction]:
@@ -221,11 +328,17 @@ def _combination(rows, dual) -> dict[int, Fraction]:
     return out
 
 
+def _residual_of(rows, dual, fixed, form) -> dict[int, Fraction]:
+    """Coefficients of sum_r y_r form_r - ``form`` off the fixed variables that are not zero."""
+    out = _combination(rows, dual)
+    for i, c in form.items():
+        out[i] = out.get(i, Fraction(0)) - c
+    return {i: c for i, c in out.items() if c != 0 and i not in fixed}
+
+
 def _residual(rows, dual, fixed, target) -> dict[int, Fraction]:
     """Coefficients of sum_r y_r form_r - e_target off the fixed variables that are not zero."""
-    form = _combination(rows, dual)
-    form[target] = form.get(target, Fraction(0)) - 1
-    return {i: c for i, c in form.items() if c != 0 and i not in fixed}
+    return _residual_of(rows, dual, fixed, {target: Fraction(1)})
 
 
 def _name(v: Var) -> str:
@@ -235,17 +348,36 @@ def _name(v: Var) -> str:
 def certify(call: LexSolve, label: str) -> Certificate:
     index = {v: i for i, v in enumerate(call.variables)}
     n = len(call.variables)
-    rows = _exact_rows(call, index)
     pins = [index[v] for v in call.pinned if v in index]
     order = [index[v] for v in call.order if v not in call.pinned]
     fixed = {i: call.solution[call.variables[i]] for i in pins + order}
-    point = _complete_point(rows, n, fixed)
-    steps, prefix = [], {i: fixed[i] for i in pins}
+    levels = [Fraction(0)] * len(call.desiderata)
+    try:        # the usual case: x* satisfies every desideratum
+        plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
+        if not Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal:
+            raise ValueError("x* violates a desideratum that is a row")
+        _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
+    except ValueError:
+        levels = _levels(call)
+        plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
+    rows = _exact_rows(call, index) + plain
+    point = _complete_point(rows + _carriers(rows, n, fixed, disjunctions), n, fixed)
+    steps, prefix, branched = [], {i: fixed[i] for i in pins}, False
+    poly = Polyhedron(rows, n)
     for t in order:
-        steps.append((t, _dual(rows, n, prefix, t)))
+        y = None if branched else exact_dual(poly, prefix, {t: Fraction(1)})
+        if y is not None and _dual_value(rows, y, {t: Fraction(1)}, point) > point[t]:
+            y = None
+        if y is None:
+            if not call.enforced:
+                raise ValueError(f"step {call.variables[t]}: not bounded above")
+            branched = True               # the rows alone allow more: x* is the maximum over the union (`enforced`)
+        steps.append((t, {} if branched else y))
         prefix[t] = fixed[t]
-    return Certificate(label, [_name(v) for v in call.variables], [why for _, why in call.rows], rows, pins, point,
-                       steps)
+    frozen = [r for r, (_, why) in enumerate(call.rows) if isinstance(why, solve.Frozen)]
+    loss = [i for i, v in enumerate(call.variables) if v.owner in call.loss and v.kind not in ("sigma", "mu", "alpha")]
+    return Certificate(label, [_name(v) for v in call.variables], [str(why) for _, why in call.rows] + plain_whys, rows,
+                       pins, point, steps, disjunctions, levels, reasons, frozen, loss, branched)
 
 
 def verify(cert: Certificate) -> list[str]:
@@ -256,7 +388,7 @@ def verify(cert: Certificate) -> list[str]:
         if sum(c * x[i] for i, c in form.items()) > bound:
             problems.append(f"row {r} ({cert.whys[r]}) violated at x*")
     fixed = set(cert.pins)
-    for t, dual in cert.steps:
+    for t, dual in ([] if cert.branched else cert.steps):
         if any(y < 0 for y in dual.values()):
             problems.append(f"step {cert.names[t]}: negative multiplier")
         residual = _residual(cert.rows, dual, fixed, t)
@@ -290,45 +422,108 @@ def certified_values(call: LexSolve, cert: Certificate) -> dict[Var, Fraction]:
 
 # ----- uniqueness certificates ------------------------------------------------------------------------
 
+# A bound proof (as Lean's `Solver.Proof`): ("leaf", multipliers over the rows reached so far), ("empty", multipliers
+# showing the rows reached so far inconsistent with the fixing) or ("split", disjunction index, one proof per alternative
+# of that disjunction, each with the alternative's row added).
+Proof = tuple
+
+
+@dataclass
+class Bnd:
+    """Over the points of S (the rows and one alternative of each disjunction) that agree with x* on the pins and
+    ``extra``, ``form`` is at most its value at x* (Lean's `Solver.Bnd`)."""
+    form: dict[int, Fraction]
+    extra: list[int]
+    proof: Proof
+
+
+@dataclass
+class Gauge:
+    """A symmetry that lowers ``pivot`` (Lean's `Solver.Gauge`): a direction over the variables."""
+    pivot: int
+    dir: list[Fraction]
+
+
+@dataclass
+class TradeoffData:
+    """Lowering ``pivot`` lets ``partner`` rise: a point of S (Lean's `Solver.Tradeoff`)."""
+    pivot: int
+    partner: int
+    point: list[Fraction]
+
+
 @dataclass
 class UniquenessCertificate:
     """Exact data of one solve's uniqueness analysis (field meanings as in Lean's `Solver.Uniqueness`)."""
     label: str
-    lp: Certificate
-    independent: list[tuple[int, dict[int, Fraction]]]       # (target, duals with only the pins fixed)
-    witnesses: list[tuple[int, list[Fraction]]]              # (target, a feasible point beating x* on it)
-    rays: list[tuple[int, list[Fraction]]]                   # (target, a recession direction raising it)
+    lp: Certificate                                   # its ``disjunctions`` are the solve's desiderata
+    lex: list[Bnd]                                    # per objective k: bounded by x* given the pins and objectives 0..k-1
+    pivots: list[int]
+    bounds: list[Bnd]
+    gauge: list[Gauge]
+    tradeoffs: list[TradeoffData]
     face: list[tuple[dict[int, Fraction], dict[int, Fraction]]]    # (form, duals): an upper bound over the face
-    alone: dict[int, Fraction | None] = field(default_factory=dict)   # witnessed target -> maximum alone (documentation)
 
 
-def certify_uniqueness(call: LexSolve, cert: Certificate, label: str, analysis=None) -> UniquenessCertificate:
-    """The uniqueness data of ``call`` (whose LP certificate is ``cert``), from `uniqueness.analyse` (``analysis``:
-    its result, if already made)."""
-    from .. import uniqueness     # (it imports this module)
-    u = analysis or uniqueness.analyse(call, cert)
-    return UniquenessCertificate(label, cert, u.independent, u.witnesses, u.rays, u.face_bounds,
-                                 {t: tr.maximum for (t, _), tr in zip(u.witnesses, u.tradeoffs)})
-
-
-def _bound_problems(cert: Certificate, fixed: set[int], form: dict[int, Fraction], dual: dict[int, Fraction],
-                    what: str) -> list[str]:
-    """Problems with multipliers ``dual`` bounding ``form`` by its value at x* with ``fixed`` fixed (Lean's `boundOk`,
-    and `stepOk` for the form e_target)."""
+def _bound_problems(rows: list[Row], x: list[Fraction], fixed: set[int], form: dict[int, Fraction],
+                    dual: dict[int, Fraction], what: str) -> list[str]:
+    """Problems with multipliers ``dual`` over ``rows`` bounding ``form`` by its value at ``x`` with ``fixed`` fixed
+    (Lean's `boundOk`, and `stepOk` for the form e_target)."""
     problems = []
     if any(y < 0 for y in dual.values()):
         problems.append(f"{what}: negative multiplier")
-    combination = _combination(cert.rows, dual)
+    combination = _combination(rows, dual)
     for i, c in form.items():
         combination[i] = combination.get(i, Fraction(0)) - c
     residual = {i: c for i, c in combination.items() if c != 0 and i not in fixed}
     if residual:
         problems.append(f"{what}: multipliers leave free coefficients {residual}")
-    x = cert.point
-    bound = sum(y * cert.rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combination.items())
+    bound = sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combination.items())
     if bound > sum(c * x[i] for i, c in form.items()):
         problems.append(f"{what}: bound {bound} exceeds the value at x*")
     return problems
+
+
+def _dual_value(rows: list[Row], dual: dict[int, Fraction], form: dict[int, Fraction], x: list[Fraction]) -> Fraction:
+    """The bound on ``form`` the multipliers give: sum y_r b_r - (sum y_r form_r - form) . x (as Lean's `boundOk`)."""
+    f = _combination(rows, dual)
+    for i, c in form.items():
+        f[i] = f.get(i, Fraction(0)) - c
+    return sum((y * rows[r][1] for r, y in dual.items()), Fraction(0)) - sum(c * x[i] for i, c in f.items())
+
+
+def _holds(row: Row, x: list[Fraction]) -> bool:
+    return sum(c * x[i] for i, c in row[0].items()) <= row[1]
+
+
+def _proof_problems(ds: list[list[Row]], x: list[Fraction], fixed: set[int], form: dict[int, Fraction], rows: list[Row],
+                    proof: Proof, fuel: int, what: str) -> list[str]:
+    """Problems with a bound proof (Lean's `proofOk`)."""
+    if fuel == 0:
+        return [f"{what}: the proof is deeper than the disjunctions allow"]
+    kind = proof[0]
+    if kind == "leaf":
+        return _bound_problems(rows, x, fixed, form, proof[1], what)
+    if kind == "empty":
+        dual = proof[1]
+        combination = {i: c for i, c in _combination(rows, dual).items() if c != 0}
+        problems = [f"{what}: negative multiplier"] if any(y < 0 for y in dual.values()) else []
+        if any(i not in fixed for i in combination):
+            problems.append(f"{what}: multipliers leave free coefficients")
+        if not sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combination.items()) < 0:
+            problems.append(f"{what}: the multipliers do not show the case empty")
+        return problems
+    _, d, children = proof
+    if d >= len(ds):
+        return [f"{what}: split on a disjunction that does not exist"]
+    if len(children) != len(ds[d]):
+        return [f"{what}: split on disjunction {d} has {len(children)} cases for {len(ds[d])} alternatives"]
+    return [p for alternative, child in zip(ds[d], children)
+            for p in _proof_problems(ds, x, fixed, form, rows + [alternative], child, fuel - 1, what)]
+
+
+def _in_space(cert: Certificate, point: list[Fraction]) -> bool:
+    return _feasible(cert.rows, point) and all(any(_holds(r, point) for r in d) for d in cert.disjunctions)
 
 
 def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
@@ -336,38 +531,66 @@ def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
     cert = u.lp
     problems = verify(cert)
     x, names, pins = cert.point, cert.names, set(cert.pins)
-    n = len(names)
-    for t, dual in u.independent:
-        problems += _bound_problems(cert, pins, {t: Fraction(1)}, dual, f"independent {names[t]}")
-    for t, point in u.witnesses:
-        what = f"witness for {names[t]}"
-        if len(point) != n:
-            problems.append(f"{what}: {len(point)} entries for {n} variables")
-            continue
-        for r, (form, bound) in enumerate(cert.rows):
-            if sum(c * point[i] for i, c in form.items()) > bound:
-                problems.append(f"{what}: row {r} ({cert.whys[r]}) violated")
-        if any(point[j] != x[j] for j in pins):
-            problems.append(f"{what}: differs from x* on a pin")
-        if not x[t] < point[t]:
-            problems.append(f"{what}: {point[t]} does not beat x* = {x[t]}")
-    for t, d in u.rays:
-        what = f"ray for {names[t]}"
-        if len(d) != n:
-            problems.append(f"{what}: {len(d)} entries for {n} variables")
+    n, ds = len(names), cert.disjunctions
+    if not all(any(_holds(r, x) for r in d) for d in ds):
+        problems.append("x* violates a desideratum")
+    # x* is the lexicographic maximum over S in the engine's order: objective k is bounded by x* given the earlier ones
+    if len(u.lex) != len(cert.order):
+        problems.append(f"{len(u.lex)} maximality bounds for {len(cert.order)} objectives")
+    for k, (t, b) in enumerate(zip(cert.order, u.lex)):
+        what = f"maximality of {names[t]}"
+        if b.form != {t: Fraction(1)} or b.extra != cert.order[:k]:
+            problems.append(f"{what}: not the bound of the objective given the earlier ones")
+        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, cert.rows, b.proof, len(ds) + 2, what)
+    for b in u.bounds:
+        what = f"bound on {b.form} given {[names[j] for j in b.extra]}"
+        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, cert.rows, b.proof, len(ds) + 2, what)
+    position = {p: k for k, p in enumerate(u.pivots)}
+    for t in cert.order:
+        earlier = u.pivots[:position.get(t, len(u.pivots))]
+        if not any(b.form == {t: Fraction(1)} and (b.extra == [] or b.extra == earlier) for b in u.bounds):
+            problems.append(f"objective {names[t]} has no bound")
+    for p in u.pivots:
+        earlier = u.pivots[:position[p]]
+        if p not in cert.order:
+            problems.append(f"pivot {names[p]} is not an objective")
+        elif not (any(g.pivot == p for g in u.gauge) or any(w.pivot == p for w in u.tradeoffs)
+                  or any(b.form == {p: Fraction(-1)} and b.extra == earlier for b in u.bounds)):
+            problems.append(f"pivot {names[p]} is neither moved by a symmetry, determined both ways, nor a trade-off")
+    for g in u.gauge:
+        what = f"gauge direction of {names[g.pivot]}"
+        if len(g.dir) != n:
+            problems.append(f"{what}: {len(g.dir)} entries for {n} variables")
             continue
         for r, (form, _) in enumerate(cert.rows):
-            if sum(c * d[i] for i, c in form.items()) > 0:
+            value = sum(c * g.dir[i] for i, c in form.items())
+            if value > 0 or (len(form) >= 2 and r not in cert.frozen and value != 0):
                 problems.append(f"{what}: row {r} ({cert.whys[r]}) not kept")
-        if any(d[j] != 0 for j in pins):
-            problems.append(f"{what}: moves a pin")
-        if not d[t] > 0:
-            problems.append(f"{what}: does not raise {names[t]}")
+        if any(g.dir[j] != 0 for j in pins | set(cert.loss) | {q for q in u.pivots if q != g.pivot}):
+            problems.append(f"{what}: moves a pin, another pivot or the tensors the loss reads")
+        if not g.dir[g.pivot] < 0:
+            problems.append(f"{what}: does not lower the pivot")
+        if not any(g.dir[i] > 0 for i in cert.order):
+            problems.append(f"{what}: raises no objective (no compensation)")
+        for k, d in enumerate(ds):          # every alternative that holds at x* is kept (so every orbit point is in S)
+            if not any(_holds(r, x) for r in d) or any(
+                    _holds(r, x) and sum(c * g.dir[i] for i, c in r[0].items()) > 0 for r in d):
+                problems.append(f"{what}: an alternative of disjunction {k} that holds at x* is not kept")
+    for w in u.tradeoffs:
+        what = f"trade-off at {names[w.pivot]}"
+        if len(w.point) != n or not _in_space(cert, w.point):
+            problems.append(f"{what}: the point is not in the feasible set")
+            continue
+        held = pins | {q for q in u.pivots if q != w.pivot}
+        if any(w.point[j] != x[j] for j in held):
+            problems.append(f"{what}: differs from x* on the pins or another pivot")
+        if not x[w.partner] < w.point[w.partner]:
+            problems.append(f"{what}: {names[w.partner]} does not rise")
+        if not w.point[w.pivot] < x[w.pivot]:
+            problems.append(f"{what}: the pivot is not lowered")
     fixed = pins | set(cert.order)
     for form, dual in u.face:
-        problems += _bound_problems(cert, fixed, form, dual, f"face bound on {form}")
-    classified = {t for t, _ in u.independent} | {t for t, _ in u.witnesses}
-    problems += [f"objective {names[t]} is not classified" for t in cert.order if t not in classified]
+        problems += _bound_problems(cert.rows, x, fixed, form, dual, f"face bound on {form}")
     return problems
 
 
@@ -403,6 +626,10 @@ def _lean_cert(cert: Certificate, call: LexSolve) -> str:
         lines.append(f"    ⟨{_form(form)}, {_q(bound)}⟩{sep}  -- {r}: {_comment(why)}")
     lines.append("  ]")
     lines.append(f"  pins := [{', '.join(str(i) for i in cert.pins)}]")
+    if cert.frozen:
+        lines.append(f"  frozen := {cert.frozen}")
+    if cert.loss:
+        lines.append(f"  loss := {cert.loss}")
     lines.append("  point := [" + ", ".join(_q(v) for v in cert.point) + "]")
     lines.append("  steps := [")
     for k, (t, dual) in enumerate(cert.steps):
@@ -468,25 +695,53 @@ def _sparse(point: list[Fraction]) -> str:
     return f"dense {len(point)} [{entries}]"
 
 
+def _lean_proof(proof: Proof) -> str:
+    if proof[0] in ("leaf", "empty"):
+        return f"Proof.{proof[0]} {_form(proof[1])}"
+    return f"Proof.split {proof[1]} [" + ", ".join(_lean_proof(child) for child in proof[2]) + "]"
+
+
 def _lean_uniqueness(u: UniquenessCertificate) -> str:
-    """The `Uniqueness` of one solve. Each witness and ray is its own `def`: Lean elaborates one term holding many
-    long literal lists super-linearly (minutes for a few dozen), but one `def` per list in seconds."""
+    """The `Uniqueness` of one solve. Each disjunction list, bound, direction and point is its own `def`: Lean elaborates
+    one term holding many long literal lists super-linearly (minutes for a few dozen), but one `def` per list in
+    seconds."""
     cert = u.lp
     names, x = cert.names, cert.point
-    lines = []
-    witnesses, rays = [], []
-    for k, (t, point) in enumerate(u.witnesses):
-        witnesses.append(f"{u.label}_w{k}")
-        lines += [f"/-- {names[t]}: x* {x[t]}, alone {'unbounded' if u.alone.get(t) is None else u.alone[t]}. -/",
-                  f"def {witnesses[-1]} : Witness := ⟨{t}, {_sparse(point)}⟩", ""]
-    for k, (t, d) in enumerate(u.rays):
-        rays.append(f"{u.label}_r{k}")
-        lines += [f"/-- {names[t]} unbounded alone. -/", f"def {rays[-1]} : Ray := ⟨{t}, {_sparse(d)}⟩", ""]
-    lines += [f"/-- Uniqueness data of `{cert.label}`: {len(u.independent)} determined objectives, "
-              f"{len(u.witnesses)} that the priority order decides ({len(u.rays)} unbounded alone), "
-              f"{len(u.face)} face bounds. -/",
+    lines = [f"/-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/",
+             f"def {u.label}_disj : List (List Row) := ["]
+    for k, (alternatives, why) in enumerate(zip(cert.disjunctions, cert.disjunction_whys)):
+        sep = "," if k < len(cert.disjunctions) - 1 else ""
+        rows = ", ".join(f"⟨{_form(form)}, {_q(bound)}⟩" for form, bound in alternatives)
+        lines.append(f"  [{rows}]{sep}  -- {k}: {_comment(why)}")
+    lines += ["]", ""]
+    lex = []
+    for k, b in enumerate(u.lex):
+        lex.append(f"{u.label}_l{k}")
+        lines += [f"/-- max {names[next(iter(b.form))]} given the earlier objectives: at most "
+                  f"{sum(c * x[i] for i, c in b.form.items())} ({b.proof[0]}). -/",
+                  f"def {lex[-1]} : Bnd := ⟨{_form(b.form)}, {b.extra}, {_lean_proof(b.proof)}⟩", ""]
+    bounds, gauge, tradeoffs = [], [], []
+    for k, b in enumerate(u.bounds):
+        bounds.append(f"{u.label}_b{k}")
+        sign = "-" if any(c < 0 for c in b.form.values()) else ""
+        target = next(iter(b.form))
+        lines += [f"/-- {sign}{names[target]} given {[names[j] for j in b.extra]}: at most {sum(c * x[i] for i, c in b.form.items())}"
+                  f" ({'split' if b.proof[0] == 'split' else b.proof[0]}). -/",
+                  f"def {bounds[-1]} : Bnd := ⟨{_form(b.form)}, {b.extra}, {_lean_proof(b.proof)}⟩", ""]
+    for k, g in enumerate(u.gauge):
+        gauge.append(f"{u.label}_g{k}")
+        lines += [f"/-- A symmetry that lowers {names[g.pivot]}. -/",
+                  f"def {gauge[-1]} : Gauge := ⟨{g.pivot}, {_sparse(g.dir)}⟩", ""]
+    for k, w in enumerate(u.tradeoffs):
+        tradeoffs.append(f"{u.label}_t{k}")
+        lines += [f"/-- Lowering {names[w.pivot]} lets {names[w.partner]} rise. -/",
+                  f"def {tradeoffs[-1]} : Tradeoff := ⟨{w.pivot}, {w.partner}, {_sparse(w.point)}⟩", ""]
+    lines += [f"/-- Uniqueness data of `{cert.label}`: {len(u.pivots)} pivots ({len(u.gauge)} moved by a symmetry, "
+              f"{len(u.tradeoffs)} trade-offs), {len(u.bounds)} bounds, {len(u.face)} face bounds. -/",
               f"def {u.label} : Uniqueness where",
-              f"  lp := {cert.label}"]
+              f"  lp := {cert.label}",
+              f"  disjunctions := {u.label}_disj",
+              f"  pivots := {u.pivots}"]
 
     def block(field_name: str, entries: list[tuple[str, str]]) -> None:
         """A list field, one entry per line with its comment (the comma goes before the comment)."""
@@ -498,55 +753,55 @@ def _lean_uniqueness(u: UniquenessCertificate) -> str:
             lines.append(f"    {entry}{',' if k < len(entries) - 1 else ''}  -- {comment}")
         lines.append("  ]")
 
-    block("independent", [(f"⟨{t}, {_form(dual)}⟩", f"{names[t]} = {x[t]}, its maximum alone")
-                          for t, dual in u.independent])
-    block("witnesses", [(name, names[t]) for name, (t, _) in zip(witnesses, u.witnesses)])
-    block("rays", [(name, names[t]) for name, (t, _) in zip(rays, u.rays)])
+    block("lex", [(name, names[next(iter(b.form))]) for name, b in zip(lex, u.lex)])
+    block("bounds", [(name, f"{'-' if any(c < 0 for c in b.form.values()) else ''}{names[next(iter(b.form))]}")
+                     for name, b in zip(bounds, u.bounds)])
+    block("gauge", [(name, names[g.pivot]) for name, g in zip(gauge, u.gauge)])
+    block("tradeoffs", [(name, f"{names[w.pivot]} / {names[w.partner]}") for name, w in zip(tradeoffs, u.tradeoffs)])
     block("face", [(f"⟨{_form(form)}, {_form(dual)}⟩",
                     " + ".join(f"{_q(c)} {names[i]}" for i, c in form.items())
                     + f" <= {sum(c * x[i] for i, c in form.items())}") for form, dual in u.face])
     return "\n".join(lines) + "\n"
 
 
-def _uniqueness_controls(us: list[UniquenessCertificate]) -> str:
-    """Negative controls of the uniqueness checker, as Lean theorems; each is rejected in Python first (raises
-    otherwise). The Lean files do not carry them (Check.lean has the checker's own controls); `render_lean_file`
-    calls this to reject a broken certificate. (1) x* as a witness for its own first objective cannot beat itself.
-    (2) The lexicographic dual of an objective the order decides (it relies on earlier objectives being fixed) does
-    not certify independence."""
-    out = []
-    first = next((u for u in us if u.lp.order), None)
-    if first is not None:
-        t = first.lp.order[0]
-        bad = dataclasses.replace(first, witnesses=[(t, list(first.lp.point))] + first.witnesses)
-        if not verify_uniqueness(bad):
-            raise ValueError(f"{first.label}: x* as its own witness was not rejected")
-        out.append(f"set_option maxHeartbeats 0 in\n"
-                   f"/-- x* as a witness for its own first objective `{first.lp.names[t]}` does not beat itself. -/\n"
-                   f"theorem rejects_self_witness :\n"
-                   f"    uniqueOk {{ {first.label} with witnesses := ⟨{t}, {first.lp.label}.point⟩ :: "
-                   f"{first.label}.witnesses }} = false := by\n  decide +kernel\n")
-    decided = next(((u, t) for u in us for t, _ in u.witnesses), None)
-    if decided is not None:
-        u, t = decided
-        dual = dict(u.lp.steps)[t]
-        bad = dataclasses.replace(u, independent=[(t, dual)] + u.independent)
-        if not verify_uniqueness(bad):
-            raise ValueError(f"{u.label}: the lexicographic dual of {u.lp.names[t]} was not rejected")
-        out.append(f"set_option maxHeartbeats 0 in\n"
-                   f"/-- The lexicographic dual of `{u.lp.names[t]}` (earlier objectives fixed) does not certify that "
-                   f"the order is irrelevant for it. -/\n"
-                   f"theorem rejects_lex_dual :\n"
-                   f"    uniqueOk {{ {u.label} with independent := ⟨{t}, {_form(dual)}⟩ :: {u.label}.independent }} "
-                   f"= false := by\n  decide +kernel\n")
-    return "\n".join(out)
+def _uniqueness_controls(us: list[UniquenessCertificate]) -> None:
+    """Negative controls of the uniqueness checker, rejected in Python (raises if one is accepted): the data of each
+    kind made wrong. (Check.lean has the checker's own controls.) A bound with its proof replaced by multipliers that
+    prove nothing; a symmetry that does not lower its pivot; a trade-off whose point is x*; a pivot declared that
+    nothing explains; an objective's bound removed."""
+    def rejected(u: UniquenessCertificate, what: str) -> None:
+        if not verify_uniqueness(u):
+            raise ValueError(f"{u.label}: the control '{what}' was not rejected")
+
+    for u in us:
+        if u.lex:
+            b = u.lex[0]
+            rejected(dataclasses.replace(u, lex=[dataclasses.replace(b, proof=("leaf", {}))] + u.lex[1:]),
+                     "empty maximality multipliers")
+            rejected(dataclasses.replace(u, lex=u.lex[1:]), "missing maximality bound")
+        if u.bounds:
+            b = u.bounds[0]
+            rejected(dataclasses.replace(u, bounds=[dataclasses.replace(b, proof=("leaf", {}))] + u.bounds[1:]),
+                     "empty multipliers")
+            rejected(dataclasses.replace(u, bounds=u.bounds[1:]), "missing bound")
+        if u.gauge:
+            g = u.gauge[0]
+            rejected(dataclasses.replace(u, gauge=[Gauge(g.pivot, [Fraction(0)] * len(g.dir))] + u.gauge[1:]),
+                     "a symmetry that moves nothing")
+        if u.tradeoffs:
+            w = u.tradeoffs[0]
+            rejected(dataclasses.replace(u, tradeoffs=[TradeoffData(w.pivot, w.partner, list(u.lp.point))]
+                                         + u.tradeoffs[1:]), "x* as a trade-off point")
+        free = [t for t in u.lp.order if t not in u.pivots]
+        if free:
+            rejected(dataclasses.replace(u, pivots=u.pivots + [free[0]]), "an unexplained pivot")
 
 
 def render_lean_file(name: str, description: str, derivation, calls: list[LexSolve],
-                     certs: list[Certificate], uniqueness: list[UniquenessCertificate] | None = None) -> str:
+                     certs: list[Certificate], uniqueness: list[UniquenessCertificate]) -> str:
     """formal/TensorEngine/Proofs/Solver/<name>.lean for a certified derivation (``description``: how it is
-    called), after verifying its certificates, envelope rules and uniqueness data (``uniqueness``: one per call, by
-    default `certify_uniqueness`)."""
+    called), after verifying its certificates, envelope rules and uniqueness data (``uniqueness``: one per call,
+    `uniqueness.analyse(...).certificate`)."""
     envelopes = envelope_rules(derivation, calls)
     for env in envelopes:
         problems = verify_envelope(env, certs)
@@ -556,8 +811,6 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
         problems = verify(cert)
         if problems:
             raise ValueError(f"{name} {cert.label}: invalid certificate: {problems}")
-    if uniqueness is None:
-        uniqueness = [certify_uniqueness(call, cert, f"u{k}") for k, (call, cert) in enumerate(zip(calls, certs))]
     if len(uniqueness) != len(certs) or any(u.lp != cert for u, cert in zip(uniqueness, certs)):
         raise ValueError(f"{name}: the uniqueness data is not about the given certificates")
     for u in uniqueness:
@@ -568,7 +821,8 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
     body = "\n".join(_lean_cert(cert, call) for cert, call in zip(certs, calls))
     labels = ", ".join(c.label for c in certs)
     return (f"/- GENERATED by `python -m tensor_engine.claims.solver_certificates --write`: LP certificates and\n"
-            f"   uniqueness data (order independence, trade-offs, face bounds) of {description}, one per `_solve_axis`\n"
+            f"   uniqueness data (gauge-fixed order independence, symmetries, trade-offs, face bounds) of "
+            f"{description}, one per `_solve_axis`\n"
             "   call of its final `_solve`. Do not edit. -/\n"
             "import TensorEngine.Proofs.Solver.Check\n\n"
             f"namespace TensorEngine.Solver.{name}\n\nopen TensorEngine.Solver\n\n"
@@ -582,9 +836,8 @@ def render_lean_file(name: str, description: str, derivation, calls: list[LexSol
             f"def uniqueness : List Uniqueness := [{', '.join(u.label for u in uniqueness)}]\n\n"
             "/-- Kernel evaluation of the exact uniqueness checker on every solve. -/\n"
             "theorem unique_checks : uniqueness.all uniqueOk = true := by decide +kernel\n\n"
-            "/-- Every certificate checks: `uniqueOk` includes the check of its `lp`, and `uniqueness` holds exactly\n"
-            "the certificates. -/\n"
-            "theorem checks : certificates.all check = true := all_check_of_unique rfl unique_checks\n\n"
+            "/-- `uniqueness` holds exactly the certificates. -/\n"
+            "theorem certificates_eq : uniqueness.map (·.lp) = certificates := rfl\n\n"
             f"end TensorEngine.Solver.{name}\n")
 
 

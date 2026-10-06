@@ -48,9 +48,10 @@ from ..primitives import of
 from ..primitives.base import weight_std
 from ..torch_model import Shape
 from .gaussian import GaussianMatrix
-from .series import Scalar, Series, par_generic, source
+from .series import Saturated, Scalar, Series, Term, par_generic, source
+from .nulltest import Resolution
 from .tape import Layout, Node, Tape
-from .updates import Hyper
+from .updates import Hyper, take_unreached
 
 
 class _Ones(dict):
@@ -88,10 +89,10 @@ def mark_init(value: Series, init: Series | None) -> None:
     """Record in each order of ``value`` the part that is the same random variable as at init."""
     if init is None:
         return
-    for e, t in value.terms.items():
+    for e, t in list(value.terms.items()):
         t0 = init.terms.get(e)
-        if t0 is not None and t0.coef.shape == t.coef.shape and t.init is None:
-            t.init = (t0.coef, t0.parity)
+        if t0 is not None and t0.coef.shape == t.coef.shape and not t.comps and not torch.equal(t0.coef, t.coef):
+            value.terms[e] = Term.of([(t0.coef, t0.parity), (t.coef - t0.coef, t.parity)])
 
 
 def symmetry(fn, shape: tuple, dtype) -> tuple[int | None, bool]:
@@ -119,19 +120,29 @@ class Trace:
     updates: list = field(default_factory=list)
     fluctuations: dict = field(default_factory=dict)
     issues: list = field(default_factory=list)
+    masks: list = field(default_factory=list)      # masks[t][(tensor, layer)]: entries that are exactly -inf, if any
+    saturated: int | None = None                   # the step whose forward pass met a bounded map's input growing with r
+    resolution: Resolution | None = None           # the run's null tests of law-of-large-numbers sums (`nulltest`)
+    damping: float | None = None                   # the smallest width ratio at which a damping neglected as beyond reach wins
 
 
 class GrownMatrix:
     """A weight whose two sides grow: Gaussian init (never materialised) plus a list of updates."""
 
     def __init__(self, key: str, layout: Layout, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
-                 gen: torch.Generator, dtype, sample: int):
-        self.key, self.hyper, self.gen, self.sample = key, hyper, gen, sample
+                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+        self.key, self.hyper, self.gen, self.sample, self.resolution = key, hyper, gen, sample, resolution
         self.c_out, self.base_out, _ = layout.space(out_dims)
         self.c_in, self.base_in, _ = layout.space(in_dims)
         self.scale = scale
-        self.gauss = None if scale is None else GaussianMatrix(key, self.c_in, self.c_out,
-                                                                self.base_out / self.base_in, gen, dtype)
+        self.members = 1                          # members of a stack that a per-member rule treats on their own
+        # the parities that can zero a moment over the input side and over the output side (`Layout.along`)
+        self.along = (lambda parity: layout.along(parity, in_dims), lambda parity: layout.along(parity, out_dims))
+        self.gauss = None
+        if scale is not None:
+            layout.add_source(key, tuple(out_dims) + tuple(in_dims))
+            self.gauss = GaussianMatrix(key, self.c_in, self.c_out, self.base_out / self.base_in, gen, dtype,
+                                        along=self.along)
         self.updates: list = []
         self.step_updates: list[list] = []        # per update: the FiniteRank terms it added
         self.pairs: list = []                     # this step's (D, X) gradient factors, column series
@@ -147,11 +158,15 @@ class GrownMatrix:
         out = Series()
         if self.gauss is not None:
             for e, t in x.terms.items():
-                z, par = (self.gauss.apply_t if transpose else self.gauss.apply)(t.coef, t.parity)
-                out.add_term(e + self.scale.exp, z * self.scale.coef, par)
+                out.add_parts(e + self.scale.exp, [(z * self.scale.coef, par)
+                                                   for z, par in self.gauss.parts(t.coef, t.parity, transpose)])
         for u in self.updates:
             out = out + u.apply(x, transpose)
         return out.prune()
+
+    def discard(self) -> None:
+        """Forget this step's gradient factors (a frozen weight is never updated)."""
+        self.pairs = []
 
     def step(self, t: int) -> list:
         """Apply update t (1-based) from the gradient factors recorded since the last step."""
@@ -167,20 +182,54 @@ class GrownMatrix:
         return self.rule.grown_rms(self, t)
 
 
+class GroupedMatrix:
+    """A stack of independent weights (`Param.group_dims`, a fixed number of members) whose two sides grow: one
+    `GrownMatrix` per member, each with its own Gaussian init, gradient factors and update (per-member Muon, per-member
+    sphere). Members read the shared input (broadcast) or each its own slice of the input (batched)."""
+
+    def __init__(self, key: str, layout: Layout, group_dims, out_dims, in_dims, scale: Scalar | None, hyper: Hyper,
+                 gen: torch.Generator, dtype, sample: int, resolution: Resolution | None = None):
+        self.out_dims = out_dims
+        self.members = [GrownMatrix(f"{key}[{g}]", layout, out_dims, in_dims, scale, hyper, gen, dtype, sample, resolution)
+                        for g in range(math.prod(layout.vsize(d) for d in group_dims))]
+
+    def discard(self) -> None:
+        for m in self.members:
+            m.discard()
+
+    def step(self, t: int) -> list:
+        return [u for m in self.members for u in m.step(t)]
+
+    def step_rms(self, t: int):
+        """(exponent, RMS coefficient over the members) of the effective weights' change at update t."""
+        sizes = [m.step_rms(t) for m in self.members]
+        live = [s for s in sizes if s is not None]
+        if not live:
+            return None
+        top = max(e for e, _ in live)
+        return top, (sum(c * c for e, c in live if e == top) / len(sizes)) ** 0.5
+
+
 class LimitModel:
     """An engine graph trained in the infinite-width limit (see module docstring).
 
     ``base``: base size per dim (sizes are base * r^width_exponent, as `Shape`); ``base_depth``: blocks per
     stream; ``ratios``: other axes' ratios (depth, ...), width is the limit's variable. ``virtual``:
     particles per unit of base size of a growing dim; ``sample``: coordinate sample for Adam's
-    entrywise updates."""
+    entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
+    (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
+    floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
+    `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
+    mean-field network, every mask replaced by its mean)."""
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
                  ratios: dict | None = None, *, base_lr: float = 1e-2, base_eps: float | None = 1e-12,
                  betas=(0.9, 0.99), momentum: float | None = None, virtual: int = 64, sample: int = 1024, seed: int = 0,
-                 dtype=torch.float64, fluctuations: bool = True):
+                 dtype=torch.float64, fluctuations: bool = True, training: bool = True, test_updates: bool = False):
         self.graph, self.rules, self.optimizer = graph, rules, optimizer
         self.layout = Layout(graph, base, virtual)
+        self.resolution = Resolution()          # the run's null tests, of the tape's sums and the update rules' (`nulltest`)
+        self.update_resolution = self.resolution if test_updates else None
         self.ratios = {k: float(v) for k, v in (ratios or {}).items() if k != "width"}
         self.base_depth = dict(base_depth or {})
         self.dtype, self.sample = dtype, sample
@@ -207,7 +256,7 @@ class LimitModel:
         # are 1 there because the limit applies them as series scalars (their exponents in r)
         self.ctx = ops.Context(size=self.layout.vsize, base_size=lambda d: self.layout.base[d.name],
                                factor=lambda op: 1.0, init_scale=self._init_coef, multiplier=lambda op: 1.0,
-                               base_residuals=self._base_residuals, base_std={})
+                               base_residuals=self._base_residuals, base_std={}, training=training)
         self._symmetry: dict[Op, tuple] = {}
         self.params: dict[str, object] = {}
         self.state: dict[str, dict] = {}
@@ -215,13 +264,14 @@ class LimitModel:
             if op.param is None:
                 continue
             for layer in range(self._copies(op)):
-                key = f"{op.param.name}__{layer}"
+                key = self._param_key(op, layer)
                 if key not in self.params:
                     self.params[key] = self._init(op, key)
                     transform = self.hyper[op.param.name].transform
                     self.state[key] = {} if transform is None else transform.limit_rule().new_state()
-        self.tape = Tape(self.layout, dtype, fluctuations)
+        self.tape = Tape(self.layout, dtype, fluctuations, self.resolution)
         self.fluctuations: dict = {}
+        self.issues: list = []                 # what the limit could not determine (`Trace.issues`)
         self._fluct_step = 0
         self.init_values: dict = {}
         self.param_init = {k: p.value for k, p in self.params.items() if isinstance(p, Node)}
@@ -246,21 +296,39 @@ class LimitModel:
         p, h, init = op.param, self.hyper[op.param.name], self.init[op.param.name]
         shape = tuple(self.layout.vsize(d) for d in p.shape)
         axes = tuple(p.shape)
-        grows_out = any(self.layout.grows(d) for d in p.out_dims)
+        group = p.group_dims
+        group_grows = any(self.layout.grows(d) for d in group)
+        # a broadcast stack whose group grows is one Gaussian matrix with the group among its output dims (every member
+        # reads the same input); a stack of a fixed number of members is that many matrices; a batched stack with a
+        # growing group is block-diagonal with fixed blocks, an explicit array
+        stacked = bool(group) and group_grows and not op.attrs.get("batched")
+        out_dims = group + p.out_dims if stacked else p.out_dims
+        grows_out = any(self.layout.grows(d) for d in out_dims)
         grows_in = any(self.layout.grows(d) for d in p.in_dims)
-        if of(op).applies_matrix and grows_out and grows_in:
+        if of(op).applies_matrix and grows_out and grows_in and (not group_grows or stacked):
             scale = None
             if init is not None:     # relative to entries 1/sqrt(fan-in): weight_std r^e x sqrt(base_in r)
                 _, base_in, _ = self.layout.space(p.in_dims)
                 scale = Scalar(weight_std(op, self.ctx) * math.sqrt(base_in), init.exp + Fraction(1, 2))
-            return GrownMatrix(key, self.layout, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample)
+            if group and not stacked:
+                return GroupedMatrix(key, self.layout, group, p.out_dims, p.in_dims, scale, h, self.gen, self.dtype,
+                                     self.sample, self.update_resolution)
+            matrix = GrownMatrix(key, self.layout, out_dims, p.in_dims, scale, h, self.gen, self.dtype, self.sample,
+                                 self.update_resolution)
+            if stacked:         # the members of the stack: their own matrices to a per-member rule (Muon)
+                matrix.members = math.prod(self.layout.vsize(d) for d in group)
+            return matrix
         if init is None:
             return Node(Series(), axes, shape, key)
         seed = int(torch.randint(0, 2 ** 62, (1,), generator=self.gen))
         value, again = (self._draw(op, shape, init.coef, s) for s in (seed, seed + 1))
         if not bool(torch.any(value != 0)):
             return Node(Series(), axes, shape, key)
-        parity = {} if torch.equal(value, again) else source(key)   # a random init is a parity source
+        if torch.equal(value, again):
+            parity = {}
+        else:       # a random init is a parity source of the sums along its own dims (`Layout.along`)
+            parity = source(key)
+            self.layout.add_source(key, p.shape)
         return Node(Series.of(value, init.exp, parity), axes, shape, key)
 
     def _draw(self, op: Op, shape: tuple, scale: float, seed: int) -> torch.Tensor:
@@ -336,12 +404,18 @@ class LimitModel:
         return self._fluct_step == 0
 
     def param(self, op: Op, layer: int):
-        """The op's parameter in this layer (a tape node, or a `GrownMatrix`)."""
-        return self.params[f"{op.param.name}__{layer if op in self.in_block else 0}"]
+        """The op's parameter in this layer (a tape node, a `GrownMatrix` or a `GroupedMatrix`)."""
+        return self.params[self._param_key(op, layer)]
+
+    def _param_key(self, op: Op, layer: int) -> str:
+        """Depth ties reuse both the weight and its accumulated gradient/update state."""
+        if op not in self.in_block or op.param.name in self.graph.depth_tied:
+            layer = 0
+        return f"{op.param.name}__{layer}"
 
     @staticmethod
     def is_grown(w) -> bool:
-        return isinstance(w, GrownMatrix)
+        return isinstance(w, (GrownMatrix, GroupedMatrix))
 
     def act_axes(self, dims) -> tuple:
         return ("B", "P") + tuple(dims)
@@ -366,7 +440,13 @@ class LimitModel:
         if not primitive.executed:
             raise NotImplementedError(f"op kind {op.kind!r} is not executed (its primitive has no `run`)")
         xs = [values[self._key(t, layer, block)] for t in op.inputs]
-        out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
+        if not primitive.limit_masked and any(x.mask is not None for x in xs):
+            raise NotImplementedError(f"{op.kind} {op.output.name}: an input is key-masked (-inf entries) and the "
+                                      "op's limit does not read the mask")
+        try:
+            out = primitive.limit(op, self, xs, layer, f"{op.output.name}@{layer}")
+        except Saturated as e:
+            raise Saturated(f"{op.kind} {op.output.name} (layer {layer}): {e}") from None
         key = (op.output.name, layer)
         if self._fluct_step == 0:
             self.init_values[key] = out.value
@@ -387,6 +467,11 @@ class LimitModel:
         if carried is not None:
             self.fluctuations[out.name] = carried
 
+    def issue(self, message: str) -> None:
+        """Record something the limit could not determine (`Trace.issues`), once."""
+        if message not in self.issues:
+            self.issues.append(message)
+
     def moment_fluctuation(self, fn, a: Series, b: Series, summed) -> tuple | None:
         """At init, a moment ``fn(a, b)`` over growing dims whose LLN limit is exactly zero (odd integrand)
         fluctuates by r^-1/2: (1/sqrt n) sum_j a_j b_j -> N(0, base * E[a^2 b^2]) per output entry
@@ -400,11 +485,14 @@ class LimitModel:
                     best = (e, (fn(ta.coef ** 2, tb.coef ** 2) * coef).mean().sqrt().item())
         return best
 
-    def grown(self, w: GrownMatrix, x: Node, transpose: bool, out_dims, axes, name) -> Node:
-        """W x (or W^T x) of a weight whose two sides grow, recording its gradient factors for the update."""
-        m = self.batch * self.positions
+    def grown(self, w, x: Node, transpose: bool, out_dims, axes, name, batched: bool | None = None) -> Node:
+        """W x (or W^T x) of a weight whose two sides grow, recording its gradient factors for the update. A stack
+        (`GroupedMatrix`) applies each member to the shared input or, ``batched``, to its own slice of it."""
+        if isinstance(w, GroupedMatrix):
+            return self._grown_stack(w, x, axes, name, bool(batched))
+        m = math.prod(x.shape[:2])
         cols = x.value.map(lambda c: c.reshape(m, -1).T)
-        out_shape = (self.batch, self.positions) + tuple(self.layout.vsize(d) for d in out_dims)
+        out_shape = tuple(x.shape[:2]) + tuple(self.layout.vsize(d) for d in out_dims)
         value = w.act(cols, transpose).map(lambda c: c.T.reshape(out_shape))
         node = Node(value, axes, out_shape, name)
         x_lead = cols.leading()
@@ -416,19 +504,83 @@ class LimitModel:
             return [back.map(lambda c: c.T.reshape(x.shape))]
         return self.tape.record(node, [x], vjp)
 
+    def _grown_stack(self, w: GroupedMatrix, x: Node, axes, name, batched: bool) -> Node:
+        """y[g] = W[g] x (or x[g]) for the members of a stack: member g's columns are the positions' vectors of its
+        input; its output and its input's gradient are placed in slot g of (batch x positions, G, features)."""
+        members = len(w.members)
+        m = math.prod(x.shape[:2])
+        n_out = math.prod(self.layout.vsize(d) for d in w.out_dims)
+        out_shape = tuple(x.shape[:2]) + (members,) + tuple(self.layout.vsize(d) for d in w.out_dims)
+
+        def columns(c, g):               # (m, [G,] in) -> (in, m): member g's input vectors
+            return (c.reshape(m, members, -1)[:, g] if batched else c.reshape(m, -1)).T
+
+        def slot(c, g, size):            # (size, m) -> (m, G, size) with only slot g filled
+            out = c.new_zeros(m, members, size)
+            out[:, g] = c.T
+            return out
+
+        value, x_leads = Series(), []
+        for g, member in enumerate(w.members):
+            cols = x.value.map(lambda c, g=g: columns(c, g))
+            x_leads.append(cols.leading())
+            value = value + member.act(cols, False).map(lambda c, g=g: slot(c, g, n_out))
+        node = Node(value.map(lambda c: c.reshape(out_shape)), axes, out_shape, name)
+
+        def vjp(grad: Series):
+            back = Series()
+            for g, member in enumerate(w.members):
+                g_cols = grad.map(lambda c, g=g: c.reshape(m, members, n_out)[:, g].T)
+                member.pairs.append((g_cols, x_leads[g]))
+                n_in = math.prod(x.shape[2:]) // (members if batched else 1)
+                back = back + member.act(g_cols, True).map(
+                    lambda c, g=g, n_in=n_in: slot(c, g, n_in).reshape(x.shape) if batched else c.T.reshape(x.shape))
+            return [back]
+        return self.tape.record(node, [x], vjp)
+
     # ----- loss, backward, update ----------------------------------------------------------------
-    def backward(self, targets: torch.Tensor) -> None:
+    def backward(self, targets: torch.Tensor, weights: torch.Tensor | None = None) -> None:
+        """Seed every loss input and differentiate the tape once. A loss input is the cross-entropy over its classes
+        against ``targets`` (the first positions if it has fewer, e.g. after a pooling), or, for a pairwise (batch,
+        queries, keys, *dims) tensor (an auxiliary objective such as a top-k selector's, `keymask.objective`), the
+        cross-entropy over its visible keys against a uniformly random visible key per row, summed over positions and
+        averaged over the batch (as `validate._objective`); with several loss inputs every one is normalised that way, a
+        single one is the mean over positions (`torch_model.loss_fn`). ``weights`` (batch, positions), summing to 1: the loss is
+        instead the weighted sum of the positions' cross-entropies, and ``targets`` may then be target distributions (batch,
+        positions, classes): a batch of repeated examples given by their counts, at the cost of its distinct ones."""
+        seeds = []
         for t in self.graph.loss_inputs:
-            key = (t.name, self._final_layer(t))
-            node = self.values[key]
+            node = self.values[(t.name, self._final_layer(t))]
             lead = node.value.lead
             if lead is not None and lead > 0:
                 raise RuntimeError(f"logits {t.name} grow like r^{lead}")
             base = node.value.coef(0)
             base = node.zeros(self.dtype) if base is None else base
-            par = node.value.terms[Fraction(0)].parity if base is not None and Fraction(0) in node.value.terms else {}
-            grad = (torch.softmax(base, -1) - F.one_hot(targets, base.shape[-1]).to(self.dtype)) / targets.numel()
-            self.tape.backward([(node, Series.of(grad, 0, par_generic(par)))])
+            par = node.value.terms[Fraction(0)].parity if Fraction(0) in node.value.terms else {}
+            if len(node.shape) == 3 + len(t.dims):
+                grad = self._objective_seed(node, base)
+            elif weights is not None:
+                goal = targets[:, :node.shape[1]]
+                dist = goal.to(self.dtype) if goal.is_floating_point() else F.one_hot(goal, base.shape[-1]).to(self.dtype)
+                grad = (torch.softmax(base, -1) - dist) * weights[:, :node.shape[1], None].to(self.dtype)
+            else:
+                goal = targets[:, :node.shape[1]]
+                norm = goal.numel() if len(self.graph.loss_inputs) == 1 else node.shape[0]
+                grad = (torch.softmax(base, -1) - F.one_hot(goal, base.shape[-1]).to(self.dtype)) / norm
+            seeds.append((node, Series.of(grad, 0, par_generic(par))))
+        self.tape.backward(seeds)
+
+    def _objective_seed(self, node: Node, scores: torch.Tensor) -> torch.Tensor:
+        """The gradient of a pairwise objective (see `backward`) at the scores' limit (0 where they vanish)."""
+        visible = torch.ones(node.shape, dtype=torch.bool) if node.mask is None else ~node.mask
+        rows = visible.movedim(2, -1).reshape(-1, node.shape[2])
+        live = rows.any(1, keepdim=True)
+        logits = scores.masked_fill(~visible, float("-inf")).movedim(2, -1).reshape(-1, node.shape[2])
+        p = torch.softmax(torch.where(live, logits, torch.zeros_like(logits)), -1) * live
+        chosen = torch.multinomial(torch.where(live, rows, torch.ones_like(rows)).to(self.dtype), 1, generator=self.gen)
+        grad = (p - F.one_hot(chosen.squeeze(1), node.shape[2]).to(self.dtype) * live) / node.shape[0]
+        shape = (node.shape[0], node.shape[1]) + tuple(node.shape[3:]) + (node.shape[2],)
+        return grad.reshape(shape).movedim(-1, 2)
 
     def _final_layer(self, t: Tensor) -> int:
         return self._key(t, 0, None)[1]
@@ -438,12 +590,12 @@ class LimitModel:
         sizes = {}
         for key, p in self.params.items():
             if self.hyper[key.rsplit("__", 1)[0]].transform is None:
-                if isinstance(p, GrownMatrix):
-                    p.pairs = []
+                if self.is_grown(p):
+                    p.discard()
                 else:
                     p.grad = None
                 sizes[key] = None
-            elif isinstance(p, GrownMatrix):
+            elif self.is_grown(p):
                 p.step(t)
                 sizes[key] = p.step_rms(t)
             else:
@@ -462,13 +614,32 @@ class LimitModel:
             return None
         return delta.lead, delta.terms[delta.lead].coef.pow(2).mean().sqrt().item()
 
+    def noise(self, tokens: torch.Tensor, inputs: dict | None = None, step: int = 0) -> dict:
+        """The fresh-mask noise of every tensor at the current parameters: two forward passes with independent masks
+        (random ops draw anew; Gaussian matrices are conditioned on everything applied so far, which is the law of a fixed
+        matrix applied to a new vector), their difference over sqrt 2 as a series per (tensor, layer). The orders of the
+        result are the noise's, to be compared with `Derivation.noise`. ``step``: the update count the parameters are at
+        (0 at init; call after `train` with its ``steps``)."""
+        first = {k: v.value for k, v in self.forward(tokens, step=step, inputs=inputs).items()}
+        second = {k: v.value for k, v in self.forward(tokens, step=step, inputs=inputs).items()}
+        self.tape.clear()
+        return {k: (first[k] - second[k]).scale(2 ** -0.5) for k in first}
+
     # ----- training --------------------------------------------------------------------------------
     def train(self, tokens: torch.Tensor, targets: torch.Tensor, steps: int, inputs: dict | None = None) -> Trace:
         trace = Trace()
+        take_unreached()
         self.fluctuations = trace.fluctuations
+        self.issues = trace.issues
         for t in range(steps + 1):
-            values = self.forward(tokens, step=t, inputs=inputs)
+            try:
+                values = self.forward(tokens, step=t, inputs=inputs)
+            except Saturated as e:       # the run left the regime of bounded maps: report it and stop
+                trace.issues.append(f"step {t}: {e}")
+                trace.saturated = t
+                break
             trace.values.append({k: v.value for k, v in values.items()})
+            trace.masks.append({k: v.mask for k, v in values.items() if v.mask is not None})
             if t == steps:
                 break
             self.backward(targets)
@@ -477,4 +648,7 @@ class LimitModel:
             for v in values.values():
                 v.grad = None
         self.tape.clear()
+        trace.resolution = self.resolution
+        unreached = take_unreached()
+        trace.damping = min(unreached, default=None)
         return trace

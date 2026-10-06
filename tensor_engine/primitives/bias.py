@@ -5,11 +5,12 @@ from .. import rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD, BROADCAST_BACKWARD_SUM
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor
-from .base import Primitive
+from .base import ALL, POSITION, SHIFTS, Primitive, passes
 
 
 class Bias(Primitive):
     kind = "bias"
+    equivariant = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD", "BROADCAST_BACKWARD_SUM")
 
@@ -42,6 +43,10 @@ class Bias(Primitive):
         return ins[0]
 
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
+    def invariance(self, op, out, copies):
+        # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
+        return [passes(out, SHIFTS), ALL if POSITION in out else passes(out)]
+
     def forward_zero(self, op, z, pz):
         return z[0] and pz
 
@@ -66,6 +71,19 @@ class Bias(Primitive):
         """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import Column, GradientLaw, Stat, StepRule
+        ctx, p = sc.ctx, op.param
+        ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses())
+        rows = ctx.numel(p.shape)
+        uses = sc.uses(op) * ctx.numel(op.output.dims) / rows       # the bias sums its gradient over its copies too
+
+        def gradient(g):                                            # claims.BROADCAST_BACKWARD_SUM, x = 1
+            return GradientLaw(rows, (Column(1, uses, uses ** 0.5),), ctx.multiplier(op), g, uses, False, ones,
+                               coherence=sc.coherence(ones, g))
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, gradient=gradient, kurt=xs[0].kurt, inherit=True)  # claims.ADD_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], model.param(op, layer), name)

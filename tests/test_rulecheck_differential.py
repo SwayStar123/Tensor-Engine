@@ -42,7 +42,7 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import Assumptions, Graph, Mono, claims, rules, solve
+from tensor_engine import Assumptions, Graph, Mono, Propagation, claims, provenance, rules, solve
 from tensor_engine.assumptions import POSITIONS_RANK
 from tensor_engine.calculus import ADAM, MUON, SGD, Chain, Orthogonal, Sphere
 from tensor_engine.update_norms import Balanced
@@ -89,11 +89,20 @@ GRAPHS = {
                                                        depth_dilution=Mono.of(positions=1)),
     "deep_normalized_logit": lambda: M.deep_transformer(stream="normalized", logit_scale=True),
     "deep_biases_posembed": lambda: M.deep_transformer(biases=True, pos_embed=True, qk_norm=False, scale_heads=False),
+    # depth-tied blocks (the `dt` assumption: coherent forward bound, delta and tied gradient) and the sum over expand copies
+    # (the `cc` assumption: common part present / absent)
+    "deep_tied": lambda: M.deep_transformer(tied_depth=True),
+    "deep_tied_modern": lambda: M.deep_transformer(modern=True, tied_depth=True),
+    "copy_sum_trainable": lambda: M.copy_sum(),
+    "copy_sum_frozen": lambda: M.copy_sum(trainable=False),
     "attn_plain": lambda: M.attention_block(),
     "attn_scaled": lambda: M.attention_block("scaled"),
     "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
     "hdit": lambda: M.hdit_graph(),
     "structural": structural,
+    # two readouts of one hidden state (the share of each is what the derivation sets; `init_grads` and `weak_shares` below
+    # set the rule-level shares directly). The stop-gradient variant is not in the rule model.
+    "two_heads": lambda: M.two_heads(),
     # one-hot / position-index inputs over dims that grow with width (column lookups: fan-in 1 whatever the dim's size),
     # a zero-initialised position table, and a lookup matrix that a tied readout also uses densely
     "lookup_growing": lambda: M.lookup_mlp(positions=True),
@@ -126,12 +135,15 @@ OPTS = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM
         "balanced": Chain(Balanced())}
 ASSUME = {
     "default": Assumptions(),
-    "init_grads": Assumptions(gradient_scale="init", delta_propagation="independent"),
+    "init_grads": Assumptions(gradient_scale="init", propagation=Propagation(default=None)),
+    # a vanishing built share on every contraction the graphs have (a readout / head): the coherent term lowered by it
+    "weak_shares": Assumptions(propagation=Propagation(tuple((name, Mono.of(width="-1/2", depth="-1/4"))
+                                                            for name in ("W_out", "unembed", "Wout", "W_side")))),
     "indep_act_beta_half": Assumptions(activation_alignment="independent", value_independence="1/2"),
     "aligned_depth_indep_update": Assumptions(depth_alignment="aligned", local_depth_alignment="independent"),
 }
 # also run with every assumption set
-FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack",
+FULL = {"deep", "transformer", "attn_plain", "mlp2_relu", "structural", "dropout_mlp", "dropout_stack", "two_heads",
         "lookup_growing"}
 SLOW = {"hdit": ("adam", "hyperp")}       # only these optimizers (the hourglass alone takes ~3 s per derivation)
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
@@ -170,12 +182,16 @@ def _name(name: str) -> str:
 def _assumption_fields(a: Assumptions) -> dict:
     ic = "_" if a.init_coherent is None else "|".join(_name(n) for n in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
-            "dp": a.delta_propagation, "aa": a.activation_alignment, "gs": a.gradient_scale,
-            "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": a.prop_depth_alignment,
+            "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
+            "prd": _o((a.propagation or Propagation()).default),
+            "aa": a.activation_alignment, "gs": a.gradient_scale,
+            "da": a.depth_alignment, "lda": a.local_depth_alignment, "pda": rules.prop_depth_alignment(a),
             "vi": a.value_independence,
             # a name's cap is the last entry of the dict; the sentinel `POSITIONS_RANK` goes in its own list
             "ur": "|".join(f"{_name(n)}>{_m(m)}" for n, m in dict(a.update_ranks).items() if m != POSITIONS_RANK) or "-",
-            "urp": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == POSITIONS_RANK) or "-", "ic": ic}
+            "urp": "|".join(_name(n) for n, m in dict(a.update_ranks).items() if m == POSITIONS_RANK) or "-", "ic": ic,
+            "dt": "|".join(_name(n) for n in a.depth_tied or ()) or "-",
+            "cc": "_" if a.copy_common is None else "|".join(_name(n) for n in a.copy_common) or "-"}
 
 
 def _dims(d) -> tuple:
@@ -372,6 +388,10 @@ def _sweep_query(args) -> tuple[str, tuple]:
     """The `sweep` query of the evaluation `args` and its expected answer: solve's own run of `_propagate` (every
     call recorded; the last one is the result), its convergence and the streams it ends with."""
     graph = args[0]
+    if args[2].propagation is None:      # the evaluation derives the shares; pin the ones it ends with, so that one
+        derived = solve.evaluate(*args)  # evaluation (not the fixed-point iteration around it) is what the query is of
+        args = (graph, args[1], replace(solve.resolve_assumptions(graph, args[2]),
+                                        propagation=provenance.derive_propagation(derived)), *args[3:])
     calls = []
     real = solve._propagate
 
@@ -458,10 +478,9 @@ def _helper_queries(queries: dict) -> None:
                     for rank in (None, Mono(), P):
                         fields = {"fi": _m(fi), "fo": _m(fo), "how": how, "positions": _m(pos), "rank": _o(rank)}
                         queries[_query("update_gains", fields)] = _expect(rules.update_gains, fi, fo, how, pos, rank)
-            for dp in ("spectral", "independent"):
-                a = Assumptions(delta_propagation=dp)
-                queries[_query("propagation_gain", {"fi": _m(fi), "fo": _m(fo), **_assumption_fields(a)})] = \
-                    _expect(rules.propagation_gain, fi, fo, a)
+            for share in (None, Mono(), n * Fraction(-1, 2), L * -1, n * -2 + L * Fraction(-1, 2), P * -1):
+                queries[_query("propagation_gain", {"fi": _m(fi), "fo": _m(fo), "share": _o(share)})] = \
+                    _expect(rules.propagation_gain, fi, fo, share)
     term_lists = [[n, n], [n, L], [n + L, n, L], [Mono(), n * -1, n], [n * Fraction(1, 2) + P, n * Fraction(1, 2), n],
                   [L, n, L, n + L, Mono()]]
     for terms in term_lists:
@@ -653,6 +672,27 @@ def test_comparison_sees_a_wiring_bug(bug, monkeypatch):
     for gname in ("attn_norm_unit", "structural"):
         _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), queries)
     assert _mismatches(queries), bug
+
+
+def test_comparison_sees_the_tied_and_copy_sum_readings(monkeypatch):
+    """The `dt` / `cc` assumptions reach the Lean model: the tied graphs and the copy-sum graphs agree with the real rules,
+    and a rule that ignores which streams are tied, or which copy sums have a common part, is seen."""
+    def queries() -> dict:
+        found: dict = {}
+        for gname in ("deep_tied", "copy_sum_trainable", "copy_sum_frozen"):
+            _record(_final_evaluation(GRAPHS[gname](), ADAM, Assumptions()), found)
+        return found
+    assert not _mismatches(queries())
+    assert any(" dt=" in q and " dt=- " not in q for q in queries()), "no tied stream among the queries"
+    assert any(" cc=" in q and " cc=_ " not in q and " cc=- " not in q for q in queries())
+    assert any(" cc=- " in q and " kind=expand " in q for q in queries()), "no copy sum without a common part"
+    with monkeypatch.context() as m:
+        m.setattr(rules, "pick_copy_sum", lambda terms, a, name: terms[0])       # every sum read as having a common part
+        assert _mismatches(queries())
+    from tensor_engine.primitives import residual
+    with monkeypatch.context() as m:
+        m.setattr(residual, "_tied", lambda op, a: False)                        # every stream read as untied
+        assert _mismatches(queries())
 
 
 def _dropout_queries() -> dict:

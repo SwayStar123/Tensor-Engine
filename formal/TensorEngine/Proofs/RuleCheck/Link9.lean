@@ -129,13 +129,14 @@ theorem lowHyp_add_of_claim {op : OpInfo} (hk : op.kind = "add") {p : Option Par
 /-- A pre-norm residual x + a·b with the branch orthogonal to the stream entrywise, from claims.ADD_FORWARD (with
     y = a b): E ms(x + a b) ≥ E ms x. -/
 theorem lowHyp_residual_of_claim {op : OpInfo} (hk : op.kind = "residual") (hn : op.normalized = false)
-    {p : Option ParamScales} {ctx : Ctx} {k d : Exp} (hf : ctx.factor = some k) (hd : op.depth = some d)
+    {p : Option ParamScales} {ctx : Ctx} {k d : Exp} (hu : op.outputName ∉ ctx.assumptions.depthTied)
+    (hf : ctx.factor = some k) (hd : op.depth = some d)
     {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X B : ∀ N, Ω N → Fin (n N) → ℝ) (kf : ℝ → ℝ)
     (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2) (hB2 : ∀ N i, MemLp (fun ω => B N ω i) 2)
     (horth : ∀ N i, ∫ ω, X N ω i * B N ω i = 0) :
     LowHyp A r op p ctx (EQ Ω n X :: qy :: rest)
       (EQ Ω n fun N ω i => Ops.residualAdd (X N ω i) (B N ω i) (kf N)) := by
-  refine LowHyp.residual hk hn hf hd 1 one_pos (fun N _ => ?_)
+  refine LowHyp.residual hk hn hu hf hd 1 one_pos (fun N _ => ?_)
   have hY2 : ∀ i, MemLp (fun ω => kf N * B N ω i) 2 := fun i => (hB2 N i).const_mul _
   have horth' : ∀ i, ∫ ω, X N ω i * (kf N * B N ω i) = 0 := fun i => by
     rw [show (fun ω => X N ω i * (kf N * B N ω i)) = fun ω => kf N * (X N ω i * B N ω i) by funext ω; ring,

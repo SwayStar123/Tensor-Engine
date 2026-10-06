@@ -49,6 +49,7 @@ from .param_geometry import ParamGeometry, both_fans_grow, fixed_fan_in, is_matr
 
 if TYPE_CHECKING:
     from .solve import ParamResult
+    from .step_constants import StepResponse
 
 
 class Optimizer:
@@ -195,6 +196,23 @@ class Transform:
         """Its update in the infinite-width limit (`tp.limits.LimitRule`)."""
         raise NotImplementedError(f"limit of transform {self}: no update rule in the limit")
 
+    def action_ratio(self, law) -> float:
+        """E ||dW x_u||^2 over its isotropic value ||dW||_F^2 E x^2 for the step dW = T(G) on one use's input x_u whose pair
+        correlation over distinct uses is ``law.corr`` (a shared component of the inputs, which G's row space contains, is
+        acted on coherently); 1 for inputs without one. A transform without a rule reads the step as isotropic."""
+        return 1.0
+
+    # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
+    # two-sided SOAP): its Gram T^T T then acts on the span of the inputs as a scalar, which fixes how the step's changes at
+    # different uses add (`step_constants.ParamStep.coupling`)
+    spectral = False
+
+    def first_step(self, law) -> "StepResponse":
+        """Its first step on a gradient with the Gaussian law ``law`` (`step_constants.GradientLaw`), per unit lr: the gain
+        E <G, T(G)> (the first-order loss decrease, claim `first_step_descent`) and the step's size E ||T(G)||_F, from
+        the claims of area StepConstants. A transform without a rule says so."""
+        raise NotImplementedError(f"first-step coefficients of transform {self}")
+
     def momentum_filter(self, betas) -> tuple[float, float, float]:
         """(a, c, r): the executed step's filter on the gradient sequence, h_0 = a, h_k = c r^k (k >= 1)
         (`walk.py`)."""
@@ -233,10 +251,20 @@ class Transform:
             raise NotImplementedError(f"no torch execution for transform {self}")
 
 
+SGD_PEAK = Stated(
+    "sgd sized by its largest gradient",
+    "an update linear in the gradient is sized by the largest gradient of the run (`ParamResult.grad_peak`), so no step "
+    "exceeds the update the rules ask for. That is the init-scale gradient where a normaliser divides by an activation that "
+    "has not grown to its trained scale yet (its gradient is larger at init): the lr is then smaller than the training-scale "
+    "gradient would give, and once the activation has grown the update is below its maximal size by the ratio (the "
+    "stable step and the maximal one cannot both be met with one lr)")
+
+
 @dataclass(frozen=True)
 class Identity(Transform):
     """SGD: Q(G) = G (heavy-ball momentum when executed). Vectors run SGD too."""
     executable = True
+    assumes = (SGD_PEAK,)
     entrywise = True
     null_from_start = True      # linear in the gradients: the filter's correlation is exact from step 0
 
@@ -262,6 +290,22 @@ class Identity(Transform):
     def limit_rule(self):
         from .tp.limits import LINEAR
         return LINEAR
+
+    def first_step(self, law):
+        from .step_constants import StepResponse
+        gain = law.grad_f2()                    # <G, G> = ||G||_F^2 (claims.STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN)
+        return StepResponse(gain, math.sqrt(gain))
+
+    def action_ratio(self, law):
+        """dW = -G: dW x_u = -k Sum_u' delta_u' <x_u', x_u>, so E ||dW x_u||^2 = k^2 m ms_delta [E |x|^4 + (K - 1) E <x_u', x_u>^2]
+        with E <x, x'>^2 = n^2 rho^2 S^2 + n S^2 (1 + rho^2) (Gaussian inputs of pair correlation rho): the isotropic
+        value times 1 + rho^2 + n (rho^2 + 1/K) (a lookup: 1)."""
+        if law.x is None or law.uses <= 1:
+            return 1.0
+        n, k, rho = law.cols, law.uses, law.corr
+        if law.coherence is not None:      # the same with correlated backward signals and any correlation structure of the uses
+            return 1.0 + (n + 1) * law.coherence.sign_action
+        return 1.0 + rho ** 2 + n * (rho ** 2 + 1.0 / k)
 
     def momentum_filter(self, betas):
         return 1.0, 1.0, betas[0]                          # heavy ball: m <- beta1 m + g
@@ -320,6 +364,28 @@ class Elementwise(Transform):
             raise NotImplementedError(f"limit of transform {self}: only Adam's entrywise update is in the limit")
         from .tp.limits import ADAM_ENTRYWISE
         return ADAM_ENTRYWISE
+
+    def first_step(self, law):
+        """Adam's first step (m_hat / (sqrt(v_hat) + eps)) is the sign of the gradient at eps = 0 and Lion's always: the gain
+        is ||G||_1 and the step has one unit entry per nonzero gradient entry (claims.STEP_FIRST_ORDER_GAIN); the
+        gain's expectation is claims.STEP_GAIN_GAUSSIAN's. A damping that is not small against the gradient only
+        lowers it (claim `positions_step_bound`)."""
+        if self.power != 1:
+            raise NotImplementedError(f"first-step coefficients of transform {self}")
+        from .step_constants import StepResponse
+        return StepResponse(law.grad_l1(), math.sqrt(law.nonzero()))
+
+    def action_ratio(self, law):
+        """The sign step on K uses of equicorrelated Gaussian inputs: claim `positions_sign_action` gives E (Sum_j x_uj
+        sign G_ij)^2 = n (n - 1) (2/pi) gamma^2 / w + n S with gamma^2 / w = S (rho^2 + (1 - rho^2) / K) on average over
+        independent backward signals, so the isotropic value n S times 1 + (n - 1) (2/pi) (rho^2 + (1 - rho^2) / K) (a lookup: 1;
+        a damped Adam step only lowers it)."""
+        if law.x is None:
+            return 1.0
+        n, k, rho = law.cols, law.uses, law.corr
+        if law.coherence is not None:      # gamma^2 / w averaged over q for any structure of the uses (`use_kernels`)
+            return 1.0 + (n - 1) * 2.0 / math.pi * law.coherence.sign_action
+        return 1.0 + (n - 1) * 2.0 / math.pi * (rho ** 2 + (1.0 - rho ** 2) / k)
 
     def momentum_filter(self, betas):
         self._executed()
@@ -393,6 +459,8 @@ class Orthogonal(Transform):
         elif self.rank not in ("full", "one", "auto"):
             raise ValueError(f"Orthogonal rank {self.rank!r}: 'full', 'one', 'auto' or a Mono")
 
+    spectral = True
+
     @property
     def name(self):
         return "muon"
@@ -444,6 +512,25 @@ class Orthogonal(Transform):
     def limit_rule(self):
         from .tp.limits import ORTHOGONAL
         return ORTHOGONAL
+
+    def first_step(self, law):
+        """Muon's first step orthogonalises (1 + mu) G, which Newton-Schulz normalises by ||G||_F: the singular values
+        s_j / ||G||_F of the gradient go through the executed quintic (claims.STEP_FIRST_ORDER_GAIN: p^5(1) = 0.6964 for
+        one use), so the gain is Sum s_j p(s_j / ||G||_F) and the step's size sqrt(Sum p(.)^2)."""
+        if not law.matrix:
+            raise NotImplementedError("first-step coefficients of Muon on a vector")
+        from .newton_schulz import NEWTON_SCHULZ_STEPS
+        from .step_constants import muon_spectrum_response
+        return muon_spectrum_response(law, NEWTON_SCHULZ_STEPS)
+
+    def action_ratio(self, law):
+        """dW = c Sum_j u_j v_j^T over r = min(rows, cols) directions: a component of the input shared by all uses (the share
+        rho of its energy) lies in the row space of G and is acted on in full, the rest through the r of n dimensions:
+        1 + rho (n - r) / r."""
+        if law.x is None:
+            return 1.0
+        r = min(law.rows, law.cols)
+        return 1.0 + law.corr * (law.cols - r) / r
 
     def momentum_filter(self, betas):
         mu = self.momentum
@@ -524,6 +611,8 @@ class Kronecker(Transform):
     stat_beta: float = 0.99  # executed: EMA of the statistics L, R
     every: int = 10          # executed: steps between inverse roots
 
+    spectral = True
+
     @property
     def name(self):
         return "shampoo"
@@ -578,6 +667,17 @@ class Kronecker(Transform):
         from .torch_precond import _shampoo
         return _shampoo(g, state, t, betas, eps, self.e_left, self.e_right, self.stat_beta, self.every)
 
+    def first_step(self, law):
+        """Shampoo's first step: L = G G^T and R = G^T G (bias-corrected, so the statistics are the first gradient's), so
+        Q(G) = L^-e_left G R^-e_right maps every singular value s_j to s_j^(1 - 2 (e_left + e_right)) on the same singular
+        vectors (claim `kronecker_singular_map`), and the gain and step size are the spectral response of that power
+        (`step_constants.spectral_response`). The damping added to L and R is taken negligible against s_j^2 (the exponents
+        of `eps` keep it so); unexecuted blocks have no such first step."""
+        if self.block is not None:
+            raise NotImplementedError("first-step coefficients of blocked Shampoo: each block has its own gradient spectrum")
+        from .step_constants import spectral_response
+        return spectral_response(law, 1.0 - 2.0 * (self.e_left + self.e_right))
+
     def momentum_filter(self, betas):
         self._executed()
         return _ema_filter(betas)
@@ -622,6 +722,10 @@ class Rotated(Transform):
             raise ValueError(f"Rotated: give the spread ({self.spread}) or the spectral decay ({self.decay}), not both")
         if not all(0 <= s <= 1 for s in self._spreads):
             raise ValueError(f"Rotated spread {self.spread}: each side's spread is in [0, 1]")
+
+    @property
+    def spectral(self):
+        return self.left and self.right and self.block is None
 
     @property
     def name(self):
@@ -699,6 +803,17 @@ class Rotated(Transform):
         from .torch_precond import _soap
         return _soap(g, state, t, betas, eps, self.stat_beta, self.every)
 
+    def first_step(self, law):
+        """SOAP's first step, two-sided: the rotated gradient Q_L^T G Q_R of the first statistics is diagonal (the singular
+        values s_j, zero off the r = rank G diagonal entries), and Adam's first step is its sign (damping small against
+        s_j: `DAMPING_ABOVE_ROUNDOFF`), so the step is U V^T: the gain is the nuclear norm Sum_j s_j and the step has r unit
+        entries, ||T(G)||_F = sqrt(r) (the rotations preserve the inner product and the Frobenius norm). One-sided or blocked
+        rotations are not executed: the rotated gradient is then S V^T with a random direction, not computed here."""
+        if not (self.left and self.right) or self.block is not None:
+            raise NotImplementedError("first-step coefficients of one-sided or blocked SOAP (not executed)")
+        from .step_constants import spectral_response
+        return spectral_response(law, 0.0)
+
     def momentum_filter(self, betas):
         self._executed()
         return _ema_filter(betas)
@@ -747,8 +862,20 @@ class Grafted(Transform):
         (out,) = ORTHOGONAL_DAMPING.exponent(frob=_frobenius(self.direction.entry(g, fi, fo), fi, fo))
         return out
 
+    @property
+    def spectral(self):
+        return self.direction.spectral
+
     def vectors(self):
         return self.norm.vectors()
+
+    def first_step(self, law):
+        """The direction of Q2 with the Frobenius norm of Q1: T(G) = ||Q1(G)||_F Q2(G) / ||Q2(G)||_F, so the step's size is
+        Q1's and the gain is Q1's size times Q2's gain per unit step (both read on the same fixed draw of the gradient's
+        spectrum, so the ratio is taken within one realisation, not of independent means)."""
+        from .step_constants import StepResponse
+        norm, direction = self.norm.first_step(law), self.direction.first_step(law)
+        return StepResponse(norm.fro * direction.gain / direction.fro if direction.fro > 0 else 0.0, norm.fro)
 
 
 # ----- executed transforms by name (compatibility: tests, experiments, hand-built param groups) -------------
@@ -835,13 +962,18 @@ class Chain(Optimizer):
         return transform.entry(probe, ONE, ONE).get("gradient"), (None if damping is None else damping.get("gradient"))
 
     @staticmethod
-    def _stored(r, alpha) -> tuple[Mono, Mono, Mono]:
+    def _stored(r, alpha, grad: Mono | None = None) -> tuple[Mono, Mono, Mono]:
         """(gradient entry, fan-in, fan-out) the transform sees: a lookup-only matrix's gradient is the selected
-        columns only (`ParamGeometry.read_fan_in`)."""
-        return alpha + r.grad, r.geometry.read_fan_in, r.param.fan_out
+        columns only (`ParamGeometry.read_fan_in`). ``grad``: the gradient scale (default: the training scale)."""
+        return alpha + (r.grad if grad is None else grad), r.geometry.read_fan_in, r.param.fan_out
 
     def lr(self, r, alpha):
-        return _difference(r.mu - alpha, self._for(r.param, r.geometry).entry(*self._stored(r, alpha)))
+        """lr = stored update - entry(gradient). A transform whose step grows with the gradient (``noise_powers`` degree
+        above 0, SGD) is sized by the largest gradient of the run (`ParamResult.grad_peak`), so that no step is larger than
+        the update the rules ask for; a normalised step does not depend on it."""
+        transform = self._for(r.param, r.geometry)
+        degree = self.noise_powers(r.param, r.geometry)[0]
+        return _difference(r.mu - alpha, transform.entry(*self._stored(r, alpha, r.grad_peak if degree else None)))
 
     def eps(self, r, alpha):
         return self._for(r.param, r.geometry).eps(*self._stored(r, alpha))

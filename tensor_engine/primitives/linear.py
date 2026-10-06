@@ -4,13 +4,13 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import POSITIONS_RANK, GradientScale, Propagation, Structure
+from ..assumptions import POSITIONS_RANK, GradientScale, Structure
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..param_geometry import is_lookup_input
-from .base import Primitive, weight_std
+from .base import POSITION, Primitive, base_std, passes, weight_std
 
 
 def read_fans(op) -> tuple:
@@ -29,6 +29,7 @@ def summed_side(op) -> tuple:
 
 class Linear(Primitive):
     kind = "linear"
+    equivariant = True
     output_factor = True
     applies_matrix = True
 
@@ -97,7 +98,7 @@ class Linear(Primitive):
         fi, fo = read_fans(op)
         k = ctx.factor(op)                                                    # fused multiplier of this use
         updates = [gain + k for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))]
-        random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, a), dx, k)   # random part of W @ dx
+        random = rules._sum(p.sigma, rules.propagation_gain(fi, fo, rules.built_share(a, op)), dx, k)   # random part of W @ dx
         if ctx.channel == rules.Channel.SHARED and random is not None:
             ctx.emit(rules.Channel.LOCAL, random)    # a random W rotates a shared change into a local one
             random = None
@@ -143,6 +144,10 @@ class Linear(Primitive):
         return ()                           # a new coordinate space
 
     # ----- structural zeros: y = W x, dx = W^T g, dW = g x^T --------------------------------------------------------
+    def invariance(self, op, out, copies):
+        # W (x + c) = W x + W c: a position-wide shift stays one
+        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
+
     def forward_zero(self, op, z, pz):
         return z[0] or pz
 
@@ -184,10 +189,10 @@ class Linear(Primitive):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.zero_init:
             return None
         x = op.inputs[0].name
-        derived = Propagation.SPECTRAL if trained[x] else Propagation.INDEPENDENT
-        reason = "input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained"
-        return provenance.ChangeCoherence(op.output.name, "delta_propagation", derived, assumptions.delta_propagation,
-                                          reason)
+        derived = "built" if trained[x] else "independent"
+        reason = ("input changes by updates whose gradient passed through W^T" if trained[x] else "input not trained")
+        configured = "independent" if rules.built_share(assumptions, op) is None else "built"
+        return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
@@ -211,6 +216,31 @@ class Linear(Primitive):
         return 1 / math.sqrt(math.prod(ctx.base_size(d) for d in summed_side(op)))
 
     # ----- the infinite-width limit --------------------------------------------------------------------------------
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import GradientLaw, Stat, StepRule, dense_columns, mixed_gaussian
+        if op.attrs.get("transpose") or op.attrs.get("kernel") is not None or op.param.group_dims:
+            raise NotImplementedError(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
+                                      "grouped use")
+        ctx, p, x = sc.ctx, op.param, xs[0]
+        factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), _selects(op)
+        rows, fan_in = ctx.numel(p.out_dims), ctx.numel(summed_side(op))
+        scale = ctx.init_scale(op)
+        stored = 0.0 if scale is None else base_std(op, ctx) * scale
+
+        def backward(g):
+            # claims.LINEAR_BACKWARD_RANDOM: E (k W^T delta)_j^2 = k^2 sigma^2 Sum_i E delta_i^2 (Gaussian: a sum over the
+            # outputs); a one-hot input has no gradient
+            return (Stat(0.0) if selects else mixed_gaussian(g, factor ** 2 * sigma ** 2 * rows * g.rms ** 2, fan_in),)
+
+        def gradient(g):
+            uses = sc.uses(op)
+            columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
+            return GradientLaw(rows, columns, factor * ctx.multiplier(op), g, uses, True, None if selects else x, stored,
+                               not selects, 0.0 if selects else sc.pair_correlation(x),
+                               sc.coherence(x, g, None if selects else fan_in))
+        return StepRule(backward, gradient=gradient, inherit=True)
+
     def limit(self, op, model, xs, layer, name):
         out = _product(op, model, xs[0], layer, name)
         f = model.factor(op)
@@ -243,10 +273,10 @@ def _product(op, model, x, layer: int, name: str):
     p = op.param
     transpose = bool(op.attrs.get("transpose"))
     out_dims, in_dims = (p.in_dims, p.out_dims) if transpose else (p.out_dims, p.in_dims)
-    axes = model.act_axes(out_dims)
+    axes = model.act_axes(op.output.dims)
     w = model.param(op, layer)
     if model.is_grown(w):
-        return model.grown(w, x, transpose, out_dims, axes, name)
+        return model.grown(w, x, transpose, op.output.dims, axes, name, op.attrs.get("batched"))
     summed = tuple(d for d in in_dims if model.layout.grows(d))
     fn = model.fn(op)
 

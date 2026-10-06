@@ -103,7 +103,7 @@ class ScoreClip:
 
     def _key(self, use: Op, layer: int) -> str:
         """The stored parameter of ``use`` at the score's layer (a parameter outside the repeated block: its one copy)."""
-        return self.model.key(use.param.name, layer if use in self.model.in_block else 0)
+        return self.model._key(use, layer if use in self.model.in_block else 0)
 
     @staticmethod
     def _broadcast(factor, score_dims, param_dims):

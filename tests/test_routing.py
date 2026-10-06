@@ -18,7 +18,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, rules
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, Propagation, derive_for, rules
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
 from tensor_engine.parameterize import parameterize
@@ -150,9 +150,13 @@ def test_normalised_routing_shrinks_the_routed_output_with_k():
     d, _ = _derive(moe_block())
     k_axis = moe_block().dims["topk"].size
     assert k_axis == Mono.of(granularity=1)
-    # granularity: the members' outputs shrink like granularity^-1 (narrow experts at the spectral init), the
-    # normalised sum of k = granularity of them by k^(-1/2) more
-    assert d.forward["W_down"].get("granularity") == -1 and d.forward["routed"].get("granularity") == F_(-3, 2)
+    # granularity: the members' outputs stay O(1) (the narrow experts' gate / up take the CLT init: the derived share of
+    # the stream's change built through their transposes is g^-1/2, not the whole change; under the whole-change-built
+    # reading they would start at g^-1/2 and shrink the members' outputs to g^-1), the normalised sum of k = granularity
+    # of them by k^(-1/2)
+    assert d.forward["W_down"].get("granularity") == 0 and d.forward["routed"].get("granularity") == F_(-1, 2)
+    spectral, _ = _derive(moe_block(), propagation=Propagation())
+    assert spectral.forward["W_down"].get("granularity") == -1 and spectral.forward["routed"].get("granularity") == F_(-3, 2)
 
 
 @pytest.mark.parametrize("normalize,alignment,scale", [
@@ -341,18 +345,22 @@ def test_traced_param_groups_step_each_member():
 # ----- conformance along granularity --------------------------------------------------------------------------------
 
 def test_granularity_conformance():
-    """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients and
-    parameter gradients conform with Adam. The changes do not: in the maximal-update solution the experts' hidden
-    activations start at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
-    d(gate) d(up) bounds the glu's change, which a first step at a small lr does not reach; a first step sees the
-    first-order terms (glu -1/2, measured -0.64)."""
+    """Fine-grained experts (N and k grow, each expert's hidden width shrinks): forward scales, gradients, parameter
+    gradients and the changes conform with Adam. Under the whole-change-built reading the changes did not: it started the
+    experts' hidden activations at granularity^(-1/2) (the spectral init of a narrowing matrix), so the second-order term
+    d(gate) d(up) bounded the glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64;
+    W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
+    g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.02 against the engine's 0."""
     from tensor_engine.validate import conformance, expected_quantities, measured
     checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
                          base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
-    known = {("param", "W_router"), ("param", "ln_f")}        # as in the route case (`route.MOE_EXPECTED`)
-    off = [str(c) for c in checks if c.quantity != "delta" and c.exceeds(0.25) and (c.quantity, c.name) not in known]
+    # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
+    # (`route.MOE_EXPECTED`)
+    known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")}
+    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
     assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
     assert off == []
+    assert sum(c.quantity == "delta" for c in checks) > 10
 
 
 # ----- router-score activations -------------------------------------------------------------------------------------

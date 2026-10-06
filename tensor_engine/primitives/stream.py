@@ -9,6 +9,7 @@ from .base import Primitive
 
 class Stream(Primitive):
     kind = "stream"
+    equivariant = True
     stream_role = "start"
 
     claims = ()
@@ -61,6 +62,11 @@ class Stream(Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[0]
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # the identity
 
     def limit(self, op, model, xs, layer, name):
         return xs[0]

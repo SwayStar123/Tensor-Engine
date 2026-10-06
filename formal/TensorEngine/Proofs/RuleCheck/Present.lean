@@ -40,6 +40,26 @@ theorem upperSum_of_le {q q' : ℝ → ℝ} {ts : List Exp} (h : UpperSum A r q'
     _ ≤ max K 0 * (C * (ts.map fun t => N ^ (2 * val A r t)).sum) := mul_le_mul_of_nonneg_left (hC N hN) (le_max_right _ _)
     _ = _ := by ring
 
+/-- From a sum of terms to any exponent above all of them. -/
+theorem upper_of_upperSum_le (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {ts : List Exp} {m : Exp}
+    (h : UpperSum A r q ts) (hle : ∀ t ∈ ts, ∀ x, get t x ≤ get m x) : Upper A r q m := by
+  obtain ⟨C, hC⟩ := h
+  refine ⟨max C 0 * ts.length, fun N hN => ?_⟩
+  have hN0 : 0 < N := by linarith
+  have hle' : (ts.map fun t => N ^ (2 * val A r t)).sum ≤ ts.length * N ^ (2 * val A r m) := by
+    have : ∀ x ∈ ts.map (fun t => N ^ (2 * val A r t)), x ≤ N ^ (2 * val A r m) := by
+      intro x hx
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.mp hx
+      exact Real.rpow_le_rpow_of_exponent_le hN (by linarith [val_mono A r hr (hle t ht)])
+    simpa using List.sum_le_length_nsmul _ _ this
+  have hsum0 : 0 ≤ (ts.map fun t => N ^ (2 * val A r t)).sum := List.sum_nonneg fun x hx => by
+    obtain ⟨u, _, rfl⟩ := List.mem_map.mp hx
+    exact Real.rpow_nonneg hN0.le _
+  calc q N ≤ C * (ts.map fun t => N ^ (2 * val A r t)).sum := hC N hN
+    _ ≤ max C 0 * (ts.map fun t => N ^ (2 * val A r t)).sum := mul_le_mul_of_nonneg_right (le_max_left _ _) hsum0
+    _ ≤ max C 0 * (ts.length * N ^ (2 * val A r m)) := mul_le_mul_of_nonneg_left hle' (le_max_right _ _)
+    _ = max C 0 * ts.length * N ^ (2 * val A r m) := by ring
+
 /-- Multiplying by a quantity of scale e shifts every term by e. -/
 theorem upperSum_map_add {q q1 q2 : ℝ → ℝ} {ts : List Exp} {e : Exp} (h1 : UpperSum A r q1 ts)
     (h2 : Upper A r q2 e) (h01 : Nonneg q1) (h02 : Nonneg q2) (K : ℝ)

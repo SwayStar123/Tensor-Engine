@@ -51,7 +51,7 @@ theorem upperSum_congr {q : ℝ → ℝ} {ts ts' : List Exp} (h : UpperSum A r q
 theorem delta_linear_shared_aligned_sound (op : OpInfo) (hk : op.kind = "linear") (ctx : Ctx)
     (hst : structureOf op ctx.assumptions = pure "aligned") (rk : Option Exp)
     (hrank : rankOf op ctx.assumptions = pure rk) (hch : ctx.channel = "shared") (pg k : Exp)
-    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg)
+    (hf : ctx.factor = some k) (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg)
     (x σ μ gr d : Exp) (xr : List Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (delta op (x :: xr) (some d :: dr) (some ⟨some σ, some μ, some gr⟩) ctx).run s = .ok (ts, s'))
     (qsh qloc qx qdx qmu qG s2 kk n P : ℝ → ℝ) (hx : Upper A r qx x) (hdx : Upper A r qdx d)
@@ -134,7 +134,8 @@ set_option maxHeartbeats 8000000 in
 theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false) (ctx : Ctx)
     (k d ds : Exp) (hf : ctx.factor = some k) (hd : op.depth = some d) (how : String)
     (hhow : (ctx.channel = "shared" ∧ how = ctx.assumptions.depthAlignment) ∨
-      (ctx.channel = "local" ∧ how = ctx.assumptions.localDepthAlignment) ∨ (ctx.channel = "prop" ∧ how = ctx.assumptions.propDepthAlignment))
+      (ctx.channel = "local" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.localDepthAlignment)) ∨
+      (ctx.channel = "prop" ∧ how = (if ctx.assumptions.depthTied.contains op.outputName then "aligned" else ctx.assumptions.propDepthAlignment)))
     (ods : List Exp) (hsg : sumGains d how (op.dilution.getD one) = pure ods)
     (x y : Exp) (xr : List Exp) (dx dy : Option Exp) (dr : List (Option Exp)) (s : Effects) (ts : List Exp)
     (s' : Effects) (h : (delta op (x :: y :: xr) (dx :: dy :: dr) none ctx).run s = .ok (ts, s'))
@@ -143,6 +144,7 @@ theorem delta_residual_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.
     (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qs N + kk N * D N * qb N)) : UpperSum A r qz ts := by
   have hts : ts = dx.toList ++ branchTerms k ods dy := by
     rcases hhow with ⟨hc, rfl⟩ | ⟨hc, rfl⟩ | ⟨hc, rfl⟩ <;>
+    (try simp only [List.contains_iff_mem] at hsg) <;>
     cases dx <;> cases dy <;>
     simp [delta, hk, hn, hf, hd, hc, hsg, nth, need, ctxFactor, residualFactor, keep, sumOpt] at h <;>
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h) <;> simp [branchTerms, List.filterMap_map, Function.comp_def]

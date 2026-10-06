@@ -16,7 +16,7 @@
      param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
      sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
      update_gains       fi fo how positions rank (opt)  -> rules.update_gains(fi, fo, how, positions, rank)
-     propagation_gain   fi fo                  -> [rules.propagation_gain(fi, fo, assumptions)]
+     propagation_gain   fi fo share (opt)      -> [rules.propagation_gain(fi, fo, share)]
      effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
      init_gain          size                   -> [rules.init_gain(size)]
      prune              terms                  -> rules._prune(terms)
@@ -46,7 +46,9 @@
      or `example`), selects (a linear map of a one-hot graph input: a column lookup, `fans` reads its fan-in as 1).
    Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
    Context keys: channel (`shared`, `local`, `prop`, or a noise channel `noise`, `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])).
-   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), dp (delta_propagation),
+   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
+     `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
+     absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), da (depth_alignment), lda (local_depth_alignment),
      vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), urp (the names whose update rank cap is
      the sentinel `POSITIONS_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
@@ -116,6 +118,12 @@ def parseRank (item : String) : Except String (String × Exp) :=
   | [n, m] => do pure (n, ← parseMono m)
   | _ => throw s!"bad update rank '{item}'"
 
+/-- `name>share` (a share is a mono or `_`: no part built; names are percent-encoded by the caller if needed). -/
+def parseShare (item : String) : Except String (String × Option Exp) :=
+  match item.splitOn ">" with
+  | [n, m] => do pure (n, ← parseOpt m)
+  | _ => throw s!"bad propagation share '{item}'"
+
 def assumptions (f : Fields) : Except String Assumptions := do
   let st := str f "st" "-"
   let structures ← if st == "-" then pure [] else (st.splitOn "|").mapM parseStructure
@@ -125,11 +133,20 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let positionsRank := if urp == "-" then [] else urp.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
-  return { updateAlignment := str f "ua" "aligned", structures, deltaPropagation := str f "dp" "spectral",
+  let dt := str f "dt" "-"
+  let depthTied := if dt == "-" then [] else dt.splitOn "|"
+  let cc := str f "cc" "_"
+  let copyCommon := if cc == "_" then none else if cc == "-" then some [] else some (cc.splitOn "|")
+  let pr := str f "pr" "-"
+  let shares ← if pr == "-" then pure [] else (pr.splitOn "|").mapM parseShare
+  let default ← match lookupField f "prd" with
+    | some d => parseOpt d
+    | none => pure (some Exp.one)
+  return { updateAlignment := str f "ua" "aligned", structures, propagation := { shares, default },
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            depthAlignment := str f "da" "diluted", localDepthAlignment := str f "lda" "diluted",
            propDepthAlignment := str f "pda" "independent",
-           valueIndependence := str f "vi" "1", updateRanks, positionsRank, initCoherent }
+           valueIndependence := str f "vi" "1", updateRanks, positionsRank, initCoherent, depthTied, copyCommon }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"
@@ -267,7 +284,7 @@ def answer (fn : String) (f : Fields) : Except String String := do
     return runRule (some' (updateGains (← mono f "fi") (← mono f "fo") (str f "how") (← mono f "positions")
       (← opt f "rank")))
   if fn == "propagation_gain" then
-    return runRule ((fun e => [some e]) <$> propagationGain (← mono f "fi") (← mono f "fo") a)
+    return runRule ((fun e => [some e]) <$> propagationGain (← mono f "fi") (← mono f "fo") (← opt f "share"))
   if fn == "effective_count" then
     return runRule ((fun e => [some e]) <$> effectiveCount (← mono f "size") (str f "how") (← mono f "diluted"))
   if fn == "init_gain" then

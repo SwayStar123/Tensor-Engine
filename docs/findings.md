@@ -9,7 +9,11 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
+
 ## Current beliefs (summary; updated 2026-10-06)
+
+PR #4 review corrections: TP depth ties share parameters and summed gradients; first-step constants explicitly reject depth ties pending joint gradient laws. The TP training limit supports constant width dropout rates; fading rates are unsupported. Probe-conditioned constants are validation diagnostics, and group constants use unprobed theory. Dense input moments default to a stated Gaussian law. Desiderata enforcement is all-or-nothing, with unmet requirements and coupled-ray fallbacks reported.
 
 The dated log (`findings_log.md`) is the record; this section is what is currently believed, and how firmly.
 Where a log entry disagrees with this summary, the newer of the two wins. **Scale note:** experiments before commit dc7c72e
@@ -51,10 +55,10 @@ before they are relied on.
   - α = 1 holds for any training history.
   - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). That is
     proved only for weight-independent histories.
-  - The solver's priority order is what picks α = 1, by encoding "blocks are not lazy" (uniqueness certificates). So
-    CompleteP vs Complete(d)P comes down to one assumption and one desideratum.
-- **The derived parameterization is order-dependent in exactly two ways:** a rescaling gauge between consecutive
-  layers (the order enforces "hidden tensors Θ(1)") and α. Everything else is fixed by the constraints.
+  - With the stated non-laziness desideratum, coherent own updates imply α = 1 and incoherent own updates imply
+    α = ½ (T8). CompleteP vs Complete(d)P comes down to the stated coherence and the desideratum.
+- **The derived parameterization:** the two implicit desiderata are now constraints (T8); the 11 certified
+  derivations are order independent up to a certified gauge. The full quotient claim remains open.
 - **The optimizer calculus.**
   - Batch and duration exponents follow from each transform.
   - The sign-coherence law fan_in / √P_eff holds exactly, constant included, in the Gaussian model (cloud task T3).
@@ -88,12 +92,26 @@ before they are relied on.
     μP (2026-10-06; width 1024 untuned, the factor's width dependence open).
 - **Dropout:** a constant rate is maximal, and its effect fades in μP logits and in α = 1 streams.
 
+- **The propagation reading is derived, and the two implicit desiderata are stated (2026-10-05; T8, T9).**
+  - Which part of a change reaches a contraction through its own weight's transpose is derived from the graph (a fixed
+    point with one solution on the 19 + 4 models checked; `Assumptions.delta_propagation` is gone). Readouts, tied heads,
+    shared QK and GQA's K / V keep their exponents; GQA-muP's K / V init n^-1/2 breaks at width ~ 1/b (K ~ 400, V ~ 130)
+    while the engine's n^-1 is stable. The shares' constants are not predicted (b ~ 1e-3 .. 1e-2).
+  - "Hidden tensors are Theta(1) where a saturating op reads them" and "blocks are not lazy" are constraints
+    (`Assumptions.desiderata`), not an order. For the 11 certified derivations every solve is order independent up to a
+    certified gauge. alpha = 1 follows from non-laziness given that blocks' own updates add coherently (the default,
+    measured); stated incoherent it gives alpha = 1/2. The desideratum alone does not decide between them.
+  - The master theorem covers rectangular weights, per-head blocks (fixed head_dim, H ~ n), GQA / MQA, MoE experts and
+    top-k at init, and trained limits for one attention layer (T steps, frozen stream) and one all-parameter step (T10).
+
 **Likely, not established** (single seed and/or pre-fix):
 - (α ⅔, level 2), chosen at d_model 128, also beats tuned cosine at d_model 512 / 8 blocks (2k-4k, 3 seeds; 8k, one
   seed): one configuration, not a default yet;
 - the LoRA lr-free fix B lr x8 with level x2 (gap +0.242 → +0.031 at width 256); its width dependence;
 - the nGPT-preset results;
-- per-group lr constants (~0.05 nats; they transfer across width);
+- per-group lr constants (~0.05 nats; they transfer across width). T11 predicts the step-1 function-space step
+  per class to 0.89-1.18 of measured for Adam at widths 64-512, but no step-1 criterion explains the sweep's
+  constants; the horizon explains the embedding's constant and leaves the vector class unexplained;
 - HyperP is the best geometry preset, and the nGPT stream hurts at this scale;
 - calculus-derived lr transfer (Adam / Muon / Shampoo / Lion);
 - depth-coherence magnitudes (blocks' own updates coherent, propagated changes incoherent);
@@ -123,11 +141,14 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 (2026-10-04); the findings stand, with restore pointers.
 
 **Open** (with the work addressing each):
-- **The propagation reading:** derive it instead of choosing it (cloud task T9).
-- **The master theorem for real transformers:** rectangular weights, per-head blocks (T10).
+- **Alignment beyond the derived propagation reading:** own-update depth alignment and untied propagated depth
+  coherence remain stated inputs; the propagation-share constants are not predicted (T9).
+- **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
+  and one-layer trained limits are proved (T10), but T ≥ 2 with a trained stream / readout remains open.
 - **O(1) per-group constants** from the limit (T11).
-- **State the two implicit desiderata** so the solver's order stops mattering (T8).
-- **Primitive coverage:** TP limits and rule-model coverage for the frontier primitives (T12, todo P0.8).
+- **Uniqueness modulo gauge:** the full quotient theorem remains open; the two-sided form is false (T8).
+- **Primitive coverage:** every primitive has a TP limit (T12); Lean rule-model coverage for frontier primitives
+  remains open (todo P0.8).
 - **Strengthen wave 1's weak results:** HDEPTH for gradient-based training, the attention witnesses, the coefficient
   certificates (T13, T14).
 - **The anytime schedule's decay and level from theory** (T6's model mis-predicts the level's direction), the LoRA
@@ -143,10 +164,15 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 **2026-10-05**
 
+- [The master theorem for real transformers: rectangular weights, per-head blocks, trained limits, top-k MoE (cloud task T10)](findings_log.md#2026-10-05--the-master-theorem-for-real-transformers-rectangular-weights-per-head-blocks-trained-limits-top-k-moe-cloud-task-t10)
+- [O(1) constants from the limit: the first step's coefficients are a proved claim family and predict each group's step; no step-1 criterion explains the sweep's per-group lr constants (cloud task T11)](findings_log.md#2026-10-05--o1-constants-from-the-limit-the-first-steps-coefficients-are-a-proved-claim-family-and-predict-each-groups-step-no-step-1-criterion-explains-the-sweeps-per-group-lr-constants-cloud-task-t11)
+- [Tensor Programs limits for every primitive, the frontier replicas against the limit, attention-probability dropout (cloud task T12)](findings_log.md#2026-10-05--tensor-programs-limits-for-every-primitive-the-frontier-replicas-against-the-limit-attention-probability-dropout-cloud-task-t12)
 - [Repository review: execution-layer bugs fixed, sampled null maps made deterministic](findings_log.md#2026-10-05--repository-review-execution-layer-bugs-fixed-sampled-null-maps-made-deterministic)
 
 **2026-10-04**
 
+- [Uniqueness, part 2: why the certificates said what they said, the two desiderata as constraints, order independence up to a certified gauge (cloud task T8)](findings_log.md#2026-10-04--uniqueness-part-2-why-the-certificates-said-what-they-said-the-two-desiderata-as-constraints-order-independence-up-to-a-certified-gauge-cloud-task-t8)
+- [The propagation reading is derived: which part of a change is built through a weight's transpose (cloud task T9)](findings_log.md#2026-10-04--the-propagation-reading-is-derived-which-part-of-a-change-is-built-through-a-weights-transpose-cloud-task-t9)
 - [Noise-scale claim, weight-decay principle, codegen, formalization map (PR #3)](findings_log.md#2026-10-04--noise-scale-claim-weight-decay-principle-codegen-formalization-map-pr-3)
 - [Attention, coefficients and the rule model, strengthened (cloud task T14, five parts)](findings_log.md#2026-10-04--attention-coefficients-and-the-rule-model-strengthened-cloud-task-t14-five-parts)
 

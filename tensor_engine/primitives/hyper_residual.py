@@ -33,7 +33,7 @@ from ..claims import (COEFFICIENT_GRADIENT, DOUBLY_STOCHASTIC_CONTRACTION, HYPER
                       HYPER_STREAM_FORWARD, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL)
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor, total_size
-from .base import Primitive, mix
+from .base import ALL, Primitive, mix, passes
 
 FIXED_MIXING = Stated(
     "mixing independent of the writes",
@@ -47,15 +47,40 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
     "over the streams) are read with the output gradient independent of the vectors it multiplies at init and fully "
     "aligned in training (claims.COEFFICIENT_GRADIENT, claims.WEIGHTED_SUM_*)")
 
+DISTINCT_STREAMS = Stated(
+    "distinct streams",
+    "the coefficient gradients (sums of g x_s over the features) are read as CLT sums at init for streams that differ. "
+    "n identical copies of one vector (the embedding copied into n streams: the first block's input always; later blocks' "
+    "while the static gate biases are zero and the dynamic gates, alpha ~ 0.01 in mHC, are small) give the read weights "
+    "the same gradient <g, x> for every stream, and a mix that feeds a normalisation has g orthogonal to its input, so "
+    "(sum_s A_s) <g, x> = 0: exactly zero in the first block, and smaller by n^-1/2 (and a constant of order alpha) in the "
+    "later ones, as is the collapse weights' gradient (the streams of a later block differ by the writes, whose per-stream "
+    "gates are r^-1/2 apart at init: derived by hand, limit r^-1 against the engine's r^-1/2, not by the engine). What the "
+    "engine does derive is the exact part: the first block's read gate and mixing gate have an identically zero gradient "
+    "(`onset.first_block_null`, from `expand` copies, a weighted read of copies being (sum A) x and the mixing of identical "
+    "streams not depending on the mixing). The exponent is therefore an upper bound at that symmetric point and "
+    "exact for generic streams (random static biases), where finite widths follow it (DeepSeek-V4 replica: slopes -1 at "
+    "zero biases, -1/2 with random ones; tests/test_tp_primitives.py::"
+    "test_identical_stream_copies_give_the_first_read_gate_no_gradient)")
+
+
+def mix_streams(mixing, stream):
+    """sum_j M_jk X_j: mixing (..., n, n) [source, target], stream (..., n, *d) -> (..., n, *d)."""
+    lead = mixing.dim() - 2                 # the leading dims
+    extra = stream.dim() - lead - 1         # the feature dims *d
+    return (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
+
+
+def write_streams(write, branch):
+    """c_k b into every stream: write (..., n), branch (..., *d) -> (..., n, *d)."""
+    lead = write.dim() - 1
+    return write.reshape(*write.shape, *([1] * (branch.dim() - lead))) * branch.unsqueeze(lead)
+
 
 def hyper_update(stream, mixing, write, branch, factor: float = 1.0):
     """X'_k = sum_j M_jk X_j + factor c_k b: stream (..., n, *d), mixing (..., n, n) [source, target], write (..., n),
     branch (..., *d), the leading dims shared."""
-    extra = stream.dim() - write.dim()      # the feature dims *d
-    lead = write.dim() - 1                  # the stream axis
-    mixed = (mixing.reshape(*mixing.shape, *([1] * extra)) * stream.unsqueeze(lead + 1)).sum(lead)
-    written = write.reshape(*write.shape, *([1] * extra)) * branch.unsqueeze(lead)
-    return mixed + factor * written
+    return mix_streams(mixing, stream) + factor * write_streams(write, branch)
 
 
 def hyper_residual(stream, mixing, write, branch):
@@ -66,8 +91,12 @@ def hyper_residual(stream, mixing, write, branch):
 
 class HyperResidual(Primitive):
     kind = "hyper_residual"
+    first_step_excluded = (
+        "the n streams are copies of one input at init, perfectly correlated along the stream axis, and the "
+        "mixing and write matrices are activations computed by sinkhorn blocks: the independence the "
+        "first-step rules read does not hold across the stream axis")
     stream_role = "update"
-    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE)
+    assumes = (FIXED_MIXING, STREAM_GRADIENT_INDEPENDENCE, DISTINCT_STREAMS)
 
     claims = ("DOUBLY_STOCHASTIC_CONTRACTION", "HYPER_STREAM_FORWARD", "HYPER_STREAM_DEVIATION", "HYPER_DEPTH_BOUND",
               "COEFFICIENT_GRADIENT", "WEIGHTED_SUM_COHERENT", "WEIGHTED_SUM_ORTHOGONAL")   # changes: `rules._product_delta`
@@ -107,6 +136,24 @@ class HyperResidual(Primitive):
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          dilution=graph.depth_dilution if dilution is None else dilution, copies=copies)
+
+    def copy_flow(self, op, copies):
+        """Identical streams stay identical under a doubly-stochastic mixing (every column sums to one) and keep that if the
+        write vector and the branch are also identical along the stream axis."""
+        out = {d.name for d in op.output.dims}
+        keep = set(copies[0])
+        for i in (2, 3):
+            keep &= set(copies[i]) | (out - {d.name for d in op.inputs[i].dims})
+        return frozenset(keep & out)
+
+    def invariance(self, op, out, copies):
+        """For identical streams the mixing's column sums are one whatever it is: the output does not depend on it (the
+        mixing's gradient <g_k, x_j> is the same for every source j, which the doubly-stochastic projection removes)."""
+        n = op.output.dims[0].name
+        operands = [passes(out)] * (len(op.inputs) + (op.param is not None))
+        if n in copies[0]:
+            operands[1] = ALL
+        return operands
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -199,6 +246,18 @@ class HyperResidual(Primitive):
         (rs, ps), _, (rc, pc), (rb, pb) = xs
         return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
 
+    # ----- the infinite-width limit ----------------------------------------------------------------------------------
+    def limit(self, op, model, xs, layer, name):
+        """The mixed stream (bilinear in the mixing and the stream, summed over the n streams: a fixed dim) plus the
+        residual multiplier times the write (bilinear in the write vector and the branch, broadcast over the features:
+        its backward sums over the growing features, which the tape counts)."""
+        stream, mixing, write, branch = xs
+        axes = model.act_axes(op.output.dims)
+        tape = model.tape
+        mixed = tape.bilinear(mix_streams, mixing, stream, axes)
+        written = tape.bilinear(write_streams, write, branch, axes)
+        return tape.add(mixed, tape.scale(written, model.factor(op)), name)
+
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):
         return (hyper_residual,)
@@ -230,8 +289,10 @@ class HyperResidual(Primitive):
                                expected=expected)
 
 
-def conformance_graph(scale: Mono | None = None) -> Graph:
-    """An mHC stack: the embedding copied into n streams; per block a read vector A = sigmoid, a write vector
+def conformance_graph(scale: Mono | None = None, random_biases: bool = False) -> Graph:
+    """``random_biases``: draw the static gate biases at random instead of zero. At zero the n streams stay copies of one
+    vector (every gate then reads and writes them alike), a symmetric point at which the read / mix gates' gradients vanish
+    exactly to leading order; random biases make the streams generic. An mHC stack: the embedding copied into n streams; per block a read vector A = sigmoid, a write vector
     C = sigmoid and a Sinkhorn mixing B, each from a learned projection of the normalised stream plus a static bias;
     the branch is an MLP of norm(A X); X' = B X + scale C (x) branch. The streams are collapsed by a sigmoid-weighted
     mix, normalised and read out."""
@@ -242,7 +303,7 @@ def conformance_graph(scale: Mono | None = None) -> Graph:
     xh = g.norm(X, "xh", gain=False)
 
     def gate(dims, name):
-        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name)
+        return g.bias(g.linear(xh, dims, "W_" + name), "S_" + name, zero_init=not random_biases)
 
     A = g.act(gate((n,), "pre"), "sigmoid", name="A")
     C = g.act(gate((n,), "post"), "sigmoid", name="C")
@@ -251,7 +312,7 @@ def conformance_graph(scale: Mono | None = None) -> Graph:
     branch = g.linear(g.act(g.linear(h, d_ff, "W_up"), "relu", name="act"), d, "W_down")
     X = g.hyper_residual(X, B, C, branch, "res", scale=scale)
     xf = g.norm(X, "xf", gain=False)
-    pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre"), "sigmoid", name="head_pre")
+    pre = g.act(g.bias(g.linear(xf, (n,), "W_head_pre"), "S_head_pre", zero_init=not random_biases), "sigmoid", name="head_pre")
     y = g.norm(g.mix(pre, X, n, "collapse"), "ln_f")
     g.loss(g.linear(y, vocab, "head"))
     return g

@@ -15,7 +15,7 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.activations import ACTIVATIONS, DECAY_LOG_FLOOR, bounded_decay
 from tensor_engine.frontend import FrontendError, trace
 from tensor_engine.geometry import HYPERP
@@ -167,7 +167,7 @@ def test_one_step_gradients_match_autograd():
 
 # ===== rules ========================================================================================================
 
-def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_scale=False):
+def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_scale=False, decay=True):
     g = Graph(seq=Mono.of(seq=1))
     d_in, d = g.dim("in"), g.dim("d", width=1)
     heads = g.dim("heads", **({} if head_dim_grows else {"width": 1}))
@@ -181,8 +181,8 @@ def _kda_graph(head_dim_grows=True, memory=None, l2=True, erase=True, free_key_s
         k = g.scale(k, None, name="k_scale")
     v = g.linear(h, (heads, dv), "W_v")
     beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
-    decay = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
-    o = g.delta_rule(q, k, v, decay, beta, "o", memory=memory, erase=erase)
+    gate = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
+    o = g.delta_rule(q, k, v, gate, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
     return g
 
@@ -206,12 +206,16 @@ def test_heads_scaling_gives_the_attention_projection_rules():
 
 def test_memory_is_an_axis():
     """A memory growing with the sequence length (linear attention without decay): the read is a CLT sum over the
-    memory at init (+ seq/2) and an aligned one in training (+ seq), which the engine compensates in the values."""
-    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False), ADAM)
-    fixed = derive_for(_kda_graph(erase=False), ADAM)
+    memory at init (+ seq/2) and an aligned one in training (+ seq), which the engine compensates in the values. (A decay
+    gate bounds the memory: declaring it growing with a gate present is inconsistent, and no derivation of that model
+    conforms to measurement, with or without the desiderata; the measured models are `_sequence_checks`.)"""
+    d = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM)
+    fixed = derive_for(_kda_graph(erase=False, decay=False), ADAM)
     assert d.issues == []
     assert d.forward["o"] - d.forward["W_v"] == fixed.forward["o"] - fixed.forward["W_v"] + Mono.of(seq=Fraction(1, 2))
     assert d.params["W_v"].sigma.get("seq") == -1        # a 1/T on the values: softmax's normalisation, derived
+    pure = derive_for(_kda_graph(memory=Mono.of(seq=1), erase=False, decay=False), ADAM, Assumptions(desiderata=()))
+    assert (pure.params["W_v"].sigma, pure.factors) == (d.params["W_v"].sigma, d.factors) and d.enforced == ()
 
 
 def test_erasure_requires_beta_k_squared_bounded():
@@ -283,6 +287,34 @@ def test_fixed_memory_is_length_independent():
             assert abs(c.error) < 0.15, str(c)
         if key[0] == "param":
             assert abs(c.measured - c.engine - 0.5) < 0.15, str(c)
+
+
+def test_a_growing_memory_with_a_decay_gate_is_inconsistent_and_no_derivation_conforms():
+    """The one model the desiderata change in this family is the inconsistent one: a memory declared growing with the
+    sequence length (`memory=seq`) next to a decay gate, which keeps it bounded. Under the pure order the gate is lazy;
+    with the desiderata the gate must learn and the values pay another 1/seq (W_v sigma seq^-2). Measured along the sequence
+    length (3 seeds), neither derivation conforms (the read decays like seq^-1 where both state seq^-1/2 or seq^-3/2): the
+    models to measure are the consistent ones above (`_sequence_checks`), whose derivations the desiderata leave unchanged."""
+    def graph():
+        g = Graph(seq=Mono.of(seq=1))
+        d_in, d, heads, dk, dv, hv, out = (g.dim(s) for s in ("in", "d", "heads", "dk", "dv", "hv", "out"))
+        h = g.norm(g.linear(g.input("x", d_in, encoding="dense"), d, "W_in"), "h")
+        q, k = (g.norm(g.linear(h, (heads, dk), f"W_{c}"), c, gain=False, over=(dk,), kind="l2") for c in "qk")
+        v = g.linear(h, (heads, dv), "W_v")
+        beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+        gate = g.act(g.linear(h, (heads, dk), "W_decay"), "bounded_decay", "decay")
+        o = g.delta_rule(q, k, v, gate, beta, "o", memory=Mono.of(seq=1), erase=False)
+        g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"))
+        return g
+
+    kwargs = dict(ratios=(1, 4, 16), base={"in": 16, "d": 32, "heads": 2, "dk": 16, "dv": 16, "hv": 32, "out": 16},
+                  batch=1, seq=8, seeds=3, positions=Mono.of(seq=1), gradient_scale="init")
+    pure = derive_for(graph(), ADAM, Assumptions(desiderata=()))
+    default = derive_for(graph(), ADAM)
+    assert pure.params["W_v"].sigma.get("seq") == -1 and default.params["W_v"].sigma.get("seq") == -2
+    for assumptions in (Assumptions(desiderata=()), Assumptions()):
+        checks = conformance(graph(), ADAM, "seq", assumptions=assumptions, **kwargs)
+        assert max(abs(c.error) for c in checks) > 0.8 and len([c for c in checks if abs(c.error) > 0.25]) >= 15
 
 
 def test_growing_memory_read_lies_between_the_clt_and_aligned_readings():

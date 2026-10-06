@@ -14,7 +14,7 @@ from fractions import Fraction
 import torch
 
 from .series import Scalar, Series, par_merge
-from .updates import AdamPairs, FiniteRank, adam_direction, leading_common, muon_core
+from .updates import AdamPairs, AdamRunning, FiniteRank, leading_common, muon_core
 
 
 def filter_weight(filt: tuple[float, float, float], k: int) -> float:
@@ -81,7 +81,8 @@ class Linear(LimitRule):
                 if d.is_zero or x.is_zero:
                     continue
                 k = torch.eye(d.terms[d.lead].coef.shape[1], dtype=d.terms[d.lead].coef.dtype) * c
-                added.append(FiniteRank(d, x, k, h.lr.exp + 2 * h.mult.exp, m.base_in, m.base_out))
+                added.append(FiniteRank(d, x, k, h.lr.exp + 2 * h.mult.exp, m.base_in, m.base_out, m.resolution, m.key,
+                                        m.along))
         return added
 
     def explicit_step(self, model, key, node, g, t, h, state):
@@ -106,9 +107,28 @@ class Orthogonal(LimitRule):
         coefs = torch.cat([torch.full((f[0].shape[1],), filter_weight(filt, t - s), dtype=ds.dtype) for s, f in live])
         e_d, e_x = live[0][1][2], live[0][1][3]
         pd, px = live[0][1][4], live[0][1][5]
+        if m.members > 1:        # a stack whose members grow in number: each member's matrix is orthogonalised on its own
+            return [self.per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px)]
         k, k_exp = muon_core(ds, xs, e_d, e_x, coefs, m.base_in, m.base_out, 1, 1, _stored_eps(h))
         return [FiniteRank(Series.of(ds, e_d, pd), Series.of(xs, e_x, px), -h.lr.coef * h.mult.coef * k,
-                           h.lr.exp + h.mult.exp + k_exp, m.base_in, m.base_out)]
+                           h.lr.exp + h.mult.exp + k_exp, m.base_in, m.base_out, m.resolution, m.key, m.along)]
+
+    @staticmethod
+    def per_member(m, h, ds, xs, coefs, e_d, e_x, pd, px):
+        """Per-member Muon on a stack of ``m.members`` matrices (a growing group, every member reading the same input) with
+        a fixed number of rows each and a growing input: member i's gradient is D_i diag(coefs) X^T, so its quintic acts on
+        the core through the Gram matrices A_i = D_i^T D_i (a plain sum over its fixed rows) and B = X^T X (a moment over
+        the input), and its update is D_i K_i X^T. The members' D_i K_i are stacked into one factor, the core the identity."""
+        rows = ds.shape[0] // m.members
+        eps = _stored_eps(h)
+        blocks, k_exp = [], None
+        for block in ds.reshape(m.members, rows, -1):
+            k, k_exp = muon_core(block, xs, e_d, e_x, coefs, m.base_in, 1.0, 1, 0, eps)
+            blocks.append(block @ k)
+        d_new = torch.cat(blocks, 0)
+        eye = torch.eye(d_new.shape[1], dtype=d_new.dtype) * (-h.lr.coef * h.mult.coef)
+        return FiniteRank(Series.of(d_new, e_d, pd), Series.of(xs, e_x, px), eye, h.lr.exp + h.mult.exp + k_exp,
+                          m.base_in, m.base_out, m.resolution, m.key, m.along)
 
     def explicit_step(self, model, key, node, g, t, h, state):
         """On a weight with at most one growing side: the quintic through the Gram matrix of the fixed side (a
@@ -121,63 +141,62 @@ class Orthogonal(LimitRule):
         term = u.terms[e]
         p = model.graph.params[key.rsplit("__", 1)[0]]
         rows = math.prod(model.layout.vsize(d) for d in p.out_dims)
-        mat = term.coef.reshape(rows, -1)
+        members = math.prod(model.layout.vsize(d) for d in p.group_dims)      # each member of a stack on its own
         eps = _stored_eps(h)
-        if any(model.layout.grows(d) for d in p.out_dims):
-            _, base_out, _ = model.layout.space(p.out_dims)
-            eye = torch.eye(mat.shape[1], dtype=mat.dtype)
-            k, k_exp = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype), 1.0, base_out,
-                                 0, 1, eps)
-            orth = mat @ k
-        elif any(model.layout.grows(d) for d in p.in_dims):
-            _, base_in, _ = model.layout.space(p.in_dims)
-            eye = torch.eye(mat.shape[0], dtype=mat.dtype)
-            k, k_exp = muon_core(eye, mat.T, Fraction(0), e, torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0,
-                                 1, 0, eps)
-            orth = k @ mat
-        else:
+
+        def member(mat):
+            if any(model.layout.grows(d) for d in p.out_dims):
+                _, base_out, _ = model.layout.space(p.out_dims)
+                eye = torch.eye(mat.shape[1], dtype=mat.dtype)
+                k, k_exp = muon_core(mat, eye, e, Fraction(0), torch.ones(mat.shape[1], dtype=mat.dtype), 1.0, base_out,
+                                     0, 1, eps)
+                return mat @ k, k_exp
+            if any(model.layout.grows(d) for d in p.in_dims):
+                _, base_in, _ = model.layout.space(p.in_dims)
+                eye = torch.eye(mat.shape[0], dtype=mat.dtype)
+                k, k_exp = muon_core(eye, mat.T, Fraction(0), e, torch.ones(mat.shape[0], dtype=mat.dtype), base_in, 1.0,
+                                     1, 0, eps)
+                return k @ mat, k_exp
             from ..newton_schulz import orthogonalise
-            orth, k_exp = orthogonalise(mat, eps=0.0 if eps is None else eps.coef), -e
+            return orthogonalise(mat, eps=0.0 if eps is None else eps.coef), -e
+
+        done = [member(mat) for mat in term.coef.reshape(members, rows, -1)]
+        k_exp = done[0][1]
+        orth = torch.stack([o for o, _ in done])
         return Series.of(orth.reshape(term.coef.shape) * (-h.lr.coef * h.mult.coef),
                          h.lr.exp + h.mult.exp + e + k_exp, term.parity)
 
 
 class AdamEntrywise(LimitRule):
     """Adam: Delta W_ij a function of the gradient history at (i, j) (`updates.AdamPairs`), its EMAs, bias
-    correction and damping as executed (`updates.adam_direction`)."""
+    correction and damping as executed (`updates.AdamRunning`)."""
 
     def grown_state(self, m):
-        return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen)
+        return AdamPairs(m.c_in, m.c_out, m.base_in, m.base_out, m.hyper, m.sample, m.gen, resolution=m.resolution,
+                         name=m.key, along=m.along)
 
     def grown_step(self, m, t):
         m.own.add_step(leading_common(m.history[-1]))
         return []
 
     def grown_rms(self, m, t):
-        ad, h = m.own, m.hyper
-        rows, cols = ad.rows[:256], ad.cols[:256]
-        gs, exps = [], []
-        for item in ad.hist[:t]:
-            gs.append(None if item is None else item[0][rows] @ item[1][cols].T)
-            exps.append(None if item is None else item[2])
-        psi = adam_direction(gs, exps, h.betas, ad._stored_eps())[t - 1]
-        if psi is None:
-            return None
-        return ad.exp, abs(h.lr.coef * h.mult.coef) * psi.pow(2).mean().sqrt().item()
+        return m.own.step_rms()
 
     def new_state(self):
-        return {"hist": [], "exps": [], "par": None}
+        return {"adam": None, "par": None}
 
     def explicit_step(self, model, key, node, g, t, h, state):
         lead = g.lead
-        state["hist"].append(None if lead is None else g.terms[lead].coef)
-        state["exps"].append(lead)
+        if state["adam"] is None:
+            state["adam"] = AdamRunning(h.betas, _stored_eps(h))
         if lead is not None:
             par = g.terms[lead].parity
             state["par"] = par if state["par"] is None else par_merge(state["par"], par)
-        psi = adam_direction(state["hist"], state["exps"], h.betas, _stored_eps(h))[-1]
-        return Series() if psi is None else Series.of(psi * (-h.lr.coef * h.mult.coef), h.lr.exp + h.mult.exp,
-                                                      state["par"] or {})
+        steps = state["adam"].push(None if lead is None else g.terms[lead].coef, lead)
+        out = Series()
+        for shift, psi in (steps or {}).items():
+            out.add_term(h.lr.exp + h.mult.exp + shift, psi * (-h.lr.coef * h.mult.coef), state["par"] or {})
+        return out.prune()
 
 
 LINEAR = Linear()

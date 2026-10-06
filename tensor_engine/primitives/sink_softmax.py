@@ -29,6 +29,10 @@ from .softmax import MASKS, softmax_keys
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
+    first_step_excluded = (
+        "its sink slot enters the softmax and attend energies (`keymask.Visibility.sink`), which the "
+        "first-step energies do not take (causal / unmasked rows, no sink), and the sink logit's own gradient "
+        "law is not derived")
 
     claims = ("SINK_SOFTMAX_NORMALISATION", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_ATTENTION,)
@@ -115,6 +119,18 @@ class SinkSoftmax(Primitive):
     def init(self, op, shape, scale, ctx):
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
+
+    limit_masked = True
+
+    def limit(self, op, model, xs, layer, name):
+        """A smooth map of the scores (bounded) and the sink logit (bounded), expanded in the width; the scores' key mask
+        sets those entries to -inf inside the map."""
+        x, plain = xs[0], model.fn(op)
+        fn = plain
+        if x.mask is not None:
+            masked = x.mask
+            fn = lambda s, w: plain(s.masked_fill(masked, float("-inf")), w)
+        return model.tape.smooth(fn, [x, model.param(op, layer)], [None, None], x.axes, name=name)
 
     def conformance_case(self):
         from ..validate import ConformanceCase

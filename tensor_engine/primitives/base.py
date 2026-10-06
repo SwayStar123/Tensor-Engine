@@ -40,6 +40,21 @@ if TYPE_CHECKING:
 Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a tensor at init (`constants.py`)
 
 
+# Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
+ANY = "any"                # every change: the loss does not depend on the tensor (contains all the others)
+SCALE = "scale"            # a rescaling by a nonzero factor per position: a normalisation's input
+POSITION = "position"      # adding a vector the same at every position (a bias)
+KEYS = "keys"              # adding a value constant along the key axis of a (query, key) tensor: softmax's invariance
+ALL = frozenset({ANY, SCALE, POSITION, KEYS})
+SHIFTS = frozenset({POSITION, KEYS})
+
+
+def passes(out: frozenset, kinds=()) -> frozenset:
+    """The invariances an operand inherits from its output's ``out``: every one if the loss ignores the output, else those
+    of ``kinds`` (transformations of the operand that are the same transformation of the output) that the output has."""
+    return ALL if ANY in out else out & frozenset(kinds)
+
+
 class Primitive:
     kind: str = ""                          # the `Op.kind` it handles
     claims: tuple[str, ...] = ()            # names of the claims its rules read (`primitives.CLAIMS_USED`)
@@ -77,6 +92,7 @@ class Primitive:
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
+    first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
@@ -120,11 +136,15 @@ class Primitive:
         a fixed table added upstream)."""
         return False
 
-    def copy_axes(self, op: Op) -> tuple[int, ...]:
+    def copy_axes(self, op: Op, repeated: bool = False) -> tuple[int, ...]:
         """Positions of the output's dims along which it is an exact copy of one vector (a broadcast into new axes),
         e.g. a residual stream copied into n streams, which then deviate from their mean only through what the
-        blocks write (`primitives.hyper_residual`)."""
+        blocks write (`primitives.hyper_residual`); with ``repeated``, also the input dims it repeats into larger ones
+        (groups of equal slices, e.g. kv heads -> query heads). The op's backward sums the gradients of those copies:
+        a common part adds coherently, an independent one as a CLT sum (claims.BROADCAST_BACKWARD_SUM;
+        `provenance.copy_common` derives whether the common part exists)."""
         return ()
+
     def keeps_history(self, op: Op) -> bool:
         """For a stream-starting op: whether its stream keeps what every block writes as a separate entry that every
         later block reads (a depth stack), rather than one tensor each block adds into (a residual stream, read once
@@ -168,6 +188,33 @@ class Primitive:
     def forward_zero(self, op: Op, z: list[bool], pz: bool | None) -> bool:
         """Is the output identically zero? ``z``: the inputs' zero flags; ``pz``: the parameter's (None: none)."""
         raise NotImplementedError(f"onset: no forward-zero rule for op kind {self.kind!r}")
+
+    # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
+    # whether the op treats every slice of each axis it does not mix alike (no axis is rolled, shifted or split), so slices
+    # that are identical stay identical: `copy_flow`'s default
+    equivariant: bool = False
+
+    def copy_flow(self, op: Op, copies: list[frozenset[str]]) -> frozenset[str]:
+        """The dim names along which the output's slices are identical, given ``copies`` per input (the names along which
+        its slices are). An equivariant op keeps an axis when every input is a copy along it or lacks it (the same for
+        every slice) and no parameter is indexed by it (its slices would differ); another op keeps none."""
+        if not self.equivariant:
+            return frozenset()
+        out = {d.name for d in op.output.dims}
+        keep = set(out)
+        for t, c in zip(op.inputs, copies):
+            keep &= set(c) | (out - {d.name for d in t.dims})
+        if op.param is not None:
+            keep -= {d.name for d in op.param.shape}
+        return frozenset(keep)
+
+    def invariance(self, op: Op, out: frozenset, copies: list[frozenset[str]]) -> list[frozenset]:
+        """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given those
+        of the output (``out``, a set of `ANY`, `SCALE`, `POSITION`, `KEYS`) and the dims along which each input's slices
+        are identical (``copies``): an operand whose every change is one of the output's invariances (or none at all, for
+        the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored output's operands are
+        ignored (`passes`), nothing else."""
+        return [passes(out)] * (len(op.inputs) + (op.param is not None))
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
@@ -229,10 +276,22 @@ class Primitive:
         """The output's tape node from the inputs' (which series operation the op is)."""
         raise NotImplementedError(f"limit of op kind {self.kind!r}")
 
+    limit_masked: bool = False              # its `limit` reads the key mask of its inputs (`tp.tape.Node.mask`)
+
     def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
         """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output, or None if the
         op does not carry one (only ops linear in that input with a deterministic coefficient do)."""
         return None
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op: Op, xs: list, y: Moments, sc):
+        """The op's `step_constants.StepRule` for the first optimizer step: its output's mean absolute value where it is not
+        a Gaussian's, how a gradient's mean square passes back to each input, and the law of its parameter's summed
+        gradient. ``xs``: the inputs' `step_constants.Stat`, ``y``: its output's `Moments` (from `predict`), ``sc``: the
+        `step_constants.StepContext` (its ``ctx`` is the model's execution context at the shape). Each primitive states the
+        exact identities it applies (claims `linear_backward_random`, `rms_norm_backward`, ...). A primitive without one
+        states why in ``first_step_excluded``."""
+        raise NotImplementedError(f"first-step coefficients of op kind {self.kind!r}: {self.first_step_excluded}")
 
     # ----- the torch frontend (`frontend.trace`) -----------------------------------------------------------------
     def traced(self) -> tuple:

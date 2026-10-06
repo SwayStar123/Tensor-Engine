@@ -161,15 +161,30 @@ theorem forward_stream_lower (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (
   exact lower_of_le hx one_pos (fun N hN => by rw [hid N hN, one_mul])
 
 theorem forward_residual_lower (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
-    (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some k)
-    (hd : op.depth = some d) (s : Effects) (ts : List Exp) (s' : Effects)
+    (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
+    (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d) (s : Effects) (ts : List Exp) (s' : Effects)
     (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
     ∀ m, maxList ts = some m → Lower A r qz m := by
-  simp [forwardPrim, hk, hn, hf, hd, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
+  simp [forwardPrim, hk, hn, hf, hd, hu, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
     RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+  intro m hm
+  simp [maxList] at hm
+  subst hm
+  exact lower_of_le (lower_of_val_eq hx (by simp)) hc hid
+
+/-- A depth-tied residual's output is the stream plus branches added coherently: the stream's scale is attained too. -/
+theorem forward_residual_tied_lower (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = false)
+    (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
+    (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
+    (gs : List Exp) (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (s : Effects) (ts : List Exp)
+    (s' : Effects) (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (qz qx : ℝ → ℝ) (hx : Lower A r qx x) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
+    ∀ m, maxList ts = some m → Lower A r qz m := by
+  rw [forward_residual_tied_run op hk hn x y k d rest p ctx ht hf hd gs hgs s] at h
+  obtain ⟨rfl, -⟩ := Prod.mk.inj (Except.ok.inj h)
   intro m hm
   simp [maxList] at hm
   subst hm
@@ -235,9 +250,15 @@ inductive LowHyp (A : Finset String) (r : String → ℝ) : OpInfo → Option Pa
   | stream {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ}
       (hk : op.kind = "stream") (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) : LowHyp A r op p ctx (qx :: rest) qy
   | residual {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k d : Exp} {qx qy : ℝ → ℝ} {rest : List (ℝ → ℝ)}
-      {qz : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = false) (hf : ctx.factor = some k)
+      {qz : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = false)
+      (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k)
       (hd : op.depth = some d) (c : ℝ) (hc : 0 < c) (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) :
       LowHyp A r op p ctx (qx :: qy :: rest) qz
+  | residualTied {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k d : Exp} {qx qy : ℝ → ℝ} {rest : List (ℝ → ℝ)}
+      {qz : ℝ → ℝ} {gs : List Exp} (hk : op.kind = "residual") (hn : op.normalized = false)
+      (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
+      (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (c : ℝ) (hc : 0 < c)
+      (hid : ∀ N : ℝ, 1 ≤ N → c * qx N ≤ qz N) : LowHyp A r op p ctx (qx :: qy :: rest) qz
   | gain {op : OpInfo} {σ : Exp} {μ g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
       {qy qw : ℝ → ℝ} (hk : op.kind = "gain") (hw : Lower A r qw σ) (c : ℝ) (hc : 0 < c)
       (hid : ∀ N : ℝ, 1 ≤ N → c * (qw N * qx N) ≤ qy N) :
@@ -302,9 +323,12 @@ theorem lowHyp_sound {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qIn : L
   | stream hk hid =>
     cases hlen with | cons _ _ =>
     exact forward_stream_lower _ hk _ _ _ _ _ ts eff h _ _ (hx1 _ _ rfl rfl) hid
-  | residual hk hn hf hd c hc hid =>
+  | residual hk hn hu hf hd c hc hid =>
     cases hlen with | cons _ hlen => cases hlen with | cons _ _ =>
-    exact forward_residual_lower _ hk hn _ _ _ _ _ _ _ hf hd _ ts eff h _ _ (hx1 _ _ rfl rfl) c hc hid
+    exact forward_residual_lower _ hk hn _ _ _ _ _ _ _ hu hf hd _ ts eff h _ _ (hx1 _ _ rfl rfl) c hc hid
+  | residualTied hk hn ht hf hd hgs c hc hid =>
+    cases hlen with | cons _ hlen => cases hlen with | cons _ _ =>
+    exact forward_residual_tied_lower _ hk hn _ _ _ _ _ _ _ ht hf hd _ hgs _ ts eff h _ _ (hx1 _ _ rfl rfl) c hc hid
   | gain hk hw c hc hid =>
     cases hlen with | cons _ _ =>
     exact forward_gain_lower _ hk _ _ _ _ _ _ _ ts eff h _ _ _ hw (hx1 _ _ rfl rfl) c hc hid

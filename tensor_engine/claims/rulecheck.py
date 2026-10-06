@@ -354,7 +354,8 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "forward_scale_sound", "forward_mul_sound", "forward_act_relu_sound", "forward_act_bounded_sound",
     "forward_act_sigmoid_sound", "forward_norm_rms_sound", "forward_norm_rms_nogain_sound", "forward_norm_l2_sound",
     "forward_reshape_sound", "forward_expand_sound", "forward_rope_sound", "forward_stream_sound",
-    "forward_residual_sound", "forward_residual_normalized_sound", "forward_contract_init_sound",
+    "forward_residual_sound", "forward_residual_tied_sound", "forward_residual_normalized_sound",
+    "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
     "concat_run", "concat_sound",
     # forward, from the proven claim identities themselves
@@ -396,7 +397,8 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     "pureLike_alignedGain", "pureLike_effectiveCount", "Mlp2.evaluate_eq", "mlp2_relu_adam_bounds",
     "nodeHyp_linearInit", "nodeHyp_biasZero", "nodeHyp_relu", "delta_norm_none_terms", "deltaHyp_normRms_sound",
     "lower_mul", "forward_linear_init_lower", "forward_bias_zero_lower", "forward_act_relu_lower",
-    "forward_norm_rms_lower", "forward_stream_lower", "forward_residual_lower", "forward_gain_lower",
+    "forward_norm_rms_lower", "forward_stream_lower", "forward_residual_lower", "forward_residual_tied_lower",
+    "forward_gain_lower",
     "forward_add_lower", "lowHyp_sound", "fold_lower", "evaluate_sound_lower", "Attn.evaluate_eq",
     "attn_plain_adam_bounds",
     # round 7: any norm's delta, concat totals and flat ranks from below, the deep transformer

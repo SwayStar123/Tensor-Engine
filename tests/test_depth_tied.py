@@ -1,0 +1,156 @@
+"""Depth-tied blocks (engine finding 8): the layers' propagated changes add coherently when every weight of the block is
+shared across depth, and independently otherwise; derived from the graph (`roles.depth_tied_streams`,
+`Assumptions.prop_depth_alignment`), not chosen.
+
+Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3 seeds, slopes of the log-log fit along depth):
+  response of the final stream to an upstream change: branch L^-1: -0.23 untied, +0.01 tied; branch L^-1/2: 0.00 untied, +0.51
+    tied (where the derived reading finds no stable parameterization);
+  (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
+  (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (coherent, L); L^-1/2: +0.49 (CLT):
+    the near-identical-inputs reading holds while the stream is not dominated by the branches' writes, and is the stated
+    assumption of `Derivation.stated` where it fails.
+The coherent readings are derived per stream from the tie: `Assumptions.depth_tied` (the residual ops of tied streams), read by
+`residual.py` (forward bound, propagated and rotated changes) and by `solve._tied_gradient_gains` (the tied weights' gradient).
+"""
+import pytest
+
+from tensor_engine import ADAM, SGD, Assumptions, Mono, derive_for, roles
+from tensor_engine.solve import DerivationError
+from tests import models as M
+
+HALF = Mono.of(depth="-1/2")
+
+
+def test_a_tied_block_is_one_whose_every_weight_is_shared_across_depth():
+    assert roles.depth_tied_streams(M.deep_transformer()) == []
+    assert roles.depth_tied_streams(M.deep_transformer(tied_depth=True)) == ["stream"]
+    g = M.deep_transformer()
+    g.tie_depth("W_o")                  # one shared weight among independent ones: the Jacobians still differ per layer
+    assert roles.depth_tied_streams(g) == []
+    with pytest.raises(ValueError, match="unknown parameters"):
+        g.tie_depth("nope")
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD])
+def test_depth_tied_is_derived_from_the_tie_per_stream(opt):
+    for tied, expected in ((False, ()), (True, ("res_attn", "res_mlp"))):
+        d = derive_for(M.deep_transformer(tied_depth=tied), opt, init_independent_of=("depth",))
+        assert d.assumptions.depth_tied == expected
+        assert d.assumptions.prop_depth_alignment is None            # the global flag stays a given, never derived
+    d = derive_for(M.deep_transformer(tied_depth=True), opt, Assumptions(depth_tied=()), init_independent_of=("depth",))
+    assert d.assumptions.depth_tied == ()                             # given: not derived
+
+
+def test_a_tied_graph_derives_what_the_hand_set_worst_case_gave():
+    """The pre-registered `transformer_tied_blocks` case set `prop_depth_alignment='aligned'` by hand on an untied graph;
+    the tie derives the same reading, so the same parameterization."""
+    by_hand = derive_for(M.deep_transformer(), ADAM, Assumptions(prop_depth_alignment="aligned"),
+                         init_independent_of=("depth",))
+    derived = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
+    assert {n: (r.sigma, r.mu) for n, r in derived.params.items()} == {n: (r.sigma, r.mu) for n, r in by_hand.params.items()}
+    assert derived.delta == by_hand.delta and derived.factors == by_hand.factors
+
+
+def test_at_branch_multiplier_one_over_L_tied_and_untied_agree_and_at_one_over_sqrt_L_the_tied_stack_has_no_parameterization():
+    """alpha = 1: the two readings give the same exponents. alpha = 1/2: independent blocks are stable; tied blocks are
+    not (the coherent sum L * L^-1/2 grows): `derive` reports that no stable parameterization exists."""
+    tied1 = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=-1), tied_depth=True), ADAM, init_independent_of=("depth",))
+    untied1 = derive_for(M.deep_transformer(branch_scale=Mono.of(depth=-1)), ADAM, init_independent_of=("depth",))
+    assert {n: (r.sigma, r.mu) for n, r in tied1.params.items()} == {n: (r.sigma, r.mu) for n, r in untied1.params.items()}
+    assert derive_for(M.deep_transformer(branch_scale=HALF), ADAM, init_independent_of=("depth",)).issues == []
+    with pytest.raises(DerivationError, match="no stable parameterization"):
+        derive_for(M.deep_transformer(branch_scale=HALF, tied_depth=True), ADAM, init_independent_of=("depth",))
+
+
+def test_the_executor_shares_a_tied_weight_across_layers():
+    import torch
+
+    from tensor_engine import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.validate import _inputs, _ratios
+    base = {"vocab": 16, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    for tied in (False, True):
+        g = M.deep_transformer(tied_depth=tied)
+        d = derive_for(g, ADAM, init_independent_of=("depth",))
+        shape = Shape(base, _ratios("depth", 1), {"stream": 3})
+        model = GraphModel(g, d, parameterize(d, ADAM), shape)
+        layers = {k for k in model.params if k.startswith("W_q__")}
+        assert layers == ({"W_q__0"} if tied else {"W_q__0", "W_q__1", "W_q__2"})
+        logits, _ = model(None, inputs=_inputs(g, shape, 2, 4))
+        assert torch.isfinite(logits[0]).all()
+
+
+def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is_stated():
+    """A weight shared by every layer of a tied block sums the L layers' gradients coherently: L times the per-layer
+    gradient, so its gradient exponent loses the untied stack's L^-1 (the branch multiplier). The assumption is stated."""
+    tied = derive_for(M.deep_transformer(tied_depth=True), ADAM, init_independent_of=("depth",))
+    untied = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",))
+    for name in ("W_q", "W_o"):
+        assert untied.params[name].grad == Mono.of(depth=-1, width=-1)
+        assert tied.params[name].grad == Mono.of(width=-1)
+    assert tied.assumptions.depth_tied == ("res_attn", "res_mlp")
+    assert any(s.name == "depth-tied blocks" for s in tied.stated)
+    assert not any(s.name == "depth-tied blocks" for s in untied.stated)
+    # the tie declared but the coherence assumption turned off: the shared weight still sums L layers' gradients, as a CLT
+    # sum (sqrt L) between the untied L^-1 and the coherent L^0 (the reading is a derived assumption, not a code path)
+    off = derive_for(M.deep_transformer(tied_depth=True), ADAM, Assumptions(depth_tied=()), init_independent_of=("depth",))
+    assert off.params["W_q"].grad == Mono.of(depth="-1/2", width=-1)
+    assert not any(s.name == "depth-tied blocks" for s in off.stated)
+
+
+def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
+    """The hourglass has three streams; tying the weights of only the middle one changes only its readings (a global flag
+    would have changed the outer ones too)."""
+    g = M.hdit_graph()
+    g.tie_depth(*[op.param.name for op in roles.blocks(g)["mid"].ops if op.param is not None])
+    assert roles.depth_tied_streams(g) == ["mid"]
+    assert roles.depth_tied_residuals(g) == ["mid.res_attn", "mid.res_ff"]
+    tied, untied = derive_for(g, ADAM), derive_for(M.hdit_graph(), ADAM)
+    assert tied.assumptions.depth_tied == ("mid.res_attn", "mid.res_ff")
+    assert tied.params["mid.wq"].grad != untied.params["mid.wq"].grad
+    for name in ("enc.wq", "enc.up", "dec.wq", "dec.down"):
+        assert tied.params[name].grad == untied.params[name].grad
+    assert tied.factors == untied.factors
+    stated = [s for s in tied.stated if s.name == "depth-tied blocks"]
+    assert len(stated) == 1 and "mid" in stated[0].statement and "enc" not in stated[0].statement
+
+
+def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():
+    g = M.deep_transformer(tied_depth=True)
+    d = derive_for(g, ADAM, Assumptions(depth_tied=("res_mlp",)), init_independent_of=("depth",))
+    assert d.assumptions.depth_tied == ("res_mlp",)
+    assert roles.tied_params(g)["W_q"] == "stream"
+
+
+# ----- measured on the executor (experiments/tied_blocks.py): the sums the tie makes coherent ------------------------------
+
+@pytest.mark.slow
+def test_measured_forward_sum_of_tied_branches_is_coherent():
+    """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32, 3 seeds):
+    at branch L^-1 the untied stack decays like L^-1/2 (sum of independent writes, L^-1 * L^1/2) and the tied stack is
+    flat (L^-1 * L); at L^-1/2 the untied stack is flat and the tied one grows like L^1/2 (slopes -0.52 / +0.01 and 0.00 /
+    +0.53), which is the coherent reading `residual._tied` renders (and why no stable parameterization exists there)."""
+    import numpy as np
+
+    from experiments.tied_blocks import DEPTHS, forward_sum
+    x = np.log(DEPTHS)
+    slope = {(a, t): np.polyfit(x, np.log(forward_sum(a, t, 3)), 1)[0] for a in ("-1", "-1/2") for t in (False, True)}
+    assert slope["-1", False] < -0.35 and abs(slope["-1", True]) < 0.15
+    assert abs(slope["-1/2", False]) < 0.15 and slope["-1/2", True] > 0.35
+
+
+@pytest.mark.slow
+def test_measured_tied_gradient_accumulation():
+    """(b) The tied W_q's gradient over one untied layer's (depth 2 .. 32, 3 seeds): L^0.90 at branch L^-1, where the layers'
+    inputs are near-identical (the stream is dominated by what precedes the blocks' writes): the coherent L the engine
+    reads (`solve._tied_gradient_gains`). At branch L^-1/2 the stream is dominated by the writes themselves and the
+    accumulation is L^0.49 (CLT), between the two readings: the engine's coherent one is the worst case there, and it is
+    stated (`Derivation.stated`), not derived."""
+    import numpy as np
+
+    from experiments.tied_blocks import DEPTHS, gradient_accumulation
+    x = np.log(DEPTHS)
+    coherent = np.polyfit(x, np.log(gradient_accumulation("-1", 3)), 1)[0]
+    dominated = np.polyfit(x, np.log(gradient_accumulation("-1/2", 3)), 1)[0]
+    assert coherent > 0.75
+    assert 0.3 < dominated < 0.7

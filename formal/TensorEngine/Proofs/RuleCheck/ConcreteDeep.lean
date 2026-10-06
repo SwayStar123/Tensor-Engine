@@ -58,12 +58,12 @@ theorem nodeHyp_stream {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : C
 
 theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d : Exp} {ods : Fin 3 → List Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual") (hn : op.normalized = false)
-    (hf : ctx.factor = some k) (hd : op.depth = some d)
-    (hsg : ∀ c, sumGains d (chHow ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
+    (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
+    (hsg : ∀ c, sumGains d (chHow op ctx.assumptions c) (op.dilution.getD one) = pure (ods c))
     (hc : ResidualClaims A r (q i) (q j) qz k d ods) :
     NodeHyp A r ⟨op, [i, j], none, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nS, nL, nP, nzP⟩, hzero, hprop⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hf hd hkk hL ⟨nx, nb, nkk⟩ hF) rfl, qv, K,
+  exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ hF) rfl, qv, K,
     DeltaHyp.residual hk hn hf hd hsg hkk hD ⟨nkk, nch⟩ Kv hv, nS, nL, nP, nzP, hzero, hprop⟩
 
 /-- A bounded activation (tanh, SiLU, GELU): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ, in the shape of
@@ -119,7 +119,7 @@ def Deep.ods : Fin 3 → List Exp
 /-- The norms' inputs (stream 2, W_q 4, W_k 5, res_attn 14, res_mlp 19) closed under first inputs. -/
 def Deep.lowerSet (i : Nat) : Bool := [0, 1, 2, 3, 4, 5, 14, 19].contains i
 
-theorem Deep.hsg13 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[13]'(by decide)).ctx.assumptions c)
+theorem Deep.hsg13 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[13]'(by decide)).op (Deep.ops[13]'(by decide)).ctx.assumptions c)
     ((Deep.ops[13]'(by decide)).op.dilution.getD one) = pure (Deep.ods c) := by
   intro c
   match c with
@@ -127,7 +127,7 @@ theorem Deep.hsg13 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[13]'(by dec
   | 1 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
   | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
-theorem Deep.hsg18 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[18]'(by decide)).ctx.assumptions c)
+theorem Deep.hsg18 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[18]'(by decide)).op (Deep.ops[18]'(by decide)).ctx.assumptions c)
     ((Deep.ops[18]'(by decide)).op.dilution.getD one) = pure (Deep.ods c) := by
   intro c
   match c with
@@ -227,11 +227,11 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rw [show (Deep.ops[4]'(by decide)).inputs = [3] from rfl] at hi; cases hi; rfl⟩
     | 13, _ =>
       exact ⟨LowHyp.residual (op := (Deep.ops[13]'(by decide)).op) (ctx := (Deep.ops[13]'(by decide)).ctx)
-        (p := none) rfl rfl rfl rfl 1 one_pos (resLow hres_attn), fun i hi => by
+        (p := none) rfl rfl (by decide) rfl rfl 1 one_pos (resLow hres_attn), fun i hi => by
           rw [show (Deep.ops[13]'(by decide)).inputs = [2, 13] from rfl] at hi; cases hi; rfl⟩
     | 18, _ =>
       exact ⟨LowHyp.residual (op := (Deep.ops[18]'(by decide)).op) (ctx := (Deep.ops[18]'(by decide)).ctx)
-        (p := none) rfl rfl rfl rfl 1 one_pos (resLow hres_mlp), fun i hi => by
+        (p := none) rfl rfl (by decide) rfl rfl 1 one_pos (resLow hres_mlp), fun i hi => by
           rw [show (Deep.ops[18]'(by decide)).inputs = [14, 18] from rfl] at hi; cases hi; rfl⟩
     | 5, _ => simp [Deep.lowerSet] at hP
     | 6, _ => simp [Deep.lowerSet] at hP
@@ -305,7 +305,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_o
     | 13, _ =>
       exact nodeHyp_residual (op := (Deep.ops[13]'(by decide)).op) (ctx := (Deep.ops[13]'(by decide)).ctx)
-        rfl rfl rfl rfl Deep.hsg13 hres_attn
+        rfl rfl (by decide) rfl rfl Deep.hsg13 hres_attn
     | 14, _ =>
       exact nodeHyp_norm (op := (Deep.ops[14]'(by decide)).op) (ctx := (Deep.ops[14]'(by decide)).ctx)
         (gr := one) rfl (by decide) rfl (hL 14 (by decide) rfl) hln_mlp
@@ -324,7 +324,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_down
     | 18, _ =>
       exact nodeHyp_residual (op := (Deep.ops[18]'(by decide)).op) (ctx := (Deep.ops[18]'(by decide)).ctx)
-        rfl rfl rfl rfl Deep.hsg18 hres_mlp
+        rfl rfl (by decide) rfl rfl Deep.hsg18 hres_mlp
     | 19, _ =>
       exact nodeHyp_norm (op := (Deep.ops[19]'(by decide)).op) (ctx := (Deep.ops[19]'(by decide)).ctx)
         (gr := one) rfl (by decide) rfl (hL 19 (by decide) rfl) hln_f

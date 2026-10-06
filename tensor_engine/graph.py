@@ -160,6 +160,7 @@ class Graph:
         self.ops: list[Op] = []
         self.loss_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
+        self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
         self.stated: list[Stated] = []
 
     # ----- declarations -------------------------------------------------------------
@@ -194,6 +195,16 @@ class Graph:
         if role == "update":
             return Graph.stream_of(t.producer.inputs[0])
         raise ValueError(f"{t.name} is not a residual stream; start one with graph.stream()")
+
+    def tie_depth(self, *names: str) -> None:
+        """Share these parameters across the layers of the residual stream their block repeats in: one matrix used at every
+        layer (a looped / universal transformer), instead of the default one independent matrix per layer. The layers'
+        Jacobians then coincide, so the changes they propagate add coherently over depth
+        (`roles.depth_tied_streams`, `Assumptions.prop_depth_alignment`)."""
+        unknown = [n for n in names if n not in self.params]
+        if unknown:
+            raise ValueError(f"unknown parameters {unknown}")
+        self.depth_tied |= set(names)
 
     def require_unit(self, t: Tensor) -> None:
         """Require ``t`` to be exactly unit scale at init, not merely O(1) or smaller: the

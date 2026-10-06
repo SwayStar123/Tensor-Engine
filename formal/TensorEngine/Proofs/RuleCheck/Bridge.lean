@@ -6,6 +6,7 @@
    A case without a per-op theorem has no constructor, so such a graph cannot be given an `FwdHyp` (honest). -/
 import TensorEngine.Proofs.RuleCheck.Graph
 import TensorEngine.Proofs.RuleCheck.PerOp7
+import TensorEngine.Proofs.RuleCheck.ForwardTied
 import TensorEngine.Proofs.RuleCheck.RequiresMono
 
 set_option linter.unusedSimpArgs false
@@ -122,9 +123,15 @@ inductive FwdHypPrim (A : Finset String) (r : String → ℝ) : OpInfo → Optio
   | stream {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "stream") (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
       FwdHypPrim A r op p ctx (qx :: rest) qy
   | residual {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k : Exp} {d : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {L : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = false)
-      (hf : ctx.factor = some k) (hd : op.depth = some d) (hkk : Upper A r kk k)
+      (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
+      (hkk : Upper A r kk k)
       (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
       (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
+  | residualTied {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {k d : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {L : ℝ → ℝ} {gs : List Exp} (hk : op.kind = "residual") (hn : op.normalized = false)
+      (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
+      (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (hkk : Upper A r kk k)
+      (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)
+      (hid : ∀ N : ℝ, 1 ≤ N → qz N ≤ K * (qx N + kk N * L N ^ 2 * qy N)) : FwdHypPrim A r op p ctx (qx :: qy :: rest) qz
   | residualNormalized {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qy : ℝ → ℝ} (hk : op.kind = "residual") (hn : op.normalized = true) (K : ℝ)
       (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : FwdHypPrim A r op p ctx (qx :: rest) qy
   | contractInit {op : OpInfo} {p : Option ParamScales} {ctx : Ctx} {o : Exp} {k : Exp} {qx : ℝ → ℝ} {qy : ℝ → ℝ} {rest : List (ℝ → ℝ)} {qz : ℝ → ℝ} {kk : ℝ → ℝ} {n : ℝ → ℝ} (hk : op.kind = "contract") (hsame : op.sameInputs = false)
@@ -283,10 +290,15 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     cases hes with | cons hx _ =>
     obtain ⟨m, hm, hU⟩ := forward_stream_sound op hk _ _ _ ctx {} ts eff hrun _ _ hx hid
     exact fin m hm hU
-  | residual hk hn hf hd hkk hL h0 hid =>
+  | residual hk hn hu hf hd hkk hL h0 hid =>
     cases hes with | cons hx hes => cases hes with | cons hy _ =>
-    obtain ⟨m, hm, hU⟩ := forward_residual_sound hr op hk hn _ _ _ _ _ _ ctx hf hd ts eff hrun hreq _ _ _ _ _ hx hy hkk
+    obtain ⟨m, hm, hU⟩ := forward_residual_sound hr op hk hn _ _ _ _ _ _ ctx hu hf hd ts eff hrun hreq _ _ _ _ _ hx hy hkk
       hL h0 hid
+    exact fin m hm hU
+  | residualTied hk hn ht hf hd hgs hkk hL h0 K hid =>
+    cases hes with | cons hx hes => cases hes with | cons hy _ =>
+    obtain ⟨m, hm, hU⟩ := forward_residual_tied_sound hr op hk hn _ _ _ _ _ _ ctx ht hf hd _ hgs ts eff hrun hreq _ _ _ _ _
+      hx hy hkk hL h0 K hid
     exact fin m hm hU
   | residualNormalized hk hn K hid =>
     cases hes with | cons hx _ =>

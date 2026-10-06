@@ -1,0 +1,137 @@
+"""The sum over repeated uses (`expand` backward, `claims.BROADCAST_BACKWARD_SUM`): coherent where training has built a part of
+the copies' gradients that they share, a CLT sum otherwise (todo P0.7.1).
+
+The reading is derived per expand op from the graph (`provenance.copy_common`: a trainable weight, not upstream of the expand,
+on or after a consumer of its copies) and applies at the training gradient scale only; at init the copies' gradients are
+independent mean-zero, so the sum is CLT whatever is trainable. Checked against (1) the Tensor Programs limit of the same
+graph (`tp.program`, which the engine's reading did not enter) and (2) finite-width execution
+(`experiments/copy_gradient.py`: the gradient at the shared value's output along width, 3 seeds, Adam and SGD).
+"""
+from fractions import Fraction
+
+import numpy as np
+import pytest
+import torch
+
+from experiments.copy_gradient import mean_fractions
+from tensor_engine import ADAM, SGD, Assumptions, derive_for, parameterize, provenance
+from tensor_engine.tp.program import LimitModel
+from tests import models as M
+from tests.tp_checks import limit_vs_finite
+
+
+def test_copy_common_is_derived_from_which_weights_train():
+    assert provenance.copy_common(M.copy_sum()) == ["v_rep"]
+    assert provenance.copy_common(M.copy_sum(trainable=False)) == []
+    assert provenance.copy_common(M.deep_transformer(kv_groups=True)) == ["k_rep", "v_rep"]       # grouped-query attention
+    assert provenance.copy_common(M.deep_transformer()) == []                                       # no expand at all
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+def test_the_coherent_sum_enters_the_gradient_exponent_only_where_it_is_derived(optimizer):
+    trainable = derive_for(M.copy_sum(), optimizer)
+    frozen = derive_for(M.copy_sum(trainable=False), optimizer)
+    assert trainable.assumptions.copy_common == ("v_rep",) and frozen.assumptions.copy_common == ()
+    assert str(trainable.params["V"].grad) == "1"
+    assert str(frozen.params["V"].grad) == "n^(-1/2)"
+    init = derive_for(M.copy_sum(), optimizer, Assumptions(gradient_scale="init"))
+    assert str(init.params["V"].grad) == "n^(-1/2)"             # at init every sum is CLT, trainable consumers or not
+    given = derive_for(M.copy_sum(trainable=False), optimizer, Assumptions(copy_common=("v_rep",)))
+    assert str(given.params["V"].grad) == "1"                   # a given assumption is not re-derived
+
+
+# ----- (1) the Tensor Programs limit ---------------------------------------------------------------------------------
+
+BASE = {"in": 8, "slot": 4, "heads": 2, "hidden": 16, "out": 8}
+
+
+def _limit(trainable, optimizer, lr, virtual):
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    cmp = limit_vs_finite(M.copy_sum(trainable), optimizer, BASE, tokens, targets, 2, ratios=(16, 64), virtual=virtual,
+                          limit_seeds=2, finite_seeds=4, gradients=True, lr=lr)
+    return cmp.rows[(1, ("grad V", 0))]
+
+
+def _series(trainable, optimizer, lr, virtual, seed=0, grow_slot=False):
+    """The limit's step-1 gradient of the shared value V (its series in r) and the run's null tests."""
+    graph = M.copy_sum(trainable, grow_slot)
+    d = derive_for(graph, optimizer, init_independent_of=("depth",))
+    tokens, targets = torch.tensor([[0], [3], [5], [6]]), torch.tensor([[1], [2], [4], [7]])
+    trace = LimitModel(graph, d, parameterize(d, optimizer), optimizer, BASE, base_lr=lr, virtual=virtual, seed=seed,
+                       base_eps=None).train(tokens, targets, 2)
+    return trace.grads[1][("V", 0)], trace.resolution
+
+
+def _rms(series, e):
+    return float(series.terms[Fraction(e)].coef.pow(2).mean().sqrt()) if Fraction(e) in series.terms else 0.0
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer, lr, virtual", [(SGD, 0.5, 128), (ADAM, 0.02, 512)], ids=["sgd", "adam"])
+def test_the_tp_limit_has_a_common_part_at_step_one_iff_the_consumers_train(optimizer, lr, virtual):
+    """After one step the shared value's gradient has a width-independent part (an r^0 term of the limit: a law of
+    large numbers over the copies) when the consumers train (the trained weights build a part the copies share), and
+    none when they are frozen; besides it, in both, the CLT sum of the copies' independent Gaussian parts (Z-hat of W_c,
+    a fresh Gaussian per copy: r^-1/2, the same size as at step 0). So the trained case's RMS is r^0 plus an r^-1/2
+    correction (not flat to 1% between ratios 16 and 64: 0.055 / 0.050 SGD, 0.029 / 0.023 Adam; finite width
+    0.043 / 0.043 and 0.023 / 0.020), the frozen one exactly r^-1/2. Step 0 is CLT in both."""
+    trained, tests = _series(True, optimizer, lr, virtual)
+    frozen, _ = _series(False, optimizer, lr, virtual)
+    assert trained.lead == 0 and _rms(trained, 0) > 0.01
+    assert frozen.lead == Fraction(-1, 2) and _rms(frozen, 0) == 0.0
+    # the copies' common part is a sum of identical terms and their Gaussian parts an exact CLT sum (`GaussianMatrix.parts`):
+    # no entry is left to the null test's resolution
+    assert tests.unresolved == 0
+    trainable, frozen = _limit(True, optimizer, lr, virtual), _limit(False, optimizer, lr, virtual)
+    assert trainable["fin"][64] == pytest.approx(trainable["fin"][16], rel=0.2)
+    assert trainable["fin"][64] == pytest.approx(trainable["lim"][64], rel=0.3)
+    assert frozen["fin"][64] < 0.65 * frozen["fin"][16]
+    assert frozen["lim"][64] == pytest.approx(0.5 * frozen["lim"][16], rel=0.01)       # exactly r^-1/2
+    assert frozen["fin"][64] < 0.6 * trainable["fin"][64]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer, lr", [(SGD, 0.5), (ADAM, 0.02)], ids=["sgd", "adam"])
+@pytest.mark.parametrize("grow_slot, virtuals, bound", [(False, (128, 1024), 1.5), (True, (16, 64), 1.25)],
+                         ids=["fixed_slot", "growing_slot"])
+def test_a_weight_is_a_parity_source_only_of_sums_along_its_own_dims(optimizer, lr, grow_slot, virtuals, bound):
+    """V is one draw shared by every copy of the shared value (`expand` copies it along heads, which V's entries do not
+    vary along): a part of the copies' gradients odd under flipping V has a nonzero mean over the copies for the V drawn, so
+    their sum is a law of large numbers, not a CLT sum (`tape.Layout.along`). Read as CLT, its particle sum scaled by
+    sqrt(base / particles) grew like sqrt(particles): the step-1 CLT coefficient was 0.27, 0.36, 0.48 at 128, 512, 2048
+    particles per base unit with V of fixed size (in x slot), 0.10, 0.20, 0.37 at 16, 64, 256 with a growing slot (SGD).
+    Now it does not depend on the particle count beyond Monte Carlo error: with a fixed slot the RMS of 16 sampled Gaussian
+    entries (relative spread 1 / sqrt(32) = 0.18 per seed, 0.10 for the mean of three, 0.14 for a ratio of two such means)
+    within 1.5x where the artifact was 2.8x (sqrt(8)); with a growing slot 512 or more entries (spread under 0.04 for the
+    ratio) within 1.25x where it was 2x. The law-of-large-numbers coefficient with a fixed slot within 10%."""
+    def mean(virtual, e):
+        return sum(_rms(_series(True, optimizer, lr, virtual, seed, grow_slot)[0], e) for seed in range(3)) / 3
+    coarse, fine = virtuals
+    clt = _series(True, optimizer, lr, coarse, 0, grow_slot)[0].lead - Fraction(1, 2)
+    assert 1 / bound < mean(fine, clt) / mean(coarse, clt) < bound
+    if not grow_slot:
+        assert mean(fine, 0) == pytest.approx(mean(coarse, 0), rel=0.1)
+
+
+# ----- (2) finite width ---------------------------------------------------------------------------------------------
+
+@pytest.mark.slow
+@pytest.mark.parametrize("optimizer", [ADAM, SGD], ids=lambda o: o.name)
+def test_measured_gradient_is_clt_at_init_and_coherent_after_training_iff_the_consumers_train(optimizer):
+    """The shared value's gradient (RMS at its output) along r = heads (3 seeds): CLT at init (slope -0.54, mean fraction x
+    sqrt(r) flat at ~1) for both graphs; after two steps flat with a mean fraction growing like sqrt(r) when the consumers
+    train (Adam / SGD: slope -0.02 / -0.01), still CLT when they are frozen (-0.53 / -0.55)."""
+    ratios = (1, 2, 4, 8, 16, 32)
+    x = np.log(ratios)
+    r = np.array([4 * k for k in ratios], dtype=float)         # heads at base width 32
+
+    def run(case, steps):
+        grads, fractions = mean_fractions(case, optimizer, steps, 0.1, 32, ratios, 3)
+        return np.polyfit(x, np.log(grads), 1)[0], np.array(fractions) * np.sqrt(r)
+    for case in ("copy_sum", "copy_sum_frozen"):
+        slope, fraction = run(case, 0)
+        assert -0.65 < slope < -0.45 and fraction[-1] < 1.5 * fraction[0]
+    slope, fraction = run("copy_sum", 2)
+    assert slope > -0.2 and fraction[-1] > 3 * fraction[0]
+    slope, fraction = run("copy_sum_frozen", 2)
+    assert slope < -0.4 and fraction[-1] < 1.5 * fraction[0]

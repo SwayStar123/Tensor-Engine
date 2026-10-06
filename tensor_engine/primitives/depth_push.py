@@ -25,6 +25,8 @@ from .depth_stack import _count_key, stack_start
 
 class DepthPush(Primitive):
     kind = "depth_push"
+    first_step_excluded = (
+        "writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see depth_stack)")
     stream_role = "update"
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)
@@ -94,6 +96,14 @@ class DepthPush(Primitive):
         rms = (power / (count + 1)) ** 0.5
         rho = (count * stack * stack * rho_s + entry * entry * rho_e) / power if power > 0 else 0.0
         return rms, rho
+
+    def limit(self, op, model, xs, layer, name):
+        """The entries side by side along the entries axis: the stack, then the new entry in its own slot (a linear sum
+        of the two series)."""
+        stack, entry = xs
+        axes = ("B", "P", "N") + tuple(op.output.dims)
+        new = model.tape.linear_map(entry, lambda a: a.unsqueeze(2), axes)
+        return model.tape.concat([stack, new], 2, axes, name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

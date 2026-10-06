@@ -383,6 +383,130 @@ def BATCH_MLP_T_STEPS_FREE : Claim :=
 def BATCH_RELU_MLP_T_STEPS : Claim :=
   { name := "batch_relu_mlp_t_steps", terms := [], constants := [] }
 
+/-- `block_attention_backward` -/
+def BLOCK_ATTENTION_BACKWARD : Claim :=
+  { name := "block_attention_backward", terms := [], constants := [] }
+
+/-- `block_attention_heads` -/
+def BLOCK_ATTENTION_HEADS : Claim :=
+  { name := "block_attention_heads", terms := [], constants := [] }
+
+/-- `block_attention_witness` -/
+def BLOCK_ATTENTION_WITNESS : Claim :=
+  { name := "block_attention_witness", terms := [], constants := [] }
+
+/-- `block_class_zdot` -/
+def BLOCK_CLASS_ZDOT : Claim :=
+  { name := "block_class_zdot", terms := [], constants := [] }
+
+/-- `block_class_zdot_expansion` -/
+def BLOCK_CLASS_ZDOT_EXPANSION : Claim :=
+  { name := "block_class_zdot_expansion", terms := [], constants := [] }
+
+/-- `block_embedding_exact` -/
+def BLOCK_EMBEDDING_EXACT : Claim :=
+  { name := "block_embedding_exact", terms := [], constants := [] }
+
+/-- `block_gqa_groups` -/
+def BLOCK_GQA_GROUPS : Claim :=
+  { name := "block_gqa_groups", terms := [], constants := [] }
+
+/-- `block_gqa_witness` -/
+def BLOCK_GQA_WITNESS : Claim :=
+  { name := "block_gqa_witness", terms := [], constants := [] }
+
+/-- `block_master_free` -/
+def BLOCK_MASTER_FREE : Claim :=
+  { name := "block_master_free", terms := [], constants := [] }
+
+/-- `block_master_piecewise` -/
+def BLOCK_MASTER_PIECEWISE : Claim :=
+  { name := "block_master_piecewise", terms := [], constants := [] }
+
+/-- `block_master_stat_piecewise` -/
+def BLOCK_MASTER_STAT_PIECEWISE : Claim :=
+  { name := "block_master_stat_piecewise", terms := [], constants := [] }
+
+/-- `block_master_theorem` -/
+def BLOCK_MASTER_THEOREM : Claim :=
+  { name := "block_master_theorem", terms := [], constants := [] }
+
+/-- `block_moe_experts` -/
+def BLOCK_MOE_EXPERTS : Claim :=
+  { name := "block_moe_experts", terms := [], constants := [] }
+
+/-- `block_moe_expert_witness` -/
+def BLOCK_MOE_EXPERT_WITNESS : Claim :=
+  { name := "block_moe_expert_witness", terms := [], constants := [] }
+
+/-- `block_moe_group_softmax` -/
+def BLOCK_MOE_GROUP : Claim :=
+  { name := "block_moe_group_softmax", terms := [], constants := [] }
+
+/-- `block_moe_normalised_gate` -/
+def BLOCK_MOE_NORM : Claim :=
+  { name := "block_moe_normalised_gate", terms := [], constants := [] }
+
+/-- `block_moe_shared_router` -/
+def BLOCK_MOE_SHARED_ROUTER : Claim :=
+  { name := "block_moe_shared_router", terms := [], constants := [] }
+
+/-- `block_moe_topk` -/
+def BLOCK_MOE_TOPK : Claim :=
+  { name := "block_moe_topk", terms := [], constants := [] }
+
+/-- `block_moe_topk_witness` -/
+def BLOCK_MOE_TOPK_WITNESS : Claim :=
+  { name := "block_moe_topk_witness", terms := [], constants := [] }
+
+/-- `block_moe_train_exec` -/
+def BLOCK_MOE_TRAIN_EXEC : Claim :=
+  { name := "block_moe_train_exec", terms := [], constants := [] }
+
+/-- `block_moe_train_grad` -/
+def BLOCK_MOE_TRAIN_GRAD : Claim :=
+  { name := "block_moe_train_grad", terms := [], constants := [] }
+
+/-- `block_moe_train_step` -/
+def BLOCK_MOE_TRAIN_STEP : Claim :=
+  { name := "block_moe_train_step", terms := [], constants := [] }
+
+/-- `block_moments` -/
+def BLOCK_MOMENTS : Claim :=
+  { name := "block_moments", terms := [], constants := [] }
+
+/-- `block_mqa_conditional_limit` -/
+def BLOCK_MQA : Claim :=
+  { name := "block_mqa_conditional_limit", terms := [], constants := [] }
+
+/-- `block_mqa_key_groups` -/
+def BLOCK_MQA_KEY_GROUPS : Claim :=
+  { name := "block_mqa_key_groups", terms := [], constants := [] }
+
+/-- `block_random_kernel` -/
+def BLOCK_RANDOM_KERNEL : Claim :=
+  { name := "block_random_kernel", terms := [], constants := [] }
+
+/-- `block_random_out` -/
+def BLOCK_RANDOM_OUT : Claim :=
+  { name := "block_random_out", terms := [], constants := [] }
+
+/-- `block_random_stream` -/
+def BLOCK_RANDOM_STREAM : Claim :=
+  { name := "block_random_stream", terms := [], constants := [] }
+
+/-- `block_random_stream_general` -/
+def BLOCK_RANDOM_STREAM_GENERAL : Claim :=
+  { name := "block_random_stream_general", terms := [], constants := [] }
+
+/-- `block_resample_law` -/
+def BLOCK_RESAMPLE_LAW : Claim :=
+  { name := "block_resample_law", terms := [], constants := [] }
+
+/-- `block_single_use` -/
+def BLOCK_SINGLE_USE : Claim :=
+  { name := "block_single_use", terms := [], constants := [] }
+
 /-- `block_softmax_derivative` -/
 def BLOCK_SOFTMAX_DERIVATIVE : Claim :=
   { name := "block_softmax_derivative", terms := [[("v", (1 : Rat)), ("size", (-1 : Rat))]], constants := [] }
@@ -390,6 +514,42 @@ def BLOCK_SOFTMAX_DERIVATIVE : Claim :=
 /-- `block_softmax_weights` -/
 def BLOCK_SOFTMAX_WEIGHTS : Claim :=
   { name := "block_softmax_weights", terms := [[("size", (-1 : Rat))]], constants := [] }
+
+/-- `block_square_case` -/
+def BLOCK_SQUARE_CASE : Claim :=
+  { name := "block_square_case", terms := [], constants := [] }
+
+/-- `block_topk_gates` -/
+def BLOCK_TOPK_GATES : Claim :=
+  { name := "block_topk_gates", terms := [], constants := [] }
+
+/-- `block_train_all_one` -/
+def BLOCK_TRAIN_ALL_ONE : Claim :=
+  { name := "block_train_all_one", terms := [], constants := [] }
+
+/-- `block_train_exec` -/
+def BLOCK_TRAIN_EXEC : Claim :=
+  { name := "block_train_exec", terms := [], constants := [] }
+
+/-- `block_train_grad` -/
+def BLOCK_TRAIN_GRAD : Claim :=
+  { name := "block_train_grad", terms := [], constants := [] }
+
+/-- `block_train_limit` -/
+def BLOCK_TRAIN_LIMIT : Claim :=
+  { name := "block_train_limit", terms := [], constants := [] }
+
+/-- `block_train_witness` -/
+def BLOCK_TRAIN_WITNESS : Claim :=
+  { name := "block_train_witness", terms := [], constants := [] }
+
+/-- `block_zdot_ratio` -/
+def BLOCK_ZDOT_RATIO : Claim :=
+  { name := "block_zdot_ratio", terms := [], constants := [] }
+
+/-- `block_zdot_stein` -/
+def BLOCK_ZDOT_STEIN : Claim :=
+  { name := "block_zdot_stein", terms := [], constants := [] }
 
 /-- `bounded_decay_forward` -/
 def BOUNDED_DECAY_FORWARD : Claim :=
@@ -1295,6 +1455,18 @@ def PROGRAM_STABILITY_INPUTS : Claim :=
 def PROGRAM_STABILITY_QUANTITATIVE : Claim :=
   { name := "program_stability_quantitative", terms := [], constants := [] }
 
+/-- `propagation_split` -/
+def PROPAGATION_SPLIT : Claim :=
+  { name := "propagation_split", terms := [[("sigma", (1 : Rat)), ("fan_in", (1 : Rat)), ("fan_out", (-1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat)), ("share", (1 : Rat))], [("sigma", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("dx", (1 : Rat)), ("factor", (1 : Rat))]], constants := [] }
+
+/-- `propagation_split_nonvacuous` -/
+def PROPAGATION_SPLIT_NONVACUOUS : Claim :=
+  { name := "propagation_split_nonvacuous", terms := [], constants := [] }
+
+/-- `propagation_zdot` -/
+def PROPAGATION_ZDOT : Claim :=
+  { name := "propagation_zdot", terms := [], constants := [] }
+
 /-- `qk_clip` -/
 def QK_CLIP : Claim :=
   { name := "qk_clip", terms := [[("score", (0 : Rat))], [("score", (1 : Rat))]], constants := [] }
@@ -1302,6 +1474,10 @@ def QK_CLIP : Claim :=
 /-- `rank_one_frobenius` -/
 def RANK_ONE_FROBENIUS : Claim :=
   { name := "rank_one_frobenius", terms := [[("entry", (1 : Rat)), ("fan_in", (1 / 2 : Rat)), ("fan_out", (1 / 2 : Rat))]], constants := [] }
+
+/-- `readout_coherence` -/
+def READOUT_COHERENCE : Claim :=
+  { name := "readout_coherence", terms := [], constants := [] }
 
 /-- `relu_shift_tail_lower` -/
 def RELU_SHIFT_TAIL_LOWER : Claim :=
@@ -1607,6 +1783,10 @@ def SMOOTH_SHIFT_LOWER : Claim :=
 def SOFTMAX_BACKWARD_LOWER_INIT : Claim :=
   { name := "softmax_backward_lower_init", terms := [[("v", (1 : Rat)), ("keys", (-1 : Rat))]], constants := [] }
 
+/-- `softmax_backward_second_moment` -/
+def SOFTMAX_BACKWARD_SECOND_MOMENT : Claim :=
+  { name := "softmax_backward_second_moment", terms := [], constants := [] }
+
 /-- `softmax_derivative` -/
 def SOFTMAX_DERIVATIVE : Claim :=
   { name := "softmax_derivative", terms := [[("v", (1 : Rat)), ("keys", (-1 : Rat))]], constants := [] }
@@ -1646,6 +1826,30 @@ def SPHERE_WALK_COSINE : Claim :=
 /-- `stable_master_degree` -/
 def STABLE_MASTER_DEGREE : Claim :=
   { name := "stable_master_degree", terms := [], constants := [] }
+
+/-- `step_first_order_gain` -/
+def STEP_FIRST_ORDER_GAIN : Claim :=
+  { name := "step_first_order_gain", terms := [], constants := [("ns_a", (6889 / 2000 : Rat)), ("ns_b", (-191 / 40 : Rat)), ("ns_c", (4063 / 2000 : Rat)), ("ns_lo", (69643 / 100000 : Rat)), ("ns_hi", (17411 / 25000 : Rat))] }
+
+/-- `step_function_space_coherent` -/
+def STEP_FUNCTION_SPACE_COHERENT : Claim :=
+  { name := "step_function_space_coherent", terms := [], constants := [] }
+
+/-- `step_function_space_sign` -/
+def STEP_FUNCTION_SPACE_SIGN : Claim :=
+  { name := "step_function_space_sign", terms := [], constants := [] }
+
+/-- `step_gain_gaussian` -/
+def STEP_GAIN_GAUSSIAN : Claim :=
+  { name := "step_gain_gaussian", terms := [], constants := [] }
+
+/-- `step_gaussian_atoms` -/
+def STEP_GAUSSIAN_ATOMS : Claim :=
+  { name := "step_gaussian_atoms", terms := [], constants := [] }
+
+/-- `step_norm_mean` -/
+def STEP_NORM_MEAN : Claim :=
+  { name := "step_norm_mean", terms := [], constants := [] }
 
 /-- `substack_nonvacuous` -/
 def SUBSTACK_NONVACUOUS : Claim :=

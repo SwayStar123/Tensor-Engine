@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance
-from ..assumptions import Coherence, GradientScale, Propagation, Stated
+from .. import provenance, rules
+from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import SHORTCONV_WINDOW
 from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
@@ -57,10 +57,13 @@ class ShortConv(Primitive):
         aligned = 0 if a.activation_alignment == Coherence.ALIGNED else 1
         terms = []
         if dx is not None and p.sigma is not None:
-            # random taps on a change of the window: CLT if the change is independent of the taps, else (a change
-            # backpropagated through these taps) bounded by Cauchy-Schwarz, as a matrix by its operator norm
-            spread = 1 if a.delta_propagation == Propagation.INDEPENDENT else 0
-            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx)[spread])
+            # random taps on a change of the window: the CLT term for the part independent of the taps, and for the
+            # part built by backprop through them (`Propagation`, relative size ``share``) Cauchy-Schwarz, as a matrix
+            # by its operator norm
+            share = rules.built_share(a, op)
+            terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx)[1])
+            if share is not None:
+                terms.append(SHORTCONV_WINDOW.exponent(sigma=p.sigma, taps=taps, x=dx + share)[0])
         if p.mu is not None:       # the taps' update on the window it was built from
             terms.append(SHORTCONV_WINDOW.exponent(sigma=p.mu, taps=taps, x=xs[0])[aligned])
         if dx is not None and p.grown is not None:
@@ -112,6 +115,37 @@ class ShortConv(Primitive):
         K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len or 1
         taps = sum(min(t + 1, K) for t in range(T)) / T
         return weight_std(op, ctx) * x * math.sqrt(taps), rho
+
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, sign_mean
+        from .base import weight_std
+        ctx, x = sc.ctx, xs[0]
+        taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch
+        # the window of position t holds min(t + 1, K) taps (zero padding): the mean count over positions; the input gradient's
+        # window (the next K output gradients) holds the same counts mirrored
+        taps = sum(min(t + 1, taps_max) for t in range(T)) / T
+        s = weight_std(op, ctx)
+        # given a channel's taps (shared by all its positions) the output is Gaussian of variance ||w||^2 ms_x, ||w|| = s chi_taps:
+        # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)
+        scale = s * math.sqrt(taps)
+        abs_factor, kurt = sign_mean() * s * chi_mean(taps), 3.0 * (1.0 + 2.0 / taps)
+
+        def backward(g):
+            return (replace(g, rms=g.rms * scale, abs_mean=abs_factor * g.rms, kurt=kurt, share=0.0),)
+
+        def gradient(g):
+            # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
+            columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
+            return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
+                               corr=sc.pair_correlation(x))
+        return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)
+
+    def limit(self, op, model, xs, layer, name):
+        """Bilinear in the input and the taps (a window sum over the fixed kernel, no growing dim summed)."""
+        return model.tape.bilinear(model.fn(op), xs[0], model.param(op, layer), model.act_axes(op.output.dims),
+                                   name=name)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""

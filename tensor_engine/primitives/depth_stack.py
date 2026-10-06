@@ -43,6 +43,9 @@ def stack_depth(t: Tensor) -> Mono:
 
 class DepthStack(Primitive):
     kind = "depth_stack"
+    first_step_excluded = (
+        "the stack's entries (one per block) are an axis the first-step `Stat` does not carry: reads mix them "
+        "with weights and parameters see batch x seq x entries uses")
     stream_role = "start"
 
     claims = ("DEPTHMIX_UNIFORM_WEIGHTS",)
@@ -103,6 +106,9 @@ class DepthStack(Primitive):
     def predict(self, op, xs, ctx):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)
         return xs[0]
+
+    def limit(self, op, model, xs, layer, name):
+        return model.tape.linear_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

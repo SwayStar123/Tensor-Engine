@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -16,6 +18,21 @@ PROBABILITY = """∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volum
 _PLACEHOLDER = re.compile(r"\{((?:c\d+|k)_[A-Za-z0-9_]+)\}")
 
 
+_USED: ContextVar[list | None] = ContextVar("claims_used", default=None)
+
+
+@contextmanager
+def claims_used():
+    """The claims whose exponent reading (`Claim.exponent`) is evaluated inside the block, in order: what a rule
+    used (`solve._build` reads their `unattained`)."""
+    log: list = []
+    token = _USED.set(log)
+    try:
+        yield log
+    finally:
+        _USED.reset(token)
+
+
 @dataclass(frozen=True)
 class Claim:
     """One exact finite-size identity the engine uses, with its exponent reading.
@@ -25,9 +42,12 @@ class Claim:
     ``constants``: named exact constants the rule reads (``value``), filled into the Lean statements as
     ``{k_<name>}``.
     ``lean_identity``: Lean Prop, the exact identity; ``lean_scaling``: Lean Prop, its exponent reading
-    (``{c<i>_<input>}`` placeholders), or None if the claim has none. ``regime``: the condition under which the
-    exponent reading describes the executed op, when the scaling Prop (a pure power identity) does not state it; it is
-    a `Stated` assumption shared with the rule, whose statement is written into the scaling's doc comment.
+    (``{c<i>_<input>}`` placeholders), or None if the claim has none.
+    ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
+    (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
+    reads an unattained claim supports none (`solve._build`).
+    ``regime``: the condition under which the exponent reading describes the executed op; a
+    `Stated` assumption shared with the rule and written into the scaling doc comment.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -36,10 +56,14 @@ class Claim:
     lean_identity: str
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
+    unattained: str = ""
     regime: Stated | None = None
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
+        log = _USED.get()
+        if log is not None:
+            log.append(self)
         out = []
         for term in self.terms:
             m = Mono()

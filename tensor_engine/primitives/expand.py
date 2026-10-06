@@ -14,6 +14,7 @@ from .base import Primitive
 
 class Expand(Primitive):
     kind = "expand"
+    equivariant = True
 
     claims = ("EXPAND_FORWARD", "BROADCAST_BACKWARD_SUM")
 
@@ -33,9 +34,11 @@ class Expand(Primitive):
         return rules._present(EXPAND_FORWARD, x=dxs[0])
 
     def backward(self, op, xs, g, p, factor, a):
-        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM)
+        # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where the
+        # copies' gradients have a common part at training scale, as a CLT sum otherwise (and at init)
         copies = op.output.size - op.inputs[0].size
-        return [rules._pick(BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=g, noise=g), a)]
+        terms = BROADCAST_BACKWARD_SUM.exponent(copies=copies, mean=g, noise=g)
+        return [rules.pick_copy_sum(terms, a, op.output.name)]
 
     def carried(self, op):
         return op.inputs
@@ -55,14 +58,43 @@ class Expand(Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    def copy_axes(self, op):
-        return tuple(j for j, src in enumerate(copy_map(op.inputs[0].dims, op.output.dims)) if src is None)
+    def copy_flow(self, op, copies):
+        """The axes the input is copied along (new axes of the output), besides the inputs' own."""
+        new = frozenset(op.output.dims[j].name for j in self.copy_axes(op))
+        return super().copy_flow(op, copies) | new
+
+    def copy_axes(self, op, repeated=False):
+        ins, outs = op.inputs[0].dims, op.output.dims
+        return tuple(j for j, src in enumerate(copy_map(ins, outs))
+                     if src is None or (repeated and outs[j] is not ins[src]))
 
     def run(self, op, xs, w, ctx):
         return expand_copies(xs[0], op.inputs[0].dims, op.output.dims, ctx.size)
 
     def predict(self, op, xs, ctx):
         return xs[0]
+
+    def first_step(self, op, xs, y, sc):
+        from dataclasses import replace
+
+        from ..step_constants import StepRule
+        copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
+        # the gradient of a feature sums over its copies' gradients, taken independent (a random linear map's rows differ per
+        # copy): ms times the copies (claim BROADCAST_BACKWARD_SUM, the independent part)
+        def backward(g):
+            return (g if copies == 1 else replace(g, rms=g.rms * copies ** 0.5, abs_mean=None, kurt=3.0),)
+        return StepRule(backward, abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)      # claim EXPAND_FORWARD: the same entries
+
+    def limit(self, op, model, xs, layer, name):
+        # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
+        # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size
+        # features (shared key heads copied to every query head, whether a new axis or a repeat of a fixed kv dim) is
+        # summed over its n coordinates in the backward: base * mean for an even gradient, sqrt(n) x rms for one that is
+        # odd under a source (`Tape._summed`)
+        dims_in = op.inputs[0].dims
+        copies = tuple(d for d, src in zip(op.output.dims, copy_map(dims_in, op.output.dims))
+                       if src is None or (model.layout.grows(d) and not model.layout.grows(dims_in[src])))
+        return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name, sums=copies)
 
 
 def copy_map(in_dims: tuple, out_dims: tuple) -> list:

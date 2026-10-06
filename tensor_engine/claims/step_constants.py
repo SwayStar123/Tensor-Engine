@@ -1,0 +1,375 @@
+"""Step-1 limit coefficients: the O(1) constants of a first optimizer step, as explicit Gaussian expectations.
+
+The exponent engine says how each tensor, gradient and update scales; this area states the CONSTANTS in front of the
+powers for the first step (from the init), proved in Lean and read by `tensor_engine.step_constants`, which composes them
+through a graph into each parameter group's first-order function-space step.
+
+What is stated. For a weight W (m x n, fused multiplier k) used at K positions, the summed gradient is
+G_ij = k Sum_u delta_ui x_uj (delta_u: the backward signal of position u, x_u: its input). A transform T maps G to its step
+dW = -eta T(G); its function-space effect on the loss is exact to first order (`first_step_descent`): the loss changes by
+-eta <G, T(G)>. So the whole first-step content of an optimizer is the pairing <G, T(G)> (its "gain": SGD ||G||_F^2,
+sign / Adam at eps = 0 ||G||_1, Muon the Newton-Schulz-weighted nuclear norm) and the step's own size ||T(G)||_F (which a
+normalised sphere step divides by). Gaussian constants enter only through the expectation of these norms:
+  * `step_gaussian_atoms`: E|Z| = sqrt(2/pi) (the sign step's constant), E Z^2, and sign^2 = 1 almost surely;
+  * `step_first_order_gain`: the exact gains and step sizes of SGD, sign and Muon for a rank-one gradient (one use), with
+    Muon's constant p^5(1) = 0.69643... (the executed quintic at its normalised singular value 1);
+  * `step_gain_gaussian`: the expected gains for Gaussian backward signals and the forward values (or one-hot lookups) as
+    given: E ||G||_1 = m |k| sigma sqrt(2/pi) Sum_j ||x_.j||_2 and E ||G||_F^2 = m k^2 sigma^2 Sum_j ||x_.j||_2^2, so a
+    weight used at K positions has column energies X_j = Sum_u x_uj^2 and a sign step's gain scales like sqrt(X_j), SGD's like
+    X_j, a lookup row's like sqrt(uses of that row);
+  * `step_function_space_sign`: the same sign step seen from the logits. With the Jacobian from the weight's outputs to V
+    logits Gaussian (J_wi iid N(0, sigma^2), the Tensor Programs init) and the loss gradient l, the row signals are
+    delta_i = Sum_w l_w J_wi and the logit change of the step is Sum_i J_vi sign(delta_i): mean m sqrt(2/pi) sigma l_v / |l|
+    and exact second moment m (m - 1) (2/pi) sigma^2 l_v^2 / |l|^2 + m sigma^2, an instance of `positions_sign_action` with the
+    roles of positions and logits exchanged (so the aligned part of the function-space step is gain / |l|, the incoherent
+    part is its own, larger-at-small-width, term);
+  * `step_norm_mean`: E ||x|| over K iid Gaussian inputs is at most sigma sqrt(K) (Jensen) and exactly sqrt(2/pi) sigma at K = 1
+    (the chi mean sigma sqrt(2) Gamma((K + 1)/2) / Gamma(K / 2) between them is classical, not proved here);
+  * `softmax_backward_second_moment`: the exact second moment of the softmax backward map for uncorrelated weight
+    gradients, Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) sigma^2 (attention's backward constant).
+
+What is NOT stated here: the forward and backward constants of linear maps, norms, activations and attention are the exact
+identities of areas Linear, Norm, Elementwise, ActLower and Attention (`linear_init_forward`, `rms_norm_backward`,
+`act_relu_forward`, `act_abs_mean`, ...); `tensor_engine.step_constants` composes them. The independence of backward signals
+from forward inputs, Gaussian coordinates and (for many uses) independent uses of equal strength are the assumptions
+listed there.
+
+Lean: statements generated into `formal/TensorEngine/Generated/StepConstants.lean`; proofs in
+`formal/TensorEngine/Proofs/StepConstants.lean` (lemmas under `Proofs/StepConstants/`)."""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from fractions import Fraction
+from typing import Callable
+
+import numpy as np
+
+from .core import PROBABILITY, Claim
+
+AREA = "StepConstants"
+LEAN_IMPORTS = ("TensorEngine.OpsReal.Updates", "TensorEngine.OpsReal.Attention", "TensorEngine.Proofs.AdamPositions.Defs",
+                "TensorEngine.Proofs.AdamPositions.General", "TensorEngine.Proofs.AdamPositions.Structure")
+
+# Muon's executed quintic (`torch_optim.orthogonalise`), the coefficients of claims.NEWTON_SCHULZ_SPECTRAL (the Lean text
+# of `step_first_order_gain` spells them as the decimals 3.4445, -4.7750, 2.0315; a test ties both to the executed constants)
+# the iterate p^5(1) lies in this enclosure (proved in `step_first_order_gain`; the value is 0.69643640946975...)
+NS_FIVE_STEPS_ENCLOSURE = (Fraction(69643, 100000), Fraction(69644, 100000))
+
+
+@dataclass(frozen=True)
+class Exact:
+    """An exact real constant that is not rational: its Lean term and its double-precision value. One object feeds the
+    generated Lean statement (`ConstClaim.lean`) and the engine (`ConstClaim.value`), so they cannot diverge."""
+    lean: str
+    value: float
+
+
+@dataclass(frozen=True)
+class ConstClaim(Claim):
+    """A `Claim` that also holds irrational constants (``exact``), filled into its Lean text as ``{k_<name>}`` and read
+    by the engine with `value`, and optionally the identity as a function (``formula``) that the engine evaluates."""
+    exact: tuple[tuple[str, Exact], ...] = ()
+    formula: Callable | None = None
+
+    def value(self, name: str):
+        known = dict(self.exact)
+        return known[name].value if name in known else super().value(name)
+
+    def _fill(self, template: str) -> str:
+        for name, constant in self.exact:
+            template = template.replace("{k_" + name + "}", f"({constant.lean})")
+        return super()._fill(template)
+
+
+SIGN_MEAN = Exact("Real.sqrt (2 / Real.pi)", math.sqrt(2 / math.pi))
+
+_USED_BY_SIDE = "tensor_engine.step_constants (the first-step gains and function-space step of every transform)"
+
+STEP_GAUSSIAN_ATOMS = ConstClaim(
+    name="step_gaussian_atoms",
+    used_by=_USED_BY_SIDE + ": the sign step's constant E|Z| = sqrt(2/pi)",
+    statement=("The Gaussian atoms of a first step. For S ~ N(0, v) (v > 0, `gaussianReal 0 v`): E|S| = sqrt(2/pi) sqrt(v) "
+               "(the constant of a sign step: the first-order gain of sign descent on a Gaussian gradient entry of variance v), "
+               "E S^2 = v, E[S sign S] = E|S|, and sign(S)^2 = 1 almost surely (a Gaussian has no atom at 0), so a sign "
+               "step has mean square exactly 1. The constant is the single object `SIGN_MEAN` of this module: the Lean text "
+               "and the engine's value come from it."),
+    terms=(),
+    exact=(("sign_mean", SIGN_MEAN),),
+    lean_identity="""
+(∀ v : NNReal, v ≠ 0 → ∫ z, |z| ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
+(∀ v : NNReal, ∫ z, z ^ 2 ∂(gaussianReal 0 v) = (v : ℝ)) ∧
+(∀ v : NNReal, v ≠ 0 → ∫ z, z * Real.sign z ∂(gaussianReal 0 v) = {k_sign_mean} * Real.sqrt v) ∧
+(∀ v : NNReal, v ≠ 0 → ∀ᵐ z ∂(gaussianReal 0 v), Real.sign z ^ 2 = 1)
+""",
+)
+
+STEP_FIRST_ORDER_GAIN = ConstClaim(
+    name="step_first_order_gain",
+    used_by=_USED_BY_SIDE + ": `Identity`, `Elementwise` and `Orthogonal` `first_step` (the gain <G, T(G)> and the step size ||T(G)||_F)",
+    statement=("The first-order gain <G, T(G)> and the step's Frobenius norm ||T(G)||_F of each transform for a rank-one "
+               "gradient G_ij = k delta_i x_j (one use: the backward signal delta of the weight's m outputs times its n inputs), "
+               "exactly, for every delta, x, k. By `first_step_descent` the loss changes by -eta <G, T(G)> to first order, so "
+               "this is the first-order loss decrease per unit lr, i.e. the part of the function-space step along the loss "
+               "gradient (the incoherent part of the step is not in it). One use only: a weight used at K positions has a "
+               "gradient of rank up to K, which this statement does not cover (the sign gain of such a sum is "
+               "`step_gain_gaussian`'s expectation; Muon's is not proved). (1) SGD: T(G) = G, <G, G> = k^2 ||delta||_2^2 "
+               "||x||_2^2. (2) Sign (Adam at eps = 0, Lion): <G, sign G> = |k| ||delta||_1 ||x||_1 (sign(k delta_i x_j) = "
+               "sign(k) sign(delta_i) sign(x_j)), and ||sign G||_F^2 = (number of nonzero delta_i) (number of nonzero x_j) for k != 0. "
+               "(3) Muon, `steps` Newton-Schulz iterations at damping eps >= 0, delta != 0, x != 0, k != 0: G has the one singular value "
+               "s = |k| ||delta||_2 ||x||_2, the step is p^steps(t) times the rank-one unit matrix with t = s / (s + eps), so "
+               "<G, NS(G)> = s p^steps(t) and ||NS(G)||_F^2 = p^steps(t)^2 (p(t) = a t + b t^3 + c t^5, "
+               "`newton_schulz_spectral`). At eps = 0, t = 1 and p^5(1) lies in [0.69643, 0.69644]: Muon's rank-one step has "
+               "Frobenius norm 0.6964 (not 1: the quintic does not converge to the polar factor) and gain 0.6964 ||G||_F. The enclosure is "
+               "proved by exact rational arithmetic. (Muon's momentum at step 1 only rescales G by 1 + mu, which the "
+               "normalisation removes at eps = 0.)"),
+    terms=(),
+    lean_identity="""
+(∀ (m n : ℕ) (k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ),
+  (∑ i, ∑ j, (k * (δ i * x j)) * (k * (δ i * x j)) = k ^ 2 * (∑ i, δ i ^ 2) * ∑ j, x j ^ 2) ∧
+  (∑ i, ∑ j, (k * (δ i * x j)) * Real.sign (k * (δ i * x j)) = |k| * (∑ i, |δ i|) * ∑ j, |x j|) ∧
+  (k ≠ 0 → ∑ i, ∑ j, Real.sign (k * (δ i * x j)) ^ 2
+      = (∑ i, if δ i = 0 then (0 : ℝ) else 1) * ∑ j, if x j = 0 then (0 : ℝ) else 1)) ∧
+(∀ (m n steps : ℕ) (eps k : ℝ) (δ : Fin m → ℝ) (x : Fin n → ℝ), 0 ≤ eps → k ≠ 0 →
+  (∃ i, δ i ≠ 0) → (∃ j, x j ≠ 0) →
+    (∑ i, ∑ j, (k * (δ i * x j)) * Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j
+        = (|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
+          * (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
+              ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
+                / ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2)) + eps))) ∧
+    (∑ i, ∑ j, (Ops.orthogonalise steps eps (fun i j => k * (δ i * x j)) i j) ^ 2
+        = ((fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[steps]
+              ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2))
+                / ((|k| * Real.sqrt (∑ i, δ i ^ 2) * Real.sqrt (∑ j, x j ^ 2)) + eps))) ^ 2)) ∧
+(({k_ns_lo} : ℝ) ≤ (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ∧
+  (fun t : ℝ => 3.4445 * t + -4.7750 * t ^ 3 + 2.0315 * t ^ 5)^[5] 1 ≤ {k_ns_hi})
+""",
+    constants=(("ns_a", Fraction(34445, 10000)), ("ns_b", Fraction(-47750, 10000)), ("ns_c", Fraction(20315, 10000)),
+               ("ns_lo", NS_FIVE_STEPS_ENCLOSURE[0]), ("ns_hi", NS_FIVE_STEPS_ENCLOSURE[1])),
+)
+
+STEP_GAIN_GAUSSIAN = ConstClaim(
+    name="step_gain_gaussian",
+    used_by=_USED_BY_SIDE + ": the expected gain of a weight used at K positions (`Elementwise.first_step`, `Identity.first_step`)",
+    statement=("Expected first-order gains for Gaussian backward signals and the forward values as given. A weight (m outputs, n "
+               "inputs, fused multiplier k) used at K positions u has the summed gradient G_ij = k Sum_u delta_ui x_uj. Model: "
+               "delta_ui = sigma Z_iu with Z_i = (Z_iu)_u standard Gaussian noise (the K positions' backward signals at output i "
+               "independent N(0, sigma^2): positions are independent uses of equal strength), the forward values x_uj fixed "
+               "(the batch's actual values, or one-hot for a lookup). Then, exactly, for every m, K, n, x: (1) G_ij is a "
+               "linear functional of Z_i, so E|G_ij| = sqrt(2/pi) |k| sigma ||x_.j||_2, with ||x_.j||_2^2 = X_j = Sum_u x_uj^2 "
+               "the column energy (a dense input: K times its mean square; a one-hot lookup: the number of uses of that "
+               "row); (2) E G_ij^2 = k^2 sigma^2 X_j; (3) E ||G||_1 = m sqrt(2/pi) |k| sigma Sum_j sqrt(X_j) = the sign step's "
+               "expected gain (`step_first_order_gain`: <G, sign G> = ||G||_1); (4) E ||G||_F^2 = m k^2 sigma^2 Sum_j X_j = SGD's. "
+               "So the sign step's gain grows like the square root of the column energy and SGD's like the energy itself: with K "
+               "positions the sign gain is sqrt(K) (not K) times the one-use value, and a lookup table's sign gain is "
+               "sum over rows of sqrt(uses of the row). Approximations of the use in a network (not of this identity): the "
+               "backward signals of different positions are independent Gaussians, independent of the forward values. Measured "
+               "departures (findings, 2026-10-04, T11): the signals of positions that share a token, or a mean direction through "
+               "attention's averaging, are correlated, which raises the gain of the norm gains and biases (up to 2.7x at "
+               "width 64, 1.4x at 256)."),
+    terms=(),
+    exact=(("sign_mean", SIGN_MEAN),),
+    lean_identity=PROBABILITY + """
+  (m K n : ℕ) (k σ : ℝ) (Z : Fin m → Fin K → Ω → ℝ) (x : Fin K → Fin n → ℝ),
+  (∀ i, AdamPositions.StdNoise (Z i)) →
+  (∀ (i : Fin m) (j : Fin n), ∫ ω, |k * ∑ u, (σ * Z i u ω) * x u j|
+      = |k| * |σ| * {k_sign_mean} * Real.sqrt (∑ u, x u j ^ 2)) ∧
+  (∀ (i : Fin m) (j : Fin n), ∫ ω, (k * ∑ u, (σ * Z i u ω) * x u j) ^ 2 = k ^ 2 * σ ^ 2 * ∑ u, x u j ^ 2) ∧
+  (∫ ω, ∑ i, ∑ j, |k * ∑ u, (σ * Z i u ω) * x u j|
+      = m * (|k| * |σ| * {k_sign_mean}) * ∑ j, Real.sqrt (∑ u, x u j ^ 2)) ∧
+  (∫ ω, ∑ i, ∑ j, (k * ∑ u, (σ * Z i u ω) * x u j) ^ 2 = m * (k ^ 2 * σ ^ 2) * ∑ j, ∑ u, x u j ^ 2)
+""",
+)
+
+STEP_FUNCTION_SPACE_SIGN = ConstClaim(
+    name="step_function_space_sign",
+    used_by=(_USED_BY_SIDE + ": the aligned and incoherent parts of a sign step's function-space change; the check that the first-order "
+             "gain is the whole aligned part"),
+    statement=("The sign step from the logits' side. A weight's m outputs have Jacobian entries J_wi = sigma Z_iw to V logits "
+               "(Z_i = (Z_iw)_w standard Gaussian noise, independent over the outputs i; sigma > 0: the Tensor Programs init of "
+               "the backward map), the loss gradient on the logits is l in R^V with |l|^2 = Sum_w l_w^2 != 0, so the backward "
+               "signal of output i is delta_i = Sum_w l_w J_wi, and a sign step moves the logit v by (the input side's factor c0 times) "
+               "D_v = Sum_i J_vi sign(delta_i). Exactly, for every m, V: E D_v = m sqrt(2/pi) sigma l_v / |l| and "
+               "E D_v^2 = m (m - 1) (2/pi) sigma^2 l_v^2 / |l|^2 + m sigma^2, so the step's function-space change is the aligned part "
+               "m sqrt(2/pi) sigma l_v/|l| (a vector along l of norm m sqrt(2/pi) sigma, which is E||delta||_1 / |l|: "
+               "the first-order gain over the loss gradient's norm) plus an independent incoherent part of variance "
+               "m sigma^2 (1 - (2/pi) l_v^2/|l|^2) per logit that does not move the loss to first order. The aligned part "
+               "dominates the incoherent one when m (2/pi) >> V (the logits are fewer than the outputs, in units of the "
+               "step's coherence); at V = 256 and m = 128 the incoherent part is larger. This is `positions_sign_action` with "
+               "the roles of the K positions and the logits exchanged (A = sigma I_V, g = l, q = v). Also Sum_v l_v E D_v = "
+               "m sqrt(2/pi) sigma |l|, the aligned gain."),
+    terms=(),
+    exact=(("sign_mean", SIGN_MEAN),),
+    lean_identity=PROBABILITY + """
+  (m V : ℕ) (σ : ℝ) (l : Fin V → ℝ) (Z : Fin m → Fin V → Ω → ℝ) (v : Fin V),
+  0 < σ → ∑ w, l w ^ 2 ≠ 0 →
+  (∀ i, AdamPositions.StdNoise (Z i)) → iIndepFun (fun i ω w => Z i w ω) →
+  (∫ ω, ∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))
+      = m * ({k_sign_mean} * σ * l v / Real.sqrt (∑ w, l w ^ 2))) ∧
+  (∫ ω, (∑ i, (σ * Z i v ω) * Real.sign (∑ w, l w * (σ * Z i w ω))) ^ 2
+      = m * (m - 1) * ((2 / Real.pi) * σ ^ 2 * l v ^ 2 / ∑ w, l w ^ 2) + m * σ ^ 2) ∧
+  (∑ w, l w * (m * ({k_sign_mean} * σ * l w / Real.sqrt (∑ w', l w' ^ 2)))
+      = m * ({k_sign_mean} * σ * Real.sqrt (∑ w, l w ^ 2)))
+""",
+)
+
+STEP_NORM_MEAN = ConstClaim(
+    name="step_norm_mean",
+    used_by=_USED_BY_SIDE + ": the expected input norm of a weight used at K positions with Gaussian inputs",
+    statement=("The mean of the Euclidean norm of K iid N(0, sigma^2) inputs, which a sign step's gain on a dense layer reads "
+               "(`step_gain_gaussian` with random x): exactly E||x|| = |sigma| sqrt(2) Gamma((K+1)/2) / Gamma(K/2) (the chi mean; "
+               "sqrt(2/pi) |sigma| at K = 1, |sigma| sqrt(K) (1 - 1/(4K) + ...) at large K). Proof: the joint law has the product "
+               "density (2 pi)^(-K/2) exp(-||x||^2/2) against Lebesgue measure; in polar coordinates (Mathlib's "
+               "`integral_fun_norm_addHaar`) the mean of h(||x||) is a constant C times the radial integral of y^(K-1) h(y) "
+               "exp(-y^2/2); C is fixed by total mass 1 (h = 1), and the two radial integrals are Gamma integrals "
+               "(int_0^inf y^s exp(-y^2/2) dy = 2^((s-1)/2) Gamma((s+1)/2)), whose ratio is the stated constant. Two elementary "
+               "consequences are kept as their own conjuncts, proved earlier by other routes: the upper bound |sigma| sqrt(K) "
+               "(Jensen with E||x||^2 = K sigma^2) and the lower bound |sigma| K / sqrt(K + 2) (pointwise Y >= (3c/2) Y^2 - "
+               "(c^3/2) Y^4 against E||x||^4 = K (K + 2) sigma^4, the Gaussian fourth moment by Stein's identity); the exact value "
+               "lies between them (for K = 8: [0.894, 1] sigma sqrt(K), the chi mean 0.969). The engine's `chi_mean` is the "
+               "exact formula, so its constant carries no interval."),
+    terms=(),
+    exact=(("sign_mean", SIGN_MEAN),),
+    lean_identity=PROBABILITY + """
+  (K : ℕ) (σ : ℝ) (Z : Fin K → Ω → ℝ), AdamPositions.StdNoise Z →
+  (∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) ≤ |σ| * Real.sqrt K) ∧
+  (|σ| * K / Real.sqrt (K + 2) ≤ ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2)) ∧
+  (K = 1 → σ ≠ 0 → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) = |σ| * {k_sign_mean}) ∧
+  (0 < K → ∫ ω, Real.sqrt (∑ u, (σ * Z u ω) ^ 2) =
+    |σ| * (Real.sqrt 2 * Real.Gamma (((K : ℝ) + 1) / 2) / Real.Gamma ((K : ℝ) / 2)))
+""",
+)
+
+def softmax_row_backward_energy(p):
+    """Sum_k E dS_k^2 / sigma^2 = Sum_k p_k^2 (1 - 2 p_k + Sum_j p_j^2) along the last axis: the claim's row energy."""
+    p = np.asarray(p, dtype=float)
+    return (p ** 2 * (1.0 - 2.0 * p + (p ** 2).sum(axis=-1, keepdims=True))).sum(axis=-1)
+
+
+SOFTMAX_BACKWARD_SECOND_MOMENT = ConstClaim(
+    name="softmax_backward_second_moment",
+    used_by=_USED_BY_SIDE + ": the backward constant of softmax attention (the score gradient of uncorrelated weight gradients)",
+    statement=("The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the "
+               "q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated, mean "
+               "zero, second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly "
+               "E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum "
+               "runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: "
+               "Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is "
+               "sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in "
+               "expectation. The identity takes P as fixed (deterministic): the weights' dependence on the "
+               "scores, which the engine averages over the assumed score law by quadrature, is not part of it."),
+    terms=(),
+    formula=softmax_row_backward_energy,
+    lean_identity=PROBABILITY + """
+  (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
+  (∀ k, MemLp (dP k) 2) →
+  (∀ k k', k ≠ k' → ∫ ω, dP k ω * dP k' ω = 0) →
+  (∀ k, ∫ ω, dP k ω = 0) →
+  (∀ k, ∫ ω, (dP k ω) ^ 2 = σ ^ 2) →
+  ∀ k, ∫ ω, (Ops.causalSoftmaxBackRow q s (fun k' => dP k' ω) k) ^ 2
+    = σ ^ 2 * (Ops.causalSoftmaxRow q s k) ^ 2 *
+        (1 - 2 * Ops.causalSoftmaxRow q s k + ∑ j, (Ops.causalSoftmaxRow q s j) ^ 2)
+""",
+)
+
+def shared_energy_factor(shared: float, share: float) -> float:
+    """The coherent function-space energy of a step over its aligned energy: 1 + share^2 (R - 1), R = K tr((S M)^2) / tr(S M)^2
+    (`use_kernels.Coherence.shared`) and ``share`` the correlation of two uses' Jacobians to the logits (the claim's prose
+    derives it from the covariance identity with the row sums independent and gamma^2 / w replaced by its mean)."""
+    return 1.0 + share ** 2 * (shared - 1.0)
+
+
+STEP_FUNCTION_SPACE_COHERENT = ConstClaim(
+    name="step_function_space_coherent",
+    used_by=_USED_BY_SIDE + ": the function-space energy of a step beyond its aligned part (`ParamStep.shared_factor`, `StepConstants.function_space`)",
+    statement=("The change of a logit by a step of a weight with m rows used at K positions, exactly, in the positions model of "
+               "`positions_sign_action` (T3). Row i has backward signals g_i (a vector over the K positions, any, with "
+               "w_i = Var G_i != 0), the K positions' inputs at coordinate j are linear images of independent standard Gaussians "
+               "(covariance S = A A^T across positions, coordinates independent), the Jacobian entries J_i from the row's output "
+               "to a logit are any reals, and s is the step function (|s| <= 1: the sign, Adam's damped first step). The change of "
+               "the logit at position q is Sum_j Sum_i J_i x_qj s(G_ij). (1) Its second moment is EXACTLY "
+               "n (n - 1) (Sum_i J_i mu_i)^2 + Sum_j E (term_j)^2 with mu_i = (gamma_i / w_i) coherentMean s w_i (for the sign "
+               "sqrt(2/pi) gamma_i / sqrt(w_i), gamma_i = Sum_k g_ik S_qk): the sum over coordinates is a sum of independent "
+               "terms (`sum_sq_indep`); the first part is the COHERENT energy (the rows' means add before they are squared), the "
+               "second is nonnegative, so the second moment is at least the coherent part, and each term is at most "
+               "(Sum_i |J_i|)^2 S_qq. (2) For Jacobian entries W_k,vi (position k, logit v, row i) with covariance "
+               "E W_k,vi W_k',wi' = sigma^2 rho_kk' [v = w, i = i'] (second moments only) and row signals g_ki = Sum_w W_k,wi l_kw "
+               "of the loss gradient l, the Jacobian and the row's gamma are correlated: E W_q,vi gamma_qi = sigma^2 Sum_k S_qk rho_qk "
+               "l_kv (linearity). Consequence used by the engine (stated, not a Lean theorem: the rows' Jacobian entries "
+               "independent, gamma^2 / w replaced by its mean tr(S Gamma S) / sum(Gamma o S), loss gradients independent "
+               "across positions): the coherent part of the logit change at q is kappa (l_q + Sum_k r_qk l_k) with "
+               "r_qk = S_qk rho_qk, its energy over all positions is (aligned energy) (1 + (K - 1) r^2) with r^2 the mean "
+               "square of the r_qk, and with the uses' correlations S (inputs) and M = the Gram matrix of the Jacobians "
+               "(M_kk' = Sum_t J_tk^T J_tk', the backward correlation of an i.i.d. loss gradient) it is aligned energy x "
+               "K tr((S M)^2) / tr(S M)^2. A Jacobian shared between uses with correlation q scales the shared part: "
+               "1 + q^2 (R - 1). A readout (Jacobian = identity) has no cross-row coherence: its coherent energy is "
+               "in the incoherent term. Approximations: Gaussian inputs, Gaussian Jacobian entries independent over rows "
+               "and logits, the realised Gram matrix of the inputs random with variance (1 + S^2) / n "
+               "(`use_kernels.finite_width`), one step."),
+    terms=(),
+    formula=shared_energy_factor,
+    lean_identity=PROBABILITY + """
+  {K R n m : ℕ} (A : Fin K → Fin R → ℝ) (q : Fin K) (J : Fin m → ℝ) (g : Fin m → Fin K → ℝ)
+  (Z : Fin n → Fin R → Ω → ℝ), (∀ j, AdamPositions.StdNoise (Z j)) →
+  iIndepFun (fun j ω l => Z j l ω) → (∀ i, AdamPositions.posVar A (g i) ≠ 0) →
+  (∀ s : ℝ → ℝ, Measurable s → (∀ x, |s x| ≤ 1) →
+    (∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
+      = n * (n - 1) * (∑ i, J i * ((AdamPositions.posGamma A (g i) q / AdamPositions.posVar A (g i))
+            * AdamPositions.coherentMean s (AdamPositions.posVar A (g i)))) ^ 2
+        + ∑ j, ∫ ω, (∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2) ∧
+    (n * (n - 1) * (∑ i, J i * ((AdamPositions.posGamma A (g i) q / AdamPositions.posVar A (g i))
+            * AdamPositions.coherentMean s (AdamPositions.posVar A (g i)))) ^ 2
+      ≤ ∫ ω, (∑ j, ∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2) ∧
+    (∀ j, ∫ ω, (∑ i, J i * (AdamPositions.lin (A q) (Z j) ω * s (∑ k, g i k * AdamPositions.lin (A k) (Z j) ω))) ^ 2
+      ≤ (∑ i, |J i|) ^ 2 * ∑ l, A q l * A q l)) ∧
+  (∀ {V : ℕ} (W : Fin K → Fin V → Fin m → Ω → ℝ), (∀ k v i, MemLp (W k v i) 2) →
+    ∀ (σ2 : ℝ) (ρ : Fin K → Fin K → ℝ) (S : Fin K → Fin K → ℝ) (l : Fin K → Fin V → ℝ),
+    (∀ k k' v w i i', ∫ ω, W k v i ω * W k' w i' ω = if v = w ∧ i = i' then σ2 * ρ k k' else 0) →
+    ∀ (v : Fin V) (i : Fin m),
+      ∫ ω, W q v i ω * ∑ k, S q k * ∑ w, W k w i ω * l k w = σ2 * ∑ k, S q k * ρ q k * l k v)
+""",
+)
+
+def wishart_inv_width(w: float, fan_in: float) -> float:
+    """The Jacobian anisotropy after one more independent Gaussian map of fan-in n: the claim's identity gives
+    V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n, i.e. with V tr(H^2) / tr(H)^2 = 1 + (V + 1) w,
+    w' = w (1 + 1/n) + 1/n (exactly, as a ratio of the expectations)."""
+    return w * (1.0 + 1.0 / fan_in) + 1.0 / fan_in
+
+
+READOUT_COHERENCE = ConstClaim(
+    name="readout_coherence",
+    used_by=_USED_BY_SIDE + ": the anisotropy of the Jacobian to the logits (`step_constants.logit_moment`, `Stat.inv_width`), "
+            "which multiplies the coherent part of a step's function-space change (`StepConstants.function_space`)",
+    statement=("The second moments of a Gaussian random map composed after a fixed Jacobian. Let W be p x n with independent "
+               "standard Gaussian entries (columns W_a, a < n, independent standard Gaussian vectors) and A a fixed symmetric "
+               "p x p matrix (A = J^T J for the Jacobian J from the map's output to the logits). Then B = W^T A W has exactly "
+               "E tr(B) = n tr(A) and E tr(B^2) = n (n + 1) tr(A^2) + n tr(A)^2 (the columns' quadratic forms: "
+               "E (W_a^T A W_a)^2 = tr(A)^2 + 2 tr(A^2) for a Gaussian vector, E (W_a^T A W_b)^2 = tr(A^2) for two independent "
+               "ones). Consequence used by the engine (ratio of expectations, not a Lean theorem): the Gram matrix H' = J W W^T J^T "
+               "of the composed Jacobian has V tr(H'^2) / tr(H')^2 = (1 + 1/n) V tr(H^2) / tr(H)^2 + V / n; starting from the "
+               "logits (H = I: 1), a readout of fan-in d gives 1 + (V + 1) / d, and every further independent map of fan-in n "
+               "adds (V + 1) / n up to the factor (1 + 1/n) (`wishart_inv_width`). The coherent part of a step's change of the "
+               "logits is H l, not l, so its energy is the aligned energy times this moment: 1 + (V + 1) / d = 5 for a width-64 "
+               "readout of 256 logits. Approximations: the maps independent of each other and Gaussian (the Tensor Programs "
+               "init), elementwise derivative modulations between them not counted, paths that merge sharing their readout "
+               "(their anisotropies averaged by energy, `step_constants._total`)."),
+    terms=(),
+    formula=wishart_inv_width,
+    lean_identity=PROBABILITY + """
+  {p n : ℕ} (W : Fin n → Fin p → Ω → ℝ), (∀ a, AdamPositions.StdNoise (W a)) → iIndepFun (fun a ω i => W a i ω) →
+  ∀ (A : Fin p → Fin p → ℝ), (∀ i j, A i j = A j i) →
+  (∫ ω, ∑ a, ∑ i, ∑ j, W a i ω * A i j * W a j ω = n * ∑ i, A i i) ∧
+  (∫ ω, ∑ a, ∑ b, (∑ i, ∑ j, W a i ω * A i j * W b j ω) ^ 2
+    = n * (n + 1) * ∑ i, ∑ j, A i j ^ 2 + n * (∑ i, A i i) ^ 2)
+""",
+)
+
+CLAIMS = (STEP_GAUSSIAN_ATOMS, STEP_FIRST_ORDER_GAIN, STEP_GAIN_GAUSSIAN, STEP_FUNCTION_SPACE_SIGN, STEP_NORM_MEAN,
+          SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FUNCTION_SPACE_COHERENT, READOUT_COHERENCE)
+
+# further Lean theorems whose axioms the tests check
+EXTRA_THEOREMS: tuple[str, ...] = ()
+
+# the claims, exported by name from `tensor_engine.claims`
+__all__ = [name for name, value in list(globals().items()) if isinstance(value, Claim)]

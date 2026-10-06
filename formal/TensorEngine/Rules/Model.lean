@@ -18,11 +18,18 @@ namespace TensorEngine.Rules
 
 open Claims
 
+/-- `assumptions.Propagation`: the exponent of the part of each linear use's input change that was built through the
+    weight's transpose, relative to the change (`none`: no part is built; `Exp.one` is the exponent 0, the whole change
+    built), per use (its output tensor's name), and the value of the uses not listed. -/
+structure Propagation where
+  shares : List (String × Option Exp) := []
+  default : Option Exp := some Exp.one
+
 /-- `rules.Assumptions` (the same fields and defaults). -/
 structure Assumptions where
   updateAlignment : String := "aligned"
   structures : List (String × String) := []
-  deltaPropagation : String := "spectral"
+  propagation : Propagation := {}   -- Python: None (not derived) reads as `Propagation()`
   activationAlignment : String := "aligned"
   gradientScale : String := "training"
   depthAlignment : String := "diluted"
@@ -32,6 +39,8 @@ structure Assumptions where
   updateRanks : List (String × Exp) := []   -- per-parameter cap R on a "flat" update's rank
   positionsRank : List String := []         -- parameters whose cap is `POSITIONS_RANK` (this use's positions); disjoint from `updateRanks`
   initCoherent : Option (List String) := none   -- output names of the ops coherent at init (weight reuse)
+  depthTied : List String := []   -- output names of the residual ops whose block shares every weight across depth
+  copyCommon : Option (List String) := none   -- sums over copies (expand) whose gradients have a common part (none: all)
 
 /-- `rules.ParamScales`: `none` for an absent part (zero init, frozen parameters). -/
 structure ParamScales where
@@ -162,12 +171,20 @@ def rankOf (op : OpInfo) (a : Assumptions) : RuleM (Option Exp) := do
 /-- `op.output.name in (a.init_coherent or ())`. -/
 def initCoherent (op : OpInfo) (a : Assumptions) : Bool := (a.initCoherent.getD []).contains op.outputName
 
-/-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input
-    (claims.LINEAR_INIT_FORWARD for a change independent of W; claims.TRANSPOSE_REUSE_ACTION otherwise). -/
-def propagationGain (fi fo : Exp) (a : Assumptions) : RuleM Exp := do
-  if a.deltaPropagation == "independent" then return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
-  maxOf (← TRANSPOSE_REUSE_ACTION.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
-                                            ("factor", Exp.one)])
+/-- `rules.built_share`: the share of the change that op's input has built through its weight's transpose. -/
+def shareOf (op : OpInfo) (a : Assumptions) : Option Exp :=
+  match a.propagation.shares.find? (·.1 == op.outputName) with
+  | some (_, s) => s
+  | none => a.propagation.default
+
+/-- `rules.propagation_gain`: RMS-to-RMS gain of a Gaussian W acting on a change of its input, relative to the change:
+    max(CLT gain, coherent gain + share) (claims.PROPAGATION_SPLIT), or the CLT gain alone (claims.LINEAR_INIT_FORWARD)
+    when no part of the change is built through W^T (`none`). -/
+def propagationGain (fi fo : Exp) (share : Option Exp) : RuleM Exp := do
+  match share with
+  | none => return fi.smul (LINEAR_INIT_FORWARD.coef 0 "fan_in")
+  | some t => maxOf (← PROPAGATION_SPLIT.exponent [("sigma", Exp.one), ("fan_in", fi), ("fan_out", fo), ("dx", Exp.one),
+                                                   ("factor", Exp.one), ("share", t)])
 
 /-- claims.LINEAR_LOOKUP's `fan_in` constant: the exponent of the number of nonzero terms of a lookup's sum. -/
 def lookupFanIn : Rat := ((LINEAR_LOOKUP.constants.find? (·.1 == "fan_in")).map (·.2)).getD 0
@@ -225,6 +242,17 @@ def keep (terms : List (Option Exp)) : List Exp := terms.filterMap id
 /-- `rules._pick`: the coherent (training) term or the independent (CLT) one. -/
 def pick (terms : List Exp) (a : Assumptions) : RuleM Exp :=
   need (if a.gradientScale == "training" then terms[0]? else terms[1]?) "a picked term"
+
+/-- Whether the sum over copies named `name` has a common part (`Assumptions.copy_common`; underived: every sum does). -/
+def copyCommonAt (a : Assumptions) (name : String) : Bool :=
+  match a.copyCommon with
+  | none => true
+  | some l => l.contains name
+
+/-- `rules.pick_copy_sum`: the coherent term of a sum over copies when training has built a common part of the copies'
+    gradients (`copyCommonAt`) and the gradient scale is the training one, else the CLT term. -/
+def pickCopySum (terms : List Exp) (a : Assumptions) (name : String) : RuleM Exp :=
+  need (if copyCommonAt a name && a.gradientScale == "training" then terms[0]? else terms[1]?) "a picked term"
 
 /-- `rules._product_delta` (claims.MUL_DELTA). -/
 def productDelta (a da b db : Option Exp) (gain : Exp) : RuleM (List Exp) := do
@@ -324,9 +352,15 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
     let kept ← match ← RESIDUAL_FORWARD.exponent env with
       | [kept, _] => pure kept
       | _ => throw "residual forward: not two terms"
-    match ← RESIDUAL_DEPTH_BOUND.exponent env with
-    | [gap] => requireLe gap Exp.one
-    | _ => throw "residual depth bound: not one term"
+    if ctx.assumptions.depthTied.contains op.outputName then
+      -- the layers share their weights and read near-identical inputs: the branch outputs add coherently
+      let gains ← sumGains (← need op.depth "attrs[depth]") "aligned" (op.dilution.getD Exp.one)
+      for gain in gains do
+        requireLe ((((← ctxFactor ctx).add gain).add branch).sub x) Exp.one
+    else
+      match ← RESIDUAL_DEPTH_BOUND.exponent env with
+      | [gap] => requireLe gap Exp.one
+      | _ => throw "residual depth bound: not one term"
     return [kept]
   if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
     return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
@@ -346,7 +380,7 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let k ← ctxFactor ctx
     let p ← need p "op.param"
     let updates := (← updateGains fi fo (← structureOf op a) (positionsOf op) (← rankOf op a)).map (·.add k)
-    let mut random := sumOpt [p.sigma, some (← propagationGain fi fo a), dx, some k]
+    let mut random := sumOpt [p.sigma, some (← propagationGain fi fo (shareOf op a)), dx, some k]
     if ctx.channel == "shared" then
       if let some r := random then
         emit "local" r
@@ -401,8 +435,8 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let branchChange ← nth dxs 1 "dxs[1]"
     let how ← match ctx.channel with
       | "shared" => pure a.depthAlignment
-      | "local" => pure a.localDepthAlignment
-      | "prop" => pure a.propDepthAlignment
+      | "local" => pure (if a.depthTied.contains op.outputName then "aligned" else a.localDepthAlignment)
+      | "prop" => pure (if a.depthTied.contains op.outputName then "aligned" else a.propDepthAlignment)
       | _ => pure "independent"    -- any other channel (a noise channel, drawn independently per block)
     let overDepth ← sumGains (← need op.depth "attrs[depth]") how (op.dilution.getD Exp.one)
     let k ← residualFactor op p (← ctxFactor ctx)
@@ -494,7 +528,8 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
     return somes ((slices.zip xs).map fun (s, x) => s.max ((s.add x).sub cat))
   if kind == "expand" then
     let copies := op.outputSize.sub (← nth op.inputSizes 0 "inputs[0]")
-    return [some (← pick (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", g), ("noise", g)]) a)]
+    return [some (← pickCopySum (← BROADCAST_BACKWARD_SUM.exponent [("copies", copies), ("mean", g), ("noise", g)]) a
+      op.outputName)]
   if kind == "softmax" then
     return somes (← SOFTMAX_DERIVATIVE.exponent [("v", g), ("keys", ← need op.keys "attrs[keys]")])
   if kind == "residual" then

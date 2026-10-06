@@ -21,6 +21,7 @@ from typing import Callable, Iterable
 
 from .graph import Graph, Op
 from .primitives import of
+from .primitives.base import ANY
 from .solve import DerivationError
 
 
@@ -63,9 +64,56 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     return forward_sweep(graph, rule, lambda name: False, lambda x, rs: x and all(rs))
 
 
-def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool]) -> tuple[set[str], dict[str, bool]]:
-    """Parameters whose loss gradient is not identically zero (a shared parameter: any use), and the zero flags of
-    every tensor's loss gradient."""
+def _copies(graph: Graph) -> dict[str, frozenset[str]]:
+    """The dim names along which each tensor's slices are identical in the *first* block of a stream (one forward pass: a
+    stream start sees only its input, not yet the residual outputs of earlier blocks, which `_sweep` feeds back for the
+    typical layer): copies come from `expand` (`Primitive.copy_axes`) and flow through equivariant ops and
+    doubly-stochastic mixings (`Primitive.copy_flow`); a parameter indexed by the axis, or a write that differs between
+    the copies, ends them."""
+    copies: dict[str, frozenset[str]] = {t.name: frozenset() for t in graph.tensors.values()}
+    for op in graph.ops:
+        copies[op.output.name] = of(op).copy_flow(op, [copies[t.name] for t in op.inputs])
+    return copies
+
+
+def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = None) -> frozenset[str]:
+    """Parameters the loss is invariant to, whatever their values, so their gradient is identically zero. A reverse
+    sweep of the ops' invariances (`Primitive.invariance`): a tensor is invariant to the transformations every consumer
+    is invariant to for its slot (the intersection; none for the loss's inputs), and a parameter is invariant (`ANY`) if
+    every use of it is. ``copies``: the dims along which each tensor's slices are identical (`_copies`), which some
+    invariances hold only at (a weighted read of identical copies is the weights' sum times the copy); default none,
+    the invariances of every block at every step (e.g. a bias the same at every position added to the keys of a
+    softmax, which only shifts every score of a query by one constant)."""
+    copies = copies or {}
+    uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
+    for t in graph.loss_inputs:
+        uses[t.name].append(frozenset())
+    null: dict[str, bool] = {}
+    for op in reversed(graph.ops):
+        out = frozenset.intersection(*uses[op.output.name]) if uses[op.output.name] else frozenset()
+        operands = of(op).invariance(op, out, [copies.get(t.name, frozenset()) for t in op.inputs])
+        for t, kinds in zip(op.inputs, operands):
+            uses[t.name].append(kinds)
+        if op.param is not None:
+            null[op.param.name] = null.get(op.param.name, True) and ANY in operands[len(op.inputs)]
+    return frozenset(p for p, flag in null.items() if flag)
+
+
+def first_block_null(graph: Graph) -> frozenset[str]:
+    """Parameters whose gradient is identically zero in the first block of their stream (and not in every block), by copy
+    symmetry: the stream starts as identical copies, a weighted read of them is (the weights' sum) x, and a normalising
+    consumer ignores that scalar, so the weights, and everything that only makes them (the read gates, and the mixing
+    gates through a doubly-stochastic mixing of identical streams), are not seen by the loss (`invariant_params` at the
+    first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
+    embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
+    not in this set."""
+    return invariant_params(graph, _copies(graph)) - invariant_params(graph)
+
+
+def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool],
+                    null: frozenset[str] = frozenset()) -> tuple[set[str], dict[str, bool]]:
+    """Parameters whose loss gradient is not identically zero (a shared parameter: any use; not a ``null`` one, whose
+    gradient is zero by invariance), and the zero flags of every tensor's loss gradient."""
     gzero = {t: True for t in graph.tensors}
     for t in graph.loss_inputs:             # d(cross-entropy)/d(logits) = p - onehot, never zero
         gzero[t.name] = False
@@ -77,7 +125,7 @@ def _live_gradients(graph: Graph, z: dict[str, bool], pzero: dict[str, bool]) ->
                                                  pzero[op.param.name] if op.param else None)
         for t, flag in zip(op.inputs, flags):
             gzero[t.name] = gzero[t.name] and flag
-        if op.param is not None and param_zero is False:
+        if op.param is not None and param_zero is False and op.param.name not in null:
             live.add(op.param.name)
     return live, gzero
 
@@ -97,11 +145,14 @@ class Onset:
     nonzero: dict[str, int | None]
     change: dict[str, int | None]
     grad: dict[str, int | None] = field(default_factory=dict)
-    unused: list[str] = field(default_factory=list)   # parameters the loss does not depend on at all
+    unused: list[str] = field(default_factory=list)   # parameters the loss does not depend on at all (or is invariant to)
     # norms whose input is identically zero at init: their output and Jacobian (gain / sqrt(eps)) are set by eps,
     # so they pass gradients here, but the unit-output lower bound (rms_norm_output_lower: eps <= ms) fails
     eps_dominated: list[str] = field(default_factory=list)
     frozen: list[str] = field(default_factory=list)   # never updated by design (`Param.trainable`)
+    # parameters whose gradient is identically zero in the first block of their stream, at every step, because the stream
+    # starts as identical copies (`first_block_null`); the later blocks' copies of them are live
+    first_block_null: frozenset[str] = frozenset()
 
     @property
     def never(self) -> list[str]:
@@ -128,6 +179,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
     nonzero: dict[str, int | None] = {p: None if p in zero else 0 for p in graph.params}
     update: dict[str, int | None] = {}
     grad: dict[str, int | None] = {t: None for t in graph.tensors}
+    null = invariant_params(graph)
     states = []                                     # (param zero flags, tensor zero flags) at theta_j
     j = 0
     while True:
@@ -135,7 +187,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         z = _zeros(graph, pzero)
         states.append((pzero, z))
         new = False
-        live, gzero = _live_gradients(graph, z, pzero)
+        live, gzero = _live_gradients(graph, z, pzero, null)
         for t, is_zero in gzero.items():
             if not is_zero and grad[t] is None:
                 grad[t] = j + 1
@@ -163,11 +215,11 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k
-    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params})
+    used, _ = _live_gradients(graph, {t: False for t in graph.tensors}, {p: False for p in graph.params}, null)
     init_zero = states[0][1]
     eps_dominated = [op.output.name for op in graph.ops
                      if of(op).eps_dominated(op, [init_zero[t.name] for t in op.inputs])]
     result = Onset(zero, {p: update.get(p) for p in graph.params}, nonzero, change, grad,
                    sorted(set(graph.params) - used), eps_dominated,
-                   sorted(p for p, prm in graph.params.items() if not prm.trainable))
+                   sorted(p for p, prm in graph.params.items() if not prm.trainable), first_block_null(graph))
     return result.check() if strict else result

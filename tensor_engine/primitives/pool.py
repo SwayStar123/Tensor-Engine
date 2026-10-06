@@ -44,6 +44,10 @@ SPREAD_POOLING = Stated(
 
 class Pool(Primitive):
     kind = "pool"
+    first_step_excluded = (
+        "the output has seq / r positions (one per block), so the parameters downstream are used at fewer "
+        "positions than `StepContext.uses` assumes, and its block-softmax weights have no first-step energy "
+        "yet")
 
     claims = ("BLOCK_SOFTMAX_WEIGHTS", "BLOCK_SOFTMAX_DERIVATIVE", "CONVEX_MEAN_PLUS_NOISE")
     assumes = (SPREAD_POOLING,)
@@ -141,6 +145,17 @@ class Pool(Primitive):
         # E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho); different blocks share no (position, channel) entry
         share = (1 - rho) * _mean_sum_p2(n, round(z_rms, 3)) + rho
         return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
+
+    def limit(self, op, model, xs, layer, name):
+        """A smooth map of the values (linear), the logits (bounded) and the positional bias (bounded), expanded in the
+        width; the blocks and the overlap are fixed index maps along the positions (the output has T / r of them)."""
+        values, logits = xs
+        block, overlap = model.ctx.size(op.attrs["block"]), op.attrs["overlap"]
+        inputs = [values, logits]
+        if op.param is not None:
+            inputs.append(model.param(op, layer))
+        return model.tape.smooth(lambda v, z, *b: pool(v, z, block, *b, overlap=overlap), inputs,
+                                 [1, None, None][:len(inputs)], model.act_axes(op.output.dims), name=name, linear=0)
 
     def conformance_case(self):
         from ..validate import ConformanceCase

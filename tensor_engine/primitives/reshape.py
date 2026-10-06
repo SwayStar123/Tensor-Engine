@@ -6,7 +6,7 @@ import math
 from .. import rules
 from ..claims import RESHAPE_FORWARD
 from ..graph import Dim, Graph, Tensor, total_size
-from .base import Primitive
+from .base import POSITION, Primitive, passes
 
 
 class Reshape(Primitive):
@@ -24,10 +24,13 @@ class Reshape(Primitive):
         return graph._op(Reshape.kind, (x,), dims, name)
 
     @staticmethod
-    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None) -> Tensor:
         """A part of x's features (e.g. q out of a fused qkv projection), or x's features regrouped with folded
-        positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's."""
-        return graph._op(Reshape.kind, (x,), dims, name, slice=True)
+        positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's. ``select`` (executed
+        slices): {index of one of x's feature dims: (start, stop) as fractions of that dim's size}, the contiguous part of
+        those dims the slice keeps (the others whole), then regrouped into ``dims``."""
+        attrs = {} if select is None else {"select": dict(select)}
+        return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -51,6 +54,9 @@ class Reshape(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return ins[0]
 
+    def invariance(self, op, out, copies):
+        return [passes(out, () if op.attrs.get("slice") else {POSITION})]     # a slice may fold positions into features
+
     def forward_zero(self, op, z, pz):
         return z[0]
 
@@ -65,6 +71,11 @@ class Reshape(Primitive):
 
     def run(self, op, xs, w, ctx):
         sizes = [ctx.size(d) for d in op.output.dims]
+        select = op.attrs.get("select")
+        if select:
+            kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
+                    for k, n in enumerate(xs[0].shape[2:])]
+            return xs[0][(slice(None), slice(None), *kept)].reshape(*xs[0].shape[:2], *sizes)
         if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "
@@ -73,6 +84,11 @@ class Reshape(Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[0]
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule
+        return StepRule(lambda g: (g,), abs_mean=xs[0].abs, kurt=xs[0].kurt, inherit=True)     # a regrouping keeps every entry
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.linear_map(xs[0], model.fn(op), model.act_axes(op.output.dims), name)   # a fixed linear map

@@ -77,8 +77,9 @@ run, sweep or fitted constant to produce a rule.
 - Where the theory leaves a quantity undetermined, the engine reports it as
   undetermined; it does not fill it in empirically. Current examples: O(1) base
   constants such as the base LR, which the parameter-free work aims to remove; and
-  alignment assumptions, which should eventually be derived from the graph's structure
-  (Tensor Programs style) rather than chosen.
+  the alignment assumptions not yet derived from the graph's structure (Tensor Programs style). The propagation
+  reading (`Assumptions.propagation`), copy-sum coherence and depth-tied alignment are derived (cloud T9); the
+  own-update depth alignment is still a stated input.
 - Results whose theory rests on an approximation (e.g. independence, Taylor expansion)
   say so, so a validation mismatch can be traced to that approximation.
 
@@ -214,7 +215,8 @@ standard modern-transformer parameterizations. So:
   - α = 1 holds for any training history.
   - α = ½ needs different blocks' propagated changes to add incoherently (κ = O(1); measured 1.0-1.5). This is
     proved only for weight-independent histories, so it is still a hypothesis for real training.
-  - The solver's choice between them is its priority order, which encodes a "blocks are not lazy" desideratum.
+  - The solver no longer chooses by its priority order (cloud T8): with the stated desiderata (nondegenerate reads,
+    non-lazy blocks) α = 1 follows from non-laziness given coherent own updates, and α = ½ given incoherent ones.
 - Embedding LR: u-μP (1/√fan_out) vs μS (constant).
 - HyperP unembedding multiplier may let logits grow as √width — verify.
 - **Engine finding:** Complete(d)P's table gives the final (pre-unembedding) norm gain a
@@ -235,6 +237,9 @@ standard modern-transformer parameterizations. So:
 - **Per-group constants** (findings): with engine exponents, per-group lr constants (hidden /
   embedding / vector) still differ by up to ~5x and are worth ~0.05 nats; they transfer across
   width. So the lr-free problem is a few scalars, not one, unless the engine predicts them.
+  Cloud T11: the engine now predicts each class's step-1 function-space step (≈1 of measured), but no step-1
+  criterion explains the sweep's constants; the horizon compresses the embedding's to within ~1 octave, the vector
+  class is still unexplained.
   On the hypersphere (HyperP: MuonH hidden, AdamH head) matrix constants nearly collapse; left:
   head ~4x smaller angle, vectors ~1.5x larger lr (findings).
 - Prodigy's d is a running max, so an overestimate is permanent; it still needs

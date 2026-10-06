@@ -5,11 +5,12 @@ from .. import provenance, rules
 from ..claims import ADD_BACKWARD, ADD_BOUND, ADD_FORWARD
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from .base import Primitive, mix
+from .base import SHIFTS, Primitive, mix, passes
 
 
 class Add(Primitive):
     kind = "add"
+    equivariant = True
     sums_operands = True
 
     claims = ("ADD_FORWARD", "ADD_BOUND", "ADD_BACKWARD")
@@ -37,6 +38,9 @@ class Add(Primitive):
     def own_through(self, op, ins, fwd, scales, ctx):
         return mono_max([v for v in ins if v is not None])
 
+    def invariance(self, op, out, copies):
+        return [passes(out, SHIFTS)] * len(op.inputs)       # a shift of one summand is a shift of the sum
+
     def forward_zero(self, op, z, pz):
         return all(z)
 
@@ -54,6 +58,12 @@ class Add(Primitive):
 
     def predict(self, op, xs, ctx):
         return mix(xs[0], xs[1])
+
+    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, mix_uses, sum_kurtosis
+        uses = mix_uses(sc, [(x, x.rms ** 2) for x in xs]) if sum(x.rms ** 2 for x in xs) > 0 else None
+        return StepRule(lambda g: (g, g), kurt=sum_kurtosis(xs[0], xs[1]), uses=uses)     # claims.ADD_BACKWARD
 
     def limit(self, op, model, xs, layer, name):
         return model.tape.add(xs[0], xs[1], name)

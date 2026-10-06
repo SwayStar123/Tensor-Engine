@@ -4,11 +4,11 @@ from fractions import Fraction
 
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Graph, derive, derive_for, rules, solve
+from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive, derive_for, rules, solve
 from tensor_engine import nondegeneracy as nd
 from tensor_engine.claims import solver_certificates as sc
 
-from tests.models import deep_transformer, mlp
+from tests.models import deep_transformer, dropout_attention, dropout_mlp, dropout_stack, mlp
 
 
 # ----- onset -------------------------------------------------------------------------------------------------
@@ -134,7 +134,7 @@ def test_preferred_supports_are_short(results):
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         _, (ws,) = results[name]
         used = {r for w in ws.witnesses.values() for r in w.rows}
-        assert len(ws.rows) == 52 and len(used) <= 24
+        assert len([r for r in ws.rows if r.cls != "desideratum"]) == 52 and len(used) <= 24
     _, sets = results["DeepTransformerAdam"]
     depth = next(ws for ws in sets if ws.axis == "depth")
     assert len({r for w in depth.witnesses.values() for r in w.rows}) <= 40
@@ -152,10 +152,11 @@ def test_mup_readout_witnesses(results):
     assert mu[-2].why == "term of Dshared[W_out]"
     assert [(c.claim, c.term) for c in mu[-2].cited] == [("sign_update_coherence", 0)]
     sigma = _path(ws, "sigma[W_out]")
-    # sigma = -1 binds through W_out's random part acting on a feature change (transpose reuse)
+    # sigma = -1 binds through W_out's random part acting on a feature change built through W_out^T (the propagation
+    # split's coherent term: a readout's input change is all built through its own transpose)
     local = [r for r in sigma if r.cls == "local"]
     assert [r.why for r in local] == ["term of Dlocal[W_out]"]
-    assert [(c.claim, c.term) for c in local[0].cited] == [("transpose_reuse_action", 0)]
+    assert [(c.claim, c.term) for c in local[0].cited] == [("propagation_split", 0)]
 
 
 @pytest.mark.parametrize("name, claim", [("MlpSgd", "aligned_update_action"), ("MlpMuon", "flat_update_action")])
@@ -306,3 +307,129 @@ def test_traced_biases_keep_their_actual_init():
     assert zeroed.graph.params["fc2.bias"].zero_init
     with pytest.raises(nd.DegenerateInit):
         derive(zeroed.graph)
+
+
+# ----- dropout graphs: the noise channels' rows -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("graph", [dropout_mlp, lambda: dropout_stack(Fraction(1)), dropout_attention],
+                         ids=["mlp", "stack", "attention"])
+def test_noise_rows_of_dropout_graphs_are_classified_and_cite_their_claims(graph):
+    """A graph with a mask source gets the noise channels' rows ("noise <= 1" at every tensor the noise reaches): each is
+    a "noise" row of its own channel citing the claims its op's noise rule used (the mask's own injection cites
+    claims.DROPOUT_NOISE, attained exactly), and the report still verifies as exact dual certificates."""
+    g = graph()
+    derivation, on, sets, reports = nd.nondegeneracy(lambda: derive_for(g, ADAM, init_independent_of=("depth",)))
+    rows = [r for s in sets for r in s.rows if r.channel is not None and r.channel.startswith("N")]
+    assert rows and {r.cls for r in rows} == {"noise"}
+    injected = [r for r in rows if any(c.claim == "dropout_noise" and c.how == "term" for c in r.claims)]
+    assert injected and all(nd.row_status(r)[0] == "attained" for r in injected)
+    sources = {r.owner for r in injected}
+    assert sources == {op.output.name for op in g.ops if op.kind == "dropout"}
+    for s in sets:
+        assert sc.verify(s.certificate) == []
+
+
+# ----- invariances: a loss shift-invariant parameter never moves -------------------------------------------------------
+def test_a_key_bias_is_invariant_through_the_softmax():
+    """A bias on the keys adds q . b0 to every score of a query: softmax shift invariance, so its gradient is exactly zero
+    (the executed graph agrees); the query and value biases are not invariant, and neither is a key bias that is rotated
+    (rope) or normalised after the bias."""
+    import torch
+
+    from tensor_engine.parameterize import parameterize
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tests.models import gpt
+
+    graph = gpt(2)
+    assert nd.onset(graph).unused == ["b_k0", "b_k1"]
+    d = derive_for(graph, ADAM)
+    base = {"vocab": 16, "ctx": 8, "d_model": 16, "heads": 2, "head_dim": 8, "d_ff": 32}
+    torch.manual_seed(0)
+    model = GraphModel(graph, d, parameterize(d, ADAM), Shape(base, {"width": 1.0}, {})).double()
+    ids = torch.randint(0, 16, (3, 8))
+    from tensor_engine.torch_ops import ENCODINGS
+    inputs = {"tokens": ENCODINGS["one_hot"].build(ids, 16).double(),
+              "positions": ENCODINGS["position_index"].build(torch.zeros(3, 8, dtype=torch.long), 8).double()}
+    (logits,), _ = model(None, inputs=inputs)
+    torch.nn.functional.cross_entropy(logits.reshape(-1, 16), torch.randint(0, 16, (24,))).backward()
+    norms = {key.split("__")[0]: p.grad.norm().item() for key, p in model.params.items() if p.grad is not None}
+    assert norms["b_k0"] < 1e-12 and norms["b_k1"] < 1e-12
+    assert min(norms[n] for n in ("b_q0", "b_v0", "b_q1", "b_v1")) > 1e-6
+
+
+def _attention(keys):
+    """One attention layer whose key path is built by ``keys(graph, k) -> tensor`` from the projected keys."""
+    g = Graph()
+    vocab, d, heads, hd = g.dim("vocab"), g.dim("d_model", width=1), g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q = g.bias(g.linear(h, (heads, hd), "W_q"), "b_q")
+    k = keys(g, g.bias(g.linear(h, (heads, hd), "W_k"), "b_k"))
+    o = g.attend(g.softmax(g.contract(q, k, over=hd, name="scores", scale=None, free_axes=("width",)), "probs"),
+                 g.linear(h, (heads, hd), "W_v"), "att")
+    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "unembed"))
+    return g
+
+
+@pytest.mark.parametrize("keys, null", [(lambda g, k: k, True),
+                                        (lambda g, k: g.rope(k, "rope", over=k.dims[-1]), False),
+                                        (lambda g, k: g.norm(k, "qk_norm", over=(k.dims[-1],)), False)])
+def test_only_a_position_wide_key_shift_is_invariant(keys, null):
+    assert (nd.onset(_attention(keys)).unused == ["b_k"]) is null
+
+
+# ----- copy symmetry: identical streams at the first block ---------------------------------------------------
+
+def read_graph(distinct: bool, normalised: bool = True) -> Graph:
+    """tokens -> n streams (copies of one embedding, or distinct per-stream embeddings) -> a gated read of the streams
+    (weights from a learned projection) -> optionally a normalisation -> head."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    tokens = g.input("tokens", vocab)
+    start = g.linear(tokens, (n, d), "embed") if distinct else g.expand(g.linear(tokens, d, "embed"), (n, d), "copies")
+    streams = g.stream(start, "stream", depth=Mono.of(depth=1))
+    xh = g.norm(streams, "xh", over=(n, d))
+    weights = g.act(g.linear(xh, (n,), "W_gate"), "sigmoid", name="A")
+    read = g.mix(weights, streams, n, "read")
+    out = g.norm(read, "ln") if normalised else read
+    g.loss(g.linear(out, vocab, "head"))
+    return g
+
+
+def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
+    import torch
+
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.onset import first_block_null
+    from tensor_engine.parameterize import parameterize
+
+    graph = read_graph(distinct=False)
+    graph.loss(graph.tensors["read"])
+    assert first_block_null(graph) == frozenset()
+    torch.manual_seed(0)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM),
+                       Shape({"vocab": 8, "d": 8, "n": 3}, {"width": 1, "depth": 1}, {})).double()
+    outputs, _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
+    torch.nn.functional.cross_entropy(outputs[-1], torch.arange(8)).backward()
+    assert model.params["W_gate__0"].grad.norm().item() > 1e-6
+
+
+def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser():
+    """A weighted read of identical copies is (the weights' sum) x; a normalising consumer ignores that scalar, so the gate's
+    gradient is identically zero in the first block (`nd.first_block_null`, `Primitive.invariance`). Not so for streams that
+    differ, for a reader that is not scale-invariant, nor for the parameters that other consumers also use."""
+    assert nd.onset(read_graph(distinct=False)).first_block_null == {"W_gate", "xh"}      # and the norm gain that only feeds the gate
+    assert nd.onset(read_graph(distinct=True)).first_block_null == frozenset()           # the symmetry-broken control
+    assert nd.onset(read_graph(distinct=False, normalised=False)).first_block_null == frozenset()
+    assert nd.onset(mlp()).first_block_null == frozenset()                                # no copies at all
+
+
+@pytest.mark.parametrize("random_biases", [False, True])
+def test_the_mhc_first_block_gates_are_null_and_the_mixing_gates_with_them(random_biases):
+    """mHC: the read gate (A) and the mixing gate (Sinkhorn input) of the first block, whatever the static biases (they
+    differ between the streams, the copies do not): doubly-stochastic mixing of identical streams does not depend on the
+    mixing. The write gate, the head's collapse and the later blocks are live."""
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+    on = nd.onset(conformance_graph(random_biases=random_biases))
+    assert on.first_block_null == {"W_pre", "S_pre", "W_res", "S_res"}
+    assert on.never == [] and all(on.update[p] == 1 for p in ("W_post", "S_post", "W_head_pre", "S_head_pre"))

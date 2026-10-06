@@ -72,7 +72,7 @@ def claim_names() -> set[str]:
 def readers() -> dict[str, tuple[str, ...]]:
     """Claim (its `Claim.name`) -> the engine functions that read it (labels such as
     ``primitives.linear.Linear.forward``)."""
-    from . import calculus, claims, rules
+    from . import calculus, claims, rules, step_constants
     from .primitives import PRIMITIVES
     names = claim_names()
     found: dict[str, list[str]] = {}
@@ -100,6 +100,8 @@ def readers() -> dict[str, tuple[str, ...]]:
             found.setdefault(claim, []).append(f"{prefix}.{cls.__name__}")
     for name, fn in functions(rules):
         scan(f"rules.{name}", fn)
+    for name, fn in functions(step_constants):
+        scan(f"step_constants.{name}", fn)
     transform_modules = {}           # the transforms' modules (calculus, and those defining transforms of their own)
     for cls in calculus._TRANSFORMS:
         module = inspect.getmodule(cls)

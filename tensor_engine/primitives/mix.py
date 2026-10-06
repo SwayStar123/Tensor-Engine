@@ -23,7 +23,7 @@ from ..assumptions import Coherence, GradientScale, Stated
 from ..claims import COEFFICIENT_GRADIENT, WEIGHTED_SUM_COHERENT, WEIGHTED_SUM_ORTHOGONAL, WEIGHTED_SUM_VJP
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from .base import Primitive
+from .base import ALL, SCALE, Primitive, passes
 
 ORTHOGONAL_TERMS = Stated(
     "orthogonal mixed terms",
@@ -83,6 +83,12 @@ class Mix(Primitive):
             raise ValueError(f"mix {name}: the summed dims {over} must prefix the values' dims {values.dims}")
         return graph._op(Mix.kind, (weights, values), values.dims[len(over):], name, over=over, factor=scale,
                          free_axes=free_axes, keys=keys)
+
+    def invariance(self, op, out, copies):
+        """sum_i w_i x_i of values that are identical along the summed dims is (sum_i w_i) x: a change of the weights
+        rescales the output, so read up to a rescaling the weights do not matter."""
+        identical = SCALE in out and {d.name for d in op.attrs["over"]} <= set(copies[1])
+        return [ALL if identical else passes(out), passes(out)]
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -159,6 +165,43 @@ class Mix(Primitive):
         (streams that are copies) add coherently, up to sqrt(n) more."""
         (rw, pw), (rx, px) = xs
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
+
+    def first_step(self, op, xs, y, sc):
+        from ..step_constants import StepRule, product_stat, scaled
+        from ..use_kernels import Uses
+        if op.attrs.get("keys") is not None:
+            raise NotImplementedError("first-step coefficients of mix over pair values: the weights are shared over the keys")
+        w, x = xs
+        s = sc.ctx.factor(op)
+        n = sc.ctx.numel(op.attrs["over"])
+        rest = sc.ctx.numel(op.inputs[1].dims) / n
+        uw, ux = sc.uses_of(w), sc.uses_of(x)
+        # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
+        # uses is the product of the factors'; a single term is the product itself
+        out = Uses(uw.within * ux.within, uw.across * ux.across)
+        single = n == 1
+        # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
+        # dx_ir = s w_i g_r
+        return StepRule(lambda g: (scaled(product_stat(sc, g, x, rest), abs(s)), scaled(product_stat(sc, g, w), abs(s))),
+                        abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
+                        uses=out)
+
+    # ----- the infinite-width limit ----------------------------------------------------------------------------------
+    def limit(self, op, model, xs, layer, name):
+        """Bilinear in the weights and values; a sum over a growing dim is a moment (as a contraction's: an odd
+        integrand is exactly zero in the LLN limit and, for a fixed-size output, kept as its CLT fluctuation)."""
+        weights, values = xs
+        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
+        pairs = op.attrs.get("keys") is not None
+        axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output.dims)
+        fn = model.fn(op)
+        node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name)
+        f = model.factor(op)
+        if grows and model.at_init and node.value.is_zero:
+            best = model.moment_fluctuation(fn, weights.value, values.value, grows)
+            if best is not None:
+                model.fluctuations[name] = (best[0] + f.exp, best[1] * abs(f.coef))
+        return model.tape.scale(node, f, name) if (f.coef, f.exp) != (1.0, 0) else node
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

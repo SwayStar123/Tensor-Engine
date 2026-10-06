@@ -78,6 +78,57 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **Cloud wave 2, theory and formalization results** (2026-10-04/05; findings entries "cloud task T8" ... "T12"):
+  - **T8, uniqueness part 2** (P0.7.5; follow-ups remain in todo):
+    - both anomalies explained and pinned by interventions (`tests/test_uniqueness_anomalies.py`): grouped K/V removes the
+      attention branch's depth trade-off on depth alone because the norm after K reads an input whose exact scale is not 1
+      (the saturated bound has no mu in it), and the slack of 1/2 on depth + width brings the trade-off back; nGPT's bounded
+      `sigma[unembed]` trade-off is bounded by logits at init (n^-1/2 or Theta(1)), and no stable point of the model has
+      logits growing as sqrt(width);
+    - the two implicit desiderata are constraints (`Assumptions.desiderata`, `tensor_engine/desiderata.py`; nondegenerate
+      reads, non-lazy tensors; attainment read from `Claim.unattained`); `derive` reports undetermined objectives,
+      gauge directions, degenerate, lazy and unmet tensors;
+    - Lean: x* is the lexicographic maximum over the rows plus desiderata for 11 certified derivations / 51 solves, every solve
+      order independent up to a certified gauge (58 directions), `pivots_first`, the orbit (`Uniqueness.Sound`,
+      `Solver.<Name>.unique`); the full quotient claim is NOT proved and its two-sided form is false;
+    - alpha = 1 follows from non-laziness given the stated depth alignment (incoherent alignment gives 1/2);
+    - the highspy port of `uniqueness.py`.
+  - **T9, the propagation reading derived** (P0.7.1; remainders in todo):
+    - `rules.propagation_gain(fi, fo, share)` proved sound at finite width for any share (`propagation_split` and the node
+      theorem `nodeHyp_linear_split` with instances at a share below 0, one with a nonzero built part);
+    - the share derived from the graph (both orientations of the weight, a damped / extrapolated fixed point with one
+      solution); `Assumptions.delta_propagation` removed; pre-registered predictions in `tests/golden/propagation_preregistered.json`;
+    - engine finding 7 explained; tied heads, shared QK and GQA's K / V unchanged at the exponent level; GQA K / V init n^-1 is
+      the stable one (GQA-muP's n^-1/2 breaks at width ~ 1/b);
+    - depth-tied blocks (`Graph.tie_depth`, `Assumptions.depth_tied`, per stream; engine finding 8) and the coherence of sums
+      over repeated uses (`copy_axes(op, repeated=True)`, `copy_common`) derived; the Lean rule model carries them (`depthTied`,
+      `copyCommon`, `forward_residual_tied_sound`, `backward_expand_sound`).
+  - **T10, the master theorem with dimension classes and per-head blocks** (P0.7.2; remainders in todo; area `Blocks`, 40 claims):
+    - exact embedding of block programs into the square program (`block_embedding_exact`), master theorem, moments, moment-free
+      theorem, square case as a corollary; the exact class-level adjoint identity and the activation-expansion closed form
+      d E[act'];
+    - per-head attention at fixed head_dim (MHA, GQA, MQA with a random limit), its backward pass, nondegenerate witnesses, the
+      random stream with any kernel and W_O;
+    - trained limits: T steps of one attention layer with frozen stream / readout (executed-run equality, gradient correctness,
+      attention weights move), one step with every parameter trained;
+    - MoE: smooth and moment-normalised gates, the piecewise master theorem, top-k MoE at init with the no-tie hypothesis
+      proved, shared router (random limit), one SGD step of the top-k layer (executed-run equality, a.s. gradient).
+  - **T11, O(1) constants from the limit** (P0.7.6, step 1 and partly step T; remainders in todo):
+    - claim area `StepConstants` (8 claims, proved: Gaussian atoms, first-order gains over the executed ops, the exact chi mean,
+      the coherent and sign function-space laws, softmax backward, the readout's Wishart anisotropy);
+    - `step_constants` composes them through a graph (`DataLaw`, `SpectralProbe`), with the measured counterpart
+      (`validate.measure_first_step`); the RMS function-space step per class is predicted to 0.89-1.18 of measured for Adam at widths
+      64-512 and Muon / HyperP's hidden class rises 0.70 -> 1.02 / 0.95 (four mechanisms: readout anisotropy, Stein-divergence
+      coherence of spectral steps, cross-parameter overlaps, the population gradient);
+    - the TP limit's per-step cost is constant (incremental Gaussian conditioning);
+    - the experiment's answer: no step-1 criterion explains the sweep's per-group constants; the horizon explains the embedding's.
+  - **T12, Tensor Programs limits for every primitive and dropout leftovers**:
+    - `Primitive.limit` for every registered primitive (`NO_LIMIT` empty, a value check per kind); the limit's Monte Carlo residue
+      removed at its source (parts of different parity, null-calibrated resolution with a derived threshold, `tp/nulltest.py`);
+    - the four frontier replicas against the limit: no TP-larger row and no saturation (classes A, D explained and stated, class C
+      fixed in the engine); T9's two recorded contradictions resolved (`test_propagation_prereg.py`);
+    - frontend tracing of `nn.Dropout` / `F.dropout` / drop-path / attention-probability dropout, the dropout limit and
+      nondegeneracy rows, the attention-probability dropout's sequence-length rule (composed from existing rules).
 - **PR #3, formal side** (2026-10-04; findings "Noise-scale claim, weight-decay principle, codegen, formalization map
   (PR #3)"):
   - **P1.9a formal item 1:** claim `gradient_noise_scale` (McCandlish's quadratic-model result for SGD: exact expected
@@ -165,6 +216,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **Cloud wave 2, engine results** (2026-10-04/05):
+  - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
+    `unmet()` says so); an imposed alpha < 1 now puts depth into the blocks' init (CompleteP's per-block scale) and a pinned SP init
+    is non-lazy; the derivation dump is byte-identical.
+  - **T9:** the propagation derivation (`provenance.built_parts`, `solve._derived_propagation`), depth-tied blocks and copy sums
+    derived per stream / sum; the stated entries `depth-tied blocks` and `common part of copy sums`.
+  - **T11:** `Primitive.first_step` / `Transform.first_step`, `step_constants.py`, `use_kernels.py`; the key bias's structural zero from
+    `Primitive.invariance` (softmax shift invariance; consolidated with T12's copy-symmetry zeros in the integration pass); a rank-deficient gradient's null directions stay zero in spectral first steps.
+  - **T12:** fixes: `torch_ops.gain` over a leading feature dim was multiplied along the wrong axis; feature slices are executed by
+    the frontend; `GraphModel` runs traced graphs; SGD is sized by the larger of the init-scale and training-scale gradient
+    (`ParamResult.grad_peak`, stated `SGD_PEAK`); `onset.first_block_null` derives the exact first-block zeros of identical stream
+    copies; stated `DISTINCT_STREAMS` and `INTEGRABLE_READ`.
 - **PR #3, engine side** (2026-10-04):
   - **P2.16 weight decay, theory:** `Optimizer.weight_decay` computes from the claim `weight_decay_equilibrium`; the
     radius is a choice (`parameterize(decay_radius="update" | "init")`). The default "update" reproduces the old lr·wd

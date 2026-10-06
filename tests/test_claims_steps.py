@@ -5,7 +5,7 @@
     correlation that breaks independence after one step (`sgd_step_correlation`), the sign of a rank-one gradient
     (`sign_rank_one_action`);
 (b) the claims' exponent readings equal what the current rules compute (`rules.propagation_gain`, `update_gains`);
-(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.TRANSPOSE_REUSE_ACTION``
+(c) changing a claim's coefficient changes the rule (rules.propagation_gain reads ``rules.PROPAGATION_SPLIT``
     and ``rules.LINEAR_INIT_FORWARD``);
 (d) round 3: which input changes attain the spectral gain (`transpose_reuse_mixed`: backprop part + independent part,
     exact moments) and the gain bound for an input change with any dependence on W (`transpose_reuse_upper`).
@@ -17,9 +17,9 @@ import math
 import pytest
 import torch
 
-from tensor_engine import Mono, rules, torch_ops
+from tensor_engine import Mono, Propagation, rules, torch_ops
 from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_FORWARD,
-                                  SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER, SIGN_RANK_ONE_ACTION,
+                                  PROPAGATION_SPLIT, SGD_STEP_CORRELATION, SGD_STEP_TWO_LAYER, SIGN_RANK_ONE_ACTION,
                                   SIGN_UPDATE_COHERENCE, TRANSPOSE_REUSE_ACTION)
 from tensor_engine.exponents import ONE, mono_max
 from tensor_engine.graph import Graph
@@ -172,15 +172,34 @@ FANS = [Mono.of(width=1), Mono.of(width=2), Mono.of(width=1, heads=1), Mono.of(w
 @pytest.mark.parametrize("fo", FANS)
 def test_transpose_reuse_claim_matches_propagation_gain(fi, fo):
     claimed = mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE))
-    assert rules.propagation_gain(fi, fo, rules.Assumptions()) == claimed               # 'spectral'
-    # the CLT term alone is the 'independent' reading, = the init lemma's fan_in coefficient
+    # the whole change built (share 0): the attained reading of `transpose_reuse_action`, the operator-norm bound
+    assert rules.propagation_gain(fi, fo, ONE) == claimed
+    # nothing built: the CLT term alone, = the init lemma's fan_in coefficient
     (clt,) = TRANSPOSE_REUSE_ACTION.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE)[1:]
-    assert rules.propagation_gain(fi, fo, rules.Assumptions(delta_propagation="independent")) == clt
+    assert rules.propagation_gain(fi, fo, None) == clt
     assert clt == fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
     # with the full reading (sigma, dx, factor)
     sigma, dx, k = Mono.of(width=F(-1, 2)), Mono.of(depth=F(-1, 3)), Mono.of(width=-1)
     full = mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k))
-    assert full == sigma + rules.propagation_gain(fi, fo, rules.Assumptions()) + dx + k
+    assert full == sigma + rules.propagation_gain(fi, fo, ONE) + dx + k
+
+
+@pytest.mark.parametrize("fi", FANS)
+@pytest.mark.parametrize("fo", FANS)
+@pytest.mark.parametrize("share", [ONE, Mono.of(width="-1/4"), Mono.of(depth="-1"), Mono.of(width="-2", depth="-1/2")])
+def test_split_is_max_of_clt_gain_on_the_change_and_coherent_gain_on_the_built_part(fi, fo, share):
+    """exponent(W dx) = max(CLT gain + |dx|, coherent gain + |built part|), the built part of size dx + share."""
+    sigma, dx, k = Mono.of(width=F(-1, 2)), Mono.of(depth=F(-1, 3)), Mono.of(width=-1)
+    built = dx + share
+    expected = sigma + k + mono_max([fi / 2 + dx, fi - fo / 2 + built])
+    got = sigma + rules.propagation_gain(fi, fo, share) + dx + k
+    assert got == expected
+    # the split's two terms are the claim's, in order: coherent (built part), CLT (the change)
+    assert PROPAGATION_SPLIT.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx, factor=k, share=share) == [
+        sigma + fi - fo / 2 + dx + k + share, sigma + fi / 2 + dx + k]
+    # a built part no larger than the change can only lower the gain, to the CLT term at the least
+    assert (fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")).le(rules.propagation_gain(fi, fo, share))
+    assert rules.propagation_gain(fi, fo, share).le(rules.propagation_gain(fi, fo, ONE))
 
 
 def test_transpose_reuse_mean_is_the_coherent_term():
@@ -226,6 +245,12 @@ def test_delta_rule_random_part_uses_spectral_gain():
         claimed = mono_max(TRANSPOSE_REUSE_ACTION.exponent(sigma=sigma, fan_in=fi, fan_out=fo, dx=dx,
                                                            factor=Mono.of(width=-1)))
         assert got == [claimed], op.output.name
+        # a derived share of the change built through W^T lowers the coherent term (`Assumptions.propagation`)
+        share = Mono.of(width="-1")
+        Ctx.assumptions = rules.Assumptions(propagation=Propagation(((op.output.name, share),)))
+        got = rules.delta(op, [x], [dx], rules.ParamScales(sigma, None), Ctx())
+        assert got == [sigma + Mono.of(width=-1) + dx + rules.propagation_gain(fi, fo, share)], op.output.name
+        Ctx.assumptions = rules.Assumptions()
 
 
 @pytest.mark.parametrize("fi", [f for f in FANS if all(e >= 0 for _, e in f.powers)])
@@ -246,12 +271,13 @@ def test_deterministic_claims_have_no_reading():
 
 def test_propagation_gain_uses_its_claim(monkeypatch):
     n, m = Mono.of(width=2), Mono.of(width=1)
-    assert rules.propagation_gain(n, m, rules.Assumptions()) == n - m / 2
-    changed = _with_terms(TRANSPOSE_REUSE_ACTION, (
-        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1))),
+    assert rules.propagation_gain(n, m, ONE) == n - m / 2
+    changed = _with_terms(PROPAGATION_SPLIT, (
+        (("sigma", F(1)), ("fan_in", F(1)), ("fan_out", F(-1, 4)), ("dx", F(1)), ("factor", F(1)), ("share", F(1))),
         (("sigma", F(1)), ("fan_in", F(1, 2)), ("dx", F(1)), ("factor", F(1)))))
-    patch_claim(monkeypatch, rules, "TRANSPOSE_REUSE_ACTION", changed)
-    assert rules.propagation_gain(n, m, rules.Assumptions()) == n - m / 4
+    patch_claim(monkeypatch, rules, "PROPAGATION_SPLIT", changed)
+    assert rules.propagation_gain(n, m, ONE) == n - m / 4
+    assert rules.propagation_gain(n, m, Mono.of(width="-1/2")) == n - m / 4 - Mono.of(width="1/2")
 
 
 def test_independent_propagation_uses_init_claim(monkeypatch):
@@ -259,7 +285,7 @@ def test_independent_propagation_uses_init_claim(monkeypatch):
     changed = _with_terms(LINEAR_INIT_FORWARD, ((("sigma", F(1)), ("fan_in", F(1, 3)), ("x", F(1)),
                                                  ("factor", F(1))),))
     patch_claim(monkeypatch, rules, "LINEAR_INIT_FORWARD", changed)
-    assert rules.propagation_gain(n, n, rules.Assumptions(delta_propagation="independent")) == n / 3
+    assert rules.propagation_gain(n, n, None) == n / 3
 
 
 # ----- round 3: which input changes attain the spectral gain; the bound for every input change --------------
@@ -350,7 +376,7 @@ def test_upper_bound_exponents_vs_propagation_gain(fi, fo):
     equals it iff min = 0; `transpose_reuse_spectral`'s reading (high probability), max(2 fan_in - fan_out, fan_in)/2,
     equals it for every shape."""
     Fi, Fo = Mono.of(width=fi), Mono.of(width=fo)
-    spectral = rules.propagation_gain(Fi, Fo, rules.Assumptions())
+    spectral = rules.propagation_gain(Fi, Fo, ONE)
     upper = Fi / 2 + (Fi + Fi.max(Fo) - Fo) / 4
     smaller = Fi + Fo - Fi.max(Fo)                                             # min(fan_in, fan_out)
     assert upper == spectral + smaller / 4
@@ -358,7 +384,7 @@ def test_upper_bound_exponents_vs_propagation_gain(fi, fo):
     tight = (Fi * F(2) - Fo).max(Fi) / 2                                       # gain^2 <= 64 k^2 (m^2/p + m)
     assert tight == spectral
     # where spectral and independent differ: only for fan_in > fan_out, by (fan_in - fan_out)/2
-    independent = rules.propagation_gain(Fi, Fo, rules.Assumptions(delta_propagation="independent"))
+    independent = rules.propagation_gain(Fi, Fo, None)
     assert spectral - independent == Mono.of(width=F(max(fi - fo, 0), 2))
 
 

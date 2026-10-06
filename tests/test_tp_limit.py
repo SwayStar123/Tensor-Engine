@@ -179,7 +179,11 @@ def test_shared_qk_scores_are_order_one_at_init():
     base = {**TF_BASE, "ctx": 4}
     bad = _bad(_verdicts(attention_graph(shared_qk=True, scale_heads=False), SGD, base, None, tokens, targets,
                          steps=1, lr=0.5))
-    assert not [r for r in bad if r.name == "scores"]            # coherent (shared W_q = W_k): CONTRACT_SELF_DIAGONAL
+    # coherent (shared W_q = W_k): CONTRACT_SELF_DIAGONAL. The scores' gradient at init is a different matter: it sums g . v
+    # over the growing value coordinates, independent mean-zero terms at init (a CLT sum, r^-1/2 against the engine's
+    # training-scale reading, which aligns them: `gradient_scale`)
+    assert not [r for r in bad if r.name == "scores" and r.quantity != "grad"]
+    assert {(r.quantity, r.step, r.verdict) for r in bad if r.name == "scores"} <= {("grad", 0, "TP smaller")}
 
 
 def test_muon_rank_one_regime_matches_the_limit():
@@ -232,3 +236,57 @@ def test_tied_head_through_a_projection_is_clt_at_init():
     assert [str(r) for r in lln if r.verdict != "agree"] == []
     (logits,) = [r for r in lln if r.name == "unembed" and r.quantity.startswith("forward")]
     assert logits.quantity == "forward*" and logits.tp == Fraction(-1, 2)      # from `Trace.fluctuations`
+
+
+def test_dropout_noise_orders_agree_with_the_engine():
+    """The fresh-mask noise of every tensor after training (two forward passes with independent masks, `compare(noise=True)`)
+    has the engine's order (`Derivation.noise`): Theta(1) for the hidden tensors, n^-1/2 at the muP logits. The logits'
+    limit moment is exactly zero (the new mask is independent of everything the readout has seen); the sample of
+    particles gives it a residue that shrinks like N^-1/2 (the difference of two sampled sums with the same mean)."""
+    from .models import dropout_mlp
+    g = dropout_mlp(p=0.2)
+    d = derive_for(g, ADAM)
+    x = torch.randn(4, 1, 8)
+    rows = compare(g, d, parameterize(d, ADAM), ADAM, {"in": 8, "hidden": 16, "out": 4}, torch.zeros(4, 1, dtype=torch.long),
+                   torch.randint(0, 4, (4, 1)), 2, base_lr=0.02, virtual=64, sample=256, noise=True, robust=True,
+                   inputs={"x": x})
+    noise = {r.name: r for r in rows if r.quantity == "noise"}
+    assert {n for n, r in noise.items() if r.verdict == "agree"} == {"drop0", "W_h1", "h1", "drop1"}
+    # (the residue is ~0.04-0.05 of an O(1) tensor; the 4x-fewer-particles detector, threshold 1.4 on a ratio that is 2 +- 1,
+    # misses it in about a quarter of the seeds, so the claim is its size, not the label)
+    assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].coef < 0.1
+    assert [r for r in rows if r.quantity != "noise" and r.verdict != "agree"] == []     # mean field: no change differs
+
+
+def test_a_run_that_leaves_the_bounded_regime_is_reported_not_raised():
+    """Standard parameterization with a bounded activation: after one step the features grow like r and the limit
+    cannot expand tanh around a growing input. `compare` reports the rows up to that step and one saturation row."""
+    from dataclasses import replace
+
+    from tensor_engine import Mono
+    g = mlp(depth=2, act="tanh")
+    d = derive_for(g, ADAM)
+    rules = {k: replace(r, lr=Mono()) for k, r in parameterize(d, ADAM).items()}
+    rows = compare(g, d, rules, ADAM, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256)
+    (saturated,) = [r for r in rows if r.quantity == "limit" and r.name == "saturation"]
+    assert saturated.step == 1 and saturated.verdict.startswith("LIMIT SATURATES: step 1: act")
+    assert all(r.step <= 1 for r in rows if r.quantity != "update")
+
+
+@pytest.mark.parametrize("opt", [SGD, ADAM], ids=["sgd", "adam"])
+def test_update_null_tests_run_on_the_update_sums(opt):
+    """``test_updates=True`` tests the update rules' sums (SGD's finite-rank moments, Adam's incremental totals,
+    `updates.moment`) like the tape's: more entries are tested, and on an MLP, whose update sums are strong means, the
+    engine's verdicts are unchanged."""
+    g = mlp(depth=3, act="tanh")
+    d = derive_for(g, opt, init_independent_of=("depth",))
+    rules = parameterize(d, opt)
+    tested = {}
+    for flag in (False, True):
+        model = LimitModel(g, d, rules, opt, MLP_BASE, base_lr=0.02, virtual=64, sample=256, test_updates=flag)
+        model.train(TOKENS, TARGETS, 2)
+        tested[flag] = model.resolution.tested
+    assert tested[True] > tested[False]
+    rows = compare(g, d, rules, opt, MLP_BASE, TOKENS, TARGETS, 2, base_lr=0.02, virtual=64, sample=256,
+                   test_updates=True)
+    assert [str(r) for r in _bad(rows)] == []

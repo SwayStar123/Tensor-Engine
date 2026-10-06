@@ -20,6 +20,7 @@ Imported by `calculus` (which the transforms register with); torch-free (the exe
 from __future__ import annotations
 
 import dataclasses
+import math
 from dataclasses import dataclass
 
 from .assumptions import POSITIONS_RANK, Stated, Structure
@@ -67,6 +68,10 @@ class UnitRMS(Transform):
         return (cls(),)                 # Moonlight / Kimi's 0.2; DeepSeek's 0.18 by `with_settings(gamma=0.18)`
 
     @property
+    def spectral(self):
+        return self.inner.spectral
+
+    @property
     def executable(self):
         shaped = self.by == "actual" or type(self.inner).full_rank_rms is not Transform.full_rank_rms
         return self.inner.executable and shaped
@@ -106,6 +111,19 @@ class UnitRMS(Transform):
         else:
             rho = u.pow(2).mean().sqrt().clamp_min(1e-30)
         return u * (self.gamma / rho)
+
+    def first_step(self, law):
+        """Q'(G) = gamma Q(G) / rho: gain and step size are the inner transform's times gamma / rho (claim `unit_rms_rescale`), rho
+        the full-rank RMS at the matrix's shape (``by="shape"``) or the step's own RMS ||Q(G)||_F / sqrt(numel) (``"actual"``,
+        which pins the step's RMS to gamma)."""
+        from .step_constants import StepResponse
+        inner = self.inner.first_step(law)
+        if self.by == "shape":
+            rho = self.inner.full_rank_rms(law.rows, law.cols)
+        else:
+            rho = inner.fro / math.sqrt(law.numel) if law.numel > 0 else 0.0
+        factor = self.gamma / rho if rho > 0 else 0.0
+        return StepResponse(factor * inner.gain, factor * inner.fro)
 
     def momentum_filter(self, betas):
         return self.inner.momentum_filter(betas)
@@ -189,6 +207,16 @@ class Balanced(Transform):
 
     def vectors(self):
         return Elementwise()
+
+    def first_step(self, law):
+        """One use: the gradient is rank one and the balanced update is the sign outer product (claim
+        `balanced_rank_one_sign`; ``tau`` taken negligible), the first step of a sign step (`Elementwise.first_step`). Several
+        uses: the update is the fixed point of alternating row / column normalisations of a rank-R matrix, for which the
+        engine has no Gaussian-spectrum model (`BALANCED_FLAT_SPECTRUM` only states a flat spectrum), so no coefficients."""
+        if law.uses > 1:
+            raise NotImplementedError("first-step coefficients of Balanced on a gradient of several uses: no closed form for "
+                                      "the Sinkhorn fixed point of a rank-R Gaussian matrix (only R = 1 is a sign outer product)")
+        return Elementwise().first_step(law)
 
     def transposed(self):
         return dataclasses.replace(self, side={"in": "out", "out": "in"}[self.side])

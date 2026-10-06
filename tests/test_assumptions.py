@@ -9,7 +9,7 @@ from tensor_engine import rules
 from tensor_engine.sde import Regime
 from tensor_engine.solve import CHANNELS
 
-STRING_FIELDS = ("update_alignment", "delta_propagation", "activation_alignment", "gradient_scale", "depth_alignment",
+STRING_FIELDS = ("update_alignment", "activation_alignment", "gradient_scale", "depth_alignment",
                  "local_depth_alignment", "prop_depth_alignment", "value_independence")
 
 
@@ -18,11 +18,10 @@ def test_rules_still_exports_assumptions():
 
 
 def test_strings_are_coerced_to_enums():
-    a = Assumptions(update_alignment="flat", delta_propagation="independent", activation_alignment="independent",
+    a = Assumptions(update_alignment="flat", activation_alignment="independent",
                     gradient_scale="init", depth_alignment="aligned", local_depth_alignment="independent",
                     structures=(("W", "sign"),))
     assert a.update_alignment is Structure.FLAT
-    assert a.delta_propagation is Propagation.INDEPENDENT
     assert a.activation_alignment is Coherence.INDEPENDENT
     assert a.gradient_scale is GradientScale.INIT
     assert a.depth_alignment is Coherence.ALIGNED
@@ -46,7 +45,6 @@ def test_fractions_keep_their_string_form(value, text):
 def test_fields_format_as_the_old_strings(field):
     """str(), f-strings, format specs, hashing and equality of every coerced field match the plain string."""
     values = {"update_alignment": ["aligned", "flat", "sign", "independent", "1/2"],
-              "delta_propagation": ["spectral", "independent"],
               "activation_alignment": ["aligned", "independent"],
               "gradient_scale": ["init", "training"],
               "depth_alignment": ["diluted", "aligned", "independent", "1/2"],
@@ -61,7 +59,7 @@ def test_fields_format_as_the_old_strings(field):
 
 
 @pytest.mark.parametrize("kwargs", [{"update_alignment": "algned"}, {"update_alignment": "diluted"},
-                                    {"delta_propagation": "aligned"}, {"activation_alignment": "diluted"},
+                                    {"propagation": "spectral"}, {"activation_alignment": "diluted"},
                                     {"activation_alignment": "1/2"}, {"gradient_scale": "train"},
                                     {"depth_alignment": "dilute"}, {"local_depth_alignment": "sign"},
                                     {"value_independence": "independent"}, {"value_independence": "3/2"},
@@ -104,3 +102,18 @@ def test_stated_assumptions_are_named_and_empty_by_default():
     s = Stated("spread_attention", "softmax weights spread over K_eff ~ K keys")
     assert (s.name, s.statement) == ("spread_attention", "softmax weights spread over K_eff ~ K keys")
     assert {f.name: f.default for f in fields(Derivation)}["stated"] == ()
+
+
+def test_propagation_shares_default_to_the_whole_change_built():
+    """`Assumptions.propagation` is derived (None) unless given; a `Propagation` lists the built share of each use (an
+    exponent <= 0 relative to the change, None: nothing is built) and reads the whole change built for the others."""
+    assert Assumptions().propagation is None
+    p = Propagation((("head", Mono.of(width="-1/2")), ("indexer", None)))
+    assert p.share("head") == Mono.of(width="-1/2") and p.share("indexer") is None
+    assert p.share("other") == Mono() and Propagation(default=None).share("other") is None
+    assert Assumptions(propagation=p).propagation is p
+    assert hash(p) == hash(Propagation((("head", Mono.of(width="-1/2")), ("indexer", None))))
+    assert Propagation((("b", Mono()), ("a", None))) == Propagation((("a", None), ("b", Mono())))
+    assert Propagation((("a", Mono()), ("a", None))).share("a") is None            # the last entry of a use wins
+    with pytest.raises(ValueError):
+        Assumptions(propagation="independent")

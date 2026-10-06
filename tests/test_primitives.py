@@ -1,7 +1,8 @@
 """The primitive registry (`tensor_engine.primitives`): one class per op kind holds all of that kind's knowledge."""
 import pytest
 
-from tensor_engine import activations, primitives
+from tensor_engine import Assumptions, activations, primitives
+from tensor_engine.assumptions import STATED_DESIDERATA
 from tensor_engine.primitives.base import Primitive
 
 from . import models as M
@@ -75,7 +76,9 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     from tensor_engine.primitives.softmax import SPREAD_ATTENTION
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
-    assert derive_for(M.mlp(2), ADAM).stated == ()
+    assert [x for x in derive_for(M.mlp(2), ADAM).stated if x not in STATED_DESIDERATA.values()] == []
+    assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
+    assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
 
 
 def _stream_graph(normalized):
