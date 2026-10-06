@@ -7,8 +7,8 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 About 43 h of GPU queue (2026-10-04 to 10-06; the GPU was shared with other load at times, which affects wall time
 only). 3 seeds unless stated. Experiment scripts: `experiments/anytime_level*.py`, `frontier_transfer*.py`,
-`frontier_mhc_depth.py`, `lora_gap.py`, `gpt_long.py`, `noise_probe.py`; raw outputs in `results/` (gitignored). Every
-statement below was checked against the raw outputs by a separate review.
+`frontier_mhc_depth.py`, `lora_gap.py`, `gpt_long.py`, `noise_probe.py`; raw outputs in `results/` (gitignored). The numbers
+below were checked against the raw outputs by a separate review.
 
 **1. Anytime schedule against per-length tuned cosine (T6's P1-P4; d_model 128, 16 arms, checkpoints 1k-16k).**
 The arms override only the post-switch decay exponent α and level; the shipped detector fired at t0 = 160 in every
@@ -19,7 +19,8 @@ seed. Cosine baselines are tuned per seed and length and bracketed.
   +0.021).
 - A faster decay from a higher level helps: the region α ⅔-0.8, level 2-2.8 is paired-better than shipped at 2k-16k
   in 3 of 3 seeds (by 0.0005-0.012; worse at 1k by 0.004-0.007): about 0.009 better at 8k and 0.006-0.009 at 16k, so it
-  closes about 70-75% of the shipped gap at 8k and 35-50% at 16k. Its absolute gap to
+  closes about 70-75% of the shipped gap at 8k and 35-50% at 16k (the best arms; (⅔, 2.8) improves on shipped by
+  only 0.002 at 8k). Its absolute gap to
   tuned cosine is +0.002 ± 0.007 at 4k-8k (sd as large as the mean: one seed sits at +0.010). The arm set was widened
   adaptively while test gaps were visible and the reported r is chosen per (arm, seed, T) on validation, so this
   supports the region, not a specific optimal pair; the per-T gaps come from one run per arm (checkpoints), so they
@@ -63,6 +64,8 @@ of it).**
   (base_res = 4 I, memory ~20 blocks, inside the L range) is inconclusive (+0.42 ± 0.29 at step 300, from the
   mixing's own update, not the deviation). At L = 32 the engine arm's loss at step 300 is lower (single lr, untuned).
   The decisive tests were not run: base_res ≥ 8 I or L ≥ 128, and depth lr-transfer with and without the mixing's L^-½.
+  The rows the engine predicts exactly (the mixing's own lr exponents, d_a_res and d_base_res, prediction -½) agree at
+  step 300 (-0.57, -0.61) but not over the first steps (step 1: -1.38, -1.51); not diagnosed.
 
 **4. LoRA gap (width 256; 1024 untuned, see below).**
 - On the sphere, scaling A's init radius by k equals multiplying B's lr by k: an exact symmetry, confirmed per seed to

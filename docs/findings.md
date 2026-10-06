@@ -68,8 +68,8 @@ before they are relied on.
   - Most of the win over Prodigy comes from the HyperP geometry: tuned HyperP beats tuned AdamW by 0.2-0.3.
   - Against per-length tuned cosine (d_model 128, 3 seeds), the shipped schedule's gap grows with length: -0.001 at 1k
     to +0.017 at 16k (mean; monotone in 2 of 3 seeds). No constant post-switch level fixes it at α ½ or ⅓. A faster
-    decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (~0.009 at 8k, 0.006-0.009 at
-    16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
+    decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (the best arms by ~0.009 at 8k, 0.006-0.009
+    at 16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
 - **LR transfer** (3 seeds):
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
@@ -81,7 +81,8 @@ before they are relied on.
   - A Muon bug that grew stream gradients with the number of experts was found and fixed.
 - **LoRA.**
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
-  - The lr-free gap (+0.21) is caused neither by the frozen base nor by A's init.
+  - The lr-free gap (+0.21 on 2026-10-03; +0.24 against tuned SP in the 2026-10-06 runs) is caused neither by the
+    frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
     cause (A off the sphere matches μP). At width 256 the gap is the O(1) radius / B-lr constant: radius x8 recovers
     μP (2026-10-06; width 1024 untuned, the factor's width dependence open).

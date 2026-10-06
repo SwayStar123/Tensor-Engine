@@ -547,6 +547,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     - V4: extend the published grid at width 64 (optimum on the edge) and add a seed bootstrap of fitted optima and
       drift to the transfer reports; V4.1 / K3: wider grids (several optima on edges), K3 with a plain residual, the
       depth axis;
+    - mHC report (`experiments/frontier_mhc_depth.py`): compare "exact" rows with their prediction too (today only
+      upper_only rows are checked), use a seed-sd-aware tolerance (a fixed 0.15 flags dB_own +0.25 ± 0.31 as
+      exceeded), and explain the early-step mismatch of the exact rows (step 1: d_a_res -1.38 vs -½; agree by 300);
     - mHC: make the mixing's contraction on the deviation subspace a structural input to the `hyper_stream_deviation`
       reading (it is `upper_only` today), retest with base_res ≥ 8 I or L ≥ 128, and run depth lr-transfer with and
       without the mixing's L^-½ (is a lazy mixing harmful?);
