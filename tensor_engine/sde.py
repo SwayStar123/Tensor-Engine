@@ -117,7 +117,7 @@ def schedule(normalises_gradient: bool | None = None, scale: TrainingScale = Tra
     s = SDE_NORMALISER.exponent(gradient=noise, update_gain=noise * e)[0]   # update ~ g / s = g^e
 
     if scale.regime == Regime.SIGNAL:
-        # Deterministic regime: the learning rate sits at its stability limit and all
+        # Deterministic regime: the learning rate is set by curvature (bounded by the stability limit), and all
         # timescales are per step; nothing depends on B or D except the step count.
         one = Mono()
         return ScheduleExponents(steps=steps, lr=one, eps=one, weight_decay=one,

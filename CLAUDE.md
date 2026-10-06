@@ -45,8 +45,11 @@ Every paper surveyed reduces to the same steps (see `docs/research/`):
    (ε tracks the size of the quantity it is added to).
 6. **Weight decay** keeps decay the same size as the update; on a fixed-radius sphere
    it is a pure LR rescaling and the radius replaces it.
-7. **Batch/duration:** SDE-limit factors layered on top (LR, WD ∝ √(B/D);
-   ε ∝ √(D/B); 1−β ∝ B/D), using each parameter's own data exposure (MoE experts see B·a/N).
+7. **Batch/duration:** SDE-limit factors layered on top (LR, WD ∝ √(B/D); 1−β ∝ B/D;
+   ε ∝ B^−½ with no D factor, because ε tracks √v, the per-step gradient noise σ, as in Malladi et al.),
+   using each parameter's own data exposure (MoE experts see B·a/N). Complete(d)P's ε ∝ √(D/B) is a
+   recorded disagreement (`tests/references.py` KNOWN_DISAGREEMENTS): the two agree under batch scaling
+   and differ only when D changes.
 
 ### Geometry layer
 - **Activation norm types:** RMS / unit-variance, unit-L2 (hypersphere), one-hot/ℓ∞

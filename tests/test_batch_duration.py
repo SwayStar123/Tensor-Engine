@@ -16,14 +16,16 @@ def test_complete_d_p_schedule_factors():
         assert got == claimed, f"{quantity}: engine {got}, paper {claimed}"
 
 
+def at_fixed_data(m):
+    return Mono.from_dict({"batch": m.get("batch")})
+
+
 def test_prior_sgd_linear_rule_at_fixed_data():
-    at_fixed_data = lambda m: Mono.from_dict({"batch": m.get("batch")})  # noqa: E731
-    # Jastrzebski et al. (2017): SGD linear scaling.
+    # SGD linear scaling (Krizhevsky 2014; Goyal et al. 2017; Jastrzebski et al. 2017; recalled by Malladi et al.).
     assert at_fixed_data(schedule(False).lr) == Mono.of(batch=1)
 
 
 def test_malladi_adam_square_root_rule_at_fixed_data():
-    at_fixed_data = lambda m: Mono.from_dict({"batch": m.get("batch")})  # noqa: E731
     assert at_fixed_data(schedule(True).lr) == Mono.of(batch="1/2")
 
 

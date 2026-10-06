@@ -4,6 +4,85 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-06 — Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed
+
+No engine change. Source: Power Lines (arXiv 2505.13738, `docs/papers/power_lines.md`, checked against the TeX by a
+separate reviewer).
+
+**Their result.** The AdamW timescale is τ = B/(ηλD), the EMA timescale 1/(ηλ) as a fraction of the run's steps D/B.
+Its optimum follows τ_opt = 1.084 · TPP^−0.527, with TPP = D/N.
+- Fit quality: R² = 0.975; bootstrap 10–90% for the exponent (−0.529, −0.507).
+- Fitted on TPP 20–1280 with single-epoch training.
+- τ_opt is constant in B up to B_crit.
+- Finding 2: η is held fixed and λ ∝ B, because η has a loss-spike ceiling that does not move with B.
+- Their models vary width and depth together (`tab:model_info`).
+
+**The engine** (`sde.py`, Complete(d)P's iso-horizon rule, noise regime): lr and coupled wd are each ∝ √(B/D), so
+ηλ ∝ B/D. Under the default `decay_radius="update"` reading, the width rule is η ~ 1/n and λ ~ n, so ηλ is
+width-independent. The "init" reading gives λ constant and ηλ ~ 1/n (findings 2026-10-04, section C). So, under the
+default reading, τ is constant in B, in D and in width.
+
+**Where they disagree.**
+- *Along D* (fixed N, B, η): Power Lines gives λ_opt ∝ D^−0.473; the engine gives D^−1.
+- *Along N* (fixed D): Power Lines gives τ_opt ∝ N^+0.527; the engine gives N^0. If N counts non-embedding
+  parameters, N ∝ n²L, which at fixed depth gives τ_opt ∝ n^≈1.05. That is an extrapolation of their width-and-depth
+  fit to width alone. At fixed D, N and TPP co-vary, so this is the TPP effect again, not a separate width effect.
+- *At fixed TPP* (D ∝ N) they agree: τ is constant.
+- *Along B* they agree on the product ηλ ∝ B but split it differently. Power Lines uses η fixed and λ ∝ B; the
+  engine uses √B for each. Power Lines' reason is a stability ceiling on η, which the SDE model does not represent
+  (compare the signal-regime caveat in `sde.py`).
+
+**Theory question: which assumption differs.** The engine's principle fixes every timescale in SDE time and has no
+timescale tied to the model's size. Power Lines' fit says the optimal averaging window in steps is
+1/(ηλ) ∝ D^0.47 N^0.53 / B, roughly the geometric mean of the run's length D/B and a model-size horizon N/B.
+Candidate explanations, not yet decided:
+- (a) The decay's job changes with TPP. An overtrained run reaches the norm equilibrium (claim
+  `weight_decay_equilibrium`, with its momentum correlation factor) early in the run. After that, what matters is
+  the equilibrium angular noise, not the drift horizon.
+- (b) The iso-horizon rule assumes that the drift (signal) part of the SDE has a horizon fixed in SDE time, the
+  same for all D. If the drift's own timescale grows with D, but more slowly than D (a slower phase of the loss
+  curve late in long runs), then the optimal decay window grows more slowly than the run, which matches the sign of
+  Power Lines' exponent.
+- (c) An interaction with the lr schedule. Power Lines uses the same warmup-and-linear-decay shape at every TPP, so
+  this explanation needs the interaction to depend on TPP, e.g. through the fraction of the run spent near
+  equilibrium.
+- (d) A fitting artefact: λ was tuned at only some (N, TPP) cells (`tab:train_steps`).
+
+Resolve this in theory first, and record which of (a)–(c) the engine would need as a stated assumption.
+
+**Proposed validation** (CLAUDE.md protocol; single GPU).
+- *Arm D.* Small GPT at a fixed width (e.g. d_model 256) and depth, so N is fixed. State what N counts (with and
+  without embeddings; at this size embeddings are a large share).
+  - Fixed B, below the measured gradient noise scale (`noise_probe`). This sits inside both theories' regimes;
+    Power Lines needs B < B_crit, and B < B_noise is the more conservative condition.
+  - Lengths at TPP 20, 40, 80, 160, 320, inside Power Lines' fit range. Every length uses the same schedule shape
+    (warmup and linear decay to zero).
+  - λ is the coupled wd on the hidden matrices and the readout, with the engine's relative exponents across groups.
+    The other duration rules (1 − β, ε, β2) are held fixed, so only λ moves along D.
+  - At each length, sweep λ on a ×√2 grid wide enough that the optimum is interior.
+  - Estimate λ_opt by a log-parabola through the best three points (as Power Lines does).
+  - Select λ_opt on held-out validation batches that are disjoint from the batches the loss is reported on.
+  - *η per condition.* Both theories are statements about the product ηλ. At the shortest and the longest length,
+    run a second η (×½), with its own λ sweep. This tests that the optimal ηλ does not depend on how it is split.
+    The other lengths use the engine's η, with the base value tuned once at the shortest length. Without this
+    2×2 check, report that η was not tuned per length.
+  - Fit the exponent of λ_opt (or of ηλ_opt) against D. The engine predicts −1 (a 16× drop over TPP 20–320),
+    Power Lines −0.47 (about 3.7×).
+  - Null at the operating point: split the 3 seeds' runs into disjoint halves at each length and take the scatter
+    of λ_opt between them. Propagate that scatter to the fitted slope (or permute the length labels). The two
+    predictions must be separated by more than this null.
+- *Arm N.* Fixed D, widths 128–512 at fixed depth, with the same λ sweep, seeds and held-out selection as arm D.
+  Predictions: τ_opt ∝ n^≈1.05 (Power Lines, extrapolated) against constant (engine "update" reading); the "init"
+  reading predicts ηλ ~ 1/n. This overlaps the queued wd-transfer-across-width experiment (findings 2026-10-04,
+  section C), so run the two as one sweep.
+- *Arm B (optional).* Check that η_opt stops scaling with B because of spikes (Power Lines) or keeps η ∝ √B. Count
+  diverged runs separately from loss.
+- *Budget.* Arm D: Σ TPP = 620, × 7 λ × 3 seeds ≈ 13k·N tokens, plus the η check (TPP 20 and 320, 7 λ, 3 seeds)
+  ≈ 7k·N, so ≈ 20k·N in all: ≈ 100B tokens at N ≈ 5M non-embedding parameters. The GPU's throughput at this
+  size is not measured yet; measure it before committing. Dropping TPP 320 (and moving the η check to 160) gives
+  ≈ 10k·N, about half, at the cost of an 8× lever arm instead of 16×. Arm N reuses the
+  wd-transfer sweep.
+
 ## 2026-10-06 — PR #4 review corrections: shared parameters, explicit laws and theory-only constants
 
 Verified by regressions against the original code, with fixes tested on the shipped paths:
