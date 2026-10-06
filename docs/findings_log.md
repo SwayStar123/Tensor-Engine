@@ -14,7 +14,7 @@ K_a = 1 + 2 Σ_{d≥1} a^d ρ_d, where ρ_d is the steps' lag-d correlation. Thi
 uncorrelated with W_0. For an EMA, K_a = (1 + aβ)/(1 − aβ), which tends to (1 + β)/(1 − β) as ηλ → 0. U²K equals
 Kosson et al.'s total update contribution norm² for linear filters.
 
-**Measured** (`experiments/wd_momentum_equilibrium.py`: the shipped `EngineOptimizer`, 64×64, η = 0.01, ηλ = 1e-3,
+**Measured** (`experiments/wd_momentum_equilibrium.py`: the shipped `EngineOptimizer`, W_0 = 0.05·randn, 64×64, η = 0.01, ηλ = 1e-3,
 8k steps with 4k of burn-in, 3 seeds, sd in brackets). The ratio is |W|² / (η²U_step²/(1 − a²)). The prediction K_a
 uses the engine's `momentum_filter` / `lag_correlation` / `correlation_map`, theory only.
 
@@ -32,7 +32,7 @@ uses the engine's `momentum_filter` / `lag_correlation` / `correlation_map`, the
 
 The scale-invariant gradient (orthogonal to W) gives the same values: Adam 0.9 gives 18.840 (0.003) and Muon 0.95
 gives 22.863 (0.029). The nulls are 1.000 and 0.997. All rows agree within 0.5%. Muon's factor is below the linear
-filter's (14.0 and 32.3 at 0.9 and 0.95) because orthogonalisation shrinks correlations (its correlation map).
+filter's (14.0 and 32.3 at 0.9 and 0.95: 1 + 2 Σ a^d κr^d from `walk.lag_correlation` of the Nesterov filter) because orthogonalisation shrinks correlations (its correlation map).
 
 **Answers.**
 1. *What U and "ratio" meant.* In the claim prose, the Lean statement (`Generated/Schedules.lean`, proved in
@@ -68,8 +68,9 @@ filter's (14.0 and 32.3 at 0.9 and 0.95) because orthogonalisation shrinks corre
 **Open (new): `sde.py` does not describe optimizers that normalise after the momentum filter** (Muon, normalised
 momentum) once 1 − β is scaled. For SGD and Adam the update is linear in the momentum buffer given its normaliser
 (Adam's v comes from raw gradients), so ηU√K is the injected noise √τ and `sde_weight_decay`'s wd = τ − lr is
-consistent. For Muon the normalisation fixes the per-step norm, so the long-run step is ηU√K ~ η/√(1 − β). Under
-the SDE rule 1 − β ∝ τ, this injected noise does not shrink with τ. So the SDE rules (lr and β, not only wd) do not
+consistent. For Muon the normalisation fixes the per-step norm, so the long-run step is ηU√K ~ η/√(1 − β). In
+`sde.py` a normalising update has s ~ σ, so τ = η² and η ∝ √τ; with 1 − β ∝ τ the long-run step is then O(1) and
+does not shrink with τ. So the SDE rules (lr and β, not only wd) do not
 describe these transforms on the batch / duration axes. Width and depth, where β is fixed, are unaffected.
 `tests/test_weight_decay.py::test_sde_weight_decay_is_the_same_principle` checks the exponent arithmetic only, not
 this premise. Next: derive the SDE limit of normalised momentum (the injected noise per unit SDE time with β

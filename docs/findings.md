@@ -39,7 +39,9 @@ before they are relied on.
     regime from it. A metric-weighted B_noise for Adam is an unproved extension.
   - **Weight decay:** one equilibrium-radius principle gives the batch / duration wd and the sphere's no-wd. The
     default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU
-    wd-transfer test (open) validates a prediction, not a constant.
+    wd-transfer test (open) validates a prediction, not a constant. With momentum the equilibrium radius² is
+    K_a = 1 + 2 Σ a^d ρ_d times the per-step reading (≈19× for Adam β1 = 0.9, ≈23× for Muon 0.95; proved, measured
+    within 0.5%); the exponents are unchanged at fixed β (findings 2026-10-06).
   - **The rule model:** a Lean model of the rules is tied to `rules.py` by a differential test. That test covers 20 op
     kinds, about 85k queries. A coverage gate, per primitive and per rule branch (128 arms, reviewed exceptions),
     lists the 14 frontier kinds and 3 activations that are not modelled yet. The pretrained-weight drift from cloud
