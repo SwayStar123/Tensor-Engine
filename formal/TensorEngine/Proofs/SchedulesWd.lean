@@ -96,6 +96,115 @@ theorem part_c : ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E
   · simp [hn]
   · field_simp
 
+/-- A linearly forced contraction `e (t+1) = q e t + h t` with `0 ≤ q < 1` and `h → 0` tends to zero. -/
+lemma tendsto_zero_of_rec (q : ℝ) (hq0 : 0 ≤ q) (hq1 : q < 1) (e h : ℕ → ℝ)
+    (hrec : ∀ t, e (t + 1) = q * e t + h t) (hh : Tendsto h atTop (𝓝 0)) :
+    Tendsto e atTop (𝓝 0) := by
+  rw [Metric.tendsto_atTop] at hh ⊢
+  intro ε hε
+  have hq : 0 < 1 - q := by linarith
+  obtain ⟨N, hN⟩ := hh (ε * (1 - q) / 2) (by positivity)
+  have hbound : ∀ k, |e (N + k)| ≤ q ^ k * |e N| + ε / 2 := by
+    intro k
+    induction k with
+    | zero =>
+      simp only [add_zero, pow_zero, one_mul]
+      linarith
+    | succ k ih =>
+      have hk := hN (N + k) (by omega)
+      rw [Real.dist_eq, sub_zero] at hk
+      have h1 : |e (N + (k + 1))| ≤ q * |e (N + k)| + |h (N + k)| := by
+        rw [show e (N + (k + 1)) = q * e (N + k) + h (N + k) from hrec (N + k)]
+        calc |q * e (N + k) + h (N + k)| ≤ |q * e (N + k)| + |h (N + k)| := abs_add_le _ _
+          _ = q * |e (N + k)| + |h (N + k)| := by rw [abs_mul, abs_of_nonneg hq0]
+      have h2 : q * |e (N + k)| ≤ q * (q ^ k * |e N| + ε / 2) := mul_le_mul_of_nonneg_left ih hq0
+      rw [pow_succ]
+      nlinarith
+  have hpow : Tendsto (fun k : ℕ => q ^ k * |e N|) atTop (𝓝 0) := by
+    simpa using (tendsto_pow_atTop_nhds_zero_of_lt_one hq0 hq1).mul_const |e N|
+  rw [Metric.tendsto_atTop] at hpow
+  obtain ⟨K, hK⟩ := hpow (ε / 2) (by positivity)
+  refine ⟨N + K, fun n hn => ?_⟩
+  obtain ⟨k, rfl⟩ := Nat.exists_eq_add_of_le (show N ≤ n by omega)
+  have hk := hK k (by omega)
+  rw [Real.dist_eq, sub_zero] at hk ⊢
+  rw [abs_of_nonneg (by positivity : 0 ≤ q ^ k * |e N|)] at hk
+  linarith [hbound k]
+
+/-- Closed form of the recursion `W (t+1) = a W t - η u t`. -/
+lemma closed_form {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (a η : ℝ) (W u : ℕ → E)
+    (hW : ∀ t, W (t + 1) = a • W t - η • u t) (t : ℕ) :
+    W t = a ^ t • W 0 - η • ∑ p ∈ Finset.range t, a ^ p • u (t - 1 - p) := by
+  induction t with
+  | zero => simp
+  | succ k ih =>
+    have e1 : a • ∑ p ∈ Finset.range k, a ^ p • u (k - 1 - p) =
+        ∑ p ∈ Finset.range k, a ^ (p + 1) • u (k + 1 - 1 - (p + 1)) := by
+      rw [Finset.smul_sum]
+      refine Finset.sum_congr rfl fun p _ => ?_
+      rw [show k + 1 - 1 - (p + 1) = k - 1 - p by omega, smul_smul, pow_succ']
+    rw [hW k, ih, Finset.sum_range_succ' _ k, smul_sub, smul_comm a η, e1, pow_succ', mul_smul]
+    simp only [pow_zero, one_smul, Nat.add_sub_cancel, Nat.sub_zero, smul_add]
+    abel
+
+/-- The cross term `⟨W t, u t⟩` is the (negated) lagged correlation sum. -/
+lemma inner_W_u {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ) (hW : ∀ t, W (t + 1) = a • W t - η • u t)
+    (hW0 : ∀ j, inner ℝ (W 0) (u j) = 0)
+    (hu : ∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) (t : ℕ) :
+    inner ℝ (W t) (u t) = -(η * U ^ 2 * ∑ p ∈ Finset.range t, a ^ p * ρ (p + 1)) := by
+  have hs : ∑ p ∈ Finset.range t, inner ℝ (a ^ p • u (t - 1 - p)) (u t) =
+      U ^ 2 * ∑ p ∈ Finset.range t, a ^ p * ρ (p + 1) := by
+    rw [Finset.mul_sum]
+    refine Finset.sum_congr rfl fun p hp => ?_
+    have hp := Finset.mem_range.1 hp
+    rw [real_inner_smul_left, hu, show Int.natAbs (((t - 1 - p : ℕ) : ℤ) - t) = p + 1 by omega]
+    ring
+  rw [closed_form a η W u hW t, inner_sub_left, real_inner_smul_left, real_inner_smul_left, hW0, sum_inner, hs]
+  ring
+
+/-- Exact norm of the weights: the initial part plus the Gram sum of the lagged updates. -/
+lemma norm_sq_closed {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ) (hW : ∀ t, W (t + 1) = a • W t - η • u t)
+    (hW0 : ∀ j, inner ℝ (W 0) (u j) = 0)
+    (hu : ∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) (t : ℕ) :
+    ‖W t‖ ^ 2 = a ^ (2 * t) * ‖W 0‖ ^ 2 + η ^ 2 * U ^ 2 *
+      ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t, a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q)) := by
+  have hcross : inner ℝ (a ^ t • W 0) (η • ∑ p ∈ Finset.range t, a ^ p • u (t - 1 - p)) = 0 := by
+    rw [real_inner_smul_left, real_inner_smul_right, inner_sum]
+    simp [real_inner_smul_right, hW0]
+  have hS : ‖∑ p ∈ Finset.range t, a ^ p • u (t - 1 - p)‖ ^ 2 =
+      U ^ 2 * ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t, a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q)) := by
+    rw [← real_inner_self_eq_norm_sq, sum_inner, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun p hp => ?_
+    rw [inner_sum, Finset.mul_sum]
+    refine Finset.sum_congr rfl fun q hq => ?_
+    have hp := Finset.mem_range.1 hp
+    have hq := Finset.mem_range.1 hq
+    rw [real_inner_smul_left, real_inner_smul_right, hu,
+      show Int.natAbs (((t - 1 - p : ℕ) : ℤ) - ((t - 1 - q : ℕ) : ℤ)) = Int.natAbs ((p : ℤ) - q) by omega, pow_add]
+    ring
+  rw [closed_form a η W u hW t, norm_sub_sq_real, hcross, norm_smul, norm_smul, mul_pow, mul_pow, hS,
+    Real.norm_eq_abs, Real.norm_eq_abs, sq_abs, sq_abs, pow_mul]
+  ring
+
+/-- The weight norm obeys a forced contraction whose forcing is the lagged correlation partial sum. -/
+lemma norm_sq_step {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ) (hW : ∀ t, W (t + 1) = a • W t - η • u t)
+    (hW0 : ∀ j, inner ℝ (W 0) (u j) = 0)
+    (hu : ∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) (hρ0 : ρ 0 = 1) (t : ℕ) :
+    ‖W (t + 1)‖ ^ 2 = a ^ 2 * ‖W t‖ ^ 2 +
+      η ^ 2 * U ^ 2 * (1 + 2 * ∑ p ∈ Finset.range t, a ^ (p + 1) * ρ (p + 1)) := by
+  have hu2 : ‖u t‖ ^ 2 = U ^ 2 := by
+    rw [← real_inner_self_eq_norm_sq, hu]
+    simp [hρ0]
+  have hsh : ∑ p ∈ Finset.range t, a ^ (p + 1) * ρ (p + 1) = a * ∑ p ∈ Finset.range t, a ^ p * ρ (p + 1) := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun p _ => by ring
+  rw [hW t, norm_sub_sq_real, real_inner_smul_left, real_inner_smul_right, inner_W_u a η U W u ρ hW hW0 hu,
+    norm_smul, norm_smul, mul_pow, mul_pow, Real.norm_eq_abs, Real.norm_eq_abs, sq_abs, sq_abs, hu2, hsh]
+  ring
+
 theorem part_d :
     (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
         (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
@@ -114,7 +223,29 @@ theorem part_d :
         1 + 2 * κ * a * r / (1 - a * r)) := by
   constructor
   · intro E _ _ a η U W u ρ hW hW0 hu hρ0 hρ ha
-    sorry
+    have hsum : Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) := by
+      refine Summable.of_norm_bounded ((summable_geometric_of_lt_one (abs_nonneg a) ha).mul_left |a|)
+        fun d => ?_
+      rw [norm_mul, norm_pow, Real.norm_eq_abs, Real.norm_eq_abs, pow_succ']
+      exact mul_le_of_le_one_right (by positivity) (hρ _)
+    refine ⟨norm_sq_closed a η U W u ρ hW hW0 hu, hsum, ?_⟩
+    set T := ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1) with hT
+    set L := η ^ 2 * U ^ 2 * (1 + 2 * T) / (1 - a ^ 2) with hL
+    have ha2 : a ^ 2 < 1 := by
+      have := sq_abs a
+      nlinarith [abs_nonneg a]
+    have hden : 1 - a ^ 2 ≠ 0 := (sub_pos.2 ha2).ne'
+    have hTt : Tendsto (fun t => ∑ p ∈ Finset.range t, a ^ (p + 1) * ρ (p + 1)) atTop (𝓝 T) :=
+      hsum.hasSum.tendsto_sum_nat
+    have hh : Tendsto (fun t => 2 * η ^ 2 * U ^ 2 *
+        (∑ p ∈ Finset.range t, a ^ (p + 1) * ρ (p + 1) - T)) atTop (𝓝 0) := by
+      simpa using (hTt.sub_const T).const_mul (2 * η ^ 2 * U ^ 2)
+    have he := tendsto_zero_of_rec (a ^ 2) (sq_nonneg a) ha2 (fun t => ‖W t‖ ^ 2 - L) _
+      (fun t => by
+        rw [norm_sq_step a η U W u ρ hW hW0 hu hρ0 t, hL]
+        field_simp
+        ring) hh
+    simpa using he.add_const L
   · intro a κ r har
     have hgeom : HasSum (fun d : ℕ => (a * r) ^ d) (1 / (1 - a * r)) := by
       simpa [one_div] using hasSum_geometric_of_norm_lt_one har
