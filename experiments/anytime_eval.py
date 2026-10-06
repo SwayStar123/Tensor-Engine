@@ -38,7 +38,6 @@ POWERS = (2.0, 4.0, 8.0, 16.0)
 CENTRE = {2.0: -6.0, 8.0: -7.0}           # log2 cosine peak at 2000 steps to centre the sweep (old tuning)
 
 
-
 def set_alpha(opt, alpha):
     """Override only the post-switch anytime decay exponent."""
     opt.duration_rules = replace(opt.duration_rules, lr=Mono.of(tokens=-alpha))
@@ -90,8 +89,7 @@ def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
     from experiments.geometry_presets import batch
     model, groups = setup(width, depth, seed)
     opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=POWERS)
-    if force_t0 is not None:
-        force_switch(opt, force_t0)
+    force_switch(opt, force_t0)
     rng = np.random.default_rng(seed)
     out = {}
     for t in range(max(checkpoints)):
@@ -110,6 +108,7 @@ def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
 
 
 def cosine(width, depth, seed, steps, log2_peak, floor, split):
+    from experiments.geometry_presets import batch
     model, groups = setup(width, depth, seed)
     ratio = [g["lr"] for g in groups]
     opt = EngineOptimizer(groups)

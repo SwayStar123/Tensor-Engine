@@ -16,14 +16,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import time
 from collections import defaultdict
 
 import numpy as np
 
-from experiments.reporting import bootstrap_optimum, mean_spread, quadratic_optimum, regret
+from experiments.reporting import bootstrap_optimum, drift, mean_spread, quadratic_optimum, regret
 from experiments.anytime_eval import cosine
 
 
@@ -67,17 +66,16 @@ def report(args):
         optimum = quadratic_optimum(means, [means[k] for k in means])
         best, fit, flag = optimum.grid, optimum.fit, optimum.flag
         tests = [t for _, _, t in grid[best]]
-        by_T[(d, T)][w] = (means, best, fit)
+        by_T[(d, T)][w] = (means, best, optimum)
         for s, _, t in grid[best]:
             best_test[(w, d, T, s)] = t
         print(f"  d_model {int(64 * w):5d} depth x{d:g} T {T:6d}: " + "  ".join(f"{k:g}: {v:.4f}" for k, v in sorted(means.items()))
               + f"  | best 2^{best:g} test {mean_spread(tests)}"
-              + (f" fit 2^{fit:.2f}" if fit is not None else f" {flag}") + f" ({len(tests)} seeds)")
+              + (f" fit 2^{fit:.2f}" if fit is not None else "") + (f" {flag}" if flag else "") + f" ({len(tests)} seeds)")
     print("\nWidth transfer (fitted optima; drift in octaves per doubling of width; regret of the smallest width's peak):")
     for (d, T), per in sorted(by_T.items()):
         ws = sorted(per)
-        fits = [(w, per[w][2]) for w in ws if per[w][2] is not None]
-        drift = np.polyfit(np.log2([w for w, _ in fits]), [f for _, f in fits], 1)[0] if len(fits) >= 2 else float("nan")
+        width_drift = drift(ws, [per[w][2] for w in ws])
         seed_grids = {w: {seed: {k: val for k, runs in cells[(w, d, T)].items() for s, val, _ in runs if s == seed}
                           for seed in {s for runs in cells[(w, d, T)].values() for s, _, _ in runs}} for w in ws}
         fit_ci, drift_ci = bootstrap_optimum(seed_grids)
@@ -85,7 +83,7 @@ def report(args):
         k0 = per[ws[0]][1]
         regrets = [f"{int(64 * w)}: {regret({k: runs for k, runs in cells[(w, d, T)].items()}, k0, lambda row: row[1]):+.4f}" if k0 in cells[(w, d, T)] else f"{int(64 * w)}: +nan" for w in ws]
         fits_text = ", ".join(f"{int(64 * w)} [{fit_ci[w][0]:+.2f}, {fit_ci[w][1]:+.2f}]" for w in ws if fit_ci[w])
-        print(f"  depth x{d:g} T {T}: fitted optimum 68% {fits_text or 'n/a'}; drift {drift:+.2f}{uncertainty}  regret " + ", ".join(regrets))
+        print(f"  depth x{d:g} T {T}: fitted optimum 68% {fits_text or 'n/a'}; drift {width_drift if width_drift is not None else float("nan"):+.2f}{uncertainty}  regret " + ", ".join(regrets))
     anytime = load(args.anytime_out)
     if anytime:
         print("\nAnytime (shipped: alpha 1/2, level 1) gap to the tuned cosine-to-0 of the same length, test, r on val:")

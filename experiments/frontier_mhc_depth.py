@@ -50,24 +50,30 @@ import torch.nn.functional as F
 from experiments.frontier_check import DEVICE, text
 from experiments.frontier_transfer import build, engine
 from experiments.models.deepseek import Sublayer
+from tensor_engine.claims.streammix import ATTAINS_ENTRIES, HYPER_STREAM_DEVIATION
 
 ARMS = ("engine", "published")
 
 def rendered_predictions(rules):
     """Predictions composed from the traced replica's rendered depth exponents."""
     exponent = lambda mono: float(mono.get("depth"))
-    alpha = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("hc.alpha_res")))
+    alpha_rule = next(rule for name, rule in rules.items() if name.endswith("hc.alpha_res"))
+    alpha = exponent(alpha_rule.lr)
+    base_res = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("hc.base_res")))
+    depth_sum = float(HYPER_STREAM_DEVIATION.coef(1, "depth"))
+    sinkhorn = ATTAINS_ENTRIES[("sinkhorn", "delta", "sinkhorn_step_derivative", 0, "dx0")].split(":")[0]
+    mixing_attainment = ATTAINS_ENTRIES[("hyper_residual", "delta", "mul_delta", 0, "dx1+factor+gain+gain+x2+x3")].split(":")[0]
     branch = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("body.out.wo_b.weight")))
-    deviation = branch + 0.5                 # hyper_stream_deviation's incoherent depth sum
+    deviation = branch + depth_sum
     mixing = alpha + deviation
     return {
-        "dev0": (deviation, 0.5, "upper_only"), "devt": (deviation, 0.5, "upper_only"),
-        "dB_own": (alpha, 0.0, "exact"), "dB_tot": (alpha, 0.0, "exact"),
-        "mixX_own": (mixing, 0.5, "upper_only"), "mixX_tot": (mixing, 0.5, "upper_only"),
-        "mixdev_own": (mixing, 0.5, "upper_only"), "mixdevt_own": (mixing, 0.5, "upper_only"),
-        "d_br_own": (branch, 0.0, "exact"), "mix_over_br": (mixing - branch, 0.5, "upper_only"),
-        "a_res0": (alpha, 0.0, "exact"), "d_a_res": (alpha, 0.0, "exact"),
-        "d_base_res": (alpha, 0.0, "exact"),
+        "dev0": (deviation, depth_sum, mixing_attainment), "devt": (deviation, depth_sum, mixing_attainment),
+        "dB_own": (alpha, 0.0, sinkhorn), "dB_tot": (alpha, 0.0, sinkhorn),
+        "mixX_own": (mixing, depth_sum, mixing_attainment), "mixX_tot": (mixing, depth_sum, mixing_attainment),
+        "mixdev_own": (mixing, depth_sum, mixing_attainment), "mixdevt_own": (mixing, depth_sum, mixing_attainment),
+        "d_br_own": (branch, 0.0, "exact"), "mix_over_br": (mixing - branch, depth_sum, mixing_attainment),
+        "a_res0": (exponent(alpha_rule.init_std), 0.0, "exact"), "d_a_res": (alpha, 0.0, "exact"),
+        "d_base_res": (base_res, 0.0, "exact"),
     }
 
 QUANTITIES = ("x_rms0", "dev0", "devt", "B0dev", "dB_tot", "dB_own", "mixX_tot", "mixX_own", "mixdev_own",
@@ -302,14 +308,15 @@ def summarize(rows: list[dict], depths: list[int], steps: list[int], predicted) 
             print(f"{'quantity':12s}" + "".join(f"{a:>17s}" for a in AGGREGATES) + "   predicted")
             for q in QUANTITIES:
                 cells = []
-                for agg in AGGREGATES:
-                    s = slopes(rows, arm, step, q, agg, depths)
+                measured = [slopes(rows, arm, step, q, agg, depths) for agg in AGGREGATES]
+                for s in measured:
                     cells.append((f"{s[0]:+7.2f}" if s[2] == 1 else f"{s[0]:+7.2f}+-{s[1]:4.2f}") if s else "      n/a     ")
                 p = predicted.get(q)
-                pred = "" if p is None else f"   [{p[ai]:+.1f}]"
-                measured = [slopes(rows, arm, step, q, agg, depths) for agg in AGGREGATES]
+                pred = "" if p is None else f"   [{p[ai]:+.1f}] {p[2]}"
                 if p and p[2] == "upper_only" and any(value and value[0] < p[ai] - 0.15 for value in measured):
                     pred += " bound not attained"
+                if p and p[2] == "upper_only" and any(value and value[0] > p[ai] + 0.15 for value in measured):
+                    pred += " bound exceeded"
                 print(f"{q:12s}" + "".join(f"{c:>17s}" for c in cells) + pred)
     print("\nvalues (mean over blocks / last block) per depth, seed-averaged")
     for arm in ARMS:

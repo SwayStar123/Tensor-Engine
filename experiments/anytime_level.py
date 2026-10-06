@@ -27,7 +27,6 @@ import os
 import time
 
 import numpy as np
-import torch
 
 from experiments.anytime_eval import evaluate, scale_level, set_alpha, setup, tuned_cosine
 from tensor_engine.torch_model import loss_fn
@@ -59,30 +58,11 @@ def run_arm(width, depth, seed, alpha, level, checkpoints, split):
     return {"t0": opt.t0, "eta0_dog": eta_dog, "checkpoints": rows}
 
 
-
-def check_default_path():
-    """A few CPU steps: alpha=1/2, level=1 must be the shipped path bit-for-bit."""
-    initial = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
-    parameters = [torch.nn.Parameter(initial.clone()) for _ in range(2)]
-    group = {"lr": 1.0, "sphere": True, "per": "matrix", "side": "out", "direction": "adam"}
-    shipped = EngineOptimizer([{**group, "params": [parameters[0]]}], lr_free=True, anytime=True)
-    experiment = EngineOptimizer([{**group, "params": [parameters[1]]}], lr_free=True, anytime=True)
-    set_alpha(experiment, 0.5)
-    for step in range(3):
-        gradient = torch.tensor([[0.2 + step, -0.3], [0.4, 0.1 - step]])
-        for parameter in parameters:
-            parameter.grad = gradient.clone()
-        shipped.step()
-        experiment.step()
-        scale_level(experiment, 1.0)
-        assert torch.equal(*parameters), f"default override diverged at step {step + 1}"
-    print("check passed: alpha 1/2, level 1 is bit-for-bit identical for 3 CPU steps")
-
 def done(path):
     if not os.path.exists(path):
         return set()
     with open(path) as f:
-        return {(d["seed"], d["alpha"], d["level"], d["steps"]) for d in map(json.loads, f)}
+        return {(d["seed"], round(d["alpha"], 4), round(d["level"], 4), d["steps"]) for d in map(json.loads, f)}
 
 
 def main():
@@ -99,7 +79,9 @@ def main():
     ap.add_argument("--check", action="store_true", help="check the default overrides against the shipped CPU path")
     args = ap.parse_args()
     if args.check:
-        check_default_path()
+        from tests.test_experiment_helpers import test_anytime_level_half_level_one_is_shipped_optimizer_bit_for_bit
+        test_anytime_level_half_level_one_is_shipped_optimizer_bit_for_bit()
+        print("check passed: forced switch and 10 post-switch CPU steps are bit-for-bit identical")
         return
     from experiments.geometry_presets import data
     split = data()
@@ -118,7 +100,7 @@ def main():
     for seed in seeds:
         for arm in args.arms.split(","):
             alpha, level = (float(x) for x in arm.split(":"))
-            if (seed, alpha, level, max(checkpoints)) in finished:
+            if (seed, round(alpha, 4), round(level, 4), max(checkpoints)) in finished:
                 continue
             start = time.time()
             out = run_arm(args.width, args.depth, seed, alpha, level, checkpoints, split)

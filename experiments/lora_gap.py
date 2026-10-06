@@ -29,7 +29,6 @@ Records: one json line per (variant, width, depth, seed, steps); resumable.
 from __future__ import annotations
 
 import argparse
-import json
 import math
 import time
 
@@ -55,6 +54,7 @@ def grid(method, lrs, **extra):
     suffix = "_" + "_".join(k.replace("_", "") for k, value in extra.items() if value) if extra else ""
     return [variant(f"{method}_lr{lr:g}{suffix}", method, lr=lr, **extra) for lr in lrs]
 
+
 def frange(lo, hi, step=0.5):
     n = int(round((hi - lo) / step))
     return [lo + i * step for i in range(n + 1)]
@@ -74,6 +74,19 @@ def group_mults():
 
 
 GROUPS = {
+    "followups": [
+        variant("anytime_multB16", "anytime", mult_B=16.0),
+        variant("anytime_multB32", "anytime", mult_B=32.0),
+        variant("anytime_multB8_level2", "anytime", mult_B=8.0, level=2.0),
+        variant("anytime_multB16_level0.5", "anytime", mult_B=16.0, level=0.5),
+        variant("anytime_multB8_t0f500", "anytime", mult_B=8.0, force_t0=500),
+        variant("hyperp_lr-5.5_initA4", "hyperp", lr=-5.5, init_A=4.0),
+        variant("hyperp_lr-5_initA4", "hyperp", lr=-5.0, init_A=4.0),
+        variant("hyperp_lr-4_initA4", "hyperp", lr=-4.0, init_A=4.0),
+        variant("hyperp_lr-5.5_initA8", "hyperp", lr=-5.5, init_A=8.0),
+        variant("hyperp_lr-5_initA8", "hyperp", lr=-5.0, init_A=8.0),
+        variant("hyperp_lr-4.5_initA8", "hyperp", lr=-4.5, init_A=8.0),
+    ],
     "tuned_grid": (grid("sp", frange(-7, -5)) + grid("mup", frange(-5.5, -3.5)) + grid("hyperp", frange(-4.5, -2))
                    + grid("hyperp", frange(-5.5, -3.5), free_A=True)),
     "group_mults": group_mults(),
@@ -138,6 +151,7 @@ def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task
     for g in groups:
         g["lr"] *= lr_mult(spec, g["name"])
 
+
 def build_arm(spec: dict, width: int, depth: int, seed: int, allow_random_base: bool = False) -> xc.Arm:
     task = xc.TASKS["lora"]
     method = spec["method"]
@@ -175,8 +189,7 @@ def build_arm(spec: dict, width: int, depth: int, seed: int, allow_random_base: 
             set_alpha(opt, spec["alpha"])
         arm.info = dict(first_start=opt.first_start, window=opt.window, check_every=opt.check_every,
                         sphere_matrices=len(opt.anchors))       # the detector's schedule (before it is disabled)
-        if spec.get("force_t0") is not None:
-            force_switch(opt, spec["force_t0"])
+        force_switch(opt, spec.get("force_t0"))
     return arm
 
 
@@ -251,7 +264,6 @@ def run_variant(spec: dict, width: int, depth: int, seed: int, steps: int, data=
     arm = build_arm(spec, width, depth, seed, allow_random_base)
     model, opt = arm.model, arm.opt
     anytime = spec["method"] == "anytime"
-    engine_opt = isinstance(opt, EngineOptimizer)
     diag = Diagnostics(model)
     gen = torch.Generator().manual_seed(1000 + seed)
     bs = batch_size or task.batch_size
@@ -261,7 +273,7 @@ def run_variant(spec: dict, width: int, depth: int, seed: int, steps: int, data=
         record.update(arm.info)
     model.train()
     train_loss, interval, curve = [], [], []
-    scaled, eta0_dog = False, None
+    eta0_dog = None
     for t in range(steps):
         arm.schedule(t, steps)
         inputs, target = data.batch(gen, bs)
@@ -280,7 +292,7 @@ def run_variant(spec: dict, width: int, depth: int, seed: int, steps: int, data=
             force_switch(opt, spec.get("force_t0"))
             scaled_eta = scale_level(opt, spec.get("level", 1))
             if scaled_eta is not None:
-                eta0_dog, scaled = scaled_eta, True
+                eta0_dog = scaled_eta
         if (t + 1) % LOG_EVERY == 0 or t + 1 == steps:
             row = {"step": t + 1, "train_loss": float(np.mean(interval)), **diag.snapshot()}
             if getattr(opt, "lr_free", False):

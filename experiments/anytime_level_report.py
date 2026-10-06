@@ -12,8 +12,6 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections import defaultdict
-from fractions import Fraction
 
 import numpy as np
 
@@ -52,6 +50,9 @@ def main():
     ap.add_argument("--cache", default=CACHE)
     args = ap.parse_args()
     rows = load(args.out)
+    for row in rows:
+        row["alpha"] = round(row["alpha"], 4)
+        row["level"] = round(row["level"], 4)
     with open(args.cache, encoding="utf-8") as f:
         cache = json.load(f)
     width, depth = rows[0]["width"], rows[0]["depth"]
@@ -88,7 +89,7 @@ def main():
     print("\nalpha 1/3 minus alpha 1/2 (averaged, test; per-seed values), per level:")
     levels = sorted({a[1] for a in arms})
     for lv in levels:
-        a3, a2 = (float(Fraction(1, 3)), lv), (0.5, lv)
+        a3, a2 = (round(1 / 3, 4), lv), (0.5, lv)
         if a3 not in {a for a in arms} or a2 not in {a for a in arms}:
             continue
         line = []

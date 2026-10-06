@@ -15,7 +15,7 @@ class Optimum:
 
 
 def quadratic_optimum(xs, losses) -> Optimum:
-    """Grid minimum and local quadratic vertex; never silently extrapolate."""
+    """Grid minimum and local vertex, flagging unbracketed edge or extrapolated fits."""
     finite = [(float(x), float(y)) for x, y in zip(xs, losses) if math.isfinite(y)]
     if not finite:
         raise ValueError("no finite validation losses")
@@ -32,7 +32,7 @@ def quadratic_optimum(xs, losses) -> Optimum:
     fit = float(-b / (2 * a))
     if not min(p[0] for p in finite) <= fit <= max(p[0] for p in finite):
         return Optimum(grid, fit, "extrapolated")
-    return Optimum(grid, fit, "")
+    return Optimum(grid, fit, "edge" if i in (0, len(finite) - 1) else "")
 
 
 def select_on_validation(cells, val=lambda x: x["val"]):
@@ -54,12 +54,22 @@ def drift(xs, optima) -> float | None:
 def bootstrap_optimum(seed_grids, draws=1000, rng_seed=0):
     """68% seed-bootstrap intervals for each fitted optimum and their drift.
 
-    ``seed_grids[value][seed][x]`` is a validation loss. Missing or invalid fits are omitted.
+    ``seed_grids[value][seed][x]`` is a validation loss. Flagged fits are omitted,
+    including values flagged in the original seed mean.
+    With three seeds there are few distinct resamples; intervals can be anticonservative.
     """
     values = sorted(seed_grids)
     seeds = sorted(set.intersection(*(set(seed_grids[v]) for v in values)))
     if len(seeds) < 2:
         return {v: None for v in values}, None
+    eligible = {}
+    for v in values:
+        keys = sorted(set.intersection(*(set(seed_grids[v][s]) for s in seeds)))
+        try:
+            original = quadratic_optimum(keys, [np.mean([seed_grids[v][s][k] for s in seeds]) for k in keys])
+            eligible[v] = not original.flag
+        except ValueError:
+            eligible[v] = False
     rng = np.random.default_rng(rng_seed)
     fits = {v: [] for v in values}
     drifts = []
@@ -73,8 +83,10 @@ def bootstrap_optimum(seed_grids, draws=1000, rng_seed=0):
                 o = quadratic_optimum(keys, losses)
             except ValueError:
                 o = Optimum(float("nan"), None, "all diverged")
+            if not eligible[v]:
+                o = Optimum(o.grid, o.fit, "excluded original fit")
             opts.append(o)
-            if o.fit is not None:
+            if o.fit is not None and not o.flag:
                 fits[v].append(o.fit)
         d = drift(values, opts)
         if d is not None:
