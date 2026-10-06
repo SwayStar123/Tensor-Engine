@@ -65,6 +65,24 @@ def test_sqrt_atom_enclosure(arg):
         assert not cc.atom_ok_sqrt(arg, (2 * out[1], 3 * out[1]))
 
 
+@pytest.mark.parametrize("q", [Q(1), Q(7, 3), Q(-123456789, 1000), Q(1, 10 ** 6), Q(9999999, 10 ** 7), Q(10 ** 5)])
+def test_round_out_keeps_six_significant_digits_and_encloses(q):
+    for up in (False, True):
+        r = cc._round_out(q, up)
+        assert (r >= q) == up or r == q
+        assert abs(r - q) <= abs(q) * Q(1, 10 ** (cc.SIGNIFICANT - 1))
+    assert cc._decimal_exponent(Q(10) ** 5) == 5 and cc._decimal_exponent(Q(99999, 10 ** 6)) == -2
+
+
+@pytest.mark.parametrize("exponent", [-5000, -1001, 1001, 5000])
+def test_round_out_beyond_the_float_range(exponent):
+    """|q| = 10^+-1000 and beyond overflows / underflows math.log10 on a Fraction; the exact exponent does not."""
+    for q in (Q(10) ** exponent, Q(3, 2) * Q(10) ** exponent, -Q(7, 3) * Q(10) ** exponent):
+        assert cc._decimal_exponent(q) == exponent
+        lo, hi = cc._round_out(q, up=False), cc._round_out(q, up=True)
+        assert lo <= q <= hi and hi - lo <= abs(q) * Q(1, 10 ** (cc.SIGNIFICANT - 1))
+
+
 def test_inverse_of_an_interval_containing_zero_fails():
     box = {"a": (Q(-1), Q(1)), "b": (Q(1), Q(2))}
     assert cc.interval(("inv", ("theta", "a")), box) is None
@@ -273,7 +291,8 @@ def test_readout_atoms_by_case():
         t = _target(name, "sigma[W_out]")
         text = repr(t.entries[0].expr)
         assert f"('gauss', '{moment}'" in text and "('cdf'" not in text and "('arctan'" not in text
-        assert "monotone_shift_taylor" in t.assumptions and "elementary_sup_bounds" in t.assumptions and not t.exact
+        assert "monotone_shift_taylor" in t.assumptions and not t.exact
+        assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     for name in ("MlpSgd", "MlpAdam", "MlpMuon"):
         text = (cc.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8")
         assert (".atom .arctan" in text) == (name == "MlpSgd") and (".atom (.cdf 30)" in text) == (name != "MlpSgd")
@@ -287,7 +306,8 @@ def test_readout_through_a_non_monotone_activation_is_certified_for_a_small_base
     from tools.coefficient_certificates import BOX_OVERRIDES
     t = _target(name, "sigma[W_out]")
     assert t.certified and t.step == 1 and not t.exact
-    assert {"smooth_shift_taylor", "elementary_sup_bounds", "init_independence"} <= set(t.assumptions)
+    assert {"smooth_shift_taylor", "init_independence"} <= set(t.assumptions)
+    assert "elementary_sup_bounds" not in t.assumptions and "activation_derivative_sups" in t.cites
     assert len(t.entries) >= 2 and all(lo > 0 for lo, hi in t.intervals)
     assert ("adam_step_lower" in t.cites) == (name == "MlpGeluAdam") and "smooth_shift_lower" in t.cites
     assert _cert(name)[3].box["eta"] == (Q(1, 10 ** 4), Q(1, 4)) and BOX_OVERRIDES[name]["eta"][1] == Q(1, 4)
@@ -468,10 +488,17 @@ FUNCTIONS = {"tanh": np.tanh, "sigmoid": lambda x: 1 / (1 + np.exp(-x)), "silu":
 
 @pytest.mark.parametrize("fn", list(FUNCTIONS))
 def test_elementary_suprema_of_the_derivatives(fn):
-    """`elementary_sup_bounds`: sup |F'| and sup |F''| of every activation the readout derivations use, on a grid."""
+    """`activation_derivative_sups` (proved in Lean, Proofs/Coefficients/ActSups.lean): the claim's constants are what the
+    certificates use, and on a grid they bound sup |F'| and sup |F''| of every activation the readout derivations use from
+    above (a numerical sanity check of the statement, not the proof) within a factor 1.6 of the true suprema (a looser
+    constant would weaken the certificates' E|F'| >= E F'^2 / sup |F'| and the Taylor remainder)."""
+    sups = coefficients.ACTIVATION_DERIVATIVE_SUPS
+    assert cc.SUP_DERIVATIVE[fn] == sups.value(f"{fn}_sup1") and cc.TAYLOR_OR_SUP[fn] == sups.value(f"{fn}_sup2")
+    assert cc.SUP_PROVED[fn] == "activation_derivative_sups"
     x = np.linspace(-40, 40, 400001)
-    assert np.abs(FIRST_DERIVATIVES[fn](x)).max() <= float(cc.SUP_DERIVATIVE[fn])
-    assert np.abs(SECOND_DERIVATIVES[fn](x)).max() <= float(cc.TAYLOR_OR_SUP[fn])
+    first, second = np.abs(FIRST_DERIVATIVES[fn](x)).max(), np.abs(SECOND_DERIVATIVES[fn](x)).max()
+    assert first <= float(cc.SUP_DERIVATIVE[fn]) < 1.6 * first
+    assert second <= float(cc.TAYLOR_OR_SUP[fn]) < 1.6 * second
 
 
 @pytest.mark.parametrize("fn", ["tanh", "sigmoid", "silu", "gelu"])

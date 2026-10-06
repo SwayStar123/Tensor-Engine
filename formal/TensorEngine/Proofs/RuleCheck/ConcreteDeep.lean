@@ -51,10 +51,10 @@ def NormLower (A : Finset String) (r : String → ℝ) (qy : ChangeQ) (σ : Exp)
 /-! ### node hypotheses -/
 
 theorem nodeHyp_stream {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {s : String}
-    {q : Nat → ChangeQ} {qy : ChangeQ} (hk : op.kind = "stream") (hc : StreamClaims A r (q i) qy) :
+    {q : Nat → ChangeQ} {qy : ChangeQ} (hk : op.kind = "stream") (hc : StreamClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, some s⟩ [q i] qy := by
   obtain ⟨qv, K, hF, hv, ⟨nS, nL, nP, nyP⟩, hzero, hprop⟩ := hc
-  exact ⟨FwdHyp.stream hk hF, qv, K, DeltaHyp.stream hk hv, nS, nL, nP, nyP, hzero, hprop⟩
+  exact ⟨FwdHyp.prim (FwdHypPrim.stream hk hF) hng, qv, K, DeltaHyp.stream hk hv, nS, nL, nP, nyP, hzero, hprop⟩
 
 theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d : Exp} {ods : Fin 3 → List Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual") (hn : op.normalized = false)
@@ -63,16 +63,16 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
     (hc : ResidualClaims A r (q i) (q j) qz k d ods) :
     NodeHyp A r ⟨op, [i, j], none, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, L, D, Kv, K, hkk, hL, hD, ⟨nkk, nx, nb, nch⟩, hF, hv, ⟨nS, nL, nP, nzP⟩, hzero, hprop⟩ := hc
-  exact ⟨FwdHyp.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ hF, qv, K,
+  exact ⟨FwdHyp.prim (FwdHypPrim.residual hk hn hu hf hd hkk hL ⟨nx, nb, nkk⟩ hF) rfl, qv, K,
     DeltaHyp.residual hk hn hf hd hsg hkk hD ⟨nkk, nch⟩ Kv hv, nS, nL, nP, nzP, hzero, hprop⟩
 
 /-- A bounded activation (tanh, SiLU, GELU): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ, in the shape of
     `ReluClaims`. -/
 theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu")
-    (hc : ReluClaims A r (q i) qy) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
+    (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxS, nxL, nxP⟩, ⟨nyS, nyL, nyP⟩, hF, hS, hL, hP⟩ := hc
-  refine ⟨FwdHyp.actBounded hk hf nx K hF, ?_, nyS, nyL, nyP⟩
+  refine ⟨FwdHyp.prim (FwdHypPrim.actBounded hk hf nx K hF) hng, ?_, nyS, nyL, nyP⟩
   refine DeltaHyp.act hk (fun c => ?_) K (fun c N hN => ?_)
   · match c with
     | 0 => exact nxS
@@ -84,8 +84,8 @@ theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx
     | 2 => exact hP N hN
 
 theorem lowerOK_of_kind {op : OpInfo} {p : Option ParamScales} {xs : List Exp} (h1 : (op.kind == "add") = false)
-    (h2 : (op.kind == "bias") = false) : lowerOK op p xs = true := by
-  simp [lowerOK, h1, h2]
+    (h2 : (op.kind == "bias") = false) (h3 : pretrainedShape p = false) : lowerOK op p xs = true := by
+  simp [lowerOK, lowerOKPrim, h1, h2, h3]
 
 /-! ### the deep transformer -/
 
@@ -136,7 +136,8 @@ theorem Deep.hsg18 : ∀ c, sumGains (Deep.depth 1) (chHow (Deep.ops[18]'(by dec
   | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
 theorem Deep.kinds : ∀ k (hk : k < Deep.ops.length),
-    ((Deep.ops[k]).op.kind == "add") = false ∧ ((Deep.ops[k]).op.kind == "bias") = false := by
+    ((Deep.ops[k]).op.kind == "add") = false ∧ ((Deep.ops[k]).op.kind == "bias") = false ∧
+      pretrainedShape (Deep.ops[k]).p = false := by
   decide +kernel
 
 /-- **The engine's derived scales are upper bounds for the derived deep pre-norm transformer** (Adam,
@@ -248,7 +249,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
     | 20, _ => simp [Deep.lowerSet] at hP
     | n + 21, h => exact absurd h (by omega)
   · -- no op of the deep transformer is an add or a bias: the dominance checks are vacuous
-    exact lowerOK_of_kind (Deep.kinds j hj).1 (Deep.kinds j hj).2
+    exact lowerOK_of_kind (Deep.kinds j hj).1 (Deep.kinds j hj).2.1 (Deep.kinds j hj).2.2
   · -- the upper claims, op by op, with the model's side conditions computed
     rw [hlen] at hj
     match j, hj with

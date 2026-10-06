@@ -31,7 +31,7 @@ theorem dropout_ratio_nonneg {q : ℝ} (h0 : 0 < q) (h1 : q ≤ 1) : 0 ≤ (1 - 
     mean square of the model's scale. Then the output's second moment E[(m x / q)²] has the scale the model computes. -/
 theorem forward_dropout_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "dropout") (x ρ : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some ρ) (s : Effects)
-    (ts : List Exp) (s' : Effects) (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (ts : List Exp) (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (q : ℝ → ℝ) (m xv : ∀ N, Ω N → ℝ) (hq0 : ∀ N, 0 < q N) (hq1 : ∀ N, q N ≤ 1)
     (hm : ∀ N, Measurable (m N)) (hxm : ∀ N, Measurable (xv N)) (hx2 : ∀ N, MemLp (xv N) 2)

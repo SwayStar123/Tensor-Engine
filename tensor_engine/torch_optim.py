@@ -12,6 +12,11 @@ vectors, columns). nGPT normalises the vectors along the model (residual stream)
 the fan-in of W_q / W_up / the head but the fan-out of W_o / W_down / the input embedding.
 `update_config` gives these from the engine descriptor (the side from the graph's structure,
 `torch_bridge.stream_sides`).
+
+``weight_decay`` (default 0): the engine's coupled decay (`calculus.Optimizer.weight_decay`: the step includes
+-lr * wd * theta), applied as ``theta <- theta (1 - lr wd)`` before the direction's step, as torch.optim.AdamW does and
+`codegen` renders it. A sphere group takes none (its radius replaces decay, `calculus.Assignment.weight_decay`): a
+nonzero value raises.
 """
 from __future__ import annotations
 
@@ -25,7 +30,8 @@ from .claims import CONFINEMENT_NULL_SPREAD
 from .calculus import Optimizer, group_transform, with_settings
 from .newton_schulz import orthogonalise  # noqa: F401  (re-exported)
 from .torch_precond import TransformGroups
-from .sampled_map import map_error, null_correlation_map
+from .sampled_map import SampledMap, map_error, null_correlation_map
+from .sde import anytime, schedule
 from .walk import (confinement_floor, confinement_schedule, filter_walk, first_window_start, lag_correlation,
                    momentum_filter, sphere_dim, window_null)
 from .walk import noise_walk as derived_walk
@@ -103,7 +109,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
       random walk reads as confined at real angles (audit). Measured onset: steps ~100-250, varying
       with width, batch and task (findings).
     * From then (step t0, angle eta0) the engine's duration rules rendered anytime (`sde.anytime`):
-      eta = eta0 (t / t0)^-1/2.
+      eta = eta0 (t / t0)^-1/2; free-group weight decay follows the rule too.
+      Before the switch, weight decay stays at its configured value (no duration factor).
     * Polynomial averages of the parameters (weights ~ t^r; the window, ~t / (r + 1), grows with t),
       renormalised to each sphere; evaluate inside `use_average(r)`. ``average_power``: one r or a
       tuple of them (kept in parallel, e.g. to choose r on held-out data); the first is the default.
@@ -113,6 +120,14 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     ``score_clip``: a `score_clip.ScoreClip` (QK-Clip) applied after every step, from the score maxima the step's
     training forward recorded.
+
+    `state_dict` / `load_state_dict` carry the lr-free algorithm too (step count, DoG's furthest angle, the anytime
+    switch, the windows' snapshots and angles, the init anchors and the averages keyed by parameter index, plus
+    init anchors and the averages keyed by parameter index). A resumed run continues exactly given identical
+    parameters and gradients under the same deterministic execution conditions. Sampled null maps are deterministic
+    prefixes derived from their identity and requested precision, so they need no checkpoint state.
+    Use the same parameter layout and sphere geometry. Loading checks the groups' engine ratios, betas, transform,
+    momentum, ``window``, ``check_every``, ``average_power`` and ``measure_every``: a mismatch raises.
     """
 
     def __init__(self, groups, betas=(0.9, 0.99), momentum=0.95, eps=1e-12, lr_free: bool = False,
@@ -120,11 +135,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                  window: int | None = None, check_every: int | None = None, score_clip=None):
         self.score_clip = score_clip
         defaults = dict(betas=betas, momentum=momentum, eps=eps, sphere=False,
-                        per="matrix", step="normalized", out_ndim=1, side="in")
+                        per="matrix", step="normalized", out_ndim=1, side="in", weight_decay=0.0)
         super().__init__(groups, defaults)
         self.lr_free = lr_free
         if lr_free:
             self.ratios = [g["lr"] for g in self.param_groups]
+            self.weight_decays = [g["weight_decay"] for g in self.param_groups]
             self.anchors = [(p, p.detach().clone()) for g in self.param_groups if g["sphere"] for p in g["params"]]
             if not self.anchors:
                 raise ValueError("lr_free measures angles on sphere parameters; the optimizer has none")
@@ -167,7 +183,7 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
                     if key not in walks:
                         walks[key] = derived_walk(*key[:2], config, (self.calibration,),
                                                   betas=g["betas"])[self.calibration]
-                    self.walk_window.append(walks[key])
+                    self.walk_window.append(walks[key])   # read by diagnostics (behaviour dump, experiments)
                     kappa, r = lag_correlation(*momentum_filter(g["transform"], g["betas"]))
                     self.walk_filters.append((walks[key] / filter_walk(self.calibration, kappa, r), kappa, r))
             # the anytime confinement test's exact null (`walk.window_null`), per sphere matrix: its step's
@@ -191,7 +207,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if anytime:
             if not lr_free:
                 raise ValueError("anytime needs lr_free")
-            from .sde import schedule
             self.duration_rules = schedule(normalises_gradient=True)
             powers = tuple(average_power) if isinstance(average_power, (tuple, list)) else (average_power,)
             self.average_powers = powers
@@ -200,7 +215,6 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             self.snapshots: deque = deque(maxlen=window // check_every + 1)
             self.snapshots.append((0, [q.clone() for _, q in self.anchors]))        # the init: a window may start there
             self.params = [p for g in self.param_groups for p in g["params"]]
-            self.on_sphere = {id(p) for g in self.param_groups if g["sphere"] for p in g["params"]}
             self.averages = {r: [p.detach().clone() for p in self.params] for r in powers}
 
     def add_param_group(self, group: dict) -> None:
@@ -215,13 +229,116 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if not group["transform"].executable:
             raise ValueError(f"param group {group.get('name', '')!r}: no torch execution for transform "
                              f"{group['transform']}")
+        self._validate_decay(group)
+
+    @staticmethod
+    def _validate_decay(group):
+        if group["sphere"] and group["weight_decay"]:
+            raise ValueError(f"param group {group.get('name', '')!r}: weight_decay {group['weight_decay']} on a sphere; "
+                             "its radius replaces decay, so it must be 0")
+
+    def _lr_free_config(self) -> dict:
+        """What a saved lr-free state must have been built with to be loaded here."""
+        config = {"ratios": list(self.ratios), "measure_every": self.measure_every, "anytime": self.anytime,
+                  "groups": [{"betas": tuple(g["betas"]), "transform": repr(g["transform"]),
+                              "per": g["per"], "side": g["side"], "out_ndim": g["out_ndim"],
+                              "eps": g["eps"], "sphere": g["sphere"], "step": g["step"],
+                              "shapes": [tuple(p.shape) for p in g["params"]]}
+                             for g in self.param_groups]}
+        if self.anytime:
+            config |= {"window": self.window, "check_every": self.check_every, "average_powers": list(self.average_powers)}
+        return config
+
+    def _parameter_indices(self):
+        flat = [p for g in self.param_groups for p in g["params"]]
+        index = {id(p): i for i, p in enumerate(flat)}
+        return flat, [index[id(p)] for p, _ in self.anchors]
+
+    def state_dict(self) -> dict:
+        """The parameters' state and groups (torch's), plus ``lr_free``: the algorithm's state as plain data, with
+        tensors keyed by parameter index for parameter bookkeeping."""
+        state = super().state_dict()
+        if not self.lr_free:
+            return state
+        _, on_sphere = self._parameter_indices()
+        saved = {"config": self._lr_free_config(), "t": self.t, "r_max": self.r_max,
+                 "anchors": dict(zip(on_sphere, (q for _, q in self.anchors))),
+                 "weight_decays": list(self.weight_decays)}
+        if self.anytime:
+            saved |= {"t0": self.t0, "eta0": self.eta0, "etas": list(self.etas),
+                      "checks": [list(check) for check in self.checks],
+                      "snapshots": [[t, dict(zip(on_sphere, tensors))] for t, tensors in self.snapshots],
+                      # the averages are updated in place; the anchors and snapshots are only ever replaced
+                      "averages": [dict(enumerate(a.clone() for a in self.averages[r])) for r in self.average_powers]}
+        state["lr_free"] = saved
+        return state
+
+    def load_state_dict(self, state_dict: dict) -> None:
+        """Restore `state_dict`, including the lr-free algorithm. The optimizer must have been built like the saved one
+        (`_lr_free_config`); nothing is loaded otherwise."""
+        saved = state_dict.get("lr_free")
+        if self.lr_free != (saved is not None):
+            raise ValueError(f"the saved state is {'' if saved else 'not '}lr_free, this optimizer is "
+                             f"{'' if self.lr_free else 'not '}lr_free")
+        if saved is not None and saved.get("config") != self._lr_free_config():
+            raise ValueError(f"the saved lr-free state was built with {saved.get('config')}, this optimizer with "
+                             f"{self._lr_free_config()}")
+        for group in state_dict["param_groups"]:
+            self._validate_decay(group)
+        if saved is not None:
+            flat, sphere = self._parameter_indices()
+            required = {"t", "r_max", "anchors", "weight_decays"}
+            if self.anytime:
+                required |= {"t0", "eta0", "etas", "checks", "snapshots", "averages"}
+            missing = required - saved.keys()
+            if missing:
+                raise ValueError(f"saved lr-free state is missing {sorted(missing)}")
+            if set(saved["anchors"]) != set(sphere):
+                raise ValueError("saved lr-free anchors do not match the sphere parameters")
+            if len(saved["weight_decays"]) != len(self.param_groups):
+                raise ValueError("saved lr-free weight_decays do not match the parameter groups")
+            if self.anytime and len(saved["averages"]) != len(self.average_powers):
+                raise ValueError("saved lr-free averages do not match average_power")
+
+            def validate_tensors(label, tensors, indices):
+                if not isinstance(tensors, dict) or set(tensors) != set(indices):
+                    raise ValueError(f"saved lr-free {label} do not match the parameters")
+                for index in indices:
+                    if not isinstance(tensors[index], torch.Tensor) or tuple(tensors[index].shape) != tuple(flat[index].shape):
+                        raise ValueError(f"saved lr-free {label} parameter {index} has the wrong shape")
+
+            validate_tensors("anchors", saved["anchors"], sphere)
+            if self.anytime:
+                for snapshot in saved["snapshots"]:
+                    if not isinstance(snapshot, (list, tuple)) or len(snapshot) != 2:
+                        raise ValueError("saved lr-free snapshot is malformed")
+                    validate_tensors("snapshot", snapshot[1], sphere)
+                for average in saved["averages"]:
+                    validate_tensors("average", average, range(len(flat)))
+        super().load_state_dict(state_dict)
+        self.__dict__.pop("_confinement_view_cache", None)
+        if saved is None:
+            return
+        flat, sphere = self._parameter_indices()
+        self.weight_decays = list(saved["weight_decays"])
+
+        def own(tensors: dict, indices) -> list[torch.Tensor]:
+            return [tensors[i].to(flat[i], copy=True) for i in indices]
+
+        self.t, self.r_max = saved["t"], saved["r_max"]
+        self.anchors = [(flat[i], q) for i, q in zip(sphere, own(saved["anchors"], sphere))]
+        if self.anytime:
+            self.t0, self.eta0, self.etas = saved["t0"], saved["eta0"], list(saved["etas"])
+            self.checks = [tuple(check) for check in saved["checks"]]
+            self.snapshots = deque(((t, own(tensors, sphere)) for t, tensors in saved["snapshots"]),
+                                   maxlen=self.snapshots.maxlen)
+            self.averages = {r: own(a, range(len(flat))) for r, a in zip(self.average_powers, saved["averages"])}
 
     @property
     def angle(self) -> float:
         """The step angle the next step will take (lr_free): the DoG estimate, or, once the anytime noise regime has
         started, the decaying angle."""
         if self.anytime and self.t0 is not None:
-            from .sde import anytime
             return self.eta0 * anytime(self.duration_rules, self.t + 1, self.t0)["lr"]
         return self.r_max / self.walk(self.t + 1)
 
@@ -241,9 +358,14 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
     def step(self):
         if not self.lr_free:
             return self._step()
-        eta = self.angle
-        for group, ratio in zip(self.param_groups, self.ratios):
+        rule = anytime(self.duration_rules, self.t + 1, self.t0) if self.anytime and self.t0 is not None else None
+        eta = self.eta0 * rule["lr"] if rule is not None else self.r_max / self.walk(self.t + 1)
+        decay_factor = 1.0
+        if self.anytime and self.t0 is not None:
+            decay_factor = rule["weight_decay"]
+        for group, ratio, decay in zip(self.param_groups, self.ratios, self.weight_decays):
             group["lr"] = ratio * eta
+            group["weight_decay"] = decay * decay_factor
         self._step()
         self.t += 1
         if self.anytime:
@@ -253,12 +375,12 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
 
     @torch.no_grad()
     def _anytime_update(self, eta: float) -> None:
+        pairs = [(g, p) for g in self.param_groups for p in g["params"]]
         for r, average in self.averages.items():
             c = (r + 1) / (self.t + r)
-            for a, p in zip(average, self.params):
+            for (group, p), a in zip(pairs, average):
                 a.mul_(1 - c).add_(p.detach(), alpha=c)
-                if id(p) in self.on_sphere:               # extrinsic mean: back to the radius
-                    a.mul_(p.norm() / a.norm().clamp_min(1e-30))
+                self._retract_like(group, p, a)       # extrinsic mean: back to the sphere the step keeps p on
         if self.t0 is not None:
             return
         self.etas.append(eta)
@@ -283,42 +405,60 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         ``window`` steps on pure noise, at the executed step angles (ratio x eta_s for every step so far):
         `walk.window_null`, the exact walk on its sphere (beyond the arccos(exp(-Theta^2 / 2)) bending).
 
-        A correlation map measured by sampling (`walk.SampledMap`) is refined until its standard error
+        A correlation map measured by sampling (`sampled_map.SampledMap`) is refined until its standard error
         can move the statistic by at most 0.1 null sd: the bound is each matrix's map sensitivity
-        (`walk.sphere_walk_null`) times its weight, summed over the matrices sharing the map."""
-        for _ in range(3):
-            null = self._window_nulls()
-            weights = [1 / rel_var for _, rel_var, _ in null]
-            total = sum(weights)
-            sd = math.sqrt(1 / total)
-            impact: dict = {}
-            for (_, shape, *_), w, (_, _, sensitivity) in zip(self.null_models, weights, null):
-                impact[shape] = impact.get(shape, 0.0) + w / total * sensitivity
-            coarse = [(f, 0.1 * sd / s) for f, s in ((null_correlation_map(*shape, device=self.null_device), s)
-                                                     for shape, s in impact.items())
-                      if hasattr(f, "refine") and f.standard_error * s > 0.1 * sd]
-            if not coarse:
-                break
-            for f, error in coarse:
-                f.refine(error)
+        (`walk.sphere_walk_null`) times its weight, summed over the matrices sharing the map.
+        Shared samples may be drawn, but every calculation reads a deterministic precision-specific prefix;
+        calling this diagnostic therefore cannot change another consumer's statistics."""
+        _, null = self._confinement_views()
         return [(mean, rel_var) for mean, rel_var, _ in null]
 
     def confinement_floor(self) -> float:
         """The null's own accuracy as a relative error of the statistic (`walk.confinement_floor`): each matrix's map
         error (the early-step model's remainder, a measured map's interpolation error) times its map sensitivity,
         with the statistic's inverse-variance weights. The threshold is 3 sqrt(sd^2 + floor^2): it does not tighten
-        below what the null can resolve."""
-        null = self._window_nulls()
-        errors = [map_error(null_correlation_map(*shape, device=self.null_device)) for _, shape, *_ in self.null_models]
+        below what the null can resolve. It uses the same deterministic views as ``confinement_null`` and has no
+        effect on later statistics."""
+        views, null = self._confinement_views()
+        errors = [map_error(views.get(shape, null_correlation_map(*shape, device=self.null_device)))
+                  for _, shape, *_ in self.null_models]
         return confinement_floor([1 / rel_var for _, rel_var, _ in null], [s for _, _, s in null], errors)
 
-    def _window_nulls(self) -> list[tuple[float, float, float]]:
+    def _confinement_views(self):
+        cached = getattr(self, "_confinement_view_cache", None)
+        if cached is not None and cached[0] == self.t:
+            return cached[1]
+        views = {}
+        for _ in range(3):
+            null = self._window_nulls(views)
+            weights = [1 / rel_var for _, rel_var, _ in null]
+            total, sd = sum(weights), math.sqrt(1 / sum(weights))
+            impact = {}
+            for (_, shape, *_), weight, (_, _, sensitivity) in zip(self.null_models, weights, null):
+                impact[shape] = impact.get(shape, 0.0) + weight / total * sensitivity
+            changed = False
+            for shape, sensitivity in impact.items():
+                source = null_correlation_map(*shape, device=self.null_device)
+                if isinstance(source, SampledMap):
+                    view = source.refine(0.1 * sd / sensitivity)
+                    changed |= views.get(shape) is None or len(views[shape].values) != len(view.values)
+                    views[shape] = view
+            if not changed:
+                break
+        result = views, self._window_nulls(views)
+        self._confinement_view_cache = (self.t, result)
+        return result
+
+    def _window_nulls(self, views=None) -> list[tuple[float, float, float]]:
         cache, out = {}, []
+        views = {} if views is None else views
         for key in self.null_models:
             if key not in cache:
                 filt, shape, dim, numel, ratio = key
                 angles = [ratio * e for e in self.etas]
                 f = null_correlation_map(*shape, device=self.null_device)
+                if isinstance(f, SampledMap):
+                    f = views.get(shape, f.refine(math.inf))
                 cache[key] = window_null(filt, f, angles, self.window, dim, numel)
             out.append(cache[key])
         return out
@@ -345,6 +485,15 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
         if group["sphere"]:
             m.mul_(state["radius"] / self._norms(m, group["per"], group["side"]).clamp_min(1e-12))
 
+    def _retract_like(self, group, p: torch.Tensor, x: torch.Tensor) -> None:
+        """Retract ``x`` (shaped like parameter p, e.g. its average) onto p's sphere: the matrix, each row or each
+        column back to the radius the step keeps it at (`_retract`). A parameter that never stepped has no radius and
+        is still at its init, which is already on its sphere. (lr_free, the only user, takes no stacks of sphere
+        matrices, so p is one matrix.)"""
+        state = self.state.get(p)
+        if group["sphere"] and state:
+            self._retract(x.view(self._members(group, p)[1], -1), group, state)
+
     @staticmethod
     def _members(group, p) -> tuple[int, int]:
         """(members, rows) of a parameter as the optimizer sees it: its ``group_ndim`` leading dims stack independent
@@ -361,6 +510,8 @@ class EngineOptimizer(TransformGroups, torch.optim.Optimizer):
             for p in group["params"]:
                 if p.grad is None:
                     continue
+                if group["weight_decay"]:
+                    p.mul_(1 - group["lr"] * group["weight_decay"])
                 members, rows = self._members(group, p)
                 if group.get("group_ndim", 0) == 0:
                     self._step_matrix(group, p.view(rows, -1), p.grad, self.state[p])

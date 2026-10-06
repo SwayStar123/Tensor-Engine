@@ -22,7 +22,7 @@ have landed on master; their brief says so.
   - Shared registries such as `tensor_engine/claims/__init__.py` (area list) and `formal/TensorEngine.lean` (root
     imports) are append-only: add your lines and touch nothing else.
   - Regenerate generated files with the generator commands; never hand-edit them.
-- **Don't edit `docs/findings.md`, `docs/todo.md` or `docs/formalization.md`.** Write `docs/drafts/Tn.md`
+- **Don't edit `docs/findings.md`, `docs/findings_log.md`, `docs/todo.md` or `docs/formalization.md`.** Write `docs/drafts/Tn.md`
   instead, with three sections: a findings entry, todo changes, and formalization-checklist changes. The main
   session folds it in.
 - **Lean on Linux:**

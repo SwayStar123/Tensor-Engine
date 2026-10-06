@@ -9,9 +9,9 @@ Exponents throughout: multiplier alpha, init std (sigma - alpha), learning rate.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from .calculus import Optimizer
+from .calculus import DecayRadius, Optimizer
 from .exponents import ONE, Mono
 from .sde import TrainingScale, schedule
 from .solve import Derivation, ParamResult
@@ -54,14 +54,21 @@ class Rule:
     eps: Mono | None
     weight_decay: Mono | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
     one_minus_beta: Mono | None = ONE   # for momentum and second-moment EMAs (None: frozen)
+    # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
+    # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
+    plain_step: bool = field(kw_only=True)
 
 
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
-                 training: TrainingScale | None = None) -> dict[str, Rule]:
+                 training: TrainingScale | None = None,
+                 decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
     """Hyperparameter exponents per parameter.
 
-    Weight decay keeps the per-step decay lr * wd invariant across width and depth (so wd
-    scales inversely to the lr). With ``training``, batch-size and duration factors from the
+    Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
+    `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
+    step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
+    carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
+    Experiments validate a prediction, never choose a constant. With ``training``, batch-size and duration factors from the
     SDE-matching principle (sde.py) multiply lr, eps, weight decay and 1 - beta.
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
@@ -75,15 +82,18 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
         shape = " x ".join(dim.name for dim in r.param.shape)
         init = None if r.sigma is None else r.sigma - alpha
         if not r.param.trainable:
-            rules[name] = Rule(name, shape, alpha, init, None, None, None, None)
+            rules[name] = Rule(name, shape, alpha, init, None, None, None, None, plain_step=False)
             continue
         lr, eps = optimizer.lr(r, alpha), optimizer.eps(r, alpha)
-        wd, beta = optimizer.weight_decay(r, lr), ONE
+        wd, beta = optimizer.weight_decay(r, lr, DecayRadius(decay_radius).value), ONE
         if extra:
             lr, beta = lr + extra.lr, extra.one_minus_beta
             wd = None if wd is None else wd + extra.weight_decay
             eps = None if eps is None else eps + extra.eps
-        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta)
+        transform = optimizer.transform_for(r.param, r.geometry)
+        plain = (optimizer.manifold_for(r.param, r.geometry) is None
+                 and transform.executable and transform.entrywise)
+        rules[name] = Rule(name, shape, alpha, init, lr, eps, wd, beta, plain_step=plain)
     return rules
 
 

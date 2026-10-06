@@ -1,5 +1,10 @@
 # Formalization checklist
 
+What each area verifies in the engine, and through which bridge (claims → rule, rule model, ops, TP, cited, research), is
+in the generated [`formalization_map.md`](formalization_map.md) (2026-10-04: single-source 7% of the hand-written lines,
+rule model 27% by a sampled differential test, engine-related 33%, research 34%). This file says what is proved; the map
+says what the proofs are for.
+
 Goal: what the engine implements is what is formally verified. Mechanism (CLAUDE.md, "Reference
 material"):
 - `tensor_engine/claims/` is the single source, one module per area (sums, linear, norm, attention,
@@ -230,6 +235,16 @@ Statement review (what each says; what it does not):
   probability ≤ exp(−4.5 D_eff/D) per check (e^−4.5 ≈ 0.011 for equal variances), D_eff the executed statistic's
   participation ratio (HyperP D_eff/D ≈ 0.82–0.86); Chebyshev upper tail for misses. These assume an unbiased reference;
   the measured −0.44% calibration bias dominates (engine finding 4)
+- [x] gradient noise scale (2026-10-04, PR #3; `Proofs/SchedulesNoise.lean`): `gradient_noise_scale_identity_holds` (one
+  minibatch SGD step on a quadratic: the exact expected change, the unique minimiser ε* = ε_max/(1 + B_noise/B) and its
+  minimum, the steps / examples hyperbola with its limits) and `gradient_noise_scale_scaling_holds` (the denominator
+  within a factor 2 of max(1, B_noise/B)). SGD on a local quadratic only; Adam's metric-weighted B_noise is not claimed.
+  `sde.regime` / `TrainingScale.measured` read it
+- [x] weight decay equilibrium (2026-10-04, PR #3; `Proofs/SchedulesWd.lean`): `weight_decay_equilibrium_identity_holds` (the
+  exact norm recursion of coupled decay with orthogonal constant-norm updates, its limit, the decay that places the
+  equilibrium at a given radius with its two-sided bound, and the sphere lr-rescaling identity) and
+  `weight_decay_equilibrium_scaling_holds`. Assumes ⟨W, u⟩ = 0 and constant |u| (stated in the claim). `Optimizer.weight_decay`
+  and `sde_weight_decay` read it
 - Round 6 candidates (T6; nothing new proved, no claim added or changed, `sde.py` untouched; all elementary, none started):
   - [ ] the exact finite-size noise cost of polynomial averaging: Σ_s w_{s,T}² = ((r+1)² / (2r+1)) / T up to the rising-factorial
     correction (builds on `polynomial_average_power_law`; r natural);
@@ -929,6 +944,27 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   first-update calculus and the algebra of the step-2 closed form, `attention_adam_first_step`, `attention_step2_closed_form`, below; neither
   is a statement about the limit `attnMomStar` or Adam inside the attention program)
   (validated by a Python mirror against torch autograd to 1e-9)
+
+## L4 — round 7 (cloud task T14, 2026-10-04): strengthening round 6
+- [x] `attention_step2_limit`. Files: `Proofs/AttentionLimit/{Pos,RowEval,Step2Forms,Chain,Gram,Gram2,Step2Limit}.lean`,
+  plus the general `Proofs/Programs/General/X/MCalc.lean` (`zG_decomp`, no pivot hypothesis). Instance S = d = T = 2,
+  y0 ≠ 0. The executed score converges in probability. `attention_step2_closed_form` is now only the polynomial
+  algebra.
+- [x] Gaussian attention witness for all T, H ≥ 2 (`Proofs/TrainedAttention/{GaussZ,GaussRes,GaussHalf}.lean`, with
+  the Gauss* files generalised); `probBound_le_half` / `ev_prob_half`.
+- [x] `contract_init_forward` conditional on the input (`Proofs/AttnCond/{Contract,Rope,Gaussian,Norm}.lean`). The
+  old form is kept as `contract_init_forward_unconditional`.
+  - [ ] Rule-model link for the conditional form.
+- [x] `activation_derivative_sups` (`Proofs/Coefficients/ActSups.lean`). `elementary_sup_bounds` retired; the
+  certificate normal form is tightened, with nested roots guarded.
+  - [ ] The 9 open coefficients.
+  - [ ] `monotone_shift_taylor` / `smooth_shift_taylor`.
+- [x] Rule model, pretrained forward:
+  - `FwdHyp.prim/grown`, `forwardNode_localSound`, `Proofs/RuleCheck/{RequiresMono,GrownBridge,WitnessGrown}.lean`;
+  - `Assumptions.positionsRank`;
+  - `lowerOK` excludes pretrained weights;
+  - the branch-level coverage gate (`tests/branch_coverage.py`).
+  - [ ] `GrownDelta` for the normalized residual and concat.
 
 ## L4 — round 6 (cloud wave 1, PR #2, 2026-10-03): depth α on both sides, the attention witness, limits with fixed-dimension fluctuations
 Lean: only propext / Classical.choice / Quot.sound, no sorry, no native_decide; claims regenerated. T3's and T4's items are in the sections they

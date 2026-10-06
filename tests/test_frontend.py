@@ -1,14 +1,15 @@
 """PyTorch frontend: ordinary nn.Modules traced at two widths and turned into engine graphs."""
 import math
+from dataclasses import replace
 
 import pytest
 import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine import ADAM, Mono, UnitInit, derive, parameterize
 from experiments.models.vit import ViT
-from tensor_engine.frontend import FrontendError, trace
+from tensor_engine.frontend import FrontendError, _parameter_operation, trace
 
 from .hdit import HDiT
 from .torch_models import CNN, GPT, MLP
@@ -17,10 +18,251 @@ n = lambda p: Mono.of(width=p)  # noqa: E731
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
 
 
+class FunctionalNorms(nn.Module):
+    def __init__(self, width, p=2, weighted=False):
+        super().__init__()
+        self.fc = nn.Linear(8, width)
+        self.weight = nn.Parameter(torch.ones(width)) if weighted else None
+        self.p = p
+
+    def forward(self, x):
+        x = self.fc(x)
+        return F.rms_norm(F.normalize(x, p=self.p, dim=-1), (x.shape[-1],), self.weight, eps=1e-5)
+
+
+class ParameterMath(nn.Module):
+    def __init__(self, width, operation):
+        super().__init__()
+        self.fc = nn.Linear(8, width)
+        self.a = nn.Parameter(torch.ones(width))
+        self.b = nn.Parameter(torch.ones(width))
+        self.operation = operation
+
+    def forward(self, x):
+        gain = {"sqrt": lambda: self.a.sqrt(), "square": lambda: self.a.square(),
+                "sum": lambda: self.a + self.b}[self.operation]()
+        return self.fc(x) * gain
+
+
 def rules_for(build, example, layouts, free=None):
     t = trace(build, example, (32, 64), layouts, free)
     d = derive(t.graph)
     return t, d, parameterize(d, ADAM)
+
+
+def test_parameter_only_math_is_explicit():
+    example = lambda m: (torch.randn(2, 8),)  # noqa: E731
+    traced = trace(lambda width: ParameterMath(width, "sqrt"), example, (16, 32), {"x": "BF"})
+    assert "a" in traced.graph.params
+    squared = trace(lambda width: ParameterMath(width, "square"), example, (16, 32), {"x": "BF"})
+    assert "a" in squared.constant_parameter_maps
+    with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
+        trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
+
+
+class ParameterOperation(nn.Module):
+    def __init__(self, width, operation, dtype=torch.float32, noncontiguous=False):
+        super().__init__()
+        weight = torch.ones(width, width * 2, dtype=dtype)[:, ::2] if noncontiguous else torch.ones(width, width,
+                                                                                                     dtype=dtype)
+        self.weight = nn.Parameter(weight)
+        self.operation = operation
+        self.register_buffer("ones", torch.ones_like(weight, dtype=torch.float32))
+
+    def forward(self, x):
+        w = self.weight
+        if self.operation == "t": w = w.t()
+        elif self.operation == "t_exp": w = w.t().exp()
+        elif self.operation == "T_exp": w = w.T.exp()
+        elif self.operation == "t_mul": w = w.t() * 2
+        elif self.operation == "T": w = w.T
+        elif self.operation == "transpose": w = w.transpose(0, 1)
+        elif self.operation == "squeeze": w = w.unsqueeze(0).squeeze(0)
+        elif self.operation == "flatten": w = w.flatten().reshape(w.shape)
+        elif self.operation == "reshape": w = torch.reshape(w, w.shape)
+        elif self.operation == "detach": w = w.detach()
+        elif self.operation == "shape": w = w.reshape(w.shape[0], w.shape[1])
+        elif self.operation == "size": w = w.reshape(w.size(0), w.size(1))
+        elif self.operation == "neg": w = -w
+        elif self.operation == "mul": w = w * 2.0
+        elif self.operation == "abs": w = w.abs()
+        elif self.operation == "sqrt": w = w.sqrt()
+        elif self.operation == "exp": w = w.exp()
+        elif self.operation == "float": w = w.float()
+        elif self.operation == "to_float": w = w.to(torch.float32)
+        elif self.operation == "bf16_float": w = w.to(torch.bfloat16).float()
+        elif self.operation == "to_double": w = w.to(torch.float64)
+        elif self.operation == "ones_like": w = torch.ones_like(w, dtype=torch.float32)
+        elif self.operation == "softmax_dtype": w = torch.softmax(w.view(-1, 1), 1, dtype=torch.float32).view(w.shape)
+        elif self.operation == "ones_buffer": w = w * self.ones
+        elif self.operation == "to_int": w = w.to(torch.int32)
+        elif self.operation == "overflow": w = (w * 30).exp()
+        elif self.operation == "sigmoid": w = torch.sigmoid(w)
+        elif self.operation == "softplus": w = F.softplus(w)
+        elif self.operation == "dropout": w = F.dropout(w, 0.5, training=True)
+        elif self.operation == "sum": w = w.sum()
+        elif self.operation == "mean": w = w.mean()
+        elif self.operation == "norm": w = w.norm()
+        elif self.operation == "cumsum": w = w.cumsum(0)
+        elif self.operation == "max": w = w.max()
+        elif self.operation == "floor": w = w.floor()
+        elif self.operation == "sign": w = w.sign()
+        elif self.operation == "round": w = w.round()
+        elif self.operation == "clamp": w = w.clamp(max=0.5)
+        elif self.operation == "bool": w = w > 0
+        return x * w if self.operation in {"sum", "mean", "norm", "max"} else x * w[0]
+
+
+@pytest.mark.parametrize("operation", ["t", "T", "transpose", "squeeze", "flatten", "reshape", "detach",
+                                       "shape", "size", "neg", "mul", "abs", "exp", "sigmoid", "softplus"])
+def test_parameter_operations_are_classified_structurally(operation):
+    traced = trace(lambda width: ParameterOperation(width, operation),
+                   lambda m: (torch.randn(2, m.weight.shape[1]),),
+                   (16, 32), {"x": "BF"})
+    if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
+        assert traced.constant_parameter_maps == {"weight"}
+        rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
+        rules["weight"] = replace(rules["weight"], multiplier=Mono.of(width=-1))
+        with pytest.raises(ValueError, match="value-changing map.*unit multiplier"):
+            traced.apply_multipliers(ParameterOperation(64, operation), rules, 64)
+    else:
+        assert not traced.constant_parameter_maps
+
+
+@pytest.mark.parametrize("operation", ["t_exp", "T_exp", "t_mul"])
+@pytest.mark.parametrize("noncontiguous", [False, True])
+def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
+    traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
+                   lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+    assert traced.constant_parameter_maps == {"weight"}
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("operation", ["sigmoid", "sqrt", "softplus"])
+def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
+    traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
+                   lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
+    assert traced.constant_parameter_maps == {"weight"}
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float64])
+@pytest.mark.parametrize("operation", ["float", "to_float", "bf16_float", "to_double"])
+def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
+    def build(width):
+        model = ParameterOperation(width, operation, dtype=dtype)
+        with torch.no_grad():
+            model.weight.normal_()
+        return model
+
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+    assert not traced.constant_parameter_maps
+    assert set(traced.graph.params) == {"weight"}
+
+
+@pytest.mark.parametrize("operation, dtype, reason", [
+    ("ones_like", torch.bfloat16, "not an elementwise map"),
+    ("ones_like", torch.float64, "not an elementwise map"),
+    ("softmax_dtype", torch.bfloat16, "not an elementwise map"),
+    ("ones_buffer", torch.bfloat16, "requires a fixed O\\(1\\) initial constant"),
+    ("to_int", torch.float32, "not an elementwise map"),
+])
+def test_dtype_changing_noncasts_are_rejected(operation, dtype, reason):
+    def build(width):
+        model = ParameterOperation(width, operation, dtype=dtype)
+        if operation == "ones_buffer":
+            with torch.no_grad():
+                model.weight.normal_()
+        return model
+
+    with pytest.raises(FrontendError, match=reason):
+        trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+
+
+@pytest.mark.parametrize("operation", ["sum", "mean", "norm", "cumsum", "max", "floor", "sign", "round",
+                                       "clamp", "bool"])
+def test_non_elementwise_or_singular_parameter_operations_are_rejected(operation):
+    expected = "must return a tensor" if operation == "bool" else "not an elementwise map"
+    with pytest.raises(FrontendError, match=rf"{expected}.*'weight'|'weight'.*{expected}"):
+        trace(lambda width: ParameterOperation(width, operation),
+              lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float64])
+def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
+    from tensor_engine.frontend import _Recorder
+
+    class CopyParameter(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.arange(1, width + 1, dtype=dtype))
+            self.register_buffer("buf", self.weight.detach().float().clone())
+
+        def forward(self, x):
+            w = self.buf.copy_(self.weight)
+            return x * w.to(torch.float64)
+
+    records = []
+    models = []
+    original_run = _Recorder.run
+
+    def record_run(recorder, *args, **kwargs):
+        result = original_run(recorder, *args, **kwargs)
+        snapshots = {name: value.detach().clone() for name, value in recorder.values.items()
+                     if isinstance(value, torch.Tensor)}
+        records.append((recorder.values, snapshots))
+        return result
+
+    def build(width):
+        model = CopyParameter(width)
+        models.append((model, model.buf.clone()))
+        return model
+
+    monkeypatch.setattr(_Recorder, "run", record_run)
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"})
+    assert not traced.constant_parameter_maps
+    assert len(records) == 2
+    for model, before in models:
+        assert torch.equal(model.buf, before)
+    for values, snapshots in records:
+        for name, before in snapshots.items():
+            assert torch.equal(values[name], before), name
+
+
+def test_parameter_probing_preserves_global_rng_state():
+    graph = torch.fx.Graph()
+    source_node = graph.placeholder("weight")
+    node = graph.call_function(F.dropout, (source_node,), {"p": 0.5, "training": True})
+    source = torch.ones(8, 8)
+    output = F.dropout(source, p=0.5, training=True)
+    torch.manual_seed(123)
+    before = torch.random.get_rng_state().clone()
+    with pytest.raises(FrontendError, match="not an elementwise map"):
+        _parameter_operation(node, {source_node.name: source}, source_node, source, output, {}, "weight")
+    assert torch.equal(torch.random.get_rng_state(), before)
+
+
+def test_functional_norm_arguments_are_not_silently_changed():
+    example = lambda m: (torch.randn(2, 8),)  # noqa: E731
+    with pytest.raises(FrontendError, match="only p=2"):
+        trace(lambda width: FunctionalNorms(width, p=1), example, (16, 32), {"x": "BF"})
+    traced = trace(lambda width: FunctionalNorms(width, weighted=True), example, (16, 32), {"x": "BF"})
+    norm = next(op for op in traced.graph.ops if op.kind == "norm" and op.param is not None)
+    assert norm.param.name == "weight"
+
+
+def test_functional_rms_norm_accepts_a_constant_gain():
+    class ConstantGain(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(8, width)
+            self.register_buffer("gain", torch.full((width,), 2.0))
+
+        def forward(self, x):
+            x = self.fc(x)
+            return F.rms_norm(x, (x.shape[-1],), self.gain)
+
+    traced = trace(ConstantGain, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    assert "gain" not in traced.graph.params
 
 
 def test_mlp_is_mup():
@@ -548,3 +790,38 @@ def test_a_constant_times_the_residual_stream_is_refused():
 
     with pytest.raises(FrontendError, match="residual stream"):
         trace(Net, lambda m: (torch.randn(2, 8),), (32, 64), {"x": "BF"}, stacks={"blocks": "depth"})
+
+
+def test_real_fp16_map_overflow_is_rejected():
+    with pytest.raises(FrontendError, match="non-finite output"):
+        trace(lambda width: ParameterOperation(width, "overflow", dtype=torch.float16),
+              lambda m: (torch.ones(2, m.weight.shape[1], dtype=torch.float16),), (16, 32), {"x": "BF"})
+
+
+@pytest.mark.parametrize("operation,message", [(lambda w, b: w * b, "non-uniform elementwise map"),
+                                                (lambda w, b: w + w.mean(), "not an elementwise map"),
+                                                (lambda w, b: w @ b, "not an elementwise map")])
+def test_parameter_probe_rejects_buffer_maps_and_coupling(operation, message):
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.weight = nn.Parameter(torch.ones(width, width))
+            buffer = torch.ones(width, width)
+            # Single-position probes see slope 1; only the dense probe reaches this entry.
+            buffer[1, 2] = 2
+            self.register_buffer("buffer", buffer)
+
+        def forward(self, x):
+            return x * operation(self.weight, self.buffer)[0]
+
+    with pytest.raises(FrontendError, match=message):
+        trace(Net, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+
+
+def test_probe_evaluation_exception_names_operation_and_parameter():
+    graph = torch.fx.Graph()
+    source_node = graph.placeholder("weight")
+    node = graph.call_method("view", (source_node, 3, 3))
+    with pytest.raises(FrontendError, match="operation view on parameter 'weight' is not an elementwise map: shape"):
+        _parameter_operation(node, {source_node.name: torch.ones(4, 4)}, source_node,
+                             torch.ones(4, 4), torch.ones(4, 4), {}, "weight")

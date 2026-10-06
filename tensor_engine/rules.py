@@ -281,11 +281,19 @@ def forward(op: Op, xs: list, p: ParamScales | None, ctx: Context) -> list:
     zero-init weight's grown part, `LINEAR_ZERO_INIT_GROWN`); the grown part of a random one acts on the input as an
     update of that size would, which is the primitive's change rule for a live update (mu = grown) with the input
     unchanged (sigma stays: some rules read it, e.g. a norm's gain).
-    (A trainable weight's ``grown`` is what its updates will add, not part of its init: ``mu`` is set.)"""
+    (A trainable weight's ``grown`` is what its updates will add, not part of its init: ``mu`` is set.)
+
+    That change is a parameter update's, so it is read in the shared channel, whichever channel the context was left in
+    by the previous op's delta calls (`solve._delta_terms` ends in "prop": a normalized residual's step sums over depth
+    with the channel's coherence, so the term depended on the order the ops were evaluated in)."""
     primitive = primitives.of(op)
     terms = primitive.forward(op, xs, p, ctx)
     if p is not None and p.sigma is not None and p.mu is None and p.grown is not None:
-        terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx)
+        channel, ctx.channel = ctx.channel, Channel.SHARED
+        try:
+            terms = terms + primitive.delta(op, xs, [None] * len(xs), ParamScales(p.sigma, p.grown, None), ctx)
+        finally:
+            ctx.channel = channel
     return terms
 
 

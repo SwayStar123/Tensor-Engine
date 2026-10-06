@@ -19,17 +19,22 @@ At fixed D this is full SDE invariance (Malladi et al.); for growing D at fixed 
 In the signal-dominated regime the noise constraint no longer binds and the learning rate
 sits at its curvature stability limit, which does not depend on B: larger batches then stop
 reducing the number of steps needed. That limit is outside this model, so the regime is an
-explicit input.
+input: stated (`TrainingScale("noise" | "signal")`), or derived from a measured gradient noise
+scale B_noise (`regime`, `TrainingScale.measured`). The boundary is McCandlish et al.'s
+quadratic-model result (claim `gradient_noise_scale`): for SGD on a local quadratic the best
+step is eps_max / (1 + B_noise / B), so the noise regime (eps* ~ B, this module's SGD rule at
+fixed tokens) is where B_noise / B dominates the denominator, B < B_noise.
 
 Returns exponents over the axes "batch" (B) and "tokens" (D); they multiply the width/depth
 rules.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from .assumptions import Choice
-from .claims import (ANYTIME_RULE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
+from .claims import (ANYTIME_RULE, GRADIENT_NOISE_SCALE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE, SDE_INJECTED_VARIANCE,
                      SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS, SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
 from .exponents import Mono
 
@@ -52,6 +57,37 @@ class TrainingScale:
             object.__setattr__(self, "regime", Regime(self.regime))
         except ValueError:
             raise ValueError(f"unknown regime {self.regime!r}") from None
+
+    @classmethod
+    def measured(cls, batch: float, noise_scale: float) -> "TrainingScale":
+        """The training scale of a run at batch ``batch`` whose gradient noise scale was measured as
+        ``noise_scale`` (same units, e.g. tokens or sequences): the regime from `regime`. The underlying claim is
+        proved for SGD on a local quadratic; a metric-weighted B_noise supplied for Adam is an unproved extension."""
+        return cls(regime(batch, noise_scale))
+
+
+def regime(batch: float, noise_scale: float) -> Regime:
+    """The regime from a measured gradient noise scale B_noise = tr(H Sigma) / (G^T H G) at batch B.
+
+    Claim `gradient_noise_scale` is proved for SGD on a local quadratic; using a metric-weighted B_noise for Adam is an
+    unproved extension. For SGD the best step is eps_max / (1 + B_noise / B), whose denominator is within a factor 2
+    of the max of the claim's two terms: the constant 1 and the term that reads the batch, B_noise / B. Training is in
+    the NOISE regime when the batch-reading term dominates (B < B_noise: eps* grows with B) and in the SIGNAL regime
+    when the constant does (B >= B_noise: eps* saturates at eps_max). At B = B_noise the terms are equal and the
+    constant one is taken. B_noise moves during training (it grows as the loss falls), so the regime is a statement
+    about the current point, not the whole run."""
+    if math.isnan(batch) or math.isnan(noise_scale) or not (batch > 0 and noise_scale > 0):
+        raise ValueError(f"batch and noise scale must be positive, got {batch}, {noise_scale}")
+    # the claim's one term that reads the batch, noise_scale^a batch^b, is the noise term; it equals the constant term 1
+    # (the boundary) where batch = noise_scale^(-a / b)
+    terms = range(len(GRADIENT_NOISE_SCALE.terms))
+    batch_terms = [(GRADIENT_NOISE_SCALE.coef(i, "noise_scale"), GRADIENT_NOISE_SCALE.coef(i, "batch"))
+                   for i in terms if GRADIENT_NOISE_SCALE.coef(i, "batch") != 0]
+    if len(batch_terms) != 1:
+        raise ValueError(f"gradient_noise_scale claim must have exactly one batch-reading term, got {len(batch_terms)}")
+    noise_power, batch_power = batch_terms[0]
+    boundary = noise_scale ** float(-noise_power / batch_power)
+    return Regime.SIGNAL if batch >= boundary else Regime.NOISE
 
 
 @dataclass(frozen=True)

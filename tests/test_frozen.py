@@ -4,6 +4,7 @@ import torch
 import torch.nn as nn
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
 from tensor_engine.torch_bridge import param_groups
@@ -247,3 +248,24 @@ def test_frontend_declares_pretrained_frozen_parameters():
                       "fc2.weight": (True, None, False), "fc2.bias": (False, True, True)}
     d = derive_for(t.graph, ADAM)
     assert d.issues == [] and set(d.pretraining) == {"fc1.weight", "fc1.bias", "fc2.bias"}
+
+
+def test_frontend_init_preserves_pretrained_but_initialises_fresh_frozen_parameters():
+    pretrained = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, pretrained=True)
+    rules = parameterize(derive_for(pretrained.graph, ADAM), ADAM)
+    model = Frozen(32)
+    before = {name: value.detach().clone() for name, value in model.named_parameters()}
+    generated = generate(pretrained, model, rules, 32, base_lr=1e-3)
+    assert not ({"fc1.weight", "fc1.bias", "fc2.bias"} & {name for name, _, _ in generated.init})
+    pretrained.init_(model, rules, 32)
+    assert torch.equal(model.fc1.weight, before["fc1.weight"])
+    assert torch.equal(model.fc1.bias, before["fc1.bias"])
+    assert torch.equal(model.fc2.bias, before["fc2.bias"])
+    assert not torch.equal(model.fc2.weight, before["fc2.weight"])
+
+    fresh = trace(Frozen, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    fresh_rules = parameterize(derive_for(fresh.graph, ADAM), ADAM)
+    fresh_model = Frozen(32)
+    old = fresh_model.fc1.weight.detach().clone()
+    fresh.init_(fresh_model, fresh_rules, 32)
+    assert not torch.equal(fresh_model.fc1.weight, old)

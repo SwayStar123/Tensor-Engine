@@ -227,6 +227,40 @@ def test_soap_rank_one_step_needs_a_damping_above_the_arithmetic_noise():
         assert (tiny > 10) if dtype == torch.float32 else (abs(tiny - 1) < 1e-2), (dtype, tiny)
 
 
+def test_soap_second_moment_stays_with_the_eigenvalue_rank_when_the_basis_turns():
+    """The documented convention (`torch_precond._soap`): at a basis refresh the second moment is kept as it is in the new
+    basis, so slot k continues the k-th smallest eigenvalue's direction (eigh's order), with no transport of v. Pinned on
+    a step after a basis change; a diagonal-preserving transport of v (|Q_new^T Q_old|^2) gives a different update, so
+    changing the convention is deliberate: update this test and the docstring."""
+    import torch
+
+    from tensor_engine.torch_precond import chain_direction
+
+    b1, b2, sb, eps = 0.9, 0.99, 0.5, 1e-8
+    gen = torch.Generator(device="cpu").manual_seed(0)
+    g1, g2 = (torch.randn(4, 3, generator=gen, dtype=torch.float64) for _ in range(2))
+    state = {}
+    chain_direction("soap", g1, state, 1, (b1, b2), eps, stat_beta=sb, every=1)
+    old_l, old_r, old_v = state["QL"].clone(), state["QR"].clone(), state["v"].clone()
+    u2 = chain_direction("soap", g2, state, 2, (b1, b2), eps, stat_beta=sb, every=1)
+
+    left = sb * (1 - sb) * g1 @ g1.T + (1 - sb) * g2 @ g2.T
+    right = sb * (1 - sb) * g1.T @ g1 + (1 - sb) * g2.T @ g2
+    ql = torch.linalg.eigh(left + eps * torch.eye(4, dtype=torch.float64))[1]
+    qr = torch.linalg.eigh(right + eps * torch.eye(3, dtype=torch.float64))[1]
+    assert (ql.T @ old_l).abs().diagonal().min() < 0.99 and (qr.T @ old_r).abs().diagonal().min() < 0.99   # it turned
+
+    def update(v_before):
+        rotated = ql.T @ g2 @ qr
+        v = b2 * v_before + (1 - b2) * rotated ** 2
+        m = ql.T @ ((b1 * (1 - b1) * g1 + (1 - b1) * g2) / (1 - b1 ** 2)) @ qr
+        return ql @ (m / ((v / (1 - b2 ** 2)).sqrt() + eps)) @ qr.T
+
+    assert torch.allclose(u2, update(old_v), rtol=1e-10, atol=1e-12)
+    transported = update((ql.T @ old_l) ** 2 @ old_v @ ((qr.T @ old_r) ** 2).T)
+    assert (u2 - transported).norm() > 1e-2 * transported.norm()
+
+
 def test_soap_on_the_sphere_keeps_the_radius():
     import torch
 

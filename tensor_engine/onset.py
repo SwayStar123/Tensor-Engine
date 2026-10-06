@@ -38,7 +38,7 @@ def _stream_ops(graph: Graph) -> dict[str, list[Op]]:
     return out
 
 
-def _sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> dict[str, bool]:
+def forward_sweep(graph: Graph, rule, start: Callable[[str], bool], combine) -> dict[str, bool]:
     """A forward sweep of ``rule`` (op -> flag) over the graph. A stream start stands for the stream at a
     typical layer, which also carries the outputs of earlier blocks' residual adds: iterate to the fixed point,
     ``combine(input flag, residual-output flags)``."""
@@ -61,7 +61,7 @@ def _zeros(graph: Graph, pzero: dict[str, bool]) -> dict[str, bool]:
     """Tensor zero flags with these parameter zero flags."""
     def rule(op, z):
         return of(op).forward_zero(op, [z[t.name] for t in op.inputs], pzero[op.param.name] if op.param else None)
-    return _sweep(graph, rule, lambda name: False, lambda x, rs: x and all(rs))
+    return forward_sweep(graph, rule, lambda name: False, lambda x, rs: x and all(rs))
 
 
 def _copies(graph: Graph) -> dict[str, frozenset[str]]:
@@ -136,7 +136,7 @@ class Onset:
     (theta_0 = init). ``update[p]``: the first k whose update of p is nonzero (it stays nonzero after: liveness
     only grows). ``nonzero[x]``: the first index j with x(theta_j) not identically zero (0: at init), for
     parameters and tensors. ``change[t]``: the first k with t(theta_k) - t(theta_{k-1}) not identically zero.
-    ``grad[t]``: the first k whose update uses a loss gradient of t (taken at theta_{k-1}) not identically zero.
+    ``grad[t]``: the first k with a tensor loss gradient (taken at theta_{k-1}) not identically zero.
     None: never (exactly, not "within a horizon": the analysis runs to its fixed point)."""
     zero: frozenset[str]
     update: dict[str, int | None]
@@ -209,7 +209,7 @@ def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True) -> Onset:
             p = op.param.name if op.param else None
             return of(op).changes(op, [d[t.name] for t in op.inputs], [z0[t.name] for t in op.inputs],
                                   [z1[t.name] for t in op.inputs], p in moved, pz0[p] if p else None)
-        flags = _sweep(graph, rule, lambda name: False, lambda x, rs: x or any(rs))
+        flags = forward_sweep(graph, rule, lambda name: False, lambda x, rs: x or any(rs))
         for t, flag in flags.items():
             if flag and change[t] is None:
                 change[t] = k

@@ -61,6 +61,11 @@ class Primitive:
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
 
+    def stated(self, op: Op) -> tuple[Stated, ...]:
+        """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
+        they depend on the op's attributes (a variant of the kind)."""
+        return self.assumes
+
     # ----- theory (`rules`): exponents are `Mono`, or `Affine` while the solver builds its linear program ----------
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's

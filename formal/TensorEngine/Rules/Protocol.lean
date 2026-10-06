@@ -50,7 +50,8 @@
      `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
      absent: the whole change built, `1`),
      aa (activation_alignment), gs (gradient_scale), da (depth_alignment), lda (local_depth_alignment),
-     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
+     vi (value_independence), ur (update_ranks: `name>mono|...`, `-` empty), urp (the names whose update rank cap is
+     the sentinel `POSITIONS_RANK`, `name|name`, `-` empty), ic (init_coherent: `name|name`, `-` empty,
      `_` None).
    Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
      `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
@@ -128,6 +129,8 @@ def assumptions (f : Fields) : Except String Assumptions := do
   let structures ← if st == "-" then pure [] else (st.splitOn "|").mapM parseStructure
   let ur := str f "ur" "-"
   let updateRanks ← if ur == "-" then pure [] else (ur.splitOn "|").mapM parseRank
+  let urp := str f "urp" "-"
+  let positionsRank := if urp == "-" then [] else urp.splitOn "|"
   let ic := str f "ic" "_"
   let initCoherent := if ic == "_" then none else if ic == "-" then some [] else some (ic.splitOn "|")
   let dt := str f "dt" "-"
@@ -143,7 +146,7 @@ def assumptions (f : Fields) : Except String Assumptions := do
            activationAlignment := str f "aa" "aligned", gradientScale := str f "gs" "training",
            depthAlignment := str f "da" "diluted", localDepthAlignment := str f "lda" "diluted",
            propDepthAlignment := str f "pda" "independent",
-           valueIndependence := str f "vi" "1", updateRanks, initCoherent, depthTied, copyCommon }
+           valueIndependence := str f "vi" "1", updateRanks, positionsRank, initCoherent, depthTied, copyCommon }
 
 def opInfo (f : Fields) : Except String OpInfo := do
   let pname := str f "pname" "_"

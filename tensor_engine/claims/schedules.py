@@ -238,6 +238,122 @@ ANYTIME_INJECTED_NOISE = Claim(
 """,
 )
 
+GRADIENT_NOISE_SCALE = Claim(
+    name="gradient_noise_scale",
+    used_by=("sde.regime (the noise / signal regime boundary from a measured batch B and gradient noise scale "
+             "B_noise: the noise regime is where the batch-reading term of the denominator max(1, B_noise / B) "
+             "dominates, i.e. B < B_noise; sde.TrainingScale.measured builds a TrainingScale from it)"),
+    statement=("McCandlish et al. (2018), the quadratic model of one SGD step, proved for the executed step on the "
+               "model. ASSUMPTIONS: (i) local quadratic: around theta0 the loss is EXACTLY L(theta) = L0 + G^T "
+               "(theta - theta0) + (1/2) (theta - theta0)^T H (theta - theta0) (a Taylor model; real losses "
+               "match it only to second order in the step); (ii) SGD: theta1 = theta0 - eps g with the minibatch "
+               "gradient g = (1/B) sum_b (G + xi_b), B >= 1 per-sample noises xi_b that are independent (as a "
+               "family of R^d-valued variables), mean zero, coordinates in L^2, with the same covariance "
+               "E[xi_b xi_b^T] = Sigma (only these moments are used; no Gaussianity, no identical law). "
+               "(a) EXACTLY E[L(theta1)] - L(theta0) = -eps |G|^2 + (eps^2 / 2) (G^T H G + tr(H Sigma) / B). "
+               "(b) If the curvature along G is positive, G^T H G > 0, and tr(H Sigma) >= 0 (e.g. H positive "
+               "semidefinite): the expected change is uniquely minimised over eps at eps* = eps_max / (1 + "
+               "B_noise / B), with eps_max = |G|^2 / (G^T H G) and the gradient noise scale B_noise = "
+               "tr(H Sigma) / (G^T H G), and its minimum is Delta L* = Delta L_max / (1 + B_noise / B), Delta L_max "
+               "= -|G|^4 / (2 G^T H G) (every other eps gives a strictly larger expected loss). "
+               "(c) Steps / examples trade-off: (iii) B_noise and the best step's expected progress p_max = "
+               "-Delta L_max are constant over the run, and the number of steps is a real number (the continuum "
+               "reading McCandlish uses). Then S(B) = Delta / (p_max / (1 + B_noise / B)) steps make expected "
+               "progress Delta, E(B) = B S(B) examples; with S_min = Delta / p_max and E_min = B_noise S_min, "
+               "exactly (S / S_min - 1)(E / E_min - 1) = 1 for every B > 0, S > S_min and E > E_min, S -> S_min "
+               "as B -> infinity and E -> E_min as B -> 0+ (so S_min and E_min are the infima). B_noise varies "
+               "during real training (it grows as the loss falls), so (c) holds piecewise at best; the "
+               "per-transform (Adam / sign / Muon) version is not claimed. Exponent reading: the denominator "
+               "1 + B_noise / B is within a factor 2 of max(1, B_noise / B) = N^max(0, noise_scale - batch); "
+               "the regime is NOISE where the batch-reading term dominates (eps* ~ B^1: the SDE rule's SGD "
+               "learning rate at fixed tokens, `sde_learning_rate`) and SIGNAL where the constant term does "
+               "(eps* ~ B^0: the stability limit), with the boundary at B = B_noise."),
+    terms=((), (("noise_scale", F(1)), ("batch", F(-1)))),
+    lean_identity="(" + PROBABILITY + """
+  (d B : ℕ) (G θ0 : Fin d → ℝ) (H C : Fin d → Fin d → ℝ) (L0 a c T : ℝ) (L : (Fin d → ℝ) → ℝ)
+  (ξ : Fin B → Ω → Fin d → ℝ) (g : Ω → Fin d → ℝ),
+  0 < B →
+  (∀ θ : Fin d → ℝ, L θ = L0 + ∑ i, G i * (θ i - θ0 i) + 1 / 2 * ∑ i, ∑ j, (θ i - θ0 i) * H i j * (θ j - θ0 j)) →
+  (∀ b i, MemLp (fun ω => ξ b ω i) 2) →
+  iIndepFun ξ →
+  (∀ b i, ∫ ω, ξ b ω i = 0) →
+  (∀ b i j, ∫ ω, ξ b ω i * ξ b ω j = C i j) →
+  (∀ ω i, g ω i = ((B : ℝ))⁻¹ * ∑ b, (G i + ξ b ω i)) →
+  a = ∑ i, G i ^ 2 → c = ∑ i, ∑ j, G i * H i j * G j → T = ∑ i, ∑ j, H i j * C j i →
+  (∀ ε : ℝ, ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0) = -ε * a + ε ^ 2 / 2 * (c + T / B)) ∧
+  (0 < c → 0 ≤ T →
+    (∀ ε : ℝ, ε ≠ a / c / (1 + T / c / B) →
+      ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
+        < ∫ ω, (L (fun i => θ0 i - ε * g ω i) - L θ0)) ∧
+    ∫ ω, (L (fun i => θ0 i - a / c / (1 + T / c / B) * g ω i) - L θ0)
+      = -(a ^ 2) / (2 * c) / (1 + T / c / B))) ∧
+∀ (Δ pmax Bn Smin Emin : ℝ) (S : ℝ → ℝ), 0 < Δ → 0 < pmax → 0 < Bn →
+  (∀ B : ℝ, 0 < B → S B = Δ / (pmax / (1 + Bn / B))) → Smin = Δ / pmax → Emin = Bn * Smin →
+  (∀ B : ℝ, 0 < B →
+    (S B / Smin - 1) * (B * S B / Emin - 1) = 1 ∧ Smin < S B ∧ Emin < B * S B) ∧
+  Filter.Tendsto S Filter.atTop (nhds Smin) ∧
+  Filter.Tendsto (fun B => B * S B) (nhdsWithin 0 (Set.Ioi 0)) (nhds Emin)
+""",
+    lean_scaling="""
+∀ (N b n : ℝ), 0 < N →
+  max 1 (N ^ ({c1_noise_scale} * n + {c1_batch} * b)) ≤ 1 + N ^ n / N ^ b ∧
+  1 + N ^ n / N ^ b ≤ 2 * max 1 (N ^ ({c1_noise_scale} * n + {c1_batch} * b))
+""",
+)
+
+WEIGHT_DECAY_EQUILIBRIUM = Claim(
+    name="weight_decay_equilibrium",
+    used_by=("calculus.Optimizer.weight_decay (coupled weight decay, wd = 2 ratio - lr, ratio = step / radius: the decay whose "
+             "equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown "
+             "scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it)"),
+    statement=("Principle: weight decay holds the weight at its own scale (equilibrium radius = init radius) instead "
+               "of a fixed per-step decay lr * wd. ASSUMPTIONS (rotational equilibrium): the step is PyTorch-coupled, "
+               "W_{t+1} = (1 - eta lambda) W_t - eta u_t, with the update direction orthogonal to the weight, "
+               "<W_t, u_t> = 0 (exact for gradients of a scale-invariant weight, e.g. one followed by a norm; "
+               "approximate for Adam / Muon directions and for weights that are not scale-invariant), and of constant "
+               "norm |u_t| = U (Muon: exact for an exact full-rank polar; Adam: approximately). "
+               "(a) EXACTLY, for 0 < eta lambda < 2: |W_t|^2 - r*^2 = (1 - eta lambda)^(2t) (|W_0|^2 - r*^2) with the "
+               "equilibrium radius r*^2 = eta^2 U^2 / (1 - (1 - eta lambda)^2), and |W_t|^2 -> r*^2. "
+               "(b) For a step eta U smaller than the radius r0 > 0, the decay lambda = (1 - sqrt(1 - x)) / eta, "
+               "x = (eta U / r0)^2, makes the equilibrium radius exactly r0, and x / 2 <= eta lambda <= x: lambda is "
+               "within a factor 2 of (step / radius)^2 / eta. "
+               "(c) On a fixed-radius sphere (the step is retracted to radius r) coupled decay is a pure lr "
+               "rescaling: retracting W - eta (u + lambda W) equals retracting W - eta / (1 - eta lambda) u, for "
+               "0 <= eta lambda < 1; so a sphere needs no weight decay, its radius replaces it. "
+               "Exponent reading: wd = 2 ratio - lr, with ratio = step / radius (exponent mu - radius): step = the "
+               "per-step change of the weight's entries (the derivation's mu), radius = the weight's entry scale "
+               "(sigma; for a zero-init weight its grown scale, one update's, mu, so ratio = 1 and wd = -lr, the "
+               "lr * wd invariant) and lr the gauge's (stored) learning rate. The ratio is the same for stored and "
+               "effective weights, so wd is gauge-invariant given lr. On the batch / duration axes (radius fixed, "
+               "step = the per-step injected noise sqrt(tau), so ratio = tau / 2) the same reading gives "
+               "sde_weight_decay's wd = tau - lr. Where updates are smaller "
+               "than the init (hidden matrices: mu < sigma), this decay is WEAKER than lr * wd = const by "
+               "N^(2 (mu - sigma)): under the lr * wd invariant the equilibrium radius shrinks below the init scale "
+               "by N^(mu - sigma)."),
+    terms=((("ratio", F(2)), ("lr", F(-1))),),
+    lean_identity="""
+(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (η wd U : ℝ) (W u : ℕ → E),
+  (∀ t, W (t + 1) = (1 - η * wd) • W t - η • u t) →
+  (∀ t, inner ℝ (W t) (u t) = 0) →
+  (∀ t, ‖u t‖ = U) →
+  0 < η * wd → η * wd < 2 →
+  (∀ t : ℕ, ‖W t‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)
+      = (1 - η * wd) ^ (2 * t) * (‖W 0‖ ^ 2 - η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2))) ∧
+  Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop (nhds (η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2)))) ∧
+(∀ (η U r0 wd : ℝ), 0 < η → 0 < U → 0 < r0 → η * U < r0 →
+  wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η →
+  η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) = r0 ^ 2 ∧
+  (η * U / r0) ^ 2 / 2 ≤ η * wd ∧ η * wd ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
+∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
+  0 ≤ η * wd → η * wd < 1 →
+  (r / ‖W - η • (u + wd • W)‖) • (W - η • (u + wd • W))
+    = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)
+""",
+    lean_scaling="""
+∀ (N q l : ℝ), 0 < N → (N ^ q) ^ 2 / N ^ l = N ^ ({c0_ratio} * q + {c0_lr} * l)
+""",
+)
+
 # ------------------------------------------------------------------------------------------------ torch_optim.py
 
 MOMENTUM_WALK_VARIANCE = Claim(
@@ -479,7 +595,7 @@ SPHERE_WALK_COSINE = Claim(
 CLAIMS: tuple[Claim, ...] = (
     SDE_STEPS, SDE_GRADIENT_NOISE, SDE_NORMALISER, SDE_LEARNING_RATE, SDE_INJECTED_VARIANCE, SDE_EPS,
     SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED, SDE_EMA_COMPLEMENT, ANYTIME_RULE, ANYTIME_INJECTED_NOISE,
-    MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
+    GRADIENT_NOISE_SCALE, WEIGHT_DECAY_EQUILIBRIUM, MOMENTUM_WALK_VARIANCE, MOMENTUM_WALK_EMA_COVARIANCE, POLYNOMIAL_AVERAGE_WEIGHTS,
     POLYNOMIAL_AVERAGE_POWER_LAW, CONFINEMENT_NULL_SPREAD, SPHERE_WALK_COSINE,
 )
 

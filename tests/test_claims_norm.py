@@ -169,3 +169,17 @@ def test_norm_backward_radial_share_form():
             got = (dx * dx).mean().item()
             assert abs(got - (1 - cos2 * r * (2 - r)) * mu / R) <= 1e-12 * mu / R
             assert got >= (1 - cos2) * mu / R * (1 - 1e-12)
+
+
+def test_norm_regimes_share_the_stated_assumption():
+    from dataclasses import replace
+    from tensor_engine.assumptions import NORM_EPS_DOMINANCE, Stated
+    from tensor_engine.claims import GAIN_PARAM_GRADIENT, NORMALIZED_RESIDUAL_BACKWARD, NORMALIZED_RESIDUAL_FORWARD
+    for claim in (RMS_NORM_OUTPUT, RMS_NORM_OUTPUT_NONUNIFORM, RMS_NORM_BACKWARD,
+                  L2_NORM_OUTPUT, L2_NORM_BACKWARD, NORMALIZED_RESIDUAL_FORWARD, NORMALIZED_RESIDUAL_BACKWARD):
+        assert claim.regime is NORM_EPS_DOMINANCE
+        assert f"Conditional: {NORM_EPS_DOMINANCE.statement}" in claim.lean()
+        changed = replace(claim, regime=Stated("test", "changed condition"))
+        assert "Conditional: changed condition" in changed.lean()
+        assert NORM_EPS_DOMINANCE.statement not in changed.lean()
+    assert GAIN_PARAM_GRADIENT.regime is None     # uses the supplied scales, no normaliser of its own

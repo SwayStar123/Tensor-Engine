@@ -19,6 +19,7 @@ import copy
 from dataclasses import dataclass, field
 from fractions import Fraction
 
+from .assumptions import Stated
 from .activations import of_scale
 from .exponents import ONE, Mono, Number
 
@@ -160,6 +161,7 @@ class Graph:
         self.loss_inputs: list[Tensor] = []
         self.unit_tensors: list[Tensor] = []
         self.depth_tied: set[str] = set()      # parameters shared by every layer of their stream's block (`tie_depth`)
+        self.stated: list[Stated] = []
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, **axes: Number) -> Dim:

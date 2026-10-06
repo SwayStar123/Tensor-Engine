@@ -18,7 +18,8 @@ from .roles import stream_sides
 
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
                  base_lr: float, base_eps: float | None = None, *, optimizer=None, graph: Graph | None = None,
-                 engine_name: Callable[[str], str] | None = None, transposed: Collection[str] = ()) -> list[dict]:
+                 engine_name: Callable[[str], str] | None = None, transposed: Collection[str] = (),
+                 base_weight_decay: float | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like
     optimizers). With an engine ``optimizer`` descriptor, also how the parameter is updated
@@ -30,7 +31,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     ``optimizer`` (each parameter's dims, and which side of it is the residual stream, the side of a
     per-row sphere: `stream_sides`; and each parameter's geometry, `param_geometry`, which the descriptor assigns
     its update by). ``transposed``: engine parameters stored as (fan-in, fan-out), e.g.
-    nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab).
+    nn.Embedding's (vocab, d) weight, whose engine shape is (d, vocab). ``base_weight_decay``: also give each group a
+    ``weight_decay``, the base value times the rule's (`Rule.weight_decay`; 0 where the rule has none, e.g. on a
+    sphere): decay as torch.optim.AdamW and `EngineOptimizer` apply it, theta <- theta (1 - lr wd), as `codegen` renders.
     """
     if optimizer is not None and graph is None:
         raise ValueError("an optimizer descriptor needs the engine graph (parameter dims, stream sides)")
@@ -48,6 +51,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         group = {"params": [p], "name": key, "lr": base_lr * rule.lr.value(ratios)}
         if base_eps is not None and rule.eps is not None:
             group["eps"] = base_eps * rule.eps.value(ratios)
+        if base_weight_decay is not None:
+            group["weight_decay"] = 0.0 if rule.weight_decay is None else base_weight_decay * rule.weight_decay.value(ratios)
         if optimizer is not None:
             group.update(_stored_update_config(optimizer, graph.params[name], geometry[name], sides.get(name, "in"),
                                                name in transposed))

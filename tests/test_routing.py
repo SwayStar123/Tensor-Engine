@@ -351,14 +351,15 @@ def test_granularity_conformance():
     d(gate) d(up) bounded the glu's change, which a first step at a small lr does not reach (glu engine 0, measured -0.64;
     W_down -0.76). The derived reading gives the narrow experts the CLT init, their built share of the stream's change being
     g^-1/2 (`provenance.derive_propagation`), and the glu's change measures +0.02 against the engine's 0."""
-    from tensor_engine.validate import conformance
+    from tensor_engine.validate import conformance, expected_quantities, measured
     checks = conformance(moe_block("sqrt_softplus", shared_act="softplus"), ADAM, "granularity", ratios=(1, 2, 4),
                          base=MOE_BASE, batch=2, seq=16, seeds=3, gradient_scale="init")
     # the router's scores: measured 0.3 above the engine (0.23 before the share was derived), as in the route case
     # (`route.MOE_EXPECTED`)
     known = {("param", "W_router"), ("param", "ln_f"), ("grad", "W_router"), ("grad", "scores")}
-    off = [str(c) for c in checks if abs(c.error) > 0.25 and (c.quantity, c.name) not in known]
-    assert len(checks) > 40 and off == []
+    off = [str(c) for c in checks if c.exceeds(0.25) and (c.quantity, c.name) not in known]
+    assert measured(checks) == expected_quantities(moe_block("sqrt_softplus", shared_act="softplus"))
+    assert off == []
     assert sum(c.quantity == "delta" for c in checks) > 10
 
 

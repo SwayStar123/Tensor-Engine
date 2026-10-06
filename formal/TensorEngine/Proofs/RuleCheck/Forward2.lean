@@ -22,10 +22,10 @@ theorem ok_pure_inj {α : Type} {a b : α} (h : (pure a : Except String α) = .o
 /-- `forward` of ReLU: claims.ACT_RELU_FORWARD (relu(z)² ≤ z²; = z²/2 in mean for a symmetric input). -/
 theorem forward_act_relu_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "relu") (x : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, hf, nth, need, bounded, BOUNDED_INPUT, Claim.exponent, Claim.termValue, ACT_RELU_FORWARD] at h
+  simp [forwardPrim, hk, hf, nth, need, bounded, BOUNDED_INPUT, Claim.exponent, Claim.termValue, ACT_RELU_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
@@ -33,11 +33,11 @@ theorem forward_act_relu_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn 
     |gelu z| ≤ |z| as well). The `require_le` on the input is not needed for this upper bound. -/
 theorem forward_act_bounded_sound (op : OpInfo) (hk : op.kind = "act")
     (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu") (x : Exp) (rest : List Exp) (p : Option ParamScales)
-    (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects) (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   rcases hf with hf | hf | hf <;>
-  · simp [forward, hk, hf, nth, need, bounded, BOUNDED_INPUT, requireLe, Claim.exponent, Claim.termValue,
+  · simp [forwardPrim, hk, hf, nth, need, bounded, BOUNDED_INPUT, requireLe, Claim.exponent, Claim.termValue,
       ACT_BOUNDED_FORWARD] at h
     obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
     exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
@@ -46,9 +46,9 @@ theorem forward_act_bounded_sound (op : OpInfo) (hk : op.kind = "act")
     unit exponent; the content is the claim's own (proved) bound. -/
 theorem forward_act_sigmoid_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "sigmoid") (x : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy : ℝ → ℝ) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, hf, nth, need, bounded, BOUNDED_INPUT, requireLe, Claim.exponent, Claim.termValue,
+  simp [forwardPrim, hk, hf, nth, need, bounded, BOUNDED_INPUT, requireLe, Claim.exponent, Claim.termValue,
     ACT_SIGMOID_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, K, fun N hN => by simpa [val] using hid N hN⟩
@@ -59,10 +59,10 @@ theorem forward_act_sigmoid_sound (op : OpInfo) (hk : op.kind = "act") (hf : op.
     the gain's squared entries). -/
 theorem forward_norm_rms_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (x σ : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy qg : ℝ → ℝ) (hg : Upper A r qg σ) (h0 : Nonneg qg) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qg N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
+  simp [forwardPrim, hk, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hg K hid h0) (by simp)⟩
 
@@ -70,9 +70,9 @@ theorem forward_norm_rms_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.no
     unit exponent; the content is the claim's own (proved) bound. -/
 theorem forward_norm_rms_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (x : Exp)
     (rest : List Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) none ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) none ctx).run s = .ok (ts, s'))
     (qy : ℝ → ℝ) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
+  simp [forwardPrim, hk, hl, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, K, fun N hN => by simpa [val] using hid N hN⟩
 
@@ -80,10 +80,10 @@ theorem forward_norm_rms_nogain_sound (op : OpInfo) (hk : op.kind = "norm") (hl 
     mean square over the D = n normalised entries is ≤ g²/n (`hid`: qy · n ≤ K · qg). -/
 theorem forward_norm_l2_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind = "l2") (o : Exp)
     (ho : op.over = some o) (x σ : Exp) (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects)
-    (ts : List Exp) (s' : Effects) (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (ts : List Exp) (s' : Effects) (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (qy qg n : ℝ → ℝ) (hg : Upper A r qg σ) (hn : ∀ N : ℝ, 1 ≤ N → n N = N ^ val A r o) (h0 : Nonneg qg) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N * n N ≤ K * qg N) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, hl, ho, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT,
+  simp [forwardPrim, hk, hl, ho, normOutput, l2Shift, need, nth, Claim.exponent, Claim.termValue, RMS_NORM_OUTPUT,
     L2_NORM_OUTPUT] at h
   norm_num at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -112,40 +112,40 @@ theorem forward_norm_l2_sound (op : OpInfo) (hk : op.kind = "norm") (hl : op.nor
     the constant n/m when the kept entries are alike: `hid` with K = that constant). -/
 theorem forward_reshape_sound (op : OpInfo) (hk : op.kind = "reshape") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K * qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, nth, need, Claim.exponent, Claim.termValue, RESHAPE_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, RESHAPE_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx K hid h0) (by simp)⟩
 
 /-- `forward` of `expand` (K exact copies): claims.EXPAND_FORWARD, the mean square is the input's. -/
 theorem forward_expand_sound (op : OpInfo) (hk : op.kind = "expand") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, nth, need, Claim.exponent, Claim.termValue, EXPAND_FORWARD] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, EXPAND_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx 1 (fun N hN => by rw [hid N hN, one_mul]) h0) (by simp)⟩
 
 /-- `forward` of RoPE: claims.ROPE_ROTATION (a rotation: Σ_j rope(x)_j² = Σ_j x_j²). -/
 theorem forward_rope_sound (op : OpInfo) (hk : op.kind = "rope") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (h0 : Nonneg qx) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, nth, need, Claim.exponent, Claim.termValue, ROPE_ROTATION] at h
+  simp [forwardPrim, hk, nth, need, Claim.exponent, Claim.termValue, ROPE_ROTATION] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, upper_of_val_eq (upper_of_single hx 1 (fun N hN => by rw [hid N hN, one_mul]) h0) (by simp)⟩
 
 /-- `forward` of `stream` (the start of a residual stream: the same tensor). -/
 theorem forward_stream_sound (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (rest : List Exp)
     (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx : ℝ → ℝ) (hx : Upper A r qx x) (hid : ∀ N : ℝ, 1 ≤ N → qy N = qx N) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  simp [forward, hk, nth, need] at h
+  simp [forwardPrim, hk, nth, need] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   obtain ⟨C, hC⟩ := hx
   exact ⟨_, rfl, C, fun N hN => by rw [hid N hN]; exact hC N hN⟩
@@ -161,12 +161,12 @@ theorem forward_stream_sound (op : OpInfo) (hk : op.kind = "stream") (x : Exp) (
 theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "residual")
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
     (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
     (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk)
     (hid : ∀ N : ℝ, 1 ≤ N → qz N = qx N + L N * kk N * qy N) : ∃ m, maxList ts = some m ∧ Upper A r qz m := by
-  simp [forward, hk, hn, hf, hd, hu, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
+  simp [forwardPrim, hk, hn, hf, hd, hu, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD,
     RESIDUAL_DEPTH_BOUND, requireLe] at h
   norm_num at h
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (ok_pure_inj h)
@@ -203,10 +203,10 @@ theorem forward_residual_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.ki
     unit exponent; the content is the claim's own (proved) bound. -/
 theorem forward_residual_normalized_sound (op : OpInfo) (hk : op.kind = "residual") (hn : op.normalized = true)
     (xs : List Exp) (hxs : xs ≠ []) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op xs p ctx).run s = .ok (ts, s')) (qy : ℝ → ℝ) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) :
+    (h : (forwardPrim op xs p ctx).run s = .ok (ts, s')) (qy : ℝ → ℝ) (K : ℝ) (hid : ∀ N : ℝ, 1 ≤ N → qy N ≤ K) :
     ∃ m, maxList ts = some m ∧ Upper A r qy m := by
   obtain ⟨x, rest, rfl⟩ := List.exists_cons_of_ne_nil hxs
-  simp [forward, hk, hn, nth, need, Claim.exponent, Claim.termValue, NORMALIZED_RESIDUAL_FORWARD] at h
+  simp [forwardPrim, hk, hn, nth, need, Claim.exponent, Claim.termValue, NORMALIZED_RESIDUAL_FORWARD] at h
   obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
   exact ⟨_, rfl, K, fun N hN => by simpa [val] using hid N hN⟩
 

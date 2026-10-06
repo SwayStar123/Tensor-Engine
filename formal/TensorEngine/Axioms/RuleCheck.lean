@@ -11,6 +11,7 @@ namespace TensorEngine
 #print axioms rule_model_evaluate_sound_identity_holds
 #print axioms rule_model_mlp2_real_identity_holds
 #print axioms rule_model_mlp2_real_nonvacuous_identity_holds
+#print axioms rule_model_pretrained_head_nonvacuous_identity_holds
 #print axioms Rules.Exp.get_build
 #print axioms Rules.Exp.get_add
 #print axioms Rules.Exp.get_sub
@@ -349,5 +350,29 @@ namespace TensorEngine
 #print axioms Rules.DropoutWitness.forward_dropout_of_claim_nonvacuous
 #print axioms Rules.DropoutWitness.backward_dropout_of_claim_nonvacuous
 #print axioms Rules.DropoutWitness.delta_dropout_noise_of_claim_nonvacuous
+#print axioms Rules.kr_delta
+#print axioms Rules.get_maxList_le_of
+#print axioms Rules.forward_of_noGrown
+#print axioms Rules.fwdHypPrim_sound
+#print axioms Rules.upper_of_le_add
+#print axioms Rules.forwardNode_localSound
+#print axioms Rules.map_none_cons
+#print axioms Rules.grownDelta_linear
+#print axioms Rules.grownDelta_bias
+#print axioms Rules.grownDelta_gain
+#print axioms Rules.grownDelta_lerp
+#print axioms Rules.grownDelta_norm
+#print axioms Rules.GrownWitness.head_forward_terms
+#print axioms Rules.GrownWitness.head_prim_terms
+#print axioms Rules.GrownWitness.head_forward_exponent
+#print axioms Rules.GrownWitness.X_ms
+#print axioms Rules.GrownWitness.qg_eq
+#print axioms Rules.GrownWitness.n_upper_sq
+#print axioms Rules.GrownWitness.ms_add2_le
+#print axioms Rules.GrownWitness.head_claims
+#print axioms Rules.GrownWitness.headFwdHyp
+#print axioms Rules.GrownWitness.head_logits_upper
+#print axioms Rules.GrownWitness.head_logits_lower
+#print axioms Rules.GrownWitness.head_random_part_small
 
 end TensorEngine

@@ -40,11 +40,11 @@ theorem forward_residual_tied_run (op : OpInfo) (hk : op.kind = "residual") (hn 
     (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (gs : List Exp) (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (s : Effects) :
-    (forward op (x :: y :: rest) p ctx).run s
+    (forwardPrim op (x :: y :: rest) p ctx).run s
       = .ok ([one.add x], { requires := s.requires ++ gs.map (fun g => ((((k.add g).add y).sub x), one)),
                             emits := s.emits }) := by
   have hc : ctx.assumptions.depthTied.contains op.outputName = true := by simpa using ht
-  simp [forward, hk, hn, hf, hd, hc, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, hgs, ht]
+  simp [forwardPrim, hk, hn, hf, hd, hc, nth, need, ctxFactor, Claim.exponent, Claim.termValue, RESIDUAL_FORWARD, hgs, ht]
   rw [requireFold_run (fun a => ((k.add a).add y).sub x) gs s]
   rfl
 
@@ -55,7 +55,7 @@ theorem forward_residual_tied_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : 
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (ht : op.outputName ∈ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (gs : List Exp) (hgs : sumGains d "aligned" (op.dilution.getD one) = pure gs) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s'))
     (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (qz qx qy kk L : ℝ → ℝ) (hx : Upper A r qx x) (hy : Upper A r qy y) (hkk : Upper A r kk k)
     (hL : ∀ N : ℝ, 1 ≤ N → L N = N ^ val A r d) (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg kk) (K : ℝ)

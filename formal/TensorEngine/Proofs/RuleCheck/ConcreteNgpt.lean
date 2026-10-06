@@ -97,7 +97,7 @@ theorem nodeHyp_normNoGain {op : OpInfo} {i : Nat} {ctx : Ctx} {xe : Exp} {q : N
     (hxe : ctx.exact = some xe) (hx : Lower A r (q i).1 xe) (hc : NormNoGainClaims (q i) qy) :
     NodeHyp A r ⟨op, [i], none, ctx, none⟩ [q i] qy := by
   obtain ⟨qrel, K, K1, K2, h0, ⟨nyS, nyL, nyP⟩, hF, hrel1, hrel2, hid⟩ := hc
-  refine ⟨FwdHyp.normRmsNoGain hk hl K hF, ?_, nyS, nyL, nyP⟩
+  refine ⟨FwdHyp.prim (FwdHypPrim.normRmsNoGain hk hl K hF) rfl, ?_, nyS, nyL, nyP⟩
   refine DeltaHyp.norm (qg := fun _ => 1) (qmu := fun _ => 0) hk hno hxe hx (upper_one 1)
     (fun N _ => rfl) ⟨fun N _ => zero_le_one, fun N _ => le_refl 0, h0⟩ K1 K2
     (fun c N hN => by simpa using hrel1 c N hN) (fun c N hN => by simpa using hrel2 c N hN)
@@ -110,14 +110,14 @@ theorem nodeHyp_residualNormalized {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : St
     (hc : ResidualNormalizedClaims A r (q i) (q j) qz k σs μ ods) :
     NodeHyp A r ⟨op, [i, j], some ⟨some σs, some μ, some gr⟩, ctx, some s⟩ [q i, q j] qz := by
   obtain ⟨qv, kk, qa, qmu, D, Kf, Kv, K, hkk, hqa, hmu, hD, h0, hF, hv, ⟨nS, nL, nP, nzP⟩, hzero, hprop⟩ := hc
-  exact ⟨FwdHyp.residualNormalized hk hn Kf hF, qv, K,
+  exact ⟨FwdHyp.prim (FwdHypPrim.residualNormalized hk hn Kf hF) rfl, qv, K,
     DeltaHyp.residualNormalized hk hn hf hd hsg hmu hkk hqa hD h0 Kv hv, nS, nL, nP, nzP, hzero, hprop⟩
 
 theorem nodeHyp_gain {op : OpInfo} {i : Nat} {ctx : Ctx} {σ μ gr : Exp} {q : Nat → ChangeQ} {qy : ChangeQ}
     (hk : op.kind = "gain") (hc : GainClaims A r (q i) qy σ μ gr) :
     NodeHyp A r ⟨op, [i], some ⟨some σ, some μ, some gr⟩, ctx, none⟩ [q i] qy := by
   obtain ⟨qw, qmu, qG, K, hw, hmu, hG, ⟨nw, nmu, nG, nx, nch⟩, ⟨nyS, nyL, nyP⟩, hF, hid⟩ := hc
-  exact ⟨FwdHyp.gain hk hw ⟨nx, nw⟩ K hF, DeltaHyp.gain hk hw hmu hG ⟨nw, nmu, nG, nx, nch⟩ K hid, nyS, nyL, nyP⟩
+  exact ⟨FwdHyp.prim (FwdHypPrim.gain hk hw ⟨nx, nw⟩ K hF) rfl, DeltaHyp.gain hk hw hmu hG ⟨nw, nmu, nG, nx, nch⟩ K hid, nyS, nyL, nyP⟩
 
 /-! ### the network -/
 
@@ -163,7 +163,8 @@ theorem Ngpt.hsg19 : ∀ c, sumGains (Ex.depth 1) (chHow (Ngpt.ops[19]'(by decid
   | 2 => exact eq_pure_of_run (pureLike_sumGains _ _ _) (by decide +kernel)
 
 theorem Ngpt.kinds : ∀ k (hk : k < Ngpt.ops.length),
-    ((Ngpt.ops[k]).op.kind == "add") = false ∧ ((Ngpt.ops[k]).op.kind == "bias") = false := by
+    ((Ngpt.ops[k]).op.kind == "add") = false ∧ ((Ngpt.ops[k]).op.kind == "bias") = false ∧
+      pretrainedShape (Ngpt.ops[k]).p = false := by
   decide +kernel
 
 /-- **The engine's derived scales are upper bounds for the derived nGPT-style network** (normalised residual stream,
@@ -252,7 +253,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           rw [show (Ngpt.ops[4]'(by decide)).inputs = [3] from rfl] at hi; cases hi; rfl⟩
     | n + 5, _ => exact absurd hP (by simp [Ngpt.lowerSet]; omega)
   · -- no op of the network is an add or a bias: the dominance checks are vacuous
-    exact lowerOK_of_kind (Ngpt.kinds j hj).1 (Ngpt.kinds j hj).2
+    exact lowerOK_of_kind (Ngpt.kinds j hj).1 (Ngpt.kinds j hj).2.1 (Ngpt.kinds j hj).2.2
   · -- the upper claims, op by op, with the model's side conditions computed
     rw [hlen] at hj
     match j, hj with

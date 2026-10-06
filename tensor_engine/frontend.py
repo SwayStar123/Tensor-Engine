@@ -53,8 +53,10 @@ import torch
 import torch.fx as fx
 import torch.nn as nn
 import torch.nn.functional as F
+from torch.nn.utils import parametrize
 
 from .activations import traced_functions, traced_methods, traced_modules, traced_shifted
+from .assumptions import Stated
 from .exponents import ONE, Mono
 from .graph import Dim, Graph, Tensor
 from .parameterize import Rule
@@ -62,12 +64,35 @@ from .primitives import PRIMITIVES, of
 from .torch_bridge import param_groups
 
 _MULTIPLIERS: dict[str, float] = {}
+_PARAMETRIZATION_NAME = re.compile(r"^(?:(.*)\.)?parametrizations\.([^.]+)\.original$")
+
+
+def original_parameter_name(name: str) -> str:
+    """The model's parameter name before torch parametrization renamed its state-dict key."""
+    match = _PARAMETRIZATION_NAME.match(name)
+    if not match:
+        return name
+    return f"{match.group(1)}.{match.group(2)}" if match.group(1) else match.group(2)
+
+
+class _Scale(nn.Module):
+    def __init__(self, value: float):
+        super().__init__()
+        self.value = value
+
+    def forward(self, parameter):
+        return parameter * self.value
 
 
 @fx.wrap
 def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     """Mark a multiplier for the engine to derive (identity until `Traced.set_multipliers`)."""
     return x * _MULTIPLIERS.get(name, 1.0)
+
+
+def set_multiplier_values(values: Mapping[str, float]) -> None:
+    """Set values read by public :func:`multiplier` markers."""
+    _MULTIPLIERS.update(values)
 
 
 class FrontendError(RuntimeError):
@@ -123,12 +148,15 @@ class Traced:
     bases: dict[str, float]                  # base value of each width-like axis
     base_init: dict[str, tuple[str, float]] = field(default_factory=dict)   # name -> ("const"|"normal", value)
     multiplier_names: list[str] = field(default_factory=list)
+    free_modules: list[str] = field(default_factory=list)
     aliases: dict[str, str] = field(default_factory=dict)   # torch name of a tied parameter -> engine name
     stacks: dict[str, str] = field(default_factory=dict)    # module prefix -> depth axis
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
+    constant_parameter_maps: set[str] = field(default_factory=set)
 
     def engine_name(self, torch_name: str) -> str:
+        torch_name = original_parameter_name(torch_name)
         for prefix in self.stacks:
             m = re.match(rf"^{re.escape(prefix)}\.(\d+)\.(.*)$", torch_name)
             if m:
@@ -143,39 +171,110 @@ class Traced:
 
     def param_groups(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float], base_lr: float,
                      base_eps: float | None = None, depths: Mapping[str, float] | None = None,
-                     optimizer=None) -> list[dict]:
+                     optimizer=None, base_weight_decay: float | None = None) -> list[dict]:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
-        engine-scaled lr (and eps); with an engine ``optimizer`` descriptor (e.g. a `Sphere`), also how
-        it is updated, for `torch_optim.EngineOptimizer`."""
-        return param_groups(dict(model.named_parameters()), rules, self.ratios(width, depths), base_lr, base_eps,
-                            optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
-                            transposed=self.transposed)
+        engine-scaled lr (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
+        descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
+        groups = param_groups(dict(model.named_parameters()), rules, self.ratios(width, depths), base_lr, base_eps,
+                              optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
+                              transposed=self.transposed, base_weight_decay=base_weight_decay)
+        for group in groups:
+            group["name"] = original_parameter_name(group["name"])
+        return groups
 
     @torch.no_grad()
     def init_(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
               depths: Mapping[str, float] | None = None) -> None:
-        """Re-initialise with the base model's init (measured at the base width) scaled by the rules."""
-        ratios = self.ratios(width, depths)
-        for name, p in model.named_parameters():
-            kind, value = self.base_init[self.engine_name(name)]
-            if kind == "const" and value == 0:     # (also a frozen zero bias, which has no engine parameter)
+        """Re-initialise fresh parameters with the scaled base-model init.
+
+        Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched. Fresh
+        frozen parameters are still initialised.
+        """
+        params = {original_parameter_name(name): p for name, p in model.named_parameters()}
+        for name, kind, value in self.init_plan(model, rules, width, depths):
+            p = params[name]
+            if kind == "zero":
                 p.zero_()
+            elif kind == "const":
+                p.fill_(value)
+            else:
+                p.normal_(0.0, value)
+
+    def init_plan(self, model: nn.Module, rules: Mapping[str, Rule], width: float | Mapping[str, float],
+                  depths: Mapping[str, float] | None = None) -> list[tuple[str, str, float]]:
+        """Concrete ``(name, kind, value)`` initialization operations, shared with code generation."""
+        ratios = self.ratios(width, depths)
+        plan = []
+        for stored_name, _ in model.named_parameters():
+            name = original_parameter_name(stored_name)
+            graph_param = self.graph.params.get(self.engine_name(name))
+            if graph_param is not None and graph_param.pretrained:
+                continue
+            kind, value = self.base_init[self.engine_name(name)]
+            if kind == "const" and value == 0:
+                plan.append((name, "zero", 0.0))
                 continue
             rule = rules[self.engine_name(name)]
             if rule.init_std is None:
-                p.zero_()
+                plan.append((name, "zero", 0.0))
                 continue
             scale = rule.init_std.value(ratios)
-            if kind == "const":
-                p.fill_(value * scale)
-            else:
-                p.normal_(0.0, value * scale)
+            plan.append((name, kind, value * scale))
+        return plan
+
+    def apply_multipliers(self, model: nn.Module, rules: Mapping[str, Rule],
+                          width: float | Mapping[str, float], depths: Mapping[str, float] | None = None,
+                          factors: Mapping[str, Mono] | None = None) -> list:
+        """Apply gauge multipliers to every parameter use and derived ``free`` module factors.
+
+        Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
+        multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
+        It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
+        changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
+        checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
+        module factors (parameterizations live with ``model``).
+        """
+        ratios = self.ratios(width, depths)
+
+        registrations = []
+        for name, _ in list(model.named_parameters(remove_duplicate=False)):
+            original = original_parameter_name(name)
+            engine_name = self.engine_name(name)
+            value = rules[engine_name].multiplier.value(ratios)
+            graph_param = self.graph.params.get(engine_name)
+            if graph_param is not None and graph_param.pretrained and value != 1:
+                raise ValueError(f"{original}: pretrained checkpoint parameters require a unit multiplier, got {value}")
+            if engine_name in self.constant_parameter_maps and value != 1:
+                raise ValueError(f"{original}: a value-changing map of a parameter requires a unit multiplier, got {value}")
+            if value == 1:
+                continue
+            path, attribute = original.rsplit(".", 1) if "." in original else ("", original)
+            module = model.get_submodule(path) if path else model
+            if parametrize.is_parametrized(module, attribute):
+                raise ValueError(f"{original}: a parameterization is already registered; apply multipliers only once")
+            registrations.append((module, attribute, value))
+
+        factors = dict(factors or {})
+        missing = [name for name in self.free_modules if name not in factors]
+        if missing:
+            raise ValueError(f"the model has free modules {missing}: pass the derivation's factors")
+        modules = dict(model.named_modules())
+        free_names = [name for name in factors if name not in self.multiplier_names]
+        unknown = [name for name in free_names if name not in modules]
+        if unknown:
+            raise ValueError(f"derived factors name no module of the model: {unknown}")
+
+        # Validation above is deliberately atomic: no bad late parameter or factor may leave a half-modified model.
+        for module, attribute, value in registrations:
+            parametrize.register_parametrization(module, attribute, _Scale(value))
+        return [modules[name].register_forward_hook(
+            lambda module, args, output, value=factors[name].value(ratios): output * value)
+                for name in free_names]
 
     def set_multipliers(self, factors: Mapping[str, Mono], width: float | Mapping[str, float]) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) for a model of this width."""
         ratios = self.ratios(width)
-        for name in self.multiplier_names:
-            _MULTIPLIERS[name] = factors[name].value(ratios)
+        set_multiplier_values({name: factors[name].value(ratios) for name in self.multiplier_names})
 
 
 def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple], widths: tuple[float, float] | None,
@@ -248,6 +347,122 @@ def _symbolic_trace(m: nn.Module) -> fx.GraphModule:
     """torch.fx tracing with the frontend's leaf functions autowrapped wherever the model's code calls them."""
     tracer = fx.Tracer(autowrap_functions=tuple(_leaf_functions()))
     return fx.GraphModule(m, tracer.trace(m))
+
+
+def _parameter_operation(node, record, source_node, source, output, modules, parameter: str) -> str:
+    """Classify one use of a parameter as a storage view or a regular elementwise value map.
+
+    Every probe uses a detached clone and restores the global RNG.  In particular, classification never relies on
+    coincidental values in a synthetic input and never mutates either the recorded output or the model parameter.
+    """
+    target = node.target
+    target_name = getattr(target, "__name__", str(target))
+
+    def evaluate(replacement, *, preserve_dtypes=False):
+        def resolve(arg):
+            if arg.name == source_node.name:
+                return replacement
+            value = record[arg.name]
+            if isinstance(value, torch.Tensor):
+                value = value.detach().clone()
+            if not preserve_dtypes and isinstance(value, torch.Tensor) and value.is_floating_point():
+                return value.to(dtype=replacement.dtype)
+            return value
+        args = fx.map_arg(node.args, resolve)
+        kwargs = fx.map_arg(node.kwargs, resolve)
+        devices = [replacement.device] if replacement.device.type == "cuda" else []
+        try:
+            with torch.random.fork_rng(devices=devices):
+                if node.op == "call_method":
+                    return getattr(args[0], target)(*args[1:], **kwargs)
+                if node.op == "call_function":
+                    return target(*args, **kwargs)
+                if node.op == "call_module":
+                    return modules[target](*args, **kwargs)
+        except Exception as exc:
+            raise FrontendError(
+                f"{node.name}: operation {target_name} on parameter {parameter!r} "
+                f"is not an elementwise map: {exc}") from exc
+        raise FrontendError(f"{node.name}: unsupported parameter operation {node.op!r}")
+
+    if not isinstance(output, torch.Tensor) or output.dtype == torch.bool:
+        raise FrontendError(f"{node.name}: operation {target_name} on parameter {parameter!r} must return a tensor")
+    if output.untyped_storage().data_ptr() == source.untyped_storage().data_ptr():
+        return "layout"
+    if output.shape != source.shape or not source.is_floating_point():
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} is not an elementwise map")
+
+    if (output.is_floating_point() and output.dtype != source.dtype
+            and torch.equal(output, source.to(dtype=output.dtype))):
+        # Use high-precision inputs and preserve other operands' real dtypes: promoting a
+        # low-precision parameter by multiplying an fp32 buffer is not a cast operation.
+        generator = torch.Generator(device=source.device).manual_seed(0)
+        probe = source.detach().to(torch.float64).clone(memory_format=torch.contiguous_format)
+        random = torch.rand(probe.shape, dtype=probe.dtype, device=probe.device, generator=generator)
+        for replacement in (probe + random + 0.5, random * 4 - 2):
+            changed = evaluate(replacement, preserve_dtypes=True)
+            if (not isinstance(changed, torch.Tensor) or changed.dtype != output.dtype
+                    or not torch.equal(changed, replacement.to(output.dtype))):
+                break
+        else:
+            return "layout"
+
+    # These explicit storage-copy APIs are refused even at constant inputs, where equality cannot distinguish
+    # a copy from a value map such as abs. Storage-sharing versions have already returned above.
+    if target_name in {"clone", "contiguous", "reshape"}:
+        raise FrontendError(f"{node.name}: copying operation {target_name} on parameter {parameter!r} is not supported")
+
+    # Probe in float64: finite differences at the source dtype cannot distinguish the signal from rounding for
+    # low-slope maps in fp16/bf16.  A contiguous clone is also essential for a transposed/sliced source: reshape on
+    # a non-contiguous clone can itself be a copy, which used to silently discard the perturbation.
+    probe = source.detach().to(dtype=torch.float64).clone(memory_format=torch.contiguous_format)
+    flat = probe.reshape(-1)
+    if not torch.isfinite(source).all():
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} has non-finite initial values")
+    if not (flat.numel() and torch.all(flat == flat[0])):
+        raise FrontendError(f"{node.name}: value-changing map {target_name} "
+                            f"of parameter {parameter!r} requires a fixed O(1) initial constant")
+    if not torch.isfinite(output).all():
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} has non-finite output at its real dtype")
+    positions = sorted({0, flat.numel() // 2, flat.numel() - 1})
+    derivatives = []
+    baseline = evaluate(probe)
+    if not isinstance(baseline, torch.Tensor) or baseline.shape != source.shape or not baseline.is_floating_point():
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} is not an elementwise map")
+    finfo = max((torch.finfo(torch.float64), torch.finfo(baseline.dtype)), key=lambda info: info.eps)
+    step = math.sqrt(finfo.eps) * max(1.0, abs(float(flat[0])))
+    for position in positions:
+        replacement = probe.clone(memory_format=torch.contiguous_format)
+        replacement.reshape(-1)[position] += step
+        changed = evaluate(replacement)
+        if not isinstance(changed, torch.Tensor) or changed.shape != source.shape:
+            raise FrontendError(f"{node.name}: operation {target_name} "
+                                f"on parameter {parameter!r} is not an elementwise map")
+        delta = (changed - baseline).reshape(-1)
+        tolerance = 8 * finfo.eps * torch.maximum(baseline.abs(), changed.abs()).reshape(-1).clamp_min(1)
+        affected = delta.abs() > tolerance
+        if affected.sum().item() != 1 or not affected[position]:
+            raise FrontendError(f"{node.name}: operation {target_name} "
+                                f"on parameter {parameter!r} is not an elementwise map")
+        derivatives.append(delta[position] / step)
+    generator = torch.Generator(device=probe.device).manual_seed(0)
+    perturbation = torch.rand(probe.shape, dtype=probe.dtype, device=probe.device, generator=generator).add_(0.5)
+    changed = evaluate(probe + step * perturbation)
+    slopes = (changed - baseline) / (step * perturbation)
+    if not torch.allclose(slopes, torch.full_like(slopes, derivatives[0]),
+                          rtol=max(1e-4, 16 * math.sqrt(finfo.eps)), atol=1e-6):
+        raise FrontendError(f"{node.name}: operation {target_name} "
+                            f"on parameter {parameter!r} is a non-uniform elementwise map (dense perturbation)")
+    if not (torch.isfinite(baseline).all() and torch.all(baseline != 0)
+            and all(torch.isfinite(d) and d != 0 for d in derivatives)):
+        raise FrontendError(f"{node.name}: value-changing map {target_name} "
+                            f"of parameter {parameter!r} requires a fixed "
+                            "O(1) initial constant and finite, nonzero f and f' there")
+    return "value"
 
 
 def repeated_blocks(base: nn.Module, deeper: nn.Module) -> set[str]:
@@ -479,13 +694,42 @@ class _Builder:
         if tensor_args and all(isinstance(v, Value) and v.kind == "const" for v in tensor_args):
             return Value(None, [], "const")
         values = [v for v in tensor_args if isinstance(v, Value)]
-        if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
-            return next(v for v in values if v.kind == "param")   # e.g. scale.sqrt()[:, None, None]
         if not isinstance(r1, torch.Tensor):
-            # integers from size()/shape, tuples from split(): keep python-side values
+            # Metadata reads from parameters and activations are Python-side values, not scale operations.
             if isinstance(r1, (tuple, list)) and any(isinstance(x, torch.Tensor) for x in r1):
                 return self.tuple_value(n1)
             return tuple(r[n1.name] for r in self.records)
+        if values and all(v.kind in ("param", "const") for v in values) and any(v.kind == "param" for v in values):
+            params = sorted({v.param for v in values if v.kind == "param"})
+            if len(params) > 1:
+                raise FrontendError(f"{n1.name}: arithmetic between parameters {params} is not modelled")
+            p = next(v for v in values if v.kind == "param")
+            source_node = next(a for a in n1.args if isinstance(a, fx.Node) and self.val(a).kind == "param")
+            sources = [r[source_node.name] for r in self.records]
+            outputs = [r[n1.name] for r in self.records]
+            classifications = [_parameter_operation(node, record, source_node, source, output,
+                                                       modules, p.param)
+                               for node, record, source, output, modules in
+                               zip(self.groups[n1.name], self.records, sources, outputs, self.modules)]
+            if all(kind == "layout" for kind in classifications):
+                return p
+            target_name = getattr(n1.target, "__name__", str(n1.target))
+            if any(kind != "value" for kind in classifications):
+                raise FrontendError(f"{n1.name}: operation {target_name} on parameter {p.param!r} changes structure")
+            constants = [x.detach().reshape(-1) for x in sources]
+            fixed = all(float(x[0]) == float(constants[0][0]) for x in constants[1:])
+            if not fixed:
+                raise FrontendError(f"{n1.name}: value-changing map {target_name} of parameter {p.param!r} requires "
+                                    "a fixed O(1) initial constant and finite, nonzero f and f' there")
+            self.traced.constant_parameter_maps.add(p.param)
+            assumption = Stated(
+                "regular map of a constant parameter",
+                "a value-changing elementwise map f of one parameter is represented by that parameter when its "
+                "initial value is a fixed O(1) constant, its gauge multiplier is one, and f and f' are finite and "
+                "nonzero there; consequently its forward and chain-rule exponents are unchanged")
+            if assumption not in self.g.stated:
+                self.g.stated.append(assumption)
+            return p
         if op == "call_module":
             return self.call_module(n1)
         return self.call_function(n1)
@@ -593,6 +837,8 @@ class _Builder:
             return self.g.linear(x, out, name, zero_init=self.is_zero(name))
         # tied weight: the same tensor used again (e.g. output head = input embedding)
         self.traced.aliases[name] = owner
+        if free is not None:
+            self.traced.free_modules.append(module)
         return self.g.linear(x, out, node, shared=owner, scale=None if free is not None else ONE, free_axes=free)
 
     def param_bias(self, y: Tensor, name: str, bias: torch.Tensor) -> Tensor:
@@ -634,9 +880,20 @@ class _Builder:
         if t is F.rms_norm:
             x = args[0]
             count = len(n1.args[1]) if len(n1.args) > 1 else len(n1.kwargs["normalized_shape"])
-            return Value(self.g.norm(x.tensor, n1.name, gain=False, over=self.feat_dims(x.axes)[-count:]), x.axes)
+            weight_node = n1.args[2] if len(n1.args) > 2 else n1.kwargs.get("weight")
+            weight = self.val(weight_node) if isinstance(weight_node, fx.Node) else None
+            gain = isinstance(weight, Value) and weight.kind == "param"
+            name = weight.param if gain else n1.name
+            if gain:
+                self.record_param(name, self.params[0][name])
+            # eps affects only O(1) constants under the norm primitive's nondegeneracy assumption, just as for the
+            # nn.LayerNorm / nn.RMSNorm module path above; it therefore does not enter the exponent IR.
+            return Value(self.g.norm(x.tensor, name, gain=gain, over=self.feat_dims(x.axes)[-count:]), x.axes)
         if t is F.normalize:
             x = args[0]
+            p = n1.kwargs.get("p", n1.args[1] if len(n1.args) > 1 else 2.0)
+            if p != 2:
+                raise FrontendError(f"{n1.name}: F.normalize supports only p=2, not p={p!r}")
             dim = n1.kwargs.get("dim", n1.args[2] if len(n1.args) > 2 else 1) % len(x.axes)
             if x.axes[dim].role != "feat" or dim != len(x.axes) - 1:
                 raise FrontendError(f"{n1.name}: F.normalize only over the last (feature) axis")

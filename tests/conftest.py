@@ -22,7 +22,7 @@ import torch
 from tests.lean_runner import LEAN_SKIP_REASON
 
 # node ids (file::test, without parameters) of the tests that take more than ~10 s (measured serially in the full run
-# of the maintenance pass, on a loaded machine; the Lean tests are `lean`, not listed here)
+# of the maintenance pass and review cleanup, on this machine; the Lean tests are `lean`, not listed here)
 SLOW = frozenset(f"tests/{name}" for name in (
     "test_behaviour_dump.py::test_behaviour_matches_golden",
     "test_claims_adam_batch.py::test_adam_batch_limit",
@@ -36,6 +36,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_claims_programs.py::test_transpose_master_theorem_and_gia_numeric",
     "test_claims_programs.py::test_two_input_mlp_kernel_numeric",
     "test_coherence.py::test_gradient_rules_follow_the_envelopes_jointly",
+    "test_confinement_null.py::test_shipped_detector_is_calibrated_on_pure_noise",
     "test_frontier_replicas.py::test_replica_derives_without_issues",
     "test_hdit.py::test_couplings_only_where_a_quantity_feeds_several_stacks",
     "test_hdit.py::test_hdit_depth_from_code_gives_each_stack_its_own_axis",
@@ -44,6 +45,7 @@ SLOW = frozenset(f"tests/{name}" for name in (
     "test_lr_free.py::test_anytime_detects_confinement_and_then_decays_as_t_to_the_minus_half",
     "test_lr_free.py::test_anytime_fires_at_different_steps_across_conditions",
     "test_lr_free.py::test_anytime_first_check_is_after_one_memory_and_calibrated_on_noise",
+    "test_optimizer_state.py::test_muon_resumes_identically_before_and_after_confinement",
     "test_rulecheck_differential.py::test_lean_rule_model_equals_rules_py",
 ))
 

@@ -1,6 +1,6 @@
 /- The Gaussian attention witness, part 7: `BaseOnly` -- the base point's forward claims (scores, attention output,
    logits) and the integrability of the downstream mean squares -- for the Gaussian witness network. -/
-import TensorEngine.Proofs.TrainedAttention.GaussBase
+import TensorEngine.Proofs.TrainedAttention.GaussZ
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -13,9 +13,15 @@ namespace TensorEngine.Rules.TrainedAttn.Gw
 
 open Exp Claims TensorEngine.Rules Ops Trained.Witness
 
+variable [Cfg]
+
 theorem NW_eq (N : ℝ) : NW A r N = N := by simp [NW, val_w]
 
-theorem Ev_empty (N : ℝ) (h : ¬ 1 ≤ N) : Ev N = ∅ := by ext ω; simp [Ev, h]
+theorem Ev_empty (N : ℝ) (h : ¬ 1 ≤ N) : Ev N = ∅ := by
+  ext ω
+  simp only [Ev, Set.mem_setOf_eq, Set.mem_empty_iff_false, iff_false, not_and]
+  intro hT
+  exact absurd (one_le_of_Tn_le hT) h
 
 theorem integrable_ev (f : ∀ N, Om N → ℝ) (hf : ∀ N, Measurable (f N)) (hf0 : ∀ N ω, 0 ≤ f N ω)
     (hb : ∀ N : ℝ, 1 ≤ N → ∃ C : ℝ, ∀ ω ∈ Ev N, f N ω ≤ C) (N : ℝ) :
@@ -29,26 +35,46 @@ theorem integrable_ev (f : ∀ N, Om N → ℝ) (hf : ∀ N, Measurable (f N)) (
     · rw [Set.indicator_of_notMem hω]; simp
   · rw [Ev_empty N hN]; simp
 
-/-- q3, q4, q5 are at least 1 on the witness. -/
-theorem q_ge_one (N : ℝ) (hN : 1 ≤ N) (k s : ℝ → ℝ) (a g : ℝ → ℝ) (hk : ∀ N, k N = 1) (hs : ∀ N, s N = (Real.sqrt N)⁻¹) :
-    1 ≤ (linQ k s a g (nd H D) (rho (PS H D) (NW A r)) (PS H D) (NW A r) (q2 p V H D)).1 N := by
+theorem PS_eq (N : ℝ) : PS H D N = 128 * (nn N : ℝ) := by
+  have hn : (0 : ℝ) < nn N := by exact_mod_cast nn_pos N
+  show 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / (nn N : ℝ)) = _
+  field_simp
+  ring
+
+/-- q3, q4, q5 are at least 128 d_model / N on the witness (the operator-norm gain ρ ≥ 128 d_model / N). -/
+theorem q_ge_n (N : ℝ) (hN : 1 ≤ N) (k s : ℝ → ℝ) (a g : ℝ → ℝ) (hk : ∀ N, k N = 1) (hs : ∀ N, s N = (Real.sqrt N)⁻¹) :
+    128 * (nn N : ℝ) / N ≤ (linQ k s a g (nd H D) (rho (PS H D) (NW A r)) (PS H D) (NW A r) (q2 p V H D)).1 N := by
   have hN0 : 0 < N := by linarith
-  show 1 ≤ k N ^ 2 * rho (PS H D) (NW A r) N * s N ^ 2 * (NW A r N * (q2 p V H D).1 N)
+  show _ ≤ k N ^ 2 * rho (PS H D) (NW A r) N * s N ^ 2 * (NW A r N * (q2 p V H D).1 N)
   rw [hk, hs, NW_eq]
   have h2 : (q2 p V H D).1 N = 1 := by simp [q2, p]
   rw [h2, inv_pow, Real.sq_sqrt hN0.le]
-  have hρ := one_le_rho (PS H D) (NW A r) N
-  have : N⁻¹ * (N * 1) = 1 := by field_simp
-  calc (1 : ℝ) ≤ rho (PS H D) (NW A r) N := hρ
-    _ = 1 ^ 2 * rho (PS H D) (NW A r) N * N⁻¹ * (N * 1) := by field_simp
+  have hρ := P_le_rho (PS H D) (NW A r) N (by rw [NW_eq]; exact hN0)
+  rw [PS_eq, NW_eq] at hρ
+  have : 1 ^ 2 * rho (PS H D) (NW A r) N * N⁻¹ * (N * 1) = rho (PS H D) (NW A r) N := by field_simp
+  rw [this, div_le_iff₀ hN0]
+  exact hρ
 
-theorem q3_ge (N : ℝ) (hN : 1 ≤ N) : 1 ≤ (q3 A r p V H D).1 N :=
-  q_ge_one N hN p.kq p.sQ p.aQ p.gQ (fun _ => rfl) (fun _ => rfl)
-theorem q4_ge (N : ℝ) (hN : 1 ≤ N) : 1 ≤ (q4 A r p V H D).1 N :=
-  q_ge_one N hN p.kk p.sK p.aK p.gK (fun _ => rfl) (fun _ => rfl)
+theorem nn_ge (N : ℝ) (hN : 1 ≤ N) : 2 * N ≤ (nn N : ℝ) := by
+  have h := D_ge N
+  have hH : (2 : ℝ) ≤ (H N : ℝ) := by
+    have := Cfg.hH
+    show (2 : ℝ) ≤ (Cfg.Hn : ℝ)
+    exact_mod_cast this
+  show 2 * N ≤ ((H N * D N : ℕ) : ℝ)
+  push_cast
+  nlinarith
+
+theorem q3_ge (N : ℝ) (hN : 1 ≤ N) : 128 * (nn N : ℝ) / N ≤ (q3 A r p V H D).1 N :=
+  q_ge_n N hN p.kq p.sQ p.aQ p.gQ (fun _ => rfl) (fun _ => rfl)
+theorem q4_ge (N : ℝ) (hN : 1 ≤ N) : 128 * (nn N : ℝ) / N ≤ (q4 A r p V H D).1 N :=
+  q_ge_n N hN p.kk p.sK p.aK p.gK (fun _ => rfl) (fun _ => rfl)
+theorem q5_ge (N : ℝ) (hN : 1 ≤ N) : 128 * (nn N : ℝ) / N ≤ (q5 A r p V H D).1 N :=
+  q_ge_n N hN p.kv p.sV p.aV p.gV (fun _ => rfl) (fun _ => rfl)
 
 theorem q5_nonneg' (N : ℝ) (hN : 1 ≤ N) : 0 ≤ (q5 A r p V H D).1 N := by
-  have h : 1 ≤ (q5 A r p V H D).1 N := q_ge_one N hN p.kv p.sV p.aV p.gV (fun _ => rfl) (fun _ => rfl)
+  have h := q5_ge N hN
+  have : 0 ≤ 128 * (nn N : ℝ) / N := by positivity
   linarith
 
 /-! ### the base point's forward claims -/
@@ -63,18 +89,23 @@ theorem tE_le_integral (f : ∀ N, Om N → ℝ) (N : ℝ) (hf0 : ∀ ω, 0 ≤ 
     · rw [Set.indicator_of_mem hω]
     · rw [Set.indicator_of_notMem hω]; exact hf0 ω
 
-theorem nn_le (N : ℝ) (hN : 1 ≤ N) : (nn N : ℝ) ≤ 6 * N := by
+theorem nn_le (N : ℝ) (hN : 1 ≤ N) : (nn N : ℝ) ≤ 3 * Cfg.Hn * N := by
   have h := D_le N hN
-  have : (nn N : ℝ) = 2 * (D N : ℝ) := by simp [nn, H]
-  linarith
+  have hH := hH_pos
+  have : (nn N : ℝ) = Cfg.Hn * (D N : ℝ) := by simp [nn, H]
+  rw [this]
+  nlinarith
 
-/-- **The scores' CLT bound** (`fS`, with K_S = 36). -/
+/-- **The scores' CLT bound** (`fS`, with K_S = 1: the engine's quantity q_q q_k is at least (128 d_model / N)²). -/
 theorem fS_ok (N : ℝ) (hN : 1 ≤ N) :
     tE Ev (fun N ω => msHT (net N ω).S) N
-      ≤ 36 * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) := by
+      ≤ 1 * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) := by
   have hN0 : 0 < N := by linarith
   set B : ℝ := (1 / (D N : ℝ)) ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2) with hB
-  have hHT : (0 : ℝ) < (H N : ℝ) * (T N : ℝ) := by simp [H, T]
+  have hHT : (0 : ℝ) < (H N : ℝ) * (T N : ℝ) := by
+    have := H_pos N
+    have := T_pos N
+    positivity
   have hint : Integrable (fun ω : Om N => msHT (net N ω).S) (gaussPi (Idx N)) := by
     unfold msHT
     exact (integrable_finset_sum _ fun hd _ => integrable_finset_sum _ fun s _ => (S_sq N hN0 hd s).1).div_const _
@@ -94,29 +125,28 @@ theorem fS_ok (N : ℝ) (hN : 1 ≤ N) :
   refine h2.trans ?_
   have hD0 : (0 : ℝ) < D N := by exact_mod_cast D_pos N
   have hκD : 0 ≤ p.κ N ^ 2 * (D N : ℝ) := by positivity
-  have hn := nn_le N hN
   have hn0 : (0 : ℝ) ≤ nn N := Nat.cast_nonneg _
-  have hq : (1 : ℝ) ≤ (q3 A r p V H D).1 N * (q4 A r p V H D).1 N := by
+  have hq : ((nn N : ℝ) / N) ^ 2 ≤ (q3 A r p V H D).1 N * (q4 A r p V H D).1 N := by
     have a := q3_ge N hN
     have b := q4_ge N hN
-    nlinarith
-  have hfrac : (nn N : ℝ) ^ 2 / N ^ 2 ≤ 36 := by
-    rw [div_le_iff₀ (by positivity)]
-    nlinarith
+    have c : (nn N : ℝ) / N ≤ 128 * (nn N : ℝ) / N := by
+      rw [div_le_div_iff_of_pos_right hN0]; nlinarith
+    have c0 : 0 ≤ (nn N : ℝ) / N := by positivity
+    rw [sq]
+    exact mul_le_mul (c.trans a) (c.trans b) c0 ((c0.trans (c.trans a)))
   have hκ : p.κ N = 1 / (D N : ℝ) := rfl
   calc B = p.κ N ^ 2 * (D N : ℝ) * ((nn N : ℝ) ^ 2 / N ^ 2) := by rw [hB, hκ]
-    _ ≤ p.κ N ^ 2 * (D N : ℝ) * 36 := mul_le_mul_of_nonneg_left hfrac hκD
-    _ = 36 * (p.κ N ^ 2 * (D N : ℝ)) * 1 := by ring
-    _ ≤ 36 * (p.κ N ^ 2 * (D N : ℝ)) * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) :=
-        mul_le_mul_of_nonneg_left hq (by positivity)
-    _ = 36 * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) := by ring
+    _ = p.κ N ^ 2 * (D N : ℝ) * ((nn N : ℝ) / N) ^ 2 := by rw [div_pow]
+    _ ≤ p.κ N ^ 2 * (D N : ℝ) * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) :=
+        mul_le_mul_of_nonneg_left hq hκD
+    _ = 1 * p.κ N ^ 2 * D N * ((q3 A r p V H D).1 N * (q4 A r p V H D).1 N) := by ring
 
 /-- **The logits' CLT bound** (`fU`, with K_U = 1). -/
 theorem fU_ok (N : ℝ) (hN : 1 ≤ N) :
     tE Ev (fun N ω => meanSquare (V N) (net N ω).lg) N
       ≤ 1 * p.ku N ^ 2 * p.sU N ^ 2 * (nd H D N : ℝ) * p.γf N ^ 2 := by
   have hN0 : 0 < N := by linarith
-  have hV : (0 : ℝ) < V N := by simp [V]
+  have hV : (0 : ℝ) < V N := by exact_mod_cast V_pos N
   have hint : Integrable (fun ω : Om N => meanSquare (V N) (net N ω).lg) (gaussPi (Idx N)) := by
     simp only [meanSquare_eq]
     exact (integrable_finset_sum _ fun v _ => (lg_sq N hN0 v).1).div_const _
@@ -131,55 +161,76 @@ theorem fU_ok (N : ℝ) (hN : 1 ≤ N) :
         simp only [one_pow, mul_one, one_mul]
         ring
 
-/-- On E the attention output has mean square at most T times the values' bound. -/
-theorem Z_ms_le (N : ℝ) (hN : 1 ≤ N) (ω : Om N) (hω : ω ∈ Ev N) :
-    meanSquare (nn N) (net N ω).Z ≤ 2 * (q5 A r p V H D).1 N := by
-  have hNW := NW_pos (A := A) (r := r) N hN
-  obtain ⟨-, -, -, -, hv⟩ := prefix_chain A r p V H D T N hNW (net N ω) (ev_cond N hN ω hω)
-  have hn : (0 : ℝ) < nn N := by exact_mod_cast nn_pos N
-  have h := sum_sq_jensen_head (H := H N) (D := D N) (T := T N) (fun hd s => (net N ω).P hd s)
-    (fun s => (net N ω).v s) 1 (fun hd s => P_nonneg N ω hd s) (fun hd => P_sum N ω hd)
-    (fun hd s => P_le_one N ω hd s)
-  have e : ∑ i, ((net N ω).Z i) ^ 2 = ∑ i, (∑ s, (net N ω).P (headOf i) s * (net N ω).v s i) ^ 2 := rfl
-  rw [meanSquare_eq, div_le_iff₀ hn]
-  rw [e]
-  refine h.trans ?_
-  rw [one_mul]
-  have hs : ∀ s, ∑ i, ((net N ω).v s i) ^ 2 ≤ (q5 A r p V H D).1 N * nn N := fun s => by
-    have := (hv s).1
-    rw [meanSquare_eq, div_le_iff₀ hn] at this
-    exact this
-  calc ∑ s, ∑ i, ((net N ω).v s i) ^ 2 ≤ ∑ _s : Fin (T N), (q5 A r p V H D).1 N * nn N :=
-        Finset.sum_le_sum fun s _ => hs s
-    _ = 2 * (q5 A r p V H D).1 N * nn N := by
-        simp only [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-        have : (T N : ℝ) = 2 := by simp [T]
-        rw [this]; ring
+theorem exp_two_le : Real.exp 2 ≤ 8 := by
+  have h1 : Real.exp 2 = Real.exp 1 ^ 2 := by rw [← Real.exp_nat_mul]; norm_num
+  have h2 := Real.exp_one_lt_d9
+  have h3 := Real.exp_pos 1
+  rw [h1]
+  nlinarith
 
-/-- **The attention output's value-independence bound** (`fZ`, with K_Z = 4 and T = 2 keys). -/
+/-- **The attention output's mean square on E is O(1/T)**: ms(Z) ≤ 1024 H q_v / T, with a constant that depends on
+    the number H of heads but NOT on the number T of tokens (the T embedding columns are near-orthogonal and every attention
+    weight is at most e²/T; `Z_sumsq_le_T`). -/
+theorem Z_ms_le_T (N : ℝ) (hN : 1 ≤ N) (ω : Om N) (hω : ω ∈ Ev N) :
+    meanSquare (nn N) (net N ω).Z ≤ 1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / (T N : ℝ) := by
+  have hN0 : 0 < N := by linarith
+  have hn : (0 : ℝ) < nn N := by exact_mod_cast nn_pos N
+  have hT : (0 : ℝ) < T N := by exact_mod_cast T_pos N
+  have hH0 := hH_pos
+  have h := Z_sumsq_le_T N hN0 ω (ev_gaussAll N ω hω) (ev_scEv N ω hω)
+  have hVn : (V N : ℝ) ≤ nn N := by
+    have h1 := ev_tn N ω hω
+    have h2 := nn_ge N hN
+    have : (V N : ℝ) = Cfg.Tn := rfl
+    rw [this]; linarith
+  have hq := q5_ge N hN
+  have he := exp_two_le
+  have hHN : (H N : ℝ) = Cfg.Hn := rfl
+  rw [meanSquare_eq, div_le_iff₀ hn]
+  refine h.trans ?_
+  rw [hHN]
+  have h1 : (Cfg.Hn : ℝ) * (N⁻¹ * (128 * (nn N : ℝ))) * (64 * ((V N : ℝ) + nn N) * (Real.exp 2 / (T N : ℝ)))
+      ≤ (Cfg.Hn : ℝ) * (N⁻¹ * (128 * (nn N : ℝ))) * (64 * (2 * (nn N : ℝ)) * (8 / (T N : ℝ))) := by
+    gcongr
+    linarith
+  have h2 : (Cfg.Hn : ℝ) * (N⁻¹ * (128 * (nn N : ℝ))) * (64 * (2 * (nn N : ℝ)) * (8 / (T N : ℝ)))
+      = 1024 * (Cfg.Hn : ℝ) * (128 * (nn N : ℝ) / N) / (T N : ℝ) * (nn N : ℝ) := by
+    field_simp
+    ring
+  have h3 : 1024 * (Cfg.Hn : ℝ) * (128 * (nn N : ℝ) / N) / (T N : ℝ) * (nn N : ℝ)
+      ≤ 1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / (T N : ℝ) * (nn N : ℝ) := by
+    gcongr
+  exact h1.trans (h2.le.trans h3)
+
+/-- On E the attention output has mean square at most 1024 H q_v / T (also used for integrability). -/
+theorem Z_ms_le (N : ℝ) (hN : 1 ≤ N) (ω : Om N) (hω : ω ∈ Ev N) :
+    meanSquare (nn N) (net N ω).Z ≤ 1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / (T N : ℝ) :=
+  Z_ms_le_T N hN ω hω
+
+/-- **The attention output's value-independence bound** (`fZ`, at its true size: K_Z = 1024 H and the factor 1/T, for any
+    T ≥ 2 distinct tokens). -/
 theorem fZ_ok (N : ℝ) (hN : 1 ≤ N) :
-    Zf V H D T net Ev N ≤ 4 * (q5 A r p V H D).1 N / T N := by
+    Zf V H D T net Ev N ≤ 1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / T N := by
   have hq5 := q5_nonneg' N hN
-  have hT : (T N : ℝ) = 2 := by simp [T]
-  rw [hT]
-  have : Zf V H D T net Ev N ≤ 2 * (q5 A r p V H D).1 N := by
-    unfold Zf tE
-    refine (integral_mono_of_nonneg (ae_of_all _ fun ω => ?_) (integrable_const (2 * (q5 A r p V H D).1 N))
-      (ae_of_all _ fun ω => ?_)).trans (le_of_eq ?_)
-    · exact Set.indicator_nonneg (fun ω _ => meanSquare_nonneg _ _) ω
-    · by_cases hω : ω ∈ Ev N
-      · rw [Set.indicator_of_mem hω]; exact Z_ms_le N hN ω hω
-      · rw [Set.indicator_of_notMem hω]; positivity
-    · simp
-  linarith
+  have hT : (0 : ℝ) < T N := by exact_mod_cast T_pos N
+  have hH0 := hH_pos
+  unfold Zf tE
+  refine (integral_mono_of_nonneg (ae_of_all _ fun ω => ?_)
+    (integrable_const (1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / T N)) (ae_of_all _ fun ω => ?_)).trans (le_of_eq ?_)
+  · exact Set.indicator_nonneg (fun ω _ => meanSquare_nonneg _ _) ω
+  · by_cases hω : ω ∈ Ev N
+    · rw [Set.indicator_of_mem hω]; exact Z_ms_le N hN ω hω
+    · rw [Set.indicator_of_notMem hω]; positivity
+  · simp
 
 /-- **`BaseOnly`**: the base point's forward claims and the integrability, for the Gaussian witness. -/
-theorem baseOnly : BaseOnly A r p V H D T net Ev 2 36 4 1 := by
+theorem baseOnly : BaseOnly A r p V H D T net Ev (Cfg.Hn : ℝ) 1 (1024 * (Cfg.Hn : ℝ)) 1 := by
   obtain ⟨M0, M1, hM⟩ := score_bounds_ex
+  have hH0 := hH_pos
   refine ⟨fun N hN => fS_ok N hN, fun N hN => fZ_ok N hN, fun N hN => fU_ok N hN, ?_, ?_, ?_, ?_,
-    by norm_num, by norm_num, by norm_num, by norm_num⟩
+    by positivity, by norm_num, by positivity, by norm_num⟩
   · exact integrable_ev _ (fun N => meas_ms _ (meas_Z N)) (fun N ω => meanSquare_nonneg _ _) (fun N hN =>
-      ⟨2 * (q5 A r p V H D).1 N, fun ω hω => Z_ms_le N hN ω hω⟩) 
+      ⟨1024 * (Cfg.Hn : ℝ) * (q5 A r p V H D).1 N / (T N : ℝ), fun ω hω => Z_ms_le N hN ω hω⟩)
   · intro N c
     refine integrable_ev (fun N ω => meanSquare (H N * D N) ((net N ω).dO c)) (fun N => meas_ms _ (meas_dO N c))
       (fun N ω => meanSquare_nonneg _ _) (fun N hN => ?_) N

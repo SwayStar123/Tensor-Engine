@@ -47,6 +47,7 @@ def derivation() -> str:
     from tensor_engine.calculus import (ADAM, MUON, SGD, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated,
                                         Sphere)
     from tests import models as M
+    from tests.models_pretrained import pretrained_deep, pretrained_mlp, pretrained_ngpt
 
     graphs = {
         "mlp2_relu": lambda: M.mlp(2),
@@ -65,6 +66,10 @@ def derivation() -> str:
         "attn_scaled": lambda: M.attention_block("scaled"),
         "attn_norm_unit": lambda: M.attention_block("norm", unit=True),
         "hdit": lambda: M.hdit_graph(),
+        # pretrained frozen weights (a random part and a grown part, no update): rules.forward adds the grown part
+        "pretrained_mlp": pretrained_mlp,
+        "pretrained_deep": pretrained_deep,
+        "pretrained_ngpt": pretrained_ngpt,
     }
     optimizers = {"sgd": SGD, "adam": ADAM, "muon": MUON, "hyperp": Sphere(MUON, edge=ADAM, exclude_input=True),
                   "ngpt": Sphere(ADAM, per="row", step="raw")}
@@ -210,7 +215,8 @@ def freeze_rules() -> None:
                     continue
                 frozen[key] = {
                     "factors": {n: _mono_json(m) for n, m in d.factors.items()},
-                    "rules": {n: {"shape": r.shape, **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
+                    "rules": {n: {"shape": r.shape, "plain_step": r.plain_step,
+                                  **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
                 }
     GOLDEN.mkdir(parents=True, exist_ok=True)
@@ -225,7 +231,8 @@ def _load_frozen():
         if "error" in entry:
             out[key] = entry["error"]
             continue
-        rules = {n: Rule(n, r["shape"], **{f: _mono(r[f]) for f in RULE_FIELDS}) for n, r in entry["rules"].items()}
+        rules = {n: Rule(n, r["shape"], plain_step=r["plain_step"], **{f: _mono(r[f]) for f in RULE_FIELDS})
+                 for n, r in entry["rules"].items()}
         out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()}), rules)
     return out
 

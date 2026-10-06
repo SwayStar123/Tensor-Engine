@@ -308,7 +308,7 @@ def scaled_schedule(opt, factor_fn):
 
 
 def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: float | None = None,
-             wd: float = 0.0, allow_random_base: bool = False) -> Arm:
+             wd: float = 0.0, allow_random_base: bool = False, model_hook=None, groups_hook=None) -> Arm:
     if (method in TUNED) != (lr is not None):
         raise ValueError(f"{method}: tuned arms ({TUNED}) take an lr, lr-free arms do not")
     torch.manual_seed(seed)
@@ -321,6 +321,8 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         traced.init_(model, rules, width, depths)
     if task.pretrained:
         load_pretrained(model, width, depth, allow_random_base)   # after init_: the base is the pretrained one
+    if model_hook is not None:
+        model_hook(model)
     model = model.to(DEVICE)
     params = [p for p in model.parameters() if p.requires_grad]
 
@@ -328,11 +330,7 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
         opt = torch.optim.AdamW(params, lr=lr, betas=(0.9, 0.99), eps=ADAM_EPS, weight_decay=wd)
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "mup":
-        groups = trainable(traced.param_groups(model, rules, width, lr, ADAM_EPS, depths))
-        ratios = traced.ratios(width, depths)
-        for g in groups:
-            rule = rules[traced.engine_name(g["name"])]
-            g["weight_decay"] = wd * rule.weight_decay.value(ratios) if wd and rule.weight_decay is not None else 0.0
+        groups = trainable(traced.param_groups(model, rules, width, lr, ADAM_EPS, depths, base_weight_decay=wd))
         opt = torch.optim.AdamW(groups, betas=(0.9, 0.99))
         return Arm(model, opt, scaled_schedule(opt, cosine))
     if method == "eprodigy-cos":
@@ -353,6 +351,8 @@ def make_arm(task: Task, method: str, width: int, depth: int, seed: int, lr: flo
     base_lr = lr if method == "hyperp" else 1.0
     groups = trainable(traced.param_groups(model, rules, width, base_lr, SPHERE_EPS, depths,
                                            optimizer=geometry.optimizer))
+    if groups_hook is not None:
+        groups_hook(groups, model, method == "anytime")
     if method == "hyperp":
         opt = EngineOptimizer(groups)
         return Arm(model, opt, scaled_schedule(opt, cosine))

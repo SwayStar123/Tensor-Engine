@@ -110,6 +110,33 @@ def test_orthogonal_null_map_is_measured_at_the_matrix_shape():
     assert adam(0.5) == 0.5                                       # stated maps are used as they are
 
 
+def test_sampled_map_prefix_is_partition_independent_and_views_are_immutable():
+    muon = transform_named("muon")
+    args = (muon.null_map_sampler(), 8, 8, muon.correlation_map(8, 8))
+    at_once, incremental = sampled_map.SampledMap(*args, seed=17), sampled_map.SampledMap(*args, seed=17)
+    count = 3 * at_once.chunk_size
+    at_once._ensure(count)
+    incremental._ensure(2 * incremental.chunk_size)
+    incremental._ensure(count)
+    np.testing.assert_array_equal(at_once.values[:count], incremental.values[:count])
+    view = at_once.refine(2e-2)
+    before = (view.values.copy(), view.standard_error, view.shift.copy(), view.interpolation_error)
+    at_once.refine(1e-3)
+    np.testing.assert_array_equal(view.values, before[0])
+    assert (view.standard_error, view.interpolation_error) == (before[1], before[3])
+    np.testing.assert_array_equal(view.shift, before[2])
+
+
+@pytest.mark.parametrize("shape", [(8, 8), (5, 5), (6, 6), (7, 5), (9, 3)])
+def test_sampled_map_memory_sub_batches_do_not_change_draws(shape):
+    muon = transform_named("muon")
+    args = (muon.null_map_sampler(), *shape, muon.correlation_map(*shape))
+    whole, sliced = sampled_map.SampledMap(*args, seed=19), sampled_map.SampledMap(*args, seed=19)
+    whole.batch_size = whole.chunk_size
+    sliced.batch_size = 3
+    np.testing.assert_array_equal(whole._draw_chunk(4), sliced._draw_chunk(4))
+
+
 def _noise_run(seed, steps=1200):
     gen = torch.Generator().manual_seed(seed)
     params = [torch.nn.Parameter(torch.randn(32, 32, generator=gen) / 6) for _ in range(4)]
@@ -142,3 +169,31 @@ def test_shipped_detector_is_calibrated_on_pure_noise():
     assert abs(stats.mean() - 1) < 3 * sd / math.sqrt(len(stats) / 5)
     assert stats.std() == pytest.approx(sd, rel=0.3)
     assert fired <= 1
+
+
+@pytest.mark.parametrize("shape", [(8, 8), (5, 5), (7, 5), (9, 3)])
+def test_sample_values_are_bound_independent(monkeypatch, shape):
+    real_randn = torch.randn
+    muon = transform_named("muon")
+    args = (muon.null_map_sampler(), *shape, muon.correlation_map(*shape))
+    reference = sampled_map.SampledMap(*args, seed=19)
+    sizes = []
+
+    def recorded_randn(size, **kwargs):
+        sizes.append(size)
+        return real_randn(size, **kwargs)
+
+    monkeypatch.setattr(sampled_map, "RANDN_SLICE", 64, raising=False)
+    monkeypatch.setattr(torch, "randn", recorded_randn)
+    bounded = sampled_map.SampledMap(*args, seed=19)
+    assert sizes and max(sizes) <= 64
+    np.testing.assert_array_equal(reference.values, bounded.values)
+
+
+def test_cpu_normal_stream_is_identical_at_the_production_slice_boundary():
+    count = sampled_map.RANDN_SLICE + 32
+    whole = torch.randn(count, generator=torch.Generator().manual_seed(123))
+    generator = torch.Generator().manual_seed(123)
+    sliced = torch.cat([torch.randn(sampled_map.RANDN_SLICE, generator=generator),
+                        torch.randn(32, generator=generator)])
+    assert torch.equal(whole, sliced)

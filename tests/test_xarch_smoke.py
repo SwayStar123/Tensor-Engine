@@ -18,6 +18,8 @@ SIZES = {"vit": (64, 2), "resnet": (16, 2), "lora": (64, 2)}
 
 @pytest.fixture(scope="module")
 def data():
+    if not (X.ROOT / "data" / "cifar-10-batches-py").is_dir():
+        pytest.skip("data/cifar-10-batches-py is absent")
     rng = np.random.default_rng(0)
     text = X.Text({k: rng.integers(0, 256, 4000, dtype=np.uint8) for k in ("train", "val", "test")}, eval_windows=16)
     return {"vit": X.Images(limit=64), "resnet": X.Images(limit=64), "lora": text}

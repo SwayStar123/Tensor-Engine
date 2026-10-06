@@ -3,7 +3,7 @@
 Findings 2026-10-01 / 2026-10-02: the tuned peak lr of per-length cosine has horizon exponent gamma ~ 0.36, yet
 the anytime schedule eta ~ t^-alpha with alpha = 1/3 loses to alpha = 1/2 (8000 steps). This file analyses the
 three candidate causes in the model of `averaging_theory.py` (exact per-mode recursions, no sampling) and
-prints the numbers quoted in docs/drafts/T6.md.
+prints the numbers quoted in docs/findings_log.md (2026-10-03, cloud task T6).
 
 Derived (continuous time, t -> infinity, power-law spectrum; `averaging_theory` verifies the coefficients
 against the exact recursion at large S):

@@ -2,6 +2,7 @@
 null's own accuracy floor, the per-shape walk. Each derived value is checked against simulation of the executed
 step on pure noise."""
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -258,20 +259,38 @@ def test_a_detector_from_the_init_fires_at_different_steps_and_not_on_noise(kind
 
 
 def test_the_threshold_does_not_tighten_below_the_nulls_accuracy():
-    """The null's sd falls as sqrt(2 / D) with the model; the floor (map errors x sensitivities) does not: 9x the
-    parameters, ~3x smaller sd, a floor within 2x, and the threshold 3 sqrt(sd^2 + floor^2) never below 3 floor."""
-    rows = []
+    """The shipped threshold includes its null-model accuracy (at 48x48 the sampled map term can be zero).
+
+    Sample counts are selected independently per shape, so comparing how ``floor / sd`` changes between shapes
+    would test incidental Monte Carlo allocations rather than the protected property.
+    """
     for size in (16, 48):
         opt, gen = _noise_optimizer(["adam", "muon", "lion"], 0, window=30, size=size)
         for _ in range(30):
             for p in opt.params:
                 p.grad = torch.randn(p.shape, generator=gen)
             opt.step()
-        _, _, sd = opt.checks[0]
-        rows.append((sd, opt.confinement_floor()))
-    (sd_small, floor_small), (sd_big, floor_big) = rows
-    assert sd_small / sd_big == pytest.approx(3.0, rel=0.25)
-    assert floor_big == pytest.approx(floor_small, rel=1.0) and floor_big > 0
-    assert 3 * math.hypot(sd_big, floor_big) >= 3 * floor_big
-    # the floor's share of the sd grows with the model (here ~1%; it overtakes the sd where sqrt(2 / D) ~ floor)
-    assert floor_big / sd_big > 1.5 * floor_small / sd_small
+        assert opt.t0 is None
+        floor, spread = opt.confinement_floor(), 0.01
+        assert floor > 0
+        threshold_without_floor = 1 - 3 * spread
+        threshold_with_floor = 1 - 3 * math.hypot(spread, floor)
+        statistic = (threshold_without_floor + threshold_with_floor) / 2
+        opt.confinement_statistic = lambda moved: (statistic, spread)
+        opt.confinement_floor = lambda: floor
+        for _ in range(30):
+            for p in opt.params:
+                p.grad = torch.randn(p.shape, generator=gen)
+            opt.step()
+        assert opt.checks[-1] == (60, statistic, spread)
+        assert statistic < threshold_without_floor     # omitting the floor would switch here
+        assert statistic > threshold_with_floor and opt.t0 is None
+
+
+def test_confinement_floor_uses_a_sampled_views_interpolation_error():
+    opt, _ = _noise_optimizer(["muon"], 0, window=30, size=16)
+    shape = opt.null_models[0][1]
+    null = [(2.0, 0.25, 3.0)]
+    view = SimpleNamespace(interpolation_error=0.02)
+    opt._confinement_views = lambda: ({shape: view}, null)
+    assert opt.confinement_floor() == pytest.approx(walk.confinement_floor([4.0], [3.0], [0.02]))

@@ -24,12 +24,12 @@ import argparse
 import json
 import math
 import os
+from dataclasses import replace
 
 import numpy as np
 import torch
 
-from experiments.geometry_presets import BASE, BASE_DEPTH, batch, data
-from tensor_engine import derive_for, parameterize
+from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
@@ -38,7 +38,32 @@ POWERS = (2.0, 4.0, 8.0, 16.0)
 CENTRE = {2.0: -6.0, 8.0: -7.0}           # log2 cosine peak at 2000 steps to centre the sweep (old tuning)
 
 
+def set_alpha(opt, alpha):
+    """Override only the post-switch anytime decay exponent."""
+    opt.duration_rules = replace(opt.duration_rules, lr=Mono.of(tokens=-alpha))
+
+
+def force_switch(opt, t0):
+    """Disable detector switching and force the shipped optimizer to switch at ``t0``."""
+    if t0 is None:
+        return False
+    opt.window = 10 ** 9
+    if opt.t == t0 and opt.t0 is None:
+        opt.t0, opt.eta0 = opt.t, opt.etas[-1]
+        return True
+    return False
+
+
+def scale_level(opt, level):
+    """Scale eta0 once, immediately after the detector or forced switch."""
+    if opt.t0 is None or hasattr(opt, "_experiment_eta0_dog"):
+        return None
+    opt._experiment_eta0_dog = opt.eta0
+    opt.eta0 *= level
+    return opt._experiment_eta0_dog
+
 def setup(width, depth, seed):
+    from experiments.geometry_presets import BASE, BASE_DEPTH
     geometry = PRESETS["hyperp"]
     graph = deep_transformer_modern()
     d = derive_for(graph, geometry.optimizer, init_independent_of=("depth",))
@@ -54,16 +79,17 @@ def deep_transformer_modern():
 
 
 def evaluate(model, split, which):
+    from experiments.geometry_presets import batch
     rng = np.random.default_rng({"val": 456, "test": 123}[which])
     with torch.no_grad():
         return float(np.mean([loss_fn(model(x)[0], y).item() for x, y in (batch(split, rng, True) for _ in range(8))]))
 
 
 def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
+    from experiments.geometry_presets import batch
     model, groups = setup(width, depth, seed)
     opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=POWERS)
-    if force_t0 is not None:
-        opt.window = 10 ** 9                      # the detector never fires: the switch is forced below
+    force_switch(opt, force_t0)
     rng = np.random.default_rng(seed)
     out = {}
     for t in range(max(checkpoints)):
@@ -71,8 +97,7 @@ def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
         opt.zero_grad()
         loss_fn(model(tokens)[0], targets).backward()
         opt.step()
-        if opt.t == force_t0:
-            opt.t0, opt.eta0 = opt.t, opt.etas[-1]
+        force_switch(opt, force_t0)
         if t + 1 in checkpoints:
             row = {("last", w): evaluate(model, split, w) for w in ("val", "test")}
             for r in POWERS:
@@ -83,6 +108,7 @@ def anytime_arm(width, depth, seed, checkpoints, split, force_t0=None):
 
 
 def cosine(width, depth, seed, steps, log2_peak, floor, split):
+    from experiments.geometry_presets import batch
     model, groups = setup(width, depth, seed)
     ratio = [g["lr"] for g in groups]
     opt = EngineOptimizer(groups)
@@ -105,11 +131,15 @@ def cosine(width, depth, seed, steps, log2_peak, floor, split):
 
 def tuned_cosine(width, depth, seed, steps, floor, split, cache="results/anytime_eval_cache.json"):
     key = f"{width}_{depth}_{seed}_{steps}_{floor}"
-    stored = json.load(open(cache)) if os.path.exists(cache) else {}
+    if os.path.exists(cache):
+        with open(cache, encoding="utf-8") as f:
+            stored = json.load(f)
+    else:
+        stored = {}
     if key not in stored:
-        stored = json.load(open(cache)) if os.path.exists(cache) else {}
         stored[key] = _tuned_cosine(width, depth, seed, steps, floor, split)
-        json.dump(stored, open(cache, "w"))
+        with open(cache, "w", encoding="utf-8") as f:
+            json.dump(stored, f)
     return tuple(stored[key])
 
 
@@ -129,6 +159,7 @@ def _tuned_cosine(width, depth, seed, steps, floor, split):
 
 
 def main():
+    from experiments.geometry_presets import BASE, data
     ap = argparse.ArgumentParser()
     ap.add_argument("--width", type=float, default=2.0)
     ap.add_argument("--depth", type=float, default=1.0)

@@ -71,5 +71,17 @@ namespace TensorEngine
 #print axioms Rules.TrainedAttn.Gw.ev_compl_le
 #print axioms Rules.TrainedAttn.Gw.probBound_tendsto
 #print axioms Rules.TrainedAttn.Gw.ev_prob_pos
+#print axioms Rules.TrainedAttn.Gw.P_le_exp2
+#print axioms Rules.TrainedAttn.Gw.W_sq_le
+#print axioms Rules.TrainedAttn.Gw.Z_sumsq_le_T
+#print axioms Rules.TrainedAttn.Gw.Z_ms_le_T
+#print axioms Rules.TrainedAttn.Gw.hv_sq
+#print axioms Rules.TrainedAttn.Gw.ho_sq
+#print axioms Rules.TrainedAttn.Gw.score_tail
+#print axioms Rules.TrainedAttn.Gw.score_compl
+#print axioms Rules.TrainedAttn.Gw.gaussAll_compl_real
+#print axioms Rules.TrainedAttn.Gw.q_ge_n
+#print axioms Rules.TrainedAttn.Gw.probBound_le_half
+#print axioms Rules.TrainedAttn.Gw.ev_prob_half
 
 end TensorEngine

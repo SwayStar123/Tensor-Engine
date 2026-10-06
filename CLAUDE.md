@@ -106,7 +106,10 @@ run, sweep or fitted constant to produce a rule.
 
 ## Subagents
 
-- **Workers run on Sonnet whenever their output is verifiable**, e.g. by tests, a Lean build with the
+- **Codex writes the code whenever it can.** Implementation and fixes go to Codex Cloud first (`codex cloud exec`, model
+  gpt-6.1-sol), then local `codex exec`, and only then to a Claude worker. Claude subagents review Codex's diffs, verify
+  findings, lead, and do work that needs this machine (the GPU, the Windows execution golden).
+- **Claude workers run on Sonnet whenever their output is verifiable**, e.g. by tests, a Lean build with the
   axiom scan, a differential or conformance check, a measured coordinate check, or a reviewer reading a
   diff. That covers nearly all implementation, proof, debugging and review work. Benchmarked on this
   repo: Sonnet 5.5 matched Opus 5.5 on code review, Lean proofs and bug fixing.
@@ -115,6 +118,14 @@ run, sweep or fitted constant to produce a rule.
   an abstraction or interpreting ambiguous evidence.
 - Every Agent call names its model explicitly. Leads pass these rules on to their workers.
 - At most 3 workers run at once per lead, since each Lean worktree build is heavy.
+- **Every change gets a dedicated review before it merges.** This covers PRs, cloud-task diffs and branches from
+  local leads. A separate subagent, not the author, reviews it for:
+  - **correctness:** bugs, wrong math, silent fallbacks, untested paths;
+  - **code quality:** readability, the generality rule, consistency with the surrounding code;
+  - **bloat:** dead code, duplication, unneeded abstractions, anything that shouldn't exist.
+
+  The reviewer reports findings with file:line evidence, and its must-fix items are fixed before the merge. New Lean
+  theorems also get the adversarial statement review (docs/cloud_tasks.md, "Statement quality bar").
 
 ## Planned architecture (sketch — refine as it's built)
 
@@ -150,9 +161,9 @@ Presets: mup, unit, hyperp, ngpt, synthesis. Update structure can differ per par
   schedule-free (averaging on the sphere) and `CurvatureFeedback` variants were removed in the maintenance
   pass (findings has the restore pointers). `anytime=True` runs DoG until the weights are confined (windowed
   angle below the calibrated noise walk), then the duration rules rendered anytime (`sde.anytime`,
-  eta ~ t^-1/2) and a polynomial weight average (r ~ 8) for evaluation. Matches cosine tuned for each
-  length in one seed. The audit (findings) qualifies this: the switch fired at its first possible check,
-  and the baselines and selection need hardening. Status and numbers in `docs/findings.md`.
+  eta ~ t^-1/2) and a polynomial weight average (r ~ 8) for evaluation. Against cosine tuned for each
+  length it trails by a gap that grows with length (+0.017 at 16k steps, 3 seeds); a faster decay from a
+  higher level (the best arms) closes about 70% of it at 8k and 35-50% at 16k (2026-10-06, not yet the default). Status and numbers in `docs/findings.md`.
 - `validate` — coordinate checks, width/depth LR-transfer sweeps, per-layer
   function-space learning rates (FSLR) as a gauge-invariant verifier.
 
@@ -260,8 +271,9 @@ standard modern-transformer parameterizations. So:
   select with `-m "not lean"` etc. (README "Running the tests").
 - `docs/todo.md` — prioritised todo list; keep it current.
 - `docs/formalization.md` — formalization checklist (what is proved in Lean, what is next); keep it current.
-- `docs/findings.md` — dated log of engine findings and validation results (what is
-  established vs hypothesis). Add to it when validation contradicts or refines the theory.
+- `docs/findings.md`: current beliefs, meaning what is established and what is hypothesis, plus a one-line index of
+  the dated entries. The full entries are in `docs/findings_log.md`, newest first. Add an entry there and an index line
+  here when validation contradicts or refines the theory.
 - `references/` (gitignored) — shallow clones of reference implementations (nanoGPT-mup
   CompleteP branch, ArchScale/HyperP, mup, prodigy, schedule_free, unit-scaling, ngpt, modula).
 - `docs/research/*.md` — dense technical notes (exact formulas, tables, engine

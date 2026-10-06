@@ -18,13 +18,13 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import Mono, sde
-from tensor_engine.claims import (ANYTIME_INJECTED_NOISE, ANYTIME_RULE, AREAS, CONFINEMENT_NULL_SPREAD,
+from tensor_engine import Mono, sde, walk
+from tensor_engine.claims import (ANYTIME_INJECTED_NOISE, ANYTIME_RULE, AREAS, CONFINEMENT_NULL_SPREAD, GRADIENT_NOISE_SCALE,
                                   MOMENTUM_WALK_EMA_COVARIANCE, MOMENTUM_WALK_VARIANCE, POLYNOMIAL_AVERAGE_POWER_LAW,
                                   POLYNOMIAL_AVERAGE_WEIGHTS, SPHERE_WALK_COSINE, SDE_EMA_COMPLEMENT, SDE_EPS, SDE_GRADIENT_NOISE,
                                   SDE_INJECTED_VARIANCE, SDE_LEARNING_RATE, SDE_NORMALISER, SDE_STEPS,
                                   SDE_WEIGHT_DECAY, SDE_WEIGHT_DECAY_DECOUPLED)
-from tensor_engine.sde import TrainingScale, anytime, schedule
+from tensor_engine.sde import Regime, TrainingScale, anytime, regime, schedule
 from tensor_engine.torch_optim import EngineOptimizer, momentum_walk
 from tests.patching import patch_claim
 
@@ -69,7 +69,8 @@ def test_every_claim_of_the_area_is_covered_here():
                      "sde_injected_variance", "sde_eps", "sde_weight_decay", "sde_weight_decay_decoupled",
                      "sde_ema_complement", "anytime_rule", "anytime_injected_noise", "momentum_walk_variance",
                      "momentum_walk_ema_covariance", "polynomial_average_weights",
-                     "polynomial_average_power_law", "confinement_null_spread", "sphere_walk_cosine"}
+                     "polynomial_average_power_law", "confinement_null_spread", "sphere_walk_cosine",
+                     "gradient_noise_scale", "weight_decay_equilibrium"}
 
 
 # ------------------------------------------------------------------ (a) sde: the claims equal what the rule computes
@@ -115,10 +116,95 @@ def test_invariants_numerically_on_concrete_ratios(e):
 
 
 def test_signal_regime_is_the_explicit_stability_limit_input():
-    """The regime switch is an input (not derived): every rule but the step count is flat."""
+    """In the signal regime every rule but the step count is flat (the regime itself is an input, stated or derived
+    from a measured noise scale by `sde.regime`)."""
     s = schedule(scale=SIGNAL)
     assert s.lr == s.eps == s.weight_decay == s.weight_decay_decoupled == s.one_minus_beta == Mono()
     assert s.steps == SDE_STEPS.exponent(tokens=D, batch=B)[0]
+
+
+# ------------------------------------------------------------------ (a) gradient noise scale (McCandlish et al.)
+
+def _quadratic_problem(d=4, seed=0):
+    gen = torch.Generator().manual_seed(seed)
+    G = torch.randn(d, generator=gen, dtype=torch.float64)
+    A = torch.randn(d, d, generator=gen, dtype=torch.float64)
+    H = A @ A.T / d + 0.1 * torch.eye(d, dtype=torch.float64)            # positive definite
+    M = torch.randn(d, d, generator=gen, dtype=torch.float64)
+    return G, H, M
+
+
+def test_one_sgd_step_on_a_quadratic_matches_the_claim():
+    """Monte Carlo of the executed minibatch SGD step on an exactly quadratic loss, with non-Gaussian per-sample noise
+    (centred exponentials mixed by M, covariance Sigma = M M^T): E[Delta L] = -eps |G|^2 + eps^2/2 (G^T H G +
+    tr(H Sigma) / B), and the best eps on a grid is eps_max / (1 + B_noise / B)."""
+    G, H, M = _quadratic_problem()
+    d, batch, n = G.numel(), 3, 400_000
+    gen = torch.Generator().manual_seed(1)
+    z = torch.empty(n, batch, d, dtype=torch.float64).exponential_(generator=gen) - 1.0     # mean 0, variance 1
+    g = G + (z @ M.T).mean(dim=1)                                                           # minibatch gradient
+    sigma = M @ M.T
+    a, c, T = float(G @ G), float(G @ H @ G), float(torch.trace(H @ sigma))
+    noise_scale = T / c
+
+    def expected_change(eps):
+        step = -eps * g
+        return float((step @ G + 0.5 * ((step @ H) * step).sum(dim=1)).mean())
+
+    for eps in (0.05, 0.2, 0.5):
+        claim = -eps * a + eps ** 2 / 2 * (c + T / batch)
+        assert expected_change(eps) == pytest.approx(claim, rel=0.02, abs=0.02 * a * eps)
+    eps_star = a / c / (1 + noise_scale / batch)
+    grid = [eps_star * f for f in (0.6, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5)]
+    closed = [-e * a + e ** 2 / 2 * (c + T / batch) for e in grid]
+    assert min(range(len(grid)), key=closed.__getitem__) == 3
+    assert closed[3] == pytest.approx(-a ** 2 / (2 * c) / (1 + noise_scale / batch))
+
+
+def test_steps_examples_hyperbola():
+    """(S / S_min - 1)(E / E_min - 1) = 1 with S = S_min (1 + B_noise / B), E = B S, E_min = B_noise S_min."""
+    s_min, noise = 1000.0, 64.0
+    for batch in (1.0, 8.0, 64.0, 512.0, 1e5):
+        steps = s_min * (1 + noise / batch)
+        examples = batch * steps
+        assert (steps / s_min - 1) * (examples / (noise * s_min) - 1) == pytest.approx(1.0)
+    assert s_min * (1 + noise / noise) == 2 * s_min                      # at B = B_noise: twice the minimum of both
+
+
+def test_regime_boundary_is_the_noise_scale():
+    assert regime(32, 1024) is Regime.NOISE
+    assert regime(1024, 32) is Regime.SIGNAL
+    assert regime(64, 64) is Regime.SIGNAL                                # equal terms: the constant (first) one
+    assert TrainingScale.measured(32, 1024) == NOISE and TrainingScale.measured(4096, 1024) == SIGNAL
+    with pytest.raises(ValueError):
+        regime(0, 10)
+    for value in (float("nan"), float("-nan")):
+        with pytest.raises(ValueError):
+            regime(value, 10)
+        with pytest.raises(ValueError):
+            regime(10, value)
+    assert regime(10, float("inf")) is Regime.NOISE
+    assert regime(float("inf"), 10) is Regime.SIGNAL
+
+
+def test_mccandlish_agrees_with_the_sde_rule_for_sgd():
+    """Cross-check of two independent derivations: at fixed tokens the SDE rule's SGD (e = 1) learning rate has batch
+    exponent 1 in the noise regime and 0 in the signal regime; the claim's eps* = eps_max / max(1, B_noise / B) has
+    batch exponent -(batch coefficient of the dominant term): 1 for B << B_noise, 0 for B >> B_noise."""
+    reads_batch = [GRADIENT_NOISE_SCALE.coef(k, "batch") != 0 for k in range(len(GRADIENT_NOISE_SCALE.terms))]
+    noise_term, signal_term = reads_batch.index(True), reads_batch.index(False)
+    for scale, term in ((NOISE, noise_term), (SIGNAL, signal_term)):
+        sgd = schedule(scale=scale, update_power=1)
+        assert sgd.lr.get("batch") == -GRADIENT_NOISE_SCALE.coef(term, "batch"), scale
+
+
+# needs rule integration
+def test_regime_comes_from_the_claim(monkeypatch):
+    """Patching the claim's noise term to B_noise^2 / B moves the boundary to B = B_noise^2."""
+    assert regime(100, 50) is Regime.SIGNAL
+    patched = _with_terms(GRADIENT_NOISE_SCALE, ((), (("noise_scale", F(2)), ("batch", F(-1)))))
+    patch_claim(monkeypatch, sde, "GRADIENT_NOISE_SCALE", patched)
+    assert regime(100, 50) is Regime.NOISE and regime(3000, 50) is Regime.SIGNAL
 
 
 # ------------------------------------------------------------------ (a) anytime
@@ -469,7 +555,7 @@ def test_confinement_detector_tails():
 def test_shipped_detector_null_statistic_and_effective_dimension():
     """`confinement_null_spread` on the SHIPPED path (EngineOptimizer lr_free + anytime, HyperP, small model, pure-noise
     gradients): (i) D_eff = (sum_m Theta_m^2)^2 / sum_m (Theta_m^4 / D_m) computed from the optimizer's own anchors /
-    walk_window / sphere_ratio is <= D = sum_m D_m, with sqrt(2 / D) = null_spread; (ii) the executed statistic
+    derived walk scales / sphere_ratio is <= D = sum_m D_m, with sqrt(2 / D) = null_spread; (ii) the executed statistic
     moved / noise has mean ~1 (calibration within a few %) and a spread not above the Gaussian model's sqrt(2 / D_eff)
     by more than a loose factor (measured on HyperP width 1: mean 0.9957, sd 0.0034 < sqrt(2/D) = 0.0042).
     Loose assertions: a short run on a small model."""
@@ -490,7 +576,10 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     sphere = [p for p, _ in opt.anchors]
     D = sum(p.numel() for p in sphere)
     assert math.isclose(opt.null_spread, math.sqrt(2 / D), rel_tol=1e-12)
-    th2 = [math.acos(math.exp(-(2 ** -7 * r * w) ** 2 / 2)) ** 2 for r, w in zip(opt.sphere_ratio, opt.walk_window)]
+    walk_scales = [scale * walk.filter_walk(opt.calibration, kappa, r)
+                   for scale, kappa, r in opt.walk_filters]
+    th2 = [math.acos(math.exp(-(2 ** -7 * ratio * w) ** 2 / 2)) ** 2
+           for ratio, w in zip(opt.sphere_ratio, walk_scales)]
     D_eff = sum(th2) ** 2 / sum(t * t / p.numel() for t, p in zip(th2, sphere))
     assert D_eff <= D * (1 + 1e-12)
     gen = torch.Generator().manual_seed(3)
@@ -508,8 +597,8 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
                 continue
             moved = sum(_angle(p, q) ** 2 for p, q in zip(sphere, past))
             eta_rms = math.sqrt(sum(e * e for e in opt.etas[-opt.window:]) / opt.window)
-            noise = sum(math.acos(math.exp(-(eta_rms * r * w) ** 2 / 2)) ** 2
-                        for r, w in zip(opt.sphere_ratio, opt.walk_window))
+            noise = sum(math.acos(math.exp(-(eta_rms * ratio * w) ** 2 / 2)) ** 2
+                        for ratio, w in zip(opt.sphere_ratio, walk_scales))
             ratios.append(moved / noise)
     r = torch.tensor(ratios, dtype=torch.float64)
     assert len(ratios) >= 10
@@ -521,3 +610,14 @@ def test_shipped_detector_null_statistic_and_effective_dimension():
     assert opt.checks[0][0] == opt.window + opt.first_start
     assert abs(shipped.mean().item() - 1) < 0.02
     assert ((shipped - 1).abs() < torch.tensor([3 * sp for _, _, sp in opt.checks])).all()
+
+
+@pytest.mark.parametrize("terms, count", [
+    (((),), 0),
+    (((), (("batch", F(-1)),), (("batch", F(-2)),)), 2),
+])
+def test_regime_rejects_ambiguous_batch_terms(monkeypatch, terms, count):
+    patched = _with_terms(GRADIENT_NOISE_SCALE, terms)
+    patch_claim(monkeypatch, sde, "GRADIENT_NOISE_SCALE", patched)
+    with pytest.raises(ValueError, match=f"exactly one batch-reading term, got {count}"):
+        regime(32, 64)

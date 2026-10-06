@@ -14,7 +14,7 @@ from tensor_engine import Mono, derive_for, parameterize
 from tensor_engine.calculus import ADAM, MUON, SGD
 from tensor_engine.geometry import HYPERP
 from tensor_engine.param_geometry import fixed_fan_in, param_geometry
-from tensor_engine.validate import conformance
+from tensor_engine.validate import conformance, expected_quantities, measured
 
 from .models import lookup_mlp
 
@@ -74,7 +74,7 @@ def test_lookup_only_geometry_reads_one_column():
 
 
 def _off(checks, tol, expected=()):
-    return [str(c) for c in checks if abs(c.error) > tol and (c.quantity, c.name) not in expected]
+    return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
 @pytest.mark.parametrize("opt", [SGD, ADAM, MUON], ids=lambda o: o.name)
@@ -87,6 +87,7 @@ def test_executed_lookup_matches_the_derivation_as_vocab_grows(opt):
     torch.set_num_threads(1)
     checks = conformance(lookup_mlp(positions=True), opt, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4,
                          seeds=3)
+    assert measured(checks) == expected_quantities(lookup_mlp(positions=True))
     by = {(c.quantity, c.name): c for c in checks}
     assert ("forward", "embed") in by and ("delta", "embed") in by and ("delta", "pos_embed") in by
     for name in ("embed", "pos_embed"):
@@ -101,6 +102,7 @@ def test_conformance_sees_the_dense_reading(monkeypatch):
     torch.set_num_threads(1)
     monkeypatch.setattr(linear, "_selects", lambda op: False)
     checks = conformance(lookup_mlp(), ADAM, "width", ratios=(1, 2, 4, 8, 16), base=BASE, batch=2, seq=4, seeds=3)
+    assert measured(checks) == expected_quantities(lookup_mlp())
     by = {(c.quantity, c.name): c for c in checks}
     assert by[("forward", "embed")].error < -0.4
 

@@ -1,0 +1,259 @@
+"""Weight decay from the equilibrium-radius principle (claim `weight_decay_equilibrium`, todo P2.16).
+
+Coupled decay W <- (1 - eta wd) W - eta u with u orthogonal to W of constant norm U settles at the radius
+r*^2 = eta^2 U^2 / (1 - (1 - eta wd)^2); choosing wd so that r* is the weight's scale gives the exponent rule
+wd = 2 step - lr - 2 radius. `parameterize(decay_radius=...)` reads it with the radius at the updates' scale
+("update", the lr * wd invariant) or at the init scale ("init", the principle)."""
+import itertools
+import math
+from fractions import Fraction
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from tensor_engine import (ADAM, MUON, SGD, DerivationError, Mono, MultiplierFree, Sphere, UnitInit, derive_for,
+                           parameterize, sde)
+from tensor_engine import calculus
+from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
+from tensor_engine.claims import SDE_WEIGHT_DECAY, WEIGHT_DECAY_EQUILIBRIUM
+from tensor_engine.sde import TrainingScale, schedule
+from tests.models import deep_transformer, mlp
+from tests.patching import patch_claim
+
+F = Fraction
+n = Mono.of(width=1)
+
+
+def _rules(opt, graph=None, **kw):
+    d = derive_for(graph or mlp(2), opt)
+    return d, parameterize(d, opt, **kw)
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
+def test_update_reading_is_the_lr_wd_invariant(opt):
+    """The default reading (radius = the updates' scale) gives back wd = -lr for every parameter."""
+    _, rules = _rules(opt, deep_transformer(modern=True))
+    for r in rules.values():
+        if r.lr is not None and r.weight_decay is not None:
+            assert r.weight_decay == -r.lr, r.param
+
+
+@pytest.mark.parametrize("opt", [ADAM, SGD, MUON], ids=lambda o: o.name)
+def test_init_reading_holds_the_init_radius(opt):
+    """wd = 2 (mu - sigma) - lr; zero-initialised weights fall back to the grown scale (wd = -lr)."""
+    d, rules = _rules(opt, deep_transformer(modern=True), decay_radius="init")
+    for name, r in rules.items():
+        p = d.params[name]
+        if r.lr is None or r.weight_decay is None:
+            continue
+        radius = p.sigma if p.sigma is not None else p.mu
+        assert r.weight_decay == (p.mu - radius) * 2 - r.lr, name
+
+
+def test_hidden_matrix_decays_weaker_under_the_init_reading():
+    """muP MLP: the hidden matrix (sigma n^-1/2, mu n^-1) gets wd ~ n^0 under Adam (lr n^-1) instead of n^1, and
+    n^-1 instead of n^0 under SGD; the readout (sigma = mu = n^-1) and the zero-init biases do not change."""
+    for opt, before, after in ((ADAM, n, Mono()), (SGD, Mono(), -n)):
+        _, update = _rules(opt)
+        _, init = _rules(opt, decay_radius="init")
+        assert (update["W_h1"].weight_decay, init["W_h1"].weight_decay) == (before, after)
+        for name in ("W_out", "b_in", "b_h1", "b_out", "W_in"):
+            assert update[name].weight_decay == init[name].weight_decay, name
+
+
+def test_init_reading_is_gauge_invariant():
+    """lr * wd (the per-step decay) does not depend on how sigma is split between multiplier and init."""
+    d = derive_for(deep_transformer(modern=True), ADAM)
+    a = parameterize(d, ADAM, MultiplierFree(), decay_radius="init")
+    b = parameterize(d, ADAM, UnitInit(), decay_radius="init")
+    for name in a:
+        if a[name].weight_decay is not None:
+            assert a[name].weight_decay + a[name].lr == b[name].weight_decay + b[name].lr, name
+
+
+def test_sphere_needs_no_weight_decay():
+    d, rules = _rules(Sphere(MUON), deep_transformer(stream="normalized", logit_scale=True, modern=True),
+                      decay_radius="init")
+    on_sphere = [r for name, r in rules.items() if d.params[name].param.is_matrix and r.weight_decay is None]
+    assert on_sphere
+
+
+def test_envelopes_scale_through_the_claim():
+    """An lr that is an envelope (positions-dependent Adam lr) goes through the claim's coefficient -1."""
+    from tensor_engine import Envelope
+    lr = Envelope("min", (n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))))
+    assert lr * -1 == -lr and (lr * 2).kind == "min" and (lr * 2).terms == tuple(t * 2 for t in lr.terms)
+    (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=Mono(), lr=lr)
+    assert wd == -lr
+
+
+def test_envelope_branches_pair_only_when_aligned():
+    """The init reading pairs the ratio's and the lr's envelope branch by branch, which needs lr - ratio to be one offset
+    on every branch (the same regime wins in both); otherwise the pairing is refused, not guessed."""
+    from tensor_engine import Envelope
+    mu = Envelope("min", (n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))))
+    sigma = n * F(-1, 2)
+    r = SimpleNamespace(mu=mu, sigma=sigma)
+    lr = Envelope("min", tuple(t + Mono.of(depth=-1) for t in (mu - sigma).terms))      # offset depth^-1 everywhere
+    wd = calculus.Optimizer().weight_decay(r, lr, "init")
+    assert wd == Envelope("min", tuple(2 * (m - sigma) - l for m, l in zip(mu.terms, lr.terms)))
+    skewed = Envelope("min", ((mu - sigma).terms[0], (mu - sigma).terms[1] + Mono.of(depth=-1)))
+    with pytest.raises(DerivationError, match="unaligned branches"):
+        calculus.Optimizer().weight_decay(r, skewed, "init")
+    with pytest.raises(DerivationError, match="unaligned branches"):
+        calculus.Optimizer().weight_decay(r, Envelope("max", lr.terms), "init")
+
+
+def test_adam_with_positions_envelopes():
+    """With a positions-dependent lr = min(n^-1/2, positions^1/2 n^-1) (an envelope), the init reading gives
+    wd = mu - 2 sigma on each branch; the update reading is -lr, so max over the negated branches."""
+    from tensor_engine import Envelope
+    d = derive_for(deep_transformer(modern=True, positions=Mono.of(positions=1)), ADAM)
+    init = parameterize(d, ADAM, decay_radius="init")
+    update = parameterize(d, ADAM)
+    pos = Mono.of(positions=F(1, 2))
+    assert init["W_q"].weight_decay == Envelope("min", (n * F(1, 2), pos))
+    assert init["unembed"].weight_decay == Envelope("min", (n * F(3, 2), pos + n))       # sigma = n^-1
+    for name in ("W_q", "W_down", "unembed"):
+        assert isinstance(init[name].lr, Envelope)
+        assert update[name].weight_decay == Envelope("max", tuple(-t for t in init[name].lr.terms)) == -init[name].lr
+        assert init[name].weight_decay.terms == tuple(
+            m - 2 * d.params[name].sigma for m in init[name].lr.terms), name
+
+
+def test_unknown_radius_is_rejected():
+    with pytest.raises(ValueError):
+        _rules(ADAM, decay_radius="half")
+
+
+# needs rule integration
+def test_weight_decay_comes_from_the_claim(monkeypatch):
+    patched = WEIGHT_DECAY_EQUILIBRIUM.__class__(**{**WEIGHT_DECAY_EQUILIBRIUM.__dict__,
+                                                   "terms": ((("ratio", F(1)), ("lr", F(-1))),)})
+    patch_claim(monkeypatch, calculus, "WEIGHT_DECAY_EQUILIBRIUM", patched)
+    _, rules = _rules(ADAM, decay_radius="init")
+    assert rules["W_h1"].weight_decay == n * F(1, 2)          # (mu - sigma) - lr = -1/2 + 1
+
+
+@pytest.mark.parametrize("e,p", list(itertools.product((1, 0, -1, F(1, 2)), (None, 1, 2))))
+def test_sde_weight_decay_is_the_same_principle(e, p):
+    """On the batch / duration axes (radius fixed, per-step noise sqrt(tau)) the equilibrium reading gives the SDE
+    rule's coupled decay wd = tau - lr: one principle on every axis."""
+    s = schedule(scale=TrainingScale("noise"), update_power=e, eps_power=p)
+    sigma = Mono.of(batch=F(-1, 2))
+    tau = (s.lr + sigma - sigma * (1 - e)) * 2
+    (wd,) = WEIGHT_DECAY_EQUILIBRIUM.exponent(ratio=tau / 2, lr=s.lr)
+    assert wd == s.weight_decay == SDE_WEIGHT_DECAY.exponent(tau=tau, lr=s.lr)[0]
+
+
+# ------------------------------------------------------------------ the claim's identities, numerically
+
+def _decay_for(eta, U, r0):
+    x = (eta * U / r0) ** 2
+    return (1 - math.sqrt(1 - x)) / eta
+
+
+def test_norm_recursion_settles_at_the_claimed_radius():
+    """Normalised steps on a scale-invariant loss (the gradient of f(W / |W|) is orthogonal to W) with the claim's
+    decay: |W_t| converges to the init radius r0 from above and below, as (1 - eta wd)^(2t)."""
+    gen = torch.Generator().manual_seed(0)
+    dim, eta, U, r0 = 512, 0.1, 1.0, 0.5
+    wd = _decay_for(eta, U, r0)
+    target = torch.randn(dim, generator=gen, dtype=torch.float64)
+    for start in (0.2, 2.0):
+        W = torch.randn(dim, generator=gen, dtype=torch.float64)
+        W = W / W.norm() * start
+        q2 = (1 - eta * wd) ** 2
+        r_star2 = eta ** 2 * U ** 2 / (1 - q2)
+        assert r_star2 == pytest.approx(r0 ** 2)
+        for t in range(1, 400):
+            W.requires_grad_(True)
+            noise = torch.randn(dim, generator=gen, dtype=torch.float64)
+            loss = ((W / W.norm()) * (target + noise)).sum()        # scale-invariant in W
+            (g,) = torch.autograd.grad(loss, W)
+            W = W.detach()
+            assert abs(float(g @ W)) < 1e-9 * float(g.norm() * W.norm())
+            W = (1 - eta * wd) * W - eta * U * g / g.norm()
+            predicted = r_star2 + q2 ** t * (start ** 2 - r_star2)
+            assert float(W.norm() ** 2) == pytest.approx(predicted, rel=1e-9)
+        assert float(W.norm()) == pytest.approx(r0, rel=1e-3)
+
+
+def test_decay_is_within_a_factor_two_of_the_exponent_reading():
+    for eta, U, r0 in ((0.1, 1.0, 2.0), (1e-3, 3.0, 0.01), (0.5, 1.0, 0.6)):
+        x = (eta * U / r0) ** 2
+        wd = _decay_for(eta, U, r0)
+        assert x / 2 <= eta * wd <= x
+
+
+def test_sphere_decay_is_an_lr_rescaling():
+    gen = torch.Generator().manual_seed(1)
+    W, u = torch.randn(64, generator=gen, dtype=torch.float64), torch.randn(64, generator=gen, dtype=torch.float64)
+    eta, wd, r = 0.1, 0.3, 2.0
+
+    def retract(v):
+        return r * v / v.norm()
+
+    assert torch.allclose(retract(W - eta * (u + wd * W)), retract(W - eta / (1 - eta * wd) * u))
+
+
+# Expected flags are (input matrix, hidden matrix, vector, zero-init head).
+@pytest.mark.parametrize("opt, expected", [
+    (calculus.ADAM, (True, True, True, True)),
+    (calculus.SGD, (True, True, True, True)),
+    (calculus.LION, (True, True, True, True)),
+    # The calculus models Adafactor's factored transform but does not execute it; torch groups would run different
+    # (entrywise) semantics, so none are plain executable steps.
+    (calculus.ADAFACTOR, (False, False, False, False)),
+    (calculus.MUON, (False, False, True, False)),
+    (calculus.SHAMPOO, (False, False, True, False)),
+    (calculus.SHAMPOO2, (False, False, True, False)),
+    (calculus.SOAP, (False, False, True, False)),
+    (HYPERP, (True, False, True, True)),
+    (NGPT, (False, False, True, True)),
+    (SYNTHESIS, (False, False, True, True)),
+    (MOONLIGHT, (True, False, True, True)),
+    (DEEPSEEK_V41, (False, False, True, False)),
+    (Sphere(ADAM), (False, False, True, True)),
+    (Sphere(SGD), (False, False, True, True)),
+    (Sphere(calculus.LION, per="row"), (False, False, True, True)),
+    (Sphere(MUON), (False, False, True, False)),
+    (Sphere(calculus.SHAMPOO), (False, False, True, False)),
+    (Sphere(ADAM, per="row", step="raw"), (False, False, True, True)),
+    (Sphere(MUON, edge=ADAM), (False, False, True, True)),
+    (Sphere(MUON, edge=ADAM, exclude_input=True), (True, False, True, True)),
+    (calculus.Chain(calculus.Grafted(calculus.Elementwise(), calculus.Kronecker())),
+     (False, False, True, False)),
+    (calculus.Chain(calculus.Grafted(calculus.Identity(), calculus.Orthogonal())),
+     (False, False, True, False)),
+], ids=lambda value: value.name if isinstance(value, calculus.Optimizer) else None)
+def test_plain_step_matches_each_optimizer_geometry(opt, expected):
+    from tensor_engine import Graph
+
+    g = Graph()
+    n = g.dim("hidden", width=1)
+    h = g.linear(g.input("x", g.dim("in")), n, "input")
+    h = g.act(h, "relu")
+    h = g.bias(g.linear(h, n, "hidden"), "bias")
+    g.loss(g.linear(h, g.dim("out"), "head", zero_init=True))
+    d, rules = _rules(opt, g)
+    assert not calculus.Manifold.holds(d.params["head"].param)
+    for name, plain in zip(("input", "hidden", "bias", "head"), expected):
+        r = d.params[name]
+        assert rules[name].plain_step is plain, name
+        transform = opt.transform_for(r.param, r.geometry)
+        assert (opt.manifold_for(r.param, r.geometry) is None
+                and transform.executable and transform.entrywise) is plain, name
+
+
+def test_rule_requires_plain_step_and_frozen_rules_have_no_step():
+    from tensor_engine.parameterize import Rule
+
+    with pytest.raises(TypeError, match="plain_step"):
+        Rule("w", "n", Mono(), Mono(), Mono(), None)
+    g = mlp(2)
+    g.freeze("W_h1")
+    _, rules = _rules(Sphere(MUON), g)
+    assert rules["W_h1"].lr is None
+    assert rules["W_h1"].plain_step is False

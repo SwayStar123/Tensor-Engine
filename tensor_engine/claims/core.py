@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
 
+from ..assumptions import Stated
 from ..exponents import Mono
 
 F = Fraction
@@ -45,6 +46,8 @@ class Claim:
     ``unattained``: why the exponent reading, an upper bound, is not attained in the configurations the engine builds
     (empty: attained, as far as a conformance check measured). The solver's desiderata are lower bounds, so a rule that
     reads an unattained claim supports none (`solve._build`).
+    ``regime``: the condition under which the exponent reading describes the executed op; a
+    `Stated` assumption shared with the rule and written into the scaling doc comment.
     """
     name: str
     used_by: str                                     # where the engine uses it
@@ -54,6 +57,7 @@ class Claim:
     lean_scaling: str | None = None
     constants: tuple[tuple[str, Fraction], ...] = ()
     unattained: str = ""
+    regime: Stated | None = None
 
     def exponent(self, **inputs: Mono) -> list[Mono]:
         """The output exponent's terms (their max is the exponent) for the given input exponents."""
@@ -101,7 +105,9 @@ class Claim:
         out = (f"/-- {self.statement}\n    Used by: {self.used_by}.{read} -/\n"
                f"def {self.name}_identity : Prop :=\n{indent(self._fill(self.lean_identity))}\n")
         if self.lean_scaling is not None:
-            out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine). -/\n"
+            regime = "" if self.regime is None else f"\n    Conditional: {self.regime.statement}"
+            out += (f"\n/-- Exponent reading of `{self.name}_identity` (coefficients generated from the engine)."
+                    f"{regime} -/\n"
                     f"def {self.name}_scaling : Prop :=\n{indent(self._fill(self.lean_scaling))}\n")
         return out
 

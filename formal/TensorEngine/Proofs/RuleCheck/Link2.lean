@@ -22,7 +22,7 @@ variable {A : Finset String} {r : String → ℝ}
 /-- RMS norm with a uniform gain, from claims.RMS_NORM_OUTPUT: ms(rmsnormGain eps g x) ≤ g² for every input. -/
 theorem forward_norm_rms_of_claim (op : OpInfo) (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") (x σ : Exp)
     (rest : List Exp) (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (xv : ∀ N, Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
     ∃ m, maxList ts = some m ∧
@@ -33,7 +33,7 @@ theorem forward_norm_rms_of_claim (op : OpInfo) (hk : op.kind = "norm") (hl : op
 /-- ReLU of a Gaussian pre-activation N(0, v), from claims.ACT_RELU_FORWARD: E[relu(z)²] = v/2. -/
 theorem forward_act_relu_of_claim (op : OpInfo) (hk : op.kind = "act") (hf : op.fn = "relu") (x : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s')) (v : ℝ → NNReal)
+    (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s')) (v : ℝ → NNReal)
     (hx : Upper A r (fun N => (v N : ℝ)) x) :
     ∃ m, maxList ts = some m ∧ Upper A r (fun N => ∫ z, (Ops.relu z) ^ 2 ∂(gaussianReal 0 (v N))) m :=
   forward_act_relu_sound op hk hf x rest p ctx s ts s' h _ _ hx (fun N _ => (v N).2) 1
@@ -45,7 +45,7 @@ theorem forward_act_relu_of_claim (op : OpInfo) (hk : op.kind = "act") (hf : op.
 /-- A learned gain with squared entries ≤ hi, from claims.GAIN_FORWARD: ms(x w) ≤ hi ms(x). -/
 theorem forward_gain_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "gain") (x σ : Exp) (rest : List Exp)
     (μ g : Option Exp) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: rest) (some ⟨some σ, μ, g⟩) ctx).run s = .ok (ts, s'))
     (n : ℝ → ℕ) (hi : ℝ → ℝ) (w xv : ∀ N, Fin (n N) → ℝ) (hw2 : ∀ N i, w N i ^ 2 ≤ hi N)
     (hhi : Upper A r hi σ) (h0 : Nonneg hi) (hx : Upper A r (fun N => Ops.meanSquare (n N) (xv N)) x) :
     ∃ m, maxList ts = some m ∧
@@ -58,7 +58,7 @@ theorem forward_gain_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kin
 /-- A sum of two orthogonal parts (E[XY] = 0), from claims.ADD_FORWARD: E[(X + Y)²] = E[X²] + E[Y²]. -/
 theorem forward_add_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "add") (x y : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (X Y : ∀ N, Ω N → ℝ) (hX : ∀ N, MemLp (X N) 2) (hY : ∀ N, MemLp (Y N) 2) (horth : ∀ N, ∫ ω, X N ω * Y N ω = 0)
     (hx : Upper A r (fun N => ∫ ω, (X N ω) ^ 2) x) (hy : Upper A r (fun N => ∫ ω, (Y N ω) ^ 2) y) :
@@ -70,7 +70,7 @@ theorem forward_add_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind
 /-- A product of independent factors, from claims.MUL_FORWARD: E[(XY)²] = E[X²] E[Y²]. -/
 theorem forward_mul_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "mul") (x y : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (s : Effects) (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run s = .ok (ts, s'))
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (X Y : ∀ N, Ω N → ℝ) (hX : ∀ N, MemLp (X N) 2) (hY : ∀ N, MemLp (Y N) 2) (hind : ∀ N, IndepFun (X N) (Y N))
     (hx : Upper A r (fun N => ∫ ω, (X N ω) ^ 2) x) (hy : Upper A r (fun N => ∫ ω, (Y N ω) ^ 2) y) :
@@ -86,7 +86,7 @@ theorem forward_residual_of_claim (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op
     (hn : op.normalized = false) (x y k d : Exp) (rest : List Exp) (p : Option ParamScales) (ctx : Ctx)
     (hu : op.outputName ∉ ctx.assumptions.depthTied) (hf : ctx.factor = some k) (hd : op.depth = some d)
     (ts : List Exp) (s' : Effects)
-    (h : (forward op (x :: y :: rest) p ctx).run {} = .ok (ts, s')) (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
+    (h : (forwardPrim op (x :: y :: rest) p ctx).run {} = .ok (ts, s')) (hreq : ∀ b ∈ s'.requires, b.1.le b.2 = true)
     (Ω : ℝ → Type) [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
     (L : ℝ → ℕ) (a x0 : ℝ → ℝ) (b : ∀ N, Fin (L N) → Ω N → ℝ) (hb2 : ∀ N l, MemLp (b N l) 2)
     (horth : ∀ N l l', l ≠ l' → ∫ ω, b N l ω * b N l' ω = 0) (hb0 : ∀ N l, ∫ ω, b N l ω = 0)

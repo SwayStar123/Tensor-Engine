@@ -268,7 +268,8 @@ def _role(t: Mono, signs: dict, rec: _Recorder) -> str:
         else:
             name = axis[len(_SYM):]
             p = F(p) / signs.get(name, 1)
-        parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{'+' if p > 0 else ''}{p}*{name}")
+        signed = f"+{p}" if p >= 0 else str(p)
+        parts.append(f"+{name}" if p == 1 else f"-{name}" if p == -1 else f"{signed}*{name}")
     return "".join(parts).lstrip("+") or "1"
 
 
@@ -632,4 +633,3 @@ def test_strict_dominance_constant():
     y = -x / 2
     assert 4 * (y ** 2).mean() <= (x ** 2).mean()
     assert ((x + y) ** 2).mean() == pytest.approx((x ** 2).mean() / 4)
-

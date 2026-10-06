@@ -65,6 +65,7 @@ from . import primitives, rules
 from .desiderata import Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
 from .claims.core import claims_used
 from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
+from .errors import DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
 from .param_geometry import ParamGeometry, param_geometry
@@ -73,10 +74,6 @@ from .rules import Assumptions, Channel, ParamScales
 STREAM_OPS = primitives.stream_kinds()       # ("stream", "residual"): the kinds with a `Primitive.stream_role`
 CHANNELS = rules.CHANGE_CHANNELS   # equal to the strings "shared", "local", "prop"
 NO_CHANGE = {c: None for c in CHANNELS}
-
-
-class DerivationError(RuntimeError):
-    pass
 
 
 class Infeasible(DerivationError):
@@ -138,8 +135,8 @@ class Derivation(DesiderataReport):
     issues: list[str] = field(default_factory=list)       # violated checks after solving
     factors: dict[str, Mono] = field(default_factory=dict)  # derived free multipliers, by tensor name
     coupled: list[str] = field(default_factory=list)       # multi-axis couplings found (see derive)
-    # the stated assumptions of the primitives (`Primitive.assumes`), each once, in graph order; `derive_for` appends
-    # those of the transforms the trained parameters run (`calculus.Transform.assumes`)
+    # Graph.stated plus the primitives' assumptions, each once in graph order; `derive_for` appends those of the
+    # transforms the trained parameters run (`calculus.Transform.assumes`).
     stated: tuple[Stated, ...] = ()
     pretraining: dict = field(default_factory=dict)        # pretrained parameters' (sigma, grown), `_pretraining`
     # fresh-per-step mask noise per tensor (the max over the noise channels; None: no noise reaches it); empty for a
@@ -1305,8 +1302,9 @@ def _copy_stated(a: Assumptions) -> tuple:
 
 
 def _stated(graph: Graph) -> tuple:
-    """The stated assumptions of the graph's primitives (`Primitive.assumes`), each once, in graph order."""
-    return tuple(dict.fromkeys(s for op in graph.ops for s in primitives.of(op).assumes))
+    """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
+    order."""
+    return tuple(dict.fromkeys([*graph.stated, *(s for op in graph.ops for s in primitives.of(op).stated(op))]))
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

@@ -89,8 +89,8 @@ theorem nodeHyp_linear_trained {op : OpInfo} {i : Nat} {σ μ gr k pg : Exp} {ct
     upper_spectral_gain hr hL.hn hL.hmN (propagationGain_ge_one (by rw [hsh] at hpgc; exact hpgc)).1
       (propagationGain_ge_one (by rw [hsh] at hpgc; exact hpgc)).2
   have hP0 : Nonneg (fun N => 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) := fun N _ => by positivity
-  refine ⟨fwdHyp_linearInit_theta hk hf hcoh m nn hL.hm L.kf L.sd L.W0 X hL.hW2 hL.hX2 hL.horth hL.hsd hL.hind
-    hL.hn hL.hs hL.hk2, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2⟩
+  refine ⟨FwdHyp.prim (fwdHyp_linearInit_theta hk hf hcoh m nn hL.hm L.kf L.sd L.W0 X hL.hW2 hL.hX2 hL.horth hL.hsd
+    hL.hind hL.hn hL.hs hL.hk2) rfl, ?_, CQ_nonneg m _ _ 0, CQ_nonneg m _ _ 1, CQ_nonneg m _ _ 2⟩
   refine deltaHyp_linear_of_actions hk hst hrank hug hf hpgc m nn L.kf L.W0' L.G L.ΔW X DX qmu qG
     (fun N => L.sd N ^ 2) (fun N => 64 * ((nn N : ℝ) + (nn N : ℝ) ^ 2 / m N)) Gq hmu hG hL.hs hL.hk2 hP hGq
     ⟨nmu, nG, fun N _ => sq_nonneg _, nGq, hP0⟩ iUA iUA2 iGA iPA Ka (by linarith)

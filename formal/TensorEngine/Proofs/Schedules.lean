@@ -7,6 +7,8 @@ import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Sched3.LowerTail
 import TensorEngine.Proofs.Sched3.GaussChi
 import TensorEngine.Proofs.Sched3.SphereMomentum
+import TensorEngine.Proofs.SchedulesNoise
+import TensorEngine.Proofs.SchedulesWd
 
 open MeasureTheory ProbabilityTheory
 
@@ -749,5 +751,17 @@ theorem momentum_walk_ema_covariance_identity_holds : momentum_walk_ema_covarian
   · have : 1 - β ^ 2 = (1 - β) * (1 + β) := by ring
     rw [this]
     field_simp
+
+/-! ### sde.py: McCandlish et al.'s gradient noise scale (proofs in `Proofs/SchedulesNoise.lean`) -/
+
+theorem gradient_noise_scale_identity_holds : gradient_noise_scale_identity := SchedNoise.identity
+
+theorem gradient_noise_scale_scaling_holds : gradient_noise_scale_scaling := SchedNoise.scaling
+
+/-! ### calculus.py: weight decay from the equilibrium radius (proofs in `Proofs/SchedulesWd.lean`) -/
+
+theorem weight_decay_equilibrium_identity_holds : weight_decay_equilibrium_identity := SchedWd.identity
+
+theorem weight_decay_equilibrium_scaling_holds : weight_decay_equilibrium_scaling := SchedWd.scaling
 
 end TensorEngine

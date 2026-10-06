@@ -5,11 +5,14 @@ torch at several sizes and compared with the engine. Tolerances absorb finite si
 explained deviations are listed per case (EXPECTED) with the reason; anything else fails, so a wrong
 rule, a missing sum, or drift between the rules and the executor shows up here.
 """
+import math
+
 import pytest
 
-from tensor_engine import Mono
+from tensor_engine import Graph, Mono
+from tensor_engine import validate
 from tensor_engine.calculus import ADAM, MUON, Chain, executed_transforms
-from tensor_engine.validate import conformance
+from tensor_engine.validate import Check, conformance, expected_quantities, measured
 
 from .models import attention_block, deep_transformer, mlp
 
@@ -17,7 +20,7 @@ TRANSFORMER = {"vocab": 512, "d_model": 32, "heads": 2, "head_dim": 16, "d_ff": 
 
 
 def off(checks, tol, expected=()):
-    return [str(c) for c in checks if abs(c.error) > tol and (c.quantity, c.name) not in expected]
+    return [str(c) for c in checks if c.exceeds(tol) and (c.quantity, c.name) not in expected]
 
 
 @pytest.mark.parametrize("opt", [Chain(t) for t in executed_transforms()], ids=lambda o: o.name)
@@ -27,7 +30,7 @@ def test_mlp_width(opt):
     noise in the rotated gradient (`validate.BASE_EPS`, findings 2026-10-02)."""
     checks = conformance(mlp(), opt, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4)
-    assert len(checks) >= 25
+    assert measured(checks) == expected_quantities(mlp())
     assert off(checks, 0.15) == []
 
 
@@ -35,7 +38,7 @@ def test_mlp_width_sin():
     """sin, a bounded-input activation from the registry (`activations.ACTIVATIONS`), measured like relu."""
     checks = conformance(mlp(act="sin"), ADAM, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4)
-    assert len(checks) >= 25
+    assert measured(checks) == expected_quantities(mlp())
     assert off(checks, 0.15) == []
 
 
@@ -45,6 +48,7 @@ def test_transformer_width(opt):
                          base_depth={"stream": 2}, batch=1, seq=4, seeds=3, gradient_scale="init")
     # the head's per-step change approaches its width-independent limit only from below at these
     # small widths (as the MLP's W_out does, flat by width ~1000)
+    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert off(checks, 0.3, expected={("delta", "unembed")}) == []
 
 
@@ -53,6 +57,7 @@ def test_transformer_depth():
                          base_depth={"stream": 2}, batch=2, seq=8, seeds=4)
     # the stream's total per-step change decays with depth: propagated changes add incoherently while
     # the engine bounds them as coherent (docs/findings.md, depth coherence)
+    assert measured(checks) == expected_quantities(deep_transformer(modern=True))
     assert off(checks, 0.25, expected={("delta", "res_mlp"), ("delta", "res_attn")}) == []
 
 
@@ -66,10 +71,70 @@ def test_attention_sequence_gradients():
                   base={"vocab": 4096, "d_model": 64, "heads": 2, "head_dim": 32})
     training = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", **kwargs)}
     init = {(c.quantity, c.name): c for c in conformance(attention_block(), ADAM, "seq", gradient_scale="init", **kwargs)}
+    assert set(training) == set(init) == expected_quantities(attention_block())
     for name in ("W_q", "W_k", "W_v"):
         lo, hi, got = init[("grad", name)].engine, training[("grad", name)].engine, training[("grad", name)].measured
         assert lo - 0.1 <= got <= hi + 0.1, (name, lo, got, hi)
     assert abs(training[("forward", "scores")].error) < 0.2 and abs(training[("forward", "probs")].error) < 0.2
+
+
+# ----- the measurement must not drop or hide a quantity ---------------------------------------------------------------
+
+MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=1)
+
+
+def poisoned(monkeypatch, value, key=("forward", "h0")):
+    """`validate.measure` with ``value`` injected as ``key``'s measurement at every ratio."""
+    real = validate.measure
+
+    def measure(*args, **kwargs):
+        d, rules, data = real(*args, **kwargs)
+        for per_ratio in data.values():
+            per_ratio[key] = value
+        return d, rules, data
+    monkeypatch.setattr(validate, "measure", measure)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, 0.0])
+def test_a_bad_measurement_raises_instead_of_vanishing(monkeypatch, value):
+    """A NaN, infinite, negative or (unpredicted) zero RMS used to drop its check silently, and the tests'
+    ``>= 25`` count let it pass."""
+    poisoned(monkeypatch, value)
+    with pytest.raises(ValueError, match="forward h0"):
+        conformance(mlp(), ADAM, "width", **MLP)
+
+
+@pytest.mark.parametrize("ratio", [2, 8, 32])
+def test_a_quantity_missing_at_a_ratio_raises(monkeypatch, ratio):
+    real = validate.measure
+
+    def measure(*args, **kwargs):
+        d, rules, data = real(*args, **kwargs)
+        del data[ratio][("forward", "h0")]
+        return d, rules, data
+    monkeypatch.setattr(validate, "measure", measure)
+    with pytest.raises(ValueError, match="not measured at every ratio"):
+        conformance(mlp(), ADAM, "width", **MLP)
+
+
+def test_a_structural_zero_the_engine_predicts_is_left_out():
+    """A zero-initialised readout makes the hidden layer's gradient exactly zero at init (`onset`): that
+    quantity is skipped, because the engine predicts it, and every other one is still measured."""
+    g = Graph()
+    d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), width, "W_in"), "relu", name="h")
+    g.loss(g.linear(h, d_out, "W_out", zero_init=True))
+    got = measured(conformance(g, ADAM, "width", **MLP))
+    zero_gradients = {("grad", "W_in"), ("grad", "h"), ("param", "W_in")}    # through the zero readout
+    zero_changes = {("delta", "W_in"), ("delta", "h")}                        # W_in does not move on step one
+    assert not got & (zero_gradients | zero_changes)
+    assert expected_quantities(g) == got
+
+
+def test_a_nan_error_fails_the_tolerance_filter():
+    nan = Check("forward", "x", 0.0, float("nan"))
+    assert math.isnan(nan.error) and nan.exceeds(0.15) and off([nan], 0.15) == [str(nan)]
+    assert not Check("forward", "x", 0.0, 0.1).exceeds(0.15) and Check("forward", "x", 0.0, 0.2).exceeds(0.15)
 
 
 # ----- every primitive's own case (`Primitive.conformance_case`): a new primitive is measured automatically --------
@@ -104,3 +169,80 @@ def test_every_new_primitive_has_a_conformance_case():
     from tensor_engine.primitives import KINDS, conformance_cases
     missing = sorted(KINDS - WITHOUT_OWN_CASE - set(conformance_cases()))
     assert not missing, f"primitives without a conformance case (`Primitive.conformance_case`): {missing}"
+
+
+@pytest.mark.parametrize("detached", [False, True], ids=["frozen", "stop-gradient"])
+def test_expected_quantities_follow_gradient_paths(detached):
+    g = Graph()
+    d_in, width, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
+    h = g.act(g.linear(g.input("x", d_in), width, "W_in"), "relu", name="h")
+    if detached:
+        h = g.stop_gradient(h, "h_detached")
+    else:
+        g.freeze("W_in")
+    # A direct loss also trains the trunk in the detached case, while the auxiliary head does not.
+    if detached:
+        g.loss(g.linear(g.tensors["h"], d_out, "W_main"))
+    g.loss(g.linear(h, d_out, "W_out"))
+    checks = conformance(g, ADAM, "width", **MLP)
+    assert measured(checks) == expected_quantities(g)
+    if detached:
+        assert ("grad", "h_detached") not in measured(checks)
+        assert ("delta", "h_detached") in measured(checks)
+    else:
+        assert not measured(checks) & {("grad", "h"), ("grad", "W_in"), ("param", "W_in"),
+                                       ("delta", "h"), ("delta", "W_in")}
+
+
+@pytest.mark.parametrize("quantity", ["forward", "grad", "delta", "param"])
+def test_unknown_structural_zero_name_raises(quantity):
+    with pytest.raises(KeyError, match="unknown"):
+        validate._structural_zeros(mlp())(quantity, "unknown")
+
+
+@pytest.mark.parametrize("tied", [False, True], ids=["untied", "tied"])
+def test_frozen_stream_input_pins_typical_layer_limitation(tied):
+    g = deep_transformer(tied=tied)
+    g.freeze("embed")
+    from tensor_engine.onset import onset
+    assert onset(g).change["stream"] == 1
+    assert ("delta", "stream") in expected_quantities(g)
+    with pytest.raises(ValueError, match="delta stream: unexpected zero RMS"):
+        conformance(g, ADAM, "width", ratios=(1, 2), base=TRANSFORMER,
+                    base_depth={"stream": 2}, batch=1, seq=2, seeds=1)
+
+
+def test_primitive_case_rejects_a_quantity_missing_at_all_ratios(monkeypatch):
+    real = validate.conformance
+
+    def incomplete(*args, **kwargs):
+        return [c for c in real(*args, **kwargs) if (c.quantity, c.name) != ("forward", "h0")]
+
+    monkeypatch.setattr(validate, "conformance", incomplete)
+    case = validate.ConformanceCase(mlp, kwargs=tuple(MLP.items()))
+    with pytest.raises(ValueError, match="missing"):
+        case.run("width", ADAM)
+
+
+def test_parameter_and_output_gradient_onsets_are_distinct():
+    # Same name, different gradients: the zero input makes dW zero, while the output has a live loss gradient.
+    g = Graph()
+    x = g.input("x", g.dim("in"))
+    z = g.linear(x, g.dim("hidden"), "W_zero", zero_init=True)
+    g.loss(g.linear(z, g.dim("out"), "W"))
+    zero = validate._structural_zeros(g)
+    assert zero("param", "W") and not zero("grad", "W")
+
+
+@pytest.mark.parametrize("ratio", [2, 32])
+def test_a_quantity_present_only_at_one_ratio_raises(monkeypatch, ratio):
+    real = validate.measure
+
+    def measure(*args, **kwargs):
+        d, rules, data = real(*args, **kwargs)
+        data[ratio][("forward", "unknown")] = 1.0
+        return d, rules, data
+
+    monkeypatch.setattr(validate, "measure", measure)
+    with pytest.raises(ValueError, match="not measured at every ratio"):
+        conformance(mlp(), ADAM, "width", **MLP)

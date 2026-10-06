@@ -32,7 +32,7 @@ class Lerp(Primitive):
 
     def delta(self, op, xs, dxs, p, ctx):
         (a, b), (da, db) = xs, dxs
-        return rules._present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=p.mu if p else None, a=a, b=b,
+        return rules._present(LERP_DELTA, da=da, db=db, sigma=p.sigma, mu=p.mu, a=a, b=b,
                               grown=p.grown)
 
     def backward(self, op, xs, g, p, factor, a):

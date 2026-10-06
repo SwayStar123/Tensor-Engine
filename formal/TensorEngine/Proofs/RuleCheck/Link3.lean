@@ -92,9 +92,9 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)]
 theorem fwdHyp_bias_of_claim {op : OpInfo} (hk : op.kind = "bias") {σ : Exp} {μ g : Option Exp} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X B : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hB : MsInt Ω n B)
     (hb : Upper A r (EQ Ω n B) σ) :
-    FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω n X :: rest)
+    FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω n X :: rest)
       (EQ Ω n fun N ω i => Ops.biasAdd (X N ω i) (B N ω i)) :=
-  FwdHyp.bias hk hb ⟨EQ_nonneg n X, EQ_nonneg n B⟩ 2
+  FwdHypPrim.bias hk hb ⟨EQ_nonneg n X, EQ_nonneg n B⟩ 2
     (fun N _ => EQ_le_two _ X B hX hB 2 (by norm_num) N
       (fun ω => add_bound_identity_holds.2.2 (n N) (X N ω) (B N ω)))
 
@@ -102,17 +102,17 @@ theorem fwdHyp_bias_of_claim {op : OpInfo} (hk : op.kind = "bias") {σ : Exp} {�
 theorem fwdHyp_biasZero_of_claim {op : OpInfo} (hk : op.kind = "bias") {gr : Exp} {μ : Option Exp} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X B : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hB : MsInt Ω n B)
     (hb : Upper A r (EQ Ω n B) gr) :
-    FwdHyp A r op (some ⟨none, μ, some gr⟩) ctx (EQ Ω n X :: rest)
+    FwdHypPrim A r op (some ⟨none, μ, some gr⟩) ctx (EQ Ω n X :: rest)
       (EQ Ω n fun N ω i => Ops.biasAdd (X N ω i) (B N ω i)) :=
-  FwdHyp.biasZero hk hb ⟨EQ_nonneg n X, EQ_nonneg n B⟩ 2
+  FwdHypPrim.biasZero hk hb ⟨EQ_nonneg n X, EQ_nonneg n B⟩ 2
     (fun N _ => EQ_le_two _ X B hX hB 2 (by norm_num) N
       (fun ω => add_bound_identity_holds.2.2 (n N) (X N ω) (B N ω)))
 
 /-- A sum of two tensors, from claims.ADD_BOUND (no orthogonality needed for the upper bound). -/
 theorem fwdHyp_add_of_claim {op : OpInfo} (hk : op.kind = "add") {p : Option ParamScales} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hY : MsInt Ω n Y) :
-    FwdHyp A r op p ctx (EQ Ω n X :: EQ Ω n Y :: rest) (EQ Ω n fun N ω i => Ops.biasAdd (X N ω i) (Y N ω i)) :=
-  FwdHyp.add hk ⟨EQ_nonneg n X, EQ_nonneg n Y⟩ 2
+    FwdHypPrim A r op p ctx (EQ Ω n X :: EQ Ω n Y :: rest) (EQ Ω n fun N ω i => Ops.biasAdd (X N ω i) (Y N ω i)) :=
+  FwdHypPrim.add hk ⟨EQ_nonneg n X, EQ_nonneg n Y⟩ 2
     (fun N _ => EQ_le_two _ X Y hX hY 2 (by norm_num) N
       (fun ω => add_bound_identity_holds.2.2 (n N) (X N ω) (Y N ω)))
 
@@ -138,8 +138,8 @@ theorem EQ_le_add_const [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] 
 theorem fwdHyp_offset_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "offset") {p : Option ParamScales} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (c : ℝ) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.offsetBy (X N ω i) c) :=
-  FwdHyp.offset hk (qc := fun _ => c ^ 2) (upper_one _) ⟨EQ_nonneg n X, fun _ _ => by positivity⟩ 2
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.offsetBy (X N ω i) c) :=
+  FwdHypPrim.offset hk (qc := fun _ => c ^ 2) (upper_one _) ⟨EQ_nonneg n X, fun _ _ => by positivity⟩ 2
     (fun N _ => EQ_le_add_const _ X hX 2 (c ^ 2) (by norm_num) N (fun ω => by
       have h := add_bound_identity_holds.2.2 (n N) (X N ω) (fun _ => c)
       have hc := meanSquare_const_le (n N) c
@@ -152,8 +152,8 @@ theorem fwdHyp_offset_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
 theorem fwdHyp_scale_of_claim {op : OpInfo} (hk : op.kind = "scale") {p : Option ParamScales} {ctx : Ctx} {k : Exp}
     (hf : ctx.factor = some k) {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (kf : ℝ → ℝ)
     (hkk : Upper A r (fun N => kf N ^ 2) k) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.scaleBy (X N ω i) (kf N)) :=
-  FwdHyp.scale hk hf hkk ⟨EQ_nonneg n X, fun N _ => sq_nonneg _⟩
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.scaleBy (X N ω i) (kf N)) :=
+  FwdHypPrim.scale hk hf hkk ⟨EQ_nonneg n X, fun N _ => sq_nonneg _⟩
     (fun N _ => EQ_eq_mul _ X (fun N => kf N ^ 2) N
       (fun ω => (gain_forward_identity_holds (n N) 0 0 (fun _ => 0) (X N ω)).2.1 (kf N)))
 
@@ -162,9 +162,9 @@ theorem fwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {�
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X)
     (w : ∀ N, Ω N → Fin (n N) → ℝ) (hi : ℝ → ℝ) (hw : ∀ N ω i, w N ω i ^ 2 ≤ hi N) (hhi : Upper A r hi σ)
     (h0 : Nonneg hi) :
-    FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω n X :: rest)
+    FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω n X :: rest)
       (EQ Ω n fun N ω i => Ops.gainMul (X N ω i) (w N ω i)) :=
-  FwdHyp.gain hk hhi ⟨EQ_nonneg n X, h0⟩ 1 (fun N _ => by
+  FwdHypPrim.gain hk hhi ⟨EQ_nonneg n X, h0⟩ 1 (fun N _ => by
     rw [one_mul, mul_comm]
     exact EQ_le_one _ X hX (hi N) N (fun ω => (gain_forward_identity_holds (n N) 0 (hi N) (w N ω)
       (X N ω)).2.2.2 (hw N ω)) |>.trans_eq (by ring))
@@ -177,8 +177,8 @@ theorem abs_le_sum_abs {n : ℕ} (x : Fin n → ℝ) (i : Fin n) : |x i| ≤ ∑
 theorem fwdHyp_act_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu (X N ω i)) :=
-  FwdHyp.actRelu hk hf (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu (X N ω i)) :=
+  FwdHypPrim.actRelu hk hf (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     have h := (act_lipschitz_identity_holds (n N) 0 (X N ω)).1
     simpa [Ops.relu] using h))
 
@@ -186,8 +186,8 @@ theorem fwdHyp_act_relu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
 theorem fwdHyp_act_tanh_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "tanh")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.tanhAct (X N ω i)) :=
-  FwdHyp.actBounded hk (Or.inl hf) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.tanhAct (X N ω i)) :=
+  FwdHypPrim.actBounded hk (Or.inl hf) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
     exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
 
@@ -195,8 +195,8 @@ theorem fwdHyp_act_tanh_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
 theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "silu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.silu (X N ω i)) :=
-  FwdHyp.actBounded hk (Or.inr (Or.inl hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.silu (X N ω i)) :=
+  FwdHypPrim.actBounded hk (Or.inr (Or.inl hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
     exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
 
@@ -204,8 +204,8 @@ theorem fwdHyp_act_silu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.f
 theorem fwdHyp_act_sigmoid_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "sigmoid") {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) :
-    FwdHyp A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.sigmoid (X N ω i)) :=
-  FwdHyp.actSigmoid hk hf 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
+    FwdHypPrim A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.sigmoid (X N ω i)) :=
+  FwdHypPrim.actSigmoid hk hf 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
     rcases Nat.eq_zero_or_pos (n N) with h0 | h0
     · rw [Ops.meanSquare_eq]; simp [h0]
     · exact (act_sigmoid_forward_identity_holds.2 (n N) _ (X N ω) h0 (abs_le_sum_abs (X N ω))).2))
@@ -215,9 +215,9 @@ theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (
     (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {σ : Exp} {μ g : Option Exp} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
-    FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
+    FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.rmsnormGain (eps N) (fun _ => gv N) (X N ω)) :=
-  FwdHyp.normRms hk hl hg (fun N _ => sq_nonneg _) 1 (fun N _ => by
+  FwdHypPrim.normRms hk hl hg (fun N _ => sq_nonneg _) 1 (fun N _ => by
     rw [one_mul]
     exact EQ_le_const _ _ N (fun ω => (rms_norm_output_identity_holds (n N) (eps N) (gv N) (X N ω)
       (heps N)).2))
@@ -226,8 +226,8 @@ theorem fwdHyp_normRms_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (
 theorem fwdHyp_normRmsNoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
     (hk : op.kind = "norm") (hl : op.normKind ≠ "l2") {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ)
     (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N) :
-    FwdHyp A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.rmsnorm (eps N) (X N ω)) :=
-  FwdHyp.normRmsNoGain hk hl 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
+    FwdHypPrim A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.rmsnorm (eps N) (X N ω)) :=
+  FwdHypPrim.normRmsNoGain hk hl 1 (fun N _ => EQ_le_const _ 1 N (fun ω => by
     have h := (rms_norm_output_identity_holds (n N) (eps N) 1 (X N ω) (heps N)).2
     have he : Ops.rmsnormGain (eps N) (fun _ => (1 : ℝ)) (X N ω) = Ops.rmsnorm (eps N) (X N ω) := by
       funext i; simp [Ops.rmsnormGain]
@@ -241,10 +241,10 @@ theorem fwdHyp_normL2_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (�
     {ctx : Ctx} {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps gv : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (heps : ∀ N, 0 ≤ eps N) (hn : SizeTheta A r n o)
     (hg : Upper A r (fun N => gv N ^ 2) σ) :
-    FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
+    FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.l2normGain (eps N) (fun _ => gv N) (X N ω)) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn
-  refine FwdHyp.normL2 hk hl ho hg (n := fun N => N ^ val A r o) (fun N _ => rfl) (fun N _ => sq_nonneg _) (1 / c1)
+  refine FwdHypPrim.normL2 hk hl ho hg (n := fun N => N ^ val A r o) (fun N _ => rfl) (fun N _ => sq_nonneg _) (1 / c1)
     (fun N hN => ?_)
   have hpos : (0 : ℝ) < n N := (lt_of_lt_of_le (by have := Real.rpow_pos_of_pos (by linarith : (0:ℝ) < N) (val A r o); positivity)
     (hb N hN).1)
@@ -266,9 +266,9 @@ theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Meas
     (hk : op.kind = "norm") (hl : op.normKind = "l2") {o : Exp} (ho : op.over = some o) {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps : ℝ → ℝ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (hn : SizeTheta A r n o) :
-    FwdHyp A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.l2norm (eps N) (X N ω)) := by
+    FwdHypPrim A r op none ctx (qx :: rest) (EQ Ω n fun N ω => Ops.l2norm (eps N) (X N ω)) := by
   obtain ⟨c1, c2, hc1, hc2, hb⟩ := hn
-  refine FwdHyp.normL2NoGain hk hl ho (n := fun N => N ^ val A r o) (fun N _ => rfl) (1 / c1) (fun N hN => ?_)
+  refine FwdHypPrim.normL2NoGain hk hl ho (n := fun N => N ^ val A r o) (fun N _ => rfl) (1 / c1) (fun N hN => ?_)
   have hP : (0 : ℝ) < N ^ val A r o := Real.rpow_pos_of_pos (by linarith) _
   have hpos : (0 : ℝ) < n N := lt_of_lt_of_le (by positivity) (hb N hN).1
   have h1 : EQ Ω n (fun N ω => Ops.l2norm (eps N) (X N ω)) N ≤ 1 / n N := EQ_le_const _ _ N (fun ω => by
@@ -288,24 +288,24 @@ theorem fwdHyp_normL2NoGain_of_claim [∀ N, IsProbabilityMeasure (volume : Meas
 theorem fwdHyp_reshape_of_claim {op : OpInfo} (hk : op.kind = "reshape") {p : Option ParamScales} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (m n : ℝ → ℕ) (σ : ∀ N, Fin (m N) → Fin (n N)) (hσ : ∀ N, Function.Bijective (σ N))
     (X : ∀ N, Ω N → Fin (n N) → ℝ) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω m fun N ω => Ops.reindex (σ N) (X N ω)) :=
-  FwdHyp.reshape hk (EQ_nonneg n X) 1 (fun N _ => le_of_eq (EQ_eq_mul _ X (fun _ => 1) N (fun ω => by
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω m fun N ω => Ops.reindex (σ N) (X N ω)) :=
+  FwdHypPrim.reshape hk (EQ_nonneg n X) 1 (fun N _ => le_of_eq (EQ_eq_mul _ X (fun _ => 1) N (fun ω => by
     rw [one_mul]; exact (reshape_forward_identity_holds (m N) (n N) (σ N) (X N ω)).2 (hσ N))))
 
 /-- A broadcast into K ≥ 1 copies, from claims.EXPAND_FORWARD: the copies' mean square is the input's. -/
 theorem fwdHyp_expand_of_claim {op : OpInfo} (hk : op.kind = "expand") {p : Option ParamScales} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (n K : ℝ → ℕ) (hK : ∀ N, 0 < K N) (X : ∀ N, Ω N → Fin (n N) → ℝ) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest)
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest)
       (fun N => ∫ ω, (∑ j, ∑ c, (Ops.expandCopies (K N) (X N ω) j c) ^ 2) / ((n N : ℝ) * K N)) :=
-  FwdHyp.expand hk (EQ_nonneg n X) (fun N _ => integral_congr_ae (ae_of_all _ fun ω =>
+  FwdHypPrim.expand hk (EQ_nonneg n X) (fun N _ => integral_congr_ae (ae_of_all _ fun ω =>
     (expand_forward_identity_holds (n N) (K N) (X N ω)).2 (hK N)))
 
 /-- RoPE at any position, from claims.ROPE_ROTATION: a rotation of each pair keeps the mean square. -/
 theorem fwdHyp_rope_of_claim {op : OpInfo} (hk : op.kind = "rope") {p : Option ParamScales} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (h : ℝ → ℕ) (base : ℝ) (t : ℝ → ℕ) (X : ∀ N, Ω N → Fin (h N + h N) → ℝ) :
-    FwdHyp A r op p ctx (EQ Ω (fun N => h N + h N) X :: rest)
+    FwdHypPrim A r op p ctx (EQ Ω (fun N => h N + h N) X :: rest)
       (EQ Ω (fun N => h N + h N) fun N ω => Ops.rope base (t N) (h N) (X N ω)) :=
-  FwdHyp.rope hk (EQ_nonneg _ X) (fun N _ => by
+  FwdHypPrim.rope hk (EQ_nonneg _ X) (fun N _ => by
     have := EQ_eq_mul (Ω := Ω) (n := fun N => h N + h N) (m := fun N => h N + h N)
       (fun N ω => Ops.rope base (t N) (h N) (X N ω)) X (fun _ => 1) N (fun ω => by
         rw [one_mul, Ops.meanSquare_eq, Ops.meanSquare_eq,
@@ -317,9 +317,9 @@ theorem fwdHyp_residualNormalized_of_claim [∀ N, IsProbabilityMeasure (volume 
     (hk : op.kind = "residual") (hn : op.normalized = true) {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (eps kf : ℝ → ℝ) (heps : ∀ N, 0 ≤ eps N)
     (step X B : ∀ N, Ω N → Fin (n N) → ℝ) :
-    FwdHyp A r op p ctx (qx :: rest)
+    FwdHypPrim A r op p ctx (qx :: rest)
       (EQ Ω n fun N ω => Ops.normResidual (eps N) (kf N) (step N ω) (X N ω) (B N ω)) :=
-  FwdHyp.residualNormalized hk hn 1 (fun N _ => by
+  FwdHypPrim.residualNormalized hk hn 1 (fun N _ => by
     exact EQ_le_const _ 1 N (fun ω =>
       (normalized_residual_forward_identity_holds (n N) (eps N) (kf N) (step N ω) (X N ω) (B N ω) (heps N)).2.2))
 
@@ -328,9 +328,9 @@ theorem fwdHyp_residualNormalized_of_claim [∀ N, IsProbabilityMeasure (volume 
 theorem fwdHyp_lerp_of_claim {op : OpInfo} (hk : op.kind = "lerp") {σ : Exp} {μ g : Option Exp} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X Y w : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (hY : MsInt Ω n Y)
     (wb : ℝ → ℝ) (hw : ∀ N ω i, w N ω i ^ 2 ≤ wb N) (hwb : Upper A r wb σ) (hwb0 : Nonneg wb) :
-    FwdHyp A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω n X :: EQ Ω n Y :: rest)
+    FwdHypPrim A r op (some ⟨some σ, μ, g⟩) ctx (EQ Ω n X :: EQ Ω n Y :: rest)
       (EQ Ω n fun N ω i => Ops.lerpMix (X N ω i) (Y N ω i) (w N ω i)) := by
-  refine FwdHyp.lerp hk hwb ⟨EQ_nonneg n X, EQ_nonneg n Y, hwb0⟩ 3 (fun N hN => ?_)
+  refine FwdHypPrim.lerp hk hwb ⟨EQ_nonneg n X, EQ_nonneg n Y, hwb0⟩ 3 (fun N hN => ?_)
   have hpt : ∀ ω, Ops.meanSquare (n N) (fun i => Ops.lerpMix (X N ω i) (Y N ω i) (w N ω i))
       ≤ 3 * (Ops.meanSquare (n N) (X N ω) + wb N * Ops.meanSquare (n N) (Y N ω)
         + wb N * Ops.meanSquare (n N) (X N ω)) := by
@@ -378,8 +378,8 @@ theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N
     (X Y : ∀ N, Ω N → Fin (n N) → ℝ) (sa sb : ℝ → ℝ) (hX2 : ∀ N i, MemLp (fun ω => X N ω i) 2)
     (hY2 : ∀ N i, MemLp (fun ω => Y N ω i) 2) (hind : ∀ N i, IndepFun (fun ω => X N ω i) (fun ω => Y N ω i))
     (hsa : ∀ N i, ∫ ω, (X N ω i) ^ 2 = sa N) (hsb : ∀ N i, ∫ ω, (Y N ω i) ^ 2 = sb N) (hpos : ∀ N, 0 < n N) :
-    FwdHyp A r op p ctx (sa :: sb :: rest) (EQ Ω n fun N ω i => Ops.mulElem (X N ω i) (Y N ω i)) := by
-  refine FwdHyp.mul hk ⟨fun N _ => (hsa N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _,
+    FwdHypPrim A r op p ctx (sa :: sb :: rest) (EQ Ω n fun N ω i => Ops.mulElem (X N ω i) (Y N ω i)) := by
+  refine FwdHypPrim.mul hk ⟨fun N _ => (hsa N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _,
     fun N _ => (hsb N ⟨0, hpos N⟩) ▸ integral_nonneg fun _ => sq_nonneg _⟩ (fun N _ => ?_)
   have hint : ∀ i, Integrable (fun ω => (Ops.mulElem (X N ω i) (Y N ω i)) ^ 2) := by
     intro i
@@ -401,8 +401,8 @@ theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N
 theorem fwdHyp_act_gelu_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "gelu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
-    FwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.gelu (X N ω i)) :=
-  FwdHyp.actBounded hk (Or.inr (Or.inr hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.gelu (X N ω i)) :=
+  FwdHypPrim.actBounded hk (Or.inr (Or.inr hf)) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
     exact (act_bounded_forward_identity_holds.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
 

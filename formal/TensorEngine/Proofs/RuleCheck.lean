@@ -18,6 +18,11 @@
    * `Proofs/RuleCheck/PerOpDropout.lean`, `LinkDropout.lean`, `WitnessDropout.lean`: the dropout op's forward,
      delta (change and noise channels) and backward rules are sound, from the proven dropout claims, with a witness
      of their hypotheses on a growing ray (noise ratio r² = N, ⌈N⌉ + 1 Bernoulli masks);
+   * `Proofs/RuleCheck/RequiresMono.lean`, `GrownBridge.lean`, `WitnessGrown.lean`: a pretrained weight's grown part in
+     the model's `forward` (`rules.forward` adds the primitive's delta terms for a live update of the grown size, no
+     input changing): `FwdHyp.grown` and the node theorem (`Bridge.lean`), the checks a run appends (`kr_delta`), the
+     delta rule's soundness for the grown part derived per weight-reading kind (linear, bias, gain, lerp, norm), and a
+     pretrained head on a growing ray meeting every hypothesis, nondegenerately (`rule_model_pretrained_head_nonvacuous`);
    * `Proofs/RuleCheck/Link3.lean` ... `Link9.lean`, `NormLip.lean`, `LinkNorm.lean`: the per-op hypotheses
      (FwdHyp, DeltaHyp, BwdHyp, LowHyp) derived from the proven claim identities for the executed ops (quantities:
      expected mean squares of random tensors); `LinkNode.lean`, `LinkMlp2.lean`: the MLP corollary with every
@@ -57,6 +62,9 @@ import TensorEngine.Proofs.RuleCheck.Sizes
 import TensorEngine.Proofs.RuleCheck.WitnessNet
 -- round 4: the dropout op in the model: per-op soundness, the link from the proven dropout claims, a witness
 import TensorEngine.Proofs.RuleCheck.WitnessDropout
+-- T14 E: a pretrained weight's grown part in `forward`: the delta rule's soundness for it per kind, a pretrained head
+import TensorEngine.Proofs.RuleCheck.GrownBridge
+import TensorEngine.Proofs.RuleCheck.WitnessGrown
 
 open MeasureTheory ProbabilityTheory
 
@@ -80,5 +88,9 @@ theorem rule_model_mlp2_real_nonvacuous_identity_holds : rule_model_mlp2_real_no
   ⟨Rules.witnessNet_claims, Rules.sizeTheta_wn1, Rules.sizeTheta_wn1, Rules.wr_nonneg,
     Rules.mlp2_relu_adam_bounds_real Rules.wr_nonneg Rules.witnessNet Rules.witnessNet_claims,
     fun c v hc hv => Rules.exact_size_law_unsat c v hc hv⟩
+
+theorem rule_model_pretrained_head_nonvacuous_identity_holds : rule_model_pretrained_head_nonvacuous_identity :=
+  ⟨Rules.GrownWitness.headFwdHyp, Rules.GrownWitness.head_forward_exponent, Rules.GrownWitness.head_logits_upper,
+    Rules.GrownWitness.head_logits_lower, Rules.GrownWitness.head_random_part_small⟩
 
 end TensorEngine

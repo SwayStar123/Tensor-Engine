@@ -25,12 +25,12 @@ variable {A : Finset String} {r : String → ℝ}
 /-- `forward` of dropout: claims.DROPOUT_FORWARD, E[y²] = (1 + r²) E[x²] (`rq` is r², bounded at the factor's scale). -/
 theorem forward_dropout_sound (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (hk : op.kind = "dropout") (x ρ : Exp)
     (rest : List Exp) (p : Option ParamScales) (ctx : Ctx) (hf : ctx.factor = some ρ) (s : Effects) (ts : List Exp)
-    (s' : Effects) (h : (forward op (x :: rest) p ctx).run s = .ok (ts, s'))
+    (s' : Effects) (h : (forwardPrim op (x :: rest) p ctx).run s = .ok (ts, s'))
     (qy qx rq : ℝ → ℝ) (hx : Upper A r qx x) (hrq : Upper A r rq ρ) (h0 : Nonneg qx ∧ Nonneg rq)
     (hid : ∀ N : ℝ, 1 ≤ N → qy N = (1 + rq N) * qx N) : ∃ m, maxList ts = some m ∧ Upper A r qy m := by
-  have heq : (forward op (x :: rest) p ctx).run s
+  have heq : (forwardPrim op (x :: rest) p ctx).run s
       = (DROPOUT_FORWARD.exponent [("x", x), ("ratio", ρ)]).run s := by
-    simp [forward, hk, hf, nth, need, ctxFactor]
+    simp [forwardPrim, hk, hf, nth, need, ctxFactor]
   rw [heq] at h
   let Q : String → ℝ → ℝ := fun nm => if nm = "x" then qx else rq
   refine exponent_sound_max hr _ (by simp [DROPOUT_FORWARD]) _ ts s s' h Q ?_ ?_ qy ?_
