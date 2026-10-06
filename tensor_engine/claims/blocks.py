@@ -350,7 +350,7 @@ BLOCK_ATTENTION_WITNESS = Claim(
                "witnesses that the fixed-head-dimension limit is a genuine non-trivial Gaussian expectation, not a "
                "trained or backward-pass limit; the nonzero limit says the head weights at init are not uniform in this "
                "regime (contrast `attention_limit` / `heads_init_uniform`, head_dim = n, where they are), see "
-               "docs/drafts/T10.md for the comparison with the engine's attention constants."),
+               "docs/findings_log.md for the comparison with the engine's attention constants."),
     terms=(),
     lean_identity="""
 ∀ (dh : ℕ) (hdh : 2 ≤ dh) (τ : ℝ), τ ≠ 0 →

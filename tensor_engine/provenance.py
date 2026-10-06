@@ -441,8 +441,6 @@ def _built_through_opposite_uses(d, use, ctx, fwd, change) -> Mono | None:
     change z was made. So the random part of v acting on the whole change of its input is a built source (injected at v's
     output, with every update off), and the size it reaches ``use``'s input with is the forward built part. (The
     backward pass through such a v applies W, the same family as ``use``'s: it is no built source.)"""
-    from dataclasses import replace
-
     from . import solve
     from .primitives import of
     graph, a, scales, factors = d.graph, d.assumptions, d.scales, d.evaluated_factors

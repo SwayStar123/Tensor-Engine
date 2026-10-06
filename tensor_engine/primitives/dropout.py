@@ -121,6 +121,11 @@ class Dropout(Primitive):
         return torch_ops.dropout(xs[0], rate(op, ctx), per_example=op.attrs["per"] == "example")
 
     def predict(self, op, xs, ctx):
+        if op.inputs[0] in ctx.notes:
+            if ctx.training:
+                raise NotImplementedError("prediction of dropout on attention probabilities: dropped softmax weights "
+                                          "are not supported by the attention moment rules")
+            ctx.notes[op.output] = ctx.notes[op.inputs[0]]
         x, rho = xs[0]
         if not ctx.training:
             return x, rho
@@ -164,11 +169,11 @@ class Dropout(Primitive):
         """The mask is a fresh i.i.d. random vector of the program at every forward pass (Tensor Programs allow initial
         vectors with i.i.d. coordinates; independent of every Gaussian matrix, so even under every parity flip), and the
         op multiplies by it: m / q = 1 + rho xi with xi of mean 0 and variance 1 and the noise ratio rho = rho_0 c r^e
-        (the op's factor c r^e). A constant ratio (e = 0) is the mask itself; a ratio that fades with width (e < 0) is the
-        series 1 + r^e rho_0 c xi, whose mask enters every later moment through its mean and its variance (a third moment
-        of xi is a lower order). A per-example mask is one value per example, a global random variable of the limit, not
+        (the op's factor c r^e). A constant ratio (e = 0) is the mask itself. A fading ratio has rare dropped entries:
+        its standardized mask does not converge to a nondegenerate coordinate law, so it cannot be represented by
+        scaling a fixed Bernoulli coefficient in this series calculator. A per-example mask is one value per example, a global random variable of the limit, not
         averaged by a law of large numbers; a per-coordinate one is drawn per particle, which is the exact law of
-        large numbers over coordinates. A growing ratio (e > 0) has keep probability -> 0, no such limit."""
+        large numbers over coordinates."""
         import torch
         from ..tp.series import Series
         from ..tp.tape import Node
@@ -176,15 +181,13 @@ class Dropout(Primitive):
         rho = math.sqrt(op.attrs["p"] / (1 - op.attrs["p"])) * f.coef
         if not model.ctx.training or rho == 0:
             return x
-        if f.exp > 0:
-            raise NotImplementedError(f"dropout {op.output.name}: the noise ratio grows like r^{f.exp}")
+        if f.exp != 0:
+            raise NotImplementedError(f"dropout {op.output.name}: width-varying noise ratio r^{f.exp} has no supported "
+                                      "fixed-particle series limit")
         keep = 1 / (1 + rho * rho)                       # q = 1 - p, with p = rho^2 / (1 + rho^2)
         shape = x.shape if op.attrs["per"] == "coordinate" else (x.shape[0],) + (1,) * (len(x.shape) - 1)
         drawn = (torch.rand(shape, generator=model.gen, dtype=model.dtype) < keep).to(model.dtype)
-        if f.exp == 0:
-            mask = Series.of(drawn / keep)
-        else:
-            mask = Series.of(torch.ones(shape, dtype=model.dtype)) + Series.of((drawn / keep - 1), f.exp)
+        mask = Series.of(drawn / keep)
         return model.tape.bilinear(lambda a, m: a * m, x, Node(mask, x.axes, shape), x.axes, name=name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------

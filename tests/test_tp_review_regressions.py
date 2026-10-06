@@ -1,0 +1,99 @@
+"""Regression checks for repeated parameters and unsupported rare dropout limits."""
+from fractions import Fraction
+
+import pytest
+import torch
+
+from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine.tp.program import LimitModel
+from .models import dropout_mlp, prenorm_mlp_stack
+
+
+def test_depth_tied_parameters_share_one_update_state():
+    graph = prenorm_mlp_stack(gain=True)
+    graph.tie_depth("W_a", "W_b", "ln")
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"in": 4, "d_model": 4, "d_ff": 8, "out": 3},
+                       {"stream": 3}, virtual=16, sample=32)
+    for name in graph.depth_tied:
+        op = next(op for op in graph.ops if op.param is not None and op.param.name == name)
+        assert model.param(op, 0) is model.param(op, 1)
+        assert model.param(op, 0) is model.param(op, 2)
+        assert f"{name}__1" not in model.state
+    trace = model.train(torch.zeros(2, 1, dtype=torch.long), torch.zeros(2, 1, dtype=torch.long), 1,
+                        inputs={"x": torch.randn(2, 1, 4, dtype=torch.float64)})
+    assert set(trace.updates[0]) == set(model.params)
+    assert all(f"{name}__0" in trace.updates[0] for name in graph.depth_tied)
+    for name in ("W_a", "W_b"):
+        assert len(model.params[f"{name}__0"].history[0]) == 3
+
+
+@pytest.mark.parametrize("per", ["coordinate", "example"])
+@pytest.mark.parametrize("exponent", [Fraction(-1, 4), Fraction(1, 4)])
+def test_width_varying_dropout_is_explicitly_unsupported(per, exponent):
+    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=exponent), per=per)
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32)
+    with pytest.raises(NotImplementedError, match="noise ratio"):
+        model.forward(torch.zeros(2, 1, dtype=torch.long),
+                      inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
+
+
+def test_fading_dropout_in_eval_mode_is_identity():
+    graph = dropout_mlp(p=0.2, ratio=Mono.of(width=-Fraction(1, 4)))
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32, training=False)
+    values = model.forward(torch.zeros(2, 1, dtype=torch.long),
+                           inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
+    op = next(op for op in graph.ops if op.kind == "dropout")
+    before = values[(op.inputs[0].name, 0)].value
+    after = values[(op.output.name, 0)].value
+    assert set(after.terms) == set(before.terms)
+    for exponent in before.terms:
+        torch.testing.assert_close(after.terms[exponent].coef, before.terms[exponent].coef,
+                                   rtol=0, atol=0)
+
+
+def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
+    """A rare centered Bernoulli is mean zero but the symmetric bound can fail badly."""
+    from tensor_engine.tp.nulltest import Resolution
+
+    terms, probability = 64, 0.001
+    resolution = Resolution()
+    # On the event all Bernoulli draws are zero, every centered term equals -p.
+    total = torch.tensor([-terms * probability], dtype=torch.float64)
+    second = torch.tensor([terms * probability ** 2], dtype=torch.float64)
+    assert resolution.resolved("asymmetric", total, second, terms).item()
+    assert (1 - probability) ** terms > resolution.alpha
+    assert "independent symmetric null terms" in str(resolution)
+    assert "heuristic otherwise" in str(resolution)
+
+
+def test_depth_tied_stack_finite_width_converges_to_limit():
+    """Shared SGD gradient uses predict the executed stack's one-step change at width 32."""
+    import math
+    from tensor_engine import SGD
+    from tensor_engine.tp.finite import finite_trace, rms
+
+    graph = prenorm_mlp_stack()
+    graph.tie_depth("W_a", "W_b")
+    d = derive_for(graph, SGD)
+    rules = parameterize(d, SGD)
+    base = {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}
+    tokens = torch.zeros(2, 1, dtype=torch.long)
+    targets = torch.tensor([[0], [1]])
+    inputs = {"x": torch.randn(2, 1, 4, generator=torch.Generator().manual_seed(42), dtype=torch.float64)}
+    limits = [LimitModel(graph, d, rules, SGD, base, {"stream": 3},
+                         virtual=128, sample=256, base_lr=0.5, seed=s)
+              .train(tokens, targets, 1, inputs=inputs) for s in range(3)]
+    finite = [finite_trace(graph, d, rules, SGD, base, {"width": 32}, tokens, targets, 1,
+                           base_depth={"stream": 3}, base_lr=0.5, seed=s,
+                           inputs={"x": inputs["x"].float()}) for s in range(3)]
+    for key in [("res", 2), ("act", 2), ("W_out", 0)]:
+        lim = math.sqrt(sum((t.values[1][key] - t.values[0][key]).value_rms(32) ** 2 for t in limits) / 3)
+        fin = math.sqrt(sum(rms(t["values"][1][key] - t["values"][0][key]) ** 2 for t in finite) / 3)
+        # Measured finite/limit ratios: 0.947-1.083 over 8 seed offsets.
+        assert abs(fin / lim - 1) < 0.10, (key, fin, lim)

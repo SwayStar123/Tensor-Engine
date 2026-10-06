@@ -219,7 +219,7 @@ class LimitModel:
     entrywise updates; ``test_updates``: the update rules' inner products are tested against zero like the tape's sums
     (`nulltest`). Off by default: an update's sums are weak means of sign-like or low-rank factors that the test's resolution
     floor at few particles reads as zero (K3 AttnRes, SGD, V = 2: 23 delta rows move to r^-1/2 with the test, none without;
-    `docs/drafts/T12.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
+    `docs/findings_log.md`), and no residue of an update sum has been found; ``training``: random ops (dropout) draw their masks, fresh at every forward pass (False: the
     mean-field network, every mask replaced by its mean)."""
 
     def __init__(self, graph: Graph, derivation, rules, optimizer, base: dict, base_depth: dict | None = None,
@@ -264,7 +264,7 @@ class LimitModel:
             if op.param is None:
                 continue
             for layer in range(self._copies(op)):
-                key = f"{op.param.name}__{layer}"
+                key = self._param_key(op, layer)
                 if key not in self.params:
                     self.params[key] = self._init(op, key)
                     transform = self.hyper[op.param.name].transform
@@ -405,7 +405,13 @@ class LimitModel:
 
     def param(self, op: Op, layer: int):
         """The op's parameter in this layer (a tape node, a `GrownMatrix` or a `GroupedMatrix`)."""
-        return self.params[f"{op.param.name}__{layer if op in self.in_block else 0}"]
+        return self.params[self._param_key(op, layer)]
+
+    def _param_key(self, op: Op, layer: int) -> str:
+        """Depth ties reuse both the weight and its accumulated gradient/update state."""
+        if op not in self.in_block or op.param.name in self.graph.depth_tied:
+            layer = 0
+        return f"{op.param.name}__{layer}"
 
     @staticmethod
     def is_grown(w) -> bool:

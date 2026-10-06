@@ -190,7 +190,8 @@ def draw(u: Uses, batch: int, rows: int, rng: np.random.Generator, spectrum: np.
     """A (rows x K) Gaussian matrix whose K columns (uses, sequence-major) have the correlation structure ``u``: every
     sequence shares one vector (weight across) and adds its own colouring of independent noise (the within-sequence
     correlation less the shared part, clipped to be positive semidefinite). ``spectrum`` (one entry per row, mean 1): the
-    rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows)."""
+    rows' variances, the eigenvalues of the feature covariance in its own basis (None: independent unit-variance rows).
+    Correlated draws materialize all K uses: O(rows * K) memory, with no large-K independence fallback."""
     t = u.seq
     inner = u.within - u.across * np.ones((t, t))
     w, v = np.linalg.eigh((inner + inner.T) / 2)

@@ -79,13 +79,18 @@ NO_CHANGE = {c: None for c in CHANNELS}
 class Infeasible(DerivationError):
     """No point satisfies the rows (with the pins)."""
 
+    def __init__(self, reason: str, axis=None):
+        super().__init__(reason if axis is None else f"[{axis}] {reason}")
+        self.reason = reason
+
 
 class Unbounded(DerivationError):
     """A maximised objective has no upper bound over the rows: it does not affect any constrained tensor. ``ray``: the
     variables a direction of unbounded increase moves."""
 
-    def __init__(self, message: str, ray: frozenset = frozenset()):
-        super().__init__(message)
+    def __init__(self, reason: str, ray: frozenset = frozenset(), axis=None):
+        super().__init__(reason if axis is None else f"[{axis}] {reason}")
+        self.reason = reason
         self.ray = ray
 
 
@@ -153,6 +158,7 @@ class Derivation(DesiderataReport):
     reads: tuple[str, ...] | None = None
     exempt: tuple[str, ...] | None = None    # outputs of ops whose bounds are not attained: no desideratum applies
     enforced: tuple[str, ...] = ()       # axes whose solution came from a case split over the desiderata (`_solve`)
+    coupled_unmet: dict[str, str] = field(default_factory=dict)  # sampled ray -> reason joint enforcement failed
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
@@ -551,10 +557,10 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         previous = i
         status = _run(model)
         if status == highspy.HighsModelStatus.kUnbounded:
-            raise Unbounded(f"[{axis}] {v} is unbounded: it does not affect any constrained tensor",
-                            _ray(model, variables))
+            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
+                            _ray(model, variables), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
-            raise Infeasible(f"[{axis}] no stable parameterization exists: {model.modelStatusToString(status)}")
+            raise Infeasible(f"no stable parameterization exists: {model.modelStatusToString(status)}", axis=axis)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
         if point is not None:
@@ -611,7 +617,6 @@ def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions()
 
 def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
     """The assumptions with ``optimizer``'s matrix-update structure, per parameter (by its geometry)."""
-    from dataclasses import replace
     geometry = param_geometry(graph)
     structures = tuple((name, optimizer.structure_for(p, geometry[name])) for name, p in graph.params.items())
     ranks = tuple((name, rank) for name, p in graph.params.items()
@@ -674,7 +679,6 @@ def _derive_with(graph: Graph, assumptions: Assumptions, init_independent_of: tu
     trained_with: dict[str, tuple] = {}
     pretraining = _pretraining(graph, given, init_independent_of, init, pinned_factors, trained_with)
     if trained_with:       # a pretrained weight's grown part acts with the structure of the update that grew it
-        from dataclasses import replace
         structures = {**dict(assumptions.structures), **{name: how for name, (how, _) in trained_with.items()}}
         ranks = dict(assumptions.update_ranks)
         for name, (_, rank) in trained_with.items():
@@ -785,7 +789,6 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     ``depth_tied`` None -> the residuals of the streams whose block shares every weight across depth
     (`roles.depth_tied_residuals`); ``copy_common`` None -> the sums over copies whose gradients have a common part
     (`provenance.copy_common`)."""
-    from dataclasses import replace
 
     from . import roles
     from .provenance import copy_common, init_coherence
@@ -801,7 +804,6 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
 def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> Assumptions:
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
     scales (the rank caps of flat updates)."""
-    from dataclasses import replace
     prop = assumptions.propagation
     if prop is not None:
         def along(m):
@@ -915,13 +917,14 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         raise DerivationError("stream changes did not settle at their attained values")
     derivation.reads, derivation.exempt = reads, exempt
     derivation.enforced = tuple(axis for axis, how in mode.items() if how == "enforced")
-    derivation.desiderata_builder = lambda: desiderata()
+    derivation.desiderata_builder = desiderata
     if not couplings:
         return derivation
     for name, r in derivation.params.items():
         values[Var("grad", name)] = dict(r.grad.powers)
     envelopes, coupled = _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at,
-                                    desiderata if assumptions.desiderata else None, violated)
+                                    desiderata if assumptions.desiderata else None, violated,
+                                    unmet=derivation.coupled_unmet)
     # Report envelope rules where the per-axis monomial is only a conservative product. Stability
     # was checked with the product; the envelope is at least as large on every combination of axes,
     # and each of its sampled directions was solved (hence feasible) as a whole.
@@ -949,7 +952,7 @@ def _rays(k: int, levels: tuple[int, ...]) -> list[tuple[int, ...]]:
     return sorted(rays)
 
 
-def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, desiderata=None, violated=None):
+def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, desiderata=None, violated=None, unmet=None):
     """Learning-rate, multiplier and gradient rules that are not a single power law.
 
     The optimal exponent of a variable, as a function of how fast the axes grow (log-size rates
@@ -976,13 +979,19 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
         solution = _solve_axis(rows, variables, order, w, pins(w))
         d = evaluate_at({v: {"t": x} for v, x in solution.items()}, w)
         if desiderata and violated(d, {"t": Fraction(1)}):      # along the ray, as along the axes
+            fallback = None
             try:
                 enforced = _solve_axis(rows, variables, order, w, pins(w), desiderata())
                 e = evaluate_at({v: {"t": x} for v, x in enforced.items()}, w)
                 if not violated(e, {"t": Fraction(1)}):
                     solution, d = enforced, e
-            except DerivationError:
-                pass
+                else:
+                    fallback = "enforced solution still violates the requested desiderata"
+            except DerivationError as error:
+                fallback = getattr(error, "reason", str(error))
+            if fallback is not None and unmet is not None:
+                ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
+                unmet[ray] = f"order solution kept: {fallback}"
         for name in graph.params:
             solution[Var("grad", name)] = d.params[name].grad.get("t") if name in d.params else Fraction(0)
         return solution
@@ -1144,7 +1153,6 @@ def _derived_propagation(assumptions: Assumptions, step, start: Propagation | No
     depend on it)."""
     if assumptions.propagation is not None:
         return step(assumptions)
-    from dataclasses import replace
 
     from .provenance import damp_propagation, derive_propagation, extrapolate_propagation
     shares = start if start is not None else Propagation()

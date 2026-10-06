@@ -160,3 +160,38 @@ def test_unbounded_or_infeasible_is_resolved_by_a_feasibility_solve(rows, expect
 
     assert solve._run(Ambiguous()) == getattr(status, expected)
     assert list(model.getLp().col_cost_) == [0.0, -1.0]
+
+@pytest.mark.parametrize("infeasible", [True, False])
+def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
+    from types import SimpleNamespace
+
+    graph = SimpleNamespace(params={})
+    variable = Var("mu", "weight")
+    unmet = {}
+
+    real_solver = solve._solve_axis
+
+    def axis_solver(rows, variables, order, axis, pinned, desiderata=()):
+        if desiderata and infeasible:
+            impossible = [(Affine(Mono(), ((variable, F(1)),)), "upper"),
+                          (Affine(Mono.of(width=1), ((variable, F(-1)),)), "lower")]
+            return real_solver(impossible, variables, order, axis, pinned)
+        return {variable: Fraction(0)}
+
+    monkeypatch.setattr(solve, "_solve_axis", axis_solver)
+    solve._couplings(graph, [], [variable], [variable], ["width", "depth"],
+                     {variable: {}}, lambda w: {}, lambda values, w: object(),
+                     lambda: (object(),), lambda d, w: True, unmet=unmet)
+    assert set(unmet) == {"depth=1, width=1"}
+    assert ("no stable parameterization exists: Infeasible" if infeasible else "still violates") in unmet["depth=1, width=1"]
+    assert "Fraction(" not in unmet["depth=1, width=1"]
+    assert "{'" not in unmet["depth=1, width=1"]
+
+def test_coupled_unmet_is_reported_when_axis_checks_pass():
+    d = derive_for(mlp(), ADAM)
+    assert d.unmet() == {}
+    d.coupled_unmet["depth=1, width=1"] = "order solution kept: conflicting requirements"
+    assert d.unmet() == {"coupled": d.coupled_unmet}
+    assert d.issues == []
+    d.unmet()["coupled"].clear()
+    assert d.coupled_unmet

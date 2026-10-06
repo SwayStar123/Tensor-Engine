@@ -487,3 +487,18 @@ def test_attention_probability_noise_conformance_along_the_sequence():
         ratio.append(float(np.mean(per_seed)))
     expected = float(d.noise["attn"].get("seq") - d.forward["attn"].get("seq"))
     assert expected == 0 and abs(slope(lengths, ratio) - expected) < TOL
+
+
+@pytest.mark.parametrize("unit", [False, True])
+def test_attention_probability_dropout_prediction_is_explicitly_unsupported(unit):
+    from tensor_engine import UnitInit
+    from tensor_engine.step_constants import step_constants
+    from .models import dropout_attention
+
+    graph = dropout_attention()
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM, UnitInit())
+    shape = Shape({"vocab": 8, "d_model": 8, "heads": 2, "head_dim": 4}, {"width": 1, "seq": 1}, {})
+    with pytest.raises(NotImplementedError, match="dropout on attention probabilities"):
+        model = GraphModel(graph, d, rules, shape, unit=unit, seq_len=4)
+        step_constants(model, ADAM, seq_len=4)

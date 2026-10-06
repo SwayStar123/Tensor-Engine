@@ -38,7 +38,9 @@ gradient, whose shared part sums coherently. The law is a structural input, not 
 
 Measured limits (findings 2026-10-04, T11): the gains are accurate (hidden, lookup and readout classes within 0-25% at widths
 64-256 for Adam, SGD and Muon on an MLP and a GPT; the Muon hidden gain grows to +19-27% at width 256 with flat spectra, -4% with a
-probe's); the vector class (norm gains and biases) is 0.5-0.94 of the measurement at widths 64-256; ``rms`` is a lower bound
+probe's); these observations are not the regression acceptance bands. Tests allow model error of 15% for Adam/Muon MLP
+gains and 30% for SGD, plus three measured standard errors (other fixtures declare their own bands). The vector class
+(norm gains and biases) is 0.5-0.94 of the measurement at widths 64-256; ``rms`` is a lower bound
 except where the rules over- or under-state the cross-use structure: Adam hidden 0.59-0.87 of the measurement, vector 0.45-0.69,
 Muon / HyperP hidden 0.39-0.61 (rising with width).
 """
@@ -529,7 +531,8 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 
 def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
     """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses'
-    correlations are drawn (signals rows x K and inputs cols x K), else (G, None)."""
+    correlations are drawn (signals rows x K and inputs cols x K), else (G, None). Correlated draws require
+    O((rows + cols) * K) memory; they never replace large-K correlations with independence."""
     k, m = int(round(law.uses)), law.rows
     coh = law.coherence
     if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
@@ -538,7 +541,7 @@ def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
             return None, None
         scale = np.sqrt(np.array([c.energy / c.active for c in cols]))
         return rng.standard_normal((m, len(cols))) * scale, None
-    if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k and k <= 4096:
+    if coh is not None and coh.inputs is not None and coh.batch * coh.inputs.seq == k:
         # the uses' correlations are colourings of the Gaussian signals and inputs: G = Delta X^T with both coloured, so a
         # part shared by all uses is a spike above the bulk
         return (draw(coh.signals, coh.batch, m, rng, _spectrum(law.delta, m)),
@@ -783,11 +786,36 @@ class StepConstants:
     seq_len: int = 1
     classes: int = 1
     data: DataLaw = field(default_factory=DataLaw)
+    input_laws: Mapping[str, Stat] = field(default_factory=dict)
+    validation_probe: bool = False
+    theory: StepConstants | None = field(default=None, repr=False)
+    overridden_inputs: frozenset[str] = field(default_factory=frozenset)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
         """The structural inputs the constants were computed under (the data's laws)."""
-        return self.data.statements()
+        def summary(value, correlation=False):
+            if value is None or np.ndim(value) == 0:
+                return str(value)
+            array = np.asarray(value)
+            entries = array[~np.eye(array.shape[0], dtype=bool)] if correlation else array.ravel()
+            if not entries.size:
+                return f"shape={array.shape}, off-diagonal empty"
+            return (f"shape={array.shape}, mean={entries.mean():.6f}, "
+                    f"min={entries.min():.6f}, max={entries.max():.6f}")
+
+        def input_statement(name, law):
+            source = ("overridden moments" if name in self.overridden_inputs else
+                      "independent zero-mean Gaussian coordinates")
+            across = law.rho if law.rho_across is None else law.rho_across
+            correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
+                            f"within={summary(law.uses.within, correlation=True)}, across={law.uses.across:g}, "
+                            f"spread_within={summary(law.uses.spread_within)}, spread_across={law.uses.spread_across:g}")
+            return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
+                          f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
+        inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
+        probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
+        return self.data.statements() + inputs + probes
 
     @property
     def uses(self) -> float:
@@ -843,6 +871,8 @@ class StepConstants:
         ``by="gain"``: equal aligned step, m_g = gain_ref / gain_g (a group with twice the gain gets half the lr); ``"rms"``:
         equal RMS step (a lower bound of the step); ``"greedy"``: each group at its own one-step optimum t*_g = gain /
         curvature, m_g = t*_g / t*_ref (the quadratic model of the loss at init; step 1, not the long horizon)."""
+        if self.theory is not None:
+            return self.theory.group_constants(groups, reference, by)
         if by not in ("gain", "rms", "greedy"):
             raise ValueError(f"unknown criterion {by!r}: gain, rms or greedy")
         fs = {g: self.function_space(set(names)) for g, names in groups.items()}
@@ -852,21 +882,27 @@ class StepConstants:
 
 
 def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: DataLaw | None = None,
-                   probe: SpectralProbe | None = None, base_lr: float = 1.0) -> StepConstants:
+                   probe: SpectralProbe | None = None, base_lr: float = 1.0,
+                   input_stats: Mapping[str, Stat] | None = None) -> StepConstants:
     """The first step of a `GraphModel`'s parameters under an engine optimizer descriptor, composed from the
     primitives' and transforms' rules (module docstring). ``batch``, ``seq_len``: the sequences and positions of the
     batch the gradient is summed over (loss summed over positions, averaged over the batch, as `validate.measure`);
     ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform), a
     structural input not derivable from the graph; a skewed target law gives every use the same loss gradient, whose shared
     part sums coherently. ``probe``: measured covariance spectra of activations and backward signals
-    (`assumptions.SpectralProbe`), which spectral transforms read; default flat."""
-    from dataclasses import replace as _replace
-
+    (`assumptions.SpectralProbe`), which spectral transforms read for validation-only diagnostics; default flat.
+    Group constants always use the unprobed theory. Dense inputs default to independent zero-mean Gaussian coordinates
+    with their encoding's RMS; ``input_stats`` supplies named input moments and correlations instead. These laws are
+    reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
+    can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
     from .torch_model import param_groups
+    from .torch_ops import ENCODINGS
 
     graph = model.graph
-    ctx = _replace(model.ctx, seq_len=seq_len, notes={})
+    if graph.depth_tied:
+        raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
+    ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
     if data.transitions is not None:
         raise NotImplementedError("first-step constants of a Markov data law: its targets depend on the inputs")
@@ -883,14 +919,31 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     model._walk(record, state)
     stats: list[Stat] = []
     rules_: list[StepRule] = []
-    inputs = {t: _input_stat(t, sc) for t in graph.tensors.values() if t.producer is None}
+    input_stats = input_stats or {}
+    input_names = {t.name for t in graph.tensors.values() if t.producer is None}
+    unknown = input_stats.keys() - input_names
+    if unknown:
+        raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
+    inputs = {t: input_stats.get(t.name, _input_stat(t, sc)) for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
-    ctx1 = _replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
+    ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
         y1 = of(op).predict(op, [(x.rms, x.rho if x.rho_across is None else x.rho_across) for x in xs], ctx1)
         rule = of(op).first_step(op, xs, y, sc)
+        factor = model.op_scale.get((op, layer), 1.0)
+        if factor != 1.0:
+            if op.output in ctx.notes:
+                raise NotImplementedError(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
+                                          "prediction metadata; its consumers reconstruct unscaled moments")
+            original = rule
+            rule = replace(rule,
+                           backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
+                           gradient=None if original.gradient is None else
+                           lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
+                           abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean)
+            y = (abs(factor) * y[0], y[1])
         uses = rule.uses if rule.uses is not None else xs[0].uses if rule.inherit else None
         stat = Stat(y[0], y[1], rule.abs_mean, rule.kurt, y1[1] if rule.rho_across is None else rule.rho_across, uses,
                     spectrum=None if probe is None else probe.forward.get((op.output.name, layer)))
@@ -950,12 +1003,17 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
             transform = group["transform"]
-            jacobian = g.rms ** 2 / loss_unit if loss_unit else 0.0
+            jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             out[key] = ParamStep(op.param.name, layer, law, transform.first_step(law), group["lr"] / base_lr,
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0)
-    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data)
+    reported_inputs = {t.name: stat for t, stat in inputs.items()
+                       if not ENCODINGS[t.encoding].selects or t.name in input_stats}
+    theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
+                                                       base_lr=base_lr, input_stats=input_stats)
+    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
+                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,
@@ -1033,7 +1091,7 @@ def _input_stat(t, sc) -> Stat:
     n = sc.ctx.numel(t.dims)
     rms, rho = enc.moments(n, None)
     if not enc.selects:
-        return Stat(rms, rho, rms, 1.0)
+        return Stat(rms, rho)
     if enc.from_ids and sc.token_probs is not None:
         rho = across = sum(float(p) ** 2 for p in sc.token_probs)
     else:

@@ -45,7 +45,7 @@ def test_replica_runs_and_traces_along_width_depth_and_experts(model):
 
 
 def test_the_delta_rule_only_replica_runs_and_traces():
-    """`kimi_kda` (K3's delta-rule layers alone, the class-C diagnostic of `docs/drafts/T12.md`) has no experts and no routing."""
+    """`kimi_kda` (K3's delta-rule layers alone, the class-C diagnostic of `docs/findings_log.md`) has no experts and no routing."""
     rep = REPLICAS["kimi_kda"]
     y = rep.build(**rep.defaults)(torch.randint(0, 256, (2, rep.seq)))
     assert y.shape == (2, rep.seq, 256) and torch.isfinite(y).all()
@@ -115,7 +115,7 @@ def test_attnres_rules_carry_no_depth_factor_in_lr():
 def test_mhc_replicas_first_block_read_and_mixing_gates_are_null_by_copy_symmetry(model, prefix):
     """The replicas' first mHC reads n identical copies of the embedding: its read gate (alpha_pre, base_pre) and mixing gate
     (alpha_res, base_res) are invisible to the loss (`onset.first_block_null`); the shared projection `fn` is not (it also
-    makes the write gate), and no other block's gates are. The class-A rows of `docs/drafts/T12.md`."""
+    makes the write gate), and no other block's gates are. The class-A rows of `docs/findings_log.md`."""
     from tensor_engine.onset import first_block_null
     null = first_block_null(traced(model).graph)
     assert null == {f"{prefix}.{name}" for name in ("alpha_pre", "base_pre", "alpha_res", "base_res")}
