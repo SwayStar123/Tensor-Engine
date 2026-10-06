@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum](findings_log.md#2026-10-06--weight-decay-equilibrium-with-momentum-the-per-step-reading-undercounts-the-radius-by-the-steps-correlation-sum)
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)
 - [PR #4 review corrections: shared parameters, explicit laws and theory-only constants](findings_log.md#2026-10-06--pr-4-review-corrections-shared-parameters-explicit-laws-and-theory-only-constants)
 

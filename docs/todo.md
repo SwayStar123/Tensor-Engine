@@ -527,10 +527,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (coarse grid, 2k steps; `docs/papers/hybrid_ssm_transfer.md` 9b), against CompleteP's drifting μP optima;
        Hayou-Yang's Theorem 1 is false as written (`docs/papers/commutative_width_depth.md` 9a), so cite only its
        index-⌊tL⌋ form.
-    In separate sessions (2026-10-06), listed here so they are not lost: the weight-decay equilibrium claim's
-    per-step orthogonality under momentum (`docs/papers/rotational_equilibrium.md` 9b); Malladi-attributed rules in
-    `tests/references.py:74` / `tests/test_batch_duration.py`, CLAUDE.md's ε ∝ √(D/B), and Power Lines' fitted
-    τ_opt ∝ TPP^-0.527 against the engine's constant τ (`docs/papers/adaptive_sde.md`, `power_lines.md` 9b).
+    Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
+    correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
+    - **Power Lines' τ_opt ∝ TPP^-0.527** against the engine's constant τ (findings 2026-10-06 "Open conflict: Power
+      Lines' ..."): settle the theory question (which assumption differs), then run the arm-D / arm-N validation
+      specified there (arm N merges with the wd-transfer sweep, P2.16).
+    - **SDE rules for transforms that normalise after the momentum filter** (Muon, normalised momentum): with
+      1 - β ∝ τ their long-run step η/√(1 - β) does not shrink with τ, so `sde.py`'s lr / β / wd rules do not describe
+      them on the batch / duration axes (findings 2026-10-06 "Weight-decay equilibrium with momentum ..."). Derive the
+      SDE limit of normalised momentum, or state "β fixed" as their assumption.
 
 ## P1 — the lr-free recipe
 

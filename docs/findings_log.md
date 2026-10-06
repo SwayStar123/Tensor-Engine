@@ -4,6 +4,78 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-06 — Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum
+
+**Finding** (from the Rotational Equilibrium comparison, `docs/papers/rotational_equilibrium.md` 9b). Claim
+`weight_decay_equilibrium` (a) assumes W_{t+1} = aW_t − ηu_t, a = 1 − ηλ, with ⟨W_t, u_t⟩ = 0 and |u_t| = U, the
+per-step update. With momentum the step is correlated with earlier steps, which are inside W_t. The premise then fails,
+even when every gradient is exactly orthogonal to W. The equilibrium |W|² is larger than η²U²/(1 − a²) by
+K_a = 1 + 2 Σ_{d≥1} a^d ρ_d, where ρ_d is the steps' lag-d correlation. This is exact for stationary steps
+uncorrelated with W_0. For an EMA, K_a = (1 + aβ)/(1 − aβ), which tends to (1 + β)/(1 − β) as ηλ → 0. U²K equals
+Kosson et al.'s total update contribution norm² for linear filters.
+
+**Measured** (`experiments/wd_momentum_equilibrium.py`: the shipped `EngineOptimizer`, 64×64, η = 0.01, ηλ = 1e-3,
+8k steps with 4k of burn-in, 3 seeds, sd in brackets). The ratio is |W|² / (η²U_step²/(1 − a²)). The prediction K_a
+uses the engine's `momentum_filter` / `lag_correlation` / `correlation_map`, theory only.
+
+| optimizer | β | pure noise | prediction K_a |
+|---|---|---|---|
+| Adam (β2 0.99) | 0 (null) | 1.001 (0.004) | 1 |
+| | 0.5 | 3.000 (0.012) | 2.996 |
+| | **0.9 (shipped)** | 18.858 (0.094) | 18.822 |
+| | 0.95 | 38.352 (0.216) | 38.254 |
+| | 0.99 | 181.70 (1.37) | 180.98 |
+| Muon (Nesterov) | 0 (null) | 1.004 (0.007) | 1 |
+| | 0.5 | 1.477 (0.005) | 1.476 |
+| | 0.9 | 9.912 (0.065) | 9.955 |
+| | **0.95 (shipped)** | 22.772 (0.244) | 22.882 |
+
+The scale-invariant gradient (orthogonal to W) gives the same values: Adam 0.9 gives 18.840 (0.003) and Muon 0.95
+gives 22.863 (0.029). The nulls are 1.000 and 0.997. All rows agree within 0.5%. Muon's factor is below the linear
+filter's (14.0 and 32.3 at 0.9 and 0.95) because orthogonalisation shrinks correlations (its correlation map).
+
+**Answers.**
+1. *What U and "ratio" meant.* In the claim prose, the Lean statement (`Generated/Schedules.lean`, proved in
+   `Proofs/SchedulesWd.lean`) and `calculus.Optimizer.weight_decay`'s docstring, U was the per-step update ("Muon:
+   exact"). The Lean theorem is true as stated. Its premise ⟨W_t, u_t⟩ = 0 does not hold for a momentum optimizer's
+   per-step update, so applying it to one is the error.
+2. *Exponents.* At fixed β, K = Θ(1). Every axis `parameterize` handles keeps β fixed (beta exponent ONE), so the wd
+   exponents there are unchanged. On the batch / duration axes, 1 − β and ηλ both scale like τ (`sde.py`), so K ~ 1/τ.
+   A per-step reading would put a spurious (1 − β)^{1/2} into the radius (r² too small by (1 − β)/(1 + β)). The
+   shipped `sde_weight_decay` (wd = τ − lr) uses the injected noise √τ, which is the long-run size U√K, so it is
+   consistent.
+3. *Reliance on the constant.* The engine emits exponents only; the base wd is the user's. No shipped rule,
+   experiment or findings entry uses the constant. `tests/test_weight_decay.py`'s numeric checks use normalised steps
+   without momentum, so they are inside the premise. Part (b) (wd = (1 − √(1 − x))/η for radius r0) would be off by
+   K, about 19× at Adam's β1 = 0.9, if used to set an absolute wd. The equilibrium-radius heuristic in
+   `docs/research/frontier_deepseek_v4.md:291` (Muon, "if update directions across steps are uncorrelated") is off
+   by √K ≈ 4.8 at momentum 0.95 (ηλ = 1e-3).
+
+**Fix** (Codex; reviewed twice, plus an adversarial statement review). Claim `weight_decay_equilibrium`:
+- U is now stated as the per-step norm. (a)'s per-step orthogonality is marked as failing under momentum.
+- A new part (d) is proved in Lean (`Proofs/SchedulesWd.lean`, no sorry, standard axioms). It covers a real
+  inner-product space, W_{t+1} = aW_t − ηu_t, ⟨W_0, u_j⟩ = 0 and a Toeplitz Gram ⟨u_i, u_j⟩ = U²ρ_{|i−j|}. It
+  gives the exact finite-t identity, summability and the limit η²U²K_a/(1 − a²). A corollary composes that limit
+  with the geometric form ρ_d = κr^d: K_a = 1 + 2κar/(1 − ar).
+- The exponent reading uses the long-run step ηU√K, which is the total update contribution for linear filters. The
+  rule's terms are unchanged, because K = Θ(1) at fixed β.
+- `walk.decay_correlation_factor` computes K_a from the transform's own momentum filter and correlation map. It is
+  used by a slow regression on the shipped `EngineOptimizer` (W starts at zero and burns in, tolerance 3%) and by the
+  experiment.
+- Caveats now in the claim: (d) needs stationary steps (after burn-in) uncorrelated with W_0, i.e. W-independent
+  gradient noise. Applying it to training is an assumption.
+
+**Open (new): `sde.py` does not describe optimizers that normalise after the momentum filter** (Muon, normalised
+momentum) once 1 − β is scaled. For SGD and Adam the update is linear in the momentum buffer given its normaliser
+(Adam's v comes from raw gradients), so ηU√K is the injected noise √τ and `sde_weight_decay`'s wd = τ − lr is
+consistent. For Muon the normalisation fixes the per-step norm, so the long-run step is ηU√K ~ η/√(1 − β). Under
+the SDE rule 1 − β ∝ τ, this injected noise does not shrink with τ. So the SDE rules (lr and β, not only wd) do not
+describe these transforms on the batch / duration axes. Width and depth, where β is fixed, are unaffected.
+`tests/test_weight_decay.py::test_sde_weight_decay_is_the_same_principle` checks the exponent arithmetic only, not
+this premise. Next: derive the SDE limit of normalised momentum (the injected noise per unit SDE time with β
+scaled), or state "β fixed" as the assumption for such transforms. No rule changed.
+
+
 ## 2026-10-06 — Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed
 
 No engine change. Source: Power Lines (arXiv 2505.13738, `docs/papers/power_lines.md`, checked against the TeX by a
