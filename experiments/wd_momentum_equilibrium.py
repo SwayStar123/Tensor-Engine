@@ -3,8 +3,8 @@
 The shipped `EngineOptimizer` (Adam, Muon; non-sphere group with weight_decay) on pure-noise gradients, or on the
 gradient of a scale-invariant loss (orthogonal to W). Reports mean |W|^2 after burn-in divided by the per-step
 reading eta^2 U_step^2 / (1 - a^2), a = 1 - eta wd, next to the theory's factor K_a = 1 + 2 sum_d a^d rho_d, with
-rho_d from the engine's own momentum filter and correlation map (`walk.lag_correlation`,
-`sampled_map.null_correlation_map`). Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three seeds.
+rho_d from the engine's own momentum filter and correlation map
+(`walk.decay_correlation_factor`). Null: beta = 0 (uncorrelated steps), where the ratio is 1. Three seeds.
 
     python -m experiments.wd_momentum_equilibrium
 """
@@ -22,20 +22,24 @@ STEPS, BURN = 8000, 4000
 SEEDS = (0, 1, 2)
 
 
-def predicted_factor(opt):
+def make_optimizer(W, direction, beta):
+    group = dict(params=[W], lr=ETA, direction=direction, weight_decay=ETA_WD / ETA, eps=1e-12)
+    if direction == "muon":
+        return EngineOptimizer([group], momentum=beta)
+    return EngineOptimizer([group], betas=(beta, 0.99))
+
+
+def predicted_factor(direction, beta):
     """K_a from the engine's description of the executed step (theory only)."""
-    group = opt.param_groups[0]
+    W = torch.nn.Parameter(torch.empty(ROWS, COLS))
+    group = make_optimizer(W, direction, beta).param_groups[0]
     return decay_correlation_factor(group["transform"], group["betas"], A, ROWS, COLS)
 
 
 def run(direction, beta, mode, seed):
     gen = torch.Generator().manual_seed(seed)
     W = torch.nn.Parameter(torch.randn(ROWS, COLS, generator=gen, dtype=torch.float64) * 0.05)
-    group = dict(params=[W], lr=ETA, direction=direction, weight_decay=ETA_WD / ETA, eps=1e-12)
-    if direction == "muon":
-        opt = EngineOptimizer([group], momentum=beta)
-    else:
-        opt = EngineOptimizer([group], betas=(beta, 0.99))
+    opt = make_optimizer(W, direction, beta)
     norms, steps = [], []
     for t in range(STEPS):
         xi = torch.randn(ROWS, COLS, generator=gen, dtype=torch.float64)
@@ -50,7 +54,7 @@ def run(direction, beta, mode, seed):
             norms.append(W.detach().pow(2).sum().item())
             steps.append(u.pow(2).sum().item())
     ratio = st.mean(norms) / (ETA ** 2 * st.mean(steps) / (1 - A ** 2))
-    return ratio, predicted_factor(opt)
+    return ratio
 
 
 def main():
@@ -60,10 +64,10 @@ def main():
     cases += [("muon", b, "scale_invariant") for b in (0.0, 0.95)]
     print("direction beta mode             measured (sd)       K_a predicted")
     for direction, beta, mode in cases:
-        results = [run(direction, beta, mode, seed) for seed in SEEDS]
-        ratios = [result[0] for result in results]
+        ratios = [run(direction, beta, mode, seed) for seed in SEEDS]
+        prediction = predicted_factor(direction, beta)
         print(f"{direction:9s} {beta:4.2f} {mode:15s}  {st.mean(ratios):8.3f} ({st.stdev(ratios):.3f})  "
-              f"{results[0][1]:8.3f}", flush=True)
+              f"{prediction:8.3f}", flush=True)
 
 
 if __name__ == "__main__":

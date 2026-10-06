@@ -90,10 +90,8 @@ def test_envelopes_scale_through_the_claim():
 
 
 def test_envelope_branches_pair_only_when_aligned():
-    """The init reading pairs ratio and lr envelope branches when lr - ratio is one offset on every branch.
-
-    Otherwise the pairing is refused, not guessed.
-    """
+    """The init reading pairs the ratio's and the lr's envelope branch by branch, which needs lr - ratio to be one offset
+    on every branch (the same regime wins in both); otherwise the pairing is refused, not guessed."""
     from tensor_engine import Envelope
     mu = Envelope("min", (n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))))
     sigma = n * F(-1, 2)

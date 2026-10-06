@@ -63,18 +63,20 @@ def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -
 
     This is ``1 + 2 sum_(d>=1) a^d f(kappa r^d)`` from claim
     ``weight_decay_equilibrium`` (d), using the transform's shape-refined null
-    correlation map. Terms end when geometric decay reaches float resolution.
+    correlation map. It assumes stationary steps: claim (d)'s Toeplitz Gram
+    holds from step 0, after any optimizer burn-in. Terms end when geometric
+    decay reaches float resolution.
     """
     if abs(a) >= 1:
         raise ValueError("decay contraction must satisfy |a| < 1")
     kappa, r = lag_correlation(*transform.momentum_filter(betas))
     correlation = _per_shape_map(transform, rows, cols)
-    total, a_power, r_power = 0.0, a, r
-    while abs(a_power) > np.finfo(float).eps:
-        total += a_power * float(np.asarray(correlation(kappa * r_power)))
-        a_power *= a
-        r_power *= r
-    return 1 + 2 * total
+    if a == 0:
+        return 1.0
+    n = math.ceil(math.log(np.finfo(float).eps) / math.log(abs(a)))
+    d = np.arange(1, n + 1)
+    total = np.sum(a ** d * correlation(kappa * r ** d))
+    return 1 + 2 * float(total)
 
 
 def sphere_dim(rows: int, cols: int, per: str, side: str) -> int:

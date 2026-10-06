@@ -30,8 +30,8 @@ Part (b) remains the exact momentum-free/per-step result. If its `U` is read as 
 ## Checks (real final output lines)
 
 - `python -m pytest tests/test_weight_decay.py tests/test_claims.py tests/test_claims_schedules.py -q -m "not lean"`:
-  `247 passed, 54 deselected in 95.11s (0:01:35)`
+  `247 passed, 54 deselected in 299.82s (0:04:59)`
 - `python -m pytest tests/test_weight_decay.py -q -m slow -k momentum`:
-  `5 passed, 54 deselected in 69.70s (0:01:09)`
+  `5 passed, 54 deselected in 59.32s`
 - `lake build TensorEngine.Proofs.SchedulesWd`:
   `Build completed successfully (8928 jobs).`
