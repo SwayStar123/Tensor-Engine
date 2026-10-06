@@ -30,7 +30,7 @@ theorem grownDelta_linear {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind =
     {rk : Option Exp} {gs : List Exp} {pg k : Exp} (hst : structureOf op ctx.assumptions = pure st)
     (hrank : rankOf op ctx.assumptions = pure rk)
     (hug : updateGains (fans op).1 (fans op).2 st (positionsOf op) rk = pure gs) (hf : ctx.factor = some k)
-    (hpg : propagationGain (fans op).1 (fans op).2 ctx.assumptions = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
+    (hpg : propagationGain (fans op).1 (fans op).2 (shareOf op ctx.assumptions) = pure pg) {qx : ℝ → ℝ} {rest : List (ℝ → ℝ)}
     {qmu kk Gq qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k) (hGq : UpperSum A r Gq gs)
     (h0 : Nonneg qx ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg Gq) (K : ℝ)
     (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (Gq N * (kk N * qmu N * qx N))) :
