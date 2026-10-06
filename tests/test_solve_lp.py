@@ -171,7 +171,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
 
     def axis_solver(rows, variables, order, axis, pinned, desiderata=()):
         if desiderata and infeasible:
-            raise solve.Infeasible("conflicting requirements")
+            raise solve.Infeasible(f"[{axis}] no stable parameterization exists: conflicting requirements")
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
@@ -180,6 +180,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
                      lambda: (object(),), lambda d, w: True, unmet=unmet)
     assert set(unmet) == {"depth=1, width=1"}
     assert ("conflicting requirements" if infeasible else "still violates") in unmet["depth=1, width=1"]
+    assert "Fraction(" not in unmet["depth=1, width=1"]
+    assert "{'" not in unmet["depth=1, width=1"]
 
 def test_coupled_unmet_is_reported_when_axis_checks_pass():
     d = derive_for(mlp(), ADAM)

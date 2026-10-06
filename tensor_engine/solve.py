@@ -984,6 +984,10 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
                     fallback = "enforced solution still violates the requested desiderata"
             except DerivationError as error:
                 fallback = str(error)
+                # _solve_axis prefixes its errors with the axis or raw ray repr;
+                # the report already names the ray in a readable dictionary key.
+                if fallback.startswith("[") and "] " in fallback:
+                    fallback = fallback.split("] ", 1)[1]
             if fallback is not None and unmet is not None:
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"

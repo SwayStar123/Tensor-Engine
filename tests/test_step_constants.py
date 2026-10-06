@@ -393,7 +393,7 @@ def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
     assert default.input_laws["x"].abs == pytest.approx(math.sqrt(2 / math.pi))
     specified = step_constants(model, ADAM, input_stats={"x": Stat(1, abs_mean=1, kurt=1)})
     assert specified.input_laws["x"].kurt == 1
-    assert any(s.name == "dense input law" for s in specified.stated)
+    assert any(s.name == "input law override" for s in specified.stated)
 
 
 def test_probe_group_constants_use_unprobed_theory():
@@ -419,3 +419,65 @@ def test_depth_tied_constants_raise_before_any_uses_are_dropped():
                              {"width": 1, "depth": 1}, {"stream": 3}))
     with pytest.raises(NotImplementedError, match="aggregation"):
         step_constants(model, ADAM)
+
+
+def test_scaled_attention_metadata_is_explicitly_unsupported():
+    import torch
+    graph = gpt(n_layers=1)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM),
+                       Shape({"vocab": 16, "ctx": 4, "d_model": 16, "heads": 2,
+                              "head_dim": 8, "d_ff": 32}, {"width": 1}, {}))
+    tokens = torch.tensor([[0, 1, 2, 3], [4, 5, 6, 7]])
+    _, before = model(tokens, record=True)
+    baseline = step_constants(model, ADAM, batch=2, seq_len=4)
+    assert baseline.forward["attn0"][0].rms > 0
+    op = graph.tensors["probs0"].producer
+    model.op_scale[(op, 0)] = 2
+    _, after = model(tokens, record=True)
+    torch.testing.assert_close(after["attn0"][0], 2 * before["attn0"][0])
+    with pytest.raises(NotImplementedError, match="probs0.*metadata"):
+        step_constants(model, ADAM, batch=2, seq_len=4)
+
+
+def test_input_override_names_must_be_graph_inputs():
+    from tensor_engine.step_constants import Stat
+    model = _small_model()
+    for name in ("typo", model.graph.ops[0].output.name):
+        with pytest.raises(ValueError, match="unknown graph input"):
+            step_constants(model, ADAM, input_stats={name: Stat(1)})
+
+
+@pytest.mark.parametrize("name", ["tokens", "positions"])
+def test_selecting_input_overrides_are_reported(name):
+    from tensor_engine.step_constants import Stat
+    graph = gpt(n_layers=1)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM),
+                       Shape({"vocab": 16, "ctx": 4, "d_model": 16, "heads": 2,
+                              "head_dim": 8, "d_ff": 32}, {"width": 1}, {}))
+    law = Stat(1, rho=0.5, kurt=1)
+    result = step_constants(model, ADAM, seq_len=4, input_stats={name: law})
+    assert result.input_laws[name] == law
+    assert any(name + ":" in s.statement and "overridden" in s.statement for s in result.stated)
+
+
+def test_input_report_identifies_default_gaussian_law():
+    model = _small_model()
+    model.graph.tensors["x"].encoding = "dense"
+    default = step_constants(model, ADAM)
+    assert any("independent zero-mean Gaussian" in s.statement for s in default.stated)
+
+
+def test_input_reports_identify_supplied_correlations():
+    from tensor_engine.step_constants import Stat
+    from tensor_engine.use_kernels import Uses
+    model = _small_model()
+    model.graph.tensors["x"].encoding = "dense"
+    a = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=0)})
+    b = step_constants(model, ADAM, batch=4, input_stats={"x": Stat(1, rho=1, rho_across=0.25)})
+    assert a.stated != b.stated
+    assert any("rho=1" in s.statement and "rho_across=0.25" in s.statement for s in b.stated)
+    u = Uses(np.array([[1., 0.5], [0.5, 1.]]), 0.1)
+    c = step_constants(model, ADAM, batch=2, seq_len=2, input_stats={"x": Stat(1, uses=u)})
+    assert any("within=[[1.0, 0.5], [0.5, 1.0]]" in s.statement and "across=0.1" in s.statement for s in c.stated)

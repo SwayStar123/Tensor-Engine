@@ -202,8 +202,9 @@ def _shift(call: LexSolve, level: Fraction) -> Mono:
 
 def _levels(call: LexSolve) -> list[Fraction]:
     """The violation (<= 0 as a level: the exponent by which it may be missed) each desideratum is held to: the least
-    violation compatible with x*'s objectives, over the LP's bound variables, taking the desiderata in priority order
-    (their family, `assumptions.DESIDERATA`, then graph order), each with the earlier ones held to their levels.
+    violation compatible with x*'s objectives, over the LP's bound variables. The certificate machinery, not the solver,
+    orders these diagnostic levels by family (`assumptions.DESIDERATA`), then graph order, each with the earlier ones
+    held to their levels. The solver enforces all requested desiderata together or retains the order solution.
     All 0 where x* satisfies them; a forced violation (nothing stable avoids it) is a level below 0, for that
     desideratum alone."""
     order = sorted(range(len(call.desiderata)), key=lambda k: DESIDERATA.index(call.desiderata[k].family))

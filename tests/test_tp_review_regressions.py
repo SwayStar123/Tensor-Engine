@@ -46,8 +46,15 @@ def test_fading_dropout_in_eval_mode_is_identity():
     derivation = derive_for(graph, ADAM)
     model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
                        {"in": 4, "hidden": 4, "out": 3}, virtual=16, sample=32, training=False)
-    model.forward(torch.zeros(2, 1, dtype=torch.long),
-                  inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
+    values = model.forward(torch.zeros(2, 1, dtype=torch.long),
+                           inputs={"x": torch.ones(2, 1, 4, dtype=torch.float64)})
+    op = next(op for op in graph.ops if op.kind == "dropout")
+    before = values[(op.inputs[0].name, 0)].value
+    after = values[(op.output.name, 0)].value
+    assert set(after.terms) == set(before.terms)
+    for exponent in before.terms:
+        torch.testing.assert_close(after.terms[exponent].coef, before.terms[exponent].coef,
+                                   rtol=0, atol=0)
 
 
 def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
@@ -63,3 +70,29 @@ def test_nulltest_guarantee_is_scoped_to_symmetric_null_terms():
     assert (1 - probability) ** terms > resolution.alpha
     assert "independent symmetric null terms" in str(resolution)
     assert "heuristic otherwise" in str(resolution)
+
+
+def test_depth_tied_stack_finite_width_converges_to_limit():
+    """Shared SGD gradient uses predict the executed stack's one-step change at width 32."""
+    import math
+    from tensor_engine import SGD
+    from tensor_engine.tp.finite import finite_trace, rms
+
+    graph = prenorm_mlp_stack()
+    graph.tie_depth("W_a", "W_b")
+    d = derive_for(graph, SGD)
+    rules = parameterize(d, SGD)
+    base = {"in": 4, "d_model": 4, "d_ff": 8, "out": 3}
+    tokens = torch.zeros(2, 1, dtype=torch.long)
+    targets = torch.tensor([[0], [1]])
+    inputs = {"x": torch.randn(2, 1, 4, generator=torch.Generator().manual_seed(42), dtype=torch.float64)}
+    limits = [LimitModel(graph, d, rules, SGD, base, {"stream": 3},
+                         virtual=128, sample=256, base_lr=0.5, seed=s)
+              .train(tokens, targets, 1, inputs=inputs) for s in range(3)]
+    finite = [finite_trace(graph, d, rules, SGD, base, {"width": 32}, tokens, targets, 1,
+                           base_depth={"stream": 3}, base_lr=0.5, seed=s,
+                           inputs={"x": inputs["x"].float()}) for s in range(3)]
+    for key in [("res", 2), ("act", 2), ("W_out", 0)]:
+        lim = math.sqrt(sum((t.values[1][key] - t.values[0][key]).value_rms(32) ** 2 for t in limits) / 3)
+        fin = math.sqrt(sum(rms(t["values"][1][key] - t["values"][0][key]) ** 2 for t in finite) / 3)
+        assert abs(fin / lim - 1) < 0.10, (key, fin, lim)

@@ -531,7 +531,8 @@ def _spectrum(stat: Stat | None, n: int) -> np.ndarray:
 
 def _gradient_draw(law: GradientLaw, rng: np.random.Generator):
     """One draw of the assumed ensemble of the summed gradient (`gradient_spectrum`): (Delta, X) with G = Delta X^T when the uses'
-    correlations are drawn (signals rows x K and inputs cols x K), else (G, None)."""
+    correlations are drawn (signals rows x K and inputs cols x K), else (G, None). Correlated draws require
+    O((rows + cols) * K) memory; they never replace large-K correlations with independence."""
     k, m = int(round(law.uses)), law.rows
     coh = law.coherence
     if law.x is None:                                    # a lookup: independent Gaussian columns with the given energies
@@ -788,13 +789,21 @@ class StepConstants:
     input_laws: Mapping[str, Stat] = field(default_factory=dict)
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
+    overridden_inputs: frozenset[str] = field(default_factory=frozenset)
 
     @property
     def stated(self) -> tuple[Stated, ...]:
         """The structural inputs the constants were computed under (the data's laws)."""
-        inputs = tuple(Stated("dense input law", f"{name}: RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; "
-                              "independent coordinates and uses unless correlations are supplied")
-                       for name, law in self.input_laws.items())
+        def input_statement(name, law):
+            source = ("overridden moments" if name in self.overridden_inputs else
+                      "independent zero-mean Gaussian coordinates")
+            across = law.rho if law.rho_across is None else law.rho_across
+            correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
+                            f"within={law.uses.within.tolist()}, across={law.uses.across:g}, "
+                            f"spread_within={law.uses.spread_within}, spread_across={law.uses.spread_across:g}")
+            return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
+                          f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
+        inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())
         probes = (Stated("validation-only spectra", "measured spectra affect diagnostic gains; group constants use unprobed theory"),) if self.validation_probe else ()
         return self.data.statements() + inputs + probes
 
@@ -874,9 +883,8 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     (`assumptions.SpectralProbe`), which spectral transforms read for validation-only diagnostics; default flat.
     Group constants always use the unprobed theory. Dense inputs default to independent zero-mean Gaussian coordinates
     with their encoding's RMS; ``input_stats`` supplies named input moments and correlations instead. These laws are
-    reported in ``stated``. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
-    from dataclasses import replace as _replace
-
+    reported in ``stated``. Output scaling of ops that publish prediction metadata is rejected until that metadata
+    can represent the scale. Shared parameters across depth are unsupported until their joint gradient laws are composed."""
     from .primitives import of
     from .torch_model import param_groups
     from .torch_ops import ENCODINGS
@@ -884,7 +892,7 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     graph = model.graph
     if graph.depth_tied:
         raise NotImplementedError("first-step constants for depth-tied parameters require aggregation of shared-use gradient laws")
-    ctx = _replace(model.ctx, seq_len=seq_len, notes={})
+    ctx = replace(model.ctx, seq_len=seq_len, notes={})
     data = data or DataLaw()
     if data.transitions is not None:
         raise NotImplementedError("first-step constants of a Markov data law: its targets depend on the inputs")
@@ -901,9 +909,14 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
     model._walk(record, state)
     stats: list[Stat] = []
     rules_: list[StepRule] = []
-    inputs = {t: (input_stats or {}).get(t.name, _input_stat(t, sc)) for t in graph.tensors.values() if t.producer is None}
+    input_stats = input_stats or {}
+    input_names = {t.name for t in graph.tensors.values() if t.producer is None}
+    unknown = input_stats.keys() - input_names
+    if unknown:
+        raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
+    inputs = {t: input_stats.get(t.name, _input_stat(t, sc)) for t in graph.tensors.values() if t.producer is None}
     forward: dict[str, list[Stat]] = {}
-    ctx1 = _replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
+    ctx1 = replace(ctx, seq_len=1, notes={})          # one position per sequence: the correlation between two sequences
     for op, layer, ins in instances:
         xs = [inputs[t] if i is None else stats[i] for t, i in zip(op.inputs, ins)]
         y = of(op).predict(op, [(x.rms, x.rho) for x in xs], ctx)
@@ -911,6 +924,9 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
         rule = of(op).first_step(op, xs, y, sc)
         factor = model.op_scale.get((op, layer), 1.0)
         if factor != 1.0:
+            if op.output in ctx.notes:
+                raise NotImplementedError(f"{op.output.name}: executed output scale {factor:g} cannot be composed with "
+                                          "prediction metadata; its consumers reconstruct unscaled moments")
             original = rule
             rule = replace(rule,
                            backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
@@ -982,10 +998,12 @@ def step_constants(model, optimizer, *, batch: int = 1, seq_len: int = 1, data: 
                                  bool(group["sphere"]) and group["step"] == "normalized", transform.name, jacobian,
                                  transform.action_ratio(law), g.mixed, g.share, law.coherence, transform.spectral,
                                  logit_moment(g, classes) if g.mixed else 1.0)
-    dense_inputs = {t.name: stat for t, stat in inputs.items() if not ENCODINGS[t.encoding].selects}
+    reported_inputs = {t.name: stat for t, stat in inputs.items()
+                       if not ENCODINGS[t.encoding].selects or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, batch=batch, seq_len=seq_len, data=data,
                                                        base_lr=base_lr, input_stats=input_stats)
-    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, dense_inputs, probe is not None, theory)
+    return StepConstants(out, forward, backward, loss_ms, batch, seq_len, classes, data, reported_inputs,
+                         probe is not None, theory, overridden_inputs=frozenset(input_stats))
 
 
 def _loss_stat(classes: int, ms: float, batch: int, seq_len: int = 1, target_probs: Sequence[float] | None = None,

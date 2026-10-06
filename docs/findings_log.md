@@ -4,7 +4,7 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
-## 2026-10-06 ? PR #4 review corrections: shared parameters, explicit laws and theory-only constants
+## 2026-10-06 — PR #4 review corrections: shared parameters, explicit laws and theory-only constants
 
 Verified by regressions against the original code, with fixes tested on the shipped paths:
 - The TP limit now shares depth-tied parameters and sums their gradient uses. First-step constants refuse depth ties until a joint cross-layer gradient law is supplied; the old per-layer traversal silently omitted later uses.
@@ -16,7 +16,7 @@ Verified by regressions against the original code, with fixes tested on the ship
 - Desiderata are enforced together or fall back to the order solution, with `unmet()` and coupled-ray unmet reports. Priority/minimum-violation behavior was not implemented and is no longer claimed.
 - The self-normalized null bound requires independent symmetric terms; Stein-zero or general nonlinear sums are heuristic uses of that threshold, not covered by its false-alarm guarantee.
 
-Accuracy figures in the T11 entries are measured observations. Regression approximation budgets are 15% for Adam/Muon and 30% for SGD, plus three seed standard errors (individual tests may use other explicit budgets); these are not few-percent universal accuracy claims. T8?T12 drafts were audited against this log, todo, formalization and done before deletion; their substantive findings and open tasks were already integrated, including corrections of stale draft claims.
+Accuracy figures in the T11 entries are measured observations. Regression approximation budgets are 15% for Adam/Muon and 30% for SGD, plus three seed standard errors (individual tests may use other explicit budgets); these are not few-percent universal accuracy claims. T8–T12 drafts were audited against this log, todo, formalization and done before deletion; their substantive findings and open tasks were already integrated, including corrections of stale draft claims.
 
 ## 2026-10-06 — GPU validation: anytime level, frontier replicas, LoRA gap, larger GPT, noise scale
 

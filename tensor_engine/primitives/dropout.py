@@ -168,7 +168,7 @@ class Dropout(Primitive):
         its standardized mask does not converge to a nondegenerate coordinate law, so it cannot be represented by
         scaling a fixed Bernoulli coefficient in this series calculator. A per-example mask is one value per example, a global random variable of the limit, not
         averaged by a law of large numbers; a per-coordinate one is drawn per particle, which is the exact law of
-        large numbers over coordinates. A growing ratio (e > 0) has keep probability -> 0, no such limit."""
+        large numbers over coordinates."""
         import torch
         from ..tp.series import Series
         from ..tp.tape import Node
