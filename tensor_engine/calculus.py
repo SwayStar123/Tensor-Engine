@@ -95,7 +95,7 @@ class Optimizer:
     def weight_decay(self, r: ParamResult, lr: Mono, radius: str = "update") -> Mono | None:
         """PyTorch-coupled decay whose equilibrium weight norm is the weight's scale (claim
         `weight_decay_equilibrium`: wd = 2 ratio - lr, ratio = step / radius. Here step is the long-run
-        momentum-coherent size ``U sqrt(K)``; at fixed momentum its exponent is mu, so the code is unchanged).
+        momentum-coherent step ``eta U sqrt(K)``; at fixed momentum its exponent is mu, so the code is unchanged).
 
         ``radius`` says which scale the equilibrium holds (`DecayRadius`). The default "update" sets radius = step,
         so ratio = 1 and claim arithmetic reproduces the old lr * wd invariant. Only "init" carries the equilibrium-

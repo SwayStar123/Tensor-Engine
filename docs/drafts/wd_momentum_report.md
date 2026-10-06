@@ -2,14 +2,20 @@
 
 ## What changed
 
-`weight_decay_equilibrium` now distinguishes the per-step norm `U` from the long-run momentum-coherent size. Part (a)'s hypothesis is explicitly the per-step condition `<W_t,u_t> = 0`; momentum normally violates it because `u_t` contains directions already accumulated in `W_t`. Part (d) adds
+`weight_decay_equilibrium` now distinguishes the per-step direction norm `U` from the long-run step
+`eta U sqrt(K_a)`. Part (a)'s hypothesis is explicitly the per-step condition `<W_t,u_t> = 0`; momentum
+normally violates it because `u_t` contains directions already accumulated in `W_t`. Part (d) adds
 
 \[
 \|W_t\|^2=a^{2t}\|W_0\|^2+\eta^2U^2\sum_{p,q<t}a^{p+q}\rho_{|p-q|},\quad
 K_a=1+2\sum_{d\ge1}a^d\rho_d,
 \]
 
-and `K_a = 1 + 2 kappa a r/(1-a r)` for geometric correlations. The exponent reading uses `U sqrt(K_a)`, the TUC norm for a linear filter. At fixed momentum this is O(1), so **no claim term or generated scaling rule changed**. The Lean identity derives this result from the vector recurrence and Gram hypotheses, with no `sorry` or new axioms; the targeted build succeeds. Generated schedules were regenerated.
+and `K_a = 1 + 2 kappa a r/(1-a r)` for geometric correlations. TUC means total update contribution
+(Kosson et al.). The hypotheses now state the required stationary Toeplitz Gram from step zero,
+`E<W_0,u_j> = 0`, and pure-noise/training caveat. The generated identity also composes the general limit with
+the geometric form. At fixed momentum the factor is O(1), so **no claim term or generated scaling rule changed**.
+The Lean proof has no `sorry` or new axioms; generated schedules were regenerated.
 
 A slow regression exercises shipped `EngineOptimizer` on fixed-seed float64 64x64 free matrices with pure Gaussian gradients: Adam beta1 0, 0.9, 0.99 and Muon momentum 0, 0.95. Predictions come from the executed transform's `momentum_filter`, `lag_correlation`, and refined Muon null correlation map. Equilibria must agree within 3%; Adam 0.9 must reject the per-step-only result by over 10x.
 
@@ -23,6 +29,9 @@ Part (b) remains the exact momentum-free/per-step result. If its `U` is read as 
 
 ## Checks (real final output lines)
 
-- Weight-decay tests excluding slow: `54 passed, 5 deselected in 6.96s`
-- Targeted Lean build (`lake build TensorEngine.Proofs.SchedulesWd`): `Build completed successfully (8928 jobs).` with no `sorry` warning.
-- Claims scan (`python -m pytest tests/test_claims.py -q -k "sorry or axiom or stale" --basetemp=.pytest-tmp/wd-momentum`): `55 passed, 113 deselected in 6.18s`. This scan does not establish that the Lean proof compiles.
+- `python -m pytest tests/test_weight_decay.py tests/test_claims.py tests/test_claims_schedules.py -q -m "not lean"`:
+  `247 passed, 54 deselected in 95.11s (0:01:35)`
+- `python -m pytest tests/test_weight_decay.py -q -m slow -k momentum`:
+  `5 passed, 54 deselected in 69.70s (0:01:09)`
+- `lake build TensorEngine.Proofs.SchedulesWd`:
+  `Build completed successfully (8928 jobs).`

@@ -58,6 +58,25 @@ def lag_correlation(a: float, c: float, r: float) -> tuple[float, float]:
     return (a * c + c * c * s) / (a * a + c * c * s), r
 
 
+def decay_correlation_factor(transform, betas, a: float, rows: int, cols: int) -> float:
+    """Correlation inflation ``K_a`` for a decayed stationary update sequence.
+
+    This is ``1 + 2 sum_(d>=1) a^d f(kappa r^d)`` from claim
+    ``weight_decay_equilibrium`` (d), using the transform's shape-refined null
+    correlation map. Terms end when geometric decay reaches float resolution.
+    """
+    if abs(a) >= 1:
+        raise ValueError("decay contraction must satisfy |a| < 1")
+    kappa, r = lag_correlation(*transform.momentum_filter(betas))
+    correlation = _per_shape_map(transform, rows, cols)
+    total, a_power, r_power = 0.0, a, r
+    while abs(a_power) > np.finfo(float).eps:
+        total += a_power * float(np.asarray(correlation(kappa * r_power)))
+        a_power *= a
+        r_power *= r
+    return 1 + 2 * total
+
+
 def sphere_dim(rows: int, cols: int, per: str, side: str) -> int:
     """Dimension of the sphere each step is retracted to: the matrix, or one row (fan-in vector) or column."""
     if per != "row":

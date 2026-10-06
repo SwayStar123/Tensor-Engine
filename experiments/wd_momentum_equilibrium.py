@@ -10,13 +10,10 @@ rho_d from the engine's own momentum filter and correlation map (`walk.lag_corre
 """
 import statistics as st
 
-import numpy as np
 import torch
 
-from tensor_engine.calculus import transform_named, with_settings
-from tensor_engine.sampled_map import null_correlation_map
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import lag_correlation
+from tensor_engine.walk import decay_correlation_factor
 
 ROWS = COLS = 64
 ETA, ETA_WD = 0.01, 1e-3
@@ -25,23 +22,10 @@ STEPS, BURN = 8000, 4000
 SEEDS = (0, 1, 2)
 
 
-def transform_for(direction, beta):
-    t = transform_named(direction)
-    return with_settings(t, momentum=beta) if direction == "muon" else t
-
-
-def betas_for(direction, beta):
-    return (0.9, 0.99) if direction == "muon" else (beta, 0.99)
-
-
-def predicted_factor(direction, beta):
+def predicted_factor(opt):
     """K_a from the engine's description of the executed step (theory only)."""
-    t = transform_for(direction, beta)
-    kappa, r = lag_correlation(*t.momentum_filter(betas_for(direction, beta)))
-    f = null_correlation_map(t, ROWS, COLS)
-    f = f.refine(5e-4) if hasattr(f, "refine") else f
-    d = np.arange(1, 20000)
-    return 1 + 2 * float(np.sum(A ** d * np.asarray(f(kappa * r ** d))))
+    group = opt.param_groups[0]
+    return decay_correlation_factor(group["transform"], group["betas"], A, ROWS, COLS)
 
 
 def run(direction, beta, mode, seed):
@@ -51,7 +35,7 @@ def run(direction, beta, mode, seed):
     if direction == "muon":
         opt = EngineOptimizer([group], momentum=beta)
     else:
-        opt = EngineOptimizer([group], betas=betas_for(direction, beta))
+        opt = EngineOptimizer([group], betas=(beta, 0.99))
     norms, steps = [], []
     for t in range(STEPS):
         xi = torch.randn(ROWS, COLS, generator=gen, dtype=torch.float64)
@@ -65,7 +49,8 @@ def run(direction, beta, mode, seed):
             u = (old * A - W.detach()) / ETA
             norms.append(W.detach().pow(2).sum().item())
             steps.append(u.pow(2).sum().item())
-    return st.mean(norms) / (ETA ** 2 * st.mean(steps) / (1 - A ** 2))
+    ratio = st.mean(norms) / (ETA ** 2 * st.mean(steps) / (1 - A ** 2))
+    return ratio, predicted_factor(opt)
 
 
 def main():
@@ -75,9 +60,10 @@ def main():
     cases += [("muon", b, "scale_invariant") for b in (0.0, 0.95)]
     print("direction beta mode             measured (sd)       K_a predicted")
     for direction, beta, mode in cases:
-        ratios = [run(direction, beta, mode, seed) for seed in SEEDS]
+        results = [run(direction, beta, mode, seed) for seed in SEEDS]
+        ratios = [result[0] for result in results]
         print(f"{direction:9s} {beta:4.2f} {mode:15s}  {st.mean(ratios):8.3f} ({st.stdev(ratios):.3f})  "
-              f"{predicted_factor(direction, beta):8.3f}", flush=True)
+              f"{results[0][1]:8.3f}", flush=True)
 
 
 if __name__ == "__main__":

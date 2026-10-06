@@ -1,9 +1,8 @@
 """Weight decay from the equilibrium-radius principle (claim `weight_decay_equilibrium`, todo P2.16).
 
-Coupled decay W <- (1 - eta wd) W - eta u with a current, momentum-free u orthogonal to W of constant norm U settles at the radius
-r*^2 = eta^2 U^2 / (1 - (1 - eta wd)^2); choosing wd so that r* is the weight's scale gives the exponent rule
-wd = 2 step - lr - 2 radius. `parameterize(decay_radius=...)` reads it with the radius at the updates' scale
-("update", the lr * wd invariant) or at the init scale ("init", the principle)."""
+Coupled decay settles at a radius set by the long-run update contribution; momentum correlations inflate it.
+`parameterize(decay_radius=...)` reads the rule at the update scale ("update", the lr * wd invariant) or the init
+scale ("init", the principle)."""
 import itertools
 import math
 from fractions import Fraction
@@ -18,9 +17,8 @@ from tensor_engine import calculus
 from tensor_engine.geometry import HYPERP, NGPT, SYNTHESIS, MOONLIGHT, DEEPSEEK_V41
 from tensor_engine.claims import SDE_WEIGHT_DECAY, WEIGHT_DECAY_EQUILIBRIUM
 from tensor_engine.sde import TrainingScale, schedule
-from tensor_engine.sampled_map import null_correlation_map
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.walk import lag_correlation, momentum_filter
+from tensor_engine.walk import decay_correlation_factor, lag_correlation
 from tests.models import deep_transformer, mlp
 from tests.patching import patch_claim
 
@@ -92,8 +90,10 @@ def test_envelopes_scale_through_the_claim():
 
 
 def test_envelope_branches_pair_only_when_aligned():
-    """The init reading pairs the ratio's and the lr's envelope branch by branch, which needs lr - ratio to be one offset
-    on every branch (the same regime wins in both); otherwise the pairing is refused, not guessed."""
+    """The init reading pairs ratio and lr envelope branches when lr - ratio is one offset on every branch.
+
+    Otherwise the pairing is refused, not guessed.
+    """
     from tensor_engine import Envelope
     mu = Envelope("min", (n * F(-1, 2), Mono.of(width=-1, positions=F(1, 2))))
     sigma = n * F(-1, 2)
@@ -216,13 +216,8 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
                             "direction": direction, "sphere": False, "out_ndim": 1}], **kwargs)
     transform = opt.param_groups[0]["transform"]
     betas = opt.param_groups[0]["betas"]
-    kappa, r = lag_correlation(*momentum_filter(transform, betas))
-    correlation = null_correlation_map(transform, size, size)
-    if hasattr(correlation, "refine"):
-        correlation = correlation.refine(5e-4)
     a = 1 - eta * wd
-    d = torch.arange(1, 100000, dtype=torch.float64).numpy()
-    K = 1 + 2 * float(((a ** d) * correlation(kappa * r ** d)).sum())
+    K = decay_correlation_factor(transform, betas, a, size, size)
 
     radii, steps = [], []
     burn = max(1000, round(10 / (1 - momentum)))
@@ -243,7 +238,8 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
 def test_adam_ema_correlation_closed_form():
     """Adam's EMA filter has rho_d = beta1^d and the finite geometric expression for K_a."""
     a, beta = 0.97, 0.9
-    kappa, r = lag_correlation(*momentum_filter(calculus.group_transform({"direction": "adam"}), (beta, 0.99)))
+    transform = calculus.group_transform({"direction": "adam"})
+    kappa, r = lag_correlation(*transform.momentum_filter((beta, 0.99)))
     assert (kappa, r) == pytest.approx((1.0, beta))
     closed = (1 + a * beta) / (1 - a * beta)
     numeric = 1 + 2 * sum((a * beta) ** d for d in range(1, 10000))
