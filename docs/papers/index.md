@@ -2,8 +2,18 @@
 
 One file per paper: every formula, parameterization table, assumption, definition and theorem as the paper
 states it, transcribed from the arXiv TeX source, each item anchored to `file:line` in that source. The paper's
-own content and our notes on it are kept in separate sections, so the original stays intact even where it is
-wrong. `docs/research/*.md` are our interpretive notes; these files are what they are checked against.
+own content (sections 1–8) and our notes on it (section 9) are kept separate, so the original stays intact even
+where it is wrong:
+
+- **9a**: errors and inconsistencies in the paper, each tagged VERIFIED (counterexample or a line-cited
+  contradiction inside the paper) or SUSPECTED (with reasoning).
+- **9b**: where our files (`docs/research/*.md`, `tests/references.py`, engine code and docs) disagree with the
+  paper, with file:line on both sides.
+
+**Before stating a rule from any of these papers, check it here.** `docs/research/*.md` are our interpretive
+notes; these files are what they are checked against. Every file was written from the TeX by one agent and
+checked against the TeX by a separate reviewer (every rule-table cell, a mechanical anchor check, and every 9a
+claim recomputed).
 
 The TeX sources are gitignored. Fetch them with:
 
@@ -11,10 +21,14 @@ The TeX sources are gitignored. Fetch them with:
 cd references/papers && while read slug id; do mkdir -p $slug && curl -sL "https://arxiv.org/e-print/$id" | tar xz -C $slug; sleep 3; done < ../../docs/papers/sources.txt
 ```
 
-Anchors `[tex: file:line]` are relative to `references/papers/<slug>/` at the pinned version below.
+Anchors are relative to `references/papers/<slug>/` at the pinned version in `sources.txt`. Each file's header
+says which TeX file is the main one and how its anchors abbreviate the source files.
+
+## Tensor Programs
 
 | slug | arXiv | paper |
 |---|---|---|
+| weight_sharing | 1902.04760v3 | Scaling Limits of Wide Neural Networks with Weight Sharing (precursor of TP I; records only what differs) |
 | tp1 | 1910.12478v3 | Tensor Programs I: Wide Feedforward or Recurrent Neural Networks of Any Architecture are Gaussian Processes |
 | tp2 | 2006.14548v4 | Tensor Programs II: Neural Tangent Kernel for Any Architecture |
 | tp2b | 2105.03703v1 | Tensor Programs IIb: Architectural Universality of Neural Tangent Kernel Training Dynamics |
@@ -23,17 +37,80 @@ Anchors `[tex: file:line]` are relative to `references/papers/<slug>/` at the pi
 | tp4b | 2308.01814v2 | Tensor Programs IVb: Adaptive Optimization in the Infinite-Width Limit |
 | tp5 | 2203.03466v2 | Tensor Programs V: Tuning Large Neural Networks via Zero-Shot Hyperparameter Transfer (μTransfer) |
 | tp6 | 2310.02244v5 | Tensor Programs VI: Feature Learning in Infinite-Depth Neural Networks (Depth-μP) |
+
+## μP-family parameterizations and transfer
+
+| slug | arXiv | paper |
+|---|---|---|
 | spectral | 2310.17813v2 | A Spectral Condition for Feature Learning |
-| depthwise | 2309.16620v2 | Depthwise Hyperparameter Transfer in Residual Networks: Dynamics and Scaling Limit |
 | scaling_exponents | 2407.05872v2 | Scaling Exponents Across Parameterizations and Optimizers |
+| unit_scaling | 2303.11257v2 | Unit Scaling: Out-of-the-Box Low-Precision Training |
 | u_mup | 2407.17465v3 | u-μP: The Unit-Scaled Maximal Update Parametrization |
 | munit | 2502.05967v3 | μnit Scaling: Simple and Scalable FP8 LLM Training |
-| scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
-| fslr | 2502.17405v2 | Function-Space Learning Rates |
 | completep | 2505.01618v4 | Don't be lazy: CompleteP enables compute-efficient deep transformers |
-| dit_mup | 2505.15270v3 | Scaling Diffusion Transformers Efficiently via μP |
-| precond_transfer | 2512.05620v2 | Hyperparameter Transfer Enables Consistent Gains of Matrix-Preconditioned Optimizers Across Scales |
 | complete_d_p | 2512.22382v1 | Completed Hyperparameter Transfer across Modules, Width, Depth, Batch and Duration |
-| hyperp | 2603.28743v2 | Rethinking Language Model Scaling under Transferable Hypersphere Optimization |
 | gqa_mup | 2605.15290v1 | GQA-μP: The maximal parameterization update for grouped query attention |
+| dit_mup | 2505.15270v3 | Scaling Diffusion Transformers Efficiently via μP |
+| lora_plus | 2402.12354v2 | LoRA+: Efficient Low Rank Adaptation of Large Models |
+| mup_lr_empirical | 2404.05728v6 | An Empirical Study of μP Learning Rate Transfer |
+| mup_lr_proof | 2511.01734v3 | A Proof of Learning Rate Transfer under μP |
+| hybrid_ssm_transfer | 2610.01172v1 | Learning Rate Transfer for Hybrid Transformer-SSM Architectures |
+
+## Depth and infinite-limit theory
+
+| slug | arXiv | paper |
+|---|---|---|
+| depthwise | 2309.16620v2 | Depthwise Hyperparameter Transfer in Residual Networks: Dynamics and Scaling Limit |
+| dmft | 2205.09653v3 | Self-Consistent Dynamical Field Theory of Kernel Evolution in Wide Neural Networks |
+| multihead_limits | 2405.15712v2 | Infinite Limits of Multi-head Transformer Dynamics (CompleteP's source for its depth rules) |
+| super_consistency | 2402.17457v2 | Super Consistency of Neural Network Landscapes and Learning Rate Transfer |
+| width_depth_commute | 2302.00453v2 | Width and Depth Limits Commute in Residual Networks |
+| commutative_width_depth | 2310.01683v1 | Commutative Width and Depth Scaling in Deep Neural Networks |
+| infinite_depth_dynamics | 2512.21075v3 | Feature Learning Dynamics in Infinite-Depth Neural Networks |
+
+## Optimizer geometry and hypersphere training
+
+| slug | arXiv | paper |
+|---|---|---|
+| anthology | 2409.20325v2 | Old Optimizer, New Norm: An Anthology |
+| modular_norm | 2405.14813v1 | Scalable Optimization in the Modular Norm |
+| scion | 2502.07529v2 | Training Deep Learning Models with Norm-Constrained LMOs |
+| muon_scalable | 2502.16982v1 | Muon is Scalable for LLM Training |
+| soap | 2409.11321v2 | SOAP: Improving and Stabilizing Shampoo using Adam |
+| second_order_mup | 2312.12226v2 | On the Parameterization of Second-Order Optimization Effective Towards the Infinite Width |
+| precond_transfer | 2512.05620v2 | Hyperparameter Transfer Enables Consistent Gains of Matrix-Preconditioned Optimizers Across Scales |
+| fslr | 2502.17405v2 | Function-Space Learning Rates |
+| ngpt | 2410.01131v2 | nGPT: Normalized Transformer with Representation Learning on the Hypersphere |
+| normalized_lr_transfer | 2604.27077v2 | Learning Rate Transfer in Normalized Transformers |
+| hyperp | 2603.28743v2 | Rethinking Language Model Scaling under Transferable Hypersphere Optimization |
+| rotational_equilibrium | 2305.17212v4 | Rotational Equilibrium: How Weight Decay Balances Learning Across Neural Networks |
+
+## Batch size, duration and weight decay
+
+| slug | arXiv | paper |
+|---|---|---|
+| adaptive_sde | 2205.10287v3 | On the SDEs and Scaling Rules for Adaptive Gradient Algorithms |
+| adamw_wd | 2405.13698v3 | How to set AdamW's weight decay as you scale model and dataset size |
+| power_lines | 2505.13738v2 | Power Lines: Scaling Laws for Weight Decay and Batch Size in LLM Pre-training |
+| critical_batch | 2410.21676v4 | How Does Critical Batch Size Scale in Pre-training? |
+| token_horizons | 2409.19913v3 | Scaling Optimal LR Across Token Horizons |
+| shallow_horizons | 2609.35029v1 | Fast Learning Rate Transfer in Shallow Linear Networks at Growing Training Horizons |
+
+## Mixture of experts
+
+| slug | arXiv | paper |
+|---|---|---|
+| mup_moe | 2508.09752v2 | μ-Parametrization for Mixture of Experts |
 | complete_mue | 2605.23893v2 | Complete-μE: Optimal Hyperparameter Transfer and Scaling for MoE Models |
+| moe_mss | 2605.14200v1 | How to Scale Mixture-of-Experts: From muP to the Maximally Scale-Stable Parameterization |
+
+## Parameter-free optimization and schedules
+
+| slug | arXiv | paper |
+|---|---|---|
+| d_adaptation | 2301.07733v5 | Learning-Rate-Free Learning by D-Adaptation |
+| dog | 2302.12022v3 | DoG is SGD's Best Friend: A Parameter-Free Dynamic Step Size Schedule |
+| prodigy | 2306.06101v4 | Prodigy: An Expeditiously Adaptive Parameter-Free Learner |
+| adamg | 2405.04376v3 | Towards Reliability of Parameter-free Optimization (AdamG) |
+| schedule_free | 2405.15682v4 | The Road Less Scheduled |
+| convex_schedules | 2501.18965v2 | The Surprising Agreement Between Convex Optimization Theory and Learning-Rate Scheduling |
