@@ -17,11 +17,11 @@ Each VARIANT is a dict of modifications of one arm of `xarch_common.make_arm` (t
   fires; the switch is forced at that step, as `anytime_eval`), alpha (decay exponent after the switch).
 
 Groups (``--variants``, comma list of names and / or group names): tuned_grid, group_mults, anytime_probe, controls.
-A variant name is canonical (`name_of`): any spec can be named on the command line without being in a group,
-e.g. ``hyperp_lr-3.5_multB2_initA4``, ``anytime_level2``.
+Variants are named data; `--list` prints every accepted name,
+e.g. ``hyperp_lr-3.5_multB2`` or ``anytime_level2``.
 
     python -m experiments.lora_gap --variants tuned_grid --out results/lora_gap.jsonl
-    python -m experiments.lora_gap --describe hyperp_lr-3.5_initA4      # what the variant builds (no training)
+    python -m experiments.lora_gap --describe hyperp_lr-3.5_multB2      # what the variant builds (no training)
     python -m experiments.lora_gap --report --out results/lora_gap.jsonl
 
 Records: one json line per (variant, width, depth, seed, steps); resumable.
@@ -29,94 +29,31 @@ Records: one json line per (variant, width, depth, seed, steps); resumable.
 from __future__ import annotations
 
 import argparse
-import contextlib
-import dataclasses
 import json
 import math
 import time
-from pathlib import Path
 
 import numpy as np
 import torch
 
-from tensor_engine import Mono
 from experiments import xarch_common as xc
+from experiments.anytime_eval import force_switch, scale_level, set_alpha
 from experiments.models.lora import TARGETS
 from tensor_engine.torch_optim import EngineOptimizer
 
-METHODS = ("sp", "mup", "hyperp", "anytime")
 LOG_EVERY = 50
-KEYS = ("method", "lr", "mult_A", "mult_B", "init_A", "free_A", "eps_mup", "level", "force_t0", "alpha")
 
 
 # ----- variants as data -----------------------------------------------------------------------------------
 
-def number(x) -> str:
-    return f"{x:g}"
-
-
-def name_of(spec: dict) -> str:
-    """Canonical name of a spec: method, then lr (log2), multA, multB, initA, freeA, epsmup, level, t0, alpha."""
-    parts = [spec["method"]]
-    if spec.get("lr") is not None:
-        parts.append(f"lr{number(spec['lr'])}")
-    for key, tag in (("mult_A", "multA"), ("mult_B", "multB"), ("init_A", "initA")):
-        if spec.get(key, 1) != 1:
-            parts.append(f"{tag}{number(spec[key])}")
-    if spec.get("free_A"):
-        parts.append("freeA")
-    if spec.get("eps_mup"):
-        parts.append("epsmup")
-    if spec.get("level", 1) != 1:
-        parts.append(f"level{number(spec['level'])}")
-    if spec.get("force_t0") is not None:
-        parts.append(f"t0f{spec['force_t0']}")
-    if spec.get("alpha") is not None:
-        parts.append(f"alpha{number(spec['alpha'])}")
-    return "_".join(parts)
-
-
-def parse_name(name: str) -> dict:
-    """Inverse of `name_of`."""
-    method, *parts = name.split("_")
-    spec: dict = {"method": method}
-    for part in parts:
-        for prefix, key in (("multA", "mult_A"), ("multB", "mult_B"), ("initA", "init_A"), ("level", "level"),
-                            ("alpha", "alpha"), ("epsmup", "eps_mup"), ("freeA", "free_A"), ("lr", "lr"),
-                            ("t0f", "force_t0")):
-            if part.startswith(prefix):
-                rest = part[len(prefix):]
-                spec[key] = True if key in ("free_A", "eps_mup") else int(rest) if key == "force_t0" else float(rest)
-                break
-        else:
-            raise ValueError(f"cannot parse {part!r} in variant name {name!r}")
-    validate(spec)
-    return spec
-
-
-def validate(spec: dict) -> None:
-    unknown = set(spec) - set(KEYS)
-    if unknown:
-        raise ValueError(f"unknown variant keys {sorted(unknown)}")
-    method = spec["method"]
-    if method not in METHODS:
-        raise ValueError(f"method {method!r} not in {METHODS}")
-    if (method in xc.TUNED) != (spec.get("lr") is not None):
-        raise ValueError(f"{name_of(spec)}: tuned methods {xc.TUNED} take lr, anytime does not")
-    if spec.get("free_A") and method not in ("hyperp", "anytime"):
-        raise ValueError(f"{name_of(spec)}: free_A is for hyperp / anytime")
-    if spec.get("free_A") and method == "anytime":
-        raise ValueError(f"{name_of(spec)}: free_A with anytime leaves no sphere matrix (adapter B is never on the "
-                         "sphere), so DoG has nothing to measure: impossible")
-    if spec.get("eps_mup") and not spec.get("free_A"):
-        raise ValueError(f"{name_of(spec)}: eps_mup is a control for free_A")
-    if method != "anytime" and any(spec.get(k) is not None for k in ("level", "force_t0", "alpha")):
-        raise ValueError(f"{name_of(spec)}: level / force_t0 / alpha are for anytime")
+def variant(name: str, method: str, **changes) -> dict:
+    """A named experiment specification; CLI names are data, not a parsed serialization."""
+    return {"name": name, "method": method, **changes}
 
 
 def grid(method, lrs, **extra):
-    return [dict(method=method, lr=lr, **extra) for lr in lrs]
-
+    suffix = "_" + "_".join(k.replace("_", "") for k, value in extra.items() if value) if extra else ""
+    return [variant(f"{method}_lr{lr:g}{suffix}", method, lr=lr, **extra) for lr in lrs]
 
 def frange(lo, hi, step=0.5):
     n = int(round((hi - lo) / step))
@@ -129,10 +66,10 @@ BEST = {"sp": -6.0, "mup": -4.5, "hyperp": -3.5}
 def group_mults():
     out = []
     for method, lr in BEST.items():
-        out += [dict(method=method, lr=lr, mult_B=m) for m in (0.25, 0.5, 2, 4, 8)]
-        out += [dict(method=method, lr=lr, mult_A=m) for m in (0.25, 0.5, 2, 4)]
+        out += [variant(f"{method}_lr{lr:g}_multB{m:g}", method, lr=lr, mult_B=m) for m in (0.25, 0.5, 2, 4, 8)]
+        out += [variant(f"{method}_lr{lr:g}_multA{m:g}", method, lr=lr, mult_A=m) for m in (0.25, 0.5, 2, 4)]
     for lr in (-3.5, -4.5):
-        out += [dict(method="hyperp", lr=lr, init_A=k) for k in (4, 16)]
+        out += [variant(f"hyperp_lr{lr:g}_initA{k}", "hyperp", lr=lr, init_A=k) for k in (4, 16)]
     return out
 
 
@@ -140,28 +77,26 @@ GROUPS = {
     "tuned_grid": (grid("sp", frange(-7, -5)) + grid("mup", frange(-5.5, -3.5)) + grid("hyperp", frange(-4.5, -2))
                    + grid("hyperp", frange(-5.5, -3.5), free_A=True)),
     "group_mults": group_mults(),
-    "anytime_probe": ([dict(method="anytime")]
-                      + [dict(method="anytime", level=k) for k in (2, 4, 8)]
-                      + [dict(method="anytime", mult_B=k) for k in (2, 4, 8)]
-                      + [dict(method="anytime", mult_A=k) for k in (2, 4)]
-                      + [dict(method="anytime", force_t0=t) for t in (100, 500)]
-                      + [dict(method="anytime", init_A=4)]
-                      + [dict(method="anytime", alpha=a) for a in (0.75, 0.25)]),
-    # not asked for: the mup-through-EngineOptimizer control with mup's eps as well
+    "anytime_probe": ([variant("anytime", "anytime")]
+                      + [variant(f"anytime_level{k}", "anytime", level=k) for k in (2, 4, 8)]
+                      + [variant(f"anytime_multB{k}", "anytime", mult_B=k) for k in (2, 4, 8)]
+                      + [variant(f"anytime_multA{k}", "anytime", mult_A=k) for k in (2, 4)]
+                      + [variant(f"anytime_t0f{t}", "anytime", force_t0=t) for t in (100, 500)]
+                      + [variant("anytime_initA4", "anytime", init_A=4)]
+                      + [variant(f"anytime_alpha{a:g}", "anytime", alpha=a) for a in (0.75, 0.25)]),
     "controls": grid("hyperp", (-4.5, -4.0), free_A=True, eps_mup=True),
 }
-for _specs in GROUPS.values():
-    for _spec in _specs:
-        validate(_spec)
+VARIANTS = {spec["name"]: spec for specs in GROUPS.values() for spec in specs}
 
 
 def resolve(names: str) -> list[dict]:
-    out, seen = [], set()
+    out = []
     for item in names.split(","):
-        specs = GROUPS[item] if item in GROUPS else [parse_name(item)]
-        for spec in specs:
-            if name_of(spec) not in seen:
-                seen.add(name_of(spec))
+        candidates = GROUPS.get(item, [VARIANTS[item]] if item in VARIANTS else [])
+        if not candidates:
+            raise ValueError(f"unknown variant {item!r}; choose a group or a listed variant")
+        for spec in candidates:
+            if spec not in out:
                 out.append(spec)
     return out
 
@@ -184,36 +119,14 @@ def lr_mult(spec: dict, name: str) -> float:
     return spec.get("mult_A", 1) if is_A(name) else spec.get("mult_B", 1) if is_B(name) else 1
 
 
-class _Build:
-    """State shared by the patched hooks of one `make_arm` call."""
-
-    def __init__(self, spec, width, depth, task):
-        self.spec, self.width, self.depth, self.task = spec, width, depth, task
-        self.model = None
-
-
-_ACTIVE: list[_Build] = []
-
-
-class HookedEngineOptimizer(EngineOptimizer):
-    """EngineOptimizer whose groups are modified before it reads them (its radius / anchors / ratios / null models are
-    all built from the groups at construction): free_A, then the lr multipliers."""
-
-    def __init__(self, groups, **kwargs):
-        if _ACTIVE:
-            modify_engine_groups(groups, _ACTIVE[-1], lr_free=kwargs.get("lr_free", False))
-        super().__init__(groups, **kwargs)
-
-
-def modify_engine_groups(groups, build: _Build, lr_free: bool) -> None:
-    spec, model = build.spec, build.model
+def modify_engine_groups(groups, model, spec: dict, width: int, depth: int, task, lr_free: bool) -> None:
     names = {id(p): n for n, p in model.named_parameters()}
     for g in groups:
         g["name"] = names[id(g["params"][0])]
     if spec.get("free_A"):
-        traced, rules, _ = xc.engine(build.task.name, "mup")
-        depths = {a: build.depth for a in set(build.task.stacks.values())}
-        mup = {g["name"]: g for g in xc.trainable(traced.param_groups(model, rules, build.width, 1.0, xc.ADAM_EPS, depths))}
+        traced, rules, _ = xc.engine(task.name, "mup")
+        depths = {a: depth for a in set(task.stacks.values())}
+        mup = {g["name"]: g for g in xc.trainable(traced.param_groups(model, rules, width, 1.0, xc.ADAM_EPS, depths))}
         base_lr = 1.0 if lr_free else 2.0 ** spec["lr"]
         for g in groups:
             if is_A(g["name"]):
@@ -225,40 +138,23 @@ def modify_engine_groups(groups, build: _Build, lr_free: bool) -> None:
     for g in groups:
         g["lr"] *= lr_mult(spec, g["name"])
 
-
-@contextlib.contextmanager
-def building(spec, width, depth, task):
-    """Patch `xarch_common` for one `make_arm` call: A is scaled by init_A right after the base loads (before any
-    optimizer exists), and EngineOptimizer applies the group modifications."""
-    build = _Build(spec, width, depth, task)
-    original_load, original_opt = xc.load_pretrained, xc.EngineOptimizer
-
-    def load_pretrained(model, w, d, allow_random=False):
-        original_load(model, w, d, allow_random)
-        build.model = model
-        k = spec.get("init_A", 1)
-        if k != 1:
-            with torch.no_grad():
-                for n, p in model.named_parameters():
-                    if is_A(n):
-                        p.mul_(k)
-
-    xc.load_pretrained, xc.EngineOptimizer = load_pretrained, HookedEngineOptimizer
-    _ACTIVE.append(build)
-    try:
-        yield build
-    finally:
-        _ACTIVE.pop()
-        xc.load_pretrained, xc.EngineOptimizer = original_load, original_opt
-
-
 def build_arm(spec: dict, width: int, depth: int, seed: int, allow_random_base: bool = False) -> xc.Arm:
-    validate(spec)
     task = xc.TASKS["lora"]
     method = spec["method"]
     lr = None if spec.get("lr") is None else 2.0 ** spec["lr"]
-    with building(spec, width, depth, task) as build:
-        arm = xc.make_arm(task, method, width, depth, seed, lr, allow_random_base=allow_random_base)
+    def model_hook(model):
+        k = spec.get("init_A", 1)
+        if k != 1:
+            with torch.no_grad():
+                for name, parameter in model.named_parameters():
+                    if is_A(name):
+                        parameter.mul_(k)
+
+    def groups_hook(groups, model, lr_free):
+        modify_engine_groups(groups, model, spec, width, depth, task, lr_free)
+
+    arm = xc.make_arm(task, method, width, depth, seed, lr, allow_random_base=allow_random_base,
+                      model_hook=model_hook, groups_hook=groups_hook)
     model, opt = arm.model, arm.opt
     names = {id(p): n for n, p in model.named_parameters()}
     if method == "sp":
@@ -276,11 +172,11 @@ def build_arm(spec: dict, width: int, depth: int, seed: int, allow_random_base: 
         arm.schedule = xc.scaled_schedule(opt, xc.cosine)     # (the groups were modified before construction)
     if method == "anytime":
         if spec.get("alpha") is not None:
-            opt.duration_rules = dataclasses.replace(opt.duration_rules, lr=Mono.of(tokens=-spec["alpha"]))
+            set_alpha(opt, spec["alpha"])
         arm.info = dict(first_start=opt.first_start, window=opt.window, check_every=opt.check_every,
                         sphere_matrices=len(opt.anchors))       # the detector's schedule (before it is disabled)
         if spec.get("force_t0") is not None:
-            opt.window = 10 ** 9                       # the detector never fires: the switch is forced
+            force_switch(opt, spec["force_t0"])
     return arm
 
 
@@ -350,7 +246,7 @@ def run_variant(spec: dict, width: int, depth: int, seed: int, steps: int, data=
                 batch_size: int | None = None) -> dict:
     task = xc.TASKS["lora"]
     data = data or xc.dataset(task.data)
-    name = name_of(spec)
+    name = spec["name"]
     t_start = time.time()
     arm = build_arm(spec, width, depth, seed, allow_random_base)
     model, opt = arm.model, arm.opt
@@ -359,7 +255,7 @@ def run_variant(spec: dict, width: int, depth: int, seed: int, steps: int, data=
     diag = Diagnostics(model)
     gen = torch.Generator().manual_seed(1000 + seed)
     bs = batch_size or task.batch_size
-    record = dict(variant=name, spec=spec, task="lora", method=spec["method"], lr=spec.get("lr"), width=width,
+    record = dict(variant=name, spec={k: v for k, v in spec.items() if k != "name"}, task="lora", method=spec["method"], lr=spec.get("lr"), width=width,
                   depth=depth, seed=seed, steps=steps, batch_size=bs, device=xc.DEVICE)
     if anytime:
         record.update(arm.info)
@@ -381,11 +277,10 @@ def run_variant(spec: dict, width: int, depth: int, seed: int, steps: int, data=
         if t >= steps - max(1, steps // 20):
             train_loss.append(interval[-1])
         if anytime:
-            if spec.get("force_t0") is not None and opt.t == spec["force_t0"]:
-                opt.t0, opt.eta0 = opt.t, opt.etas[-1]
-            if opt.t0 is not None and not scaled:      # the switch happened at this step
-                eta0_dog, scaled = opt.eta0, True
-                opt.eta0 = eta0_dog * spec.get("level", 1)
+            force_switch(opt, spec.get("force_t0"))
+            scaled_eta = scale_level(opt, spec.get("level", 1))
+            if scaled_eta is not None:
+                eta0_dog, scaled = scaled_eta, True
         if (t + 1) % LOG_EVERY == 0 or t + 1 == steps:
             row = {"step": t + 1, "train_loss": float(np.mean(interval)), **diag.snapshot()}
             if getattr(opt, "lr_free", False):
@@ -427,7 +322,7 @@ def run_all(specs, width, depth, seeds, steps, out, **kwargs):
     for spec in specs:
         for seed in seeds:
             n += 1
-            name = name_of(spec)
+            name = spec["name"]
             if (name, width, depth, seed, steps) in done:
                 continue
             t = time.time()
@@ -441,7 +336,7 @@ def run_all(specs, width, depth, seeds, steps, out, **kwargs):
 # ----- report -----------------------------------------------------------------------------------------------------
 
 def ms(values) -> str:
-    return f"{np.mean(values):.4f} +- {np.std(values, ddof=1) if len(values) > 1 else 0.0:.4f}"
+    return f"{np.mean(values):.4f}" if len(values) == 1 else f"{np.mean(values):.4f} +- {np.std(values, ddof=1):.4f}"
 
 
 def report(path, width, depth, steps) -> str:
@@ -454,11 +349,11 @@ def report(path, width, depth, steps) -> str:
         test = [r["test_loss"] for r in rs]
         rows.append((float(np.mean(test)), name, rs))
     rows.sort(key=lambda x: x[0])
-    tuned = [m for m, name, rs in rows if rs[0]["method"] in xc.TUNED and math.isfinite(m)]
-    best = min(tuned) if tuned else float("nan")
-    best_name = next((n for m, n, rs in rows if m == best), "")
+    tuned = [(float(np.mean([r["val_loss"] for r in rs])), name, m)
+             for m, name, rs in rows if rs[0]["method"] in xc.TUNED]
+    _, best_name, best = min(tuned) if tuned else (float("nan"), "", float("nan"))
     lines = [f"LoRA gap, width {width} depth {depth} steps {steps}: {len(records)} runs, {len(by)} variants",
-             f"best tuned variant: {best_name} test {best:.4f}; gap = test mean - that",
+             f"best tuned variant on validation: {best_name}; its test mean {best:.4f}; gap = test mean - that",
              f"{'variant':<44}{'seeds':>6}  {'test':<17}{'val mean':>9}{'gap':>9}  diagnostics"]
     for m, name, rs in rows:
         val = [r["val_loss"] for r in rs]
@@ -489,7 +384,7 @@ def describe(names, width, depth, seed, allow_random_base):
     data = xc.dataset(task.data)
     for spec in resolve(names):
         arm = build_arm(spec, width, depth, seed, allow_random_base)
-        print(f"{name_of(spec)}  {spec}")
+        print(f"{spec["name"]}  {spec}")
         # one training step: the sphere radius is recorded at the first step
         gen = torch.Generator().manual_seed(1000 + seed)
         inputs, target = data.batch(gen, task.batch_size)
@@ -518,7 +413,7 @@ def main():
         for g, specs in GROUPS.items():
             print(f"{g}: {len(specs)} variants x {len(seeds)} seeds = {len(specs) * len(seeds)} runs")
             for s in specs:
-                print("   ", name_of(s))
+                print("   ", s["name"])
         return
     if args.report:
         print(report(args.out, args.width, args.depth, args.steps))

@@ -5,7 +5,7 @@ confinement (step t0, DoG's angle eta0). T6 (findings 2026-10-03) attributes the
 tuned cosine to the level eta0, not to alpha, the averaging or the switch transient. This runs the shipped optimizer
 with two overrides, both applied after the switch only:
 
-* the decay exponent: ``duration_rules.lr = tokens^-alpha`` (as `experiments.anytime_alpha`);
+* the decay exponent: ``duration_rules.lr = tokens^-alpha``;
 * the level: eta0 is multiplied by ``level`` at the step the detector fires (the DoG phase is untouched).
 
 Each arm (seed, alpha, level) is one run evaluated at every checkpoint: validation and test loss of the last
@@ -25,24 +25,23 @@ import json
 import math
 import os
 import time
-from dataclasses import replace
 
 import numpy as np
+import torch
 
-from experiments.anytime_eval import evaluate, setup, tuned_cosine
-from experiments.geometry_presets import batch, data
-from tensor_engine import Mono
+from experiments.anytime_eval import evaluate, scale_level, set_alpha, setup, tuned_cosine
 from tensor_engine.torch_model import loss_fn
 from tensor_engine.torch_optim import EngineOptimizer
 
 POWERS = (2.0, 4.0, 8.0, 16.0, 32.0)
-ARMS = "0.3333:0.5,0.3333:0.7,0.3333:1,0.3333:1.4,0.5:0.5,0.5:0.7,0.5:1,0.5:1.4,0.6667:1"
+ARMS = ",".join(f"{alpha}:{level}" for alpha, level in ((1 / 3, 0.5), (1 / 3, 0.7), (1 / 3, 1), (1 / 3, 1.4), (0.5, 0.5), (0.5, 0.7), (0.5, 1), (0.5, 1.4), (2 / 3, 1)))
 
 
 def run_arm(width, depth, seed, alpha, level, checkpoints, split):
+    from experiments.geometry_presets import batch
     model, groups = setup(width, depth, seed)
     opt = EngineOptimizer(groups, lr_free=True, anytime=True, average_power=POWERS)
-    opt.duration_rules = replace(opt.duration_rules, lr=Mono.of(tokens=-alpha))
+    set_alpha(opt, alpha)
     rng = np.random.default_rng(seed)
     eta_dog, rows = None, {}
     for t in range(max(checkpoints)):
@@ -50,9 +49,7 @@ def run_arm(width, depth, seed, alpha, level, checkpoints, split):
         opt.zero_grad()
         loss_fn(model(tokens)[0], targets).backward()
         opt.step()
-        if opt.t0 is not None and eta_dog is None:          # the detector fired at this step: rescale the level
-            eta_dog = opt.eta0
-            opt.eta0 = eta_dog * level
+        eta_dog = scale_level(opt, level) or eta_dog
         if t + 1 in checkpoints:
             row = {"angle": opt.angle, "last": {w: evaluate(model, split, w) for w in ("val", "test")}}
             for r in POWERS:
@@ -61,6 +58,25 @@ def run_arm(width, depth, seed, alpha, level, checkpoints, split):
             rows[str(t + 1)] = row
     return {"t0": opt.t0, "eta0_dog": eta_dog, "checkpoints": rows}
 
+
+
+def check_default_path():
+    """A few CPU steps: alpha=1/2, level=1 must be the shipped path bit-for-bit."""
+    initial = torch.tensor([[1.0, 0.0], [0.0, 1.0]])
+    parameters = [torch.nn.Parameter(initial.clone()) for _ in range(2)]
+    group = {"lr": 1.0, "sphere": True, "per": "matrix", "side": "out", "direction": "adam"}
+    shipped = EngineOptimizer([{**group, "params": [parameters[0]]}], lr_free=True, anytime=True)
+    experiment = EngineOptimizer([{**group, "params": [parameters[1]]}], lr_free=True, anytime=True)
+    set_alpha(experiment, 0.5)
+    for step in range(3):
+        gradient = torch.tensor([[0.2 + step, -0.3], [0.4, 0.1 - step]])
+        for parameter in parameters:
+            parameter.grad = gradient.clone()
+        shipped.step()
+        experiment.step()
+        scale_level(experiment, 1.0)
+        assert torch.equal(*parameters), f"default override diverged at step {step + 1}"
+    print("check passed: alpha 1/2, level 1 is bit-for-bit identical for 3 CPU steps")
 
 def done(path):
     if not os.path.exists(path):
@@ -80,7 +96,12 @@ def main():
     ap.add_argument("--cache", default="results/anytime_eval_cache.json", help="tuned cosine baseline cache")
     ap.add_argument("--baselines", action="store_true", help="tune the cosine baselines instead (cached)")
     ap.add_argument("--long", type=int, default=8000, help="above this length only cosine-to-0 is tuned")
+    ap.add_argument("--check", action="store_true", help="check the default overrides against the shipped CPU path")
     args = ap.parse_args()
+    if args.check:
+        check_default_path()
+        return
+    from experiments.geometry_presets import data
     split = data()
     checkpoints = [int(x) for x in args.checkpoints.split(",")]
     seeds = [int(s) for s in args.seeds.split(",")]

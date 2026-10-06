@@ -24,6 +24,8 @@ from collections import defaultdict
 
 import numpy as np
 
+from experiments.reporting import bootstrap_optimum, mean_spread, quadratic_optimum, regret
+
 SIZE_AXES = ("width", "depth", "experts")
 
 
@@ -70,25 +72,17 @@ def cells(rows: list[dict]) -> dict[float, dict]:
 
 
 def optimum(grid: dict[float, dict]) -> dict:
-    """Best grid point on validation and the parabolic fit through it and its neighbours."""
-    es = sorted(grid)
-    best = min(es, key=lambda e: grid[e]["val"])
-    i = es.index(best)
-    res = {"best": best, "val": grid[best]["val"], "test": grid[best]["test"], "test_sd": grid[best]["test_sd"],
-           "n": grid[best]["n"], "fit": best, "flag": ""}
-    if not math.isfinite(res["val"]):
-        res["flag"] = "all diverged"
-    elif i in (0, len(es) - 1):
-        res["flag"] = "edge"
-    else:
-        xs = [es[i - 1], best, es[i + 1]]
-        ys = [grid[x]["val"] for x in xs]
-        a, b, _ = np.polyfit(xs, ys, 2) if all(math.isfinite(y) for y in ys) else (0.0, 0.0, 0.0)
-        if a > 0:
-            res["fit"] = float(-b / (2 * a))
-        else:
-            res["flag"] = "flat"
-    return res
+    """Best grid point selected on validation and its guarded local quadratic fit."""
+    finite = [e for e in grid if math.isfinite(grid[e]["val"])]
+    if not finite:
+        best = min(grid)
+        return {"best": best, "val": grid[best]["val"], "test": grid[best]["test"],
+                "test_sd": grid[best]["test_sd"], "n": grid[best]["n"], "fit": None,
+                "flag": "all diverged"}
+    fit = quadratic_optimum(list(grid), [grid[e]["val"] for e in grid])
+    best = fit.grid
+    return {"best": best, "val": grid[best]["val"], "test": grid[best]["test"],
+            "test_sd": grid[best]["test_sd"], "n": grid[best]["n"], "fit": fit.fit, "flag": fit.flag}
 
 
 def slope(xs: list[float], ys: list[float]) -> float | None:
@@ -118,10 +112,16 @@ def report_group(key: tuple, rows: list[dict]) -> None:
     print("  per value: best log2 lr (val), val, test +- sd at it, fitted optimum")
     for v in values:
         o = opt[v]
-        fit = f"{o['fit']:+.2f}" if o["flag"] in ("", "flat") else "  n/a"
+        fit = "  n/a" if o["fit"] is None else f"{o['fit']:+.2f}"
         note = f"  <- {o['flag']}" if o["flag"] else ""
-        print(f"  {v:>8d}: best {o['best']:+5.1f}  val {fmt(o['val'])}  test {fmt(o['test'])} +- {o['test_sd']:.3f}"
+        print(f"  {v:>8d}: best {o['best']:+5.1f}  val {fmt(o['val'])}  test {mean_spread([r['test'] for r in by_value[v] if r['log2_lr'] == o['best']], 3)}"
               f"  fit {fit}{note}")
+    seed_grids = {v: {seed: {r["log2_lr"]: r["val"] for r in by_value[v] if r["seed"] == seed}
+                       for seed in {r["seed"] for r in by_value[v]}} for v in values}
+    fit_ci, drift_ci = bootstrap_optimum(seed_grids)
+    for v in values:
+        if fit_ci[v] is not None:
+            print(f"    {v}: fitted optimum 68% bootstrap [{fit_ci[v][0]:+.2f}, {fit_ci[v][1]:+.2f}]")
     print("  drift of the optimum, octaves per doubling of the axis value")
     usable = [v for v in values if opt[v]["flag"] == ""]
     skipped = [f"{v} ({opt[v]['flag']})" for v in values if opt[v]["flag"]]
@@ -129,7 +129,7 @@ def report_group(key: tuple, rows: list[dict]) -> None:
     if d is None:
         print(f"    fitted: n/a (fewer than 2 values with a fitted optimum; skipped {', '.join(skipped) or 'none'})")
     else:
-        print(f"    fitted: {d:+.3f} over values {usable}" + (f"; skipped {', '.join(skipped)}" if skipped else ""))
+        print(f"    fitted: {d:+.3f}" + (f" [68% {drift_ci[0]:+.3f}, {drift_ci[1]:+.3f}]" if drift_ci else "") + f" over values {usable}" + (f"; skipped {', '.join(skipped)}" if skipped else ""))
     finite = [v for v in values if math.isfinite(opt[v]["val"])]
     g = slope([math.log2(v) for v in finite], [opt[v]["best"] for v in finite])
     if g is not None:
@@ -140,7 +140,7 @@ def report_group(key: tuple, rows: list[dict]) -> None:
           + (f", {opt[base]['flag']}" if opt[base]["flag"] else "") + "): val - best val at that value")
     for v in values:
         if chosen in grids[v]:
-            print(f"  {v:>8d}: {grids[v][chosen]['val'] - opt[v]['val']:+.4f}  (val {fmt(grids[v][chosen]['val'])},"
+            print(f"  {v:>8d}: {regret({e: [r for r in by_value[v] if r["log2_lr"] == e] for e in grids[v]}, chosen, lambda r: r["val"]):+.4f}  (val {fmt(grids[v][chosen]['val'])},"
                   f" best {fmt(opt[v]['val'])})")
         else:
             print(f"  {v:>8d}: n/a (lr not run at this value)")

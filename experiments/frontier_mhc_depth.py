@@ -17,8 +17,8 @@ Arms (both with the published optimizer assignment `geometry.MOONLIGHT` through 
 Constant lr, no warmup. On one fixed probe batch, after each of ``--steps`` optimizer steps, for every sublayer l (one
 mHC sublayer: X' = B X + C (x) F, with the sublayers of a block averaged into the block):
 * mixing: RMS(B_0 - 1/n), RMS(dB) with dB = B_t - B_0, and RMS(dB applied to the sublayer's input streams at init X_0):
-  the stream change the mixing causes alone. ``mixdev`` is the same applied to X_0 - mean over streams (equal by the
-  claim's part 1: a check; ``mixdevt`` is the own dB applied to the deviation at step t, which is larger than at init:
+  the stream change the mixing causes alone. ``mixdev`` is the same applied to X_0 - mean over streams (asserted
+  equal by the claim's part 1; ``mixdevt`` is the own dB applied to the deviation at step t, which is larger than at init:
   at init the streams' writes are nearly equal, C = 2 sigmoid(~0) = 1 in every stream). The streams' deviation from their mean over streams, RMS(X - mean) at init (``dev0``) and
   at step t (``devt``): the quantity the engine says grows with depth;
 * the sublayer's output stream X' change (``d_out``) and its branch part C (x) F's (``d_br``), RMS change against init;
@@ -48,30 +48,28 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from experiments.frontier_check import DEVICE, text
-from experiments.frontier_transfer import EPS, engine
+from experiments.frontier_transfer import build, engine
 from experiments.models.deepseek import Sublayer
-from tensor_engine.geometry import MOONLIGHT
-from tensor_engine.torch_optim import EngineOptimizer
 
 ARMS = ("engine", "published")
 
-# The engine's exponents in L (per block, per step) for a quantity, from the derivation (docs/findings.md, mHC):
-# branch out-projection init / lr L^-1; mixing gate alpha_res and base_res init / lr L^-1/2; the streams' deviation
-# is the blocks' writes summed incoherently: the (init) branch size times L^1/2. Published: all depth factors 1.
-#   dev:          engine 1/2 - 1 (writes carry L^-1);  published +1/2
-#   dB_own:       engine -1/2 (alpha_res, base_res and their lr);  published 0
-#   mixX_own:     engine -1/2 + (-1/2) = -1;  published 0 + 1/2 = +1/2
-#   d_br_own:     engine -1 (branch out-projection lr);  published 0
-#   mix_over_br:  engine 0 (both L^-1);  published +1/2
-PREDICTED = {
-    "dev0": (-0.5, 0.5), "devt": (-0.5, 0.5),
-    "dB_own": (-0.5, 0.0), "dB_tot": (-0.5, 0.0),
-    "mixX_own": (-1.0, 0.5), "mixX_tot": (-1.0, 0.5), "mixdev_own": (-1.0, 0.5),
-    "mixdevt_own": (-1.0, 0.5),
-    "d_br_own": (-1.0, 0.0),
-    "mix_over_br": (0.0, 0.5),
-    "a_res0": (-0.5, 0.0), "d_a_res": (-0.5, 0.0), "d_base_res": (-0.5, 0.0),
-}
+def rendered_predictions(rules):
+    """Predictions composed from the traced replica's rendered depth exponents."""
+    exponent = lambda mono: float(mono.get("depth"))
+    alpha = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("hc.alpha_res")))
+    branch = exponent(next(rule.lr for name, rule in rules.items() if name.endswith("body.out.wo_b.weight")))
+    deviation = branch + 0.5                 # hyper_stream_deviation's incoherent depth sum
+    mixing = alpha + deviation
+    return {
+        "dev0": (deviation, 0.5, "upper_only"), "devt": (deviation, 0.5, "upper_only"),
+        "dB_own": (alpha, 0.0, "exact"), "dB_tot": (alpha, 0.0, "exact"),
+        "mixX_own": (mixing, 0.5, "upper_only"), "mixX_tot": (mixing, 0.5, "upper_only"),
+        "mixdev_own": (mixing, 0.5, "upper_only"), "mixdevt_own": (mixing, 0.5, "upper_only"),
+        "d_br_own": (branch, 0.0, "exact"), "mix_over_br": (mixing - branch, 0.5, "upper_only"),
+        "a_res0": (alpha, 0.0, "exact"), "d_a_res": (alpha, 0.0, "exact"),
+        "d_base_res": (alpha, 0.0, "exact"),
+    }
+
 QUANTITIES = ("x_rms0", "dev0", "devt", "B0dev", "dB_tot", "dB_own", "mixX_tot", "mixX_own", "mixdev_own",
               "mixdevt_own", "out_rms0", "d_out_tot", "d_out_own", "br_rms0", "d_br_tot", "d_br_own", "mix_over_br",
               "a_res0", "a_pre0", "a_post0", "d_a_res", "d_a_pre", "d_a_post", "d_base_res")
@@ -189,31 +187,16 @@ def block_table(rec_blocks: list[str], per_sub: list[dict]) -> dict:
     return out
 
 
-BASE_RES_DIAG = 0.0   # --base-res-diag: static mixing bias c I (identity-like Sinkhorn) instead of the replica's 0 (uniform)
-
-
-def build_at(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules):
-    """`experiments.frontier_transfer.build` at explicit sizes (its width-only signature fixes the depth)."""
-    from experiments.models.frontier import REPLICAS
-    rep = REPLICAS[model]
-    torch.manual_seed(seed)
-    net = rep.build(**sizes)
-    widths = {a: sizes[a] for a in traced.bases}
-    depths = {a: sizes[a] for a in rep.trace_axes if a not in traced.bases}
-    if arm == "engine":
-        traced.init_(net, rules, widths, depths)
-    if BASE_RES_DIAG:
+def build_at(model: str, arm: str, sizes: dict, seed: int, lr: float, traced, rules, base_res_diag=0.0):
+    """Use the transfer experiment's shipped build path, then apply the diagnostic-only base-res hook."""
+    net, opt, _ = build(model, arm, sizes, seed, lr, traced, rules)
+    if base_res_diag:
         with torch.no_grad():
-            for m in net.modules():
-                if hasattr(m, "base_res"):
-                    m.base_res.copy_(BASE_RES_DIAG * torch.eye(m.base_res.shape[-1]))
-    net = net.to(DEVICE)
-    groups = traced.param_groups(net, rules, widths, lr, EPS, depths, optimizer=MOONLIGHT)
-    if arm == "published":
-        for g in groups:
-            g["lr"], g["eps"] = lr, EPS
-    groups = [g for g in groups if g["params"][0].requires_grad]
-    return net, EngineOptimizer(groups)
+            for module in net.modules():
+                if hasattr(module, "base_res"):
+                    module.base_res.copy_(base_res_diag * torch.eye(module.base_res.shape[-1],
+                                                                      device=module.base_res.device))
+    return net, opt
 
 
 def hyper_info(net, opt) -> dict:
@@ -230,9 +213,9 @@ def hyper_info(net, opt) -> dict:
     return info
 
 
-def run_one(model, arm, sizes, seed, lr, steps, batch, data, traced, rules, done: set, emit):
+def run_one(model, arm, sizes, seed, lr, steps, batch, data, traced, rules, done: set, emit, base_res_diag=0.0):
     t0 = time.time()
-    net, opt = build_at(model, arm, sizes, seed, lr, traced, rules)
+    net, opt = build_at(model, arm, sizes, seed, lr, traced, rules, base_res_diag)
     info = hyper_info(net, opt)
     (probe,), _ = data.batch(torch.Generator().manual_seed(7), batch)
     probe = probe.to(DEVICE)
@@ -306,7 +289,7 @@ def slopes(rows: list[dict], arm: str, step: int, q: str, agg: str, depths: list
     return float(np.mean(fits)), float(np.std(fits)), len(fits)
 
 
-def summarize(rows: list[dict], depths: list[int], steps: list[int]) -> None:
+def summarize(rows: list[dict], depths: list[int], steps: list[int], predicted) -> None:
     print("\nlog-log slope vs depth L (mean +- sd over seeds); engine prediction in brackets (engine / published)")
     for arm in ARMS:
         ai = ARMS.index(arm)
@@ -321,9 +304,12 @@ def summarize(rows: list[dict], depths: list[int], steps: list[int]) -> None:
                 cells = []
                 for agg in AGGREGATES:
                     s = slopes(rows, arm, step, q, agg, depths)
-                    cells.append(f"{s[0]:+7.2f}+-{s[1]:4.2f}" if s else "      n/a     ")
-                p = PREDICTED.get(q)
+                    cells.append((f"{s[0]:+7.2f}" if s[2] == 1 else f"{s[0]:+7.2f}+-{s[1]:4.2f}") if s else "      n/a     ")
+                p = predicted.get(q)
                 pred = "" if p is None else f"   [{p[ai]:+.1f}]"
+                measured = [slopes(rows, arm, step, q, agg, depths) for agg in AGGREGATES]
+                if p and p[2] == "upper_only" and any(value and value[0] < p[ai] - 0.15 for value in measured):
+                    pred += " bound not attained"
                 print(f"{q:12s}" + "".join(f"{c:>17s}" for c in cells) + pred)
     print("\nvalues (mean over blocks / last block) per depth, seed-averaged")
     for arm in ARMS:
@@ -368,8 +354,6 @@ def main():
     ap.add_argument("--base-res-diag", type=float, default=0.0,
                     help="static Sinkhorn bias c I (identity-like mixing) instead of 0 (uniform mixing at init)")
     args = ap.parse_args()
-    global BASE_RES_DIAG
-    BASE_RES_DIAG = args.base_res_diag
     depths = [int(v) for v in args.depths.split(",")]
     steps = [int(v) for v in args.steps.split(",")]
     arms = args.arms.split(",")
@@ -394,10 +378,12 @@ def main():
                         done.add(key_of(r))
 
                     secs = run_one(args.model, arm, sizes, seed, args.lr, steps, args.batch, data, traced, rules,
-                                   done, emit)
+                                   done, emit, args.base_res_diag)
                     print(f"{args.model} {arm} L={depth} seed {seed}: {secs:.1f}s "
                           f"({secs / max(steps):.2f}s/step incl. probes)", flush=True)
-    summarize(load(args.out, ctx), depths, steps)
+    if args.summary_only:
+        _, rules = engine(args.model)
+    summarize(load(args.out, ctx), depths, steps, rendered_predictions(rules))
 
 
 if __name__ == "__main__":

@@ -13,8 +13,11 @@ from __future__ import annotations
 import argparse
 import json
 from collections import defaultdict
+from fractions import Fraction
 
 import numpy as np
+
+from experiments.reporting import bootstrap_optimum, mean_spread, quadratic_optimum
 
 CACHE = "results/anytime_eval_cache.json"
 
@@ -40,14 +43,7 @@ def fmt(xs):
     xs = [x for x in xs if x is not None]
     if not xs:
         return "      -       "
-    return f"{np.mean(xs):+.4f}±{np.std(xs, ddof=1) if len(xs) > 1 else 0:.4f}"
-
-
-def quad_best(alphas, losses):
-    if len(alphas) < 3:
-        return None
-    a, b, _ = np.polyfit(alphas, losses, 2)
-    return -b / (2 * a) if a > 0 else None
+    return ("+" if np.mean(xs) >= 0 else "") + mean_spread(xs)
 
 
 def main():
@@ -56,7 +52,8 @@ def main():
     ap.add_argument("--cache", default=CACHE)
     args = ap.parse_args()
     rows = load(args.out)
-    cache = json.load(open(args.cache))
+    with open(args.cache, encoding="utf-8") as f:
+        cache = json.load(f)
     width, depth = rows[0]["width"], rows[0]["depth"]
     Ts = sorted({int(T) for r in rows for T in r["checkpoints"]})
     powers = [k for k in rows[0]["checkpoints"][str(Ts[0])] if k.startswith("r")]
@@ -91,7 +88,7 @@ def main():
     print("\nalpha 1/3 minus alpha 1/2 (averaged, test; per-seed values), per level:")
     levels = sorted({a[1] for a in arms})
     for lv in levels:
-        a3, a2 = (0.3333, lv), (0.5, lv)
+        a3, a2 = (float(Fraction(1, 3)), lv), (0.5, lv)
         if a3 not in {a for a in arms} or a2 not in {a for a in arms}:
             continue
         line = []
@@ -130,9 +127,15 @@ def main():
                 if np.any(np.isnan(means)):
                     out.append("-")
                     continue
-                grid = alphas[int(np.argmin(means))]
-                fit = quad_best(alphas, means)
-                out.append(f"{grid:.2f}" + (f" (fit {fit:.2f})" if fit is not None else ""))
+                optimum = quadratic_optimum(alphas, means)
+                seed_grid = {s: {a: (chosen(by[(s, a, lv)]["checkpoints"][str(T)], powers)[1]["val"]
+                                           if which == "avg" else by[(s, a, lv)]["checkpoints"][str(T)]["last"]["val"])
+                                  for a in alphas} for s in seeds}
+                fit_ci = bootstrap_optimum({1: seed_grid})[0][1]
+                interval = "" if fit_ci is None else f" [68% {fit_ci[0]:.2f}, {fit_ci[1]:.2f}]"
+                fit = "" if optimum.fit is None else f"; fit {optimum.fit:.2f}{interval}"
+                flag = f"; {optimum.flag}" if optimum.flag else ""
+                out.append(f"grid {optimum.grid:.2f}{fit}{flag}")
             print(f"  {which:4s} level {lv:4g} alphas {alphas}: " + "  ".join(f"T={T}: {o}" for T, o in zip(Ts, out)))
 
     print("\nr chosen on validation (per seed), per arm and T (P3: drift up with T when alpha > gamma?):")

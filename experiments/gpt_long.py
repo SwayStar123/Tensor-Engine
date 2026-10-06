@@ -23,8 +23,8 @@ from collections import defaultdict
 
 import numpy as np
 
+from experiments.reporting import bootstrap_optimum, mean_spread, quadratic_optimum, regret
 from experiments.anytime_eval import cosine
-from experiments.geometry_presets import data
 
 
 def load(path):
@@ -34,18 +34,9 @@ def load(path):
         return [json.loads(line) for line in f if line.strip()]
 
 
-def fitted(grid):
-    """grid: {log2 peak: val}. Returns (best grid point, fitted optimum or None, flag)."""
-    ks = sorted(k for k in grid if math.isfinite(grid[k]))
-    best = min(ks, key=grid.get)
-    if best in (min(grid), max(grid)):
-        return best, None, "edge"
-    near = sorted(ks, key=lambda k: abs(k - best))[:3]
-    a, b, _ = np.polyfit(near, [grid[k] for k in near], 2)
-    return best, (-b / (2 * a) if a > 0 else None), ""
-
 
 def sweep(args):
+    from experiments.geometry_presets import data
     split = data()
     done = {(r["width"], r["depth"], r["seed"], r["steps"], r["log2_peak"]) for r in load(args.sweep_out)}
     for T in (int(x) for x in args.steps.split(",")):
@@ -73,22 +64,28 @@ def report(args):
     by_T = defaultdict(dict)
     for (w, d, T), grid in sorted(cells.items(), key=lambda kv: (kv[0][2], kv[0][0])):
         means = {k: np.mean([v for _, v, _ in g]) for k, g in grid.items()}
-        best, fit, flag = fitted(means)
+        optimum = quadratic_optimum(means, [means[k] for k in means])
+        best, fit, flag = optimum.grid, optimum.fit, optimum.flag
         tests = [t for _, _, t in grid[best]]
         by_T[(d, T)][w] = (means, best, fit)
         for s, _, t in grid[best]:
             best_test[(w, d, T, s)] = t
         print(f"  d_model {int(64 * w):5d} depth x{d:g} T {T:6d}: " + "  ".join(f"{k:g}: {v:.4f}" for k, v in sorted(means.items()))
-              + f"  | best 2^{best:g} test {np.mean(tests):.4f}±{np.std(tests, ddof=1) if len(tests) > 1 else 0:.4f}"
+              + f"  | best 2^{best:g} test {mean_spread(tests)}"
               + (f" fit 2^{fit:.2f}" if fit is not None else f" {flag}") + f" ({len(tests)} seeds)")
     print("\nWidth transfer (fitted optima; drift in octaves per doubling of width; regret of the smallest width's peak):")
     for (d, T), per in sorted(by_T.items()):
         ws = sorted(per)
         fits = [(w, per[w][2]) for w in ws if per[w][2] is not None]
         drift = np.polyfit(np.log2([w for w, _ in fits]), [f for _, f in fits], 1)[0] if len(fits) >= 2 else float("nan")
+        seed_grids = {w: {seed: {k: val for k, runs in cells[(w, d, T)].items() for s, val, _ in runs if s == seed}
+                          for seed in {s for runs in cells[(w, d, T)].values() for s, _, _ in runs}} for w in ws}
+        fit_ci, drift_ci = bootstrap_optimum(seed_grids)
+        uncertainty = "" if drift_ci is None else f" [68% {drift_ci[0]:+.2f}, {drift_ci[1]:+.2f}]"
         k0 = per[ws[0]][1]
-        regret = [f"{int(64 * w)}: {per[w][0].get(k0, float('nan')) - per[w][0][per[w][1]]:+.4f}" for w in ws]
-        print(f"  depth x{d:g} T {T}: drift {drift:+.2f}  regret " + ", ".join(regret))
+        regrets = [f"{int(64 * w)}: {regret({k: runs for k, runs in cells[(w, d, T)].items()}, k0, lambda row: row[1]):+.4f}" if k0 in cells[(w, d, T)] else f"{int(64 * w)}: +nan" for w in ws]
+        fits_text = ", ".join(f"{int(64 * w)} [{fit_ci[w][0]:+.2f}, {fit_ci[w][1]:+.2f}]" for w in ws if fit_ci[w])
+        print(f"  depth x{d:g} T {T}: fitted optimum 68% {fits_text or 'n/a'}; drift {drift:+.2f}{uncertainty}  regret " + ", ".join(regrets))
     anytime = load(args.anytime_out)
     if anytime:
         print("\nAnytime (shipped: alpha 1/2, level 1) gap to the tuned cosine-to-0 of the same length, test, r on val:")
@@ -113,8 +110,8 @@ def main():
     ap.add_argument("--steps", default="4000")
     ap.add_argument("--peaks", default="-8,-7.5,-7,-6.5,-6")
     ap.add_argument("--seeds", default="0")
-    ap.add_argument("--sweep-out", default="results/gpu2/gpt_long_sweep.jsonl")
-    ap.add_argument("--anytime-out", default="results/gpu2/gpt_long_anytime.jsonl")
+    ap.add_argument("--sweep-out", default="results/gpt_long_sweep.jsonl")
+    ap.add_argument("--anytime-out", default="results/gpt_long_anytime.jsonl")
     args = ap.parse_args()
     if args.sweep:
         sweep(args)
