@@ -1,4 +1,4 @@
-"""Codegen: the engine's rules for one concrete model, rendered as a standalone Python file (todo P3.19).
+"""Codegen: the engine's rules for one concrete model, rendered as a standalone Python file (done P3.19, docs/done.md).
 
 `generate` evaluates, for a traced model (`frontend.Traced`) at a given width / depths, everything the engine would do
 to it at run time:

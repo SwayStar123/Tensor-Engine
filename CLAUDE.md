@@ -89,7 +89,7 @@ run, sweep or fitted constant to produce a rule.
   a layer role (embedding, head, attention, ...) or an optimizer. Knowledge lives only in per-primitive
   rules and per-transform rules (the optimizer calculus); roles that matter are derived from graph
   structure, never from names. Presets and test models are data. If supporting a new architecture or
-  optimizer needs an edit outside its primitives or its transform, the abstraction is wrong (docs/todo.md P0.1).
+  optimizer needs an edit outside its primitives or its transform, the abstraction is wrong (docs/done.md P0.1; docs/todo.md P3, primitive hook review).
 - **Adding a primitive or optimizer = writing one small rule**, not a new subsystem. A growing set of
   base-class hooks, each added for one architecture family, is the same warning sign.
 - **Assumptions are explicit.** Alignment, coherence, nondegeneracy and desiderata are stated (`assumptions.py`,

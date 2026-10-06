@@ -6,9 +6,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **PR #4 review fixes (2026-10-06, four rounds).** Tied parameters shared in the TP limit; `step_constants` rejects depth ties
+  and output-scaled metadata ops (softmax attention under the unit gauge) with explicit errors, keeps correlations at any size and
+  reports input-law overrides; fading dropout and dropout on attention probabilities in training raise (eval forwards the notes);
+  group constants are probe-free; desiderata enforcement is all-or-nothing and the fallback is reported (priority /
+  minimum-violation optimization is not implemented, todo P0.7.5 follow-ups); structured LP error reasons. The open parts moved
+  into P0.7.5 follow-ups, P0.7.6.5 and the Dropout item.
 - **GPU validation queue (2026-10-04 to 10-06).** T6's level sweep (P1-P4), frontier replicas (V4 / V4.1 / K3 width,
   experts, mHC depth), the LoRA gap diagnosis, a 25M-parameter GPT run and the noise-scale hypotheses (P1.9a);
   experiment scripts reviewed and smoke-run on master. Findings 2026-10-06; follow-ups in P1.7, P1.9a, P2.17a-b.
+  Closed by it: the identity check that (alpha 1/2, level 1) reproduces the shipped run (P1.7, formerly item (b);
+  `tests/test_experiment_helpers.py`); the mHC L^1/2 growth measurement (the bound is not attained at base_res = 0); P1.9a formal
+  items 2 and 3 (the per-transform lr-vs-B law, the detector as a noise-scale test), dropped because hypotheses 1 and 2 failed.
 - **Execution-layer fixes from the repository review (2026-10-05).** Frontend: per-use gauge multipliers and `free`
   factors (P3.19a), any-order setup, structural parameter dispatch with a stated assumption, pretrained parameters
   kept by `init_` and guarded against gauge changes, functional norm arguments checked. Codegen refuses rules that
@@ -236,7 +245,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   - **P3.19 codegen:** `tensor_engine/codegen.py` writes a standalone torch-only module with the init (bit-identical
     to `Traced.init_`), param groups (optionally with weight decay), the `free` modules' derived factors and the marker
     multipliers; `tests/test_codegen.py` checks exact reproduction in a fresh interpreter. It found the frontend gap of
-    todo P3.19a.
+    P3.19a (done, above).
   - **Review fixes:** envelope sums are Cartesian per kind (a fix for Adam with `positions=`); `sde.regime` rejects
     NaN / non-positive inputs and breaks ties explicitly; one `DecayRadius` beside the calculus; one `Traced.init_plan`.
 - **Cloud wave 1, engine results** (2026-10-03, PR #2):
@@ -306,6 +315,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
   cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
+- **P1.11 Older lr-free variants superseded** (2026-10-04): schedule-free on the sphere, curvature feedback and
+  confinement-rate decay were replaced by the anytime recipe and their code removed in the maintenance pass (restore pointers
+  in findings: `git show <hash>^:<path>`).
 - **Cloud wave 1, lr-free recipe** (2026-10-03, PR #2):
   - **T7, confinement detector follow-ups (P1.11a):** Adam's early-step preconditioner is modelled (`adam_noise`,
     `Transform.early_steps`) and the first window starts at step 0 (first check at 3 memories = 60); the sign (Lion)
