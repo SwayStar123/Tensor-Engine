@@ -308,6 +308,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       dumped graph that exercises it (the differential test will then fail), then add the term to the model
       (`ParamScales.mu = none && grown.isSome && sigma.isSome` adds `delta` of `⟨none, grown, none⟩` with no input change),
       restate the three theorems with the extra hypothesis, and add a pretrained-head graph to the differential set.
+   6. **A certificate for every derivation** (2026-10-06). The LP certificates cover 11 fixed derivations; a user's
+      `derive()` on a new graph produces nothing checkable, so the solver (`solve.py`: lexicographic LP, desiderata,
+      couplings, envelopes) is trusted per call. Have every solve emit its certificate (primal exponents, the duals
+      of each lexicographic stage, the desiderata report) and check it in exact rationals before returning, so a
+      wrong solve raises instead of rendering. The Lean checker verifies the same certificate format on the
+      certified corpus, so the runtime checker and the Lean one cannot drift apart.
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
    - Waits for cloud T13 / T14 (they own those files):
@@ -374,14 +380,14 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - **Dropout: open** (the primitive, the frontend tracing of `nn.Dropout` / `F.dropout` / drop-path / attention-probability
   dropout, the TP limit and the nondegeneracy rows are done, `docs/done.md`; the attention-probability rule is composed from
   `DROPOUT_NOISE`, the attend's sum over keys and the stated `SPREAD_ATTENTION`, not a rule of its own):
+  - fading (rare-event) dropout is rejected in the TP training limit: represent it correctly before enabling it (PR #4
+    review, 2026-10-06);
   - A1 vs A2 at alpha = 1: harden the transfer sweep (finer grid around p*, lr retuned per depth, a task where a
     moderate p is optimal, a transformer); if A2 holds, decide whether the engine's default desideratum should
     be the stream's ratio.
 - **P0.7.5 follow-ups** (uniqueness, part 2 done 2026-10-04, T8, `docs/done.md`: both anomalies explained, the two desiderata are
   constraints, `derive` reports undetermined objectives, order independence up to a certified gauge for the 11 certified
   derivations):
-  - fading (rare-event) dropout is rejected in the TP training limit: represent it correctly before enabling it (PR #4
-    review, 2026-10-06);
   - prove or refute "every order's lexicographic maximum lies on the gauge orbit" (needs the Pareto frontier of S; measured true
     on random orders in 4 derivations; the two-sided "every orbit point is equally optimal" is false for the lexicographic order);
   - certify the symmetry of the derivation's tensors in Lean (`uniqueness.symmetry_problems` is Python): a rule-level
@@ -448,6 +454,41 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 - `constants.act_corr` (2-D trapezoid on [−8, 8], 801 points per axis) at large input_rms with rho ≠ 0 was not
   examined; the separable case rho = 0 agrees with the 1-D rule to 1e-14 up to r = 30 and to 1e-7 at r = 100. Same fix
   as for `gaussian_mean` / `act_rms` (done 2026-10-03, T4, `docs/done.md`): panels at the feature scale.
+
+10. **A library for arbitrary architectures** (2026-10-06; the current focus). The user's path is: trace a model,
+    get its coefficients, tune the O(1) base constants on a small model themselves, transfer. The engine's job ends
+    at correct coefficients plus a statement of what they assume; tuning is the user's. Today the path works for
+    fx-traceable models built from supported ops, but the two ends of the chain are unchecked: the trace (does the
+    graph equal the model?) and the application (do `init_` / `param_groups` / `apply_multipliers` realise the rules
+    on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
+    the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
+    1. **Graph equals model.** At trace time, run the traced graph (`GraphModel`) and the user's module at the base
+       width with the same parameters and inputs; require equal outputs and parameter gradients (float tolerance).
+       A misread op then fails at `trace`, not as a silently wrong coefficient. Ops the executor cannot run say so.
+    2. **Conformance on the user's module.** A library entry point (and a test over the corpus below): apply the
+       rules to the user's module at three widths (and depths), measure forward / backward / update scales per
+       tensor as `validate.measure` does, and compare with the engine's exponents. Promote
+       `experiments/coord_check_frontend.py` into it instead of keeping a second implementation.
+    3. **Frontend reach.** `fx.symbolic_trace` fails on data-dependent control flow, so most Hugging Face / timm
+       models do not trace as written. Add a `torch.export` (dynamo) path, and a corpus test of real community
+       models (nanoGPT, HF GPT-2 / Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model,
+       traced / unsupported op / frontend error. Each failure is a primitive or frontend item, never a model-specific
+       branch.
+    4. **Rules as data.** Export a derivation as plain data (JSON): per parameter, the exponents of init, multiplier,
+       lr, ε, wd and 1 − β per axis, the base sizes, the stated assumptions each entry reads (`Derivation.stated`)
+       and which entries are undetermined. Other trainers (JAX, Megatron, custom loops) then consume the
+       coefficients without the torch bridge. `format_table` marks assumption-dependent and undetermined entries.
+    5. **Library hygiene.**
+       - A deliberate public API: `__all__`, the frontend entry points (`trace`, `Traced`, `codegen.generate`)
+         documented as public, everything else private by convention.
+       - API docs for that surface, and a README whose first path is the library: trace, coefficients, transfer.
+         lr-free training and research results come second.
+       - Lazy imports: `import tensor_engine` takes ~0.8 s, mostly `scipy.optimize` pulled in by `calculus` /
+         `gradient_spectrum`.
+       - A versioned PyPI release with optional extras (`torch`).
+    6. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
+       coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
+       γ ≈ 0.36 vs ½), so state them as such in the docs until validated.
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
@@ -520,6 +561,22 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         constant σ²); test whether it removes the best-α drift without a sweep;
      4. model gaps: curvature that depends on lr (annealing's extra benefit), to explain the 0.8-1.7% gap to cosine (the
         model puts averaged anytime 2-5% better than tuned cosine).
+   - **Constrained-regime decay (Frank-Wolfe view; look into when researching the optimizer, 2026-10-06).** Cesista's
+     steepest-descent-lean (github.com/leloykun/steepest-descent-lean; blog posts steepest-descent-convergence and
+     steepest-descent-crit-bz on leloykun.github.io/ponder) analyses LMO steps plus decoupled WD as stochastic
+     Frank-Wolfe on a ball of radius 1/λ; minimising its bound gives η* ∝ log T / T at a fixed horizon (λη T ∝ log T),
+     i.e. close to Frank-Wolfe's open-loop γ_t = 2/(t+2). Hypothesis: after the confinement switch the weights are on a
+     bounded set, so the constraint's contraction, not the SDE noise floor, sets the decay, and it should be faster than
+     t^-1/2. Consistent in direction with the measured best region (α ⅔-0.8 from a higher level) but beyond it, and the
+     scaling laws are argmins of an upper bound (tightness unknown; assumes star-convexity or an FW-KL condition and one
+     global smoothness constant). To do:
+     1. read both posts and the Lean statements; write a `docs/papers/` entry (rules as stated, assumptions);
+     2. GPU: c/(t + t0) and log t / t arms after the switch vs shipped and per-length cosine, 8k and 16k, 3 seeds,
+        c on held-out data; include α = 1 next to the α ⅔-0.8 arms;
+     3. if it closes the gap: a confined-regime duration rule in theory, rendered by `sde.anytime` (the switch selects
+        the regime), not a hard-coded schedule; also check whether it explains why averaging cannot replace annealing on
+        the sphere (open question in findings);
+     4. their critical batch b* ∝ (N / log N)^(2/3) as a stated validity limit on the √(B/D) rules, not a derived rule.
 8. **Rerun key pre-fix results with 3 seeds** (everything before commit dc7c72e had embeddings at
    1/sqrt(V)): geometry presets, calculus-derived transfer (incl. SOAP's measured spread), per-group
    constants, depth coherence. Rerun `calculus_transfer` SOAP at base eps >= 1e-5: it ran at 1e-8
