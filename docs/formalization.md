@@ -1166,3 +1166,6 @@ Recorded in `docs/findings.md` where they concern the engine; each traceable to 
    exponent violation). The engine's value-independence reading (`value_independence` = 1) needs distinct tokens: repeated
    tokens (Θ(1) vocabulary, T → ∞) make the attention output Θ(ms v) instead of ms v / T (an assumption already exposed as
    `value_independence`; now measured).
+
+
+PR #4 review scope corrections (2026-10-06): depth-tied TP execution is tested numerically, but first-step constants reject joint depth ties. Fading-width dropout has no supported TP series limit. The null-test exponential bound covers independent symmetric null terms only; Stein-zero integrands require additional theory. Probe-assisted step constants are validation diagnostics; unprobed group constants are the theory path. Desiderata certificates do not establish priority or minimum-violation optimization.

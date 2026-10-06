@@ -86,6 +86,8 @@ def invariant_params(graph: Graph, copies: dict[str, frozenset[str]] | None = No
     softmax, which only shifts every score of a query by one constant)."""
     copies = copies or {}
     uses: dict[str, list[frozenset]] = {t.name: [] for t in graph.tensors.values()}
+    for t in graph.loss_inputs:
+        uses[t.name].append(frozenset())
     null: dict[str, bool] = {}
     for op in reversed(graph.ops):
         out = frozenset.intersection(*uses[op.output.name]) if uses[op.output.name] else frozenset()
@@ -102,7 +104,7 @@ def first_block_null(graph: Graph) -> frozenset[str]:
     symmetry: the stream starts as identical copies, a weighted read of them is (the weights' sum) x, and a normalising
     consumer ignores that scalar, so the weights, and everything that only makes them (the read gates, and the mixing
     gates through a doubly-stochastic mixing of identical streams), are not seen by the loss (`invariant_params` at the
-    first block's copies). Exact at every step while the copies persist, which the first block's do (its input is the
+    first block's copies). Exact up to the norm's eps while the copies persist, which the first block's do (its input is the
     embedding's copies, whatever the parameters); later blocks read streams the first write made distinct, so they are
     not in this set."""
     return invariant_params(graph, _copies(graph)) - invariant_params(graph)

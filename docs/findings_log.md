@@ -3,6 +3,21 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+
+## 2026-10-06 ? PR #4 review corrections: shared parameters, explicit laws and theory-only constants
+
+Verified by regressions against the original code, with fixes tested on the shipped paths:
+- The TP limit now shares depth-tied parameters and sums their gradient uses. First-step constants refuse depth ties until a joint cross-layer gradient law is supplied; the old per-layer traversal silently omitted later uses.
+- Correlated gradient ensembles retain their correlation above 4,096 uses. A 5,000-use fully correlated 4-by-4 example is rank one, rather than the former full-rank independent replacement.
+- First-step constants include executed output factors in forward, backward and function-space statistics. Dense inputs default to explicitly stated independent zero-mean Gaussian moments, with named moment overrides.
+- Spectral probes condition validation diagnostics only. Group constants always use unprobed theory; earlier probe-assisted agreement is validation evidence, not a theory-derived constant.
+- A fading width-dependent dropout mask cannot be represented by rescaling a fixed Bernoulli coefficient: nonlinear rare-event corrections differ. The TP training limit now rejects this case. Constant dropout and evaluation remain supported. This qualification supersedes any earlier claim of general fading-rate limit coverage.
+- Loss inputs are consumers in the invariance intersection. A read feeding both the loss and a norm has a nonzero gate gradient; it is no longer classified as first-block null. Norm scale invariance is exact up to eps.
+- Desiderata are enforced together or fall back to the order solution, with `unmet()` and coupled-ray unmet reports. Priority/minimum-violation behavior was not implemented and is no longer claimed.
+- The self-normalized null bound requires independent symmetric terms; Stein-zero or general nonlinear sums are heuristic uses of that threshold, not covered by its false-alarm guarantee.
+
+Accuracy figures in the T11 entries are measured observations. Regression approximation budgets are 15% for Adam/Muon and 30% for SGD, plus three seed standard errors (individual tests may use other explicit budgets); these are not few-percent universal accuracy claims. T8?T12 drafts were audited against this log, todo, formalization and done before deletion; their substantive findings and open tasks were already integrated, including corrections of stale draft claims.
+
 ## 2026-10-06 — GPU validation: anytime level, frontier replicas, LoRA gap, larger GPT, noise scale
 
 About 43 h of GPU queue (2026-10-04 to 10-06; the GPU was shared with other load at times, which affects wall time

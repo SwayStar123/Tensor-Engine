@@ -395,6 +395,25 @@ def read_graph(distinct: bool, normalised: bool = True) -> Graph:
     return g
 
 
+def test_loss_read_is_not_invariant_despite_a_normalising_consumer():
+    import torch
+
+    from tensor_engine.torch_model import GraphModel, Shape
+    from tensor_engine.onset import first_block_null
+    from tensor_engine.parameterize import parameterize
+
+    graph = read_graph(distinct=False)
+    graph.loss(graph.tensors["read"])
+    assert first_block_null(graph) == frozenset()
+    torch.manual_seed(0)
+    d = derive_for(graph, ADAM)
+    model = GraphModel(graph, d, parameterize(d, ADAM),
+                       Shape({"vocab": 8, "d": 8, "n": 3}, {"width": 1, "depth": 1}, {})).double()
+    outputs, _ = model(None, inputs={"tokens": torch.eye(8, dtype=torch.float64)})
+    torch.nn.functional.cross_entropy(outputs[-1], torch.arange(8)).backward()
+    assert model.params["W_gate__0"].grad.norm().item() > 1e-6
+
+
 def test_identical_stream_copies_make_the_read_gates_invisible_to_a_normaliser():
     """A weighted read of identical copies is (the weights' sum) x; a normalising consumer ignores that scalar, so the gate's
     gradient is identically zero in the first block (`nd.first_block_null`, `Primitive.invariance`). Not so for streams that

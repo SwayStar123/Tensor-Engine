@@ -713,3 +713,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 - Merge/split under-updating in HDiT with independent level widths.
 - CNN lr grid not bracketed.
+
+
+PR #4 review follow-ups (2026-10-06): compose joint cross-layer gradient laws before supporting depth-tied first-step constants; represent rare-event fading dropout correctly before enabling it in the TP training limit. Both currently raise explicit unsupported errors. Probe-conditioned spectra are validation inputs only, never derived group constants. Desiderata priority/minimum-violation optimization remains unimplemented; current enforcement is all-or-nothing and reports fallback.

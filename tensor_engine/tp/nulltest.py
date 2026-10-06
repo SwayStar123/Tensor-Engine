@@ -18,6 +18,11 @@ number of entries a run will test is not known when the first is, so the tests a
 k holds up to B_k = FIRST_BUDGET GROWTH^k entries and is run at level ALPHA / 2^(k+1), so each of its entries is tested
 at z_k with 2 exp(-z_k^2 / 2) = ALPHA / (2^(k+1) B_k); by the union bound the false alarms of epoch k have probability at
 most ALPHA / 2^(k+1) and those of the run at most ALPHA, whatever the number of epochs it reaches (`Resolution`).
+This probability guarantee is conditional on every null integrand satisfying independence and sign symmetry. The
+calculator also tests general nonlinear/training-dependent integrands whose zero mean does not establish those
+conditions; there the threshold is a resolution heuristic, not a certified false-alarm bound. In particular, a
+centered Bernoulli variable with unequal probabilities is zero mean but not sign symmetric.
+
 For a run of N tests the threshold is that of the epoch holding them, between sqrt(2 ln(2 N / ALPHA)) and the same at
 GROWTH times N, 5.9 to 6.6 at N = 1e6.
 """
@@ -65,7 +70,8 @@ class Resolution:
 
     def resolved(self, name: str, total, second, terms: int):
         """The mask of entries of ``total`` (sums of ``terms`` terms, ``second`` the sums of their squares) told from
-        zero, as one family of the run (tensors of ``name``)."""
+        zero, as one family of the run (tensors of ``name``). The advertised false-alarm bound requires independent
+        symmetric null terms; this method does not verify those assumptions for the caller's integrand."""
         z = self.level(total.numel())
         mask = total.abs() >= z * second.clamp_min(0).sqrt()
         self.families += 1
@@ -79,4 +85,5 @@ class Resolution:
         if not self.tested:
             return "no sum tested"
         return (f"{self.unresolved} of {self.tested} entries of {self.families} sums not told from zero-mean sums "
-                f"(z between {self.z_min:.1f} and {self.z_max:.1f} for a family-wise false-alarm rate {self.alpha:g})")
+                f"(z between {self.z_min:.1f} and {self.z_max:.1f}; family-wise false-alarm bound {self.alpha:g} "
+                "only for independent symmetric null terms; heuristic otherwise)")

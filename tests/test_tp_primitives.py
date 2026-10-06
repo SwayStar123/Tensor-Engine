@@ -120,7 +120,7 @@ def test_identical_stream_copies_give_the_first_read_gate_no_gradient():
     assert first < 1e-3 * second
     # (the limit's step-1 gradient of the first layer's read gate is not zero, 9e-5 at order r^0 where the finite network has
     # 1e-10: the backward pass differentiates at the leading-order inputs, which breaks the norm's radial identity at
-    # lower orders; `docs/drafts/T12.md`)
+    # lower orders; `docs/findings_log.md`)
 
 
 def test_expand_over_growing_heads_limit():
@@ -318,7 +318,7 @@ def test_a_normalised_first_position_read_has_an_infinite_second_moment_gradient
     over n heads is then set by the smallest |o| (min |k . q| ~ 1 / n, so a single head contributes ~ n^2 / n) and grows
     like n^(1/2) instead of staying at the bulk's value; the median stays at it. This is why a second-moment (RMS) comparison of
     Kimi-style replicas shows a gradient that grows with width where the engine's bulk exponent (the median's) falls like
-    r^-1/2, and why SGD on the projections that feed it saturates (`docs/drafts/T12.md`, finding on K3)."""
+    r^-1/2, and why SGD on the projections that feed it saturates (`docs/findings_log.md`, finding on K3)."""
     gen = torch.Generator().manual_seed(0)
     rows = []
     for n in (10 ** 3, 10 ** 4, 10 ** 5):

@@ -4,7 +4,7 @@ A normaliser divides its gradient by the size of its input, which is smaller at 
 (a projection whose output feeds the normaliser starts at its init scale, n^-1/2, and its first update makes it Theta(1)).
 So the init-scale gradient can exceed the training-scale one, and an lr sized from the training scale over-steps the first
 SGD step: the one-step change of the projection's output grows like n^1/2 (the same mechanism as Kimi's per-head q / k / v
-projections feeding the delta rule's head-wise RMSNorm, `docs/drafts/T12.md`). Adam and Muon normalise the step: no change.
+projections feeding the delta rule's head-wise RMSNorm, `docs/findings_log.md`). Adam and Muon normalise the step: no change.
 """
 import math
 

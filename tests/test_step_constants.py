@@ -2,8 +2,8 @@
 
 The prediction is made from the primitives' and transforms' rules alone; the measurement (`validate.measure_first_step`) runs
 the shipped path (`GraphModel`, `EngineOptimizer`) in float64 at the same shape and counts <G, -dW> / eta exactly. Tolerances are
-the documented accuracy of the model (module docstring of `step_constants`): the gains are accurate to a few percent for
-dense matrices, the expectation over a finite number of seeds adds its standard error.
+explicit approximation-error budgets, not claims of a few-percent guarantee: the MLP gain tests allow 15% for Adam/Muon
+and 30% for SGD, plus three standard errors from their finite seed sample. Other fixtures state their bands locally.
 """
 import math
 
@@ -51,7 +51,7 @@ def test_every_primitive_has_a_first_step_rule_or_says_why_not():
     from tensor_engine.primitives.base import Primitive
     for kind, p in PRIMITIVES.items():
         written = type(p).first_step is not Primitive.first_step
-        stated = p.first_step_excluded != Primitive.first_step_excluded
+        stated = p.first_step_excluded is not None
         assert written != stated, (kind, "a rule and an exclusion" if written else "neither a rule nor a stated exclusion")
 
 
@@ -343,3 +343,79 @@ def test_a_probe_leaves_the_flat_default_where_the_spectrum_is_not_identified():
     assert not probe.forward and not probe.backward
     probe = measure_spectra(graph, MUON, base, {"width": 1.0}, batch=200, seq=1, seed=0)
     assert all(len(v) <= 200 for v in probe.forward.values()) and probe.forward
+
+def _small_model(optimizer=ADAM):
+    graph = mlp(depth=1, biases=False)
+    derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return GraphModel(graph, derivation, parameterize(derivation, optimizer),
+                      Shape({"in": 8, "hidden": 16, "out": 4}, {"width": 1.0}, {}))
+
+
+def test_large_correlated_gradient_draw_keeps_rank_one():
+    from dataclasses import replace
+    from tensor_engine.step_constants import _gradient_draw
+    from tensor_engine.use_kernels import Uses, coherence
+    u = Uses(np.ones((1, 1)), 1.0)
+    law = _law(uses=5000, rows=4, cols=4)
+    law = replace(law, coherence=coherence(u, u, 5000, inputs=4))
+    a, x = _gradient_draw(law, np.random.default_rng(0))
+    gradient = a if x is None else a @ x.T
+    assert np.linalg.matrix_rank(gradient) == 1
+    from tensor_engine.calculus import Orthogonal
+    from tensor_engine.step_constants import gradient_spectrum, ns_iterate
+    _, frobenius = gradient_spectrum(law)
+    assert Orthogonal().first_step(law).gain / frobenius == pytest.approx(ns_iterate(5, 1.0))
+
+
+def test_op_scales_are_composed_in_forward_and_backward_constants():
+    model = _small_model()
+    original = step_constants(model, ADAM)
+    op = model.graph.ops[-1]
+    model.op_scale[(op, 0)] = 2.0
+    scaled_result = step_constants(model, ADAM)
+    assert scaled_result.forward[op.output.name][0].rms == pytest.approx(2 * original.forward[op.output.name][0].rms)
+    # The effective multiplier of the final weight includes its output scale.
+    assert scaled_result.params[(op.param.name, 0)].law.delta.rms > original.params[(op.param.name, 0)].law.delta.rms
+    # Holding the incoming logit gradient law fixed, the output Jacobian must
+    # contribute the square of the execution multiplier to unaligned energy.
+    before = original.params[(op.param.name, 0)]
+    after = scaled_result.params[(op.param.name, 0)]
+    assert after.jacobian_ms == pytest.approx(4 * before.jacobian_ms)
+    assert after.incoherent(original.classes) == pytest.approx(4 * before.incoherent(original.classes))
+
+
+def test_dense_input_default_is_gaussian_and_can_be_stated_explicitly():
+    from tensor_engine.step_constants import Stat
+    model = _small_model()
+    model.graph.tensors["x"].encoding = "dense"
+    default = step_constants(model, ADAM)
+    assert default.input_laws["x"].kurt == 3
+    assert default.input_laws["x"].abs == pytest.approx(math.sqrt(2 / math.pi))
+    specified = step_constants(model, ADAM, input_stats={"x": Stat(1, abs_mean=1, kurt=1)})
+    assert specified.input_laws["x"].kurt == 1
+    assert any(s.name == "dense input law" for s in specified.stated)
+
+
+def test_probe_group_constants_use_unprobed_theory():
+    from tensor_engine.assumptions import SpectralProbe
+    model = _small_model(MUON)
+    op = model.graph.ops[0]
+    probe = SpectralProbe(forward={(model.graph.ops[-1].inputs[0].name, 0): np.array([16.] + [0.] * 15)})
+    pure = step_constants(model, MUON, batch=8)
+    measured = step_constants(model, MUON, batch=8, probe=probe)
+    groups = {"first": ["W_in"], "head": ["W_out"]}
+    assert measured.group_constants(groups, "head") == pure.group_constants(groups, "head")
+    assert measured.gain({"W_out"}) != pytest.approx(pure.gain({"W_out"}))
+    assert measured.validation_probe
+
+
+def test_depth_tied_constants_raise_before_any_uses_are_dropped():
+    from tests.models import prenorm_mlp_stack
+    graph = prenorm_mlp_stack(gain=True)
+    graph.tie_depth("W_a", "W_b", "ln")
+    derivation = derive_for(graph, ADAM)
+    model = GraphModel(graph, derivation, parameterize(derivation, ADAM),
+                       Shape({"in": 4, "d_model": 4, "d_ff": 8, "out": 3},
+                             {"width": 1, "depth": 1}, {"stream": 3}))
+    with pytest.raises(NotImplementedError, match="aggregation"):
+        step_constants(model, ADAM)

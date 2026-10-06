@@ -166,7 +166,7 @@ class DataLaw:
     ``tokens``: the unigram law of the one-hot token inputs, i.i.d. over positions (None: uniform over the vocabulary).
     ``targets``: the law of the targets, drawn independently of the inputs (None: uniform, a *random target*: every use's
     cross-entropy gradient is independent of the others'); a skewed law gives every use the same mean gradient 1/V - pi, whose
-    shared part sums coherently across uses (the table of text laws against the random-target one: docs/drafts/T11.md).
+    shared part sums coherently across uses (the table of text laws against the random-target one: docs/findings_log.md).
     Both are independent of the inputs by assumption: a language model's next token depends on its context, which a unigram
     law does not see, so the measured text law is a bound on how much the target law can matter.
     ``transitions``: a Markov chain instead (row v: the law of the next token after v): a sequence starts from ``tokens``
@@ -233,22 +233,22 @@ class DataLaw:
 @dataclass(frozen=True)
 class SpectralProbe:
     """The eigenvalues of the second-moment matrix of a tensor's feature vectors over the uses of a batch, measured by a probe
-    (a structural input of the first-step constants of spectral transforms, like SOAP's spectral decay, todo P2.12): the
+    (a validation-only input to probe-conditioned first-step diagnostics, never to derived group constants): the
     activations' (``forward``) and the backward signals' (``backward``), by (tensor name, layer), in descending order, one per
     feature (the tensor's feature dims flattened) and measured at the shape they are used at. A spectral transform (Muon,
     Shampoo, SOAP) acts on the singular values of the gradient G = Delta X^T, which depend on the two covariances' spectra and
     not only their traces; the engine's default is flat spectra (independent coordinates), which over-estimates the response
-    of Muon by 10-35% on a GPT's hidden matrices (docs/drafts/T11.md). Not derivable from the graph."""
+    of Muon by 10-35% on a GPT's hidden matrices (docs/findings_log.md). Not derivable from the graph."""
     forward: dict = field(default_factory=dict, compare=False)
     backward: dict = field(default_factory=dict, compare=False)
 
 
 # The desiderata the solver enforces on top of stability ("scale <= 1"), by name (`Assumptions.desiderata`), in
-# priority order: where they cannot all hold (a forced violation) the earlier is violated least first. Stability
+# canonical serialization order. Enforcement is all-or-nothing: if the requested requirements cannot all hold,
+# the solver keeps its upstream-first stability solution and reports the unmet requirements. Stability
 # alone leaves rescaling gauges and the residual multiplier against the block's learning rates undetermined; these
 # two are what the solver's upstream-first order used to supply silently (docs/findings.md 2026-10-03 "Is the derived
-# parameterization unique?"). Maximal update comes first: muP accepts attention logits that vanish at init (uniform
-# attention) to keep every layer learning.
+# parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
 NONDEGENERATE = Stated(
@@ -323,9 +323,13 @@ class Assumptions:
         (``gradient_scale`` init). None (default): derived from the graph (`provenance.copy_common`); a tuple overrides it.
     desiderata: the requirements the solver enforces on top of stability, a subset of `DESIDERATA`: "nondegenerate"
         (a tensor read by a saturating op has init scale Theta(1)) and "non_lazy" (no computed tensor outside a
-        residual stream is lazy). They bind only where the stability rows alone leave a choice: a point they exclude
-        is not derived while one they allow exists, and where none exists (a forced laziness) the least violation
-        is derived. ``()`` is the pure upstream-first order (what `docs/findings.md` 2026-10-03 analysed).
+        residual stream is lazy). If the upstream-first solution violates a requirement, the solver attempts to
+        enforce all requested requirements together. If that attempt fails or its evaluated solution still violates
+        a requirement, it keeps the upstream-first solution and reports the unmet requirements; it does not minimize
+        violations or prioritize requirements. ``()`` is the pure upstream-first order
+        (what `docs/findings.md` 2026-10-03 analysed).
+        ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
+        the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
     init_coherent: output names of the growing contractions (a linear use summing over a growing side, or
         a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared

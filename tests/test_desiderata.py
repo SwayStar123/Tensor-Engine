@@ -83,13 +83,14 @@ def test_a_forced_laziness_is_derived_and_reported():
     d = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, init_independent_of=("depth",))
     off = derive_for(deep_transformer(branch_scale=Mono.of(depth="-1/2")), ADAM, OFF, init_independent_of=("depth",))
     assert d.issues == [] and _same_rules(d, off)
-    assert set(d.unmet()) == {"non_lazy"} and set(d.unmet()["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
+    assert "depth=1, width=1" in d.unmet()["coupled"]
+    assert set(d.unmet()) == {"non_lazy", "coupled"} and set(d.unmet()["non_lazy"]) >= {"W_q", "W_up", "act", "W_down", "attn"}
     assert d.unmet()["non_lazy"] == d.lazy()
 
 
 def test_a_forced_degeneracy_is_reported_not_hidden():
     """muP's attention logits vanish at init (the multiplier is 1/d): the nondegenerate desideratum cannot hold with
-    non-laziness, which has priority (`DESIDERATA` order), so it is reported, not enforced."""
+    non-laziness, so the joint enforcement fails and the unmet requirement is reported."""
     d = derive_for(transformer(), ADAM)
     assert d.lazy() == {} and set(d.unmet()) == {"nondegenerate"} and set(d.unmet()["nondegenerate"]) == {
         "scores0", "scores1"}

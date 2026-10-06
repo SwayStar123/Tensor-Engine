@@ -92,7 +92,7 @@ class Primitive:
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None
-    first_step_excluded: str = "not written yet"   # why the primitive has no `first_step` rule (the rule's absence is explained)
+    first_step_excluded: str | None = None   # why the primitive has no `first_step` rule
     sums_operands: bool = False             # adds its operands (possibly weighted): x + f(x) through it is a skip
     output_factor: bool = False             # its "factor" attr multiplies its whole output (a constant can fuse in)
     unit_constant: bool = False             # unit scaling divides its output by its predicted init RMS
