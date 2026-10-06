@@ -242,9 +242,10 @@ Statement review (what each says; what it does not):
   `sde.regime` / `TrainingScale.measured` read it
 - [x] weight decay equilibrium (2026-10-04, PR #3; `Proofs/SchedulesWd.lean`): `weight_decay_equilibrium_identity_holds` (the
   exact norm recursion of coupled decay with orthogonal constant-norm updates, its limit, the decay that places the
-  equilibrium at a given radius with its two-sided bound, and the sphere lr-rescaling identity) and
-  `weight_decay_equilibrium_scaling_holds`. Assumes ⟨W, u⟩ = 0 and constant |u| (stated in the claim). `Optimizer.weight_decay`
-  and `sde_weight_decay` read it
+  equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
+  limit reduction plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
+  assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
+  `U sqrt(K)` step size. `Optimizer.weight_decay` and `sde_weight_decay` read it
 - Round 6 candidates (T6; nothing new proved, no claim added or changed, `sde.py` untouched; all elementary, none started):
   - [ ] the exact finite-size noise cost of polynomial averaging: Σ_s w_{s,T}² = ((r+1)² / (2r+1)) / T up to the rising-factorial
     correction (builds on `polynomial_average_power_law`; r natural);

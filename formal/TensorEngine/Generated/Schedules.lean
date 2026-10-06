@@ -172,7 +172,7 @@ def gradient_noise_scale_scaling : Prop :=
     max 1 (N ^ ((1 : ℝ) * n + (-1 : ℝ) * b)) ≤ 1 + N ^ n / N ^ b ∧
     1 + N ^ n / N ^ b ≤ 2 * max 1 (N ^ ((1 : ℝ) * n + (-1 : ℝ) * b))
 
-/-- Principle: weight decay holds the weight at its own scale (equilibrium radius = init radius) instead of a fixed per-step decay lr * wd. ASSUMPTIONS (rotational equilibrium): the step is PyTorch-coupled, W_{t+1} = (1 - eta lambda) W_t - eta u_t, with the update direction orthogonal to the weight, <W_t, u_t> = 0 (exact for gradients of a scale-invariant weight, e.g. one followed by a norm; approximate for Adam / Muon directions and for weights that are not scale-invariant), and of constant norm |u_t| = U (Muon: exact for an exact full-rank polar; Adam: approximately). (a) EXACTLY, for 0 < eta lambda < 2: |W_t|^2 - r*^2 = (1 - eta lambda)^(2t) (|W_0|^2 - r*^2) with the equilibrium radius r*^2 = eta^2 U^2 / (1 - (1 - eta lambda)^2), and |W_t|^2 -> r*^2. (b) For a step eta U smaller than the radius r0 > 0, the decay lambda = (1 - sqrt(1 - x)) / eta, x = (eta U / r0)^2, makes the equilibrium radius exactly r0, and x / 2 <= eta lambda <= x: lambda is within a factor 2 of (step / radius)^2 / eta. (c) On a fixed-radius sphere (the step is retracted to radius r) coupled decay is a pure lr rescaling: retracting W - eta (u + lambda W) equals retracting W - eta / (1 - eta lambda) u, for 0 <= eta lambda < 1; so a sphere needs no weight decay, its radius replaces it. Exponent reading: wd = 2 ratio - lr, with ratio = step / radius (exponent mu - radius): step = the per-step change of the weight's entries (the derivation's mu), radius = the weight's entry scale (sigma; for a zero-init weight its grown scale, one update's, mu, so ratio = 1 and wd = -lr, the lr * wd invariant) and lr the gauge's (stored) learning rate. The ratio is the same for stored and effective weights, so wd is gauge-invariant given lr. On the batch / duration axes (radius fixed, step = the per-step injected noise sqrt(tau), so ratio = tau / 2) the same reading gives sde_weight_decay's wd = tau - lr. Where updates are smaller than the init (hidden matrices: mu < sigma), this decay is WEAKER than lr * wd = const by N^(2 (mu - sigma)): under the lr * wd invariant the equilibrium radius shrinks below the init scale by N^(mu - sigma).
+/-- Principle: weight decay holds the weight at its own scale (equilibrium radius = init radius) instead of a fixed per-step decay lr * wd. ASSUMPTIONS (rotational equilibrium): the step is PyTorch-coupled, W_{t+1} = (1 - eta lambda) W_t - eta u_t, where U is the PER-STEP norm |u_t|. Part (a) assumes <W_t, u_t> = 0 at every step (exact for a current gradient of a scale-invariant weight, but generally false after momentum makes u_t correlated with earlier updates already in W_t), and constant |u_t| = U (an idealisation for Adam and Muon). (a) EXACTLY, for 0 < eta lambda < 2: |W_t|^2 - r*^2 = (1 - eta lambda)^(2t) (|W_0|^2 - r*^2), r*^2 = eta^2 U^2 / (1 - (1 - eta lambda)^2), and |W_t|^2 -> r*^2. (b) For eta U < r0, lambda = (1 - sqrt(1 - x)) / eta, x = (eta U/r0)^2, makes the radius r0 and x/2 <= eta lambda <= x. (c) On a fixed-radius sphere, coupled decay is a pure lr rescaling: retract(W - eta (u + lambda W)) = retract(W - eta/(1-eta lambda) u). (d) CORRELATED STEPS: put a = 1-eta lambda, |a| < 1, <W_0,u_j> = 0, and <u_i,u_j> = U^2 rho_|i-j|, rho_0 = 1, |rho_d| <= 1. Then |W_t|^2 = a^(2t)|W_0|^2 + eta^2 U^2 sum_(p,q<t) a^(p+q) rho_|p-q|, tending to eta^2 U^2 K_a/(1-a^2), K_a = 1 + 2 sum_(d>=1) a^d rho_d. This holds in every real inner-product space; E = L^2(Omega) gives expectations for stationary steps independent of W_0. If rho_d = kappa r^d for d >= 1, 0 <= r < 1, then K_a = 1 + 2 kappa a r/(1-a r). Exponent reading: ratio = step/radius, where step = U sqrt(K), the long-run momentum-coherent size (the TUC norm for linear filters). At fixed beta K = Theta(1), so step has exponent mu and the rule's terms are UNCHANGED. On batch/duration axes 1-beta and eta wd scale like tau, hence K ~ 1/tau; the injected-noise sqrt(tau) is this long-run size. A literal per-step reading would spuriously add (1-beta)^(1/2) to the radius. Thus ratio = tau/2 and sde_weight_decay gives wd = tau-lr. The ratio is gauge-invariant. Where updates are smaller than init, decay is weaker by N^(2(mu-sigma)).
     Used by: calculus.Optimizer.weight_decay (coupled weight decay, wd = 2 ratio - lr, ratio = step / radius: the decay whose equilibrium weight norm is the weight's own scale, its init, or for a zero-initialised weight the grown scale = one update's; Assignment.weight_decay sets none on a sphere, where the radius replaces it).
     Read by (generated): calculus.Optimizer.weight_decay. -/
 def weight_decay_equilibrium_identity : Prop :=
@@ -188,10 +188,21 @@ def weight_decay_equilibrium_identity : Prop :=
     wd = (1 - Real.sqrt (1 - (η * U / r0) ^ 2)) / η →
     η ^ 2 * U ^ 2 / (1 - (1 - η * wd) ^ 2) = r0 ^ 2 ∧
     (η * U / r0) ^ 2 / 2 ≤ η * wd ∧ η * wd ≤ (η * U / r0) ^ 2 ∧ 0 < η * wd ∧ η * wd < 2) ∧
-  ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
+  (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E] (W u : E) (η wd r : ℝ),
     0 ≤ η * wd → η * wd < 1 →
     (r / ‖W - η • (u + wd • W)‖) • (W - η • (u + wd • W))
-      = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)
+      = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)) ∧
+  (∀ (a η U : ℝ) (W : ℕ → ℝ) (ρ : ℕ → ℝ),
+    Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) →
+    (∀ t, W t = a ^ (2 * t) * W 0 + η ^ 2 * U ^ 2 *
+      ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t, a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) →
+    Filter.Tendsto (fun t => ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
+        a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) Filter.atTop
+        (nhds ((1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2))) →
+    |a| < 1 → Filter.Tendsto W Filter.atTop
+      (nhds (η ^ 2 * U ^ 2 * (1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2)))) ∧
+  (∀ (a κ r : ℝ), |a * r| < 1 →
+    1 + 2 * ∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1)) = 1 + 2 * κ * a * r / (1 - a * r))
 
 /-- Exponent reading of `weight_decay_equilibrium_identity` (coefficients generated from the engine). -/
 def weight_decay_equilibrium_scaling : Prop :=

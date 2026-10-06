@@ -96,8 +96,44 @@ theorem part_c : ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E
   · simp [hn]
   · field_simp
 
+theorem part_d :
+    (∀ (a η U : ℝ) (W : ℕ → ℝ) (ρ : ℕ → ℝ),
+      Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) →
+      (∀ t, W t = a ^ (2 * t) * W 0 + η ^ 2 * U ^ 2 *
+        ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
+          a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) →
+      Tendsto (fun t => ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
+          a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) atTop
+          (𝓝 ((1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2))) →
+      |a| < 1 → Tendsto W atTop
+        (𝓝 (η ^ 2 * U ^ 2 * (1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2)))) ∧
+    (∀ (a κ r : ℝ), |a * r| < 1 →
+      1 + 2 * ∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1)) =
+        1 + 2 * κ * a * r / (1 - a * r)) := by
+  constructor
+  · intro a η U W ρ _ hW hsum ha
+    have hp : Tendsto (fun t : ℕ => a ^ (2 * t)) atTop (𝓝 0) := by
+      rw [show (fun t : ℕ => a ^ (2 * t)) = fun t => (a ^ 2) ^ t by funext t; rw [pow_mul]]
+      apply tendsto_pow_atTop_nhds_zero_of_abs_lt_one
+      rw [abs_pow]
+      nlinarith [abs_nonneg a]
+    have h := hp.mul_const (W 0) |>.add (hsum.const_mul (η ^ 2 * U ^ 2))
+    convert h.congr (fun t => (hW t).symm) using 1 <;> simp <;> ring
+  · intro a κ r har
+    have hgeom : HasSum (fun d : ℕ => (a * r) ^ d) (1 / (1 - a * r)) := by
+      simpa [one_div] using hasSum_geometric_of_norm_lt_one har
+    have hterms : (∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1))) =
+        κ * a * r * ∑' d : ℕ, (a * r) ^ d := by
+      rw [← tsum_mul_left]
+      apply tsum_congr
+      intro d
+      rw [pow_succ a, pow_succ r, mul_pow]
+      ring
+    rw [hterms, hgeom.tsum_eq]
+    field_simp
+
 theorem identity : weight_decay_equilibrium_identity :=
-  ⟨part_a, part_b, part_c⟩
+  ⟨part_a, part_b, part_c, part_d⟩
 
 theorem scaling : weight_decay_equilibrium_scaling := by
   intro N q l hN
