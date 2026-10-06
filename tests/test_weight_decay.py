@@ -1,6 +1,6 @@
 """Weight decay from the equilibrium-radius principle (claim `weight_decay_equilibrium`, todo P2.16).
 
-Coupled decay W <- (1 - eta wd) W - eta u with u orthogonal to W of constant norm U settles at the radius
+Coupled decay W <- (1 - eta wd) W - eta u with a current, momentum-free u orthogonal to W of constant norm U settles at the radius
 r*^2 = eta^2 U^2 / (1 - (1 - eta wd)^2); choosing wd so that r* is the weight's scale gives the exponent rule
 wd = 2 step - lr - 2 radius. `parameterize(decay_radius=...)` reads it with the radius at the updates' scale
 ("update", the lr * wd invariant) or at the init scale ("init", the principle)."""
@@ -141,8 +141,10 @@ def test_weight_decay_comes_from_the_claim(monkeypatch):
 
 @pytest.mark.parametrize("e,p", list(itertools.product((1, 0, -1, F(1, 2)), (None, 1, 2))))
 def test_sde_weight_decay_is_the_same_principle(e, p):
-    """On the batch / duration axes (radius fixed, per-step noise sqrt(tau)) the equilibrium reading gives the SDE
-    rule's coupled decay wd = tau - lr: one principle on every axis."""
+    """For updates linear in momentum given their normaliser, long-run noise is sqrt(tau), giving wd = tau - lr.
+
+    This algebraic check does not cover Muon/normalised momentum, whose post-filter normalisation violates that premise.
+    """
     s = schedule(scale=TrainingScale("noise"), update_power=e, eps_power=p)
     sigma = Mono.of(batch=F(-1, 2))
     tau = (s.lr + sigma - sigma * (1 - e)) * 2
@@ -207,7 +209,7 @@ def test_sphere_decay_is_an_lr_rescaling():
 def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction, momentum):
     """The free-weight equilibrium includes correlations between shipped optimizer steps, not only their norms."""
     torch.manual_seed(1729)
-    eta, wd, size = 0.01, 0.1, 64
+    eta, wd, size = 0.01, 1.0, 64
     weight = torch.zeros(size, size, dtype=torch.float64, requires_grad=True)
     kwargs = {"betas": (momentum, 0.99)} if direction == "adam" else {"momentum": momentum}
     opt = EngineOptimizer([{"params": [weight], "lr": eta, "weight_decay": wd,
@@ -222,22 +224,9 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
     d = torch.arange(1, 100000, dtype=torch.float64).numpy()
     K = 1 + 2 * float(((a ** d) * correlation(kappa * r ** d)).sum())
 
-    # Bring the filter to stationarity, estimate its step norm, then start the weight at the predicted radius.
-    pilot_steps = []
-    for _ in range(300):
-        old = weight.detach().clone()
-        weight.grad = torch.randn_like(weight)
-        opt.step()
-        update = (a * old - weight.detach()) / eta
-        pilot_steps.append(float(update.square().sum()))
-    target = eta ** 2 * (sum(pilot_steps[-100:]) / 100) * K / (1 - a ** 2)
-    with torch.no_grad():
-        weight.normal_()
-        weight.mul_(math.sqrt(target) / weight.norm())
-
     radii, steps = [], []
-    burn = max(200, round(5 / max(1 - momentum, 0.01)))
-    for t in range(burn + 300):
+    burn = max(1000, round(10 / (1 - momentum)))
+    for t in range(burn + 2000):
         old = weight.detach().clone()
         weight.grad = torch.randn_like(weight)
         opt.step()
@@ -249,6 +238,16 @@ def test_shipped_optimizer_momentum_inflates_weight_decay_equilibrium(direction,
     assert measured == pytest.approx(K, rel=0.03)
     if direction == "adam" and momentum == 0.9:
         assert measured > 10
+
+
+def test_adam_ema_correlation_closed_form():
+    """Adam's EMA filter has rho_d = beta1^d and the finite geometric expression for K_a."""
+    a, beta = 0.97, 0.9
+    kappa, r = lag_correlation(*momentum_filter(calculus.group_transform({"direction": "adam"}), (beta, 0.99)))
+    assert (kappa, r) == pytest.approx((1.0, beta))
+    closed = (1 + a * beta) / (1 - a * beta)
+    numeric = 1 + 2 * sum((a * beta) ** d for d in range(1, 10000))
+    assert closed == pytest.approx(numeric, rel=1e-14)
 
 
 # Expected flags are (input matrix, hidden matrix, vector, zero-init head).

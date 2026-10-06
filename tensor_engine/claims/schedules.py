@@ -317,16 +317,20 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
                "makes the radius r0 and x/2 <= eta lambda <= x. (c) On a fixed-radius sphere, coupled decay is a "
                "pure lr rescaling: retract(W - eta (u + lambda W)) = retract(W - eta/(1-eta lambda) u). "
                "(d) CORRELATED STEPS: put a = 1-eta lambda, |a| < 1, <W_0,u_j> = 0, and "
-               "<u_i,u_j> = U^2 rho_|i-j|, rho_0 = 1, |rho_d| <= 1. Then |W_t|^2 = "
+               "<u_i,u_j> = U^2 rho_|i-j|, rho_0 = 1, |rho_d| <= 1. (The separate rho_0 assumption is needed "
+               "when U = 0.) Then |W_t|^2 = "
                "a^(2t)|W_0|^2 + eta^2 U^2 sum_(p,q<t) a^(p+q) rho_|p-q|, tending to "
                "eta^2 U^2 K_a/(1-a^2), K_a = 1 + 2 sum_(d>=1) a^d rho_d. This holds in every real inner-product "
                "space; E = L^2(Omega) gives expectations for stationary steps independent of W_0. If "
                "rho_d = kappa r^d for d >= 1, 0 <= r < 1, then K_a = 1 + 2 kappa a r/(1-a r). "
                "Exponent reading: ratio = step/radius, where step = U sqrt(K), the long-run momentum-coherent size "
                "(the TUC norm for linear filters). At fixed beta K = Theta(1), so step has exponent mu and the rule's "
-               "terms are UNCHANGED. On batch/duration axes 1-beta and eta wd scale like tau, hence K ~ 1/tau; the "
-               "injected-noise sqrt(tau) is this long-run size. A literal per-step reading would spuriously add "
-               "(1-beta)^(1/2) to the radius. Thus ratio = tau/2 and sde_weight_decay gives wd = tau-lr. The ratio "
+               "terms are UNCHANGED. On batch/duration axes, transforms linear in the momentum buffer given their "
+               "normaliser (SGD and Adam, whose v uses raw gradients) have U sqrt(K) equal to the injected-noise "
+               "sqrt(tau), so ratio = tau/2 and sde_weight_decay gives wd = tau-lr. For transforms normalised after "
+               "momentum filtering (Muon / normalised momentum), U sqrt(K) ~ eta/sqrt(1-beta); when 1-beta ~ tau "
+               "this does not shrink with tau, so the SDE rules do not describe them (open). A literal per-step "
+               "reading of (b), with U the per-step norm, would instead make wd off by K. The ratio "
                "is gauge-invariant. Where updates are smaller than init, decay is weaker by N^(2(mu-sigma))."),
     terms=((("ratio", F(2)), ("lr", F(-1))),),
     lean_identity="""
@@ -346,14 +350,17 @@ WEIGHT_DECAY_EQUILIBRIUM = Claim(
   0 ≤ η * wd → η * wd < 1 →
   (r / ‖W - η • (u + wd • W)‖) • (W - η • (u + wd • W))
     = (r / ‖W - (η / (1 - η * wd)) • u‖) • (W - (η / (1 - η * wd)) • u)) ∧
-(∀ (a η U : ℝ) (W : ℕ → ℝ) (ρ : ℕ → ℝ),
-  Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) →
-  (∀ t, W t = a ^ (2 * t) * W 0 + η ^ 2 * U ^ 2 *
-    ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t, a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) →
-  Filter.Tendsto (fun t => ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
-      a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) Filter.atTop
-      (nhds ((1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2))) →
-  |a| < 1 → Filter.Tendsto W Filter.atTop
+(∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+    (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
+  (∀ t, W (t + 1) = a • W t - η • u t) →
+  (∀ j, inner ℝ (W 0) (u j) = 0) →
+  (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
+  ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
+  (∀ t, ‖W t‖ ^ 2 = a ^ (2 * t) * ‖W 0‖ ^ 2 + η ^ 2 * U ^ 2 *
+    ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
+      a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) ∧
+  Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) ∧
+  Filter.Tendsto (fun t => ‖W t‖ ^ 2) Filter.atTop
     (nhds (η ^ 2 * U ^ 2 * (1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2)))) ∧
 (∀ (a κ r : ℝ), |a * r| < 1 →
   1 + 2 * ∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1)) = 1 + 2 * κ * a * r / (1 - a * r))

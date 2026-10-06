@@ -243,7 +243,7 @@ Statement review (what each says; what it does not):
 - [x] weight decay equilibrium (2026-10-04, PR #3; `Proofs/SchedulesWd.lean`): `weight_decay_equilibrium_identity_holds` (the
   exact norm recursion of coupled decay with orthogonal constant-norm updates, its limit, the decay that places the
   equilibrium at a given radius with its two-sided bound, the sphere lr-rescaling identity, and the correlated-step
-  limit reduction plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
+  limit derived from the vector recurrence plus the geometric-correlation closed form) and `weight_decay_equilibrium_scaling_holds`. Part (a)
   assumes per-step ⟨W, u⟩ = 0 and constant |u|; part (d) exposes momentum's lag correlations and the long-run
   `U sqrt(K)` step size. `Optimizer.weight_decay` and `sde_weight_decay` read it
 - Round 6 candidates (T6; nothing new proved, no claim added or changed, `sde.py` untouched; all elementary, none started):

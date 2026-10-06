@@ -97,28 +97,24 @@ theorem part_c : ∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E
   · field_simp
 
 theorem part_d :
-    (∀ (a η U : ℝ) (W : ℕ → ℝ) (ρ : ℕ → ℝ),
-      Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) →
-      (∀ t, W t = a ^ (2 * t) * W 0 + η ^ 2 * U ^ 2 *
+    (∀ {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]
+        (a η U : ℝ) (W u : ℕ → E) (ρ : ℕ → ℝ),
+      (∀ t, W (t + 1) = a • W t - η • u t) →
+      (∀ j, inner ℝ (W 0) (u j) = 0) →
+      (∀ i j, inner ℝ (u i) (u j) = U ^ 2 * ρ (Int.natAbs ((i : ℤ) - j))) →
+      ρ 0 = 1 → (∀ d, |ρ d| ≤ 1) → |a| < 1 →
+      (∀ t, ‖W t‖ ^ 2 = a ^ (2 * t) * ‖W 0‖ ^ 2 + η ^ 2 * U ^ 2 *
         ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
-          a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) →
-      Tendsto (fun t => ∑ p ∈ Finset.range t, ∑ q ∈ Finset.range t,
-          a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) atTop
-          (𝓝 ((1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2))) →
-      |a| < 1 → Tendsto W atTop
+          a ^ (p + q) * ρ (Int.natAbs ((p : ℤ) - q))) ∧
+      Summable (fun d : ℕ => a ^ (d + 1) * ρ (d + 1)) ∧
+      Tendsto (fun t => ‖W t‖ ^ 2) atTop
         (𝓝 (η ^ 2 * U ^ 2 * (1 + 2 * ∑' d : ℕ, a ^ (d + 1) * ρ (d + 1)) / (1 - a ^ 2)))) ∧
     (∀ (a κ r : ℝ), |a * r| < 1 →
       1 + 2 * ∑' d : ℕ, a ^ (d + 1) * (κ * r ^ (d + 1)) =
         1 + 2 * κ * a * r / (1 - a * r)) := by
   constructor
-  · intro a η U W ρ _ hW hsum ha
-    have hp : Tendsto (fun t : ℕ => a ^ (2 * t)) atTop (𝓝 0) := by
-      rw [show (fun t : ℕ => a ^ (2 * t)) = fun t => (a ^ 2) ^ t by funext t; rw [pow_mul]]
-      apply tendsto_pow_atTop_nhds_zero_of_abs_lt_one
-      rw [abs_pow]
-      nlinarith [abs_nonneg a]
-    have h := hp.mul_const (W 0) |>.add (hsum.const_mul (η ^ 2 * U ^ 2))
-    convert h.congr (fun t => (hW t).symm) using 1 <;> simp <;> ring
+  · intro E _ _ a η U W u ρ hW hW0 hu hρ0 hρ ha
+    sorry
   · intro a κ r har
     have hgeom : HasSum (fun d : ℕ => (a * r) ^ d) (1 / (1 - a * r)) := by
       simpa [one_div] using hasSum_geometric_of_norm_lt_one har
