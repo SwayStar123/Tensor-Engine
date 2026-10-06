@@ -121,6 +121,11 @@ class Dropout(Primitive):
         return torch_ops.dropout(xs[0], rate(op, ctx), per_example=op.attrs["per"] == "example")
 
     def predict(self, op, xs, ctx):
+        if op.inputs[0] in ctx.notes:
+            if ctx.training:
+                raise NotImplementedError("prediction of dropout on attention probabilities: dropped softmax weights "
+                                          "are not supported by the attention moment rules")
+            ctx.notes[op.output] = ctx.notes[op.inputs[0]]
         x, rho = xs[0]
         if not ctx.training:
             return x, rho

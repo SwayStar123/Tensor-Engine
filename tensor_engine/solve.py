@@ -79,13 +79,18 @@ NO_CHANGE = {c: None for c in CHANNELS}
 class Infeasible(DerivationError):
     """No point satisfies the rows (with the pins)."""
 
+    def __init__(self, reason: str, axis=None):
+        super().__init__(reason if axis is None else f"[{axis}] {reason}")
+        self.reason = reason
+
 
 class Unbounded(DerivationError):
     """A maximised objective has no upper bound over the rows: it does not affect any constrained tensor. ``ray``: the
     variables a direction of unbounded increase moves."""
 
-    def __init__(self, message: str, ray: frozenset = frozenset()):
-        super().__init__(message)
+    def __init__(self, reason: str, ray: frozenset = frozenset(), axis=None):
+        super().__init__(reason if axis is None else f"[{axis}] {reason}")
+        self.reason = reason
         self.ray = ray
 
 
@@ -552,10 +557,10 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
         previous = i
         status = _run(model)
         if status == highspy.HighsModelStatus.kUnbounded:
-            raise Unbounded(f"[{axis}] {v} is unbounded: it does not affect any constrained tensor",
-                            _ray(model, variables))
+            raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
+                            _ray(model, variables), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
-            raise Infeasible(f"[{axis}] no stable parameterization exists: {model.modelStatusToString(status)}")
+            raise Infeasible(f"no stable parameterization exists: {model.modelStatusToString(status)}", axis=axis)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
         if point is not None:
@@ -983,11 +988,7 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
                 else:
                     fallback = "enforced solution still violates the requested desiderata"
             except DerivationError as error:
-                fallback = str(error)
-                # _solve_axis prefixes its errors with the axis or raw ray repr;
-                # the report already names the ray in a readable dictionary key.
-                if fallback.startswith("[") and "] " in fallback:
-                    fallback = fallback.split("] ", 1)[1]
+                fallback = getattr(error, "reason", str(error))
             if fallback is not None and unmet is not None:
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))
                 unmet[ray] = f"order solution kept: {fallback}"

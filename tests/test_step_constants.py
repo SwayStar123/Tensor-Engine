@@ -480,4 +480,16 @@ def test_input_reports_identify_supplied_correlations():
     assert any("rho=1" in s.statement and "rho_across=0.25" in s.statement for s in b.stated)
     u = Uses(np.array([[1., 0.5], [0.5, 1.]]), 0.1)
     c = step_constants(model, ADAM, batch=2, seq_len=2, input_stats={"x": Stat(1, uses=u)})
-    assert any("within=[[1.0, 0.5], [0.5, 1.0]]" in s.statement and "across=0.1" in s.statement for s in c.stated)
+    assert c.stated != a.stated
+    from dataclasses import replace
+    for size in (40, 256):
+        within = np.eye(size)
+        spread = np.zeros((size, size))
+        baseline = replace(c, input_laws={"x": Stat(1, uses=Uses(within, 0.1, spread))})
+        correlation = within + 0.25 * (1 - within)
+        changed_spread = spread.copy()
+        changed_spread[size // 2, size // 2] = 1
+        reports = [replace(baseline, input_laws={"x": Stat(1, uses=Uses(w, 0.1, v))}).stated
+                   for w, v in ((within, spread), (correlation, spread), (within, changed_spread))]
+        assert len(set(reports)) == 3
+        assert all(len(statement.statement) < 500 for report in reports for statement in report)

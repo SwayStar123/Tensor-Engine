@@ -794,13 +794,23 @@ class StepConstants:
     @property
     def stated(self) -> tuple[Stated, ...]:
         """The structural inputs the constants were computed under (the data's laws)."""
+        def summary(value, correlation=False):
+            if value is None or np.ndim(value) == 0:
+                return str(value)
+            array = np.asarray(value)
+            entries = array[~np.eye(array.shape[0], dtype=bool)] if correlation else array.ravel()
+            if not entries.size:
+                return f"shape={array.shape}, off-diagonal empty"
+            return (f"shape={array.shape}, mean={entries.mean():.6f}, "
+                    f"min={entries.min():.6f}, max={entries.max():.6f}")
+
         def input_statement(name, law):
             source = ("overridden moments" if name in self.overridden_inputs else
                       "independent zero-mean Gaussian coordinates")
             across = law.rho if law.rho_across is None else law.rho_across
             correlations = (f"rho={law.rho:g}, rho_across={across:g}" if law.uses is None else
-                            f"within={law.uses.within.tolist()}, across={law.uses.across:g}, "
-                            f"spread_within={law.uses.spread_within}, spread_across={law.uses.spread_across:g}")
+                            f"within={summary(law.uses.within, correlation=True)}, across={law.uses.across:g}, "
+                            f"spread_within={summary(law.uses.spread_within)}, spread_across={law.uses.spread_across:g}")
             return Stated("dense input law" if name not in self.overridden_inputs else "input law override",
                           f"{name}: {source}; RMS {law.rms:g}, mean absolute {law.abs:g}, kurtosis {law.kurt:g}; {correlations}")
         inputs = tuple(input_statement(name, law) for name, law in self.input_laws.items())

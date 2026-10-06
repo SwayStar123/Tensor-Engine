@@ -169,9 +169,13 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
     variable = Var("mu", "weight")
     unmet = {}
 
+    real_solver = solve._solve_axis
+
     def axis_solver(rows, variables, order, axis, pinned, desiderata=()):
         if desiderata and infeasible:
-            raise solve.Infeasible(f"[{axis}] no stable parameterization exists: conflicting requirements")
+            impossible = [(Affine(Mono(), ((variable, F(1)),)), "upper"),
+                          (Affine(Mono.of(width=1), ((variable, F(-1)),)), "lower")]
+            return real_solver(impossible, variables, order, axis, pinned)
         return {variable: Fraction(0)}
 
     monkeypatch.setattr(solve, "_solve_axis", axis_solver)
@@ -179,7 +183,7 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
                      {variable: {}}, lambda w: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: True, unmet=unmet)
     assert set(unmet) == {"depth=1, width=1"}
-    assert ("conflicting requirements" if infeasible else "still violates") in unmet["depth=1, width=1"]
+    assert ("no stable parameterization exists: Infeasible" if infeasible else "still violates") in unmet["depth=1, width=1"]
     assert "Fraction(" not in unmet["depth=1, width=1"]
     assert "{'" not in unmet["depth=1, width=1"]
 
