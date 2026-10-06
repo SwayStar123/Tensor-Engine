@@ -16,11 +16,20 @@ def test_complete_d_p_schedule_factors():
         assert got == claimed, f"{quantity}: engine {got}, paper {claimed}"
 
 
-def test_malladi_rules_at_fixed_data():
+def test_prior_sgd_linear_rule_at_fixed_data():
     at_fixed_data = lambda m: Mono.from_dict({"batch": m.get("batch")})  # noqa: E731
-    assert at_fixed_data(schedule(False).lr) == Mono.of(batch=1)         # SGD: linear scaling
-    assert at_fixed_data(schedule(True).lr) == Mono.of(batch="1/2")      # Adam: square-root scaling
-    assert schedule(True).weight_decay_decoupled == schedule(True).lr * 2   # AdamLH: m_lambda = m_eta^2
+    # Jastrzebski et al. (2017): SGD linear scaling.
+    assert at_fixed_data(schedule(False).lr) == Mono.of(batch=1)
+
+
+def test_malladi_adam_square_root_rule_at_fixed_data():
+    at_fixed_data = lambda m: Mono.from_dict({"batch": m.get("batch")})  # noqa: E731
+    assert at_fixed_data(schedule(True).lr) == Mono.of(batch="1/2")
+
+
+def test_complete_d_p_adamlh_weight_decay_rule():
+    # Complete(d)P: decoupled AdamLH weight decay has m_lambda = m_eta^2.
+    assert schedule(True).weight_decay_decoupled == schedule(True).lr * 2
 
 
 def test_signal_regime_has_no_batch_benefit():

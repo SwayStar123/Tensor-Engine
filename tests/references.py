@@ -71,7 +71,9 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
 )
 
 # Complete(d)P Table 1, batch-size (m_B) and token (m_D) factors, applied to every AdamW group.
-# Malladi et al. (2022): SGD linear rule, Adam square-root rule (fixed data); AdamLH wd ~ m_eta^2.
+# SGD's linear rule is due to Jastrzebski et al. (2017).
+# Malladi et al. (2022) give Adam's square-root rule at fixed data; Complete(d)P gives AdamLH
+# weight decay m_lambda = m_eta^2.
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
     "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),

@@ -13,13 +13,16 @@ timescale fixed in SDE time:
   * weight decay (PyTorch-coupled, step -eta*lambda*theta): decay per unit SDE time fixed;
   * momentum / second-moment EMAs: horizon 1/(1-beta) steps spans a fixed SDE time;
   * Adam epsilon: fixed ratio to sqrt(v), which tracks the per-step gradient noise.
-At fixed D this is full SDE invariance (Malladi et al.); for growing D at fixed B the drift
-(signal) horizon grows while the noise horizon stays fixed (Complete(d)P's iso-horizon rule).
+At fixed D, Malladi et al.'s SDE invariance covers the learning rate, epsilon, betas and
+steps. The weight-decay clause is the engine's extension (decay per unit SDE time), matching
+Complete(d)P's rule. For growing D at fixed B the drift (signal) horizon grows while the noise
+horizon stays fixed (Complete(d)P's iso-horizon rule).
 
 In the signal-dominated regime the noise constraint no longer binds and the learning rate
-sits at its curvature stability limit, which does not depend on B: larger batches then stop
-reducing the number of steps needed. That limit is outside this model, so the regime is an
-input: stated (`TrainingScale("noise" | "signal")`), or derived from a measured gradient noise
+is set by curvature, not by B: it is bounded by the stability limit 2/lambda_max, with the
+optimum potentially below that limit. Larger batches then stop reducing the number of steps
+needed. The curvature-controlled rate is outside this model, so the regime is an input: stated
+(`TrainingScale("noise" | "signal")`), or derived from a measured gradient noise
 scale B_noise (`regime`, `TrainingScale.measured`). The boundary is McCandlish et al.'s
 quadratic-model result (claim `gradient_noise_scale`): for SGD on a local quadratic the best
 step is eps_max / (1 + B_noise / B), so the noise regime (eps* ~ B, this module's SGD rule at
