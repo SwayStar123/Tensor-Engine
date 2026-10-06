@@ -279,9 +279,16 @@ standard modern-transformer parameterizations. So:
   here when validation contradicts or refines the theory.
 - `references/` (gitignored) — shallow clones of reference implementations (nanoGPT-mup
   CompleteP branch, ArchScale/HyperP, mup, prodigy, schedule_free, unit-scaling, ngpt, modula).
+- `docs/papers/*.md` — source-anchored references for 56 papers (index: `docs/papers/index.md`): every formula,
+  rule table, assumption and theorem as the paper states it, anchored to `file:line` in its arXiv TeX
+  (`references/papers/`, gitignored, pinned in `docs/papers/sources.txt`); paper errors (9a) and where our files
+  disagree (9b) are kept separate. **Check every rule you attribute to a paper against its file here before stating
+  or using it**, and never state a paper's rule from memory: agents have hallucinated these (e.g. a depth factor on
+  CompleteP's α = 1 Adam LR, which its Table 1 does not have). A paper without a file here: read its TeX first.
 - `docs/research/*.md` — dense technical notes (exact formulas, tables, engine
   requirements, validation targets, critiques) for each paper. Read the relevant note
   before implementing a primitive/optimizer rule. Items marked "verify against code" or
-  "my analysis" were not confirmed from the paper text.
+  "my analysis" were not confirmed from the paper text. These are interpretations: where a note and
+  `docs/papers/` disagree, the paper file wins (its 9b section lists known disagreements).
 - Source PDFs: `D:\MyStuff\Study\Papers\mup\`, `D:\MyStuff\Study\Papers\optimizer\`,
   and `D:\MyStuff\Study\Papers\nGPT ...pdf`.

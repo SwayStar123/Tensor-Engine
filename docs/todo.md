@@ -449,6 +449,48 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   examined; the separable case rho = 0 agrees with the 1-D rule to 1e-14 up to r = 30 and to 1e-7 at r = 100. Same fix
   as for `gaussian_mean` / `act_rms` (done 2026-10-03, T4, `docs/done.md`): panels at the feature scale.
 
+11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
+    comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
+    1. **Reverse audit (not yet done).** The build checked each paper against our notes, `tests/references.py` and
+       the engine lines its worker found; it did not audit the codebase. Go the other way: every paper-attributed
+       rule, constant or claim in `tensor_engine/` (code, `claims/` statements and `used_by`), `tests/`,
+       `formal/` comments, `docs/research/`, `docs/findings*.md`, `docs/formalization.md`, `docs/todo.md` and
+       CLAUDE.md, checked against `docs/papers/`. Papers cited without a reference file (e.g. the frontier notes'
+       sources, McCandlish's noise scale, nanoGPT-mup code) get one or an explicit "not checked".
+    2. **Notes the references contradict** (each 9b gives file:line). `docs/research/completep.md` (written from v2:
+       emb/unemb ε, λ = Θ(1) misread, "PyTorch coupled"), `complete_mue.md` (v1; router as a hidden layer; expert ε
+       "not discussed"), `preconditioned_transfer.md` (v1; AdaMuon ε has no 1/L; "Shampoo 1.3×"), `prodigy.md`
+       (claims not in the TeX; "half-life"), `scion_lmo.md:212` (Prodigy's D is one global scalar),
+       `complete_d_p.md:105` and `lr_large_scale.md:25` (Bjorck: no fit is 0.5; 0.32 for ≥ 760M),
+       `findings_log.md:2297` (LoRA+ ratio n: exponent level, mup gauge only), `findings_log.md:4098, 4257`
+       (schedule-free's running-max weighting is the code's, not the paper's), `mup_tp4.md:126` (widths not in the
+       TeX). Fix each or mark it as interpretation.
+    3. **Gain learning rate.** Lingle (`docs/papers/mup_lr_empirical.md` 9b) finds a width-independent RMSNorm gain
+       lr does not transfer; `tests/references.py:57-59` and CompleteP's table record it width-independent, and
+       Lingle's ε = 1e-9 is inactive, so ε does not explain it. Settle it in theory (what the gain's update does to
+       the output at growing width), then a transfer sweep on the gain lr alone.
+    4. **Router rule.** μP-for-MoE scales the router as an output weight, Complete-μE as a hidden layer; MSSP's
+       Regime I μP column agrees with the former (`docs/papers/moe_mss.md` 9b). The engine must derive which from
+       the graph (the router's output dimension is the expert count, not width); add a router to the test models
+       and record the derivation against both papers.
+    5. **Stated assumptions from Tensor Programs.** TP III: √fan_in (CLT) scaling of Wx needs the Ż term to vanish
+       (E ∂Z^x/∂Ẑ^{Wᵀy} = 0), and the gradient independence the backward rules use is proved only under the Simple
+       GIA Check (`docs/papers/tp3.md` 9b). Name both in `assumptions.py` / `Derivation.stated` where the rules use
+       them.
+    6. **Adam feature learning (formalization).** TP IVb's Thm 3.1.3 rests on Lemma 3.1.5, false as stated and used
+       on non-jointly-Gaussian variables, and on Assumption 2.8.2, which gelu fails (`docs/papers/tp4b.md` 9a). A
+       Lean proof that Adam under μP learns features cannot cite it: it needs its own positivity argument and an
+       activation class stated as "φ' ≠ 0 on a set of positive measure" (covers gelu, silu, relu). The same
+       hypothesis would let `Training.featureChange_limit_pos` (now φ' never zero) cover gelu and relu.
+    7. **Depth leads.** The hybrid Transformer-SSM paper finds one lr optimum across depths 4-32 with no depth scaling
+       (coarse grid, 2k steps; `docs/papers/hybrid_ssm_transfer.md` 9b), against CompleteP's drifting μP optima;
+       Hayou-Yang's Theorem 1 is false as written (`docs/papers/commutative_width_depth.md` 9a), so cite only its
+       index-⌊tL⌋ form.
+    In separate sessions (2026-10-06), listed here so they are not lost: the weight-decay equilibrium claim's
+    per-step orthogonality under momentum (`docs/papers/rotational_equilibrium.md` 9b); Malladi-attributed rules in
+    `tests/references.py:74` / `tests/test_batch_duration.py`, CLAUDE.md's ε ∝ √(D/B), and Power Lines' fitted
+    τ_opt ∝ TPP^-0.527 against the engine's constant τ (`docs/papers/adaptive_sde.md`, `power_lines.md` 9b).
+
 ## P1 — the lr-free recipe
 
 7. **Duration exponent gamma** (findings: theory + hardened eval; T6 2026-10-03).
