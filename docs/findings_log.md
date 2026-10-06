@@ -7,9 +7,8 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 
 About 43 h of GPU queue (2026-10-04 to 10-06; the GPU was shared with other load at times, which affects wall time
 only). 3 seeds unless stated. Experiment scripts: `experiments/anytime_level*.py`, `frontier_transfer*.py`,
-`frontier_mhc_depth.py`, `lora_gap.py`, `gpt_long.py`, `noise_probe.py`; raw outputs in `results/` (gitignored). A
-separate review checked the numbers against the raw outputs and corrected the draft's wording; the statements below
-are the reviewed ones.
+`frontier_mhc_depth.py`, `lora_gap.py`, `gpt_long.py`, `noise_probe.py`; raw outputs in `results/` (gitignored). Every
+statement below was checked against the raw outputs by a separate review.
 
 **1. Anytime schedule against per-length tuned cosine (T6's P1-P4; d_model 128, 16 arms, checkpoints 1k-16k).**
 The arms override only the post-switch decay exponent α and level; the shipped detector fired at t0 = 160 in every
@@ -19,7 +18,8 @@ seed. Cosine baselines are tuned per seed and length and bracketed.
 - No constant level fixes it at α ½ (best level 1.4 from 8k; gap still +0.003 → +0.014) or α ⅓ (best 0.7; +0.006 →
   +0.021).
 - A faster decay from a higher level helps: the region α ⅔-0.8, level 2-2.8 is paired-better than shipped at 2k-16k
-  in 3 of 3 seeds (by 0.0005-0.012; worse at 1k by 0.004-0.007), about 0.010 better at 8k-16k. Its absolute gap to
+  in 3 of 3 seeds (by 0.0005-0.012; worse at 1k by 0.004-0.007): about 0.009 better at 8k and 0.006-0.009 at 16k, so it
+  closes about 70-75% of the shipped gap at 8k and 35-50% at 16k. Its absolute gap to
   tuned cosine is +0.002 ± 0.007 at 4k-8k (sd as large as the mean: one seed sits at +0.010). The arm set was widened
   adaptively while test gaps were visible and the reported r is chosen per (arm, seed, T) on validation, so this
   supports the region, not a specific optimal pair; the per-T gaps come from one run per arm (checkpoints), so they
@@ -27,7 +27,7 @@ seed. Cosine baselines are tuned per seed and length and bracketed.
 - T6: P1 (α ⅓ best at low levels) held; "the gap is T-independent with η0 scaled" failed; the level is a cause only in
   part, and in the wrong direction: the best schedules sit 1.4-2x above DoG's level, not below. P2 (best α at the DoG
   level): at level 1 the parabola vertex over 3 α falls 0.57 → 0.47 from 1k to 16k, consistent with the prediction
-  within ~0.05 (no uncertainty estimate); no other level brackets α. P3 (r drifts up only when α > γ): not confirmed;
+  within ~0.05 (3-seed bootstrap intervals, few distinct resamples); no other level brackets α. P3 (r drifts up only when α > γ): not confirmed;
   r typically moves 8 → 16 in most arms, including α ⅓. P4 (the last iterate's best α above the average's): held
   qualitatively, smaller than predicted late. The local γ read off the tuned-cosine peaks falls with T (≈0.67 at 1k-2k,
   0.17 at 4k-16k, half-octave grid), where T6 predicts it rises.
@@ -47,8 +47,8 @@ of it).**
   doubling (fit -0.77 from two widths; the width-64 optimum sits at the grid edge, so its regret +0.083 is a lower
   bound), consistent with the predicted -½ to -1 (RMS-matched Muon hidden matrices n^-½, readout-like and AdamW groups
   n^-1). The engine's rules drift -0.31 per doubling (3-point parabola, 1-octave grid; it was 0 at 300 steps), regret
-  +0.003: a small residual drift, not resolved from 0. The draft's "engine better at width 64" is not a valid
-  comparison (published under-tuned there).
+  +0.003: a small residual drift, not resolved from 0. A comparison of the two arms at width 64 is not valid
+  (published under-tuned there).
 - **Experts axis (4 / 8 / 16):** the best lr is 2^-6 at every N: consistent with no lr move (≤ ±0.3 octave).
 - **V4.1 and K3 (AttnRes), 300 steps, 3-point grids, several optima on grid edges:** the engine's drift is smaller than
   the published single lr's in every case (published about -1 octave per doubling; engine about -0.4 on V4.1 with
@@ -56,7 +56,8 @@ of it).**
 - **mHC along depth (L = 2-32, up to 300 steps), DeepSeek's constant gate:** in this replica (base_res = 0, so the
   Sinkhorn mixing starts near uniform; width 64, 4 experts) the mixing's own update does not grow ~L^½. The engine's
   reading of `hyper_stream_deviation` is an upper bound (`upper_only` in `claims/streammix.py`), and both arms measure
-  below it (engine -0.97 vs -½, published +0.02 vs +½): the bound is not attained, so the engine's L^-½ on the mixing
+  below it (deviation exponent about -1 for the engine against -½, about 0 for the published arm against +½, at step
+  300): the bound is not attained, so the engine's L^-½ on the mixing
   is safe but makes it lazy (mixing-to-branch exponent -0.67 vs 0). In absolute terms the mixing's update is ~1e-4 of
   the branch update. Why (contraction between blocks at near-uniform mixing) is a hypothesis: the identity-like run
   (base_res = 4 I, memory ~20 blocks, inside the L range) is inconclusive (+0.42 ± 0.29 at step 300, from the
@@ -1164,7 +1165,8 @@ choice at T <= 8000"; the asymptotic statement survives).
   keeps falling slowly and does not reach 1/3 within 32k; at x2 it is 0.62, 0.57, 0.54.
 - P3: the best r drifts upward with T when alpha > gamma (3 -> 8 over 64x at alpha = 2/3).
 - P4: the last iterate's best alpha is 0.15-0.3 above the average's (model at 1.5x: 1.0 / 1.0 / 1.0 / 0.75 / 0.75 against
-  0.75 / 0.67 / 0.67 / 0.5 / 0.5 at 1k-16k); `experiments/anytime_alpha.py` already prints the last-iterate loss.
+  0.75 / 0.67 / 0.67 / 0.5 / 0.5 at 1k-16k); `experiments/anytime_alpha.py` already prints the last-iterate loss. (Code removed in 0bf4d6d, superseded by
+  `anytime_level.py`; restore with `git show 0bf4d6d^:experiments/anytime_alpha.py`.)
 - P5: a theory-derived level. In the model e*^(p + nu) is fixed by the ratio of the bias constant (the distance
   scale X^2, which DoG's displacement estimates) to the noise constant (sigma^2, measurable from the gradient noise).
   Not implemented; it would turn the level from a free scalar into a function of two quantities the optimizer
@@ -3012,7 +3014,8 @@ bounded loss ratio to per-T tuning only if its decay exponent alpha equals gamma
 exponent of the tuned peak lr. Estimated gamma ~ 0.36 from three half-octave tuned peaks. Prediction:
 alpha = 1/3 flat; alpha = 1/2 drifting.
 
-**Test** (`experiments/anytime_alpha.py`, d_model 128, seed 0, best r per cell, test loss):
+**Test** (`experiments/anytime_alpha.py`, d_model 128, seed 0, best r per cell, test loss; code removed in 0bf4d6d,
+restore with `git show 0bf4d6d^:experiments/anytime_alpha.py`):
 
 | alpha | T = 1000 | 2000 | 4000 | 8000 |
 |---|---:|---:|---:|---:|
@@ -4402,7 +4405,8 @@ TinyStories bytes, 1M tokens, Adam, batches 8-64 sequences of 128, base lr grid 
   0.008 — no growth with B — and at B = 8 the loss was much better (1.955 vs 2.170): scaling
   1 - beta down to ~0.0125 at small batch hurt.
 
-**Noise scale** (`experiments/noise_scale.py`, McCandlish two-batch estimator): B_noise ~ 10-30
+**Noise scale** (`experiments/noise_scale.py`, McCandlish two-batch estimator; code removed in 0bf4d6d, superseded by
+`tensor_engine.probes`; restore with `git show 0bf4d6d^:experiments/noise_scale.py`): B_noise ~ 10-30
 sequences (1.2k-4k tokens) over the first 800 steps. The sweep straddles it: B = 8 near/below,
 32-64 well above (signal-dominated), where the engine's own "signal" regime says no batch
 scaling of lr or momentum — consistent with the baseline doing well. So the result does not

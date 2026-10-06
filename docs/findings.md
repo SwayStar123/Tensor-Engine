@@ -68,8 +68,8 @@ before they are relied on.
   - Most of the win over Prodigy comes from the HyperP geometry: tuned HyperP beats tuned AdamW by 0.2-0.3.
   - Against per-length tuned cosine (d_model 128, 3 seeds), the shipped schedule's gap grows with length: -0.001 at 1k
     to +0.017 at 16k (mean; monotone in 2 of 3 seeds). No constant post-switch level fixes it at α ½ or ⅓. A faster
-    decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (~0.010 at
-    8k-16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
+    decay from a higher level (α ⅔-0.8, level 2-2.8) is paired-better than shipped at 2k-16k in 3 of 3 seeds (~0.009 at 8k, 0.006-0.009 at
+    16k); its absolute gap to tuned cosine is within seed sd at 4k-8k (2026-10-06).
 - **LR transfer** (3 seeds):
   - μP and HyperP transfer along width on ViT (μP drift +0.01 octaves per doubling);
   - along depth, HyperP drifts least (≤ 0.04 regret, blocks 2-16);
@@ -83,8 +83,8 @@ before they are relied on.
   - The engine's A init n^-1 is maximal in the limit (cloud task T5).
   - The lr-free gap (+0.21) is caused neither by the frozen base nor by A's init.
   - On the sphere, A's radius is a gauge for B's lr (exact symmetry, verified), and the sphere executor is not the
-    cause (A off the sphere matches μP). The gap is the O(1) radius / B-lr constant: radius x8 recovers μP at width
-    256 (2026-10-06).
+    cause (A off the sphere matches μP). At width 256 the gap is the O(1) radius / B-lr constant: radius x8 recovers
+    μP (2026-10-06; width 1024 untuned, the factor's width dependence open).
 - **Dropout:** a constant rate is maximal, and its effect fades in μP logits and in α = 1 streams.
 
 **Likely, not established** (single seed and/or pre-fix):
@@ -188,7 +188,7 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 - [Anytime decay exponent: the noisy-quadratic prediction (alpha = gamma ~ 1/3) is falsified](findings_log.md#2026-10-01--anytime-decay-exponent-the-noisy-quadratic-prediction-alpha--gamma--13-is-falsified)
 - [Hardening: conformance tests, fixes they found, an honest confinement detector, Lean proofs](findings_log.md#2026-10-01--hardening-conformance-tests-fixes-they-found-an-honest-confinement-detector-lean-proofs)
 - [Audit: mistakes in the theory and confounds in recent findings](findings_log.md#2026-10-01--audit-mistakes-in-the-theory-and-confounds-in-recent-findings)
-- [Duration-free lr-free training matches cosine tuned for each length](findings_log.md#2026-10-01--duration-free-lr-free-training-matches-cosine-tuned-for-each-length)
+- [Duration-free lr-free training matches cosine tuned for each length](findings_log.md#2026-10-01--duration-free-lr-free-training-matches-cosine-tuned-for-each-length) (refined 2026-10-06: the gap grows with length)
 - [Confinement schedule: lr-free and anytime, beats the curvature recipe; its clock is not tau_r (superseded: see "2026-10-03 — The confinement detector's schedule, derived")](findings_log.md#2026-10-01--confinement-schedule-lr-free-and-anytime-beats-the-curvature-recipe-its-clock-is-not-tau_r-superseded-see-2026-10-03--the-confinement-detectors-schedule-derived) *(superseded)*
 - [Angular rate: no drift signal, but a precise confinement signal (superseded: see "2026-10-02 — The confinement detector's null, derived exactly")](findings_log.md#2026-10-01--angular-rate-no-drift-signal-but-a-precise-confinement-signal-superseded-see-2026-10-02--the-confinement-detectors-null-derived-exactly) *(superseded)*
 - [SOAP's drift explained by a measured spread; the derived rule transfers](findings_log.md#2026-10-01--soaps-drift-explained-by-a-measured-spread-the-derived-rule-transfers)

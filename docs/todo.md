@@ -117,9 +117,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      (c) the TP limit with a zero limit gradient cannot see sign amplification: model it (a gradient with a noise term
      of size n^-1/2 through the Adam nonlinearity) or declare it.
 6. **Cross-architecture validation** (first pass done, `docs/done.md`; the project's end goal). Open:
-   - LoRA: anytime trails tuned SP by ~0.21 and the sphere geometry hurts; not the frozen base, and not A's init
-     (2026-10-03, T5: the engine's n^-1 is the largest init that is stable in a stack, and its first-step shortfall
-     closes within ~10 steps). The cause is open;
+   - LoRA: anytime trails tuned SP by ~0.21; not the frozen base, and not A's init (2026-10-03, T5). Cause found at
+     width 256 (2026-10-06): A's sphere radius, a gauge for B's lr (radius x8 recovers μP; lr-free B x8 + level x2:
+     +0.031). Open: the width dependence (1024 untuned) and a derivation of the constant (P2.17a);
    - HyperP's small systematic negative lr drift on every vision task (-0.18 to -0.28 octaves per doubling, width
      and depth; findings 2026-10-03);
    - the frontier replicas (P2.17a) and larger / longer runs (P2.17b).
@@ -349,7 +349,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       0.3-1.9 below the bound);
     - single-pass mHC (a read with the previous sublayer's coefficients, across a block boundary);
     - `frontend.multiplier` along depth axes;
-    - measure the predicted L^1/2 growth of the mixing's updates under DeepSeek's constant alpha_res.
+    - ~~measure the predicted L^1/2 growth of the mixing's updates under DeepSeek's constant alpha_res~~ (measured
+      2026-10-06: the upper bound is not attained at base_res = 0; follow-ups in P2.17a).
   - **Open, delta rule:**
     - mixers report diluted transpose-reuse coherence to downstream weights. A readout after a read along the head
       dim is measured n^-0.6 against Θ(1);
@@ -404,8 +405,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    - **GPU results (2026-10-06, findings):** the shipped gap grows to +0.017 at 16k; no constant level fixes it; the
      region α ⅔-0.8, level 2-2.8 is paired-better than shipped at 2k-16k (3/3 seeds) and the best levels sit 1.4-2x
      above DoG's (T6's direction is wrong). Next, before any default change: (a) 32k at d_model 128 and a second
-     width/depth at 2k-16k, 3 seeds, with neighbouring arms and a fixed r = 8 report; (b) an identity check that
-     (α ½, level 1) reproduces the shipped run; (c) a theory for the faster decay from a higher level (the model has
+     width/depth at 2k-16k, 3 seeds, with neighbouring arms and a fixed r = 8 report; (b) ~~an identity check that
+     (α ½, level 1) reproduces the shipped run~~ (done: `tests/test_experiment_helpers.py`); (c) a theory for the faster decay from a higher level (the model has
      the level's direction wrong and γ rising with T, measured falling).
    - New (T6) (items 1-2 run 2026-10-06, see above):
      1. GPU: level sweep (η0 × 0.5, 0.7, 1, 1.4) times α ∈ {1/3, 1/2}, T up to 32k (predictions P1, P2 in the findings
@@ -460,10 +461,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
          `TrainingScale.measured` derive the regime from a measured B_noise; `docs/done.md`). It covers SGD on a local
          quadratic; a metric-weighted B_noise for Adam is an unproved extension (item 2). The measurement itself (the
          two-micro-batch estimator above) is still the GPU item.
-      2. **Only if hypotheses 1-2 hold on GPU:** the per-transform version through the calculus. The lr-vs-B law
+      2. ~~**Only if hypotheses 1-2 hold on GPU:**~~ (dropped 2026-10-06) the per-transform version through the calculus. The lr-vs-B law
          for sign / Adam / Muon (scale-invariant updates, ~√B), stated with each transform's exponents, so a
          measured B_noise sets each optimizer's lr.
-      3. **Only if hypotheses 1-2 hold on GPU:** the confinement detector as a noise-scale test. In the
+      3. ~~**Only if hypotheses 1-2 hold on GPU:**~~ (dropped 2026-10-06) the confinement detector as a noise-scale test. In the
          noisy-quadratic model on the sphere, the detector's statistic crosses its null exactly when B_noise(t)/B
          crosses a stated threshold. That turns the detector into a proved rule about a measured quantity.
 10. Momentum and beta2 under the anytime rule (1 - beta ~ 1/t applies to optimizer EMAs too): test.
