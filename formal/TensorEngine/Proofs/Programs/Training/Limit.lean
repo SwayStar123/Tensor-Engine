@@ -11,6 +11,8 @@
    numbers over rows, no Gaussian conditioning), ℓ' continuous at 0. -/
 import TensorEngine.Proofs.Programs.Training.Step
 import TensorEngine.Proofs.Programs.Training.ParamLLN
+import TensorEngine.Proofs.ActLower.Gaussian
+import TensorEngine.Proofs.Gelu.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -235,10 +237,11 @@ theorem featureChange_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : �
   refine Finset.sum_congr rfl fun i _ => ?_
   ring
 
-/-- The feature-change limit is strictly positive when φ' never vanishes (tanh, sigmoid) and
-    η χ̊ ⟨ξ, ξ̄⟩ ≠ 0. -/
+/-- The feature-change limit is strictly positive when `φ'` is nonzero on a set of positive
+    pre-activation Gaussian measure and η χ̊ ⟨ξ, ξ̄⟩ ≠ 0.  This is the exact
+    nondegeneracy condition needed by the square integral; no pointwise nonvanishing is required. -/
 theorem featureChange_limit_pos {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M)
-    (hne : ∀ x, φ' x ≠ 0) {c : ℝ} (hc : c ≠ 0) (ξ : Fin d → ℝ) :
+    (ξ : Fin d → ℝ) (hne : 0 < (stdPi d) {u | φ' (hinit ξ u) ≠ 0}) {c : ℝ} (hc : c ≠ 0) :
     0 < c ^ 2 * ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d) := by
   refine mul_pos (by positivity) ?_
   have hint : Integrable (fun u => φ' (hinit ξ u) ^ 2) (stdPi d) := by
@@ -250,11 +253,29 @@ theorem featureChange_limit_pos {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurabl
     · rw [Real.norm_eq_abs, abs_pow]
       exact pow_le_pow_left₀ (abs_nonneg _) (hM _) 2
   rw [integral_pos_iff_support_of_nonneg (fun u => sq_nonneg _) hint]
-  have hs : Function.support (fun u => φ' (hinit ξ u) ^ 2) = Set.univ := by
+  have hs : Function.support (fun u => φ' (hinit ξ u) ^ 2) = {u | φ' (hinit ξ u) ≠ 0} := by
     ext u
-    simp [hne]
-  rw [hs, measure_univ]
-  exact one_pos
+    simp [Function.mem_support]
+  rwa [hs]
+
+/-- ReLU's derivative has a positive square moment at every nondegenerate centred Gaussian. -/
+theorem relu_deriv_gaussian_pos (v : NNReal) (hv : v ≠ 0) :
+    0 < ∫ z, (Ops.reluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) := by
+  rw [ActLower.gauss_reluVjp_sq v hv]
+  norm_num
+
+/-- SiLU's derivative has a uniformly positive square moment, including at a degenerate Gaussian. -/
+theorem silu_deriv_gaussian_pos (v : NNReal) :
+    0 < ∫ z, (Ops.siluVjp 1 z) ^ 2 ∂(gaussianReal 0 v) := by
+  have h := (ActLower.gauss_siluVjp_sq v).1
+  norm_num at h
+  linarith
+
+/-- Exact GELU's derivative has a uniformly positive square moment, including at a degenerate Gaussian. -/
+theorem gelu_deriv_gaussian_pos (v : NNReal) :
+    0 < ∫ z, (Gelu.geluD z) ^ 2 ∂(gaussianReal 0 v) := by
+  have h := (Gelu.gauss_geluVjp_sq v).1
+  simpa [Gelu.geluVjp_one] using lt_of_lt_of_le (by norm_num : (0 : ℝ) < 1 / 4) h
 
 /-- **Contrast: NTK scaling** (readout multiplier 1/√n, learning rate η for the input weights). With a
     bounded loss derivative (|ℓ'| ≤ B, e.g. logistic loss), ms(h̄' − h̄) → 0: no feature learning. -/
