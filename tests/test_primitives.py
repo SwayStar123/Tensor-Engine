@@ -2,7 +2,7 @@
 import pytest
 
 from tensor_engine import Assumptions, activations, primitives
-from tensor_engine.assumptions import STATED_DESIDERATA
+from tensor_engine.assumptions import SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
 from tensor_engine.primitives.base import Primitive
 
 from . import models as M
@@ -76,9 +76,44 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     from tensor_engine.primitives.softmax import SPREAD_ATTENTION
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
-    assert [x for x in derive_for(M.mlp(2), ADAM).stated if x not in STATED_DESIDERATA.values()] == []
+    linear = derive_for(M.mlp(2), ADAM).stated
+    assert VANISHING_Z_DOT in linear and SIMPLE_GIA_CHECK in linear
     assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
+
+
+def test_tensor_program_assumptions_follow_the_linear_readings_that_use_them():
+    from tensor_engine import ADAM, Graph, derive_for
+
+    def stated(kind):
+        g = Graph()
+        width, out = g.dim("width", width=1), g.dim("out")
+        if kind == "activation":
+            y = g.act(g.input("x", width, encoding="dense"), "relu", "y")
+        elif kind == "lookup":
+            y = g.linear(g.input("x", width), out, "W")
+        elif kind == "conv":
+            y = g.conv(g.input("x", width, encoding="dense"), out, g.dim("kernel"), "W")
+        else:
+            y = g.linear(g.input("x", width, encoding="dense"), out, "W", zero_init=kind == "zero")
+        g.loss(y)
+        return set(derive_for(g, ADAM).stated)
+
+    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK} <= stated("dense")
+    assert {VANISHING_Z_DOT, SIMPLE_GIA_CHECK} <= stated("conv")
+    assert VANISHING_Z_DOT not in stated("lookup") and SIMPLE_GIA_CHECK in stated("lookup")
+    assert VANISHING_Z_DOT not in stated("zero") and SIMPLE_GIA_CHECK not in stated("zero")
+    assert VANISHING_Z_DOT not in stated("activation") and SIMPLE_GIA_CHECK not in stated("activation")
+
+
+def test_coherent_tied_linear_use_does_not_report_the_clt_forward_assumption():
+    from tensor_engine import ADAM, derive_for
+    g = M.deep_transformer(tied=True)
+    derivation = derive_for(g, ADAM)
+    assert SIMPLE_GIA_CHECK in derivation.stated
+    assert VANISHING_Z_DOT in derivation.stated       # the graph's other dense layers use CLT forward
+    readout = next(op for op in g.ops if op.output.name == "unembed")
+    assert primitives.of(readout).stated(readout, derivation.assumptions) == (SIMPLE_GIA_CHECK,)
 
 
 def _stream_graph(normalized):

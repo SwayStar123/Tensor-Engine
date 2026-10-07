@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 
 from .. import provenance, rules
-from ..assumptions import POSITIONS_RANK, GradientScale, Structure
+from ..assumptions import POSITIONS_RANK, SIMPLE_GIA_CHECK, VANISHING_Z_DOT, GradientScale, Structure
 from ..claims import (LINEAR_BACKWARD_ALIGNED, LINEAR_BACKWARD_RANDOM, LINEAR_INIT_COHERENT, LINEAR_INIT_FORWARD,
                       LINEAR_LOOKUP, LINEAR_ZERO_INIT_GROWN, SPARSE_ALIGNED_SUM)
 from ..exponents import ONE, Mono, mono_max
@@ -37,6 +37,14 @@ class Linear(Primitive):
               "LINEAR_BACKWARD_RANDOM", "LINEAR_BACKWARD_ALIGNED", "SPARSE_ALIGNED_SUM")
 
     builders = ("linear", "conv")
+
+    def stated(self, op, assumptions=None):
+        """Tensor Programs conditions behind the random-matrix forward and backward readings."""
+        if op.param.zero_init:
+            return self.assumes
+        coherent = assumptions is not None and op.output.name in (assumptions.init_coherent or ())
+        forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
+        return self.assumes + forward + (SIMPLE_GIA_CHECK,)
 
     # ----- builders (`Graph` methods) ------------------------------------------------------------------------------
     @staticmethod

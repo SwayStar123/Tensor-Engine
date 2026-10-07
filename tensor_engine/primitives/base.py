@@ -61,7 +61,7 @@ class Primitive:
     assumes: tuple[Stated, ...] = ()        # what its rules assume that is not a modelling choice
     builders: tuple[str, ...] = ()          # its static methods installed as `Graph` methods (`install`)
 
-    def stated(self, op: Op) -> tuple[Stated, ...]:
+    def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): ``assumes``, or fewer or more when
         they depend on the op's attributes (a variant of the kind)."""
         return self.assumes

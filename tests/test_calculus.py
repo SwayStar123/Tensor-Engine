@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 
 from tensor_engine import Mono, derive_for, parameterize
-from tensor_engine.assumptions import STATED_DESIDERATA
+from tensor_engine.assumptions import SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
 from tensor_engine.calculus import ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Orthogonal, Rotated
 from tensor_engine.param_geometry import param_geometry
 
@@ -347,8 +347,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
     from tensor_engine.calculus import FLAT_SPECTRUM, Elementwise, Grafted, Kronecker
     assert Orthogonal().assumes == (FLAT_SPECTRUM,) and Elementwise().assumes == ()
     assert Grafted(Elementwise(), Orthogonal()).assumes == (FLAT_SPECTRUM,)
-    def transforms(optimizer):          # the stated desiderata are the derivation's, not a transform's
-        return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in STATED_DESIDERATA.values())
+    def transforms(optimizer):          # keep only transform-owned assumptions
+        primitive = {VANISHING_Z_DOT, SIMPLE_GIA_CHECK, *STATED_DESIDERATA.values()}
+        return tuple(s for s in derive_for(mlp(), optimizer).stated if s not in primitive)
 
     assert transforms(MUON) == (FLAT_SPECTRUM,)
     assert transforms(Sphere(MUON, edge=ADAM)) == (FLAT_SPECTRUM,)

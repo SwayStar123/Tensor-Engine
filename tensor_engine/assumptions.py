@@ -140,6 +140,19 @@ class Stated:
     statement: str
 
 
+VANISHING_Z_DOT = Stated(
+    "vanishing Z-dot",
+    "The CLT reading of W x assumes every Z-dot coefficient vanishes: "
+    "E ∂Z^x/∂Ẑ^{Wᵀy} = 0. See `docs/papers/tp3.md` 9b.",
+)
+
+SIMPLE_GIA_CHECK = Stated(
+    "Simple GIA Check",
+    "The backward gradient-independence reading assumes the Simple GIA Check: no transposed weight pair, and an "
+    "independent zero-mean output layer unused in the network interior. See `docs/papers/tp3.md` 9b.",
+)
+
+
 # stated by the softmax and attend primitives (docs/findings.md 2026-10-02 "Two unstated assumptions found by
 # formalization")
 SPREAD_ATTENTION = Stated(

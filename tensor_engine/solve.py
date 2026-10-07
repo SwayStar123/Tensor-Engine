@@ -1288,7 +1288,7 @@ def _evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                       delta={t.name: combined(t, CHANNELS) for t in graph.tensors.values()},
                       own={t.name: combined(t, (Channel.SHARED, Channel.LOCAL)) for t in graph.tensors.values()},
                       grad={t.name: v for t, v in grad.items()},
-                      issues=ctx.issues, factors=factors, stated=_stated(graph) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
+                      issues=ctx.issues, factors=factors, stated=_stated(graph, assumptions) + _tied_stated(graph, assumptions) + _copy_stated(assumptions),
                       noise={t.name: mono_max(v for by in noise.values() if (v := by[t]) is not None)
                              for t in graph.tensors.values()} if noise else {},
                       scales=scales, evaluated_factors=dict(factors))
@@ -1338,10 +1338,11 @@ def _copy_stated(a: Assumptions) -> tuple:
                    "gradients and updates smaller than this reading; the part's size is not derived"),)
 
 
-def _stated(graph: Graph) -> tuple:
+def _stated(graph: Graph, assumptions: Assumptions) -> tuple:
     """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
     order."""
-    return tuple(dict.fromkeys([*graph.stated, *(s for op in graph.ops for s in primitives.of(op).stated(op))]))
+    return tuple(dict.fromkeys([*graph.stated,
+                                *(s for op in graph.ops for s in primitives.of(op).stated(op, assumptions))]))
 
 
 def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[str, ParamScales],

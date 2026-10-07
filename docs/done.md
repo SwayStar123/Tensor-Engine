@@ -6,6 +6,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.11.7 Depth leads (2026-10-07).** Recorded the hybrid Transformer-SSM no-depth-scaling observation; corrected
+  single-author Hayou WD(II)'s theorem and rates to compare matching finite indices, distinct from Hayou--Yang WD(I).
+
+- **P0.11.5 Stated assumptions from Tensor Programs (2026-10-07).** Dense random linear rules now report the
+  vanishing Ż-term and Simple GIA Check assumptions through their primitive hook.
+
 - **P0.8.5 Rule-model drift.** Already closed by T14 E (f27eefb): the grown-part term is in `Rules.forward` with its
   soundness and a branch-coverage gate; the stale todo / checklist entries were removed (2026-10-07).
 

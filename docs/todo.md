@@ -484,19 +484,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        (`docs/done.md`, findings 2026-10-07). Open: resolve MSSP Regime III's SGD LR and Adam ε disagreements; its
        jointly growing $M,K,N,N_e$ regime is not the test's $M,N,N_e$ growing with fixed top-k, so first represent
        that full regime rather than special-casing the router.
-    5. **Stated assumptions from Tensor Programs.** TP III: √fan_in (CLT) scaling of Wx needs the Ż term to vanish
-       (E ∂Z^x/∂Ẑ^{Wᵀy} = 0), and the gradient independence the backward rules use is proved only under the Simple
-       GIA Check (`docs/papers/tp3.md` 9b). Name both in `assumptions.py` / `Derivation.stated` where the rules use
-       them.
     6. **Adam feature learning (formalization).** TP IVb's Thm 3.1.3 rests on Lemma 3.1.5, false as stated and used
        on non-jointly-Gaussian variables, and on Assumption 2.8.2, which gelu fails (`docs/papers/tp4b.md` 9a). A
        Lean proof that Adam under μP learns features cannot cite it: it needs its own positivity argument and an
        activation class stated as "φ' ≠ 0 on a set of positive measure" (covers gelu, silu, relu). The same
        hypothesis would let `Training.featureChange_limit_pos` (now φ' never zero) cover gelu and relu.
-    7. **Depth leads.** The hybrid Transformer-SSM paper finds one lr optimum across depths 4-32 with no depth scaling
-       (coarse grid, 2k steps; `docs/papers/hybrid_ssm_transfer.md` 9b), against CompleteP's drifting μP optima;
-       Hayou-Yang's Theorem 1 is false as written (`docs/papers/commutative_width_depth.md` 9a), so cite only its
-       index-⌊tL⌋ form.
     Done in a separate session (2026-10-06; findings): the weight-decay equilibrium under momentum (claim part (d), the
     correlation factor K), the Malladi / Complete(d)P attributions, and CLAUDE.md's ε ∝ B^-1/2. Still open from it:
     - **Power Lines' τ_opt ∝ TPP^-0.527** against the engine's constant τ (findings 2026-10-06 "Open conflict: Power

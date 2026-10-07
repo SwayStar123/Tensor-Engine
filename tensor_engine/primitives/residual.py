@@ -60,7 +60,7 @@ class Residual(Primitive):
                          dilution=graph.depth_dilution if dilution is None else dilution,
                          normalized=normalized is not None)
 
-    def stated(self, op: Op) -> tuple[Stated, ...]:
+    def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         # the renormalisation divides by sqrt(ms + eps)
         return self.assumes + ((NORM_EPS_DOMINANCE,) if _normalized(op) else ())
 
