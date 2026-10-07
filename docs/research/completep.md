@@ -3,7 +3,7 @@
 ## Citation
 - Nolan Dey*, Bin Claire Zhang*, Lorenzo Noci, Mufan Li, Blake Bordelon, Shane Bergsma, Cengiz Pehlevan, Boris Hanin,
   Joel Hestness (Cerebras, ETH, Princeton, Harvard). 2025.
-- arXiv:2505.01618 (v2, 14 May 2025). Reference impl: github.com/EleutherAI/nanoGPT-mup/tree/completep.
+- arXiv:2505.01618 (pinned v4; `docs/papers/completep.md:208`). Reference impl: github.com/EleutherAI/nanoGPT-mup/tree/completep.
 
 ## Core idea
 Extend μP (width) to joint width+depth scaling of pre-LN transformers. Each residual branch output is scaled by
@@ -32,7 +32,7 @@ std), 11.8% FLOP savings at optimal N:L and 34.4% for the deepest 1.5B models vs
 | Hidden init var | σ²_base | σ²_base · m_N^{-1} | σ²_base · m_N^{-1} |
 | Hidden LR | η_base | η_base · m_N^{-1} | η_base · m_N^{-1} · m_L^{α−1} |
 | Hidden bias LR | η_base | η_base | η_base · m_L^{α−1} |
-| Hidden WD (PyTorch coupled AdamW) | λ_base | λ_base · m_N | λ_base · m_N |
+| Hidden WD (AdamW convention) | λ_base | λ_base · m_N | λ_base · m_N |
 | MHA residual | X + MHA(LN X) | same | X + m_L^{-α} MHA(LN X) |
 | MLP residual | Z + MLP(LN Z) | same | Z + m_L^{-α} MLP(LN Z) |
 | Final-LN init var / LR | σ²_base / η_base | same | same |
@@ -40,7 +40,7 @@ std), 11.8% FLOP savings at optimal N:L and 34.4% for the deepest 1.5B models vs
 | Unemb. LR | η_base | η_base | η_base |
 | Unemb. forward | X W_unembᵀ | X W_unembᵀ · m_N^{-1} | X W_unembᵀ · m_N^{-1} |
 | AdamW ε (residual blocks) | ε_base | ε_base · m_N^{-1} | ε_base · m_N^{-1} · m_L^{-α} |
-| AdamW ε (emb & unemb) | ε_base | ε_base | ε_base |
+| AdamW ε (emb & unemb) | ε_base | ε_base · m_N^{-1} | ε_base · m_N^{-1} |
 
 Notes:
 - Embedding init variance is width-independent because inputs are one-hot (footnote: dense input would need a
@@ -48,8 +48,8 @@ Notes:
 - Attention logits use QKᵀ/d_head (1/d, not 1/√d) for all parameterizations (μP convention for correlated Q,K).
 - Unembedding uses a forward multiplier 1/m_N instead of 1/m_N² init variance + 1/m_N LR (equivalent for Adam
   except ε; see disagreement below).
-- Weight decay is PyTorch-style coupled (decay = η·λ·W); ×m_N on λ makes the per-step shrink η·λ width-independent
-  for hidden matrices ("independent WD" constant).
+- The paper writes the decay term as −ηλW; it does not identify a PyTorch variant (`docs/papers/completep.md:214`).
+  The ×m_N factor makes ηλ width-independent for hidden matrices.
 
 ## Derivation principles
 ### D1 stable init ⇒ α ≥ 1/2 (App D.1)
@@ -77,10 +77,7 @@ H_{ℓ+1} = H_ℓ + L^{-2α} σ² E φ(h)². For ReLU: H_L = (1 + σ²L^{-2α}/2
 
 ### Weight decay (App E.3)
 - SignGD-with-decay: ΔW φ(h) = −η[(1/Z)⊙g φᵀ]φ − ηλ h^{ℓ+1}; h^{ℓ+1} = Θ(1). With η = η_base L^{α−1}/N,
-  requiring the decay term to be on the same scale as the gradient term gives "λ = Θ_{N,L}(1)", and the paper's
-  stated contribution is **no depth correction** to weight decay. The table nevertheless lists λ_base·m_N for hidden
-  weights — this is the same statement expressed for PyTorch coupled decay, where the effective shrink is η·λ; the
-  appendix derivation is loose about which λ is meant. Engine should model coupled vs decoupled explicitly.
+  the appendix and table agree on λ = Θ_{N,L}(N), with no depth correction (`docs/papers/completep.md:210`).
 - Weight decay is set in practice by holding τ_EMA = 1/(η_base λ_base n_steps) fixed (Wang & Aitchison), with
   τ_EMA = 0.1407 found near-optimal for all parameterizations.
 
@@ -88,11 +85,10 @@ H_{ℓ+1} = H_ℓ + L^{-2α} σ² E φ(h)². For ReLU: H_L = (1 + σ²L^{-2α}/2
 - Gradient moment scalings: hidden (residual blocks) m_t, √v_t ~ L^{-α} N^{-1}; embedding/readout ~ N^{-1} (with
   unit-variance read-in/readout init and 1/N output multiplier).
 - Rule: ε ∝ ε_0 L^{-α} N^{-1} for hidden; ε ∝ ε_0 N^{-1} for read-in/readout (Eq. 40).
-- **Table 1 says ε_base (no width scaling) for Emb & Unemb, contradicting Eq. 40** — this is the error Complete(d)P
-  fixes for the input embedding. (Complete(d)P also argues the unembedding ε is Θ(1) after reparameterizing away the
-  1/m_N multiplier; with the multiplier kept, it should be m_N^{-1} per Eq. 40.)
-- Alternative presented: reparameterize read-in/readout with 1/L multipliers and L² init variance so one global ε
-  ∝ L^{-α}N^{-1} suffices; then η_{0,L} ∝ L and hidden η ∝ L^{-1}N^{-1} (Eqs. 41–45). (Appears to specialize α=1.)
+- In pinned v4, Table 1 and Eq. 40 both give ε_emb, ε_unemb ∝ N^{-1}; earlier versions differed
+  (`docs/papers/completep.md:209`).
+- Alternative: reparameterize read-in/readout so one global ε ∝ L^{-α}N^{-1} suffices; in general
+  η_{0,L} ∝ L^α and hidden η ∝ L^{α−1}N^{-1} (`docs/papers/completep.md:211`).
 - Practically: "small enough" ε (1e-16 used) gives consistent dynamics; Fig 8 shows the depth-ε rule widens the good
   ε_base range.
 
@@ -115,8 +111,8 @@ H_{ℓ+1} = H_ℓ + L^{-2α} σ² E φ(h)². For ReLU: H_L = (1 + σ²L^{-2α}/2
 - Theory at fixed token count; experiments show it survives compute-optimal (20 TPP) with batch size from a FLOP
   power law (their Eq. 47, empirical fit) — i.e., batch and duration are NOT
   parameterized here.
-- Weight decay coupled (PyTorch AdamW).
-- Heads: width scaled by increasing number of heads at fixed d_head = 64 (implicit).
+- The paper writes −ηλW but does not name a coupled/decoupled implementation (`docs/papers/completep.md:214`).
+- d_head = 64 is stated, but how width is scaled is not (`docs/papers/completep.md:214`).
 
 ## What an engine needs to reproduce this table
 1. **Residual primitive** with branch multiplier m_L^{-α} and a notion of "position in residual stack" (inside branch
@@ -149,7 +145,8 @@ H_{ℓ+1} = H_ℓ + L^{-2α} σ² E φ(h)². For ReLU: H_L = (1 + σ²L^{-2α}/2
 - 200 TPP (Table 3): α=1 still best.
 
 ## Limitations / disagreements / hand-waving
-- **Embedding Adam ε**: Table 1 uses ε_base for embeddings; own Eq. 40 implies ε ∝ m_N^{-1}. Complete(d)P says the
+- **Historical embedding Adam ε error (earlier versions)**: Table 1 used ε_base for embeddings while Eq. 40 implied
+  ε ∝ m_N^{-1}; pinned v4 corrects the table (`docs/papers/completep.md:209`). Complete(d)P says the
   correct embedding ε is m_N^{-1} (gradient wrt embedding output is Θ(1/N)) and that this mistake breaks thorough
   coordinate checks. Also reported: CompleteP's public implementation applies one ε to all weights, against its own
   recommendation.
@@ -157,7 +154,6 @@ H_{ℓ+1} = H_ℓ + L^{-2α} σ² E φ(h)². For ReLU: H_L = (1 + σ²L^{-2α}/2
   both α=1/2 and α=1 transfer, and even slightly better loss for α=1/2 at the largest depth. So "only α=1 transfers"
   may be an implementation artifact; D3 is a heuristic, not a theorem about transfer.
 - Final-LN LR: Table 1 (Θ(1)) vs Eq. 25 (Θ(L^{α−1})) inconsistent.
-- WD derivation informal (λ = Θ(1) claim vs table λ·m_N; coupled/decoupled ambiguity).
 - No QK-norm in the architecture; QK-norm gains are shared across heads, which needs a separate rule (Complete(d)P).
 - Theory at fixed tokens; no batch/horizon parameterization. EMA-based WD tuning ignores schedule.
 - Scaling-law fits over only 3 points; limited to ≤1.5B non-embedding params, AdamW, pre-LN decoder LMs.

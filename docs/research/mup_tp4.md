@@ -123,7 +123,8 @@ Equivalent to the multiplier form: input multiplier √n with var 1/n; output mu
   feature-learning, and name which layers are under-updated (r_l > 0) — useful diagnostics.
 
 ## Empirical claims worth reproducing (validation targets)
-- Max stable LR: SP ∝ 1/width, μP ∝ Θ(1) (2-hidden-layer ReLU MLP, CIFAR-10, square loss, widths 512..8192).
+- Max stable LR: SP ∝ 1/width, μP ∝ Θ(1) (2-hidden-layer ReLU MLP, CIFAR-10, square loss; widths are not stated in
+  the TeX, `docs/papers/tp4.md:460`).
 - SP after one step with LR Θ(1): logits grow like Θ(n) (with LR 1/√n: Θ(√n)) — easy unit test of the scale engine.
 - NTK features: ‖Δx‖_RMS = Θ(n^{-1/2}) after O(1) steps; μP: Θ(1).
 - Word2Vec (text8) and Omniglot MAML: μP infinite-width limit (computed exactly for linear 1-hidden-layer nets via

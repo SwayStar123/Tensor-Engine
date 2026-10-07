@@ -1,8 +1,8 @@
 # Complete-μE — Optimal Hyperparameter Transfer and Scaling for MoE Models
 
 ## Citation
-- Hongwu Peng, Ohiremen Dibua, Yuanjun Xiong, Yifan Gong, Jianming Zhang, Yan Kang (Adobe Research). May 2026.
-- arXiv:2605.23893 (v1, 22 May 2026).
+- Hongwu Peng et al. (11 authors; `docs/papers/complete_mue.md:245`). May 2026.
+- arXiv:2605.23893 (pinned v2; `docs/papers/complete_mue.md:245`).
 
 ## Core idea
 Transfer AdamW/init HPs tuned once on a **dense FFN** proxy to any MoE layout (activated experts a, total experts N,
@@ -117,8 +117,8 @@ applied inside the "depth-sensitive parameter groups".)
    MoE, conditional compute).
 4. Policy for non-exact invariances: expose the residual σ_0 shift as a reported "expected drift" rather than
    correcting it.
-5. Gauge conversion between multiplier form (A = d/H, LR ρ_d^{-1}) and multiplier-free μP (LR 1/H, var 1/H) — with ε
-   moved consistently (paper does not discuss ε per-layer at all).
+5. Gauge conversion between multiplier form (A = d/H, LR ρ_d^{-1}) and multiplier-free μP (LR 1/H, var 1/H). The
+   paper gives global ε factors but no layer factors in A, r_a, ρ_d or ρ_H (`docs/papers/complete_mue.md:249`).
 
 ## Empirical claims (validation targets)
 - LM proxy: d = 128, 32 layers, batch 128 × 2048 tokens, 25k steps (12.5k/6.25k for duration/batch studies), gated
@@ -141,8 +141,8 @@ applied inside the "depth-sensitive parameter groups".)
 - The route-scale derivation depends entirely on Adam scale invariance; the ε of expert parameters (whose gradients
   are scaled by π_e ≈ 1/a and are sparser) is not discussed — per-expert ε should arguably scale with the expert's
   gradient scale (Complete(d)P principle), which changes with a and with routing weights.
-- Router parameters: treated as ordinary backbone μP; router-specific dynamics (load balance loss, z-loss) and
-  router gradient scale not analyzed.
+- Router readout parameters use ordinary backbone μP; router-specific dynamics and gradient scale are not analyzed
+  (`docs/papers/complete_mue.md:250`).
 - Minima reported as "broad" — transfer judged by alignment of low-loss regions, not optimum location precision.
 - Small proxies (d = 128) and mostly short horizons; β1 = β2 setting.
 - Disagreement with "How to Set the LR for Large-Scale Pre-training" (which found μTransfer on Qwen3-MoE under-

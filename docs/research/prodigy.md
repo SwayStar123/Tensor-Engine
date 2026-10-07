@@ -21,7 +21,7 @@ preconditioning, and with EMAs instead of sums.
 
 ## Algorithms (exact)
 
-Notation: `g_k ∈ ∂f(x_k)`, `d0 > 0` initial estimate, `G >= 0` gradient bound (can be 0 in practice),
+Notation: `g_k ∈ ∂f(x_k)`, `d0 > 0` initial estimate, `G >= 0` gradient bound (the paper does not discuss setting it to zero; `docs/papers/prodigy.md:185`),
 `λ_k` weights, `log2+(a) = 1 + log2(a)`.
 
 ### Algorithm 1 — Prodigy, Gradient Descent version
@@ -34,7 +34,7 @@ for k = 0..n:
     x_{k+1} = x_k - η_k g_k
     d̂_{k+1} = Σ_{i<=k} η_i <g_i, x0 - x_i>  /  ||x_{k+1} - x0||
     d_{k+1} = max(d_k, d̂_{k+1})
-return x̂_n = (1/(n+1)) Σ η_k x_k         # weighted average (normalisation as printed)
+return x̂_n = Σ η_k x_k / Σ η_k
 ```
 Note: `d̂` numerator is the *step-weighted* correlation between gradients and displacement-from-start;
 denominator is the distance travelled. Since `x_{k+1} - x0 = -Σ η_i g_i`, the denominator equals
@@ -51,7 +51,7 @@ for k = 0..n:
     d_{k+1} = max(d_k, d̂_{k+1})
     γ_{k+1} = 1 / sqrt( λ_{k+1} G^2 + Σ_{i<=k} λ_i ||g_i||^2 )
     x_{k+1} = x0 - γ_{k+1} s_{k+1}
-return x̄_n = (1/(n+1)) Σ λ_k x_k
+return x̄_n = Σ λ_k x_k / Σ λ_k
 ```
 DA analysis requires monotone non-increasing `γ`, so only `λ_k = d_k^2` is analysed here.
 
@@ -76,7 +76,7 @@ Key structural facts:
   So **d_k plays exactly the role of Adam's learning rate** (per-coordinate ℓ∞ step size).
 - ε is multiplied by `d_k` so that it stays commensurate with `sqrt(v) ∝ d |g|`.
 - The D-estimator EMA uses `sqrt(β2)` (not β2): derived from weights `λ_k = β2^{-k/2}`; more
-  conservative / longer memory (half-life ≈ 1/(1-sqrt(0.999)) ≈ 2000 steps for β2=0.999).
+  conservative / longer memory (mean lifetime ≈ 2000 steps; half-life ≈ 1390, `docs/papers/prodigy.md:183`).
 - Denominator is the **ℓ1 norm** of the weighted gradient sum — dual of the ℓ∞ distance
   (coordinate-wise theory, Alg. 4). So D here is `D∞ = ||x0 - x*||_∞`.
 - The gradient used inside `r` and `s` is the raw gradient (not the Adam-preconditioned one).
@@ -95,11 +95,12 @@ for k:
     d_{k+1} = max(d_k, d̂_{k+1})
     a_{k+1}^2 = λ_{k+1} G∞^2 + Σ_{i<=k} λ_i g_i^2           # coordinate-wise
     A_{k+1} = diag(a_{k+1});   x_{k+1} = x0 - A_{k+1}^{-1} s_{k+1}
-return x̄_n = (1/(n+1)) Σ λ_k x_k
+return x̄_n = Σ λ_k x_k / Σ λ_k
 ```
+Algorithms 1, 2 and 4 use normalized returns; the printed denominators are misprints (`docs/papers/prodigy.md:160`).
 Assumption: `||g||_∞ <= G∞`. Hölder with (ℓ1, ℓ∞) gives `d_k <= D∞ = ||x0-x*||_∞`.
 
-### Details only in the public implementation (NOT in this paper; verify against code before relying)
+### Interpretation from public implementation (NOT in this paper; verify against code before relying)
 From memory of `konstmish/prodigy` (`prodigyopt.Prodigy`), defaults roughly:
 `lr=1.0, betas=(0.9, 0.999), beta3=None (-> sqrt(beta2)), eps=1e-8, weight_decay=0, decouple=True,
 use_bias_correction=False, safeguard_warmup=False, d0=1e-6, d_coef=1.0, growth_rate=inf`.
@@ -188,12 +189,12 @@ holds (it is the same derivation in u-coordinates). With a correct ρ, the remai
 ## Known failure modes / reliability issues
 - **d is monotone (max)**: overestimates can never be undone. A transient spike in d̂ (e.g. from a
   lucky correlation early, loss spikes, warmup artefacts) permanently raises LR.
-- **Growth late in training**: in nanoGPT (Fig. 3) the Prodigy step size keeps rising through the
-  whole run; test loss overfits similarly to AdamW. In non-convex settings `<g, x0 - x>` keeps
+- **Interpretation of Fig. 3:** the plotted Prodigy step size appears to keep rising and test loss appears to overfit;
+  the TeX states only consistency across seeds and roughly equivalent test losses (`docs/papers/prodigy.md:180`). In non-convex settings `<g, x0 - x>` keeps
   accumulating positive mass as the net moves "downhill away from x0", so d̂ tracks distance travelled,
   not distance to a solution; it is not bounded by anything meaningful when no x* exists near x0.
-- **Still needs a schedule**: all DL experiments use cosine annealing (γ_k), and nanoGPT uses warmup
-  + gradient clipping. Prodigy removes the LR *scale*, not the schedule.
+- **Still needs a schedule**: CIFAR-10 and nanoGPT use cosine annealing, and nanoGPT uses warmup + clipping; the
+  other DL schedules are not stated (`docs/papers/prodigy.md:184`). Prodigy removes the LR *scale*, not the schedule.
 - **Global d**: one scalar for all params; mismatch across layers of different natural scale (see
   above). The authors compare to L-DoG (layer-wise DoG) and find no consistent winner.
 - **Noise sensitivity** (my analysis): `||s||_1` of noisy gradient sums is inflated by noise
@@ -244,13 +245,11 @@ holds (it is the same derivation in u-coordinates). With a correct ρ, the remai
   beats D-Adaptation; beats DoG on 10/12 datasets.
 - CIFAR-10, VGG11 & ResNet-50, bs 256, no WD, cosine, lr=1 for Prodigy vs Adam 1e-3, 8 seeds:
   Prodigy closes the gap D-Adapt Adam leaves vs Adam; Prodigy's step size > D-Adapt's (Fig. 2).
-- nanoGPT 6-layer Shakespeare: bs 256 (12 × accum to 480 for Prodigy/D-Adapt), clip 1, fp16, AdamW
-  β2=0.99, WD 0.1, lr 1e-3, cosine+100-step warmup; Prodigy ≈ tuned AdamW train loss, d consistent
-  across 8 seeds but steadily increasing.
-- Large-scale (from D-Adaptation suite): IWSLT14 LSTM (Prodigy test loss 4.40 vs Adam 4.31 — overfits,
-  train 3.83 vs 4.27), RoBERTa BookWiki (test ppl 3.96 vs 3.97), GPT BookWiki (19.65 vs 19.49),
-  DLRM Criteo (0.7906 = Adam), fastMRI VarNet (SSIM 0.9108 vs 0.9103), ViT ImageNet
-  (74.63% vs Adam 75.4% vs D-Adapt 72.35%, WD 0.05).
+- nanoGPT 6-layer Shakespeare: the TeX says bs 256 and then accumulation to 480 without restricting it by method
+  (`docs/papers/prodigy.md:182`); clip 1, fp16, AdamW
+  β2=0.99, WD 0.1, lr 1e-3, cosine+100-step warmup; Prodigy ≈ tuned AdamW train loss; d is consistent across 8 seeds.
+- Large-scale suite values are figure readings or D-Adaptation baselines, not values stated in this TeX
+  (`docs/papers/prodigy.md:181`); its text states ViT 74.63% vs Adam 75.4%.
 - Validation target for us: reproduce nanoGPT d-trajectory; then show engine-normalized Prodigy gives
   width-invariant d and matches tuned μP-Adam across widths.
 

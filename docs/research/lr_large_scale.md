@@ -22,8 +22,8 @@ reappears when QK-norm is removed). This is an empirical counterpoint paper, not
   (validated: 120B → 200B and 120B → 500B within ~0.004 loss, except for too-small LRs that haven't converged).
 - Optimal LR law (Eq. 6): **η*(N, D) = 38.4588 · N^{-0.2219} · D^{-0.3509}** (N = total params, D = tokens; fit on
   Qwen3-MoE 0.5B–7B total, 80B–220B tokens; RMSE criterion; R² = 0.962).
-  - Data exponent ≈ −0.35 is close to the −0.5 SDE iso-horizon rule at fixed batch but shallower (Bjorck et al.'s
-    0.3–0.7 range).
+  - Data exponent ≈ −0.35 is close to Bjorck et al.'s fitted −0.32 for models ≥760M
+    (`docs/papers/token_horizons.md:80-87`), and shallower than the −0.5 SDE iso-horizon rule.
   - Parameter exponent −0.22 in *total* params (mixing width and depth growth at fixed aspect ratio; the paper keeps
     the width:depth aspect ratio constant in the fitting set).
 - Complexity reduction claimed: O(n³) grid over (N, D, η) → O(n_N · n_η) runs + extrapolation in D.

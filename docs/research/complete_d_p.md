@@ -102,8 +102,8 @@ iterations ∝ m_D/m_B). From Malladi et al.: 1−β ∝ κ, and ε ∝ σ ∝ �
   and λ separately). Same WD rule as Compagnoni et al. / Bergsma et al. but from a different principle.
 
 ### Token horizon — SDE iso-horizon rule (Sec 2.3)
-- Observation: at fixed batch, optimal LR falls ≈ 1/√ρ when iterations grow by ρ (Bjorck et al. fit exponents
-  0.3–0.7 — consistent).
+- Observation: at fixed batch, optimal LR falls ≈ 1/√ρ when iterations grow by ρ. Bjorck et al. instead fit 0.32 for
+  models ≥760M (`docs/papers/token_horizons.md:80-87`).
 - Interpretation: keep the SDE integration horizon fixed and only change the signal-to-noise ratio. Increasing
   tokens by raising batch at fixed iterations only improves SNR (no HP change needed; Fig 14 shows near-perfect LR
   transfer). Combining that with the batch rule to re-express any (B, D) gives the table factor √(m_B/m_D) on η and λ,

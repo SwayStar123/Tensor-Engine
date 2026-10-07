@@ -208,8 +208,8 @@ within radius gamma*rho; unbiased oracle, variance <= sigma^2 in l2)
    must be variance-preserving (ScaledReLU = sqrt(2) ReLU, ScaledReLU^2 = 2 ReLU^2, sqrt(2) GELU) — the
    engine should auto-insert such gains (unit-scaling rule for nonlinearities).
 7. **Hidden hyperparameters**: radii rho_1, rho_l, rho_L (and gamma, alpha) — the engine should treat
-   radii as the *scale* part of the geometry. A parameter-free extension would estimate per-layer rho /
-   step length online (Prodigy/D-adaptation estimate distance-to-solution in the layer's own norm).
+   radii as the *scale* part of the geometry. A parameter-free extension could estimate per-layer rho / step length
+   online; Prodigy itself estimates one global distance scalar (`docs/papers/prodigy.md:190`).
 
 ## Empirical claims / validation targets
 - Width transfer of optimal gamma (NanoGPT 64M -> ~1B params, widths 512..2560 at 12 layers, Fig. 1):

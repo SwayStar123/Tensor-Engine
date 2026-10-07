@@ -2,7 +2,7 @@
 
 ## Citation
 - Shikai Qiu*, Zixi Chen*, Hoang Phan, Qi Lei, Andrew Gordon Wilson (NYU). NeurIPS 2025.
-- arXiv:2512.05620 (v1, 5 Dec 2025). Code + wandb logs released.
+- arXiv:2512.05620 (pinned v2; `docs/papers/precond_transfer.md:239`). Code + wandb logs released.
 
 ## Core idea
 Give a short, general recipe for deriving μP learning-rate (and damping ε) scaling for *any* optimizer, including
@@ -45,8 +45,8 @@ Special cases:
   entry, B.6).
 - Muon per-layer multipliers relative to hidden (for Muon-with-Adam-embedding setups): hidden exponent 0,
   embedding (d_in fixed) ∝ √d → LR ∝ d^{1/2}, readout (d_out fixed) ∝ d^{-1/2}.
-- Depth (SOAP, Muon, AdaMuon): LR has **no L factor** because their updates are invariant to gradient scale once ε is
-  correctly scaled; only ε picks up 1/L (or 1/L² for Shampoo, whose ε is in squared units).
+- Depth: SOAP, Muon and AdaMuon LR have no L factor. SOAP and Muon ε pick up 1/L, Shampoo ε picks up 1/L², and
+  AdaMuon ε has no L dependence (`docs/papers/precond_transfer.md:240`).
 
 ### Init (optimizer-independent, B.1)
 σ_ℓ = Θ(1/√d_in,ℓ) for ℓ < L (d_in = 1 for the input layer ⇒ Θ(1)), σ_L = Θ(1/d) for the readout (or zero init).
@@ -134,8 +134,8 @@ so f = w_Lᵀx sums coherently (LLN) — this holds for every optimizer.
 - Muon-Kimi (0.2·√max(d_in,d_out) RMS matching) and "Adam μP for Muon" (1/d_in) fail to transfer (App G).
 - Compute-optimal FineWeb 20 TPP: μP near-optimal to D=2048 from D=256; spectral norm reduces LR sensitivity;
   optimal independent WD ∝ 1/D (Fig 5).
-- Llama 190M→1.4B (32 layers, width 512→1536, batch 128×1024 tokens): Muon 1.4×, Shampoo 1.3× over AdamW with
-  μP + 1/D WD; ablating either component erodes gains (Muon speedup <1.1× at 1.4B with "1/width LR & WD").
+- Llama 190M→1.4B (32 layers, width 512→1536, batch 128×1024 tokens): the TeX says all three optimizers achieve
+  near-1.4× over AdamW; per-optimizer figure values are not in the TeX (`docs/papers/precond_transfer.md:243`).
   Doubling/halving scaled LR or WD never helps beyond 0.1% noise floor (H.3).
 - Optimal TPP: Adam 9.6 vs Muon 7.4 (ratio ≈1.3, consistent with compute multiplier).
 - Base HPs (190M): Adam LR 4e-3, β=(0.9, 0.98), WD 2e-4 (independent), warmup 0.2; Muon LR 8e-3, embed/readout Adam

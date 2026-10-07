@@ -2473,6 +2473,7 @@ validation, test loss reported. Full tables: `results/xarch_summary.txt`.
   on ViT and ResNet. Lr-free costs a further ~0.12 against tuned hyperp, versus 0.00-0.04 on the other tasks.
 - **η_B / η_A = n** matches LoRA+ (Hayou et al. 2024). **A's init differs:** the engine gives A std n^-1,
   because A has a fixed fan-out (rank 8), the readout geometry. Reference LoRA uses Kaiming, std ~ n^-1/2.
+  [Correction: the ratio matches LoRA+ only at the exponent level, for its analysed initializations and the μP gauge; its constant ratio is not n (`docs/papers/lora_plus.md:119-124`).]
   So the engine's A x is Θ(n^-1/2) at init, and the adapter path starts weaker as width grows.
 - **Coordinate check** (`results/xarch_coord_lora_frozen.txt`, 10 steps): under mup and hyperp the adapters'
   output changes *shrink* with width (slopes -0.1 to -0.5; median |slope| 0.24 / 0.30). Under sp they grow
@@ -4196,6 +4197,8 @@ Code removed in aca1053 and ee55a19 (maintenance pass, 2026-10-04); restore with
 **Test** (`EngineOptimizer(sf_r=r)`: weights t^r (running max lr)^2, the reference's ``r``;
 `angle_free --sf-r`; HyperP, 2000 steps, seed 0). Tuned schedule-free:
 
+[Correction: the paper weights by γ_t² without a running max; running-max weighting is only in the code (`docs/papers/schedule_free.md:214`).]
+
 | d_model | angle | r = 0 | r = 0.5 | r = 1 | r = 2 |
 |---|---|---:|---:|---:|---:|
 | 128 | 2^-4 | — | — | 0.960 | 0.956 |
@@ -4354,6 +4357,7 @@ Code removed in aca1053 and ee55a19 (maintenance pass, 2026-10-04); restore with
 
 `EngineOptimizer(schedule_free=True)`: Defazio et al.'s schedule-free, checked against
 `references/schedule_free` (reference weighting: running max of lr, squared). Additions:
+[Correction: the paper weights by γ_t² without a running max (`docs/papers/schedule_free.md:214`).]
 - z, x and y are renormalised to the sphere after every combination (extrinsic mean);
 - a Muon direction for z;
 - the step angle from DoG on z (no momentum, so the random-walk reference is sqrt(t)).
