@@ -6,6 +6,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.11.4 Router rule (2026-10-07).** Added fixed/growing-expert derivation tests and paper references; see findings 2026-10-07. MSSP Regime III remains open.
+
 - **P0.10.5 Library hygiene (except release; 2026-10-07).** The package declares its supported surface in
   `tensor_engine.__all__` while preserving private repository imports. Torch-facing entry points and SciPy optimizer /
   sparse helpers load only when used. On this machine (Python 3.14), median import-only time over five fresh

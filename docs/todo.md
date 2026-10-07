@@ -501,10 +501,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        lr does not transfer; `tests/references.py:57-59` and CompleteP's table record it width-independent, and
        Lingle's ε = 1e-9 is inactive, so ε does not explain it. Settle it in theory (what the gain's update does to
        the output at growing width), then a transfer sweep on the gain lr alone.
-    4. **Router rule.** μP-for-MoE scales the router as an output weight, Complete-μE as a hidden layer; MSSP's
-       Regime I μP column agrees with the former (`docs/papers/moe_mss.md` 9b). The engine must derive which from
-       the graph (the router's output dimension is the expert count, not width); add a router to the test models
-       and record the derivation against both papers.
+    4. **Router rule follow-up.** The graph-derived fixed- and growing-expert rules and paper comparisons are done
+       (`docs/done.md`, findings 2026-10-07). Open: resolve MSSP Regime III's SGD LR and Adam ε disagreements; its
+       jointly growing $M,K,N,N_e$ regime is not the test's $M,N,N_e$ growing with fixed top-k, so first represent
+       that full regime rather than special-casing the router.
     5. **Stated assumptions from Tensor Programs.** TP III: √fan_in (CLT) scaling of Wx needs the Ż term to vanish
        (E ∂Z^x/∂Ẑ^{Wᵀy} = 0), and the gradient independence the backward rules use is proved only under the Simple
        GIA Check (`docs/papers/tp3.md` 9b). Name both in `assumptions.py` / `Derivation.stated` where the rules use

@@ -18,13 +18,14 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, Propagation, derive_for, rules
+from tensor_engine import ADAM, MUON, SGD, Assumptions, Graph, Mono, Propagation, derive_for, rules
 from tensor_engine.activations import ACTIVATIONS, sqrt_softplus
 from tensor_engine.geometry import HYPERP
-from tensor_engine.parameterize import parameterize
+from tensor_engine.parameterize import UnitInit, parameterize
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import MOE_BASE, moe_block, route
 from tensor_engine import torch_ops
+from tests import references as ref
 
 F_ = Fraction
 
@@ -74,6 +75,81 @@ def _derive(graph, optimizer=ADAM, **assumptions):
     d = derive_for(graph, optimizer, Assumptions(**assumptions))
     assert not d.issues, d.issues
     return d, parameterize(d, optimizer)
+
+
+def _router_rule_graph(growing_experts: bool, names=None):
+    """The same top-k MoE, with expert count either fixed or proportional to width."""
+    names = names or {name: name for name in ("embed", "gate", "expert_up", "expert_down", "head")}
+    g = Graph()
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    experts = g.dim("experts", width=1) if growing_experts else g.dim("experts")
+    ff, topk = g.dim("ff", width=1), g.dim("topk")
+    h = g.linear(g.input("tokens", vocab), d, names["embed"])
+    x = g.norm(h, "ln")
+    scores = g.act(g.linear(x, experts, names["gate"]), "sigmoid", "scores")
+    hidden = g.act(g.grouped(x, experts, ff, names["expert_up"]), "relu", "expert_hidden")
+    values = g.grouped(hidden, experts, d, names["expert_down"])
+    h = g.add(h, g.route(scores, values, experts, topk, "routed"), "res")
+    g.loss(g.linear(g.norm(h, "ln_f"), vocab, names["head"]))
+    return g
+
+
+def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
+    """Fixed fan-out is output-like; fan-out growing with fan-in is hidden-like, independent of parameter names."""
+    fixed_derivation, fixed_adam = _derive(_router_rule_graph(False), ADAM)
+    _, fixed_sgd = _derive(_router_rule_graph(False), SGD)
+    _, growing_adam = _derive(_router_rule_graph(True), ADAM)
+    _, growing_sgd = _derive(_router_rule_graph(True), SGD)
+    one, minus_half, minus_one = Mono(), Mono.of(width=F_(-1, 2)), Mono.of(width=-1)
+
+    assert fixed_adam["gate"].init_std == minus_one and fixed_adam["gate"].multiplier == one
+    assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == one
+    assert fixed_sgd["gate"].lr == minus_one
+    assert growing_adam["gate"].init_std == minus_half and growing_adam["gate"].multiplier == one
+    assert growing_adam["gate"].lr == minus_one and growing_adam["gate"].eps == minus_half
+    assert growing_sgd["gate"].lr == minus_half
+
+    # The paper agrees on effective init and epsilon-negligible Adam updates.
+    # Exact equivalence requires stored epsilon = multiplier * effective epsilon.
+    effective = lambda table, quantity: table[quantity] + table["multiplier"]  # noqa: E731
+    assert fixed_adam["gate"].init_std + fixed_adam["gate"].multiplier == effective(
+        ref.MUP_MOE_ROUTER_FIXED, "init_std")
+    assert fixed_adam["gate"].lr + fixed_adam["gate"].multiplier == effective(
+        ref.MUP_MOE_ROUTER_FIXED, "adam_lr")
+    unit = parameterize(fixed_derivation, ADAM, UnitInit())["gate"]
+    for quantity, field in (("init_std", "init_std"), ("multiplier", "multiplier"), ("adam_lr", "lr")):
+        assert getattr(unit, field) == ref.MUP_MOE_ROUTER_FIXED[quantity]
+    assert unit.eps == unit.multiplier + fixed_adam["gate"].eps == minus_one
+
+    for adam, sgd, table, disagreements in (
+        (fixed_adam, fixed_sgd, ref.MSSP_ROUTER_REGIME_I, set()),
+        (growing_adam, growing_sgd, ref.MSSP_ROUTER_REGIME_III, {"adam_eps", "sgd_lr"}),
+    ):
+        engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier,
+                  "adam_lr": adam["gate"].lr, "adam_eps": adam["gate"].eps, "sgd_lr": sgd["gate"].lr}
+        assert engine.keys() == table.keys()
+        for quantity, expected in table.items():
+            assert (engine[quantity] != expected) == (quantity in disagreements), quantity
+
+    # Complete-μE disagrees when experts are fixed, but agrees on init/LR when they grow with width.
+    for adam, disagreements in ((fixed_adam, {"init_std"}), (growing_adam, set())):
+        engine = {"init_std": adam["gate"].init_std, "multiplier": adam["gate"].multiplier, "adam_lr": adam["gate"].lr}
+        assert engine.keys() == ref.COMPLETE_MUE_ROUTER.keys()
+        for quantity, expected in ref.COMPLETE_MUE_ROUTER.items():
+            assert (engine[quantity] != expected) == (quantity in disagreements), quantity
+
+
+@pytest.mark.parametrize("growing_experts", [False, True])
+@pytest.mark.parametrize("optimizer", [ADAM, SGD])
+def test_router_rules_are_independent_of_parameter_names(growing_experts, optimizer):
+    names = {"embed": "head", "gate": "expert_up", "expert_up": "gate",
+             "expert_down": "embed", "head": "expert_down"}
+    _, original = _derive(_router_rule_graph(growing_experts), optimizer)
+    _, renamed = _derive(_router_rule_graph(growing_experts, names), optimizer)
+    for name, other in names.items():
+        for field in ("shape", "init_std", "multiplier", "lr", "eps", "weight_decay",
+                      "one_minus_beta", "plain_step"):
+            assert getattr(original[name], field) == getattr(renamed[other], field), (name, field)
 
 
 def test_broadcast_backward_sums_the_members_at_init():

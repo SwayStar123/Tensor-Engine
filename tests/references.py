@@ -105,3 +105,26 @@ KNOWN_DISAGREEMENTS[("GQA_MUP", "kv_projection", "growing_repetition")] = (
     "slope -0.59 against the engine's training-scale 0, the init-scale -1/2), an exponent that the engine's "
     "TRAINING-scale reading overstates by r^1/2; the derived init does not depend on it (n^-1 under both)."
 )
+
+# Router rules are deliberately separate: these papers make different scaling assumptions.
+# μP-for-MoE fixes the expert count and uses the output-weight gauge
+# (`docs/papers/mup_moe.md:38,51-62`): init variance 1, multiplier 1/n, Adam LR 1.
+MUP_MOE_ROUTER_FIXED = {
+    "init_std": ONE, "multiplier": n(-1), "adam_lr": ONE,
+}
+
+# Complete-μE Table 2 calls the router ordinary backbone μP
+# (`docs/papers/complete_mue.md:101,115-123`): hidden-style std and Adam LR.
+COMPLETE_MUE_ROUTER = {
+    "init_std": n("-1/2"), "multiplier": ONE, "adam_lr": n(-1),
+}
+
+# MSSP Table 1, weight-multiplier-free μP columns (`docs/papers/moe_mss.md:60-84`).
+# Regime I fixes experts; Regime III grows experts with width. Its epsilon also has M^-1
+# in Regime III (`docs/papers/moe_mss.md:81-84`).
+MSSP_ROUTER_REGIME_I = {
+    "init_std": n(-1), "multiplier": ONE, "sgd_lr": n(-1), "adam_lr": n(-1), "adam_eps": ONE,
+}
+MSSP_ROUTER_REGIME_III = {
+    "init_std": n("-1/2"), "multiplier": ONE, "sgd_lr": ONE, "adam_lr": n(-1), "adam_eps": n(-1),
+}

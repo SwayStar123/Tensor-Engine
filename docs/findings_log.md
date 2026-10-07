@@ -4,6 +4,26 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-07 — Router scaling is a fan geometry question; fixed and growing expert counts select different rules
+
+**Finding.** On the same learned-router top-k MoE graph, the engine derives different rules solely from the router
+matrix's fans. With fixed expert count, the width-axis rule in the multiplier-free gauge is init std $n^{-1}$,
+multiplier $1$, Adam LR $n^{-1}$, Adam epsilon $1$; SGD LR is $n^{-1}$. Initialization and epsilon-negligible Adam updates are gauge-equivalent to μP-for-MoE's
+output-weight rule (init std $1$, multiplier $n^{-1}$, Adam LR $1$). Exact Adam equivalence requires
+$\epsilon_{\mathrm{stored}}=n^{-1}\epsilon_{\mathrm{effective}}$, as produced by `UnitInit`; the paper gives no epsilon rule.
+The multiplier-free rule directly agrees with MSSP's Regime I μP column. It disagrees with Complete-μE's hidden-style init std $n^{-1/2}$ (its Adam LR is $n^{-1}$).
+
+When expert count instead grows proportionally with width, both fans grow and the engine derives init std
+$n^{-1/2}$, multiplier $1$, Adam LR $n^{-1}$, Adam epsilon $n^{-1/2}$; SGD LR is $n^{-1/2}$. Thus its init and Adam
+LR agree with Complete-μE under this axis. No router name or MoE-specific branch is involved: changing the output
+dimension's monomial changes the generic linear-map derivation.
+
+**Remaining disagreement.** MSSP Regime III gives init std $n^{-1/2}$ and Adam LR $n^{-1}$, agreeing with the
+engine, but gives SGD LR $1$ and Adam epsilon $M^{-1}$, rather than the engine's $n^{-1/2}$ for each when $M\asymp n$.
+This is not yet evidence that either derivation is wrong: MSSP Regime III jointly grows $M,K,N,N_e$, whereas this
+comparison grows the expert count and widths but holds top-k fixed. Compare the full joint-scaling graph in P0.11.4.
+
+
 ## 2026-10-06 — Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum
 
 **Finding** (from the Rotational Equilibrium comparison, `docs/papers/rotational_equilibrium.md` 9b). Claim
