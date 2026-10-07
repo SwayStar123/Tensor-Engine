@@ -1,0 +1,204 @@
+"""Conformance of rules on ordinary frontend modules, rather than GraphModel."""
+from dataclasses import replace
+
+import pytest
+import torch
+from torch import nn
+
+from tensor_engine import ADAM, Mono, derive, parameterize
+from tensor_engine.frontend import trace
+from tensor_engine.torch_optim import EngineOptimizer
+from tensor_engine.validate import module_conformance
+from tests.torch_models import GPT
+
+
+class BiaslessMLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.up = nn.Linear(16, width, bias=False)
+        self.down = nn.Linear(width, 8, bias=False)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x)))
+
+
+class DropoutMLP(BiaslessMLP):
+    def __init__(self, width):
+        super().__init__(width)
+        self.dropout = nn.Dropout(0.5)
+
+    def forward(self, x):
+        return self.down(self.dropout(torch.relu(self.up(x))))
+
+
+EXAMPLE = lambda model: (torch.randn(8, 16),)  # noqa: E731
+
+
+def _case():
+    traced = trace(BiaslessMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    return traced, derivation, parameterize(derivation, ADAM)
+
+
+GPT_EXAMPLE = lambda model: (torch.randint(0, 64, (2, 8)),)  # noqa: E731
+
+
+def _gpt_case():
+    def build(width, depth):
+        model = GPT(width, n_layer=depth, block_size=8)
+        for module in model.modules():
+            if getattr(module, "bias", None) is not None:
+                module.register_parameter("bias", None)
+        return model
+
+    traced = trace(build, GPT_EXAMPLE, None, {"idx": "BT"}, axes={"width": (16, 32), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    return build, traced, derivation, parameterize(derivation, ADAM)
+
+
+@pytest.mark.slow
+def test_user_module_conformance_small_frontend_model():
+    traced, derivation, rules = _case()
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=8)
+    assert checks["width"]
+    assert not [str(check) for check in checks["width"] if check.exceeds(0.4)]
+
+
+@pytest.mark.slow
+def test_user_module_conformance_measures_depth_stacks():
+    build, traced, derivation, rules = _gpt_case()
+    checks = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
+                                ratios=(4, 8, 16), seeds=4)
+    assert checks["depth"]
+    assert not [str(check) for check in checks["depth"] if check.exceeds(0.4)]
+
+
+@pytest.mark.slow
+def test_user_module_conformance_detects_wrong_depth_multiplier():
+    build, traced, derivation, wrong = _gpt_case()
+    wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
+             if name.endswith("proj.weight") else rule for name, rule in wrong.items()}
+    checks = module_conformance(build, GPT_EXAMPLE, traced, derivation, wrong, ADAM,
+                                ratios=(4, 8, 16), seeds=4)
+    assert any(check.exceeds(0.4) for check in checks["depth"])
+
+
+@pytest.mark.slow
+def test_user_module_conformance_detects_wrong_initialization():
+    traced, derivation, rules = _case()
+    wrong = dict(rules)
+    wrong["up.weight"] = replace(wrong["up.weight"], init_std=wrong["up.weight"].init_std + Mono.of(width=1))
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM, seeds=8)
+    assert any(check.exceeds(0.4) for check in checks["width"])
+
+
+@pytest.mark.slow
+def test_user_module_conformance_detects_wrong_width_update_exponent():
+    traced, derivation, wrong = _case()
+    wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
+             if name == "up.weight" else rule for name, rule in wrong.items()}
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, wrong, ADAM,
+                                ratios=(4, 8, 16), seeds=8)
+    assert any(check.quantity == "delta" and check.exceeds(0.4) for check in checks["width"])
+
+
+@pytest.mark.slow
+def test_user_module_conformance_multiple_steps_and_explicit_cpu():
+    traced, derivation, rules = _case()
+    checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
+                                seeds=3, steps=2, device="cpu")
+    assert checks["width"] and not [c for c in checks["width"] if c.exceeds(0.4)]
+
+
+def test_keyword_width_build_convention_is_preserved():
+    def build(*, width):
+        return BiaslessMLP(width)
+
+    traced = trace(build, EXAMPLE, None, {"x": "BF"}, axes={"width": (16, 32)})
+    derivation = derive(traced.graph)
+    checks = module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                                seeds=1, device="cpu")
+    assert checks["width"]
+
+
+def test_user_module_conformance_handles_dropout_with_eval_probes():
+    traced = trace(DropoutMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    checks = module_conformance(DropoutMLP, EXAMPLE, traced, derivation,
+                                parameterize(derivation, ADAM), ADAM, seeds=3, steps=2)
+    assert checks["width"] and not [c for c in checks["width"] if c.exceeds(0.4)]
+
+
+class ReluBlock(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.proj = nn.Linear(width, width, bias=False)
+
+    def forward(self, x):
+        return x + torch.relu(self.proj(x))
+
+
+class ReluStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.blocks = nn.ModuleList(ReluBlock(width) for _ in range(depth))
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return torch.relu(x)
+
+
+class ExtraReluBlock(ReluBlock):
+    def forward(self, x):
+        return torch.relu(super().forward(x))
+
+
+class UnequalReluStack(nn.Module):
+    def __init__(self, width, depth):
+        super().__init__()
+        self.blocks = nn.ModuleList([ExtraReluBlock(width)] + [ReluBlock(width) for _ in range(depth - 1)])
+
+    def forward(self, x):
+        for block in self.blocks:
+            x = block(x)
+        return x
+
+
+def test_user_module_conformance_rejects_unequal_stack_blocks():
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    traced = trace(UnequalReluStack, example, None, {"x": "BTF"},
+                   axes={"width": (8, 16), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    with pytest.raises(ValueError, match="blocks differ in node count or op sequence"):
+        module_conformance(UnequalReluStack, example, traced, derivation,
+                           parameterize(derivation, ADAM), ADAM, seeds=1)
+
+
+@pytest.mark.slow
+def test_user_module_conformance_maps_post_stack_function_structurally():
+    example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
+    traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    derivation = derive(traced.graph)
+    rules = parameterize(derivation, ADAM)
+    checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM, seeds=3)
+    assert checks["depth"]
+    assert not [str(check) for check in checks["depth"] if check.exceeds(0.4)]
+
+
+def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
+    traced, derivation, rules = _case()
+    models = [BiaslessMLP(32), BiaslessMLP(32)]
+    torch.manual_seed(0)
+    traced.init_(models[0], rules, 32)
+    models[1].load_state_dict(models[0].state_dict())
+    for model in models:
+        traced.apply_multipliers(model, rules, 32, factors=derivation.factors)
+    x = torch.randn(8, 16)
+    for model in models:
+        model(x).sum().backward()
+    groups = [traced.param_groups(model, rules, 32, 1e-3, 1e-4, optimizer=ADAM) for model in models]
+    EngineOptimizer(groups[0]).step()
+    torch.optim.Adam(groups[1]).step()
+    for left, right in zip(models[0].parameters(), models[1].parameters()):
+        torch.testing.assert_close(left, right)

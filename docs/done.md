@@ -231,6 +231,18 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **P0.10.2 conformance on the user's module** (2026-10-07): `validate.module_conformance` now runs rendered rules
+  on fresh instances of a frontend-traced `nn.Module` at three widths and every detected depth axis. It uses
+  `Traced.init_`, `apply_multipliers`, and `param_groups`, executes the descriptor through `EngineOptimizer`, records
+  FX tensors and stack copies, and shares `validate.conformance`'s fitting and comparison path. The former frontend
+  coordinate-check experiment is a thin CLI. Review fix-up made FX tensor correspondence structural across repeated
+  blocks (including function nodes after a stack), made missing tensors explicit errors, restored multi-step/device/lr
+  CLI controls, and tested depth at 4/8/16 with a 0.4 tolerance plus a deliberately wrong depth multiplier. CPU corpus
+  tests also cover a biasless MLP, a GPT depth stack, a wrong initialization exponent, and equivalence between the
+  shipped Adam executor and `torch.optim.Adam` on frontend parameter groups. The old CLI's `--param standard` mode was
+  dropped because this entry point validates the engine's rendered rules rather than maintaining a second baseline
+  implementation; ordinary PyTorch Adam equivalence is covered directly by the executor test.
+
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and
     `unmet()` says so); an imposed alpha < 1 now puts depth into the blocks' init (CompleteP's per-block scale) and a pinned SP init

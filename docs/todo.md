@@ -465,10 +465,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     1. **Graph equals model.** At trace time, run the traced graph (`GraphModel`) and the user's module at the base
        width with the same parameters and inputs; require equal outputs and parameter gradients (float tolerance).
        A misread op then fails at `trace`, not as a silently wrong coefficient. Ops the executor cannot run say so.
-    2. **Conformance on the user's module.** A library entry point (and a test over the corpus below): apply the
-       rules to the user's module at three widths (and depths), measure forward / backward / update scales per
-       tensor as `validate.measure` does, and compare with the engine's exponents. Promote
-       `experiments/coord_check_frontend.py` into it instead of keeping a second implementation.
+    2. **Conformance on the user's module: done, including the final review fix-up.** See `docs/done.md`; no remainder.
     3. **Frontend reach.** `fx.symbolic_trace` fails on data-dependent control flow, so most Hugging Face / timm
        models do not trace as written. Add a `torch.export` (dynamo) path, and a corpus test of real community
        models (nanoGPT, HF GPT-2 / Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model,

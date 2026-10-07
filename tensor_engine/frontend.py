@@ -154,6 +154,8 @@ class Traced:
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
+    tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
+    build_with_keywords: bool = False
 
     def engine_name(self, torch_name: str) -> str:
         torch_name = original_parameter_name(torch_name)
@@ -305,8 +307,10 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     if axes is None:
         axes = {"width": tuple(widths)}
         call = lambda config: build(config["width"])  # noqa: E731
+        build_with_keywords = False
     else:
         call = lambda config: build(**config)  # noqa: E731
+        build_with_keywords = True
     base = {a: v[0] for a, v in axes.items()}
     built = {None: call(base)} | {a: call({**base, a: v[1]}) for a, v in axes.items()}
     found: dict[str, str] = {}
@@ -328,6 +332,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
         records.append(rec.values)
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.run()
+    builder.result.build_with_keywords = build_with_keywords
     return builder.result
 
 
@@ -661,7 +666,10 @@ class _Builder:
                 raise FrontendError(f"the builds trace differently at {n1.name}")
             self.current_stack = self.stack_of(n1)
             self.groups[n1.name] = group
-            self.values[n1.name] = self.visit(n1)
+            value = self.visit(n1)
+            self.values[n1.name] = value
+            if isinstance(value, Value) and value.tensor is not None:
+                self.traced.tensor_nodes[value.tensor.name] = n1.name
         self.current_stack = None
         self.g.freeze(*(name for name in self.g.params if self.frozen(name)), pretrained=self.pretrained)
 

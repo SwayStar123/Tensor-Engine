@@ -18,8 +18,8 @@ bias slopes towards zero; compare with a tolerance.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import Mapping, Sequence
+from dataclasses import dataclass, replace
+from typing import Callable, Mapping, Sequence
 
 import numpy as np
 import torch
@@ -32,6 +32,7 @@ from .primitives import of
 from .solve import Derivation, derive_for
 from .torch_model import GraphModel, Shape, param_groups
 from .torch_optim import EngineOptimizer
+from .frontend import _symbolic_trace
 
 
 @dataclass
@@ -227,6 +228,14 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
     whereas onset models a typical layer including earlier residual updates: freezing the stream input
     can raise unexpected zero RMS for its delta (see ``expected_quantities``)."""
     d, rules, data = measure(graph, optimizer, axis, ratios, base, base_depth or {}, **kwargs)
+    return _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale,
+                   init_independent_of=kwargs.get("init_independent_of", ("depth",)),
+                   positions=kwargs.get("positions", ONE), seq=kwargs.get("seq", 16))
+
+
+def _checks(graph, d, rules, optimizer, axis, ratios, data, gradient_scale, *,
+            init_independent_of, positions, seq) -> list[Check]:
+    """Fit measurements and compare them with a derivation (shared by both torch executors)."""
     keys = set(data[ratios[0]])
     for ratio in ratios:
         if set(data[ratio]) != keys:
@@ -234,13 +243,11 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
                              f"ratio {ratio}, missing {keys - set(data[ratio])}, extra {set(data[ratio]) - keys}")
     grads = d
     if gradient_scale != d.assumptions.gradient_scale:
-        from dataclasses import replace
         grads = derive_for(graph, optimizer, replace(d.assumptions, gradient_scale=gradient_scale),
-                           init_independent_of=kwargs.get("init_independent_of", ("depth",)))
+                           init_independent_of=init_independent_of)
     x = np.log(np.array(ratios, dtype=float))
-    positions = kwargs.get("positions", ONE)
     if positions.get(axis) != 0:   # the executed (rounded) positions, in units of the axis
-        x = np.log(np.array([_positions(kwargs.get("seq", 16), positions, _ratios(axis, r)) for r in ratios],
+        x = np.log(np.array([_positions(seq, positions, _ratios(axis, r)) for r in ratios],
                             dtype=float)) / float(positions.get(axis))
     structural_zero = _structural_zeros(graph)
     checks = []
@@ -277,6 +284,173 @@ def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None
                                   [math.log(m.value(_ratios(axis, r))) for r in ratios], 1)[0])
         checks.append(Check(quantity, name, engine, slope))
     return checks
+
+
+class _ModuleRecorder(torch.fx.Interpreter):
+    """Execute the user's FX graph and retain the tensor value produced by every node."""
+
+    def __init__(self, model, stacks):
+        super().__init__(_symbolic_trace(model))
+        self.values = {}
+        self.positions = _node_positions(self.module, stacks)
+
+    def run_node(self, node):
+        value = super().run_node(node)
+        if isinstance(value, torch.Tensor) and value.is_floating_point():
+            if value.requires_grad:
+                value.retain_grad()
+            self.values[node.name] = value
+        return value
+
+
+def _node_positions(gm, stacks):
+    """Structural FX positions: outside-stack order, or order within each repeated block."""
+    positions, outside, block_counts, block_ops = {}, 0, {}, {}
+    prefixes = sorted(stacks, key=len, reverse=True)
+    for node in gm.graph.nodes:
+        paths = node.meta.get("nn_module_stack", {})
+        found = None
+        for prefix in prefixes:
+            for path in paths:
+                rest = path.removeprefix(prefix + ".")
+                block = rest.split(".", 1)[0]
+                if rest != path and block.isdigit():
+                    found = (prefix, int(block))
+                    break
+            if found:
+                break
+        if found is None:
+            positions[node.name] = ("outside", outside)
+            outside += 1
+        else:
+            index = block_counts.get(found, 0)
+            positions[node.name] = ("stack", found[0], index)
+            block_counts[found] = index + 1
+            prefix, block = found
+            target = str(node.target).replace(f"{prefix}.{block}.", f"{prefix}.*.")
+            block_ops.setdefault(found, []).append((node.op, target))
+    for prefix in stacks:
+        blocks = sorted((block, ops) for (candidate, block), ops in block_ops.items() if candidate == prefix)
+        if blocks and any(ops != blocks[0][1] for _, ops in blocks[1:]):
+            summary = {block: [op for op, _ in ops] for block, ops in blocks}
+            raise ValueError(f"stack {prefix!r}: blocks differ in node count or op sequence: {summary}")
+    return positions
+
+
+def _recorded_values(recorder, name, position):
+    """Floating values at one structural position, across every repeated block."""
+    selected = [node for node, candidate in recorder.positions.items() if candidate == position]
+    if not selected:
+        raise ValueError(f"{name}: traced tensor has no FX node at structural position {position}")
+    non_tensors = [node for node in selected if node not in recorder.values]
+    if non_tensors:
+        raise ValueError(f"{name}: FX nodes {non_tensors} did not produce floating tensors")
+    return [recorder.values[node] for node in selected]
+
+
+def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str,
+                    ratios, *, base_lr: float, base_eps: float, seeds: int, steps: int, device):
+    """Measure one scaling axis on fresh instances of the user's module."""
+    base = dict(traced.bases)
+    base.update({depth_axis: 1 for depth_axis in traced.stacks.values()})
+
+    def build_at(values):
+        return build(**values) if traced.build_with_keywords else build(values["width"])
+
+    base_model = build_at(base)
+    base_positions = _node_positions(_symbolic_trace(base_model), traced.stacks)
+    positions = {}
+    for name, node in traced.tensor_nodes.items():
+        if node not in base_positions:
+            raise ValueError(f"{name}: traced FX node {node!r} is absent from the base build")
+        positions[name] = base_positions[node]
+    out = {}
+    for ratio in ratios:
+        values = {name: value * (ratio if name == axis else 1) for name, value in base.items()}
+        acc: dict[tuple[str, str], list[float]] = {}
+        for seed in range(seeds):
+            torch.manual_seed(seed)
+            model = build_at(values).to(device)
+            widths = {name: value for name, value in values.items() if name in traced.bases}
+            width = widths["width"] if set(widths) == {"width"} else widths
+            depths = {name: value for name, value in values.items() if name not in traced.bases}
+            traced.init_(model, rules, width, depths)
+            traced.apply_multipliers(model, rules, width, depths, d.factors)
+            inputs = tuple(x.to(device) if isinstance(x, torch.Tensor) else x for x in example(model))
+            model.eval()
+            recorder = _ModuleRecorder(model, traced.stacks)
+            output = recorder.run(*inputs)
+            tensors = [output] if isinstance(output, torch.Tensor) else list(output)
+            if not tensors or not all(isinstance(x, torch.Tensor) for x in tensors):
+                raise ValueError("the user's module must return a tensor or a sequence of tensors")
+            sum(x.sum() for x in tensors).backward()
+            recorded = {}
+            for name, position in positions.items():
+                xs = _recorded_values(recorder, name, position)
+                recorded[name] = xs
+                acc.setdefault(("forward", name), []).append(_rms(xs))
+                if all(x.grad is not None for x in xs):
+                    acc.setdefault(("grad", name), []).append(_rms([x.grad for x in xs], xs))
+            before = {name: [x.detach().clone() for x in xs] for name, xs in recorded.items()}
+            groups = traced.param_groups(model, rules, width, base_lr, base_eps, depths, optimizer=optimizer)
+            opt = EngineOptimizer(groups)
+            for step in range(steps):
+                opt.zero_grad()
+                model.train()
+                output = model(*inputs)
+                tensors = [output] if isinstance(output, torch.Tensor) else list(output)
+                sum(x.sum() for x in tensors).backward()
+                if step == 0:
+                    for torch_name, p in model.named_parameters():
+                        if p.grad is not None:
+                            name = traced.engine_name(torch_name)
+                            acc.setdefault(("param", name), []).append(p.grad.pow(2).mean().item())
+                opt.step()
+            model.eval()
+            with torch.no_grad():
+                after = _ModuleRecorder(model, traced.stacks)
+                after.run(*inputs)
+            for name, position in positions.items():
+                xs = _recorded_values(after, name, position)
+                if len(xs) != len(before[name]):
+                    raise ValueError(f"{name}: depth-stack recording changed across the optimizer step")
+                acc.setdefault(("delta", name), []).append(_rms([x - y for x, y in zip(xs, before[name])]))
+        out[ratio] = {key: (math.sqrt(np.mean(v)) if key[0] == "param" else float(np.mean(v)))
+                      for key, v in acc.items()}
+    return out
+
+
+def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
+                       optimizer, ratios=(1, 2, 4), *, base_lr: float = 1e-3, base_eps: float = BASE_EPS,
+                       seeds: int = 3, steps: int = 1, device="cpu",
+                       gradient_scale: GradientScale | str = GradientScale.TRAINING
+                       ) -> dict[str, list[Check]]:
+    """Validate rendered rules on fresh instances of the user's module.
+
+    Three or more sizes are measured independently along every traced width axis and, when the trace found repeated
+    stacks, every depth axis. Inputs are supplied solely by ``example(model)`` and the same probe batch is used
+    before and after the shipped optimizer steps. The result maps each axis to the ordinary
+    :class:`Check` records returned by :func:`conformance`. ``steps`` shipped optimizer steps are applied before
+    measuring updates. ``delta`` is the cumulative change after those steps on the same batch, while the engine
+    exponent is its one-step prediction; consequently ``steps > 1`` is a coordinate check rather than strict
+    conformance. Probe forwards run in evaluation mode (so dropout is inactive), while optimizer steps run in
+    training mode. The check resolves exponent errors greater than roughly 0.5 at sizes 4, 8, and 16.
+    ``base_eps`` is the unscaled Adam damping constant; its default is :data:`BASE_EPS`.
+    """
+    if len(ratios) < 3:
+        raise ValueError("module conformance requires at least three size ratios")
+    if steps < 1:
+        raise ValueError("module conformance requires at least one optimizer step")
+    axes = list(traced.bases) + list(dict.fromkeys(traced.stacks.values()))
+    if not axes:
+        raise ValueError("the trace has no scaling axes")
+    result = {}
+    for axis in axes:
+        data = _module_measure(build, example, traced, derivation, rules, optimizer, axis, ratios,
+                               base_lr=base_lr, base_eps=base_eps, seeds=seeds, steps=steps, device=device)
+        result[axis] = _checks(traced.graph, derivation, rules, optimizer, axis, ratios, data, gradient_scale,
+                               init_independent_of=("depth",), positions=ONE, seq=16)
+    return result
 
 
 def expected_quantities(graph) -> set[tuple[str, str]]:
