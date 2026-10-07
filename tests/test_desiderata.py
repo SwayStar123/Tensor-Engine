@@ -132,6 +132,55 @@ def test_the_lexicographic_maximum_over_a_union_is_the_largest_of_the_pieces():
     assert solve._solve_axis(rows, [A, B], [A, B], "width", {}) == {A: 1, B: 1}      # without it
 
 
+def test_certified_split_chooses_verified_branch_points(monkeypatch):
+    rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    original = solve._lexicographic_max
+
+    def corrupted(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if result[A] <= 1 and result[B] <= 1 and (result[A] <= 0 or result[B] <= 0):
+            result[A] += F(1, 4)
+        return result
+
+    monkeypatch.setattr(solve, "_lexicographic_max", corrupted)
+    certificates = []
+    token = solve._solve_certificates.set(certificates)
+    request_token = solve._branch_requests.set([])
+    try:
+        result = solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,))
+        with pytest.raises(solve.CertificateValidationError, match="certified maximum"):
+            solve._certify_branches(*solve._branch_requests.get()[0])
+        assert result == {A: F(5, 4), B: F(0)}
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+
+
+def test_large_split_certifies_a_falsely_rejected_leaf(monkeypatch):
+    rows = [_row({A: 1}, 1), _row({B: 1}, 1), _row({A: -1}, 0), _row({B: -1}, 0)]
+    either = solve.Desideratum("non_lazy", (_alt({A: 1}), _alt({B: 1})), "a <= 0 or b <= 0")
+    original = solve._lexicographic_max
+
+    def falsely_reject(*args, **kwargs):
+        branch_rows = args[0]
+        if branch_rows and branch_rows[-1][0] == either.alternatives[1]:
+            raise solve.Infeasible("mutated rejection")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(solve, "_lexicographic_max", falsely_reject)
+    certificates = []
+    token = solve._solve_certificates.set(certificates)
+    request_token = solve._branch_requests.set([])
+    try:
+        solve._solve_axis(rows, [A, B], [A, B], "width", {}, (either,) * 4)
+        with pytest.raises(ValueError, match="infeasibility witness"):
+            solve._certify_branches(*solve._branch_requests.get()[0])
+    finally:
+        solve._branch_requests.reset(request_token)
+        solve._solve_certificates.reset(token)
+
+
 def test_an_alternative_that_cannot_hold_is_skipped_and_none_is_infeasible():
     rows = [_row({A: 1}, 1), _row({A: -1}, 0)]
     unattainable = solve.Desideratum("non_lazy", (_alt({A: -1}, -5), _alt({A: 1}, 0)), "a >= 5 or a <= 0")
