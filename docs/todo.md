@@ -310,15 +310,11 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
    - Waits for cloud T13 / T14 (they own those files):
-     - L2: narrowed Mathlib imports (`TensorEngine.MathSubset` replacing `import Mathlib`), plus a check that new files
-       use the narrow import set (UD11);
-     - L3: `Rules/Claims.lean` emits only the claims `Rules/Model` reads;
      - L4 / L5: module merges (RuleCheck, TrainedRules, the Witness chains; one Axioms module);
-     - M2: `Proofs/AttentionLimit/NetGenEq.lean`: import it from `Proofs/AttentionLimit` and add its five theorems to the
-       axiom scan (it compiles and uses only the standard axioms);
+     - L2 remainder: migrate the 120 existing direct `import Mathlib` modules recorded in
+       `formal/TensorEngine/BroadMathlibImports.txt` to `TensorEngine.MathSubset` or focused Mathlib imports;
      - LC3: Coefficients' per-file controls;
      - T3: a shared op grid for `behaviour_dump` and `test_rulecheck_differential`;
-     - T8: `execution_rules.json` with one line per rule;
      - T6: prenorm / residual test scaffolding;
      - T2 / S7 leftovers in `test_claims_attention_limit`, `test_claims_trained_attention`, `test_claims_trained_deep`;
      - G4: the attention mask math out of `constants` / `torch_ops` into the softmax / attend primitives.

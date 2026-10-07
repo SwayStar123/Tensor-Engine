@@ -6,6 +6,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
+- **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
+- **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import
+  migration was too large for this machine and remains recorded.
+- **P0.9 T8 (2026-10-07).** Reformatted the frozen execution rules with one parameter rule per line, with parsed JSON unchanged.
+
 - **P0.11.3 Gain learning-rate theory (2026-10-07).** Independent-cotangent first-step gain theory and a robust
   shipped-path exponent check added; see findings 2026-10-07. Initialization-dependent losses, trained-weight theory,
   and transfer remain open.

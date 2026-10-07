@@ -14,6 +14,7 @@ import TensorEngine.Proofs.AttentionLimit.Grad
 import TensorEngine.Proofs.AttentionLimit.Step2
 import TensorEngine.Proofs.AttentionLimit.AdamFirst
 import TensorEngine.Proofs.AttentionLimit.Step2Limit
+import TensorEngine.Proofs.AttentionLimit.NetGenEq
 
 open MeasureTheory ProbabilityTheory
 

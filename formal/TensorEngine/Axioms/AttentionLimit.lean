@@ -28,5 +28,10 @@ namespace TensorEngine
 #print axioms Programs.AttnNet.net_hasDerivAt_dir
 #print axioms Programs.AttnNet.cvp_zero_of_odd
 #print axioms Programs.AttnNet.inv_all
+#print axioms Programs.AttnNet.gen_isq
+#print axioms Programs.AttnNet.gen_invn
+#print axioms Programs.AttnNet.gen_forward
+#print axioms Programs.AttnNet.gen_backward
+#print axioms Programs.AttnNet.gen_step
 
 end TensorEngine

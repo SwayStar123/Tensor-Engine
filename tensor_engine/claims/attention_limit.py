@@ -26,7 +26,8 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.AttnNet.Step2.score2_example", "Rules.Actions.adamDir_one_step", "Rules.Actions.row_sign",
     "Rules.Actions.row_small", "Programs.AttnNet.linprog_limit", "Programs.AttnNet.attn_wellOrdered", "Programs.AttnNet.attn_regular",
     "Programs.AttnNet.softmaxRow_lip", "Programs.AttnNet.net_hasDerivAt_dir", "Programs.AttnNet.cvp_zero_of_odd",
-    "Programs.AttnNet.inv_all")
+    "Programs.AttnNet.inv_all", "Programs.AttnNet.gen_isq", "Programs.AttnNet.gen_invn",
+    "Programs.AttnNet.gen_forward", "Programs.AttnNet.gen_backward", "Programs.AttnNet.gen_step")
 
 _NET = ("Network (`Programs.AttnNet`; S, d, T fixed, only the width n → ∞): inputs x_p ∈ ℝ^d (p < S positions), token "
         "representations H_p = Σ_c x_pc u_c with u_c the iid N(0, 1)^n columns of a FROZEN Gaussian embedding (the "

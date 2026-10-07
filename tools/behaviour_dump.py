@@ -16,6 +16,7 @@ Two sections, each compared with its golden file by `tests/test_behaviour_dump.p
 
     python tools/behaviour_dump.py derivation [--update]
     python tools/behaviour_dump.py execution [--update] [--freeze-rules]
+    python tools/behaviour_dump.py execution --format-rules
 
 Without --update the dump is written to stdout.
 """
@@ -198,6 +199,25 @@ def _mono(d):
 RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta")
 
 
+def _write_frozen_rules(frozen) -> None:
+    """Write frozen rule data with one parameter rule per line."""
+    GOLDEN.mkdir(parents=True, exist_ok=True)
+    rendered = json.dumps(frozen, indent=1, sort_keys=True)
+    for name, entry in frozen.items():
+        for rule_name, rule in entry.get("rules", {}).items():
+            start = rendered.index(f'   {json.dumps(rule_name)}: {{', rendered.index(json.dumps(name)))
+            depth = 0
+            end = start
+            for end in range(rendered.index("{", start), len(rendered)):
+                depth += rendered[end] == "{"
+                depth -= rendered[end] == "}"
+                if depth == 0:
+                    break
+            prefix = f'   {json.dumps(rule_name)}: '
+            rendered = rendered[:start] + prefix + json.dumps(rule, sort_keys=True) + rendered[end + 1:]
+    FROZEN_RULES.write_text(rendered + "\n", encoding="utf-8")
+
+
 def freeze_rules() -> None:
     """Derive and render the rules of every execution case and write them to `FROZEN_RULES`."""
     from tensor_engine import derive_for, parameterize
@@ -219,8 +239,12 @@ def freeze_rules() -> None:
                                   **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
                               for n, r in rules.items()},
                 }
-    GOLDEN.mkdir(parents=True, exist_ok=True)
-    FROZEN_RULES.write_text(json.dumps(frozen, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    _write_frozen_rules(frozen)
+
+
+def format_frozen_rules() -> None:
+    """Reformat the frozen table without re-deriving or changing its data."""
+    _write_frozen_rules(json.loads(FROZEN_RULES.read_text(encoding="utf-8")))
 
 
 def _load_frozen():
@@ -612,9 +636,14 @@ def main():
     ap.add_argument("section", choices=sorted(SECTIONS))
     ap.add_argument("--update", action="store_true", help="rewrite the golden file")
     ap.add_argument("--freeze-rules", action="store_true", help="(execution) re-derive the frozen rule tables first")
+    ap.add_argument("--format-rules", action="store_true", help="(execution) reformat frozen rules without deriving")
     args = ap.parse_args()
     if args.freeze_rules:
         freeze_rules()
+    if args.format_rules:
+        format_frozen_rules()
+        if not args.update and not args.freeze_rules:
+            return
     text = SECTIONS[args.section]()
     if args.update:
         GOLDEN.mkdir(parents=True, exist_ok=True)

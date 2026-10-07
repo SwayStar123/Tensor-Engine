@@ -194,21 +194,9 @@ def test_axiom_scan_parses_lean_output():
 #
 # `lake build` compiles what the roots of the lakefile import. A file nothing imports is never compiled (and its
 # theorems are never axiom-scanned), so it can rot unnoticed: every file under formal/TensorEngine must be reachable
-# from a lake root, or be one the tests run directly, or be a named known orphan.
+# from a lake root.
 
 _LEAN_IMPORT = re.compile(r"^\s*(?:(?:public|meta)\s+)*import\s+((?:(?:public|meta)\s+)*[\w.]+(?:\s+[\w.]+)*)", re.M)
-
-# Run directly by a test (`lake env lean --run`), so the build need not reach them: module -> a string a test contains.
-RUN_BY_A_TEST = {
-    "TensorEngine.Proofs.AttentionLimit.NetFloat": "TensorEngine/Proofs/AttentionLimit/NetFloat.lean",
-}
-# Files nothing imports and no test runs: known defects, to be fixed by the task that owns them (docs/todo.md P0.9,
-# lane C: compile it, import it from its area root and scan its theorems, or delete it). New entries are not
-# acceptable: an orphan is a bug.
-KNOWN_ORPHANS = {
-    "TensorEngine.Proofs.AttentionLimit.NetGenEq",
-}
-
 
 def _lean_module_path(module: str) -> Path:
     return FORMAL.joinpath(*module.split(".")).with_suffix(".lean")
@@ -244,12 +232,4 @@ def test_every_lean_file_is_reachable_from_a_lake_root():
     reachable = _reachable_lean_modules()
     assert {"TensorEngine", "TensorEngine.Axioms.Sums", "TensorEngine.Rules.Protocol"} <= reachable   # the walk works
     orphans = files - reachable
-    unexplained = orphans - RUN_BY_A_TEST.keys() - KNOWN_ORPHANS
-    assert not unexplained, f"Lean files nothing imports (lake never compiles them): {sorted(unexplained)}"
-    # the exceptions stay honest: listed files exist, are still unreachable, and a test still names the ones it runs
-    assert RUN_BY_A_TEST.keys() | KNOWN_ORPHANS <= files
-    assert not (RUN_BY_A_TEST.keys() | KNOWN_ORPHANS) - orphans, "listed as an orphan but now imported: unlist it"
-    sources = "".join(p.read_text(encoding="utf-8") for p in Path(__file__).parent.glob("test_*.py")
-                      if p != Path(__file__))
-    for module, needle in RUN_BY_A_TEST.items():
-        assert needle in sources, f"{module} is listed as run by a test, but no test names it"
+    assert not orphans, f"Lean files nothing imports (lake never compiles them): {sorted(orphans)}"
