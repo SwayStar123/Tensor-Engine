@@ -159,6 +159,10 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
   radius / B-lr constant, the mHC bound's attainment, and the GPU follow-ups (todo P1.7, P1.9a, P2.17a-b).
 - **Parameter gradients summing over positions** (unmodelled; overlaps the batch ε rule).
 - **Rerun the key pre-fix results** with 3 seeds.
+- **Paper conflicts (moved from CLAUDE.md, 2026-10-07):** embedding lr (u-μP 1/√fan_out vs μS constant); whether
+  HyperP's unembedding multiplier lets logits grow as √width; HyperP's batch / duration exponents are empirical, not
+  derived; SOAP's spread input a (`Rotated(decay=a)`) is not yet predicted; why averaging cannot replace annealing on
+  the hypersphere; Prodigy's d is a running max (an overestimate is permanent; it still needs warmup / schedule).
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
