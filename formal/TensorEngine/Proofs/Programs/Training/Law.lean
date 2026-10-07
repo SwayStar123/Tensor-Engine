@@ -63,6 +63,117 @@ lemma integral_coord_stdG (k : ℕ) (s : Fin k) : ∫ x, x s ∂(stdG (Fin k)) =
   rw [map_coord] at this
   simpa using this.symm
 
+/-- The initial pre-activation is the centred Gaussian with variance `gram ξ ξ`. -/
+theorem hinit_map (ξ : Fin d → ℝ) :
+    (stdPi d).map (hinit ξ) = gaussianReal 0 (gram ξ ξ).toNNReal := by
+  let L : (Fin d → ℝ) →ₗ[ℝ] (Fin 1 → ℝ) :=
+    Matrix.mulVecLin (fun _ j => ξ j * (1 / Real.sqrt d))
+  have hG : HasGaussianLaw (fun u => L u 0) (stdPi d) := by
+    rw [← stdG_fin]
+    exact ((IsGaussian.hasGaussianLaw_id (μ := stdG (Fin d))).map_fun
+      (LinearMap.toContinuousLinearMap L)).eval 0
+  have hfun : (fun u => L u 0) = hinit ξ := by
+    funext u
+    change (∑ j, ξ j * (1 / Real.sqrt d) * u j) = _
+    unfold hinit
+    simp only [Finset.sum_mul]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  rw [← hfun]
+  have hm : ∫ u, L u 0 ∂(stdPi d) = 0 := by
+    rw [← stdG_fin]
+    change ∫ u, (∑ j, ξ j * (1 / Real.sqrt d) * u j) ∂(stdG (Fin d)) = 0
+    rw [integral_finsetSum _ fun j _ =>
+      ((memLp_coord (A := Fin d) j).const_mul _).integrable one_le_two]
+    refine Finset.sum_eq_zero fun j _ => ?_
+    rw [integral_const_mul, integral_coord_stdG, mul_zero]
+  have hv : Var[fun u => L u 0; stdPi d] = gram ξ ξ := by
+    rw [← stdG_fin]
+    have hmeas : AEMeasurable (fun u => L u 0) (stdG (Fin d)) :=
+      ((measurable_pi_apply 0).comp (LinearMap.continuous_of_finiteDimensional L).measurable).aemeasurable
+    rw [← covariance_self hmeas]
+    rw [cov_linear]
+    simp only [coefOf]
+    have hsingle (j : Fin d) :
+        L (Pi.single j 1) 0 = ξ j * (1 / Real.sqrt d) := by
+      rw [congrFun hfun (Pi.single j 1)]
+      simp [hinit, Pi.single_apply]
+    change (∑ j, L (Pi.single j 1) 0 * L (Pi.single j 1) 0) = _
+    simp_rw [hsingle]
+    rw [gram]
+    simp only [one_div]
+    change (∑ x, ξ x * (Real.sqrt d)⁻¹ * (ξ x * (Real.sqrt d)⁻¹)) =
+      (∑ j, ξ j * ξ j) * (d : ℝ)⁻¹
+    rw [Finset.sum_mul]
+    refine Finset.sum_congr rfl fun j _ => ?_
+    have hs := inv_sqrt_mul_self d
+    calc
+      ξ j * (Real.sqrt d)⁻¹ * (ξ j * (Real.sqrt d)⁻¹) =
+          ξ j * ξ j * ((Real.sqrt d)⁻¹ * (Real.sqrt d)⁻¹) := by ring
+      _ = ξ j * ξ j * (d : ℝ)⁻¹ := by simpa only [one_div] using congrArg (ξ j * ξ j * ·) hs
+  have hmap := hG.map_eq_gaussianReal
+  rw [hm, hv] at hmap
+  exact hmap
+
+lemma integral_hinit_sq_eq {φ' : ℝ → ℝ} (hφ'm : Measurable φ') (ξ : Fin d → ℝ) :
+    ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d)
+      = ∫ z, φ' z ^ 2 ∂(gaussianReal 0 (gram ξ ξ).toNNReal) := by
+  have hh : Measurable (hinit ξ) := by unfold hinit; fun_prop
+  rw [← hinit_map ξ, integral_map hh.aemeasurable (hφ'm.pow_const 2).aestronglyMeasurable]
+
+theorem featureChange_limit_pos_of_gaussian {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ')
+    (hM : ∀ x, |φ' x| ≤ M) (ξ : Fin d → ℝ)
+    (hpos : 0 < ∫ z, φ' z ^ 2 ∂(gaussianReal 0 (gram ξ ξ).toNNReal)) {c : ℝ} (hc : c ≠ 0) :
+    0 < c ^ 2 * ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d) := by
+  have hint : Integrable (fun u => φ' (hinit ξ u) ^ 2) (stdPi d) := by
+    refine Integrable.of_bound (C := M ^ 2) ?_ (Filter.Eventually.of_forall fun u => ?_)
+    · exact ((hφ'm.comp (by unfold hinit; fun_prop)).pow_const 2).aestronglyMeasurable
+    · rw [Real.norm_eq_abs, abs_pow]
+      exact pow_le_pow_left₀ (abs_nonneg _) (hM _) 2
+  have hintpos : 0 < ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d) := by
+    rwa [integral_hinit_sq_eq hφ'm ξ]
+  have hsupp : 0 < (stdPi d) (Function.support fun u => φ' (hinit ξ u) ^ 2) :=
+    (integral_pos_iff_support_of_nonneg (fun u => sq_nonneg _) hint).mp hintpos
+  have hs : Function.support (fun u => φ' (hinit ξ u) ^ 2) = {u | φ' (hinit ξ u) ≠ 0} := by
+    ext u
+    simp [Function.mem_support]
+  rw [hs] at hsupp
+  apply featureChange_limit_pos hφ'm hM ξ
+  · exact hsupp
+  · exact hc
+
+/-- ReLU gives a positive one-step SGD feature-change limit for a nonzero input and coefficient. -/
+theorem relu_featureChange_limit_pos (ξ : Fin d → ℝ) (hξ : ξ ≠ 0) {c : ℝ} (hc : c ≠ 0) :
+    0 < c ^ 2 * ∫ u, Ops.reluVjp 1 (hinit ξ u) ^ 2 ∂(stdPi d) := by
+  apply featureChange_limit_pos_of_gaussian ActLower.measurable_reluVjp_one (M := 1)
+  · intro x
+    rw [Ops.reluVjp]
+    split_ifs <;> norm_num
+  · apply relu_deriv_gaussian_pos
+    rw [ne_eq, Real.toNNReal_eq_zero, not_le]
+    obtain ⟨j, hj⟩ := Function.ne_iff.1 hξ
+    unfold gram
+    refine div_pos ?_ (Nat.cast_pos.2 (Fin.pos j))
+    exact lt_of_lt_of_le (mul_self_pos.2 hj)
+      (Finset.single_le_sum (fun k _ => mul_self_nonneg (ξ k)) (Finset.mem_univ j))
+  · exact hc
+
+/-- SiLU gives a positive one-step SGD feature-change limit for every input and nonzero coefficient. -/
+theorem silu_featureChange_limit_pos (ξ : Fin d → ℝ) {c : ℝ} (hc : c ≠ 0) :
+    0 < c ^ 2 * ∫ u, Ops.siluVjp 1 (hinit ξ u) ^ 2 ∂(stdPi d) := by
+  have hm : Measurable fun x : ℝ => Ops.siluVjp 1 x := by
+    simp only [ActLower.siluVjp_one]
+    fun_prop
+  apply featureChange_limit_pos_of_gaussian (M := 3 / 2) hm ActLower.abs_siluVjp_le ξ
+  · exact silu_deriv_gaussian_pos _
+  · exact hc
+
+/-- Exact GELU gives a positive one-step SGD feature-change limit for every input and nonzero coefficient. -/
+theorem gelu_featureChange_limit_pos (ξ : Fin d → ℝ) {c : ℝ} (hc : c ≠ 0) :
+    0 < c ^ 2 * ∫ u, Gelu.geluD (hinit ξ u) ^ 2 ∂(stdPi d) := by
+  apply featureChange_limit_pos_of_gaussian (M := 5 / 4) Gelu.measurable_geluD Gelu.abs_geluD_le ξ
+  · exact gelu_deriv_gaussian_pos _
+  · exact hc
+
 /-- Z = (Z^h, Z^h̄, Z^v) is a Gaussian vector under the row law N(0, I_(d+1)). -/
 theorem rowZ_hasGaussianLaw (ξ ξ' : Fin d → ℝ) : HasGaussianLaw (rowZ ξ ξ') (stdPi (d + 1)) := by
   rw [← stdG_fin]
