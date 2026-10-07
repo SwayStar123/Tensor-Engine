@@ -220,11 +220,11 @@ def test_coherent_init_claim_drives_the_rule(monkeypatch):
     fi, _ = Graph.fans(op)
     p = rules.ParamScales(SIGMA, None, None)
     assert rules.forward(op, [X], p, _CoherentCtx(())) == [SIGMA + fi / 2 + X + K]          # CLT, as before
-    assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi + X + K]
+    assert rules.forward(op, [X], p, _CoherentCtx((op.output,))) == [SIGMA + fi + X + K]
     changed = _with_terms(LINEAR_INIT_COHERENT, ((("sigma", F(1)), ("fan_in", F(3, 4)), ("x", F(1)),
                                                   ("factor", F(1))),))
     patch_claim(monkeypatch, rules, "LINEAR_INIT_COHERENT", changed)
-    assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi * F(3, 4) + X + K]
+    assert rules.forward(op, [X], p, _CoherentCtx((op.output,))) == [SIGMA + fi * F(3, 4) + X + K]
 
 
 # needs rule integration
@@ -234,7 +234,7 @@ def test_tied_head_is_derived_coherent():
     from tensor_engine import ADAM, derive_for
     from tests.models import deep_transformer
     tied = derive_for(deep_transformer(tied=True), ADAM)
-    assert tied.assumptions.init_coherent == ("unembed",)
+    assert tied.assumptions.init_coherent == (tied.graph.tensors["unembed"],)
     assert tied.forward["unembed"] == Mono()
     untied = derive_for(deep_transformer(), ADAM)
     assert untied.assumptions.init_coherent == ()
@@ -250,7 +250,7 @@ def test_evaluate_resolves_init_coherence_like_derive():
     d = derive_for(deep_transformer(tied=True), ADAM)
     e = evaluate(d.graph, {n: rules.ParamScales(r.sigma, r.mu) for n, r in d.params.items()}, rules.Assumptions(),
                  d.factors)
-    assert e.assumptions.init_coherent == ("unembed",)
+    assert e.assumptions.init_coherent == (e.graph.tensors["unembed"],)
     assert e.forward["unembed"] == d.forward["unembed"] == Mono()
 
 
@@ -264,7 +264,7 @@ def test_coherent_reading_is_checked_against_the_own_component():
     h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
     g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
     res = derive_for(g, ADAM)
-    assert res.assumptions.init_coherent == ("unembed",)
+    assert res.assumptions.init_coherent == (res.graph.tensors["unembed"],)
     assert any("LINEAR_INIT_COHERENT" in i and "n^(-1/2)" in i for i in res.issues)
     from tests.models import deep_transformer
     assert not [i for i in derive_for(deep_transformer(tied=True), ADAM).issues if "LINEAR_INIT_COHERENT" in i]

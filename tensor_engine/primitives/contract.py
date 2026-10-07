@@ -55,7 +55,7 @@ class Contract(Primitive):
         # projections; `provenance.init_coherence` derives this: the product of the operands is even under every
         # random source's sign flip): the diagonal score is a coherent sum (claims.CONTRACT_SELF_DIAGONAL), the
         # largest entry of a row.
-        coherent = a is b or op.output.name in (ctx.assumptions.init_coherent or ())
+        coherent = a is b or rules.init_coherent(op, ctx.assumptions)
         claim = CONTRACT_SELF_DIAGONAL if coherent else CONTRACT_INIT_FORWARD
         return claim.exponent(a=xs[0], b=xs[1], size=total_size(op.attrs["over"]), factor=ctx.factor(op))
 

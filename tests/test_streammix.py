@@ -74,7 +74,7 @@ def test_mix_rules_compute_from_the_claims():
     op = y.producer
     ws, xs, gs = Mono.of(width=-1), Mono(), Mono.of(width=-1)
     assert of(op).forward(op, [ws, xs], None, _Ctx(Assumptions(init_coherent=()))) == [Mono.of(width="1/2") + ws]
-    assert of(op).forward(op, [ws, xs], None, _Ctx(Assumptions(init_coherent=("y",)))) == [Mono.of(width=1) + ws]
+    assert of(op).forward(op, [ws, xs], None, _Ctx(Assumptions(init_coherent=(op.output,)))) == [Mono.of(width=1) + ws]
     # change: aligned over n (activation_alignment)
     assert of(op).delta(op, [ws, xs], [ws, None], None, _Ctx(Assumptions())) == [Mono.of(width=1) + ws]
     # backward: the values get s w g; the weights a sum over m (aligned in training, CLT at init)

@@ -3,6 +3,24 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-08 — Init coherence reaches unit-gauge forward rules structurally
+
+**Pre-registered before the wiring change.** For a tied GPT constrained to unit logits, the current unit-gauge rule
+has stored embedding init std $1$, parameter multiplier $1$, and a per-use head multiplier $n^{-1}$; it predicts
+logit RMS $n^0$. For shared-QK attention constrained to unit scores with growing head dimension, the shared $W_q$
+has stored init std $1$ and multiplier $n^{-1/2}$, while the score product has multiplier $n^{-1}$; it predicts score
+RMS $n^0$. These are the coherent (LLN), not CLT, rules. The exponents were already correct because
+`solve.resolve_assumptions` copied `provenance.init_coherence` into output-name strings before `rules.forward` ran.
+The open defect is that the consuming primitive selects the result by a tensor name, contrary to the structural
+generality rule. The change must preserve these registered exponents while carrying the derived contraction itself.
+
+**Result.** `resolve_assumptions` now carries the contraction's output tensor and every contraction primitive consumes
+that structural identity. The registered rules are unchanged: tied logits and shared-QK scores both remain $n^0$.
+The shipped `validate.measure` / `GraphModel` path measured slopes -0.277 and -0.228 respectively over widths 32, 64,
+128 (three seeds), within 0.3 of the engine's zero exponent and far from the $+1/2$ failure of the old CLT rule.
+This is general to any parameter reuse whose provenance makes a forward contraction coherent; no parameter or layer
+name is inspected.
+
 
 ## 2026-10-07 — A norm gain's first Adam step has stable logits, not only stable hidden RMS
 

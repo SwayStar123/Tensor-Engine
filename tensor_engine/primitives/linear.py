@@ -42,7 +42,7 @@ class Linear(Primitive):
         """Tensor Programs conditions behind the random-matrix forward and backward readings."""
         if op.param.zero_init:
             return self.assumes
-        coherent = assumptions is not None and op.output.name in (assumptions.init_coherent or ())
+        coherent = assumptions is not None and rules.init_coherent(op, assumptions)
         forward = () if _selects(op) or coherent else (VANISHING_Z_DOT,)
         return self.assumes + forward + (SIMPLE_GIA_CHECK,)
 
@@ -94,7 +94,7 @@ class Linear(Primitive):
             # zero init: exactly zero at init; downstream ops see the size it grows to (claims.LINEAR_ZERO_INIT_GROWN)
             return [term for gain in rules.update_gains(fi, fo, _structure(op, a), _positions(op), _rank(op, a))
                     for term in LINEAR_ZERO_INIT_GROWN.exponent(grown=p.grown, gain=gain, x=x, factor=k)]
-        if op.output.name in (a.init_coherent or ()):
+        if rules.init_coherent(op, a):
             # the input carries this weight's own row (weight reuse): a coherent sum (claims.LINEAR_INIT_COHERENT)
             return LINEAR_INIT_COHERENT.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)
         return LINEAR_INIT_FORWARD.exponent(sigma=p.sigma, fan_in=fi, x=x, factor=k)

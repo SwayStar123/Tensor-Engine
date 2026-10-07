@@ -826,7 +826,8 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
     if assumptions.init_coherent is None:
-        assumptions = replace(assumptions, init_coherent=tuple(c.op for c in init_coherence(graph) if c.coherent))
+        assumptions = replace(assumptions,
+                              init_coherent=tuple(graph.tensors[c.op] for c in init_coherence(graph) if c.coherent))
     return assumptions
 
 
@@ -1354,10 +1355,10 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
     0, an approximation; other random matrices, contractions and attention drop it) and report when it is smaller
     than the input's scale (the coherent reading then overestimates the output)."""
     issues = []
-    coherent = set(ctx.assumptions.init_coherent or ())
+    coherent = ctx.assumptions.init_coherent or ()
     for target in graph.ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
-        if not primitives.of(target).applies_matrix or target.output.name not in coherent:
+        if not primitives.of(target).applies_matrix or not any(output is target.output for output in coherent):
             continue
         own: dict[Tensor, Mono] = {}
         for op in graph.ops:

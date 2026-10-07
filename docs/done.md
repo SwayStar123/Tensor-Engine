@@ -6,6 +6,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.5 Init coherence under unit scaling (2026-10-08).** `provenance.init_coherence` now reaches each forward
+  contraction rule by structural tensor identity, not an output name. Three-width shipped-path checks confirm the
+  zero forward exponent for a tied GPT head and shared-QK scores; their T9 propagation exponents remain unchanged.
+
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
 - **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import
