@@ -526,12 +526,8 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - Open: graphs beyond the MLP without GIA (attention, residual, norms: their change channels need no independence, their
   forward values at a grown base point do; round 5 covers the pre-norm MLP stack and an attention block, above); nGPT's Σ c_l = O(1) and the embedding path's
   change lower bound (checked separately / assumed, not engine checks)
-- [ ] Round 6 (T5), rule-model drift in the forward rule: Python `rules.forward` now adds a term for a weight with sigma, no mu and a grown
-  part (a pretrained random weight). The Lean model and its soundness / lower-bound theorems (`Proofs/RuleCheck/{Forward,Lower}.lean`:
-  `forward_linear_init_*` for any `some sigma`, any mu, any grown) do not have it, and the differential test does not see it (no dumped graph
-  has a pretrained weight with a random part). To close: add a dumped graph that exercises it (the differential test then fails), add the
-  case to the model's `forward` (`ParamScales.mu = none && grown.isSome && sigma.isSome` adds `delta` of `⟨none, grown, none⟩` with no input
-  change), restate the three theorems with the extra hypothesis. Todo P0.8.5.
+- [x] Round 6 (T5), rule-model drift in the pretrained forward rule: closed by T14 E (`Rules.forward`'s grown-part delta,
+  its soundness, the branch-coverage gate). Todo P0.8.5.
 - [ ] Round 6 (T5), pinned multipliers / per-parameter structures: `derive`'s overrides (`pinned_factors`, the structures and rank caps taken from
   the pretraining derivation) are solver-level (Python only). Certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter
   stack with the residual multiplier frozen.
