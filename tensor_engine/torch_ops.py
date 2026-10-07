@@ -86,6 +86,8 @@ def norm(x: torch.Tensor, n_over: int, gain: torch.Tensor | None = None, eps: fl
     """Normalise over the trailing ``n_over`` dims, optionally times a gain: "rms" (RMSNorm, entries of
     size 1) or "l2" (unit L2 norm, entries of size D^-1/2, as F.normalize / cosine-similarity attention)."""
     dims = tuple(range(-n_over, 0))
+    if kind == "layer":
+        x = x - x.mean(dims, keepdim=True)
     if kind == "l2":
         out = x * torch.rsqrt(x.pow(2).sum(dims, keepdim=True) + eps)
         return out if gain is None else out * gain
@@ -145,6 +147,8 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
     its positions and features (drop-path)."""
     if p == 0:
         return x
+    if not per_example:
+        return torch.nn.functional.dropout(x, p, training=True)
     shape = (x.shape[0],) + (1,) * (x.dim() - 1) if per_example else x.shape
     keep = (torch.rand(shape, device=x.device) >= p).to(x.dtype)
     return x * keep / (1 - p)

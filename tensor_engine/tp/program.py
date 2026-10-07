@@ -341,9 +341,10 @@ class LimitModel:
         """The op's fused multiplier: fixed, or derived times its base value (`Primitive.base_factor`)."""
         fixed = op.attrs.get("factor")
         if fixed is not None:
-            return to_scalar(fixed, self.ratios)
+            value = to_scalar(fixed, self.ratios)
+            return Scalar(op.attrs.get("base_factor", 1.0) * value.coef, value.exp)
         s = self.factors[op.output.name]
-        return Scalar(of(op).base_factor(op, s.coef, self.ctx), s.exp)
+        return Scalar(op.attrs.get("base_factor", 1.0) * of(op).base_factor(op, s.coef, self.ctx), s.exp)
 
     # ----- forward ----------------------------------------------------------------------------
     def _key(self, t: Tensor, layer: int, block: str | None) -> tuple:
@@ -405,7 +406,9 @@ class LimitModel:
 
     def param(self, op: Op, layer: int):
         """The op's parameter in this layer (a tape node, a `GrownMatrix` or a `GroupedMatrix`)."""
-        return self.params[self._param_key(op, layer)]
+        value = self.params[self._param_key(op, layer)]
+        parameter_map = op.attrs.get("parameter_map")
+        return parameter_map.apply(value) if parameter_map is not None else value
 
     def _param_key(self, op: Op, layer: int) -> str:
         """Depth ties reuse both the weight and its accumulated gradient/update state."""

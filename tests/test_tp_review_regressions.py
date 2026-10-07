@@ -4,9 +4,38 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.frontend import ParameterMap
 from .models import dropout_mlp, prenorm_mlp_stack
+
+
+def test_fixed_factor_keeps_its_traced_base_coefficient_in_both_executors():
+    graph = Graph()
+    d = graph.dim("d")
+    output = graph.scale(graph.input("x", d, encoding="dense"), Mono.of(), "scaled")
+    op = output.producer
+    op.attrs["base_factor"] = 0.25
+
+    finite = GraphModel(graph, None, {}, Shape({"d": 2}, {}, {}))
+    limit = LimitModel.__new__(LimitModel)
+    limit.ratios = {}
+    assert finite.factor(op) == pytest.approx(0.25)
+    assert limit.factor(op).coef == pytest.approx(finite.factor(op))
+
+
+def test_limit_parameter_access_applies_each_uses_parameter_map():
+    graph = Graph()
+    d = graph.dim("d")
+    output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+    op = output.producer
+    op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+    model = LimitModel.__new__(LimitModel)
+    model.graph = graph
+    model.in_block = {}
+    model.params = {"gain__0": torch.full((3,), 4.0)}
+    assert torch.equal(model.param(op, 0), torch.full((3,), 16.0))
 
 
 def test_depth_tied_parameters_share_one_update_state():

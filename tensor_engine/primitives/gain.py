@@ -83,7 +83,8 @@ class Gain(Primitive):
         return torch_ops.gain(xs[0], aligned(op, w))
 
     def predict(self, op, xs, ctx):
-        return xs[0][0] * ctx.init_scale(op), xs[0][1]
+        value = op.attrs["parameter_map"].value if "parameter_map" in op.attrs else ctx.init_scale(op)
+        return xs[0][0] * abs(value), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         import torch
@@ -98,7 +99,8 @@ class Gain(Primitive):
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT
-            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op), g, uses, False, x,
+            derivative = op.attrs["parameter_map"].derivative if "parameter_map" in op.attrs else 1.0
+            return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
         return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True)    # claims.GAIN_BACKWARD
 

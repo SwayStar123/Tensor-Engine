@@ -3,6 +3,37 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-07 — Recorded maps and norm epsilon are part of constant prediction
+
+Execution, init-moment prediction, first-step laws and Tensor Programs now use the same per-use parameter map. Norm
+moments include epsilon attenuation (and LayerNorm centring), while backward and gain-gradient laws apply attenuation
+and fixed gains at their own Jacobians rather than reusing the attenuated output moment.
+
+## 2026-10-07 — Constant RMSNorm gains scale predicted moments
+
+A fixed RMSNorm gain multiplies both the predicted forward RMS and its first-step backward coefficient, including
+when a learned gain is present. The executor already applied both gains; prediction now uses their product rather
+than choosing the learned gain and silently discarding the fixed one.
+
+
+## 2026-10-07 — A scalar on one use of a shared tensor must not be fused into its producer
+
+**Finding.** The frontend fused a width-dependent scalar into a bias-free linear or matmul by counting users of the
+immediate FX operand.  Reshape and view nodes are separate in FX but transparent in the engine, so two views of one
+producer could make the scaled view appear single-use.  The fusion then changed the producer's factor for both paths
+and produced wrong rules.  The same bug affected a direct shared output, including `h * (32 / width) + sigmoid(h)`.
+For the direct shared-use regression toy the incorrect weight rule was init `n`, lr `n`, eps `n^-1`, wd `n^-1`;
+`n^-2` occurs only when two width-dependent scalars are chained. Retaining a separate
+scale gives init `1`, lr `1`, eps `1`, wd `1`: the sigmoid branch supplies an O(1) gradient to this fixed-input
+linear, so Adam epsilon follows that dominant gradient rather than the smaller scaled branch.
+
+**Fix and scope.** Fuse a scalar only when its tensor's complete alias closure has one external consumer. Shared-use
+scalars remain separate.
+
+Fusing a single-use scalar into its producer is a function-space decision, not a free gauge choice:
+`o(gelu(fc(x)*(32/width)))` fused gives `fc` init `n` (GELU sees a Θ(1) input); unfused gives `fc` init `1` and a
+GELU input of scale `n^-1` (the linear regime), which `derive` currently accepts silently.
+
 
 ## 2026-10-07 — Pure-noise walk predictions are functions of shape, not cache history
 
