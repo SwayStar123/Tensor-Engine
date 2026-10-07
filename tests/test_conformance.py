@@ -34,11 +34,13 @@ def test_mlp_width(opt):
     assert off(checks, 0.15) == []
 
 
-def test_mlp_width_sin():
-    """sin, a bounded-input activation from the registry (`activations.ACTIVATIONS`), measured like relu."""
-    checks = conformance(mlp(act="sin"), ADAM, "width", ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
+@pytest.mark.parametrize("activation", ["sin", "relu6", "hardsigmoid", "hardswish"])
+def test_mlp_width_bounded_activation(activation):
+    """Frontend-relevant bounded-input activations are numerically measured like relu."""
+    checks = conformance(mlp(act=activation), ADAM, "width",
+                         ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32},
                          batch=1, seq=1, seeds=4)
-    assert measured(checks) == expected_quantities(mlp())
+    assert measured(checks) == expected_quantities(mlp(act=activation))
     assert off(checks, 0.15) == []
 
 

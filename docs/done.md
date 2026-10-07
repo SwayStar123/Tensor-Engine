@@ -238,6 +238,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
+- **P0.10.3 Frontend reach, survey items 2, 4 and 6 (2026-10-07).** Grouped convolution is represented by the
+  general stack-of-independent-maps primitive, whose member fan-in is `in_channels / groups` times kernel area;
+  this includes depthwise convolution without an architecture branch. The activation registry now covers ReLU6,
+  hard-sigmoid and hard-swish, including Gaussian-quadrature unit constants and explicit rule-model coverage gaps.
+  Functional average, max, adaptive-average and adaptive-max 2-D pooling share the module pooling validation path.
+  A hand-written depthwise-separable MobileNet-style trace and all four functional pools are regression tested;
+  numerical conformance covers the three activations. The remaining survey items stay in P0.10.3.
+
 - **P0.10.2 conformance on the user's module** (2026-10-07): `validate.module_conformance` now runs rendered rules
   on fresh instances of a frontend-traced `nn.Module` at three widths and every detected depth axis. It uses
   `Traced.init_`, `apply_multipliers`, and `param_groups`, executes the descriptor through `EngineOptimizer`, records

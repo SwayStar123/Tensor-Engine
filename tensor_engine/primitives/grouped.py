@@ -36,7 +36,7 @@ class Grouped(Linear):
     claims = ("LINEAR_BACKWARD_RANDOM",)    # and the linear map's (`Linear`), per member: its forward, change, sparse sum
     assumes = (ALIGNED_MEMBERS,)
 
-    builders = ("grouped",)
+    builders = ("grouped", "grouped_conv")
 
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
@@ -52,6 +52,20 @@ class Grouped(Linear):
         p = graph._param(name, out, in_dims, zero_init=zero_init, group_dims=(group,))
         return graph._op(Grouped.kind, (x,), (group,) + out, name, param=p, transpose=False, factor=ONE,
                          batched=batched,
+                         positions=graph.positions if positions is None else positions)
+
+    @staticmethod
+    def grouped_conv(graph: Graph, x: Tensor, group: Dim, out: Dim, inp: Dim, kernel: Dim, name: str,
+                     zero_init: bool = False, positions: Mono | None = None) -> Tensor:
+        """A grouped convolution as one independent linear map per group.
+
+        Each member contracts ``inp * kernel`` and produces ``out`` channels.  In particular, a depthwise
+        convolution has fixed per-member fan-in (the kernel area), even when the number of groups grows.
+        Spatial positions remain implicit, as for :meth:`Linear.conv`.
+        """
+        p = graph._param(name, (out,), (inp, kernel), zero_init=zero_init, group_dims=(group,))
+        return graph._op(Grouped.kind, (x,), (group, out), name, param=p, transpose=False, factor=ONE,
+                         batched=True, kernel=kernel,
                          positions=graph.positions if positions is None else positions)
 
     # ----- theory: the linear map's per member; a broadcast use's backward sums over the members --------------------

@@ -466,11 +466,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        width with the same parameters and inputs; require equal outputs and parameter gradients (float tolerance).
        A misread op then fails at `trace`, not as a silently wrong coefficient. Ops the executor cannot run say so.
     2. **Conformance on the user's module: done, including the final review fix-up.** See `docs/done.md`; no remainder.
-    3. **Frontend reach.** `fx.symbolic_trace` fails on data-dependent control flow, so most Hugging Face / timm
-       models do not trace as written. Add a `torch.export` (dynamo) path, and a corpus test of real community
-       models (nanoGPT, HF GPT-2 / Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model,
-       traced / unsupported op / frontend error. Each failure is a primitive or frontend item, never a model-specific
-       branch.
+    3. **Frontend reach.** Grouped/depthwise convolution, ReLU6 / hard-swish / hard-sigmoid, and functional 2-D
+       pooling are done (2026-10-07; `docs/done.md`). The surveyed open op/control-flow list, in stable order, is:
+       1. `F.layer_norm` (weight, bias and eps) through the norm primitive;
+       2. position-axis selection (including negative and list indices) without mistaking positions for features;
+       3. `nn.MultiheadAttention` (in/out projections, SDPA and tuple output), with an explicit `FrontendError` until
+          supported rather than treating every tuple as a split;
+       4. repeated-block names containing an index (torchvision ViT's `encoder_layer_<i>`);
+       5. shape-assert control flow, via `torch.export` or concrete shape-condition evaluation.
+       Then add the `torch.export` (dynamo) path and a corpus test of real community models (nanoGPT, HF GPT-2 /
+       Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model, traced / unsupported op /
+       frontend error. Each failure is a primitive or frontend item, never a model-specific branch.
     4. **Rules as data follow-up.** The versioned JSON interchange is done (2026-10-07; `docs/done.md`). Open:
        derive per-entry assumption provenance by ablation: re-derive with each `Assumptions` knob / desideratum
        flipped and diff the per-parameter exponents. Op-level `Primitive.stated` items have no toggle and remain

@@ -127,6 +127,7 @@ RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.r
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
+POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 
 
 class _Recorder(fx.Interpreter):
@@ -783,14 +784,20 @@ class _Builder:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
             return Value(y, x.axes[:-1] + [Axis("feat", out)])
         if isinstance(mod, nn.Conv2d):
-            if mod.groups != 1:
-                raise FrontendError(f"{path}: grouped convolutions are not supported")
             out = self.dim(*self.sizes(n, 1))
             k = int(math.prod(mod.kernel_size))
             kernel = self.dim(*([k] * len(self.records)))
             name = f"{path}.weight"
             self.record_param(name, mod.weight)
-            y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
+            if mod.groups == 1:
+                y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
+            else:
+                groups = self.dim(*(m[n.target].groups for m in self.modules))
+                inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
+                out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
+                grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
+                                              zero_init=self.is_zero(name))
+                y = self.g.reshape(grouped, (out,), n.name + "_merge_groups")
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
             axes = [x.axes[0], Axis("feat", out)] + [Axis("pos") for _ in s1[2:]]
@@ -878,6 +885,14 @@ class _Builder:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             return args[0]
+        if t in POOL_FUNCTIONS:
+            x = args[0]
+            if [a.role for a in x.axes[1:]].count("feat") != 1 or x.axes[1].role != "feat":
+                raise FrontendError(f"{n1.name}: pooling an input whose channel axis is not its one feature axis")
+            spatial = range(2, len(self.shapes(n1)[0]))
+            self.fixed_count(n1.args[0], spatial, n1.name)
+            self.fixed_count(n1, spatial, n1.name)
+            return Value(x.tensor, x.axes[:2] + [Axis("pos") for _ in spatial])
         if (n1.op == "call_method" and t == "detach") or t is torch.detach:
             return Value(self.g.stop_gradient(args[0].tensor, n1.name), list(args[0].axes))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)

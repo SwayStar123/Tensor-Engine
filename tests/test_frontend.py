@@ -291,6 +291,49 @@ def test_cnn_is_mup():
     assert (r["fc.weight"].init_std, r["fc.weight"].lr) == (n(-1), n(-1))
 
 
+class DepthwiseSeparableCNN(nn.Module):
+    """The MobileNet pattern, kept local so the test does not depend on torchvision."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.stem = nn.Conv2d(3, width, 1)
+        self.depthwise = nn.Conv2d(width, width, 3, padding=1, groups=width)
+        self.pointwise = nn.Conv2d(width, 2 * width, 1)
+        self.head = nn.Linear(2 * width, 10)
+
+    def forward(self, x):
+        x = F.relu6(self.stem(x))
+        x = F.relu6(self.depthwise(x))
+        x = F.relu6(self.pointwise(x))
+        x = F.avg_pool2d(x, x.shape[-2:])
+        return self.head(x.flatten(1))
+
+
+def test_depthwise_separable_cnn_and_functional_pool_trace_and_derive():
+    traced, derivation, rules = rules_for(
+        DepthwiseSeparableCNN, lambda m: (torch.randn(2, 3, 8, 8),), {"x": "BCHW"})
+    assert derivation.issues == [] and derivation.lazy() == {}
+    depthwise = traced.graph.params["depthwise.weight"]
+    assert depthwise.group_dims and depthwise.fan_in == Mono()
+    assert rules["depthwise.weight"].init_std == Mono()
+
+
+@pytest.mark.parametrize("pool", [F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d])
+def test_functional_pooling_uses_the_module_pool_path(pool):
+    class FunctionalPool(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = nn.Conv2d(3, width, 1)
+            self.head = nn.Linear(width, 2)
+
+        def forward(self, x):
+            size = (1, 1) if "adaptive" in pool.__name__ else x.shape[-2:]
+            return self.head(pool(self.conv(x), size).flatten(1))
+
+    traced = trace(FunctionalPool, lambda m: (torch.randn(2, 3, 8, 8),), (8, 16), {"x": "BCHW"})
+    assert derive(traced.graph).issues == []
+
+
 def test_batchnorm_is_a_norm_with_batch_statistics():
     """BatchNorm2d: the feature norm's scale rules, recorded as normalising each channel over the batch and
     positions; in eval mode (running statistics) it is not a normalisation and is refused."""
