@@ -6,6 +6,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.11.3 Gain learning-rate theory (2026-10-07).** First-step gain theory and shipped-path check added; see
+  findings 2026-10-07. Trained-weight theory and transfer sweep remain open.
+
 - **P0.11.7 Depth leads (2026-10-07).** Recorded the hybrid Transformer-SSM no-depth-scaling observation; corrected
   single-author Hayou WD(II)'s theorem and rates to compare matching finite indices, distinct from Hayou--Yang WD(I).
 

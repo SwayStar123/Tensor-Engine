@@ -4,6 +4,40 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-07 — A norm gain's first Adam step has stable logits, not only stable hidden RMS
+
+**Theory.** Consider norm $\to$ square linear $W$ $\to$ fixed-dimensional readout $R$. At initialization assume
+$W_{ij}\overset{iid}{\sim}N(0,c_W/n)$ and $R_{aj}\overset{iid}{\sim}N(0,c_R/n^2)$ for width-independent constants
+$c_W,c_R>0$. Let the normalized input have bounded fourth moment with both $n^{-1}\|\hat x\|^2$ and
+$n^{-1}\sum_j|\hat x_j|$ bounded above and away from zero, and require the readout loss cotangent $a_n$ to satisfy
+$\|a_n\|=\Theta(1)$, not merely $O(1)$. Because $a_n$ is evaluated at initialization and can depend on its logits,
+the Gaussian statements below are conditional: uniformly after conditioning on $(\hat x,a_n)$, assume the relevant
+$W,R$ projections retain their stated centered Gaussian variances and LLN concentration. This explicit conditional
+nondegeneracy is the assumption; it is not inferred from an upper bound on $a_n$.
+
+Put $r=R^Ta$. Its $n$ coordinates have conditional variance $c_R\|a\|^2/n^2$, hence
+$\|r\|=\Theta(n^{-1/2})$. For $q_j=W_j^Tr$,
+$\operatorname{sd}(q_j\mid r)=\sqrt{c_W/n}\,\|r\|=\Theta(n^{-1})$, so the gain gradient
+$\hat x_jq_j$ has entrywise RMS $\Theta(n^{-1})$. The first epsilon-inactive Adam step is
+$\Delta\gamma_j=-\eta\operatorname{sign}(\hat x_jq_j)$. Conditional Gaussian LLN/CLT give an aligned component of
+$W(\Delta\gamma\odot\hat x)$ with norm $\Theta(\eta\sqrt n)$ and an orthogonal RMS
+$\eta\sqrt{c_W/n}\,\|\hat x\|=\Theta(\eta)$. Finally, the logit change's loss linearization is exactly
+$a^T\Delta\mathrm{logit}=r^TW(\Delta\gamma\odot\hat x)=-\eta\sum_j|\hat x_jq_j|=-\Theta(\eta)$.
+Thus constant LR gives stable logit change and loss linearization; their nondegenerate lower bounds make it maximal.
+This does not assert an equal nonlinear loss change (which would need a smoothness remainder bound). These are
+first-step initialization statements, not guarantees for correlated trained weights. RMS stability alone says
+nothing about an individual coordinate; `propagation_gain` supplies only the applicable RMS upper bound.
+
+**Measured.** A shipped `GraphModel` / `EngineOptimizer` test uses the graph's derived $n^{-1/2}$ square init,
+$n^{-1}$ readout init, $n^{-1}$ gain gradient/epsilon and constant gain LR. It measures the aligned and orthogonal
+components and the loss linearization. It checks the orthogonal CLT amplitude, all predicted signal/null exponents
+over independent draws, and an attenuated-amplitude negative control. The engine rule is unchanged; no gain special
+case is needed.
+
+**Open.** This first-step check does not resolve Lingle's base-LR non-transfer. A gain-only transfer sweep remains
+open; finite-width, multi-step and shared-base-LR effects are untested.
+
+
 ## 2026-10-07 — Pure-noise walk predictions are functions of shape, not cache history
 
 **Finding.** Confirmed that pure-noise walks are bitwise invariant under shape order and intervening map refinement.
