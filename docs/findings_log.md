@@ -3,6 +3,11 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-07 — Constant RMSNorm gains scale predicted moments
+
+A fixed RMSNorm gain multiplies both the predicted forward RMS and its first-step backward coefficient. The executor already applied the gain; omitting it from prediction understated both quantities by that constant.
+
+
 ## 2026-10-07 — A scalar on one use of a shared tensor must not be fused into its producer
 
 **Finding.** The frontend fused a width-dependent scalar into a bias-free linear or matmul by counting users of the

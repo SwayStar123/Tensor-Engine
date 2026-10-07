@@ -114,6 +114,8 @@ class Value:
     param: str | None = None   # parameter name, for kind "param"
     encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
     input_name: str | None = None  # originating placeholder for integer ids
+    parameter_map: ParameterMap | None = None
+    detached: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,8 +165,6 @@ class Traced:
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
     build_with_keywords: bool = False
-    parameter_map_values: dict[str, ParameterMap] = field(default_factory=dict)
-    detached_parameters: set[str] = field(default_factory=set)
     integer_inputs: dict[str, str] = field(default_factory=dict)  # graph input -> FX placeholder
     parameter_layouts: dict[str, str] = field(default_factory=dict)
 
@@ -414,12 +414,10 @@ def _load_check_parameters(traced: Traced, model: nn.Module, engine) -> dict[str
                 raise FrontendError(f"graph check: parameter {candidates[0]!r} has shapes {shapes}, "
                                     f"but the graph stores {tuple(target.shape)}")
             value = matching[0]
-            if engine_name in traced.parameter_map_values:
-                value = torch.full_like(value, traced.parameter_map_values[engine_name].value)
             if value.shape != target.shape:
                 raise FrontendError(f"graph check: parameter {candidates[0]!r} has shape {tuple(value.shape)}, "
                                     f"but the graph stores {tuple(target.shape)}")
-            if target.dtype != value.dtype:
+            if target.dtype != value.dtype or target.device != value.device:
                 target.data = torch.empty_like(value)
             target.copy_(value)
     return parameters
@@ -456,6 +454,9 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
         given[graph_name] = torch.nn.functional.one_hot(ids, size).to(dtype)
     given.update({tensor.name: recorded[tensor.name] for tensor in traced.graph.tensors.values()
                   if tensor.producer is None and tensor.name not in given and tensor.name in recorded})
+    cpu_rng = torch.random.get_rng_state()
+    cuda_rng = [torch.cuda.get_rng_state(device) for device in sorted({
+        value.device.index for value in inputs if isinstance(value, torch.Tensor) and value.is_cuda})]
     try:
         shape_source = next((value for value in inputs
                              if isinstance(value, torch.Tensor) and not value.is_floating_point()), None)
@@ -474,6 +475,10 @@ def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm
             engine_outputs.append(given[tensor.name])
         else:
             engine_outputs.append(values[tensor.name][-1])
+    torch.random.set_rng_state(cpu_rng)
+    for device, state in zip(sorted({value.device.index for value in inputs
+                                     if isinstance(value, torch.Tensor) and value.is_cuda}), cuda_rng):
+        torch.cuda.set_rng_state(state, device)
     output = model(*inputs)
     module_outputs = list(output) if isinstance(output, (tuple, list)) else [output]
     return module_outputs, engine_outputs
@@ -491,16 +496,20 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
     engine_output = torch.cat([output.reshape(-1) for output in engine_outputs])
     dtype = torch.promote_types(module_output.dtype, engine_output.dtype)
 
-    projection = torch.linspace(-1.0, 1.0, module_output.numel(), dtype=dtype,
-                                device=module_output.device).reshape(module_output.shape)
-    projection = projection / module_output.numel()
-    for parameter in parameters.values():
-        parameter.grad = None
-    engine.zero_grad(set_to_none=True)
-    if module_output.requires_grad:
-        (module_output.to(dtype) * projection).sum().backward()
-    if engine_output.requires_grad:
-        (engine_output.to(dtype) * projection).sum().backward()
+    generator = torch.Generator(device=module_output.device).manual_seed(1729)
+    projections = [torch.ones_like(module_output, dtype=dtype) / module_output.numel(),
+                   torch.randn(module_output.shape, dtype=dtype, device=module_output.device,
+                               generator=generator) / module_output.numel()]
+    for index, projection in enumerate(projections):
+        for parameter in parameters.values():
+            parameter.grad = None
+        engine.zero_grad(set_to_none=True)
+        (module_output.to(dtype) * projection).sum().backward(retain_graph=index == 0)
+        (engine_output.to(dtype) * projection).sum().backward(retain_graph=index == 0)
+        _compare_one_projection_gradients(traced, parameters, engine, dtype)
+
+
+def _compare_one_projection_gradients(traced: Traced, parameters, engine, dtype) -> None:
     compared: set[tuple[str, int]] = set()
     for name, parameter in parameters.items():
         engine_name = traced.engine_name(name)
@@ -522,8 +531,6 @@ def _compare_check_gradients(traced: Traced, parameters, engine, module_outputs,
             graph_gradient = graph_gradient.t()
         elif graph_gradient is not None and layout == "broadcast":
             graph_gradient = graph_gradient.reshape_as(parameter)
-        if graph_gradient is not None and engine_name in traced.parameter_map_values:
-            graph_gradient = graph_gradient * traced.parameter_map_values[engine_name].derivative
         if graph_gradient is not None and graph_gradient.shape != parameter.shape:
             raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
                                 f"but the graph gradient has {tuple(graph_gradient.shape)}")
@@ -547,14 +554,14 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, gm: fx.GraphMo
     devices = sorted({value.device.index for value in inputs
                       if isinstance(value, torch.Tensor) and value.is_cuda})
     try:
-        model.eval()
         with torch.random.fork_rng(devices=devices):
-            engine, parameters = _build_check_graph(traced, model)
-            engine.eval()
-            torch.manual_seed(1729)
-            module_outputs, engine_outputs = _run_check_graph(traced, model, engine, inputs, gm, recorded)
-            _compare_check_outputs(module_outputs, engine_outputs)
-            _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs)
+            with torch.enable_grad():
+                engine, parameters = _build_check_graph(traced, model)
+                engine.train()
+                torch.manual_seed(1729)
+                module_outputs, engine_outputs = _run_check_graph(traced, model, engine, inputs, gm, recorded)
+                _compare_check_outputs(module_outputs, engine_outputs)
+                _compare_check_gradients(traced, parameters, engine, module_outputs, engine_outputs)
     finally:
         for module, training in flags.items():
             module.training = training
@@ -897,6 +904,16 @@ class _Builder:
         else:
             self.traced.base_init[name] = ("normal", float(flat.std()))
 
+    def parameter_use(self, tensor: Tensor, value: Value) -> Tensor:
+        """Attach execution-only semantics to this particular use of a parameter."""
+        op = tensor.producer
+        if value.detached:
+            op.attrs["parameter_detached"] = True
+        if value.parameter_map is not None:
+            source = float(self.params[0][value.param].detach().reshape(-1)[0])
+            op.attrs["parameter_map"] = (source, value.parameter_map.value, value.parameter_map.derivative)
+        return tensor
+
     # ----- main loop ----------------------------------------------------------------------------
     def run(self) -> None:
         nodes = [list(gm.graph.nodes) for gm in self.gms]
@@ -914,8 +931,12 @@ class _Builder:
             if isinstance(value, Value) and value.tensor is not None:
                 self.traced.tensor_nodes[value.tensor.name] = n1.name
         self.current_stack = None
-        self.g.freeze(*(name for name in self.g.params
-                        if self.frozen(name) or name in self.traced.detached_parameters), pretrained=self.pretrained)
+        uses = {name: [op for op in self.g.ops if op.param is param]
+                for name, param in self.g.params.items()}
+        detached_only = {name for name, ops in uses.items()
+                         if ops and all(op.attrs.get("parameter_detached") for op in ops)}
+        self.g.freeze(*(name for name in self.g.params if self.frozen(name) or name in detached_only),
+                      pretrained=self.pretrained)
 
     def frozen(self, name: str) -> bool:
         """A torch parameter that is not trained (requires_grad=False)."""
@@ -968,8 +989,7 @@ class _Builder:
                                zip(self.groups[n1.name], self.records, sources, outputs, self.modules)]
             classifications = [item[0] if isinstance(item, tuple) else item for item in classified]
             if all(kind == "detached" for kind in classifications):
-                self.traced.detached_parameters.add(p.param)
-                return p
+                return replace(p, detached=True)
             if all(kind == "layout" for kind in classifications):
                 return p
             target_name = getattr(n1.target, "__name__", str(n1.target))
@@ -981,11 +1001,9 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: value-changing map {target_name} of parameter {p.param!r} requires "
                                     "a fixed O(1) initial constant and finite, nonzero f and f' there")
             self.traced.constant_parameter_maps.add(p.param)
-            previous = self.traced.parameter_map_values.get(
-                p.param, ParameterMap(float(constants[0][0]), 1.0))
+            previous = p.parameter_map or ParameterMap(float(constants[0][0]), 1.0)
             derivative = classified[0][1]
-            self.traced.parameter_map_values[p.param] = ParameterMap(float(outputs[0].reshape(-1)[0]),
-                                                                     previous.derivative * derivative)
+            parameter_map = ParameterMap(float(outputs[0].reshape(-1)[0]), previous.derivative * derivative)
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
@@ -993,7 +1011,7 @@ class _Builder:
                 "nonzero there; consequently its forward and chain-rule exponents are unchanged")
             if assumption not in self.g.stated:
                 self.g.stated.append(assumption)
-            return p
+            return replace(p, parameter_map=parameter_map)
         if op == "call_module":
             return self.call_module(n1)
         return self.call_function(n1)
@@ -1168,6 +1186,8 @@ class _Builder:
                 constant_gain = float(value.reshape(-1)[0])
             output = self.g.norm(x.tensor, name, gain=gain, over=self.feat_dims(x.axes)[-count:], eps=eps,
                                  constant_gain=constant_gain)
+            if gain:
+                self.parameter_use(output, weight)
             return Value(output, x.axes)
         if t is F.normalize:
             x = args[0]
@@ -1291,11 +1311,13 @@ class _Builder:
                            encoding="position_index" if positions else "one_hot")
         feats = self.feat_dims(like.axes)
         if p.param in self.g.params:
-            return Value(self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param), list(like.axes))
+            output = self.g.linear(ids, feats, f"{n.name}_{p.param}", shared=p.param)
+            return Value(self.parameter_use(output, p), list(like.axes))
         self.record_param(p.param, self.params[0][p.param])
         self.traced.transposed.add(p.param)
         self.traced.parameter_layouts[p.param] = "table"
-        return Value(self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param)), list(like.axes))
+        output = self.g.linear(ids, feats, p.param, zero_init=self.is_zero(p.param))
+        return Value(self.parameter_use(output, p), list(like.axes))
 
     def add_param(self, n, x: Value, p: Value, p_node) -> Value:
         """x + P for a parameter used directly. Constant along every position it is a bias over the feature
@@ -1313,7 +1335,8 @@ class _Builder:
         self.record_param(p.param, self.params[0][p.param])
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
-        return Value(self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param)), x.axes)
+        output = self.g.bias(x.tensor, p.param, dims, zero_init=self.is_zero(p.param))
+        return Value(self.parameter_use(output, p), x.axes)
 
     def add_constant(self, n, x: Value, constants: tuple) -> Value:
         """x + c for a python number c (as each build traced it). Zero is an exact no-op; any other fixed
@@ -1360,7 +1383,8 @@ class _Builder:
             if isinstance(x, Value) and x.kind == "float" and isinstance(c, Value) and c.kind == "param":
                 dims = self.broadcast_dims(n, x, c)
                 self.traced.parameter_layouts[c.param] = "broadcast"
-                return Value(self.g.gain(x.tensor, n.name, dims, param_name=c.param), x.axes)
+                output = self.g.gain(x.tensor, n.name, dims, param_name=c.param)
+                return Value(self.parameter_use(output, c), x.axes)
         if isinstance(a, Value) and isinstance(b, Value):
             if divide:
                 raise FrontendError(f"{n.name}: division of two tensors is not supported")
@@ -1416,7 +1440,8 @@ class _Builder:
         a, b, w = args[:3]
         if not (isinstance(w, Value) and w.kind == "param"):
             raise FrontendError(f"{n.name}: lerp weight must be a parameter")
-        return Value(self.g.lerp(a.tensor, b.tensor, n.name, w.param), a.axes)
+        output = self.g.lerp(a.tensor, b.tensor, n.name, w.param)
+        return Value(self.parameter_use(output, w), a.axes)
 
     def movedim(self, n, args) -> Value:
         x, src, dst = args[0], n.args[1], n.args[2]

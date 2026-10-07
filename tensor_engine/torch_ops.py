@@ -147,6 +147,8 @@ def dropout(x: torch.Tensor, p: float, per_example: bool = False) -> torch.Tenso
     its positions and features (drop-path)."""
     if p == 0:
         return x
+    if not per_example:
+        return torch.nn.functional.dropout(x, p, training=True)
     shape = (x.shape[0],) + (1,) * (x.dim() - 1) if per_example else x.shape
     keep = (torch.rand(shape, device=x.device) >= p).to(x.dtype)
     return x * keep / (1 - p)

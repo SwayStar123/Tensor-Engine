@@ -128,7 +128,8 @@ class Norm(Primitive):
 
     def predict(self, op, xs, ctx):
         _feature_statistics(op)
-        return (ctx.init_scale(op) if op.param is not None else 1.0), xs[0][1]
+        gain = ctx.init_scale(op) if op.param is not None else op.attrs.get("constant_gain", 1.0)
+        return gain, xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         import torch

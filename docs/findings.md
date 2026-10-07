@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Constant RMSNorm gains scale predicted moments](findings_log.md#2026-10-07--constant-rmsnorm-gains-scale-predicted-moments)
 - [Scalar fusion now respects shared engine tensors through transparent FX views](findings_log.md#2026-10-07--a-scalar-on-one-use-of-a-shared-tensor-must-not-be-fused-into-its-producer)
 - [Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum](findings_log.md#2026-10-06--weight-decay-equilibrium-with-momentum-the-per-step-reading-undercounts-the-radius-by-the-steps-correlation-sum)
 - [Open conflict: Power Lines' AdamW timescale shrinks with tokens per parameter; the engine holds it fixed](findings_log.md#2026-10-06--open-conflict-power-lines-adamw-timescale-shrinks-with-tokens-per-parameter-the-engine-holds-it-fixed)

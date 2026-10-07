@@ -118,6 +118,48 @@ def test_graph_check_preserves_rng_training_flags_and_gradients():
     assert torch.equal(built[0].fc.weight.grad, torch.ones_like(built[0].fc.weight))
 
 
+def test_graph_check_replays_functional_dropout_in_training_mode():
+    class FunctionalDropout(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(8, width)
+
+        def forward(self, x):
+            return F.dropout(self.fc(x), p=0.25, training=True)
+
+    trace(FunctionalDropout, lambda m: (torch.randn(3, 8),), (16, 32), {"x": "BF"})
+
+
+def test_graph_check_enables_autograd_and_checks_constant_and_random_projections(monkeypatch):
+    from tensor_engine.torch_model import GraphModel
+
+    original = GraphModel.forward
+
+    def wrong_jacobian(self, *args, **kwargs):
+        outputs, recorded = original(self, *args, **kwargs)
+        return [2 * output - output.detach() for output in outputs], recorded
+
+    monkeypatch.setattr(GraphModel, "forward", wrong_jacobian)
+    class OneOutput(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.linear = nn.Linear(3, 1)
+
+        def forward(self, x):
+            return self.linear(x)
+
+    with torch.no_grad(), pytest.raises(FrontendError, match="parameter gradient differs"):
+        trace(OneOutput, lambda m: (torch.randn(2, 3),), (1, 1), {"x": "BF"})
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA is unavailable")
+def test_graph_check_loads_parameters_on_cuda():
+    def build(width):
+        return nn.Linear(8, width).cuda()
+
+    trace(build, lambda m: (torch.randn(2, 8, device="cuda"),), (16, 32), {"input": "BF"})
+
+
 def test_graph_check_maps_multiple_integer_placeholders():
     class TwoIds(nn.Module):
         def __init__(self, width):
@@ -147,6 +189,26 @@ def test_parameter_only_math_is_explicit():
     assert "a" in squared.constant_parameter_maps
     with pytest.raises(FrontendError, match=r"parameters \['a', 'b'\]"):
         trace(lambda width: ParameterMath(width, "sum"), example, (16, 32), {"x": "BF"})
+
+
+def test_parameter_detachment_and_value_maps_are_per_use():
+    class PerUse(nn.Module):
+        def __init__(self, width, mapped=False):
+            super().__init__()
+            self.fc = nn.Linear(8, width, bias=False)
+            self.gain = nn.Parameter(torch.ones(width))
+            self.mapped = mapped
+
+        def forward(self, x):
+            h = self.fc(x)
+            if self.mapped:
+                return h * self.gain.sqrt() + h * self.gain.square()
+            return h * self.gain + h * self.gain.detach()
+
+    example = lambda m: (torch.randn(2, 8),)
+    detached = trace(lambda width: PerUse(width), example, (16, 32), {"x": "BF"})
+    assert detached.graph.params["gain"].trainable
+    trace(lambda width: PerUse(width, mapped=True), example, (16, 32), {"x": "BF"})
 
 
 class ParameterOperation(nn.Module):

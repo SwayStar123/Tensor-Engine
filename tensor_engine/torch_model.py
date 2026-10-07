@@ -285,6 +285,11 @@ class GraphModel(torch.nn.Module):
         w = None
         if op.param is not None:
             w = self.params[self._key(op, layer)] * self.use_multiplier(op)
+            if op.attrs.get("parameter_detached"):
+                w = w.detach()
+            if "parameter_map" in op.attrs:
+                source, value, derivative = op.attrs["parameter_map"]
+                w = value + derivative * (w - source)
         out = of(op).run(op, xs, w, self.ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]

@@ -219,7 +219,49 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     centred = g.norm(h, "layer", kind="layer", eps=0.25)
     g.loss(g.linear(centred, vocab, "out"))
     result = predict(g, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
-    assert result.params[("layer", 0)].gain > 0
+    rms_graph = Graph()
+    vocab, d, h = _head(rms_graph)
+    rms = rms_graph.norm(h, "layer", kind="rms", eps=0.25)
+    rms_graph.loss(rms_graph.linear(rms, vocab, "out"))
+    rms_result = predict(rms_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
+    no_eps_graph = Graph()
+    vocab, d, h = _head(no_eps_graph)
+    no_eps = no_eps_graph.norm(h, "layer", kind="layer", eps=0.0)
+    no_eps_graph.loss(no_eps_graph.linear(no_eps, vocab, "out"))
+    no_eps_result = predict(no_eps_graph, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
+    gain = result.params[("layer", 0)].gain
+    assert gain != pytest.approx(rms_result.params[("layer", 0)].gain)
+    assert gain != pytest.approx(no_eps_result.params[("layer", 0)].gain)
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+    context = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8, multiplier=lambda op: 1.0))
+    x = Stat(2.0)
+    layer_rule = Norm().first_step(centred.producer, [x], (1.0, 0.0), context)
+    layer_ms = 4 * 7 / 8
+    layer_r = layer_ms / (layer_ms + 0.25)
+    expected_layer = 1 / math.sqrt(layer_ms + 0.25) * math.sqrt(1 - (1 + layer_r * (2 - layer_r)) / 8)
+    assert layer_rule.backward(Stat(1.0))[0].rms == pytest.approx(expected_layer)
+    rms_rule = Norm().first_step(rms.producer, [x], (1.0, 0.0), context)
+    rms_r = 4 / 4.25
+    expected_rms = 1 / math.sqrt(4.25) * math.sqrt(1 - rms_r * (2 - rms_r) / 8)
+    assert rms_rule.backward(Stat(1.0))[0].rms == pytest.approx(expected_rms)
+
+
+def test_constant_rms_norm_gain_scales_prediction_and_backward():
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "norm", gain=False, eps=0.0, constant_gain=3.0)
+    op = output.producer
+    context = SimpleNamespace(init_scale=lambda operation: None)
+    assert Norm().predict(op, [(2.0, 0.0)], context)[0] == 3.0
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: 8))
+    rule = Norm().first_step(op, [Stat(2.0)], (3.0, 0.0), sc)
+    assert rule.backward(Stat(1.0))[0].rms == pytest.approx(3 / 2 * math.sqrt(7 / 8))
 
 
 @pytest.mark.parametrize("width", [32, 128, 512])
