@@ -117,7 +117,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      - derive the zero means the limit now resolves statistically (Stein / orthogonality facts: a gradient against the
        activation it is a function of, a gradient orthogonal to a normalised input) as exact facts in the series, so the
        resolution floor and `tp/nulltest.py` go away (a true mean below ~0.5 of the term's sd at V = 100 particles is read as
-       zero today);
+       zero today). A 2026-10-08 attempt (branch `p0-5a-r3`, not merged) failed review three times; an exact zero must
+       be pointwise in the unreduced coordinates (not per contraction), annihilated algebraically before the VJP is
+       evaluated (never after rounding), and must keep eps-significant regimes (L2 with growing dimension; zero
+       slices) and unsupported statistics (`batch_positions`) on the executed path;
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
