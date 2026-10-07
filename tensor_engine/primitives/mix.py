@@ -94,7 +94,7 @@ class Mix(Primitive):
     def forward(self, op, xs, p, ctx):
         # coherent at init (weights and values share a random source, `provenance`): a law-of-large-numbers sum
         # (claims.WEIGHTED_SUM_COHERENT); otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
-        coherent = op.output.name in (ctx.assumptions.init_coherent or ())
+        coherent = rules.init_coherent(op, ctx.assumptions)
         claim = WEIGHTED_SUM_COHERENT if coherent else WEIGHTED_SUM_ORTHOGONAL
         return claim.exponent(size=total_size(op.attrs["over"]), weight=xs[0], x=xs[1], factor=ctx.factor(op))
 

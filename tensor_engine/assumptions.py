@@ -11,8 +11,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 from fractions import Fraction
+from typing import TYPE_CHECKING
 
 from .exponents import Mono
+
+if TYPE_CHECKING:
+    from .graph import Tensor
 
 
 class Choice(StrEnum):
@@ -343,7 +347,7 @@ class Assumptions:
         (what `docs/findings.md` 2026-10-03 analysed).
         ``Derivation.unmet()["coupled"]`` reports sampled coupled rays where joint enforcement failed, even if
         the individual axes meet the requirements; stability checks remain in ``Derivation.issues``.
-    init_coherent: output names of the growing contractions (a linear use summing over a growing side, or
+    init_coherent: output tensors of the growing contractions (a linear use summing over a growing side, or
         a ``contract``) that are coherent at init: E[w x] (E[a b]) can be nonzero because an operand
         carries the other's random source (weight reuse: a tied head reading its own embedding, shared
         query / key projections). They sum like a law of large numbers instead of the CLT. None (default):
@@ -363,7 +367,7 @@ class Assumptions:
     prop_depth_alignment: Coherence | Beta | None = None
     value_independence: Beta = Beta("1")
     update_ranks: tuple[tuple[str, Mono | str], ...] = ()
-    init_coherent: tuple[str, ...] | None = None
+    init_coherent: tuple[Tensor, ...] | None = None
     depth_tied: tuple[str, ...] | None = None
     copy_common: tuple[str, ...] | None = None
     desiderata: tuple[str, ...] = DESIDERATA

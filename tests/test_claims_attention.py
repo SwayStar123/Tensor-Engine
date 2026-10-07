@@ -327,7 +327,7 @@ def test_coherent_contract_uses_the_diagonal_claim(monkeypatch):
     a, b = op.inputs
     assert a is not b
     size = total_size(op.attrs["over"])
-    ctx = _Ctx(rules.Assumptions(init_coherent=("scores",)))
+    ctx = _Ctx(rules.Assumptions(init_coherent=(op.output,)))
     (claimed,) = CONTRACT_SELF_DIAGONAL.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
     assert rules.forward(op, [X_A, X_B], None, ctx) == [claimed] == [X_A + X_B + N + FACTOR]
     assert rules.forward(op, [X_A, X_B], None, _Ctx(rules.Assumptions(init_coherent=()))) ==         CONTRACT_INIT_FORWARD.exponent(a=X_A, b=X_B, size=size, factor=FACTOR)
@@ -343,7 +343,7 @@ def test_shared_projection_derivation():
     from tensor_engine import SGD, derive_for
     from tests.tp_models import attention_graph, unit
     d = derive_for(unit(lambda: attention_graph(shared_qk=True, scale_heads=False), "scores")(), SGD)
-    assert d.assumptions.init_coherent == ("scores",)
+    assert d.assumptions.init_coherent == (d.graph.tensors["scores"],)
     assert d.factors["scores"] == Mono.of(width=-1)
     assert d.forward["scores"] == Mono()
 

@@ -180,7 +180,7 @@ def _name(name: str) -> str:
 
 
 def _assumption_fields(a: Assumptions) -> dict:
-    ic = "_" if a.init_coherent is None else "|".join(_name(n) for n in a.init_coherent) or "-"
+    ic = "_" if a.init_coherent is None else "|".join(_name(t.name) for t in a.init_coherent) or "-"
     return {"ua": a.update_alignment, "st": "|".join(f"{_name(n)}>{h}" for n, h in a.structures) or "-",
             "pr": "|".join(f"{_name(u)}>{_o(share)}" for u, share in (a.propagation or Propagation()).shares) or "-",
             "prd": _o((a.propagation or Propagation()).default),

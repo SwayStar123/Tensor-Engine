@@ -206,7 +206,8 @@ def test_coherent_init_outputs_have_no_reading():
     reuse) gets no CLT reading, so nothing downstream is certified from it."""
     import dataclasses
     _, d, _, _ = CERTS["MlpSgd"]
-    coherent = dataclasses.replace(d, assumptions=dataclasses.replace(d.assumptions, init_coherent=("W_h1",)))
+    coherent = dataclasses.replace(d, assumptions=dataclasses.replace(
+        d.assumptions, init_coherent=(d.graph.tensors["W_h1"],)))
     cfg = cc.Config(d.graph, coherent, parameterize(d, optimizers()["MlpSgd"]))
     fwd = cc.forward_readings(cfg)
     assert isinstance(fwd["W_h1"], cc.Unavailable) and "coherent init" in fwd["W_h1"].reason

@@ -13,7 +13,7 @@ From that the module derives what the engine otherwise configures:
   side, or `contract` over a growing dim), whether it is coherent at init: E[w x] (or E[a b]) can be
   nonzero, a law-of-large-numbers sum (size n), or exactly zero, leaving a CLT fluctuation (size
   sqrt(n)). The engine reads this analysis (`rules.Assumptions.init_coherent` defaults to it, filled in
-  by `solve.resolve_assumptions`): the CLT case unless weight reuse makes a contraction coherent, as
+  by `solve.resolve_assumptions` as output tensors): the CLT case unless weight reuse makes a contraction coherent, as
   when a tied head acts on a stream that contains its own columns, or shared query/key projections
   give E[q k] = E[a a'] != 0 (``contract(a, a)`` is read as coherent whatever this says).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
@@ -199,8 +199,8 @@ def init_coherence(graph: Graph) -> list[Contraction]:
 
 def coherence_disagreements(graph: Graph, init_coherent: tuple[str, ...] | None = None) -> list[Contraction]:
     """Growing contractions whose derived init coherence differs from the engine's assumption: by default the
-    engine uses this analysis (none differ); ``init_coherent`` (as `rules.Assumptions.init_coherent`) overrides it
-    (contract(a, a) is always coherent)."""
+    engine uses this analysis (none differ); ``init_coherent`` is a diagnostic override by output name
+    (contract(a, a) is always coherent). The rules themselves carry output tensors, not names."""
     out = []
     for c in init_coherence(graph):
         engine = c.engine if init_coherent is None else c.op in init_coherent or c.self_contraction

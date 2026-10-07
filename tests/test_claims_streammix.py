@@ -220,7 +220,7 @@ def test_mix_forward_drives_rule(monkeypatch):
     assert rules.forward(op, [G, X], None, _Ctx(Assumptions(init_coherent=()))) == [N / 3 + G + X + FACTOR]
     patch_claim(monkeypatch, rules, "WEIGHTED_SUM_COHERENT", _with_terms(
         WEIGHTED_SUM_COHERENT, ((("size", F(2)), ("weight", F(1)), ("x", F(1)), ("factor", F(1))),)))
-    assert rules.forward(op, [G, X], None, _Ctx(Assumptions(init_coherent=("y",)))) == [N * 2 + G + X + FACTOR]
+    assert rules.forward(op, [G, X], None, _Ctx(Assumptions(init_coherent=(op.output,)))) == [N * 2 + G + X + FACTOR]
 
 
 def test_mix_backward_drives_rule(monkeypatch):

@@ -826,11 +826,13 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     if assumptions.copy_common is None:
         assumptions = replace(assumptions, copy_common=tuple(copy_common(graph)))
     if assumptions.init_coherent is None:
-        assumptions = replace(assumptions, init_coherent=tuple(c.op for c in init_coherence(graph) if c.coherent))
+        assumptions = replace(assumptions,
+                              init_coherent=tuple(graph.tensors[c.op] for c in init_coherence(graph) if c.coherent))
     return assumptions
 
 
-def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> Assumptions:
+def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
+                       graph: Graph, projected: Graph) -> Assumptions:
     """The assumptions' exponent-valued settings along a sampled direction, mapped as `Graph.along` maps the graph's
     scales (the rank caps of flat updates)."""
     prop = assumptions.propagation
@@ -838,7 +840,11 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction]) -> 
         def along(m):
             return None if m is None else along_scale(m, rates)
         prop = Propagation(tuple((use, along(m)) for use, m in prop.shares), along(prop.default))
-    return replace(assumptions, propagation=prop,
+    coherent = assumptions.init_coherent
+    if coherent is not None:
+        outputs = {id(t): projected.tensors[name] for name, t in graph.tensors.items()}
+        coherent = tuple(outputs.get(id(t), t) for t in coherent)
+    return replace(assumptions, propagation=prop, init_coherent=coherent,
                    update_ranks=tuple((name, m if isinstance(m, str) else along_scale(m, rates))
                                       for name, m in assumptions.update_ranks))   # `POSITIONS_RANK` as is
 
@@ -884,7 +890,7 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
         """Evaluate a solution; along a sampled direction (``rates``) the graph and the exponent-valued assumptions
         are both mapped to its single axis."""
         g = graph if rates is None else graph.along(rates)
-        a = assumptions if rates is None else _along_assumptions(assumptions, rates)
+        a = assumptions if rates is None else _along_assumptions(assumptions, rates, graph, g)
         solved = {}
         for name, p in g.params.items():
             mu = Mono.from_dict(solution[Var("mu", name)]) if p.trainable else None
@@ -1354,10 +1360,9 @@ def _own_component_issues(graph: Graph, fwd: dict[Tensor, Mono], scales: dict[st
     0, an approximation; other random matrices, contractions and attention drop it) and report when it is smaller
     than the input's scale (the coherent reading then overestimates the output)."""
     issues = []
-    coherent = set(ctx.assumptions.init_coherent or ())
     for target in graph.ops:
         # a use of a weight matrix (a contraction coherent at init has no own row to propagate)
-        if not primitives.of(target).applies_matrix or target.output.name not in coherent:
+        if not primitives.of(target).applies_matrix or not rules.init_coherent(target, ctx.assumptions):
             continue
         own: dict[Tensor, Mono] = {}
         for op in graph.ops:

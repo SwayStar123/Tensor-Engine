@@ -172,6 +172,10 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+**2026-10-08**
+
+- [Init coherence reaches unit-gauge forward rules structurally](findings_log.md#2026-10-08--init-coherence-reaches-unit-gauge-forward-rules-structurally)
+
 **2026-10-06**
 
 - [GPU validation: anytime level, frontier replicas, LoRA gap, larger GPT, noise scale](findings_log.md#2026-10-06--gpu-validation-anytime-level-frontier-replicas-lora-gap-larger-gpt-noise-scale)

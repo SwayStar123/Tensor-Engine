@@ -113,6 +113,7 @@ from pathlib import Path
 
 from ..exponents import Mono
 from ..graph import Graph, Op
+from ..rules import init_coherent
 from . import act_lower
 from .coefficients import ACTIVATION_DERIVATIVE_SUPS
 
@@ -748,7 +749,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
     if k == "linear":
         if op.attrs.get("transpose") or p not in cfg.d.params or cfg.d.params[p].sigma is None:
             return Unavailable(f"{op.output.name}: shared, transposed or zero-init weight")
-        if op.output.name in (cfg.d.assumptions.init_coherent or ()):
+        if init_coherent(op, cfg.d.assumptions):
             return Unavailable(f"{op.output.name}: coherent init (the input carries this weight's own row: "
                                "linear_init_coherent), no Gaussian (CLT) reading")
         x = xs[0]
@@ -839,7 +840,7 @@ def _forward(op: Op, xs: list, cfg: Config, non_gaussian_streams=frozenset(), st
         # the average, and E_x[sa^2 sb^2] can exceed E sa^2 E sb^2), and the query row's second-moment matrix
         # given x is scalar (proved for Gaussian projections, RoPE and a uniform-gain RMS norm)
         a, b = xs
-        if op.inputs[0] is op.inputs[1] or op.output.name in (cfg.d.assumptions.init_coherent or ()):
+        if op.inputs[0] is op.inputs[1] or init_coherent(op, cfg.d.assumptions):
             return Unavailable(f"{op.output.name}: a coherent (self) contraction has no random-sum reading")
         d = cfg.size(op.attrs["over"])
         factor = cfg.factor(op) * d.sqrt().inv()
