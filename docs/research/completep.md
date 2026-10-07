@@ -3,7 +3,8 @@
 ## Citation
 - Nolan Dey*, Bin Claire Zhang*, Lorenzo Noci, Mufan Li, Blake Bordelon, Shane Bergsma, Cengiz Pehlevan, Boris Hanin,
   Joel Hestness (Cerebras, ETH, Princeton, Harvard). 2025.
-- arXiv:2505.01618 (pinned v4; `docs/papers/completep.md:208`). Reference impl: github.com/EleutherAI/nanoGPT-mup/tree/completep.
+- arXiv:2505.01618 (pinned v4; `docs/papers/completep.md:208`). Reference impl:
+  github.com/EleutherAI/nanoGPT-mup/tree/completep (external code, not checked in `docs/papers/`).
 
 ## Core idea
 Extend μP (width) to joint width+depth scaling of pre-LN transformers. Each residual branch output is scaled by

@@ -5343,3 +5343,5 @@ The final (pre-unembedding) norm gain's gradient is the hidden-state gradient
 (W_out^T dlogits ~ 1/n) times the normalised input, so Theta(1/n). Measured at init:
 grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (after its
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
+
+[Correction: the nanoGPT-mup code claim above is an external source and was not checked in `docs/papers/`; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]

@@ -28,13 +28,14 @@ from .parameterize import Gauge, MultiplierFree, UnitInit
 SPHERE = Manifold()                                   # per-matrix sphere, normalised steps (lr is an angle)
 ROW_SPHERE_RAW = Manifold(per="row", step="raw")      # every row on its sphere, raw steps then retraction
 
-# HyperP (ArchScale): vectors Adam; a fixed fan-in (the one-hot token embedding) off the sphere with Adam;
-# both fans growing MuonH; the rest (a fixed fan-out: the head) AdamH
+# HyperP (ArchScale): vectors and embeddings Adam, hidden matrices MuonH, head AdamH
+# (`docs/papers/hyperp.md:9,40-51`); fan growth is the engine's structural interpretation.
 HYPERP = Assignment([(is_vector, ADAM, None), (fixed_fan_in, ADAM, None), (both_fans_grow, MUON, SPHERE),
                      (is_matrix, ADAM, SPHERE)], "hyperp")
 # nGPT: every matrix row on the unit sphere, raw Adam steps then retraction
+# (`docs/papers/ngpt.md:52-66,70-73`).
 NGPT = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "ngpt")
-# HyperP's normalised sphere steps for every matrix (MuonH where both fans grow, AdamH elsewhere)
+# Engine interpretation combining HyperP's normalised sphere steps with structural optimizer dispatch.
 SYNTHESIS = Assignment([(is_vector, ADAM, None), (both_fans_grow, MUON, SPHERE), (is_matrix, ADAM, SPHERE)],
                        "synthesis")
 
@@ -71,8 +72,8 @@ PRESETS = {
     "mup": Geometry("mup", ADAM),
     "unit": Geometry("unit", ADAM, gauge=UnitInit()),
     "hyperp": Geometry("hyperp", HYPERP),
-    # nGPT: normalised stream and its row sphere
+    # nGPT's normalized stream and row sphere (`docs/papers/ngpt.md:52-66`).
     "ngpt": Geometry("ngpt", NGPT, stream="normalized"),
-    # all three: nGPT's stream, HyperP's normalised sphere steps (MuonH hidden, AdamH edges), unit gauge
+    # Engine synthesis: nGPT stream + HyperP sphere steps + unit gauge; not a paper prescription.
     "synthesis": Geometry("synthesis", SYNTHESIS, stream="normalized", gauge=UnitInit()),
 }

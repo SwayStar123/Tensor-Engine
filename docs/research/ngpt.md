@@ -3,7 +3,8 @@
 ## Citation
 - Title: *nGPT: Normalized Transformer with Representation Learning on the Hypersphere*
 - Authors: Ilya Loshchilov, Cheng-Ping Hsieh, Simeng Sun, Boris Ginsburg (NVIDIA)
-- ICLR 2025; arXiv: 2410.01131v2 (23 Apr 2025). Reference code: github.com/NVIDIA/ngpt (nanoGPT re-impl.)
+- ICLR 2025; arXiv: 2410.01131v2 (23 Apr 2025). Reference code: github.com/NVIDIA/ngpt
+  (nanoGPT re-impl.; external code, not checked in `docs/papers/`).
 - Precursor: Loshchilov 2023 "Weight norm control" (arXiv 2311.11446).
 
 ## Core idea (one paragraph)

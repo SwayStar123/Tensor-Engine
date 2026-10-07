@@ -470,12 +470,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
-    1. **Reverse audit (not yet done).** The build checked each paper against our notes, `tests/references.py` and
-       the engine lines its worker found; it did not audit the codebase. Go the other way: every paper-attributed
-       rule, constant or claim in `tensor_engine/` (code, `claims/` statements and `used_by`), `tests/`,
-       `formal/` comments, `docs/research/`, `docs/findings*.md`, `docs/formalization.md`, `docs/todo.md` and
-       CLAUDE.md, checked against `docs/papers/`. Papers cited without a reference file (e.g. the frontier notes'
-       sources, McCandlish's noise scale, nanoGPT-mup code) get one or an explicit "not checked".
     3. **Gain learning rate.** Lingle (`docs/papers/mup_lr_empirical.md` 9b) finds a width-independent RMSNorm gain
        lr does not transfer; `tests/references.py:57-59` and CompleteP's table record it width-independent, and
        Lingle's ε = 1e-9 is inactive, so ε does not explain it. Settle it in theory (what the gain's update does to

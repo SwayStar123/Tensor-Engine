@@ -6,6 +6,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.11.1 Reverse paper audit (2026-10-07).** Checked paper-attributed rules in code, tests, formal comments and
+  docs against `docs/papers/`; corrected attributions, marked interpretations, and labelled unavailable sources not checked.
+
 - **P0.8.5 Rule-model drift.** Already closed by T14 E (f27eefb): the grown-part term is in `Rules.forward` with its
   soundness and a branch-coverage gate; the stale todo / checklist entries were removed (2026-10-07).
 

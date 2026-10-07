@@ -37,7 +37,8 @@ before they are relied on.
     claims the engine reads (26% of the claims), 27% are the rule model and the theorems about it, 33% in all are
     engine-related, 34% research. The rule-model share is tied to `rules.py` by a sampled differential test, not
     proved, and its classification by statement evidence is generous.
-  - **Noise scale (SGD):** McCandlish's quadratic-model result is a claim; `sde.regime` derives the noise / signal
+  - **Noise scale (SGD):** McCandlish's quadratic-model result (paper reference unavailable; not checked) is a claim;
+    `sde.regime` derives the noise / signal
     regime from it. A metric-weighted B_noise for Adam is an unproved extension.
   - **Weight decay:** one equilibrium-radius principle gives the batch / duration wd and the sphere's no-wd. The
     default reading "update" reproduces lr·wd by arithmetic; only "init" carries the principle, and the GPU

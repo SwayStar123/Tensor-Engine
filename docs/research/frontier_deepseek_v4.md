@@ -1,6 +1,7 @@
 # DeepSeek-V4 (Pro and Flash) — frontier architecture note
 
 ## Citation
+- **Not checked against `docs/papers/`: no reference file exists for this paper or the ancillary sources below.**
 - Title: *DeepSeek-V4: Towards Highly Efficient Million-Token Context Intelligence*. DeepSeek-AI (319 authors).
   arXiv 2606.19348v1 (cs.CL). The abs page lists a submission date of "April 26, 2026", which does not match the
   2606 prefix of the ID; treat the date as unverified. Section/equation numbers below are from the arXiv HTML v1.

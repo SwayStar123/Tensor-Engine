@@ -1,5 +1,7 @@
 # Kimi K3 — Hybrid KDA/Gated-MLA, Attention Residuals, Stable LatentMoE, SiTU-GLU, Per-Head Muon
 
+**Not checked against `docs/papers/`: no reference file exists for this paper or the ancillary sources below.**
+
 Source tags used below (every fact carries one):
 - [K3] = *Kimi K3: Open Frontier Intelligence* technical report, `github.com/MoonshotAI/Kimi-K3/blob/main/k3_tech_report.pdf` (PDF read directly; section/equation numbers are the report's).
 - [CFG] = `huggingface.co/moonshotai/Kimi-K3/raw/main/config.json`, key `text_config.*` (primary; real released config).
