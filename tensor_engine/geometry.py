@@ -32,8 +32,8 @@ ROW_SPHERE_RAW = Manifold(per="row", step="raw")      # every row on its sphere,
 # (`docs/papers/hyperp.md:9,40-51`); fan growth is the engine's structural interpretation.
 HYPERP = Assignment([(is_vector, ADAM, None), (fixed_fan_in, ADAM, None), (both_fans_grow, MUON, SPHERE),
                      (is_matrix, ADAM, SPHERE)], "hyperp")
-# nGPT: every matrix row on the unit sphere, raw Adam steps then retraction
-# (`docs/papers/ngpt.md:52-66,70-73`).
+# Engine row-sphere interpretation of nGPT's embedding-axis normalization, with raw Adam steps then retraction
+# (`docs/papers/ngpt.md:52-66,70-73`); matrix orientations must be checked separately for exact reproduction.
 NGPT = Assignment([(is_vector, ADAM, None), (is_matrix, ADAM, ROW_SPHERE_RAW)], "ngpt")
 # Engine interpretation combining HyperP's normalised sphere steps with structural optimizer dispatch.
 SYNTHESIS = Assignment([(is_vector, ADAM, None), (both_fans_grow, MUON, SPHERE), (is_matrix, ADAM, SPHERE)],

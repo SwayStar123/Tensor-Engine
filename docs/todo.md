@@ -470,6 +470,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
+    1. **Reverse audit (in progress).** Exact-title and arXiv-ID searches covered all 56 paper references: 17 papers
+       have 28 exact-match attribution lines in the required scope, all checked. Abbreviated names and author-only
+       attributions remain to be enumerated and checked. McCandlish's unavailable source also remains unlabelled in
+       `tensor_engine/claims/schedules.py` and generated/formal comments; those files are excluded from this fix-up.
     3. **Gain learning rate.** Lingle (`docs/papers/mup_lr_empirical.md` 9b) finds a width-independent RMSNorm gain
        lr does not transfer; `tests/references.py:57-59` and CompleteP's table record it width-independent, and
        Lingle's ε = 1e-9 is inactive, so ε does not explain it. Settle it in theory (what the gain's update does to
