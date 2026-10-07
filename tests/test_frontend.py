@@ -44,10 +44,31 @@ class ParameterMath(nn.Module):
         return self.fc(x) * gain
 
 
-def rules_for(build, example, layouts, free=None):
-    t = trace(build, example, (32, 64), layouts, free)
+def rules_for(build, example, layouts, free=None, check=True):
+    t = trace(build, example, (32, 64), layouts, free, check=check)
     d = derive(t.graph)
     return t, d, parameterize(d, ADAM)
+
+
+def test_graph_check_detects_a_wrong_executor_output(monkeypatch):
+    from tensor_engine.torch_model import GraphModel
+
+    original = GraphModel.forward
+
+    def wrong(self, *args, **kwargs):
+        outputs, recorded = original(self, *args, **kwargs)
+        return [outputs[0] * 2], recorded
+
+    monkeypatch.setattr(GraphModel, "forward", wrong)
+    with pytest.raises(FrontendError, match="graph check output differs"):
+        trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+
+
+def test_graph_check_can_be_explicitly_disabled(monkeypatch):
+    from tensor_engine.torch_model import GraphModel
+
+    monkeypatch.setattr(GraphModel, "forward", lambda self, *args, **kwargs: (_ for _ in ()).throw(RuntimeError()))
+    trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"}, check=False)
 
 
 def test_parameter_only_math_is_explicit():
@@ -284,7 +305,9 @@ def test_gpt_heads_scaling_is_mup():
 
 
 def test_cnn_is_mup():
-    _, d, r = rules_for(CNN, lambda m: (torch.randn(2, 3, 8, 8),), {"x": "BCHW"})
+    t = trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=False)
+    d = derive(t.graph)
+    r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     assert r["conv1.weight"].lr == Mono()                  # fixed fan-in (3 channels x 3x3)
     assert (r["conv2.weight"].init_std, r["conv2.weight"].lr) == (n("-1/2"), n(-1))
@@ -295,7 +318,7 @@ def test_batchnorm_is_a_norm_with_batch_statistics():
     """BatchNorm2d: the feature norm's scale rules, recorded as normalising each channel over the batch and
     positions; in eval mode (running statistics) it is not a normalisation and is refused."""
     images = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
-    t = trace(CNN, images, (32, 64), {"x": "BCHW"})
+    t = trace(CNN, images, (32, 64), {"x": "BCHW"}, check=False)
     assert [op.attrs.get("stats") for op in t.graph.ops if op.kind == "norm"] == ["batch_positions"] * 2
     with pytest.raises(FrontendError, match="eval mode"):
         trace(lambda w: CNN(w).eval(), images, (32, 64), {"x": "BCHW"})
@@ -316,7 +339,7 @@ def test_pooling_needs_a_fixed_number_of_pooled_positions():
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(CNN, lambda m: (torch.randn(2, 3, m.conv1.out_channels // 4, m.conv1.out_channels // 4),), (32, 64),
               {"x": "BCHW"})
-    trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"})
+    trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"}, check=False)
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
 
@@ -325,7 +348,8 @@ IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
 
 
 def vit_rules(build):
-    t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
+    t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"},
+              check=False)
     d = derive(t.graph)
     assert d.issues == []
     return t, parameterize(d, ADAM)
@@ -471,7 +495,7 @@ def test_llama_with_fixed_gqa_ratio_is_mup():
     repetition factor: every projection gets the hidden rules. (GQA-muP's (1+sqrt r)/2 lr factor
     for K/V is a constant, below the engine's exponent resolution.)"""
     from .torch_models import Llama
-    _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"})
+    _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"}, check=False)
     assert d.issues == [] and d.lazy() == {}
     for name in ("wq", "wk", "wv", "wo", "w1", "w2", "w3"):
         rule = r[f"blocks.0.{name}.weight"]
@@ -483,7 +507,7 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     to a fixed size, so they get readout rules (init and lr 1/width). GQA-muP's formula with r ~ n
     would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
     from .torch_models import Llama
-    _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
+    _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"}, check=False)
     assert d.issues == [] and d.lazy() == {}
     for name in ("wk", "wv"):
         rule = r[f"blocks.0.{name}.weight"]
