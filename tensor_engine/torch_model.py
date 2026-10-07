@@ -79,7 +79,7 @@ class _Params(torch.nn.ParameterDict):
 
 
 class GraphModel(torch.nn.Module):
-    def __init__(self, graph: Graph, derivation: Derivation, rules: Mapping[str, Rule], shape: Shape,
+    def __init__(self, graph: Graph, derivation: Derivation | None, rules: Mapping[str, Rule], shape: Shape,
                  base_std: Mapping[str, float] | None = None, unit: bool = False, seq_len: int | None = None):
         """``unit``: unit scaling. Stored matrices start with unit entries and a forward multiplier
         carries their base gain, 1/sqrt(base fan-in) (use with the `UnitInit` gauge, whose rules move the
@@ -92,7 +92,9 @@ class GraphModel(torch.nn.Module):
         self.op_scale: dict[tuple[Op, int], float] = {}   # unit scaling: (op, layer) -> output scale
         self.blocks = roles.blocks(graph)
         self.in_block = {op: s for s, block in self.blocks.items() for op in block.ops}
-        self.factors = {name: m.value(shape.ratios) for name, m in derivation.factors.items()}
+        self.factors = {} if derivation is None else {
+            name: m.value(shape.ratios) for name, m in derivation.factors.items()
+        }
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
         self.base_multiplier: dict[Op, float] = {}
@@ -137,7 +139,10 @@ class GraphModel(torch.nn.Module):
         return self.shape.base[d.name]
 
     def _init_scale(self, op: Op) -> float | None:
-        rule = self.rules[op.param.name]
+        rule = self.rules.get(op.param.name)
+        if rule is None:
+            assert not op.param.trainable, f"missing rule for trainable parameter {op.param.name!r}"
+            return 1.0
         return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:
@@ -206,7 +211,13 @@ class GraphModel(torch.nn.Module):
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
         scaling (`Primitive.base_gain`)."""
-        return self.rules[op.param.name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(op, 1.0)
+        rule = self.rules.get(op.param.name)
+        if rule is None:
+            assert not op.param.trainable, f"missing rule for trainable parameter {op.param.name!r}"
+            multiplier = 1.0
+        else:
+            multiplier = rule.multiplier.value(self.shape.ratios)
+        return multiplier * self.base_multiplier.get(op, 1.0)
 
     def multiplier(self, name: str) -> float:
         """The forward multiplier of a parameter at its first use (`use_multiplier`; the same at every use unless
@@ -218,8 +229,10 @@ class GraphModel(torch.nn.Module):
         value (`Primitive.base_factor`)."""
         fixed = op.factor
         if fixed is not None:
-            return fixed.value(self.shape.ratios)
-        return of(op).base_factor(op, self.factors[op.output.name], self.ctx)
+            value = fixed.value(self.shape.ratios)
+        else:
+            value = of(op).base_factor(op, self.factors[op.output.name], self.ctx)
+        return op.attrs.get("base_factor", 1.0) * value
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, values: dict) -> None:
@@ -263,7 +276,9 @@ class GraphModel(torch.nn.Module):
                                  f"{inp.name!r}: tensor}})")
             if tokens is None:
                 raise ValueError(f"input {inp.name!r} is built from token ids, but tokens is None")
-            values[inp] = build(tokens, self.shape.size(self.graph, inp.dims[0].name))
+            value = build(tokens, self.shape.size(self.graph, inp.dims[0].name))
+            dtype = next(self.parameters(), value).dtype
+            values[inp] = value.to(dtype) if value.is_floating_point() else value
         self._walk(lambda op, layer: self._run(op, values, layer, recorded if record else None), values)
         return [values[t] for t in self.graph.loss_inputs], recorded
 
@@ -272,6 +287,10 @@ class GraphModel(torch.nn.Module):
         w = None
         if op.param is not None:
             w = self.params[self._key(op, layer)] * self.use_multiplier(op)
+            if op.attrs.get("parameter_detached"):
+                w = w.detach()
+            if "parameter_map" in op.attrs:
+                w = op.attrs["parameter_map"].apply(w)
         out = of(op).run(op, xs, w, self.ctx)
         if (op, layer) in self.op_scale:
             out = out * self.op_scale[(op, layer)]

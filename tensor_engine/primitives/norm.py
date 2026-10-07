@@ -5,7 +5,7 @@ import math
 from fractions import Fraction
 
 from .. import rules
-from ..assumptions import NORM_EPS_DOMINANCE, Stated
+from ..assumptions import LAYER_NORM_IID, NORM_EPS_DOMINANCE, Stated
 from ..claims import GAIN_PARAM_GRADIENT, L2_NORM_BACKWARD, L2_NORM_OUTPUT, RMS_NORM_BACKWARD, RMS_NORM_OUTPUT
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, total_size
@@ -26,28 +26,29 @@ class Norm(Primitive):
 
     builders = ("norm",)
 
+    def stated(self, op, assumptions=None):
+        return self.assumes + ((LAYER_NORM_IID,) if op.attrs.get("norm_kind", "rms") == "layer" else ())
+
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
-             gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features") -> Tensor:
-        """RMSNorm/LayerNorm over ``over`` (default: all dims), optionally times a learned gain.
+             gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
+             eps: float = 1e-12, constant_gain: float = 1.0, default_eps: bool = False) -> Tensor:
+        """Normalise over a feature suffix, optionally with a shared gain.
 
-        ``gain_dims`` (a suffix of x.dims) shares the gain, e.g. QK-norm gains shared across heads.
-        ``stats``: what each normalising statistic is computed over. "features" (default): each position's
-        entries over ``over``. "batch_positions": each feature of ``over`` over the batch and the positions
-        (BatchNorm, in training mode). The scale rules are the same for both (output entries O(1) times the
-        gain, invariant to the input's scale, gradient g * gain / x, a change passed on relative to the
-        input's scale): only the number of entries a statistic averages differs, and it is fixed for
-        "batch_positions" (batch and positions do not scale), so its normaliser is an O(1)-relative noisy
-        estimate rather than a law-of-large-numbers one. Recorded for the executor (default: not recorded).
+        Batch-position statistics share exponent rules but are unsupported by the executor.
         """
         over = graph._suffix(x, over)
-        if kind not in ("rms", "l2"):
+        if kind not in ("rms", "l2", "layer"):
             raise ValueError(f"unknown norm kind {kind!r}")
         if stats not in STATS:
             raise ValueError(f"unknown norm statistics {stats!r}; one of {STATS}")
         p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {} if stats == "features" else {"stats": stats}
-        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, **attrs)
+        if default_eps:
+            attrs["default_eps"] = True
+        if constant_gain != 1.0:
+            attrs["constant_gain"] = constant_gain
+        return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def forward(self, op, xs, p, ctx):
@@ -118,13 +119,23 @@ class Norm(Primitive):
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
+        import torch
         from .. import torch_ops
         _feature_statistics(op)
-        return torch_ops.norm(xs[0], len(op.attrs["over"]), w, kind=op.attrs.get("norm_kind", "rms"))
+        eps = torch.finfo(xs[0].dtype).eps if op.attrs.get("default_eps") else op.attrs.get("eps", 1e-12)
+        return torch_ops.norm(xs[0], len(op.attrs["over"]), w, eps=eps,
+                              kind=op.attrs.get("norm_kind", "rms")) * op.attrs.get("constant_gain", 1.0)
 
     def predict(self, op, xs, ctx):
         _feature_statistics(op)
-        return (ctx.init_scale(op) if op.param is not None else 1.0), xs[0][1]
+        kind = op.attrs.get("norm_kind", "rms")
+        n = ctx.numel(op.attrs["over"])
+        ms = xs[0][0] ** 2 * (1 - 1 / n) if kind == "layer" else xs[0][0] ** 2
+        attenuation = math.sqrt(ms / (ms + op.attrs.get("eps", 1e-12))) if ms else 0.0
+        parameter_gain = (op.attrs["parameter_map"].value if "parameter_map" in op.attrs
+                          else ctx.init_scale(op)) if op.param is not None else 1.0
+        gain = attenuation * abs(parameter_gain * op.attrs.get("constant_gain", 1.0))
+        return gain, xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         import torch
@@ -133,27 +144,40 @@ class Norm(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled
-        if op.attrs.get("norm_kind", "rms") != "rms":
+        kind = op.attrs.get("norm_kind", "rms")
+        if kind == "l2":
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
         _feature_statistics(op)
         ctx, x = sc.ctx, xs[0]
-        n, eps = ctx.numel(op.attrs["over"]), 1e-12                  # torch_ops.norm's default eps
-        ms = x.rms ** 2
+        n, eps = ctx.numel(op.attrs["over"]), op.attrs["eps"]
+        # LayerNorm centres n iid coordinates, so its expected centred second
+        # moment is E[x^2](1 - 1/n); RMSNorm uses the uncentred moment.
+        ms = x.rms ** 2 * (1 - 1 / n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps)
-        gain = y[0]
+        fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
+        parameter_map = op.attrs.get("parameter_map")
+        mapped_gain = abs(parameter_map.value) if parameter_map is not None else (
+            ctx.init_scale(op) if op.param is not None else 1.0)
+        # y includes epsilon attenuation.  The input Jacobian needs the gains,
+        # not that attenuation a second time.
+        gain = fixed_gain * mapped_gain
         if op.param is not None and ctx.multiplier(op) != 1.0:
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a gain with a forward multiplier")
-        # claims.RMS_NORM_BACKWARD: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - r) / (n^2 (ms + eps)^2), u = gain dy,
-        # E T^2 = n mean(u^2) ms for a gradient independent of x
+        # RMSNorm removes r(2-r)/n of an independent gradient's energy.  LayerNorm
+        # additionally projects out the constant direction, giving
+        # (1 + r(2-r))/n.  Here r = ms/(ms+eps), with centred ms for LayerNorm.
 
         def backward(g):
-            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - r * (2 - r) / n)),)
+            removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n
+            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)),)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op) * ctx.numel(op.output.dims) / rows     # claims.GAIN_PARAM_GRADIENT: sum over the copies too
             xhat = Stat(math.sqrt(r), kurt=x.kurt)
-            return GradientLaw(rows, dense_columns(1, uses, xhat), ctx.multiplier(op), g, uses, False, xhat,
+            derivative = parameter_map.derivative if parameter_map is not None else 1.0
+            multiplier = ctx.multiplier(op) * fixed_gain * derivative
+            return GradientLaw(rows, dense_columns(1, uses, xhat), multiplier, g, uses, False, xhat,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(x, g))
         return StepRule(backward, gradient=None if op.param is None else gradient, kurt=x.kurt, inherit=True)
 
@@ -175,6 +199,7 @@ class Norm(Primitive):
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)
         return out
+
 
 
 def _feature_statistics(op) -> None:

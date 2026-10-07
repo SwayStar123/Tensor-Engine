@@ -351,6 +351,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.1 Graph equals model** (2026-10-07): default tracing compares float64 base-build outputs and projected
+  parameter gradients with GraphModel, using entry-local relative bounds. Unsupported executor operations require an
+  explicit opt-out; remaining work is tracked in todo.
+
 - **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
   cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
 - **P1.11 Older lr-free variants superseded** (2026-10-04): schedule-free on the sphere, curvature feedback and
