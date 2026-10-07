@@ -2,7 +2,7 @@
 import pytest
 
 from tensor_engine import Assumptions, activations, primitives
-from tensor_engine.assumptions import STATED_DESIDERATA
+from tensor_engine.assumptions import SIMPLE_GIA_CHECK, STATED_DESIDERATA, VANISHING_Z_DOT
 from tensor_engine.primitives.base import Primitive
 
 from . import models as M
@@ -76,9 +76,21 @@ def test_a_derivation_reports_its_primitives_stated_assumptions():
     from tensor_engine.primitives.softmax import SPREAD_ATTENTION
     stated = derive_for(M.deep_transformer(), ADAM, init_independent_of=("depth",)).stated
     assert SPREAD_ATTENTION in stated and len(stated) == len(set(stated))
-    assert [x for x in derive_for(M.mlp(2), ADAM).stated if x not in STATED_DESIDERATA.values()] == []
+    linear = derive_for(M.mlp(2), ADAM).stated
+    assert VANISHING_Z_DOT in linear and SIMPLE_GIA_CHECK in linear
     assert STATED_DESIDERATA["non_lazy"] in derive_for(M.mlp(2), ADAM).stated
     assert STATED_DESIDERATA["non_lazy"] not in derive_for(M.mlp(2), ADAM, Assumptions(desiderata=())).stated
+
+
+def test_tensor_program_assumptions_only_follow_dense_random_linear_rules():
+    from tensor_engine import ADAM, Graph, derive_for
+    g = Graph()
+    width = g.dim("width")
+    x = g.input("x", width)
+    y = g.act(x, "relu", "y")
+    g.loss(y)
+    assert VANISHING_Z_DOT not in derive_for(g, ADAM).stated
+    assert SIMPLE_GIA_CHECK not in derive_for(g, ADAM).stated
 
 
 def _stream_graph(normalized):

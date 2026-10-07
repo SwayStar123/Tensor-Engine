@@ -147,6 +147,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 (2026-10-04); the findings stand, with restore pointers.
 
 **Open** (with the work addressing each):
+- **Depth transfer without depth scaling:** hybrid Transformer-SSMs share one LR optimum across depths 4-32, but only
+  on a coarse grid over 2k steps (`docs/papers/hybrid_ssm_transfer.md` 9b).
 - **Alignment beyond the derived propagation reading:** own-update depth alignment and untied propagated depth
   coherence remain stated inputs; the propagation-share constants are not predicted (T9).
 - **Trained limits beyond one step with a trained stream / readout:** the rectangular and per-head init theorem
