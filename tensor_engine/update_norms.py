@@ -1,5 +1,7 @@
 """Update normalisations of the frontier models' optimizers, as optimizer-calculus transforms (`calculus.Transform`).
 
+DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable.
+
 * `UnitRMS(inner, gamma)`: update-RMS matching, Q'(G) = gamma Q(G) / rho. Moonlight / Kimi K2's Muon
   (0.2 sqrt(max(n, m)) NS(M)) and DeepSeek-V4's (gamma = 0.18) are ``UnitRMS(Orthogonal(), gamma)`` with the
   published ``by="shape"``: rho is the RMS a full-rank orthogonalised update has at that shape, 1/sqrt(max(n, m))
@@ -65,7 +67,7 @@ class UnitRMS(Transform):
 
     @classmethod
     def variants(cls):
-        return (cls(),)                 # Moonlight / Kimi's 0.2; DeepSeek's 0.18 by `with_settings(gamma=0.18)`
+        return (cls(),)                 # Moonlight / Kimi's 0.2
 
     @property
     def spectral(self):
@@ -138,7 +140,8 @@ class UnitRMS(Transform):
 
 @dataclass(frozen=True)
 class Balanced(Transform):
-    """The Sinkhorn-balanced update (DeepSeek-V4.1-Flash): M <- b M + (1 - b) G, G' = b M + (1 - b) G (Nesterov),
+    """Sinkhorn-balanced Nesterov update.
+    M <- b M + (1 - b) G, G' = b M + (1 - b) G (Nesterov),
     rows of G' with l2 norm <= ``tau`` x the mean row norm zeroed, then ``iterations`` (odd) alternating l2
     normalisations, rows first and last, times sqrt(row length) (`torch_precond.balance`).
 

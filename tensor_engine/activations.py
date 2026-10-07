@@ -46,13 +46,12 @@ def _erf(x):
     return np.vectorize(math.erf)(x)
 
 
-# Kimi K3's lower bound on the log-decay (`bounded_decay`): a per-step retention of at least e^-5
+# Kimi K3 Eq. 5; source unavailable, not checked. Per-step retention is at least e^-5.
 DECAY_LOG_FLOOR = -5.0
 
 
 def bounded_decay(x):
-    """A decay gate alpha = exp(g_min sigmoid(x)) in [e^g_min, 1], g_min = `DECAY_LOG_FLOOR` (Kimi K3's KDA forget
-    gate, Eq. 5): a torch function, traced as the activation of the same name."""
+    """Retention gate in [exp(DECAY_LOG_FLOOR), 1]."""
     import torch
     return torch.exp(DECAY_LOG_FLOOR * torch.sigmoid(x))
 

@@ -21,7 +21,8 @@ def at_fixed_data(m):
 
 
 def test_prior_sgd_linear_rule_at_fixed_data():
-    # SGD linear scaling (Krizhevsky 2014; Goyal et al. 2017; Jastrzebski et al. 2017; recalled by Malladi et al.).
+    # SGD linear scaling (Krizhevsky 2014; Goyal et al. 2017; Jastrzebski et al. 2017;
+    # no reference files, not checked; recalled at `docs/papers/adaptive_sde.md:113-115`).
     assert at_fixed_data(schedule(False).lr) == Mono.of(batch=1)
 
 

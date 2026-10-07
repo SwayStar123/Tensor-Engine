@@ -27,7 +27,8 @@ class Gauge:
 
 
 class MultiplierFree(Gauge):
-    """All width dependence in init std and learning rate; multipliers are 1 (muP Table 3 style)."""
+    """All width dependence in init std and learning rate; multipliers are 1 (muP Table 3 style,
+    `docs/papers/tp5.md:67-76`)."""
     name = "mup"
 
     def multiplier(self, r: ParamResult) -> Mono:

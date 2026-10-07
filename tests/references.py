@@ -11,7 +11,8 @@ from tensor_engine import Mono
 n = lambda p: Mono.of(width=p)  # noqa: E731
 ONE = Mono()
 
-# Tensor Programs V (muTransfer), Table 3: muP with all multipliers 1.
+# Tensor Programs V (muTransfer), Table 3: muP with all multipliers 1
+# (`docs/papers/tp5.md:67-76`).
 # Roles: input weights/all biases, hidden weights, output weights.
 TP5_TABLE3 = {
     ("input", "init_std"): ONE, ("hidden", "init_std"): n("-1/2"), ("output", "init_std"): n(-1),
@@ -20,21 +21,24 @@ TP5_TABLE3 = {
     ("input", "adam_lr"): ONE, ("bias", "adam_lr"): ONE, ("hidden", "adam_lr"): n(-1), ("output", "adam_lr"): n(-1),
 }
 
-# Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon.
+# Complete(d)P (Mlodozeniec et al. 2025), Table 1, width part of Adam epsilon
+# (`docs/papers/complete_d_p.md:72-79`).
 # (It notes CompleteP's table had the input-embedding epsilon constant; it should be 1/n.)
 COMPLETE_D_P_EPS = {
     ("input", "adam_eps"): n(-1), ("hidden", "adam_eps"): n(-1), ("bias", "adam_eps"): n(-1),
     ("output", "adam_eps"): ONE,
 }
 
-# u-muP (Blake et al. 2024): unit-scale init, width in multipliers; Adam LR per role.
+# u-muP (Blake et al. 2024): unit-scale init, width in multipliers; Adam LR per role
+# (`docs/papers/u_mup.md:80-85`).
 U_MUP = {
     ("input", "multiplier"): ONE, ("hidden", "multiplier"): n("-1/2"), ("output", "multiplier"): n(-1),
     ("hidden", "unit_adam_lr"): n("-1/2"), ("output", "unit_adam_lr"): ONE,
     ("input", "unit_adam_lr"): n("-1/2"),  # empirical choice: 1/sqrt(fan_out)
 }
 
-# Muon/spectral muP: lr ~ sqrt(fan_out / fan_in) (Bernstein et al.; Scion).
+# All-Spectral Scion LMO scale ~ sqrt(fan_out / fan_in), interpreted here as the
+# orthogonal-step coefficient (`docs/papers/scion.md:101-110`), not a paper LR table.
 MUON_SPECTRAL = {
     ("input", "muon_lr"): n("1/2"), ("hidden", "muon_lr"): ONE, ("output", "muon_lr"): n("-1/2"),
 }
@@ -65,15 +69,17 @@ KNOWN_DISAGREEMENTS[("COMPLETE_D_P_TRANSFORMER", "ln_f", "adam_eps")] = (
     "norm gain's gradient is the hidden-state gradient (W_out^T dlogits ~ 1/n) times the "
     "normalised input, so its entries are Theta(1/n); measured at init: grad*width = 0.044 "
     "constant for widths 128-8192. A constant epsilon then dominates the gradient by a factor "
-    "~n and freezes the gain at large width. CompleteP's reference code (nanoGPT-mup@completep, "
+    "~n and freezes the gain at large width. CompleteP's reference code (nanoGPT-mup@completep; "
+    "external code, not checked in docs/papers) "
     "after its Jan 2026 epsilon fix) gives ln_f eps/m_N, agreeing with the engine; Complete(d)P's "
     "code is not public. Likely a table error in Complete(d)P."
 )
 
-# Complete(d)P Table 1, batch-size (m_B) and token (m_D) factors, applied to every AdamW group.
-# SGD's linear rule is prior work (Krizhevsky 2014; Goyal et al. 2017; Jastrzebski et al. 2017).
-# Malladi et al. (2022) give Adam's square-root rule at fixed data; Complete(d)P gives AdamLH
-# weight decay m_lambda = m_eta^2.
+# Complete(d)P Table 1 (`docs/papers/complete_d_p.md:62-89`), batch-size (m_B) and token (m_D)
+# factors applied to every AdamW group. SGD's linear rule is prior work (Krizhevsky 2014;
+# Goyal et al. 2017; Jastrzebski et al. 2017; no reference files, not checked). Malladi et al.
+# give Adam's square-root rule at fixed data (`docs/papers/adaptive_sde.md:94-100`);
+# Complete(d)P gives AdamLH weight decay m_lambda = m_eta^2 (`docs/papers/complete_d_p.md:104`).
 COMPLETE_D_P_SCHEDULE = {
     "lr": Mono.of(batch="1/2", tokens="-1/2"),
     "weight_decay": Mono.of(batch="1/2", tokens="-1/2"),

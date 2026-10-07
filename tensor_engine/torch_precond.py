@@ -1,5 +1,7 @@
 """The torch code of the calculus transforms' update directions (`calculus.Transform.execute` calls it).
 
+DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable.
+
 Each ``_<name>(g, state, t, ...)`` is the update direction per unit lr of one transform for the (rows, cols)
 gradient g at step t (1-based), updating ``state`` (its own keys, created on first use). The state is shared with the optimizer's own keys: directions use only m, v,
 L, R, PL, PR, QL, QR (`torch_optim.EngineOptimizer` uses t, radius). Matrices are

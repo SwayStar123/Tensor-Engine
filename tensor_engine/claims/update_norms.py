@@ -1,5 +1,7 @@
 """Update normalisations of the frontier models' optimizers (`tensor_engine/update_norms.py`, `score_clip.py`).
 
+DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable.
+
 * Update-RMS matching (Moonlight / Kimi K2 / DeepSeek-V4: Muon's step rescaled so its entries have RMS gamma, the
   same as a typical AdamW step): `UnitRMS`. The published rule divides by the RMS a *full-rank* orthogonalised
   update has at that shape (1/sqrt(max(n, m))), not by the actual RMS: `orthogonal_full_rank_rms` says exactly what
@@ -62,7 +64,7 @@ UNIT_RMS_RESCALE = Claim(
 ORTHOGONAL_FULL_RANK_RMS = Claim(
     name="orthogonal_full_rank_rms",
     used_by=("calculus.Orthogonal.full_rank_rms (what the published update-RMS matching divides by: Moonlight's "
-             "0.2 sqrt(max(n, m)), DeepSeek-V4's gamma sqrt(max(n, m)), `UnitRMS(by='shape')`)"),
+             "0.2 sqrt(max(n, m)), unchecked DeepSeek-V4 attribution (paper reference unavailable): gamma sqrt(max(n, m)), `UnitRMS(by='shape')`)"),
     statement=("A matrix Q = U V^T with U (m x r) and V (n x r) having orthonormal columns (Muon's orthogonalised "
                "update of a rank-r gradient, unit singular values) has ||Q||_F^2 = r exactly (constant "
                "frobenius_per_rank = 1), so its mean square entry is r / (m n); at full rank r = min(m, n) it is "

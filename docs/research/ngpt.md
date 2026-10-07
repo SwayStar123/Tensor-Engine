@@ -3,7 +3,8 @@
 ## Citation
 - Title: *nGPT: Normalized Transformer with Representation Learning on the Hypersphere*
 - Authors: Ilya Loshchilov, Cheng-Ping Hsieh, Simeng Sun, Boris Ginsburg (NVIDIA)
-- ICLR 2025; arXiv: 2410.01131v2 (23 Apr 2025). Reference code: github.com/NVIDIA/ngpt (nanoGPT re-impl.)
+- ICLR 2025; arXiv: 2410.01131v2 (23 Apr 2025). Reference code: github.com/NVIDIA/ngpt
+  (nanoGPT re-impl.; external code, not checked in `docs/papers/`).
 - Precursor: Loshchilov 2023 "Weight norm control" (arXiv 2311.11446).
 
 ## Core idea (one paragraph)
@@ -49,7 +50,8 @@ Baseline: q = h W_q, k = h W_k, v = h W_v; softmax(q k^T / sqrt(d_k) + M) v; h_A
 nGPT:
 - W_q, W_k, W_v, W_o normalized along embedding dimension (each d_model-vector unit norm).
 - q <- Norm(q) ⊙ s_qk,  k <- Norm(k) ⊙ s_qk   (Eqs. 15-16), s_qk ∈ R^{d_k} per head (one vector
-  suffices since it multiplies elementwise inside the dot product). Applied after RoPE.
+  suffices since it multiplies elementwise inside the dot product). The paper does not establish whether this
+  normalization is applied before or after RoPE.
 - Softmax scale changed from 1/sqrt(d_k) to **sqrt(d_k)**: for unit q,k the dot product has variance
   1/d_k, so multiplying by sqrt(d_k) restores unit variance. (Equivalently scale 1 with s_qk init d_k^{1/4}.)
 
@@ -91,7 +93,8 @@ master weights) — a common bug.
 ### Setup (App. A.6, Tables 2-3)
 - 0.5B: 24 layers, d=1024, 16 heads; 1B: 36 layers, d=1280, 20 heads; d_k = d/n_heads; d_MLP = 4d.
   Params 468.4M / 1026.1M (nGPT adds ~0.2–0.4M scale params).
-- GPT: AdamW, wd 0.1, 2000 warm-up steps, cosine to 0, init std 0.02 (output projections /sqrt(2 n_layer)).
+- GPT: AdamW, wd 0.1, 2000 warm-up steps, cosine to 0, init std 0.02. The paper reports an additional
+  output-projection scaling but does not establish its direction.
 - nGPT: Adam (wd 0), 0 warm-up, cosine to 0, init std 1/sqrt(d_model) (irrelevant: renormalized).
 - OpenWebText, LLaMA-2 tokenizer (32k), global batch 512 sequences, context 1k/4k/8k, bf16, 64 A100s,
   Megatron-LM-based; RoPE base 10000. Only the initial LR is tuned for both models (A.7): optimal LRs
@@ -161,7 +164,8 @@ master weights) — a common bug.
 - Learned eigen LRs: alpha_A ≈ 0.25 (0.5B) -> 0.20 (1B); alpha_M ≈ 0.37 -> 0.32. s_qk mean ~1.4–1.5;
   s_u ~1.1–1.5, s_nu ~1.1–2; s_z ~60 (mean), distributions shift with context/tokens.
 - Ablations (0.5B, ctx 1k, lr 1e-3, 100k iters, ~52B tokens; baseline val 2.252, acc 54.44):
-  replacing vectors by learned scalars ≤ +0.3% loss; fixing s_qk = s_u = s_nu = 1 still within +0.2%;
+  individual scalar substitutions cost ≤ +0.3% loss; making all scales scalar costs +0.62%;
+  fixing s_qk = s_u = s_nu = 1 still within +0.2%;
   bad s_z init (s_init = sqrt(d)) or s_scale = 1 degrade up to +3.12%.
 - Length extrapolation (PG19, 1K->32K): nGPT perplexity stays flat without RoPE changes; removing QK-norm
   hurts extrapolation substantially though in-distribution loss is unchanged.

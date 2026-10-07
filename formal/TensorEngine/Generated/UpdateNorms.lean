@@ -21,7 +21,7 @@ def unit_rms_rescale_scaling : Prop :=
   ∀ (N g r : ℝ), 0 < N → N ^ g * N ^ r = N ^ ((1 : ℝ) * g + (1 : ℝ) * r)
 
 /-- A matrix Q = U V^T with U (m x r) and V (n x r) having orthonormal columns (Muon's orthogonalised update of a rank-r gradient, unit singular values) has ||Q||_F^2 = r exactly (constant frobenius_per_rank = 1), so its mean square entry is r / (m n); at full rank r = min(m, n) it is 1 / max(m, n): RMS = 1/sqrt(max(m, n)) (Moonlight's Lemma 1). The published RMS matching multiplies by gamma sqrt(max(m, n)), the full-rank formula, not by gamma / RMS(Q): for a rank-r update its mean square entry is exactly gamma^2 r / min(m, n), i.e. RMS gamma sqrt(r / min(m, n)) < gamma when r < min(m, n) (a rank-one gradient: gamma / sqrt(min(m, n))). The published step is a fixed per-shape rescaling of Muon, so it keeps Muon's rank-independent learning rate; normalising by the actual RMS would make the step's effect depend on the gradient's rank. About the mathematical matrix; the executed Newton-Schulz realises unit singular values only approximately (`spectral_entry_scale`).
-    Used by: calculus.Orthogonal.full_rank_rms (what the published update-RMS matching divides by: Moonlight's 0.2 sqrt(max(n, m)), DeepSeek-V4's gamma sqrt(max(n, m)), `UnitRMS(by='shape')`).
+    Used by: calculus.Orthogonal.full_rank_rms (what the published update-RMS matching divides by: Moonlight's 0.2 sqrt(max(n, m)), unchecked DeepSeek-V4 attribution (paper reference unavailable): gamma sqrt(max(n, m)), `UnitRMS(by='shape')`).
     Read by (generated): calculus.Orthogonal.full_rank_rms. -/
 def orthogonal_full_rank_rms_identity : Prop :=
   ∀ (m n r : ℕ) (U : Matrix (Fin m) (Fin r) ℝ) (V : Matrix (Fin n) (Fin r) ℝ),

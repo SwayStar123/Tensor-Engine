@@ -24,7 +24,8 @@ optimum potentially below that limit. Larger batches then stop reducing the numb
 needed. The curvature-controlled rate is outside this model, so the regime is an input: stated
 (`TrainingScale("noise" | "signal")`), or derived from a measured gradient noise
 scale B_noise (`regime`, `TrainingScale.measured`). The boundary is McCandlish et al.'s
-quadratic-model result (claim `gradient_noise_scale`): for SGD on a local quadratic the best
+quadratic-model result (paper reference unavailable; not checked), formalized independently as
+claim `gradient_noise_scale`: for SGD on a local quadratic the best
 step is eps_max / (1 + B_noise / B), so the noise regime (eps* ~ B, this module's SGD rule at
 fixed tokens) is where B_noise / B dominates the denominator, B < B_noise.
 

@@ -6,6 +6,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.11.1 Reverse-audit fix-up (2026-10-07).** Labelled unavailable McCandlish and DeepSeek-V4.1-Flash sources
+  unchecked and made the nGPT row-sphere and normalized-stream wording consistently an engine interpretation.
+
 - **P0.11.7 Depth leads (2026-10-07).** Recorded the hybrid Transformer-SSM no-depth-scaling observation; corrected
   single-author Hayou WD(II)'s theorem and rates to compare matching finite indices, distinct from Hayou--Yang WD(I).
 

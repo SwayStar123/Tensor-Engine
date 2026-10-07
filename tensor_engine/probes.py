@@ -20,6 +20,8 @@ from .calculus import Elementwise, Identity, group_transform
 
 Gradient = Mapping[nn.Parameter, Tensor]
 
+# McCandlish attribution unchecked; paper reference unavailable.
+
 
 def _groups(model: nn.Module, param_groups=None) -> list[dict]:
     if param_groups is None:
@@ -111,8 +113,7 @@ def _quadratic(gradient: Gradient, metrics: Mapping[nn.Parameter, Tensor | None]
 
 
 def _signal_noise(gradients: Sequence[Gradient], metrics, b: int) -> tuple[float, float]:
-    """McCandlish's unbiased ``(|G|², tr Σ)`` from n microbatch gradients of size b (big batch B = n b).  A parameter
-    absent from a microbatch's gradient had no gradient there: it is read as zero."""
+    """Unbiased signal/noise estimates from independent microbatch means; missing gradients count as zero."""
     n = len(gradients)
     mean = {}
     for parameter in metrics:
@@ -136,7 +137,7 @@ def _jackknife_covariance(leave_one_out: Tensor) -> Tensor:
 class NoiseScaleEstimate:
     """An unbiased signal/noise decomposition, their ratio, and the uncertainty of all three.
 
-    ``signal`` and ``noise`` are the unbiased McCandlish two-batch-size estimates.  Their ``(signal_variance,
+    ``signal`` and ``noise`` are unbiased two-batch-size estimates. Their ``(signal_variance,
     noise_variance, covariance)`` are delete-one jackknife values (NaN with fewer than three microbatches).  The
     ratio ``noise_scale`` is not unbiased (no finite-sample ratio estimator generally is) and is infinite when the
     sampled signal is not positive; ``variance`` is its first-order (delta-method) variance, from the three jackknife
@@ -182,7 +183,7 @@ def gradient_noise_scale(
     *,
     small_batch_size: int = 1,
 ) -> dict[str, NoiseScaleEstimate]:
-    """McCandlish's two-batch-size estimate, overall and per parameter group.
+    """Two-batch-size estimate, overall and per parameter group.
 
     Each item of ``gradients`` is a *mean* gradient from an independent
     microbatch of the same size (a parameter absent from one had no gradient

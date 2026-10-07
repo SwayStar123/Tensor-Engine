@@ -1,4 +1,5 @@
-/- Proof of the claim `gradient_noise_scale` (area Schedules, `tensor_engine/claims/schedules.py`): McCandlish et al.'s
+/- Proof of the claim `gradient_noise_scale` (area Schedules, `tensor_engine/claims/schedules.py`): the attribution to
+   McCandlish et al. is unchecked because the paper reference is unavailable. This proves the
    quadratic model of one SGD step. (a) the expected one-step loss change of the executed minibatch SGD step on an
    exactly quadratic loss, (b) its unique minimiser eps* = eps_max / (1 + B_noise / B) and minimum
    Delta L_max / (1 + B_noise / B), (c) the steps / examples hyperbola with its two limits, and the exponent reading

@@ -909,8 +909,8 @@ PR #3 has five parts: a proved gradient-noise-scale claim, the formalization map
 principle, codegen, and a TorchLean / FloatLib spike. The pre-merge review's corrections are applied below. Lean: only
 propext / Classical.choice / Quot.sound.
 
-**A. McCandlish's quadratic-model result is a proved claim; the noise / signal boundary is derived from it** (todo
-P1.9a, formal item 1). New claim `gradient_noise_scale` (`tensor_engine/claims/schedules.py`; proof
+**A. McCandlish's quadratic-model result (source unavailable; attribution not checked) is a proved claim; the noise /
+signal boundary is derived from it** (todo P1.9a, formal item 1). New claim `gradient_noise_scale` (`tensor_engine/claims/schedules.py`; proof
 `formal/TensorEngine/Proofs/SchedulesNoise.lean`).
 - **What is proved.** One minibatch SGD step on an exactly quadratic loss, θ1 = θ0 − ε g with g = (1/B) Σ_b (G + ξ_b),
   where the B per-sample noises are independent, mean zero, in L² and share the covariance Σ. Only these moments are
@@ -918,8 +918,8 @@ P1.9a, formal item 1). New claim `gradient_noise_scale` (`tensor_engine/claims/s
   - (a) E[L(θ1)] − L(θ0) = −ε|G|² + (ε²/2)(GᵀHG + tr(HΣ)/B), exactly.
   - (b) If GᵀHG > 0 and tr(HΣ) ≥ 0, the expected change has a unique minimiser ε* = ε_max/(1 + B_noise/B), and its
     minimum is ΔL_max/(1 + B_noise/B), with B_noise = tr(HΣ)/(GᵀHG). Every other ε is strictly worse.
-  - (c) If B_noise and the best step's progress are constant and step counts are real numbers (McCandlish's
-    continuum reading), then (S/S_min − 1)(E/E_min − 1) = 1, with S > S_min and E > E_min. Also S → S_min as
+  - (c) If B_noise and the best step's progress are constant and step counts are real numbers (the unavailable
+    source's continuum reading, not checked), then (S/S_min − 1)(E/E_min − 1) = 1, with S > S_min and E > E_min. Also S → S_min as
     B → ∞ and E → E_min as B → 0⁺, so S_min and E_min are the infima.
   - Exponent reading: max(1, B_noise/B) ≤ 1 + B_noise/B ≤ 2 max(1, B_noise/B).
 - **Scope (review correction).** The claim covers SGD on a local quadratic. A metric-weighted B_noise for Adam (the
@@ -1680,7 +1680,8 @@ lr n^-a, B's lr n^-b; the stream gradient g_i > 0 entrywise has no effect on siz
    +n^-a sign(u0_k) sign(x_j): A x grows by n^(1-a) *along the sign pattern u0 chose*. The init sample u0 supplies only
    signs (Adam), and B used the same signs, so the init term neither helps nor fights the update path: it is a
    transient of relative size n^(1/2-s) / (lr t n^(1-a)). The adapter's output change is Theta(1) iff a + b = 1 (and
-   b >= 1/2 - s, stability of step 1): LoRA+'s a = 1, b = 0, whatever s;
+   b >= 1/2 - s, stability of step 1): these match LoRA+'s LR exponents for its analyzed initializations;
+   extending them to other s is our derivation;
 3. *the stack fixes s.* A_l reads a stream whose change Dh is aligned with A_l's rows (the next block's A^T u, the same
    spectral-gain argument as 2026-10-02), so A_l0 Dh = Theta(n^(1-s) |Dh|); with a maximal stream change |Dh| = Theta(1)
    stability needs s >= 1. s > 1 is the same function class (a gauge: a smaller init only lengthens step 1's
@@ -5343,3 +5344,5 @@ The final (pre-unembedding) norm gain's gradient is the hidden-state gradient
 (W_out^T dlogits ~ 1/n) times the normalised input, so Theta(1/n). Measured at init:
 grad x width = 0.044 constant over widths 128-8192. CompleteP's reference code (after its
 epsilon fix) uses eps/m_N for ln_f, agreeing with the engine. Likely a table error.
+
+[Correction: the nanoGPT-mup code claim above is an external source and was not checked in `docs/papers/`; the paper-table mismatch remains (`docs/papers/complete_d_p.md:72-79`).]

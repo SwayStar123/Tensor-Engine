@@ -1,6 +1,7 @@
 # DeepSeek-V4.1-Flash — what is architecturally new vs DeepSeek-V4
 
 ## Citation and provenance
+- **Not checked against `docs/papers/`: no reference file exists for this paper or the ancillary sources below.**
 - Title: *DeepSeek-V4.1-Flash: Pushing the Limits of KV Cache Compression*. DeepSeek-AI (591 authors listed).
   arXiv 2609.19969v1 (submitted 17 Sep 2026). Release note: api-docs.deepseek.com/news/news260910.
   Weights/code (MIT): huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash — `config.json`, `inference/{model,kernel,engram,vision,generate}.py`,
