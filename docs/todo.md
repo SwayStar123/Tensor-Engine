@@ -474,10 +474,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        models (nanoGPT, HF GPT-2 / Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model,
        traced / unsupported op / frontend error. Each failure is a primitive or frontend item, never a model-specific
        branch.
-    4. **Rules as data.** Export a derivation as plain data (JSON): per parameter, the exponents of init, multiplier,
-       lr, ε, wd and 1 − β per axis, the base sizes, the stated assumptions each entry reads (`Derivation.stated`)
-       and which entries are undetermined. Other trainers (JAX, Megatron, custom loops) then consume the
-       coefficients without the torch bridge. `format_table` marks assumption-dependent and undetermined entries.
+    4. **Rules as data follow-up.** The versioned JSON interchange is done (2026-10-07; `docs/done.md`). Open:
+       derive per-entry assumption provenance by ablation: re-derive with each `Assumptions` knob / desideratum
+       flipped and diff the per-parameter exponents. Op-level `Primitive.stated` items have no toggle and remain
+       global.
     5. **Library hygiene.**
        - A deliberate public API: `__all__`, the frontend entry points (`trace`, `Traced`, `codegen.generate`)
          documented as public, everything else private by convention.

@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .calculus import DecayRadius, Optimizer
-from .exponents import ONE, Mono
+from .exponents import ONE, Envelope, Mono
 from .sde import TrainingScale, schedule
 from .solve import Derivation, ParamResult
 
@@ -48,12 +48,12 @@ class UnitInit(Gauge):
 class Rule:
     param: str
     shape: str
-    multiplier: Mono
-    init_std: Mono | None               # None: zero init
-    lr: Mono | None                     # None: a frozen parameter (`Param.trainable`), never optimised
-    eps: Mono | None
-    weight_decay: Mono | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
-    one_minus_beta: Mono | None = ONE   # for momentum and second-moment EMAs (None: frozen)
+    multiplier: Mono | Envelope
+    init_std: Mono | Envelope | None               # None: zero init
+    lr: Mono | Envelope | None                     # None: a frozen parameter (`Param.trainable`), never optimised
+    eps: Mono | Envelope | None
+    weight_decay: Mono | Envelope | None = ONE     # PyTorch-coupled (step includes -lr * wd * theta); None: not used
+    one_minus_beta: Mono | Envelope | None = ONE   # for momentum and second-moment EMAs (None: frozen)
     # A plain per-parameter step (entrywise transform, no manifold): what a torch optimizer
     # given these lr / eps / wd groups executes (codegen). Frozen parameters have no step.
     plain_step: bool = field(kw_only=True)

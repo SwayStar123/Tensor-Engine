@@ -83,6 +83,24 @@ traced.apply_multipliers(model, rules, width=1024)                        # gaug
 opt = torch.optim.AdamW(groups)
 ```
 
+Rules can also be handed to a trainer that does not use the PyTorch bridge, as versioned plain data:
+
+```python
+import json
+from tensor_engine import export_rules, load_rules
+
+d = derive(traced.graph)
+rules = parameterize(d, ADAM)
+text = json.dumps(export_rules(d, rules, base_sizes=traced.bases))
+loaded = load_rules(json.loads(text))          # loaded.rules == rules, loaded.base_sizes == traced.bases
+```
+
+Every coefficient is explicitly an exponent expression (an exact rational monomial or a min/max envelope), zero
+initialization, or not applicable. The exponents are for the optimizer and gauge given to `parameterize`, which the
+document does not name: record them alongside. O(1) base constants such as the base learning rate are user inputs,
+always undetermined by the theory, so they are not part of the schema. The stated assumptions on which the derivation
+rests occur once at the root.
+
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
 once. PyTorch parametrization renames state-dict keys (for example, `fc.weight` becomes
 `fc.parametrizations.weight.original`), so save and load checkpoints with the model in the same parametrization

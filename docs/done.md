@@ -6,6 +6,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.10.4 Rules as data (2026-10-07).** `export_rules` emits a versioned, JSON-safe coefficient document with
+  exact rational monomials and min/max envelopes, required axis base sizes, explicit exponent / zero-init /
+  not-applicable states, and the derivation's stated assumptions once at the root. O(1) base constants are user data
+  and are not exported. `load_rules` reconstructs both rules and base sizes losslessly. Round trips cover frontend,
+  hand-built and coupled multi-depth graphs; malformed rationals and missing base axes fail explicitly.
+
 - **PR #4 review fixes (2026-10-06, four rounds).** Tied parameters shared in the TP limit; `step_constants` rejects depth ties
   and output-scaled metadata ops (softmax attention under the unit gauge) with explicit errors, keeps correlations at any size and
   reports input-law overrides; fading dropout and dropout on attention probabilities in training raise (eval forwards the notes);
