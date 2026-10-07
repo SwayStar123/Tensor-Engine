@@ -13,7 +13,7 @@ From that the module derives what the engine otherwise configures:
   side, or `contract` over a growing dim), whether it is coherent at init: E[w x] (or E[a b]) can be
   nonzero, a law-of-large-numbers sum (size n), or exactly zero, leaving a CLT fluctuation (size
   sqrt(n)). The engine reads this analysis (`rules.Assumptions.init_coherent` defaults to it, filled in
-  by `solve.resolve_assumptions`): the CLT case unless weight reuse makes a contraction coherent, as
+  by `solve.resolve_assumptions` as output tensors): the CLT case unless weight reuse makes a contraction coherent, as
   when a tied head acts on a stream that contains its own columns, or shared query/key projections
   give E[q k] = E[a a'] != 0 (``contract(a, a)`` is read as coherent whatever this says).
 * `transpose_history`: for matrices with two growing sides, whether a product W x sees an input that
@@ -40,7 +40,7 @@ from dataclasses import dataclass, field, replace
 
 from .assumptions import Propagation, Structure
 from .exponents import ONE, Mono, mono_max
-from .graph import Graph, Param
+from .graph import Graph, Param, Tensor
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
@@ -197,13 +197,16 @@ def init_coherence(graph: Graph) -> list[Contraction]:
     return init_provenance(graph).contractions
 
 
-def coherence_disagreements(graph: Graph, init_coherent: tuple[str, ...] | None = None) -> list[Contraction]:
-    """Growing contractions whose derived init coherence differs from the engine's assumption: by default the
-    engine uses this analysis (none differ); ``init_coherent`` (as `rules.Assumptions.init_coherent`) overrides it
-    (contract(a, a) is always coherent)."""
+def coherence_disagreements(graph: Graph, init_coherent: tuple[Tensor, ...] | None = None) -> list[Contraction]:
+    """Growing contractions whose derived init coherence differs from the engine's tensor override."""
+    from .assumptions import Assumptions
+    from .rules import init_coherent as selected_coherence
+
+    assumptions = Assumptions(init_coherent=init_coherent)
     out = []
     for c in init_coherence(graph):
-        engine = c.engine if init_coherent is None else c.op in init_coherent or c.self_contraction
+        op = graph.tensors[c.op].producer
+        engine = c.engine if init_coherent is None else selected_coherence(op, assumptions) or c.self_contraction
         if c.coherent != engine:
             out.append(replace(c, engine=engine))
     return out

@@ -3,6 +3,12 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-08 — Init coherence reaches unit-gauge forward rules structurally
+
+**Prediction:** Structural lookup preserves coherent unit-gauge rules: tied embedding init/multiplier 1, head multiplier n⁻¹; shared-QK projection multiplier n⁻¹/², score multiplier n⁻¹. Both outputs have exponent zero.
+
+**Result:** Across widths 32/64/128 and three seeds, shipped-path slopes were −0.277 (logits) and −0.228 (scores). Forced CLT scores gave +0.272, the predicted ½ difference. Propagation exponents are unchanged.
+
 
 ## 2026-10-07 — A norm gain's first Adam step has stable logits, not only stable hidden RMS
 

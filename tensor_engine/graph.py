@@ -75,12 +75,20 @@ class Param:
         return total_size(self.in_dims)
 
 
+class _TensorSource:
+    """Identity shared only by structural copies of one tensor."""
+
+    def __deepcopy__(self, memo):
+        return self
+
+
 @dataclass(eq=False)
 class Tensor:
     name: str
     dims: tuple[Dim, ...]
     producer: "Op | None" = None
     encoding: str | None = None     # a graph input's data encoding (`Graph.input`); None for computed tensors
+    source: object = field(default_factory=_TensorSource, init=False, repr=False)
 
     @property
     def size(self) -> Mono:

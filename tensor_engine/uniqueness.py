@@ -462,7 +462,7 @@ def _along(derivation, call: sc.LexSolve):
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     d = derivation
     graph = d.graph.along(weights)
-    assumptions = solve._along_assumptions(d.assumptions, weights)
+    assumptions = solve._along_assumptions(d.assumptions, weights, d.graph, graph)
 
     def evaluate(solution: dict[Var, Fraction]):
         def mono(var):

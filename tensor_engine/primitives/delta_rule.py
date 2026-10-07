@@ -129,7 +129,7 @@ class DeltaRule(Primitive):
             ctx.require_le(stability, ONE, f"{op.output.name}: beta ||k||^2 = O(1) keeps the delta rule's transition "
                                            "a contraction (claims.DELTA_RULE_CONTRACTION)")
         # q . Phi k_s over dk: a CLT sum at init, unless q and k are one tensor or coherent at init (shared sources)
-        coherent = op.inputs[0] is op.inputs[1] or op.output.name in (ctx.assumptions.init_coherent or ())
+        coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, ctx.assumptions)
         key = rules.aligned_gain(key_size, Coherence.ALIGNED if coherent else Coherence.INDEPENDENT)
         return DELTA_RULE_UNROLL.exponent(beta=b, q=x["q"], k=x["k"], v=x["v"], key_sum=key,
                                           memory_sum=_memory_gain(memory, Coherence.INDEPENDENT))

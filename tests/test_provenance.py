@@ -97,3 +97,16 @@ def test_odd_activations_keep_parity_sin_included():
     assert c.coherent
     w = torch.randn(1_000_000, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
     assert abs((w * w * torch.sin(w)).mean().item()) < 5e-3 < (w * w * torch.nn.functional.silu(w)).mean().item()
+
+
+def test_coherence_diagnostic_accepts_resolved_and_explicit_tensors():
+    from copy import deepcopy
+    from tensor_engine import derive_for
+
+    graph = deep_transformer(tied=True)
+    resolved = derive_for(graph, ADAM).assumptions.init_coherent
+    assert coherence_disagreements(graph, resolved) == []
+    assert coherence_disagreements(graph, (graph.tensors["unembed"],)) == []
+    assert coherence_disagreements(deepcopy(graph), resolved) == []
+    foreign = deep_transformer(tied=True).tensors["unembed"]
+    assert [(c.op, c.engine) for c in coherence_disagreements(graph, (foreign,))] == [("unembed", False)]

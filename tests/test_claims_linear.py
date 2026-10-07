@@ -15,8 +15,9 @@ from tensor_engine.claims import (ALIGNED_UPDATE_ACTION, LINEAR_BACKWARD_ADJOINT
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
 from tensor_engine.primitives import linear as linear_module
-from tests.models import lookup_mlp, transformer
+from tests.models import deep_transformer, lookup_mlp, transformer
 from tests.patching import patch_claim
+from tests.tp_models import attention_graph
 
 F = Fraction
 
@@ -220,11 +221,11 @@ def test_coherent_init_claim_drives_the_rule(monkeypatch):
     fi, _ = Graph.fans(op)
     p = rules.ParamScales(SIGMA, None, None)
     assert rules.forward(op, [X], p, _CoherentCtx(())) == [SIGMA + fi / 2 + X + K]          # CLT, as before
-    assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi + X + K]
+    assert rules.forward(op, [X], p, _CoherentCtx((op.output,))) == [SIGMA + fi + X + K]
     changed = _with_terms(LINEAR_INIT_COHERENT, ((("sigma", F(1)), ("fan_in", F(3, 4)), ("x", F(1)),
                                                   ("factor", F(1))),))
     patch_claim(monkeypatch, rules, "LINEAR_INIT_COHERENT", changed)
-    assert rules.forward(op, [X], p, _CoherentCtx((op.output.name,))) == [SIGMA + fi * F(3, 4) + X + K]
+    assert rules.forward(op, [X], p, _CoherentCtx((op.output,))) == [SIGMA + fi * F(3, 4) + X + K]
 
 
 # needs rule integration
@@ -234,7 +235,7 @@ def test_tied_head_is_derived_coherent():
     from tensor_engine import ADAM, derive_for
     from tests.models import deep_transformer
     tied = derive_for(deep_transformer(tied=True), ADAM)
-    assert tied.assumptions.init_coherent == ("unembed",)
+    assert tied.assumptions.init_coherent == (tied.graph.tensors["unembed"],)
     assert tied.forward["unembed"] == Mono()
     untied = derive_for(deep_transformer(), ADAM)
     assert untied.assumptions.init_coherent == ()
@@ -250,8 +251,53 @@ def test_evaluate_resolves_init_coherence_like_derive():
     d = derive_for(deep_transformer(tied=True), ADAM)
     e = evaluate(d.graph, {n: rules.ParamScales(r.sigma, r.mu) for n, r in d.params.items()}, rules.Assumptions(),
                  d.factors)
-    assert e.assumptions.init_coherent == ("unembed",)
+    assert e.assumptions.init_coherent == (e.graph.tensors["unembed"],)
     assert e.forward["unembed"] == d.forward["unembed"] == Mono()
+
+
+@pytest.mark.parametrize(
+    "build,target,explicit",
+    [
+        (lambda: deep_transformer(tied=True), "unembed", False),
+        (lambda: attention_graph(shared_qk=True, scale_heads=False), "scores", True),
+    ],
+)
+def test_projected_graph_retains_init_coherence(build, target, explicit):
+    """Axis projection must remap structural assumptions to the cloned tensors, including caller overrides."""
+    from tensor_engine import ADAM, Assumptions, derive_for
+    from tensor_engine.graph import along_scale
+    from tensor_engine.solve import ParamScales, _along_assumptions, evaluate
+
+    graph = build()
+    assumptions = Assumptions(init_coherent=(graph.tensors[target],)) if explicit else Assumptions()
+    d = derive_for(graph, ADAM, assumptions)
+    rates = {"width": F(1)}
+    projected = d.graph.along(rates)
+    projected_assumptions = _along_assumptions(d.assumptions, rates, d.graph, projected)
+    scales = {
+        name: ParamScales(
+            None if result.sigma is None else along_scale(result.sigma, rates),
+            None if result.mu is None else along_scale(result.mu, rates),
+            None if result.grown is None else along_scale(result.grown, rates),
+        )
+        for name, result in d.scales.items()
+    }
+    factors = {name: along_scale(value, rates) for name, value in d.factors.items()}
+    evaluated = evaluate(projected, scales, projected_assumptions, factors)
+
+    assert evaluated.assumptions.init_coherent == (evaluated.graph.tensors[target],)
+    assert evaluated.forward[target] == Mono()
+    assert not [issue for issue in evaluated.issues if issue.startswith("violated:")]
+
+
+def test_init_coherence_rejects_a_same_named_tensor_from_another_graph():
+    """Identity is semantic: an output with the same display name from another graph must not select an op."""
+    from tensor_engine import ADAM, Assumptions, DerivationError, derive_for
+
+    graph = deep_transformer(tied=True)
+    foreign = deep_transformer(tied=True).tensors["unembed"]
+    with pytest.raises(DerivationError, match="init_coherent 'unembed'.*does not belong to this graph"):
+        derive_for(graph, ADAM, Assumptions(init_coherent=(foreign,)))
 
 
 def test_coherent_reading_is_checked_against_the_own_component():
@@ -264,7 +310,7 @@ def test_coherent_reading_is_checked_against_the_own_component():
     h = g.add(e, g.linear(g.input("x", feat), d, "W_x"), "h")
     g.loss(g.linear(g.norm(h, "ln"), vocab, "unembed", shared="embed", scale=None, free_axes=("width",)))
     res = derive_for(g, ADAM)
-    assert res.assumptions.init_coherent == ("unembed",)
+    assert res.assumptions.init_coherent == (res.graph.tensors["unembed"],)
     assert any("LINEAR_INIT_COHERENT" in i and "n^(-1/2)" in i for i in res.issues)
     from tests.models import deep_transformer
     assert not [i for i in derive_for(deep_transformer(tied=True), ADAM).issues if "LINEAR_INIT_COHERENT" in i]
@@ -385,3 +431,31 @@ def test_lookup_claim_drives_the_rule(monkeypatch):
     patch_claim(monkeypatch, linear_module, "LINEAR_LOOKUP", changed)
     assert rules.forward(op, [Mono()], rules.ParamScales(SIGMA, None), _Ctx("aligned")) == [SIGMA + fi / 6 + K]
     assert rules.delta(op, [Mono()], [None], rules.ParamScales(SIGMA, GROWN), _Ctx("aligned")) == [GROWN + fi / 3 + K]
+
+
+@pytest.mark.parametrize("override,coherent", [(None, True), ("explicit", True), ((), False)])
+def test_pretraining_deepcopy_retains_init_coherence(monkeypatch, override, coherent):
+    from tensor_engine import ADAM, Assumptions, derive_for
+    from tensor_engine import solve
+
+    graph = deep_transformer(tied=True)
+    graph.freeze("embed", pretrained=True)
+    outputs = (graph.tensors["unembed"],) if override == "explicit" else override
+    captured = []
+    original = solve.derive
+
+    def capture(pre, *args, **kwargs):
+        result = original(pre, *args, **kwargs)
+        if pre is not graph:
+            captured.append(result)
+        return result
+
+    monkeypatch.setattr(solve, "derive", capture)
+    result = derive_for(graph, ADAM, Assumptions(init_coherent=outputs))
+    assert "embed" in result.pretraining
+    assert len(captured) == 1
+    pre = captured[0]
+    op = pre.graph.tensors["unembed"].producer
+    assert op.output is not graph.tensors["unembed"]
+    assert rules.init_coherent(op, pre.assumptions) is coherent
+    assert pre.forward["unembed"] == (Mono() if coherent else Mono.of(width=F(-1, 2)))

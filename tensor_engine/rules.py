@@ -110,6 +110,11 @@ def init_gain(size: Mono) -> Mono:
     return size * SUM_OF_MEAN_PLUS_NOISE.coef(1, "size")
 
 
+def init_coherent(op: Op, assumptions: Assumptions) -> bool:
+    """Whether provenance marks this contraction's output tensor as coherent at initialization."""
+    return any(output.source is op.output.source for output in assumptions.init_coherent or ())
+
+
 def sum_gains(size: Mono, how: Coherence | str, diluted_by: Mono = ONE) -> list[Mono]:
     """A sum of K = `size` terms of size 1, as a list of terms whose max is its size.
 

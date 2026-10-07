@@ -85,11 +85,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
    (ε = 0 and α ∈ [½, 1) depth-uniformity for pre-norm: done under stated conditions, remainders under P0.7.4.
    Dimension classes and per-head blocks: done by cloud wave 2 (T10), remainders under P0.7.2.)
 5. **TP limit calculator follow-ups** (the calculator is done: `tensor_engine/tp/`, `provenance.py`). Open:
-   - wire `provenance.init_coherence` into `rules.forward` (tied heads, shared QK: wrong rules under
-     unit scaling). Executor side done 2026-10-02: unit scaling's base multiplier is per use, so a tied
-     embedding and head both start at unit scale (findings "Generality refactor: fixes (registry)"). The
-     propagation reading of tied heads and shared QK was derived in cloud wave 2 (T9) and changes no exponent; the
-     forward init coherence under unit scaling is a separate rule and stays open;
    - Muon's rank regime (flat vs `rank="one"`): the engine side is done as an option (2026-10-03, T3):
      `Orthogonal(rank="auto")` reads R from `ParamGeometry.uses` (the componentwise max of its ops' `positions`) and
      the regime follows from min(R, fan_in, fan_out), with no threshold. `Orthogonal()`'s default stays "full".
