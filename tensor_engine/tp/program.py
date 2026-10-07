@@ -343,7 +343,7 @@ class LimitModel:
         if fixed is not None:
             return to_scalar(fixed, self.ratios)
         s = self.factors[op.output.name]
-        return Scalar(of(op).base_factor(op, s.coef, self.ctx), s.exp)
+        return Scalar(op.attrs.get("base_factor", 1.0) * of(op).base_factor(op, s.coef, self.ctx), s.exp)
 
     # ----- forward ----------------------------------------------------------------------------
     def _key(self, t: Tensor, layer: int, block: str | None) -> tuple:

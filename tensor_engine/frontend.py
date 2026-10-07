@@ -115,6 +115,12 @@ class Value:
     encoding: str = "one_hot"  # for kind "ids": what an embedding of them reads ("position_index": torch.arange)
 
 
+@dataclass(frozen=True)
+class ParameterMap:
+    value: float
+    derivative: float
+
+
 # what traces to each activation (`activations.ACTIVATIONS`)
 ACTIVATION_MODULES = traced_modules()
 ACTIVATION_FUNCTIONS = traced_functions()
@@ -154,7 +160,7 @@ class Traced:
     transposed: set[str] = field(default_factory=set)       # stored as (fan-in, fan-out), e.g. nn.Embedding
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
-    parameter_map_values: dict[str, tuple[float, float]] = field(default_factory=dict)
+    parameter_map_values: dict[str, "ParameterMap"] = field(default_factory=dict)
     detached_parameters: set[str] = field(default_factory=set)
 
     def engine_name(self, torch_name: str) -> str:
@@ -336,12 +342,65 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder = _Builder(dict(axes), models, gms, records, layouts, free or {}, dict(stacks or {}), pretrained)
     builder.run()
     if check:
-        _check_graph(builder.result, models[0], example(models[0]), layouts)
+        _check_graph(builder.result, models[0], example(models[0]), layouts, gms[0], records[0])
     return builder.result
 
 
-def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, layouts: Mapping[str, str]) -> None:
-    """Differentially check the frontend IR against the module at the traced base shape."""
+def _stack_layer(traced: Traced, name: str) -> int:
+    """The concrete repeated-block index represented by a module parameter name."""
+    for prefix in traced.stacks:
+        match = re.match(rf"^{re.escape(prefix)}\.(\d+)\.", name)
+        if match:
+            return int(match.group(1))
+    return 0
+
+
+def _tolerance(dtype: torch.dtype) -> tuple[float, float]:
+    """Comparison tolerance selected solely from the values actually compared."""
+    return {
+        torch.float16: (3e-2, 4e-3),
+        torch.bfloat16: (3e-2, 4e-3),
+        torch.float32: (2e-4, 2e-5),
+        torch.float64: (1e-9, 1e-11),
+    }.get(dtype, (2e-4, 2e-5))
+
+
+def _load_check_parameters(traced: Traced, model: nn.Module, engine) -> dict[str, torch.Tensor]:
+    """Copy module leaves into their engine copies, including repeated and aliased parameters."""
+    parameters = {original_parameter_name(name): value
+                  for name, value in model.named_parameters(remove_duplicate=False)}
+    with torch.no_grad():
+        for key, target in engine.params.items():
+            engine_name, layer_text = key.rsplit("__", 1)
+            layer = int(layer_text)
+            candidates = [name for name in parameters if traced.engine_name(name) == engine_name
+                          and _stack_layer(traced, name) == layer]
+            if not candidates:
+                raise FrontendError(f"graph check: no module parameter maps to {key!r}")
+            raw_values = [parameters[name] for name in candidates]
+            if any(value.shape != raw_values[0].shape or not torch.equal(value, raw_values[0])
+                   for value in raw_values[1:]):
+                raise FrontendError(f"graph check: aliases for {key!r} do not hold equal values")
+            oriented = [parameters[name].t() if name in traced.transposed else parameters[name] for name in candidates]
+            matching = [value for value in oriented if value.shape == target.shape]
+            value = matching[0] if matching else oriented[0]
+            if engine_name in traced.parameter_map_values:
+                value = torch.full_like(value, traced.parameter_map_values[engine_name].value)
+            squeezed = value.squeeze()
+            if squeezed.shape == target.shape:
+                value = squeezed
+            if value.shape != target.shape:
+                raise FrontendError(f"graph check: parameter {candidates[0]!r} has shape {tuple(value.shape)}, "
+                                    f"but the graph stores {tuple(target.shape)}")
+            if target.dtype != value.dtype:
+                target.data = torch.empty_like(value)
+            target.copy_(value)
+    return parameters
+
+
+def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, layouts: Mapping[str, str], gm: fx.GraphModule,
+                 recorded: Mapping[str, Any]) -> None:
+    """Compare one fixed projection of the module and graph's first tensor output, then its parameter gradients."""
     from .calculus import ADAM
     from .parameterize import parameterize
     from .solve import derive_for
@@ -357,31 +416,14 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, layouts: Mappi
     engine = GraphModel(traced.graph, derivation, rules, Shape(base, ratios, blocks))
     engine.factors = {name: 1.0 for name in engine.factors}
 
-    parameters = {original_parameter_name(name): value for name, value in model.named_parameters()}
-    with torch.no_grad():
-        for key, target in engine.params.items():
-            engine_name = key.rsplit("__", 1)[0]
-            candidates = [name for name in parameters if traced.engine_name(name) == engine_name]
-            if not candidates:
-                raise FrontendError(f"graph check: no module parameter maps to {engine_name!r}")
-            source = parameters[candidates[0]]
-            value = source.t() if candidates[0] in traced.transposed else source
-            if engine_name in traced.parameter_map_values:
-                mapped, _ = traced.parameter_map_values[engine_name]
-                value = torch.full_like(value, mapped)
-            if value.shape != target.shape and value.numel() >= target.numel():
-                value = value.reshape(-1)[:target.numel()].reshape(target.shape)
-            if value.shape != target.shape:
-                raise FrontendError(f"graph check: parameter {candidates[0]!r} has shape {tuple(value.shape)}, "
-                                    f"but the graph stores {tuple(target.shape)}")
-            if target.dtype != value.dtype:
-                target.data = torch.empty_like(value)
-            target.copy_(value)
-
-    check_graph = _symbolic_trace(model).graph
+    parameters = _load_check_parameters(traced, model, engine)
+    check_graph = gm.graph
     placeholders = [node.name for node in check_graph.nodes if node.op == "placeholder"]
     dense = {name: value for name, value in zip(placeholders, inputs)
              if name in layouts and value.is_floating_point()}
+    dense.update({tensor.name: recorded[tensor.name] for tensor in traced.graph.tensors.values()
+                  if tensor.producer is None and tensor.encoding == "dense" and tensor.name not in dense
+                  and tensor.name in recorded})
     tokens = next((value for name, value in zip(placeholders, inputs)
                    if name in layouts and not value.is_floating_point()), None)
     training = model.training
@@ -398,43 +440,40 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, layouts: Mappi
             outputs, _ = engine(tokens, inputs=dense)
         except Exception as exc:
             raise FrontendError(f"graph check could not run an engine op: {exc}") from exc
-        return outputs[0]
+        # Primitives may register auxiliary loss inputs before the module's returned value, which the builder
+        # appends last.  The differential check is specifically against that returned output.
+        return outputs[-1]
 
     module_output = run_module()
     engine_output = run_engine()
     dtype = torch.promote_types(module_output.dtype, engine_output.dtype)
-    low_precision = any(p.dtype in (torch.float16, torch.bfloat16) for p in parameters.values()) or any(
-        "torch.float16" in repr((node.args, node.kwargs)) or "torch.bfloat16" in repr((node.args, node.kwargs))
-        for node in check_graph.nodes)
-    casts_float32 = any("torch.float32" in repr((node.args, node.kwargs)) for node in check_graph.nodes) or any(
-        buffer.dtype == torch.float32 for buffer in model.buffers())
-    if low_precision or module_output.dtype in (torch.float16, torch.bfloat16) \
-            or engine_output.dtype in (torch.float16, torch.bfloat16):
-        rtol, atol = 3e-2, 4e-3
-    elif casts_float32 or dtype == torch.float32 or module_output.dtype == torch.float32 \
-            or engine_output.dtype == torch.float32:
-        rtol, atol = 2e-4, 2e-5
-    elif dtype == torch.float64:
-        rtol, atol = 1e-9, 1e-11
-    else:
-        rtol, atol = 2e-4, 2e-5
+    rtol, atol = _tolerance(dtype)
     if module_output.shape != engine_output.shape or not torch.allclose(
             module_output.to(dtype), engine_output.to(dtype), rtol=rtol, atol=atol, equal_nan=False):
         difference = float((module_output.detach() - engine_output.detach()).abs().max()) \
             if module_output.shape == engine_output.shape else math.inf
-        raise FrontendError(f"graph check output differs (max abs difference {difference:.3g})")
+        shapes = "" if module_output.shape == engine_output.shape else \
+            f"; module shape {tuple(module_output.shape)}, graph shape {tuple(engine_output.shape)}"
+        raise FrontendError(f"graph check output differs (max abs difference {difference:.3g}{shapes})")
 
     projection = torch.linspace(-1.0, 1.0, module_output.numel(), dtype=dtype,
                                 device=module_output.device).reshape(module_output.shape)
+    projection = projection / module_output.numel()
     model.zero_grad(set_to_none=True)
     engine.zero_grad(set_to_none=True)
     if module_output.requires_grad:
         (module_output.to(dtype) * projection).sum().backward()
     if engine_output.requires_grad:
         (engine_output.to(dtype) * projection).sum().backward()
+    compared: set[tuple[str, int]] = set()
     for name, parameter in parameters.items():
         engine_name = traced.engine_name(name)
-        key = GraphModel.key(engine_name, 0)
+        layer = _stack_layer(traced, name)
+        identity = (engine_name, layer)
+        if identity in compared:
+            continue
+        compared.add(identity)
+        key = GraphModel.key(engine_name, layer)
         if key not in engine.params or not parameter.requires_grad:
             continue
         graph_gradient = engine.params[key].grad
@@ -443,16 +482,15 @@ def _check_graph(traced: Traced, model: nn.Module, inputs: tuple, layouts: Mappi
         if graph_gradient is not None and name in traced.transposed:
             graph_gradient = graph_gradient.t()
         if graph_gradient is not None and engine_name in traced.parameter_map_values:
-            graph_gradient = graph_gradient * traced.parameter_map_values[engine_name][1]
-        if graph_gradient is not None and graph_gradient.shape != parameter.shape \
-                and parameter.numel() >= graph_gradient.numel():
-            expanded = torch.zeros_like(parameter)
-            active = parameter.grad.detach().abs() > atol if parameter.grad is not None else None
-            if active is not None and active.sum() == graph_gradient.numel():
-                expanded[active] = graph_gradient.reshape(-1).to(expanded.dtype)
-            else:
-                expanded.reshape(-1)[:graph_gradient.numel()].copy_(graph_gradient.reshape(-1).to(expanded.dtype))
-            graph_gradient = expanded
+            graph_gradient = graph_gradient * traced.parameter_map_values[engine_name].derivative
+        if graph_gradient is not None and graph_gradient.squeeze().shape == parameter.squeeze().shape:
+            graph_gradient = graph_gradient.reshape_as(parameter)
+        if graph_gradient is not None and graph_gradient.shape != parameter.shape:
+            raise FrontendError(f"graph check: parameter gradient {name!r} has shape {tuple(parameter.shape)}, "
+                                f"but the graph gradient has {tuple(graph_gradient.shape)}")
+        compare_dtype = torch.promote_types(parameter.dtype, graph_gradient.dtype) if graph_gradient is not None \
+            else parameter.dtype
+        rtol, atol = _tolerance(compare_dtype)
         if parameter.grad is None or graph_gradient is None or not torch.allclose(
                 parameter.grad.to(dtype), graph_gradient.to(dtype), rtol=rtol, atol=atol, equal_nan=False):
             difference = math.inf if parameter.grad is None or graph_gradient is None else float(
@@ -861,12 +899,11 @@ class _Builder:
                 raise FrontendError(f"{n1.name}: value-changing map {target_name} of parameter {p.param!r} requires "
                                     "a fixed O(1) initial constant and finite, nonzero f and f' there")
             self.traced.constant_parameter_maps.add(p.param)
-            previous_value, previous_derivative = self.traced.parameter_map_values.get(
-                p.param, (float(constants[0][0]), 1.0))
-            del previous_value
+            previous = self.traced.parameter_map_values.get(
+                p.param, ParameterMap(float(constants[0][0]), 1.0))
             derivative = classified[0][1]
-            self.traced.parameter_map_values[p.param] = (float(outputs[0].reshape(-1)[0]),
-                                                         previous_derivative * derivative)
+            self.traced.parameter_map_values[p.param] = ParameterMap(float(outputs[0].reshape(-1)[0]),
+                                                                     previous.derivative * derivative)
             assumption = Stated(
                 "regular map of a constant parameter",
                 "a value-changing elementwise map f of one parameter is represented by that parameter when its "
@@ -1037,13 +1074,16 @@ class _Builder:
             if gain:
                 self.record_param(name, self.params[0][name])
             eps = n1.kwargs.get("eps", n1.args[3] if len(n1.args) > 3 else None)
-            eps = torch.finfo(self.records[0][n1.name].dtype).eps if eps is None else float(eps)
-            output = self.g.norm(x.tensor, name, gain=gain, over=self.feat_dims(x.axes)[-count:], eps=eps)
+            input_node = n1.args[0]
+            eps = torch.finfo(self.records[0][input_node.name].dtype).eps if eps is None else float(eps)
+            constant_gain = 1.0
             if isinstance(weight, Value) and weight.kind == "const":
                 value = self.records[0][weight_node.name]
                 if not torch.all(value == value.reshape(-1)[0]):
                     raise FrontendError(f"{n1.name}: a fixed rms_norm gain must be constant")
-                output.producer.attrs["constant_gain"] = float(value.reshape(-1)[0])
+                constant_gain = float(value.reshape(-1)[0])
+            output = self.g.norm(x.tensor, name, gain=gain, over=self.feat_dims(x.axes)[-count:], eps=eps,
+                                 constant_gain=constant_gain)
             return Value(output, x.axes)
         if t is F.normalize:
             x = args[0]
@@ -1254,8 +1294,10 @@ class _Builder:
         # Fuse a constant into the op that just produced x when that op's multiplier scales its whole output
         # (`Primitive.output_factor`: a scaled matmul or linear), as fused kernels do; otherwise add a scale op
         # (a residual's factor scales only its branch).
+        source_node = n.args[1 - k]
+        single_use = isinstance(source_node, fx.Node) and len(source_node.users) == 1
         if producer is not None and of(producer).output_factor and producer.has_factor \
-                and producer.factor is not None and self.uses(x.tensor) == 0:
+                and producer.factor is not None and single_use:
             producer.attrs["factor"] = producer.factor + factor
             producer.attrs["base_factor"] = producer.attrs.get("base_factor", 1.0) * float(cs[0])
             return x

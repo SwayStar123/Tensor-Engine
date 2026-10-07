@@ -29,7 +29,7 @@ class Norm(Primitive):
     @staticmethod
     def norm(graph: Graph, x: Tensor, name: str, gain: bool = True, over: tuple[Dim, ...] | None = None,
              gain_dims: tuple[Dim, ...] | None = None, kind: str = "rms", stats: str = "features",
-             eps: float = 1e-12) -> Tensor:
+             eps: float = 1e-12, constant_gain: float = 1.0) -> Tensor:
         """RMSNorm/LayerNorm over ``over`` (default: all dims), optionally times a learned gain.
 
         ``gain_dims`` (a suffix of x.dims) shares the gain, e.g. QK-norm gains shared across heads.
@@ -48,6 +48,8 @@ class Norm(Primitive):
             raise ValueError(f"unknown norm statistics {stats!r}; one of {STATS}")
         p = graph._param(name, graph._suffix(x, gain_dims)) if gain else None
         attrs = {} if stats == "features" else {"stats": stats}
+        if constant_gain != 1.0:
+            attrs["constant_gain"] = constant_gain
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
     # ----- theory --------------------------------------------------------------------------------------------------
@@ -135,11 +137,12 @@ class Norm(Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..step_constants import GradientLaw, StepRule, Stat, dense_columns, scaled
-        if op.attrs.get("norm_kind", "rms") != "rms":
+        kind = op.attrs.get("norm_kind", "rms")
+        if kind == "l2":
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: an L2 norm")
         _feature_statistics(op)
         ctx, x = sc.ctx, xs[0]
-        n, eps = ctx.numel(op.attrs["over"]), 1e-12                  # torch_ops.norm's default eps
+        n, eps = ctx.numel(op.attrs["over"]), op.attrs["eps"]
         ms = x.rms ** 2
         r = ms / (ms + eps)
         gain = y[0]
@@ -149,7 +152,8 @@ class Norm(Primitive):
         # E T^2 = n mean(u^2) ms for a gradient independent of x
 
         def backward(g):
-            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - r * (2 - r) / n)),)
+            removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n
+            return (scaled(g, abs(gain) / math.sqrt(ms + eps) * math.sqrt(1 - removed)),)
 
         def gradient(g):
             rows = ctx.numel(op.param.shape)

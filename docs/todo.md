@@ -463,8 +463,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       execute spatial convolutions, BatchNorm statistics, and fixed position pooling in `GraphModel`; callers using
-       those exponent-only operations must currently opt out explicitly with `check=False`.
+       execute spatial convolutions, BatchNorm statistics, fixed position pooling/tables, imprecisely retained feature slices, and direct indexed views of parameters
+       in `GraphModel`; callers using those exponent-only operations must currently opt out explicitly with `check=False`. The opt-out comment must name the unsupported executor operation.
     2. **Conformance on the user's module.** A library entry point (and a test over the corpus below): apply the
        rules to the user's module at three widths (and depths), measure forward / backward / update scales per
        tensor as `validate.measure` does, and compare with the engine's exponents. Promote

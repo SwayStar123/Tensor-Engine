@@ -137,7 +137,9 @@ class GraphModel(torch.nn.Module):
         return self.shape.base[d.name]
 
     def _init_scale(self, op: Op) -> float | None:
-        rule = self.rules[op.param.name]
+        rule = self.rules.get(op.param.name)
+        if rule is None:
+            return 1.0
         return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:
@@ -206,7 +208,9 @@ class GraphModel(torch.nn.Module):
     def use_multiplier(self, op: Op) -> float:
         """The forward multiplier of one use of a parameter: its rule's, times the use's base gain under unit
         scaling (`Primitive.base_gain`)."""
-        return self.rules[op.param.name].multiplier.value(self.shape.ratios) * self.base_multiplier.get(op, 1.0)
+        rule = self.rules.get(op.param.name)
+        multiplier = 1.0 if rule is None else rule.multiplier.value(self.shape.ratios)
+        return multiplier * self.base_multiplier.get(op, 1.0)
 
     def multiplier(self, name: str) -> float:
         """The forward multiplier of a parameter at its first use (`use_multiplier`; the same at every use unless
