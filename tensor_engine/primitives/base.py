@@ -28,6 +28,15 @@ module globals (``from ..claims import X``; ``rules.helper(...)``) so tests can 
 """
 from __future__ import annotations
 
+
+def mapped_parameter(map_, value: float | None) -> tuple[float, float]:
+    """A retained parameter map's value and derivative at the effective engine initialization."""
+    import torch
+    source = torch.tensor(0.0 if value is None else float(value), dtype=torch.float64, requires_grad=True)
+    mapped = map_.apply(source)
+    derivative, = torch.autograd.grad(mapped, source)
+    return float(mapped.detach()), float(derivative.detach())
+
 import math
 from typing import TYPE_CHECKING, Any
 

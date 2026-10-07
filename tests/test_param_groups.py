@@ -100,7 +100,8 @@ def _trace(model, stacks):
     cls = {"gpt": GPT, "llama": Llama}[model]
     n_layer = 1 if stacks else 2
     t = trace(lambda w: cls(w, n_layer=n_layer), lambda m: (torch.randint(0, 64, (2, 32)),), (32, 64),
-              {"idx": "BT"}, stacks={stack: "depth"} if stacks else None)
+              {"idx": "BT"}, stacks={stack: "depth"} if stacks else None,
+              check=model != "llama")  # RoPE tables are erased and feature slices retain no indices.
     return t, n_layer
 
 
