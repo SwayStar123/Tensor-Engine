@@ -18,7 +18,7 @@
    Statement-based group (optional). When TE_MODEL_ENTRY names a module (the rule model's entry point, e.g.
    `TensorEngine.Rules.Protocol`) and TE_MODEL_GROUP a group, the model's modules are the project modules in the
    entry's import closure (the import graph decides, not names). A theorem root whose STATEMENT (its type, expanded
-   through the project definitions it mentions, not through proofs) uses a constant defined in one of them is added
+   through the project definitions it mentions, not through proofs) uses a function defined in one of them is added
    to TE_MODEL_GROUP as well: the theorem is about the model, whatever area it is filed under. Everything those
    roots use is then in the group too. Such roots are also listed in the output as
 
@@ -71,9 +71,15 @@ def importClosure (env : Environment) (entry : Name) : NameSet := Id.run do
         todo := todo.push imp.module
   return seen
 
-/-- Whether the statement of `root` uses a constant defined in one of `modelModules`: the constants of its type,
-expanded through the definitions (not theorems or axioms) among them, since a statement may go through a predicate
-defined elsewhere. `clean` collects the constants known to reach no model constant, shared across roots. -/
+/-- A callable declaration, rather than a type-level definition such as an abbreviation or type constructor. -/
+def isValueFunction (type : Expr) : MetaM Bool := do
+  if !type.isForall then return false
+  forallTelescopeReducing type fun _ result => do
+    return !(← whnf result).isSort
+
+/-- Whether the statement of `root` uses a function defined in one of `modelModules`. Merely mentioning model data
+types or claim constants does not count. Definitions are expanded because a statement may reach a model function
+through a predicate defined elsewhere. `clean` collects constants known to reach no model function across roots. -/
 def statementUsesModel (env : Environment) (modelModules : NameSet) (root : Name) (clean : IO.Ref NameSet) :
     IO Bool := do
   let some info := env.find? root | return false
@@ -85,7 +91,11 @@ def statementUsesModel (env : Environment) (modelModules : NameSet) (root : Name
     if seen.contains c || (← clean.get).contains c then continue
     seen := seen.insert c
     let some mod := projectModule env c | continue
-    if modelModules.contains mod then return true
+    if modelModules.contains mod then
+      match env.find? c with
+      | some (.defnInfo v) => if ← isValueFunction v.type then return true
+      | some (.opaqueInfo v) => if ← isValueFunction v.type then return true
+      | _ => pure ()
     match env.find? c with
     | some (.defnInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants
     | some (.opaqueInfo v) => todo := todo ++ v.type.getUsedConstants ++ v.value.getUsedConstants

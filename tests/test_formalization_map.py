@@ -3,6 +3,29 @@ no Lean run. The roots cover every claim, a line counts for the best bridge of t
 file of the project is attributed to an area."""
 from tensor_engine.claims import AREAS
 from tools import formalization_map as fm
+import pytest
+
+
+def _flagged_assumption_names():
+    """Collect flags independently of the generator's disposition table."""
+    import importlib
+    import pkgutil
+    import tensor_engine
+    from tensor_engine.assumptions import Stated
+
+    names = set()
+    for info in pkgutil.walk_packages(tensor_engine.__path__, "tensor_engine."):
+        if info.name.startswith("tensor_engine.claims"):
+            continue
+        module = importlib.import_module(info.name)
+        for value in vars(module).values():
+            if isinstance(value, Stated):
+                names.add(value.name)
+            if isinstance(value, type) and value.__module__ == info.name:
+                declared = vars(value).get("assumes", ())
+                if isinstance(declared, (tuple, list)):
+                    names.update(item.name for item in declared if isinstance(item, Stated))
+    return names
 
 
 def test_roots_cover_every_claim_theorem_and_the_differential_modules():
@@ -68,3 +91,45 @@ def test_model_roots_are_read_from_the_dump():
     assert fm.read_model_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_deps(dump) == [("TensorEngine.Rules.Model", 1, 5, ["rule model"])]
     dump.unlink()
+
+
+def test_every_intentionally_unconnected_flag_has_a_reason():
+    text = "\n".join(fm.flags(fm.claim_readers()))
+    assert "primitive `stop_gradient`" in text and fm.INTENTIONAL_RULE_GAPS["stop_gradient"] in text
+    assert "primitive `stream`" in text and fm.INTENTIONAL_RULE_GAPS["stream"] in text
+    for area, reason in fm.RESEARCH_AREA_REASONS.items():
+        if f"- **{area}**" in text:
+            assert reason in text
+    flagged = _flagged_assumption_names()
+    assert set(fm.ASSUMPTION_DISPOSITIONS) == flagged
+    for name in flagged:
+        assert f"- {name} — {fm.ASSUMPTION_DISPOSITIONS[name]}:" in text
+
+
+@pytest.mark.lean
+def test_lean_model_classifier_rejects_types_and_claims_but_follows_predicates(tmp_path):
+    import os
+    import subprocess
+
+    roots = tmp_path / "roots.txt"
+    dump = tmp_path / "deps.txt"
+    roots.write_text("\n".join([
+        "probe TensorEngine.Rules.RuleM",
+        "probe TensorEngine.Rules.Claims.LINEAR_BACKWARD_RANDOM",
+        "probe TensorEngine.Rules.run_bind_ok'",
+        "probe TensorEngine.Rules.backward_linear_sound",
+        "probe TensorEngine.Rules.ke_effectiveCount",
+    ]) + "\n", encoding="utf-8")
+    env = os.environ | {
+        "TE_ROOTS": str(roots),
+        "TE_OUT": str(dump),
+        "TE_MODEL_ENTRY": fm.MODEL_ENTRY,
+        "TE_MODEL_GROUP": fm.MODEL_BRIDGE,
+    }
+    subprocess.run(["lake", "env", "lean", str(fm.ROOT / "tools/lean_decl_deps.lean")],
+                   cwd=fm.FORMAL, env=env, check=True, capture_output=True, text=True)
+    found = fm.read_model_roots(dump)
+    assert "TensorEngine.Rules.backward_linear_sound" in found
+    assert "TensorEngine.Rules.ke_effectiveCount" in found
+    assert not ({"TensorEngine.Rules.RuleM", "TensorEngine.Rules.Claims.LINEAR_BACKWARD_RANDOM",
+                 "TensorEngine.Rules.run_bind_ok'"} & found)

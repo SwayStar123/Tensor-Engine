@@ -1,5 +1,10 @@
 # Done
 
+- **P0.8.4(d-e) Formalization-map review (2026-10-07).** Rule-model attribution rejects type-returning definitions,
+  model data types and claim constants while following actual rule functions through predicates. Every flagged
+  assumption has its own disposition, including the two solver obligations and their post-solve checks; every
+  unconnected primitive and proof area retains an explicit reason. The clean-build map regeneration remains in P0.8.4.
+
 Completed todo items, moved out of `docs/todo.md` so it lists only open work. Newest first within each section.
 Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `docs/findings.md` and
 `docs/formalization.md`.
