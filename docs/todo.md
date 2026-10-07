@@ -16,6 +16,10 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 ## P0 — generality and verification (in progress)
 
+0.8.6. **A certificate for every derivation.** Exact runtime certificates now cover objectives, feasible desiderata
+   leaves for small case splits, and evaluated gradient-envelope samples; case splits whose Cartesian expansion
+   exceeds eight still need exact proof-tree certificates for their unexplored, including infeasible, leaves.
+
 2. **Rule-level verification** (formalization lead, workstream E). A Lean model of the IR, each op's
    exponent rule as an executable Lean function proved sound from its claims, and a graph-level
    soundness theorem. Plus a differential test of `rules.py` against the Lean rules on the behaviour
@@ -301,6 +305,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         claim table), which is generous;
       - **(e)** the flags: 30 stated assumptions with no discharging theorem, 2 primitives that read no claim
         (`stream`, `stop_gradient`), 27 areas none of whose claims an engine computation reads.
+   5. **Rule-model drift** (2026-10-03, T5). `rules.forward` now adds a grown-part change term for a pretrained random
+      weight (a weight with sigma, no mu and a grown part: a live update of the grown size with the input unchanged). The
+      Lean rule model (`Rules/Model.lean`, `Proofs/RuleCheck/{Forward,Lower}.lean`: `forward_linear_init_*`) has no such
+      term, and the differential test misses it because no dumped graph has a pretrained weight with a random part. Add a
+      dumped graph that exercises it (the differential test will then fail), then add the term to the model
+      (`ParamScales.mu = none && grown.isSome && sigma.isSome` adds `delta` of `⟨none, grown, none⟩` with no input change),
+      restate the three theorems with the extra hypothesis, and add a pretrained-head graph to the differential set.
+   6. **A certificate for every derivation: done.** See `docs/done.md`; no remainder.
+
    6. **A certificate for every derivation** (2026-10-06). The LP certificates cover 11 fixed derivations; a user's
       `derive()` on a new graph produces nothing checkable, so the solver (`solve.py`: lexicographic LP, desiderata,
       couplings, envelopes) is trusted per call. Have every solve emit its certificate (primal exponents, the duals
