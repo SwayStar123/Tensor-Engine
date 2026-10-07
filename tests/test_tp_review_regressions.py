@@ -4,9 +4,65 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tensor_engine import ADAM, Mono, derive_for, parameterize
+from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.tp.program import LimitModel
+from tensor_engine.tp.series import Series
+from tensor_engine.torch_model import GraphModel, Shape
+from tensor_engine.frontend import ParameterMap
 from .models import dropout_mlp, prenorm_mlp_stack
+
+
+def test_fixed_factor_keeps_its_traced_base_coefficient_in_both_executors():
+    graph = Graph()
+    d = graph.dim("d")
+    output = graph.scale(graph.input("x", d, encoding="dense"), Mono.of(), "scaled")
+    op = output.producer
+    op.attrs["base_factor"] = 0.25
+
+    finite = GraphModel(graph, None, {}, Shape({"d": 2}, {}, {}))
+    limit = LimitModel.__new__(LimitModel)
+    limit.ratios = {}
+    assert finite.factor(op) == pytest.approx(0.25)
+    assert limit.factor(op).coef == pytest.approx(finite.factor(op))
+
+
+def test_limit_parameter_map_runs_forward_backward_and_update():
+    graph = Graph()
+    d = graph.dim("d")
+    output = graph.gain(graph.input("x", d, encoding="dense"), "gain", (d,))
+    op = output.producer
+    op.attrs["parameter_map"] = ParameterMap(1.0, 2.0, lambda value: value.square())
+    graph.loss(output)
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"d": 3}, virtual=8, sample=16)
+    model.params["gain__0"].value = Series.of(torch.full((3,), 4.0, dtype=torch.float64))
+    x = torch.tensor([[[1.0, 2.0, 3.0]]], dtype=torch.float64)
+    trace = model.train(torch.zeros(1, 1, dtype=torch.long), torch.zeros(1, 1, dtype=torch.long), 1,
+                        inputs={"x": x})
+    torch.testing.assert_close(trace.values[0][("gain", 0)].coef(0), 16 * x)
+    assert trace.updates[0]["gain__0"] is not None
+
+
+def test_limit_detached_parameter_use_has_no_tape_gradient():
+    graph = Graph()
+    d = graph.dim("d")
+    x = graph.input("x", d, encoding="dense")
+    detached = graph.gain(x, "detached", (d,), param_name="gain")
+    detached.producer.attrs["parameter_detached"] = True
+    trained = graph.gain(x, "trained", (d,), param_name="gain")
+    twice = graph.scale(trained, Mono.of(), "twice")
+    twice.producer.attrs["base_factor"] = 2.0
+    output = graph.add(detached, twice, "out")
+    graph.loss(output)
+    derivation = derive_for(graph, ADAM)
+    model = LimitModel(graph, derivation, parameterize(derivation, ADAM), ADAM,
+                       {"d": 3}, virtual=8, sample=16)
+    values = model.forward(torch.zeros(2, 1, dtype=torch.long),
+                           inputs={"x": torch.ones(2, 1, 3, dtype=torch.float64)})
+    node = values[("out", 0)]
+    model.tape.backward([(node, Series.of(torch.ones(node.shape, dtype=torch.float64)))])
+    torch.testing.assert_close(model.params["gain__0"].grad.coef(0), torch.full((3,), 4.0, dtype=torch.float64))
 
 
 def test_depth_tied_parameters_share_one_update_state():

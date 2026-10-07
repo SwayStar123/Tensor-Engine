@@ -448,9 +448,12 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     graph equal the model?) and the application (do `init_` / `param_groups` / `apply_multipliers` realise the rules
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
-    1. **Graph equals model.** At trace time, run the traced graph (`GraphModel`) and the user's module at the base
-       width with the same parameters and inputs; require equal outputs and parameter gradients (float tolerance).
-       A misread op then fails at `trace`, not as a silently wrong coefficient. Ops the executor cannot run say so.
+    1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
+       execute spatial convolutions, BatchNorm statistics, fixed position pooling/tables, imprecisely retained feature slices, and direct indexed views of parameters
+       in `GraphModel`; callers using those exponent-only operations must currently opt out explicitly with `check=False`. Fixed tables are erased as exponent-level identities and slices carry no indices; for rotary embeddings this also loses the sign of `rotate_half`, and coherence/correlation constants for the sum of two correlated permuted copies are not modelled. The opt-out comment must name the unsupported executor operation. CNN, ResNet, ViT, Llama and HDiT therefore still use whole-trace opt-outs; only the GPT/LoRA-style fixtures are checked today. Add exact executor representations for those operations, then remove each opt-out.
+       Diagnostics in `claims/coefficient_certificates.py` near lines 799 and 1040 also classify every non-RMS norm as L2, so LayerNorm receives a wrong stale-certificate message; fix without changing `claims/` as part of the claims task.
+       Nondegeneracy: `derive` should flag a nonlinearity whose input vanishes with width; this degenerate
+       solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** `fx.symbolic_trace` fails on data-dependent control flow, so most Hugging Face / timm
