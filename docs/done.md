@@ -325,6 +325,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.1 Graph equals model** (2026-10-07): Trace checks base-build outputs and parameter gradients against
+  GraphModel. Round 6 made projected gradient checks independent of output count, handles fully frozen graphs,
+  preserves detached-use gradient reachability, and executes nonlinear parameter-map chains after perturbations.
+  Fixed scalar factors now agree between finite and Tensor Program executors, and combined learned/fixed norm gains
+  agree between execution and prediction. Unsupported executor operations require `check=False`; remaining work is
+  in P0.10.1.
+
 - **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
   cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
 - **P1.11 Older lr-free variants superseded** (2026-10-04): schedule-free on the sphere, curvature feedback and

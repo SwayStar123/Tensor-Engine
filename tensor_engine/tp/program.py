@@ -341,9 +341,10 @@ class LimitModel:
         """The op's fused multiplier: fixed, or derived times its base value (`Primitive.base_factor`)."""
         fixed = op.attrs.get("factor")
         if fixed is not None:
-            return to_scalar(fixed, self.ratios)
+            value = to_scalar(fixed, self.ratios)
+            return Scalar(op.attrs.get("base_factor", 1.0) * value.coef, value.exp)
         s = self.factors[op.output.name]
-        return Scalar(of(op).base_factor(op, s.coef, self.ctx), s.exp)
+        return Scalar(op.attrs.get("base_factor", 1.0) * of(op).base_factor(op, s.coef, self.ctx), s.exp)
 
     # ----- forward ----------------------------------------------------------------------------
     def _key(self, t: Tensor, layer: int, block: str | None) -> tuple:

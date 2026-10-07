@@ -84,13 +84,18 @@ class Concat(Primitive):
             out = provenance.par_merge(out, p)
         return out
 
-    # ----- execution: along positions only ---------------------------------------------------------------------------
+    # ----- execution -------------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         import torch
-        if op.attrs.get("along") != "positions":
-            raise NotImplementedError(f"concat {op.output.name} along features is not executed")
-        # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
-        return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
+        if op.attrs.get("along") == "positions":
+            # an activation is (batch, positions, *dims), a pairwise tensor (batch, queries, keys, *dims): its keys
+            return torch.cat(xs, dim=2 if _pairwise(op, xs[0]) else 1)
+        lead = xs[0].dim() - len(op.inputs[0].dims)
+        candidates = [i for i, out_dim in enumerate(op.output.dims)
+                      if ctx.size(out_dim) == sum(ctx.size(inp.dims[i]) for inp in op.inputs)]
+        if len(candidates) != 1:
+            raise ValueError(f"concat {op.output.name} cannot identify its feature axis")
+        return torch.cat(xs, dim=lead + candidates[0])
 
     def predict(self, op, xs, ctx):
         # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
