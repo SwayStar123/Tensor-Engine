@@ -388,3 +388,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Derived noise walk; one param-group builder.**
 - **Optimizer calculus**, and batch rules from the calculus.
 - **Hardening:** conformance tests, the attention backward fix, the embedding-constant fix.
+
+- **P0.11.6 partial (2026-10-07): SGD support condition.** Generalised the one-step μP feature-change
+  limit positivity theorem from pointwise `φ' ≠ 0` to nonzero derivative on a set of positive pre-activation
+  Gaussian measure. The pre-activation pushforward law composes kernel-checked Gaussian moments into positive SGD feature-change
+  corollaries for ReLU (nonzero input) and GELU/SiLU (every input). This verifies the engine's width-zero feature-change computation for its independent-row one-step SGD
+  training model; Adam's coupled training recursion remains open.

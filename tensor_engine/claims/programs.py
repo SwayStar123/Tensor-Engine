@@ -17,6 +17,7 @@ from .core import Claim
 AREA = "Programs"
 # definitions the statements are about
 LEAN_IMPORTS = ("TensorEngine.Proofs.Programs.Defs", "TensorEngine.Proofs.Programs.Transpose.Defs",
+                "TensorEngine.Ops.Elementwise", "TensorEngine.Proofs.Gelu.Pointwise",
                 "TensorEngine.Proofs.Programs.General.Defs", "TensorEngine.Proofs.Programs.Training.Defs",
                 "TensorEngine.Proofs.Programs.General.X.MMom", "TensorEngine.Proofs.Programs.General.X.MlpDefs",
                 "TensorEngine.Proofs.Programs.General.X.MlpTDefs", "TensorEngine.Proofs.Programs.Degenerate.Defs",
@@ -1271,10 +1272,10 @@ TRAINING_STEP_MUP_LIMIT = Claim(
                "Then, with χ̊ = ℓ'(0): (1) χ → χ̊ (f → E[Z^v φ(Z^h)] = 0 at init); (2) f' → f̊' = `outLimit` = "
                "E[(Z^v - η χ̊ φ(Z^h)) φ(Z^h̄ - η χ̊ (⟨ξ,ξ̄⟩/d) Z^v φ'(Z^h))] (Tensor Programs IV's formula; Δv "
                "contributes the -η χ̊ φ(Z^h) term); (3) the mean square of the feature change, `Ops.meanSquare` of "
-               "h̄' - h̄, → (η χ̊ ⟨ξ,ξ̄⟩/d)² E φ'(Z^h)², Z^h ~ N(0, |ξ|²/d) (`hinit` under N(0, I_d)); (4) this limit "
-               "is > 0 when E φ'(Z^h)² > 0 and η χ̊ ⟨ξ,ξ̄⟩ ≠ 0 (feature learning: Θ(1) per coordinate; for tanh "
-               "E φ'(Z^h)² > 0 since φ' never vanishes, `Programs.Training.featureChange_limit_pos`; for relu it is "
-               "1/2 when ξ ≠ 0, checked numerically, not formalized); (5) the "
+               "h̄' - h̄, → (η χ̊ ⟨ξ,ξ̄⟩/d)² E φ'(Z^h)², Z^h ~ N(0, |ξ|²/d) (`hinit` under N(0, I_d)); (4) "
+               "the empirical mean-square SGD limit is positive under positive derivative-support measure and a "
+               "nonzero coefficient (`Programs.Training.featureChange_limit_pos`). The `hinit` pushforward law discharges the support "
+               "condition for ReLU with nonzero input and for GELU/SiLU; (5) the "
                "limit as a Gaussian expectation: f̊' = E limF(Z) under the law of Z = (Z^h, Z^h̄, Z^v) = `rowZ ξ ξ̄` "
                "of a row r ~ N(0, I_(d+1)), and Z is a Gaussian vector (HasGaussianLaw), centred, with covariance "
                "`zCov` = [[|ξ|²/d, ⟨ξ,ξ̄⟩/d, 0], [⟨ξ̄,ξ⟩/d, |ξ̄|²/d, 0], [0, 0, 1]] (input Gram / d, Z^v independent); "
@@ -1309,6 +1310,12 @@ TRAINING_STEP_MUP_LIMIT = Claim(
     η * dloss 0 * Programs.Training.gram ξ ξ' ≠ 0 →
     0 < (η * dloss 0 * Programs.Training.gram ξ ξ') ^ 2
       * ∫ u, φ' (Programs.Training.hinit ξ u) ^ 2 ∂(Programs.stdPi d)) ∧
+  (∀ c, ξ ≠ 0 → c ≠ 0 →
+    0 < c ^ 2 * ∫ u, Ops.reluVjp 1 (Programs.Training.hinit ξ u) ^ 2 ∂(Programs.stdPi d)) ∧
+  (∀ c, c ≠ 0 →
+    0 < c ^ 2 * ∫ u, Ops.siluVjp 1 (Programs.Training.hinit ξ u) ^ 2 ∂(Programs.stdPi d)) ∧
+  (∀ c, c ≠ 0 →
+    0 < c ^ 2 * ∫ u, Gelu.geluD (Programs.Training.hinit ξ u) ^ 2 ∂(Programs.stdPi d)) ∧
   Programs.Training.outLimit φ φ' η (dloss 0) ξ ξ'
     = ∫ z, Programs.Training.limF φ φ' η (dloss 0) (Programs.Training.gram ξ ξ') z
         ∂((Programs.stdPi (d + 1)).map (Programs.Training.rowZ ξ ξ')) ∧

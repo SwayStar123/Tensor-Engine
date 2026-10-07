@@ -55,6 +55,10 @@ theorem training_step_mup_limit :
           ((η * dloss 0 * gram ξ ξ') ^ 2 * ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d)) ∧
       (0 < ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d) → η * dloss 0 * gram ξ ξ' ≠ 0 →
         0 < (η * dloss 0 * gram ξ ξ') ^ 2 * ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d)) ∧
+      (∀ c, ξ ≠ 0 → c ≠ 0 →
+        0 < c ^ 2 * ∫ u, Ops.reluVjp 1 (hinit ξ u) ^ 2 ∂(stdPi d)) ∧
+      (∀ c, c ≠ 0 → 0 < c ^ 2 * ∫ u, Ops.siluVjp 1 (hinit ξ u) ^ 2 ∂(stdPi d)) ∧
+      (∀ c, c ≠ 0 → 0 < c ^ 2 * ∫ u, Gelu.geluD (hinit ξ u) ^ 2 ∂(stdPi d)) ∧
       outLimit φ φ' η (dloss 0) ξ ξ'
         = ∫ z, limF φ φ' η (dloss 0) (gram ξ ξ') z ∂((stdPi (d + 1)).map (rowZ ξ ξ')) ∧
       HasGaussianLaw (rowZ ξ ξ') (stdPi (d + 1)) ∧
@@ -65,7 +69,9 @@ theorem training_step_mup_limit :
         outLimit φ φ' η (dloss 0) ξ ξ' = ∫ z, limF φ φ' η (dloss 0) (gram ξ ξ') z ∂ν) := by
   intro d φ φ' dloss Lφ M η ξ ξ' hφ hφ' hM hℓ
   exact ⟨chi_limit hφ hℓ ξ, outAfter_limit hφ hφ' hM hℓ η ξ ξ', featureChange_limit hφ hφ' hM hℓ η ξ ξ',
-    fun hpos hc => mul_pos (by positivity) hpos, outLimit_eq_map (continuous_of_lip hφ) hφ' η _ ξ ξ',
+    fun hpos hc => mul_pos (by positivity) hpos, fun c hξ hc => relu_featureChange_limit_pos ξ hξ hc,
+    fun c hc => silu_featureChange_limit_pos ξ hc, fun c hc => gelu_featureChange_limit_pos ξ hc,
+    outLimit_eq_map (continuous_of_lip hφ) hφ' η _ ξ ξ',
     rowZ_hasGaussianLaw ξ ξ', rowZ_integral ξ ξ', rowZ_cov ξ ξ',
     fun ν hν hm hc => outLimit_eq_gaussian (continuous_of_lip hφ) hφ' η _ ξ ξ' ν hm hc⟩
 
