@@ -3,3 +3,11 @@
 
 class DerivationError(RuntimeError):
     """A derivation (or a rule evaluated on its result) that the engine's assumptions cannot carry out."""
+
+
+class CertificateValidationError(DerivationError):
+    """A solver result failed its exact certificate check and must never be used as a fallback."""
+
+
+class CaseSplitLimitError(DerivationError):
+    """The explicitly bounded desiderata search exhausted its case budget."""
