@@ -165,12 +165,16 @@ class Norm(Primitive):
         def normalise(a):
             return self.run(op, [a], None, model.ctx)
         grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
+        radial_dims = tuple(axes.index(d) for d in op.attrs["over"])
+        # The executed norm has a positive epsilon.  It is degree zero only when the input itself grows, so epsilon is
+        # asymptotically negligible; at fixed scale its (small but real) radial derivative must survive.
+        homogeneous_dims = radial_dims if xs[0].value.lead is not None and xs[0].value.lead > 0 else ()
         if op.attrs.get("norm_kind", "rms") == "l2" and grows:
             coef, power = model.layout.sum_factor(grows)
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
-                               shift=Fraction(-power, 2))
+                               shift=Fraction(-power, 2), radial_dims=homogeneous_dims)
         else:
-            out = model.smooth(normalise, op, xs[0], axes, name)
+            out = model.smooth(normalise, op, xs[0], axes, name, radial_dims=homogeneous_dims)
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)

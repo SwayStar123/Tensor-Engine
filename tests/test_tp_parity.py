@@ -1,10 +1,10 @@
 """Exact zeros of the limit's moments: parts of different parity, a CLT variable as a global constant, and the
-null-calibrated resolution of a law-of-large-numbers sum (`tensor_engine.tp.series`, `tp.tape`).
+algebraic resolution of a law-of-large-numbers sum (`tensor_engine.tp.series`, `tp.tape`).
 
 A moment sum_i a_i b_i over the particles of a growing dim is base * mean (one power of r per dim); when the mean is
 exactly zero (an integrand odd under an init source) the sampled mean is Monte Carlo noise of order N^-1/2 that the growth
 factor r would turn into a spurious larger order. The limit keeps the exact zeros it can prove (parity), and what parity
-cannot prove it resolves from zero only by a calibrated test.
+cannot prove it retains the sampled LLN coefficient.
 """
 import math
 from fractions import Fraction
@@ -115,7 +115,7 @@ def test_epochs_hold_the_false_alarm_rate_for_any_number_of_tests():
     assert sum(0.05 / 2 ** (k + 1) for k in range(60)) <= 0.05
 
 
-def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_the_rest_as_the_fluctuation():
+def test_an_unproved_small_broadcast_mean_remains_a_law_of_large_numbers():
     from tensor_engine.graph import Graph
     graph = Graph()
     d = graph.dim("d", width=1)
@@ -125,9 +125,9 @@ def test_split_null_keeps_the_resolved_entries_as_the_law_of_large_numbers_and_t
     second = torch.tensor([[4.0, 4.0]], dtype=torch.float64)    # standard error 2: the first entry is 7 se, the second 0.05
     out = Series()
     tape._split_null(out, Fraction(0), array, second, coef, power, {})
-    assert out.terms[Fraction(1)].coef.tolist() == [[14.0 * coef, 0.0]]
-    assert out.terms[Fraction(1, 2)].coef.tolist() == [[0.0, pytest.approx(0.1 * coef ** 0.5)]]
-    assert (tape.resolution.unresolved, tape.resolution.tested) == (1, 2)
+    assert out.terms[Fraction(1)].coef.tolist() == [[14.0 * coef, 0.1 * coef]]
+    assert Fraction(1, 2) not in out.terms
+    assert tape.resolution.tested == 0
 
 
 def test_gaussian_matrix_gram_residue_stays_at_the_order_of_the_vector_it_acts_on():
@@ -156,5 +156,48 @@ def test_an_input_against_itself_is_never_a_null_sum():
     x = particles(30, 1).repeat(1, 3) * torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64)
     x[:, 1:] = x[:, 1:] * torch.randn(30, 2, generator=torch.Generator().manual_seed(2), dtype=torch.float64)
     law, fluctuation = moment(x, x, 1.0, Resolution(), "x", squares=True)
-    assert law.diagonal().min() > 0 and fluctuation is not None
-    assert fluctuation.diagonal().abs().max() == 0 and law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())
+    assert law.diagonal().min() > 0 and fluctuation is None
+    assert law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())
+
+
+def test_degree_zero_primitive_backward_is_orthogonal_to_its_input():
+    from tensor_engine.graph import Graph
+    from tensor_engine.tp.tape import Node
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    tape = Tape(Layout(graph, {"d": 4}, 8))
+    x = particles(32, 7).reshape(1, 1, 32)
+    values = Series.of(x) + Series.of(x * 0.2, -1)
+    source_node = Node(values, ("B", "P", d), x.shape)
+    node = tape.smooth(lambda a: a / a.square().mean(-1, keepdim=True).sqrt(), [source_node], [0],
+                       ("B", "P", d), radial_dims=(2,))
+    tape.backward([(node, Series.of(torch.randn_like(x)))])
+    contraction = bilinear(inner, source_node.grad, values.leading(), moment=True)
+    assert contraction.is_zero
+
+
+def test_a_genuinely_nonzero_small_mean_is_not_an_exact_zero():
+    from tensor_engine.tp.updates import moment
+    a = torch.tensor([1.1, -0.9] * 32, dtype=torch.float64)[:, None]
+    law, fluctuation = moment(a, torch.ones_like(a), 1.0, Resolution(), "small")
+    expected = ((a.T @ torch.ones_like(a)) / a.shape[0]).item()
+    assert law.item() == pytest.approx(expected, abs=0)
+    assert fluctuation is None
+
+
+def test_epsilon_norm_keeps_its_radial_derivative_at_fixed_scale_and_near_zero():
+    from tensor_engine.graph import Graph
+    from tensor_engine.tp.tape import Node
+    for scale in (1.0, 1e-8):
+        graph = Graph()
+        d = graph.dim("d", width=1)
+        tape = Tape(Layout(graph, {"d": 4}, 8))
+        x = torch.full((1, 1, 32), scale, dtype=torch.float64)
+        source_node = Node(Series.of(x), ("B", "P", d), x.shape)
+        eps = 1e-12
+        node = tape.smooth(lambda a: a * torch.rsqrt(a.square().mean(-1, keepdim=True) + eps),
+                           [source_node], [None], ("B", "P", d))
+        grad = tape.entries[-1].vjp(Series.of(torch.ones_like(x)))[0]
+        radial = (grad.coef(0) * x).sum().item()
+        expected = eps * x.sum().item() / (scale * scale + eps) ** 1.5
+        assert radial == pytest.approx(expected, rel=1e-10)

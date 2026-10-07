@@ -3,7 +3,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, parameterize
 from tensor_engine.codegen import generate
 from tensor_engine.frontend import trace
 from tensor_engine.solve import DerivationError
@@ -200,6 +200,17 @@ def test_pretrained_with_another_optimizer():
         d = derive_for(g, MUON)
         assert d.pretraining["W"][1] == derive_for(lora(frozen=()), opt).params["W"].mu
     assert derive_for(lora(frozen=()), MUON).params["W"].mu != derive_for(lora(frozen=()), ADAM).params["W"].mu
+
+
+@pytest.mark.parametrize("assumptions", [Assumptions(), Assumptions(init_coherent=("scores",))])
+def test_pretraining_copy_preserves_shared_weight_coherence(assumptions):
+    from .tp_models import attention_graph
+    trained = attention_graph(shared_qk=True, scale_heads=False)
+    expected = derive_for(trained, SGD, assumptions=assumptions).params["W_q"].mu
+    frozen = attention_graph(shared_qk=True, scale_heads=False)
+    frozen.freeze("W_q", pretrained=SGD)
+    derived = derive_for(frozen, SGD, assumptions=assumptions)
+    assert derived.pretraining["W_q"][1] == expected == n(width=-1)
 
 
 def test_stream_change_is_maximised_before_the_block_that_reads_it():

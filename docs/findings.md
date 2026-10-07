@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [Unproved small TP moments are LLN terms, not exact zeros](findings_log.md#2026-10-07--unproved-small-tp-moments-are-lln-terms-not-exact-zeros)
 - [A norm gain's first Adam step has stable logits, not only stable hidden RMS](findings_log.md#2026-10-07--a-norm-gains-first-adam-step-has-stable-logits-not-only-stable-hidden-rms)
 - [Pure-noise walk predictions are functions of shape, not cache history](findings_log.md#2026-10-07--pure-noise-walk-predictions-are-functions-of-shape-not-cache-history)
 - [Router scaling is a fan geometry question; fixed and growing expert counts select different rules](findings_log.md#2026-10-07--router-scaling-is-a-fan-geometry-question-fixed-and-growing-expert-counts-select-different-rules)

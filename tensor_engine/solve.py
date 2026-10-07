@@ -784,7 +784,9 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             groups.setdefault(id(op.attrs["pretrained"]), ([], []))[1].append(op.output.name)
     result = {}
     for names, multipliers in groups.values():
-        pre = copy.deepcopy(graph)
+        # Assumptions may identify graph objects.  Copy them in the same deepcopy operation so those references point
+        # into the trainable pretraining graph rather than the fine-tuning graph.
+        pre, pre_assumptions = copy.deepcopy((graph, assumptions))
         how = pre.params[names[0]].pretrained if names else next(
             op.attrs["pretrained"] for op in pre.free_scales if op.output.name == multipliers[0])
         for name in names:
@@ -793,7 +795,7 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
             if op.output.name in multipliers:
                 del op.attrs["pretrained"]
         own = {name: m for name, m in init.items() if name in names}     # the other parameters' inits are not its
-        d = derive(pre, assumptions if how is True else _for(pre, how, assumptions), init_independent_of, own)
+        d = derive(pre, pre_assumptions if how is True else _for(pre, how, pre_assumptions), init_independent_of, own)
         for name in names:
             r = d.params[name]
             if not isinstance(r.mu, Mono) or not (r.sigma is None or isinstance(r.sigma, Mono)):

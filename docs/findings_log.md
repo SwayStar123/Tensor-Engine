@@ -4,6 +4,14 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-07 — Unproved small TP moments are LLN terms, not exact zeros
+
+Finite-particle null tests cannot establish an exact zero. The TP limit now drops moments only from parity or a recorded
+algebraic relation; every other broadcast or update contraction retains its sampled LLN coefficient. This can increase
+rows previously suppressed by the resolution floor. The remaining Stein-dependent families and the derivative provenance
+needed to decide them are inventoried in P0.5.
+
+
 ## 2026-10-07 — A norm gain's first Adam step has stable logits, not only stable hidden RMS
 
 **Theory.** Consider norm $\to$ square linear $W$ $\to$ fixed-dimensional readout $R$. At initialization assume

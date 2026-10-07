@@ -6,6 +6,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.5 exact facts (2026-10-07).** Degree-zero norm backward records algebraic tangent orthogonality, and unproved small sample means remain LLN terms. Executed epsilon norms are projected only when epsilon vanishes asymptotically.
+
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
 - **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import

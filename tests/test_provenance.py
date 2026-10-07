@@ -38,6 +38,12 @@ def test_weight_reuse_makes_init_contractions_coherent():
     qk = coherence_disagreements(attention_graph(shared_qk=True, scale_heads=False), init_coherent=())
     assert [(c.op, c.coherent) for c in qk] == [("scores", True)]
 
+    graph = attention_graph(shared_qk=True, scale_heads=False)
+    from tensor_engine.solve import derive_for
+    resolved = derive_for(graph, SGD).assumptions
+    tensors = tuple(graph.tensors[name] for name in resolved.init_coherent)
+    assert coherence_disagreements(graph, tensors) == []
+
 
 def test_transpose_after_matrix_is_a_z_dot_site():
     assert init_provenance(mlp_autoencoder_tied()).zdot == ["W_dec"]

@@ -119,18 +119,20 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      of size n^-1/2 through the Adam nonlinearity) or declare it.
    - Cloud wave 2 (T11, T12; `docs/done.md`: every primitive has a limit, the Monte Carlo residue is removed at its source and
      the null threshold derived, the four frontier replicas show no TP-larger row, the limit's per-step cost is constant). Open:
-     - derive the zero means the limit now resolves statistically (Stein / orthogonality facts: a gradient against the
-       activation it is a function of, a gradient orthogonal to a normalised input) as exact facts in the series, so the
-       resolution floor and `tp/nulltest.py` go away (a true mean below ~0.5 of the term's sd at V = 100 particles is read as
-       zero today);
+     - derive the remaining zero means; sampling no longer declares them zero. The open contraction families are
+       broadcast-gradient sums in `Tape._add_gradient` and update-factor moments `X^T y` in `FiniteRank.apply` when parity
+       is inconclusive. Dependence on a Gaussian activation is insufficient: Stein gives
+       `E[X g(X)] = variance(X) E[g'(X)]`. Closing either family needs derivative provenance through the backward program,
+       a proof that the derivative expectation vanishes (or its nonzero term), and covariance bookkeeping for reused
+       Gaussian matrices. `tp/nulltest.py` now only reports calibration diagnostics and can be removed with those diagnostics
+       after the algebraic inventory is closed;
      - value symmetry of copies, the rest of class A: the exact first-block zeros are derived (`onset.first_block_null`);
        derive the streams' deviation from copies (init: the per-stream gates' fluctuation, r^-1/2; after an update O(1)) by
        propagating it through the delta rules from the stream-indexed parameters, and that a coefficient gradient is first
        order in it (read gates, collapse) or second order (Sinkhorn gate): that gives the later blocks' r^-1 and the mixing
        gates' onset from update 2, and retires `DISTINCT_STREAMS`;
-     - the limit's backward pass differentiates at the leading-order inputs, so exact identities (a norm's radial gradient)
-       break at lower orders once a series has several: differentiate at the full series (or re-project) so first-block zeros
-       hold at every step;
+     - the limit's backward pass differentiates at leading-order inputs. Norm tangent relations now remain exact when lower
+       series orders coexist, but identities involving the full finite-width value need a full-series derivative expansion;
      - `LimitModel(test_updates=True)` at V >= 8 / sample >= 1024 (the floor z / sqrt(m - z^2) falls from 0.43 sd to 0.2) to see
        whether the update sums carry any residue; extend `nulltest` to skewed terms (a Cramer-type correction to z);
      - replicas at P >= 64, V >= 8, two or more training steps, HyperP / sphere presets; Adam with a damping that wins within

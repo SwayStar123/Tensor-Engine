@@ -72,21 +72,13 @@ PARALLEL = 1e-6        # 1 - cos^2 below which two columns are proportional (the
 
 def moment(left: torch.Tensor, right: torch.Tensor, base: float, resolution: Resolution | None, name: str,
            squares: bool = False):
-    """base * mean over the rows of the products ``left`` (n, a)^T ``right`` (n, b), a sum over the particles of a growing
-    side (one power of r), split by the null test (`nulltest`): the entries told from zero are the law of large numbers
-    (scaled by base / n), the others a zero-mean sum read as its CLT fluctuation (sqrt(base / n) x the particles' sum,
-    half a power of r less, a random variable of the limit). ``squares``: a column of ``left`` proportional to a column of
-    ``right`` (Cauchy-Schwarz with equality: an input against itself, or against itself a step later) is a sum of terms of one
-    sign, nonzero whatever the sample says: never null. Returns (law of large numbers, fluctuation or None)."""
+    """The sampled ``base * mean`` of ``left.T @ right`` over a growing side. Exact algebraic zeros are removed by
+    callers; an unresolved finite sample remains an LLN coefficient. Returns that coefficient and no fluctuation."""
     n = left.shape[0]
     raw = left.T @ right
-    if resolution is None:
-        return raw * (base / n), None
-    resolved = resolution.resolved(name, raw, (left * left).T @ (right * right), n)
-    if squares:
-        parallel = raw * raw >= (1 - PARALLEL) * (left * left).sum(0)[:, None] * (right * right).sum(0)[None, :]
-        resolved = resolved | parallel
-    return raw * resolved * (base / n), (raw * ~resolved * math.sqrt(base / n) if not bool(resolved.all()) else None)
+    # Sampling cannot establish an exact zero.  Algebraic zeros are removed by parity or an explicit series relation
+    # before reaching this numerical contraction; every unresolved sample mean is therefore an LLN coefficient.
+    return raw * (base / n), None
 
 
 def _along(along: tuple | None, transpose: bool):
@@ -120,6 +112,8 @@ class FiniteRank:
         for er, tr in right.terms.items():
             for ey, ty in y.terms.items():
                 if odd_product(along(tr.parity), along(ty.parity)):
+                    continue
+                if ty.identity in tr.orthogonal_to or tr.identity in ty.orthogonal_to:
                     continue
                 inner, fluctuation = moment(tr.coef, ty.coef, base, self.resolution, self.name, squares=True)
                 for el, tl in left.terms.items():

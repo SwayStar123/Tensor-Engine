@@ -307,17 +307,12 @@ class Tape:
         their CLT fluctuation (r^(power/2)) kept; the resolution is the stated limitation (`nulltest`: the threshold is
         derived from a family-wise false-alarm rate, the floor reported per tensor ``name`` for sums of ``terms`` particles).
         Entries beyond it are the law of large numbers. ``second`` None: no test (every entry is the LLN)."""
-        if second is None:
-            out.add_term(exponent + power, array * coef, parity)
-            return
-        resolved = self.resolution.resolved(name, array, second, terms)
-        if bool(resolved.any()):
-            out.add_term(exponent + power, array * resolved * coef, parity)
-        if not bool(resolved.all()):
-            out.add_term(exponent + Fraction(power, 2), array * ~resolved * math.sqrt(coef), {})
+        # A finite Monte Carlo mean cannot prove a structural zero.  Parity and explicit algebraic relations are
+        # handled before this point; all remaining contractions retain their sampled LLN coefficient.
+        out.add_term(exponent + power, array * coef, parity)
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
-               name: str = "", linear: int | None = None) -> Node:
+               name: str = "", linear: int | None = None, radial_dims: tuple[int, ...] = ()) -> Node:
         """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
         the input fn is linear in (parities)."""
         likes = [x.zeros(self.dtype) for x in inputs]
@@ -341,7 +336,14 @@ class Tape:
             for eg, tg in g.terms.items():
                 for cg, pg in tg.parts():
                     for i, gi in enumerate(back(cg)):
-                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
+                        if i == 0 and radial_dims:
+                            x = arrays[i]
+                            dot = (gi * x).sum(radial_dims, keepdim=True)
+                            norm2 = (x * x).sum(radial_dims, keepdim=True)
+                            projection = torch.where(norm2 > 0, dot / norm2, torch.zeros_like(dot))
+                            gi = gi - x * projection
+                        orthogonal = frozenset({bases[i][1].identity}) if i == 0 and radial_dims and bases[i][1] else frozenset()
+                        outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]), orthogonal)
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
 

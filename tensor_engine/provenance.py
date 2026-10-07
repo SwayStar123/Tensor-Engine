@@ -197,13 +197,14 @@ def init_coherence(graph: Graph) -> list[Contraction]:
     return init_provenance(graph).contractions
 
 
-def coherence_disagreements(graph: Graph, init_coherent: tuple[str, ...] | None = None) -> list[Contraction]:
+def coherence_disagreements(graph: Graph, init_coherent: tuple | None = None) -> list[Contraction]:
     """Growing contractions whose derived init coherence differs from the engine's assumption: by default the
-    engine uses this analysis (none differ); ``init_coherent`` (as `rules.Assumptions.init_coherent`) overrides it
+    engine uses this analysis (none differ); ``init_coherent`` is an explicit tuple of output tensors
     (contract(a, a) is always coherent)."""
     out = []
     for c in init_coherence(graph):
-        engine = c.engine if init_coherent is None else c.op in init_coherent or c.self_contraction
+        output = graph.tensors[c.op]
+        engine = c.engine if init_coherent is None else any(output is t for t in init_coherent) or c.self_contraction
         if c.coherent != engine:
             out.append(replace(c, engine=engine))
     return out

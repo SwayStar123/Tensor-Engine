@@ -23,13 +23,15 @@ flip; absent means even. A moment E[a b] whose integrand is odd under some sourc
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from itertools import count
 from fractions import Fraction
 
 import torch
 
 WINDOW = Fraction(1)
 MAX_PARTS = 6         # parts of different parity kept apart in one order (`Term.of`)
+_TERM_IDS = count()
 
 
 # ----- parity (shared with the symbolic bookkeeping) ---------------------------------------------
@@ -52,6 +54,8 @@ class Term:
     coef: torch.Tensor
     parity: dict
     comps: tuple | None = None
+    identity: int = field(default_factory=lambda: next(_TERM_IDS))
+    orthogonal_to: frozenset[int] = frozenset()
 
     def parts(self) -> list[tuple[torch.Tensor, dict]]:
         return list(self.comps) if self.comps else [(self.coef, self.parity)]
@@ -81,8 +85,10 @@ class Term:
     def mapped(self, fn) -> "Term":
         """The term under a linear map of its coefficient (every component)."""
         if not self.comps:
-            return Term(fn(self.coef), self.parity)
-        return Term.of([(fn(c), p) for c, p in self.comps])
+            return Term(fn(self.coef), self.parity, identity=self.identity, orthogonal_to=self.orthogonal_to)
+        out = Term.of([(fn(c), p) for c, p in self.comps])
+        out.orthogonal_to = self.orthogonal_to
+        return out
 
     def __repr__(self) -> str:
         rms = self.coef.double().pow(2).mean().sqrt().item() if self.coef.numel() else 0.0
@@ -119,17 +125,24 @@ class Series:
     def items(self):
         return sorted(self.terms.items(), key=lambda kv: -kv[0])
 
-    def add_term(self, e, coef: torch.Tensor, parity: dict) -> None:
-        self.add_parts(e, [(coef, parity)])
+    def add_term(self, e, coef: torch.Tensor, parity: dict, orthogonal_to: frozenset[int] = frozenset()) -> None:
+        e = Fraction(e)
+        if e not in self.terms:
+            self.terms[e] = Term(coef, dict(parity), orthogonal_to=orthogonal_to)
+        else:
+            self.add_parts(e, [(coef, parity)], orthogonal_to)
 
-    def add_parts(self, e, parts: list) -> None:
+    def add_parts(self, e, parts: list, orthogonal_to: frozenset[int] = frozenset()) -> None:
         """Add ``parts`` ((coef, parity) each) to order ``e``; parts of equal parity merge, the others stay apart."""
         e = Fraction(e)
         existing = self.terms[e].parts() if e in self.terms else []
         if not existing and len(parts) == 1:
             self.terms[e] = Term(parts[0][0], dict(parts[0][1]))
         else:
-            self.terms[e] = Term.of(existing + list(parts))
+            old = self.terms[e].orthogonal_to if e in self.terms else orthogonal_to
+            term = Term.of(existing + list(parts))
+            term.orthogonal_to = old & orthogonal_to
+            self.terms[e] = term
 
     def __add__(self, other: "Series") -> "Series":
         out = Series(self.terms)
@@ -243,6 +256,8 @@ def bilinear(fn, a: Series, b: Series, shift=0, rescale: float = 1.0, moment: bo
     along = along or (lambda parity: parity)
     for ea, ta in a.terms.items():
         for eb, tb in b.terms.items():
+            if moment and (tb.identity in ta.orthogonal_to or ta.identity in tb.orthogonal_to):
+                continue
             if not moment:
                 if not ta.comps and not tb.comps:
                     out.add_term(ea + eb + shift, fn(ta.coef, tb.coef) * rescale, par_mul(ta.parity, tb.parity))
