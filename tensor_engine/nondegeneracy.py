@@ -31,8 +31,6 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from unittest import mock
 
-import numpy as np
-
 from . import primitives, rules, solve
 from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
 from .claims import CLAIMS
@@ -40,6 +38,7 @@ from .claims import core as claims_core
 from .claims import solver_certificates as sc
 from .exponents import ONE, Affine, Var
 from .graph import Graph, Op
+from .lp import Polyhedron
 from .onset import DegenerateInit, Onset, onset  # noqa: F401  (re-exported)
 
 # =============================================================================================================
@@ -436,29 +435,37 @@ def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: in
     free = [i for i in range(n) if i not in fixed]
     col = {i: k for k, i in enumerate(free)}
     cost = [bound - sum(c * fixed[i] for i, c in form.items() if i in fixed) for form, bound in rows]
-    a_eq = np.zeros((len(free), len(rows)))
+    equations: list[dict[int, Fraction]] = [{} for _ in free]
     for r, (form, _) in enumerate(rows):
         for i, c in form.items():
             if i in col:
-                a_eq[col[i], r] = float(c)
-    b_eq = np.zeros(len(free))
-    b_eq[col[target]] = 1.0
-    c = np.array([float(x) for x in cost])
-    from scipy.optimize import linprog
-
-    first = linprog(c, A_eq=a_eq, b_eq=b_eq, bounds=[(0, None)] * len(rows), method="highs")
-    if first.status != 0:
+                equations[col[i]][r] = c
+    constraints = [({r: -Fraction(1)}, Fraction(0)) for r in range(len(rows))]
+    equalities = []
+    for i, form in enumerate(equations):
+        value = Fraction(int(free[i] == target))
+        equalities.append((form, value))
+    poly = Polyhedron(constraints, len(rows))
+    first = poly.maximize({r: -float(value) for r, value in enumerate(cost)}, equalities=equalities)
+    if not first.optimal:
         return None
-    second = linprog(np.array(penalty, float), A_eq=a_eq, b_eq=b_eq, A_ub=c[None, :],
-                     b_ub=[first.fun + 1e-9 * max(1.0, abs(first.fun))], bounds=[(0, None)] * len(rows),
-                     method="highs")
-    if second.status != 0:
+    second = poly.maximize({r: -value for r, value in enumerate(penalty)},
+                           extra=[({r: value for r, value in enumerate(cost)},
+                                   cert.point[target])], equalities=equalities)
+    if not second.optimal:
         return None
     support = [r for r, y in enumerate(second.x) if y > 1e-9]
-    equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(int(i == target)))
-                 for i in free]
-    equations.append(({r: cost[r] for r in support}, cert.point[target]))
-    exact = sc._solve_exact(equations, support)
+
+    def repair(indices):
+        equations = [({r: rows[r][0][i] for r in indices if i in rows[r][0]}, Fraction(int(i == target)))
+                     for i in free]
+        equations.append(({r: cost[r] for r in indices}, cert.point[target]))
+        return sc._solve_exact(equations, indices)
+
+    exact = repair(support)
+    if exact is None or any(y < 0 for y in exact.values()):
+        support = sorted(set(support) | {r for r, y in enumerate(first.x) if y > 1e-9})
+        exact = repair(support)
     if exact is None or any(y < 0 for y in exact.values()):
         return None
     return {r: y for r, y in exact.items() if y != 0}

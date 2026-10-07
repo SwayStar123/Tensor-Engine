@@ -1,11 +1,13 @@
 """The derived pure-noise walk (`walk.noise_walk`) against its simulation (`tests/walk_simulation.noise_walk`)."""
 import math
+from itertools import permutations
 
 import numpy as np
 import pytest
 import torch
 
 from tensor_engine import newton_schulz, walk
+from tensor_engine import sampled_map
 from tensor_engine.torch_optim import momentum_walk, orthogonalise
 from tensor_engine.torch_precond import transform_named
 
@@ -93,6 +95,30 @@ def test_muon_walk_depends_on_aspect_ratio_and_is_below_the_ema_formula():
     square = walk.noise_walk(128, 128, group("muon"), (200,))[200]
     wide = walk.noise_walk(128, 352, group("muon"), (200,))[200]
     assert 1.2 < momentum_walk(200, 0.95) / square < 1.35 and wide > 1.05 * square
+
+
+def test_sampled_walk_is_bitwise_independent_of_shape_call_order():
+    """A shape's sampled correlation map is a fixed seeded prefix, not a cache-history-dependent estimate."""
+    shapes = ((16, 24), (24, 16), (20, 20))
+
+    def run(order):
+        sampled_map._NULL_MAPS.clear()
+        results = {}
+        for shape in order:
+            transform = transform_named("muon")
+            source = sampled_map.null_correlation_map(transform, *shape)
+            source.refine(walk.WALK_MAP_ERROR / 2)
+            results[shape] = walk.noise_walk(*shape, group("muon"), WINDOWS)
+            count = len(source.values)
+            source.refine(walk.WALK_MAP_ERROR / 4)
+            assert len(source.values) > count
+            assert walk.noise_walk(*shape, group("muon"), WINDOWS) == results[shape]
+        return results
+
+    sampled_map._NULL_MAPS.clear()
+    baseline = {shape: walk.noise_walk(*shape, group("muon"), WINDOWS) for shape in shapes}
+    for order in permutations(shapes):
+        assert run(order) == baseline
 
 
 def test_raw_steps_are_not_derived():

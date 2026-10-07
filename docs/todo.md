@@ -345,15 +345,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `Programs/{Chol, GS, Master, Degenerate/Chol, Stability/Basic, Transpose/ResampleT}`) and the wave-1 / T13 / T14 areas;
      - LC2: the remaining duplicates are small, and sharing them adds imports to widely imported files.
      (UD5, `frontend.multiplier` along depth axes, stays under "Open, mHC" below.)
-   - Follow-ups found:
-     - `uniqueness.py` now runs on the persistent HiGHS layer `lp.Polyhedron` (cloud wave 2, T8); `nondegeneracy.py` still uses
-       scipy `linprog` (P0.7.5 follow-ups);
-     - `walk.noise_walk` results depend on the call history at ~1e-4 relative: the per-shape `SampledMap` refines on each
-       call (within `WALK_MAP_ERROR` 5e-4, but the golden moves when the call order changes). Make the map deterministic
-       per shape;
-     - the solver's infeasible message now carries HiGHS's status name instead of scipy's text;
    - Generality (UD10): loss as a registry primitive. `validate` and `torch_model` assume cross-entropy over one class
-     dim.
+     dim. Deferred: implementing it requires changing frontend tracing and dispatch beyond the single `Graph.loss` call
+     site, while another branch is rewriting `frontend.py`.
 
 - **Frozen / pretrained parameters: open** (done parts in `docs/done.md`, including T5's 2026-10-03 results: LoRA's A
   init n^-1 is the maximal one in the limit and does not explain the gap, free multipliers pinned, a pretrained weight's
@@ -399,7 +393,6 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
   - mark further unattained claims where conformance shows them (`Claim.unattained`; only `SINKHORN_STEP_DERIVATIVE` today);
     per-term rather than per-claim granularity;
   - the dropout MLP with a pinned SP init still has a choice (sigma[W_in] against mu[W_h1]): find what orders it;
-  - `nondegeneracy.py` still uses scipy `linprog`: port it to `lp.Polyhedron`;
   - derive the depth alignments from structure (they decide α = 1 against ½ given non-laziness): P0.7.4;
   - desiderata priority / minimum-violation optimization is unimplemented: enforcement is all-or-nothing and reports the
     fallback (PR #4 review, 2026-10-06).

@@ -512,7 +512,8 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
 
 
 def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
-                       pinned: dict[Var, Fraction], point: list | None = None) -> dict[Var, Fraction]:
+                       pinned: dict[Var, Fraction], point: list | None = None,
+                       constraint_set: str = "stability constraints") -> dict[Var, Fraction]:
     """The LPs of `_solve_axis`.
 
     One LP per ordered variable over the same constraints (about two nonzeros per row): one persistent HiGHS model
@@ -561,7 +562,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             raise Unbounded(f"{v} is unbounded: it does not affect any constrained tensor",
                             _ray(model, variables), axis=axis)
         if status != highspy.HighsModelStatus.kOptimal:
-            raise Infeasible(f"no stable parameterization exists: {model.modelStatusToString(status)}", axis=axis)
+            name = model.modelStatusToString(status)
+            raise Infeasible(f"no stable parameterization exists: HiGHS {name}; {constraint_set} are infeasible",
+                             axis=axis)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
         if point is not None:

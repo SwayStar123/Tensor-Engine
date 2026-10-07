@@ -42,7 +42,8 @@ def test_no_rows():
 
 def test_infeasible_and_unbounded_errors():
     infeasible = _rows([({A: 1}, -1), ({A: -1}, -1)])        # a <= -1 and a >= 1
-    with pytest.raises(solve.DerivationError, match=r"no stable parameterization exists: Infeasible"):
+    with pytest.raises(solve.DerivationError,
+                       match=r"HiGHS Infeasible; stability constraints are infeasible"):
         solve._solve_axis(infeasible, [A], [A], "width", {})
     unbounded = _rows([({B: 1}, 1)])
     with pytest.raises(solve.DerivationError, match=r"\[width\] mu\[a\] is unbounded"):
@@ -183,7 +184,8 @@ def test_coupled_ray_reports_desiderata_fallback(monkeypatch, infeasible):
                      {variable: {}}, lambda w: {}, lambda values, w: object(),
                      lambda: (object(),), lambda d, w: True, unmet=unmet)
     assert set(unmet) == {"depth=1, width=1"}
-    assert ("no stable parameterization exists: Infeasible" if infeasible else "still violates") in unmet["depth=1, width=1"]
+    assert ("HiGHS Infeasible; stability constraints are infeasible"
+            if infeasible else "still violates") in unmet["depth=1, width=1"]
     assert "Fraction(" not in unmet["depth=1, width=1"]
     assert "{'" not in unmet["depth=1, width=1"]
 
@@ -195,3 +197,19 @@ def test_coupled_unmet_is_reported_when_axis_checks_pass():
     assert d.issues == []
     d.unmet()["coupled"].clear()
     assert d.coupled_unmet
+
+
+@pytest.mark.parametrize("coefficient", [-1.0, 1.0])
+def test_polyhedron_equality_dual_certifies_objective(coefficient):
+    from tensor_engine.lp import Polyhedron
+
+    rows = [({0: F(1)}, F(2))]
+    equalities = [({0: F(1)}, F(1))]
+    result = Polyhedron(rows, 1).maximize({0: coefficient}, equalities=equalities)
+    assert result.optimal
+    assert result.x == pytest.approx([1.0])
+    assert result.dual[0] >= 0
+    assert result.dual[1] == pytest.approx(coefficient)
+    assert sum(y * form.get(0, 0) for y, (form, _) in zip(result.dual, rows + equalities)) == pytest.approx(coefficient)
+    assert result.value == pytest.approx(coefficient)
+    assert sum(y * bound for y, (_, bound) in zip(result.dual, rows + equalities)) == pytest.approx(result.value)

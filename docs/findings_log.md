@@ -4,6 +4,11 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-07 — Pure-noise walk predictions are functions of shape, not cache history
+
+**Finding.** Confirmed that pure-noise walks are bitwise invariant under shape order and intervening map refinement.
+
+
 ## 2026-10-07 — Router scaling is a fan geometry question; fixed and growing expert counts select different rules
 
 **Finding.** On the same learned-router top-k MoE graph, the engine derives different rules solely from the router

@@ -128,7 +128,8 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
         raise solve.DerivationError("the case split over the desiderata's alternatives is too large")
     point: list = []
     try:
-        solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point)
+        solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point,
+                                            "stability and desiderata constraints")
         chosen = next((d for d in choices if not _holds(d, variables, point, axis)), None)
     except solve.Unbounded as unbounded:
         if not choices:

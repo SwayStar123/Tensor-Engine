@@ -34,7 +34,7 @@ class Result:
     status: str                       # "optimal", "unbounded" or "infeasible"
     value: float | None = None        # the maximum
     x: np.ndarray | None = None       # a point attaining it
-    dual: np.ndarray | None = None    # multipliers y >= 0 of the rows (the extra rows last): a bound on the objective
+    dual: np.ndarray | None = None    # row multipliers (rows, extra, equalities); only inequality multipliers are nonnegative
 
     @property
     def optimal(self) -> bool:
@@ -62,15 +62,15 @@ class Polyhedron:
         return sparse.csr_matrix((data, indices, indptr), shape=(len(rows), n))
 
     def maximize(self, objective: dict[int, float], fixed: dict[int, Fraction | float] | None = None,
-                 extra: Sequence[Row] = ()) -> Result:
-        """The maximum of ``sum objective[i] x_i`` over the rows and ``extra`` rows with ``fixed`` variables fixed."""
+                 extra: Sequence[Row] = (), equalities: Sequence[Row] = ()) -> Result:
+        """Return the optimum, primal point and row multipliers; equality multipliers are signed."""
         n = self.n
         matrix, upper = self._matrix, self._upper
-        if extra:
+        if extra or equalities:
             sparse = _sparse()
-
-            matrix = sparse.vstack([matrix, self._csr(extra, n)], format="csr")
-            upper = np.concatenate([upper, [float(bound) for _, bound in extra]])
+            added = list(extra) + list(equalities)
+            matrix = sparse.vstack([matrix, self._csr(added, n)], format="csr")
+            upper = np.concatenate([upper, [float(bound) for _, bound in added]])
         inf = highspy.kHighsInf
         lower_bounds = np.full(n, -inf)
         upper_bounds = np.full(n, inf)
@@ -83,7 +83,10 @@ class Polyhedron:
         lp = highspy.HighsLp()
         lp.num_col_, lp.num_row_ = n, matrix.shape[0]
         lp.col_cost_, lp.col_lower_, lp.col_upper_ = cost, lower_bounds, upper_bounds
-        lp.row_lower_, lp.row_upper_ = np.full(matrix.shape[0], -inf), upper
+        row_lower = np.full(matrix.shape[0], -inf)
+        if equalities:
+            row_lower[-len(equalities):] = upper[-len(equalities):]
+        lp.row_lower_, lp.row_upper_ = row_lower, upper
         lp.a_matrix_.format_ = highspy.MatrixFormat.kColwise
         lp.a_matrix_.start_, lp.a_matrix_.index_, lp.a_matrix_.value_ = csc.indptr, csc.indices, csc.data
         model = highspy.Highs()
@@ -95,5 +98,7 @@ class Polyhedron:
         if status != highspy.HighsModelStatus.kOptimal:
             return Result("infeasible")
         solution = model.getSolution()
-        return Result("optimal", -float(model.getInfo().objective_function_value), np.array(solution.col_value),
-                      np.maximum(-np.array(solution.row_dual), 0.0))
+        dual = -np.array(solution.row_dual)
+        inequalities = len(self.rows) + len(extra)
+        dual[:inequalities] = np.maximum(dual[:inequalities], 0.0)
+        return Result("optimal", -float(model.getInfo().objective_function_value), np.array(solution.col_value), dual)
