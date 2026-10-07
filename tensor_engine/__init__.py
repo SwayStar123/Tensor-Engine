@@ -1,6 +1,6 @@
 """Tensor Engine's supported library interface.
 
-Only names in :data:`__all__` are public and covered by compatibility promises.
+Only names in :data:`__all__` are public.
 Other modules (tensor_engine.solve and so on) are importable by path for the repository's
 tests, tools and experiments, but are private by convention.  Torch-backed public
 entry points are loaded on first access so importing :mod:`tensor_engine` stays light.
