@@ -158,3 +158,24 @@ def test_an_input_against_itself_is_never_a_null_sum():
     law, fluctuation = moment(x, x, 1.0, Resolution(), "x", squares=True)
     assert law.diagonal().min() > 0 and fluctuation is not None
     assert fluctuation.diagonal().abs().max() == 0 and law.diagonal().tolist() == pytest.approx(((x * x).sum(0) / 30).tolist())
+
+
+def test_degree_zero_primitive_backward_is_orthogonal_to_its_input():
+    from tensor_engine.graph import Graph
+    from tensor_engine.tp.tape import Node
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    tape = Tape(Layout(graph, {"d": 4}, 8))
+    x = particles(32, 7).reshape(1, 1, 32)
+    source_node = Node(Series.of(x), ("B", "P", d), x.shape)
+    node = tape.smooth(lambda a: a / a.square().mean(-1, keepdim=True).sqrt(), [source_node], [0],
+                       ("B", "P", d), radial_dims=(2,))
+    tape.backward([(node, Series.of(torch.randn_like(x)))])
+    assert (source_node.grad.coef(0) * x).sum(-1).abs().max() < 1e-14
+
+
+def test_a_genuinely_nonzero_small_mean_is_not_an_exact_zero():
+    a = Series.of(torch.full((64, 1), 1e-12))
+    b = Series.of(torch.ones(64, 1))
+    result = bilinear(inner, a, b, moment=True)
+    assert result.coef(0).item() == pytest.approx(1e-12)

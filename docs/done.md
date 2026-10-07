@@ -6,6 +6,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.5 norm orthogonality (2026-10-07).** A degree-zero norm backward is projected onto the tangent space of each normalised fibre in the TP series. Statistical resolution remains only for the open Stein identities.
+
 - **P0.9 M2 (2026-10-07).** Imported AttentionLimit's generic/real network equivalence and axiom-scanned its five theorems.
 - **P0.9 L3 (2026-10-07).** Reduced generated `Rules/Claims.lean` to the claims read by `Rules/Model.lean`.
 - **P0.9 L2 (2026-10-07).** Added the narrow `TensorEngine.MathSubset` and gated new broad imports; the existing-import

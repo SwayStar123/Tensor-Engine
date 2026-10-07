@@ -167,10 +167,12 @@ class Norm(Primitive):
         grows = [d for d in op.attrs["over"] if model.layout.grows(d)]
         if op.attrs.get("norm_kind", "rms") == "l2" and grows:
             coef, power = model.layout.sum_factor(grows)
+            radial_dims = tuple(axes.index(d) for d in op.attrs["over"])
             out = model.smooth(lambda a: normalise(a) / math.sqrt(coef), op, xs[0], axes, name,
-                               shift=Fraction(-power, 2))
+                               shift=Fraction(-power, 2), radial_dims=radial_dims)
         else:
-            out = model.smooth(normalise, op, xs[0], axes, name)
+            radial_dims = tuple(axes.index(d) for d in op.attrs["over"])
+            out = model.smooth(normalise, op, xs[0], axes, name, radial_dims=radial_dims)
         if op.param is not None:
             from .. import torch_ops
             out = model.tape.bilinear(torch_ops.gain, out, model.param(op, layer), axes, name=name)

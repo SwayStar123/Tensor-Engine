@@ -317,7 +317,7 @@ class Tape:
             out.add_term(exponent + Fraction(power, 2), array * ~resolved * math.sqrt(coef), {})
 
     def smooth(self, fn, inputs: list[Node], degrees: list, axes: tuple, shift=0, odd: bool = False,
-               name: str = "", linear: int | None = None) -> Node:
+               name: str = "", linear: int | None = None, radial_dims: tuple[int, ...] = ()) -> Node:
         """A smooth (or positively homogeneous) nonlinear map, expanded in the width (`series.smooth`); ``linear``:
         the input fn is linear in (parities)."""
         likes = [x.zeros(self.dtype) for x in inputs]
@@ -341,6 +341,12 @@ class Tape:
             for eg, tg in g.terms.items():
                 for cg, pg in tg.parts():
                     for i, gi in enumerate(back(cg)):
+                        if i == 0 and radial_dims:
+                            x = arrays[i]
+                            dot = (gi * x).sum(radial_dims, keepdim=True)
+                            norm2 = (x * x).sum(radial_dims, keepdim=True)
+                            projection = torch.where(norm2 > 0, dot / norm2, torch.zeros_like(dot))
+                            gi = gi - x * projection
                         outs[i].add_term(eg + out_e - bases[i][0], gi, par_mul(pg, jac_pars[i]))
             return [self._rescale_broadcast(o.prune(), node, x) for o, x in zip(outs, inputs)]
         return self.record(node, list(inputs), vjp)
