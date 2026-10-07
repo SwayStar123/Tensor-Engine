@@ -202,6 +202,7 @@ class Task:
     width: int = 128                                  # defaults for the lr-free comparison
     depth: int = 4
     pretrained: bool = False                          # load a pretrained base (LoRA)
+    check: bool = True                                # False only for a documented GraphModel executor limit
     centre: dict = field(default_factory=dict)        # log2 lr to centre each tuned arm's first sweep
 
 
@@ -213,10 +214,10 @@ GPT_HEAD = 32
 TASKS = {
     "vit": Task("vit", lambda w, d: ViT(w, n_layer=d, head_dim=32), (64, 128), IMAGE, {"x": "BCHW"},
                 {"blocks": "depth"}, "cifar", width=128, depth=6,
-                centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}),
+                centre={"sp": -10.0, "mup": -8.0, "hyperp": -5.0}, check=False),  # spatial patch convolution
     "resnet": Task("resnet", lambda w, d: ResNet(w, n_layer=d), (16, 32), IMAGE, {"x": "BCHW"},
                    {"blocks": "depth"}, "cifar", width=64, depth=8,
-                   centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}),
+                   centre={"sp": -9.0, "mup": -7.0, "hyperp": -5.0}, check=False),  # spatial convolutions/BatchNorm
     "lora": Task("lora", lambda w, d: lora_gpt(w, LORA_RANK, n_layer=d, block_size=GPT_SEQ, head_dim=GPT_HEAD),
                  (64, 128), lambda m: (torch.randint(0, 256, (2, GPT_SEQ)),), {"idx": "BT"}, {"h": "depth"}, "code",
                  loss=lm_loss, classification=False, batch_size=32, width=256, depth=4, pretrained=True,
@@ -237,7 +238,7 @@ def engine(task_name: str, preset: str):
     geometry = PRESETS[preset]
     torch.manual_seed(0)
     traced = trace(lambda w: task.build(w, 1), task.example, task.trace_widths, task.layouts, stacks=task.stacks,
-                   pretrained=PRESETS[PRETRAINING].optimizer if task.pretrained else None)
+                   pretrained=PRESETS[PRETRAINING].optimizer if task.pretrained else None, check=task.check)
     d = derive_for(traced.graph, geometry.optimizer)
     if d.issues:
         raise RuntimeError(f"{task_name} / {preset}: derivation issues {d.issues}")

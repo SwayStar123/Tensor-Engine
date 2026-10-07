@@ -40,7 +40,7 @@ from dataclasses import dataclass, field, replace
 
 from .assumptions import Propagation, Structure
 from .exponents import ONE, Mono, mono_max
-from .graph import Graph, Param
+from .graph import Graph, Param, Tensor
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
@@ -503,6 +503,24 @@ def extrapolate_propagation(trail: list[Propagation]) -> Propagation | None:
         shares.append((use, Mono.from_dict(limit).min(ONE)))
     out = Propagation(tuple((u, m) for u, m in shares if m != c.default), c.default)
     return None if out == c else out
+
+
+# ----- centred feature means -------------------------------------------------------------------------------------
+
+def centred_mean(tensor: Tensor) -> bool:
+    """Whether initialization provenance proves that each feature has zero mean."""
+    op = tensor.producer
+    if op is None:
+        return True
+    if op.kind in {"contract", "linear"} and op.param is not None:
+        return True
+    if op.kind in {"residual", "add"}:
+        return all(centred_mean(value) for value in op.inputs)
+    if op.kind == "norm" and op.attrs.get("norm_kind", "rms") == "layer":
+        return True
+    if op.kind in {"scale", "gain", "stream", "stop_gradient", "dropout", "rope", "norm"} and len(op.inputs) == 1:
+        return centred_mean(op.inputs[0])
+    return False
 
 
 # ----- sums over copies: is there a common part? (`Assumptions.copy_common`) ---------------------------------------------

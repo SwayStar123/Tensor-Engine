@@ -341,6 +341,16 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.1 Graph equals model** (2026-10-07): Trace checks base-build outputs and parameter gradients against
+  GraphModel. Projected gradient tolerances scale with the projection and Jacobian, including small inputs and many
+  outputs. The check handles fully frozen graphs,
+  preserves detached-use gradient reachability, and executes nonlinear parameter-map chains after perturbations.
+  Per-use maps agree in finite execution, Tensor Programs, moment prediction and first-step derivatives; maps whose
+  values, derivatives or updated callable semantics vary with a scaling axis fail explicitly. Gradient checks budget
+  reduction error per parameter. Fixed norm gains are checked on every build. Norm epsilon, centring and combined
+  learned/fixed gains agree between execution, prediction and gradient laws. Unsupported executor operations require
+  `check=False`; remaining work is in P0.10.1.
+
 - **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
   cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
 - **P1.11 Older lr-free variants superseded** (2026-10-04): schedule-free on the sphere, curvature feedback and
