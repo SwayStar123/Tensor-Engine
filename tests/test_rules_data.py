@@ -29,6 +29,7 @@ def test_rules_json_round_trip_hand_graphs(graph):
     loaded = load_rules(raw)
     assert loaded.base_sizes == {"width": 32}
     assert loaded.rules == rules
+    assert loaded.derivation_rests_on == derivation.stated
     for ratio in ({"width": 1}, {"width": 2}, {"width": 17}):
         for name in rules:
             for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta"):
@@ -51,6 +52,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     loaded = load_rules(json.loads(json.dumps(data)))
     assert loaded.rules == rules
     assert loaded.base_sizes == traced.bases
+    assert loaded.derivation_rests_on == derivation.stated
 
 
 def test_statuses_required_sizes_and_version():
@@ -92,3 +94,49 @@ def test_coupled_envelope_round_trip():
             for field in ("init_std", "multiplier", "lr", "eps", "weight_decay", "one_minus_beta"):
                 expected, actual = getattr(rule, field), getattr(loaded.rules[name], field)
                 assert actual is None if expected is None else actual.value(ratio) == expected.value(ratio)
+
+
+@pytest.mark.parametrize("coefficient,status", [
+    ("init_std", "not_applicable"),
+    ("multiplier", "zero_init"),
+    ("multiplier", "not_applicable"),
+    ("lr", "zero_init"),
+])
+def test_load_rejects_status_for_wrong_coefficient(coefficient, status):
+    derivation = derive(_hand_graph())
+    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data["parameters"]["out"]["entries"][coefficient] = {"status": status}
+    with pytest.raises(ValueError, match=rf"out\.{coefficient}: invalid status"):
+        load_rules(data)
+
+
+@pytest.mark.parametrize("value", [0, -1, True, float("nan"), float("inf")])
+@pytest.mark.parametrize("operation", ["export", "load"])
+@pytest.mark.parametrize("axis", ["width", "unused"])
+def test_base_sizes_must_be_finite_positive_numbers(value, operation, axis):
+    derivation = derive(_hand_graph())
+    rules = parameterize(derivation, ADAM)
+    if operation == "export":
+        with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
+            export_rules(derivation, rules, base_sizes={"width": 32, axis: value})
+    else:
+        data = export_rules(derivation, rules, base_sizes={"width": 32})
+        data["base_sizes"][axis] = value
+        with pytest.raises(ValueError, match=rf"base_sizes.{axis}"):
+            load_rules(data)
+
+
+def test_load_requires_referenced_base_and_nonempty_monomial_envelope():
+    derivation = derive(_hand_graph())
+    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data["base_sizes"] = {}
+    with pytest.raises(ValueError, match="missing axes.*width"):
+        load_rules(data)
+    data = export_rules(derivation, parameterize(derivation, ADAM), base_sizes={"width": 32})
+    data["parameters"]["out"]["entries"]["lr"]["expression"] = {"kind": "min", "terms": []}
+    with pytest.raises(ValueError, match="at least one term"):
+        load_rules(data)
+    data["parameters"]["out"]["entries"]["lr"]["expression"] = {
+        "kind": "min", "terms": [{"kind": "max", "terms": []}]}
+    with pytest.raises(ValueError, match="expected monomial"):
+        load_rules(data)

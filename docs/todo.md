@@ -465,14 +465,15 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     1. **Graph equals model.** At trace time, run the traced graph (`GraphModel`) and the user's module at the base
        width with the same parameters and inputs; require equal outputs and parameter gradients (float tolerance).
        A misread op then fails at `trace`, not as a silently wrong coefficient. Ops the executor cannot run say so.
-    2. **Conformance on the user's module: done, including the final review fix-up.** See `docs/done.md`; no remainder.
+    2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
+       unobservable, while depth is numerically covered by an observable residual stack.
     3. **Frontend reach.** `fx.symbolic_trace` fails on data-dependent control flow, so most Hugging Face / timm
        models do not trace as written. Add a `torch.export` (dynamo) path, and a corpus test of real community
        models (nanoGPT, HF GPT-2 / Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model,
        traced / unsupported op / frontend error. Each failure is a primitive or frontend item, never a model-specific
        branch.
     4. **Rules as data follow-up.** The versioned JSON interchange is done (2026-10-07; `docs/done.md`). Open:
-       derive per-entry assumption provenance by ablation: re-derive with each `Assumptions` knob / desideratum
+       per-entry provenance is unfinished: derive it by ablation with each `Assumptions` knob / desideratum
        flipped and diff the per-parameter exponents. Op-level `Primitive.stated` items have no toggle and remain
        global.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are

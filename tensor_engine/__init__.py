@@ -13,11 +13,11 @@ from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP
                        DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, Optimizer, Orthogonal, Rotated,
                        Sphere, Transform)
 from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
-from .parameterize import Gauge, MultiplierFree, UnitInit, format_table, parameterize
+from .parameterize import Gauge, MultiplierFree, Rule, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
 from .exponents import Envelope, Mono
 from .sde import TrainingScale
-from .solve import Derivation, DerivationError, derive, derive_for
+from .solve import Derivation, DerivationError, ParamResult, derive, derive_for
 
 __all__ = [
     "derive", "derive_for", "parameterize", "format_table",
@@ -27,12 +27,14 @@ __all__ = [
     "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
     "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
     "Assumptions", "Beta", "Coherence", "GradientScale", "Propagation", "Structure",
-    "Derivation", "DerivationError", "LoadedRules", "Envelope", "Mono",
+    "Derivation", "DerivationError", "ParamResult", "Rule", "LoadedRules", "Envelope", "Mono",
     "Graph", "export_rules", "load_rules",
-    "trace", "Traced", "codegen", "validate",
+    "trace", "Traced", "FrontendError", "EngineOptimizer", "codegen", "validate",
 ]
 
-_LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced")}
+_LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced"),
+         "FrontendError": ("frontend", "FrontendError"),
+         "EngineOptimizer": ("torch_optim", "EngineOptimizer")}
 
 
 def __getattr__(name):

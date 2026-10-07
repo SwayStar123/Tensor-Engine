@@ -30,8 +30,7 @@ import torch.nn.functional as F
 
 from tensor_engine import ADAM, derive, parameterize
 from tensor_engine.frontend import trace
-from tests.hdit import HDiT
-from tests.torch_models import CNN, GPT
+from experiments.frontend_probes import PROBES
 from experiments.position_correlation import DATA, windows
 
 
@@ -56,8 +55,8 @@ def gpt_task(steps: int) -> Task:
         s = windows(data[evaluating], 32 if evaluating else 16, seq, rng)
         return (s[:, :-1],), s[:, 1:]
 
-    return Task(build=lambda w: GPT(w, n_layer=2, vocab=256, block_size=seq, head_dim=16),
-                example=lambda m: (torch.randint(0, 256, (2, seq)),), layouts={"idx": "BT"}, batch=batch,
+    spec = PROBES["gpt"]
+    return Task(build=spec.build, example=spec.example, layouts=spec.layouts, batch=batch,
                 loss=lambda out, y: F.cross_entropy(out.flatten(0, 1), y.flatten()), batch_size=16, steps=steps)
 
 
@@ -84,7 +83,8 @@ def cnn_task(steps: int) -> Task:
         x, y = images(data, rng, evaluating, 512 if evaluating else 128)
         return (x,), y
 
-    return Task(build=CNN, example=lambda m: (torch.randn(2, 3, 32, 32),), layouts={"x": "BCHW"}, batch=batch,
+    spec = PROBES["cnn"]
+    return Task(build=spec.build, example=spec.example, layouts=spec.layouts, batch=batch,
                 loss=F.cross_entropy, batch_size=128, steps=steps)
 
 
@@ -99,8 +99,9 @@ def hdit_task(steps: int) -> Task:
         noisy = (x0 + sigma[:, :, None, None] * eps) / torch.sqrt(1 + sigma[:, :, None, None] ** 2)
         return (noisy, torch.log(sigma) / 4), eps
 
-    return Task(build=HDiT, example=lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),
-                layouts={"x": "BCHW", "c_noise": "BF"}, batch=batch, loss=F.mse_loss, batch_size=32, steps=steps)
+    spec = PROBES["hdit"]
+    return Task(build=spec.build, example=spec.example, layouts=spec.layouts,
+                batch=batch, loss=F.mse_loss, batch_size=32, steps=steps)
 
 
 TASKS = {"gpt": gpt_task, "cnn": cnn_task, "hdit": hdit_task}

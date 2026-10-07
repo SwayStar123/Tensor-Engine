@@ -8,18 +8,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 - **P0.11.4 Router rule (2026-10-07).** Added fixed/growing-expert derivation tests and paper references; see findings 2026-10-07. MSSP Regime III remains open.
 
-- **P0.10.5 Library hygiene (except release; 2026-10-07).** The package declares its supported surface in
-  `tensor_engine.__all__` while preserving private repository imports. Torch-facing entry points and SciPy optimizer /
-  sparse helpers load only when used. On this machine (Python 3.14), median import-only time over five fresh
-  subprocess runs per revision fell from 0.957 s on master to 0.348 s on this branch, and a subprocess regression test proves `scipy.optimize` is absent. The README now leads with an executable
-  CPU workflow from tracing through export, application, module conformance, and small-proxy transfer; public functions
-  document inputs, outputs, and assumptions. The PyPI release remains open in P0.10.5.
+- **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
+  0.957 → 0.348 s on Python 3.14. PyPI release remains open.
 
-- **P0.10.4 Rules as data (2026-10-07).** `export_rules` emits a versioned, JSON-safe coefficient document with
-  exact rational monomials and min/max envelopes, required axis base sizes, explicit exponent / zero-init /
-  not-applicable states, and the derivation's stated assumptions once at the root. O(1) base constants are user data
-  and are not exported. `load_rules` reconstructs both rules and base sizes losslessly. Round trips cover frontend,
-  hand-built and coupled multi-depth graphs; malformed rationals and missing base axes fail explicitly.
+- **P0.10.4 Rules as data (2026-10-07).** Versioned JSON round-trips exact coefficients, reference sizes, and stated
+  assumptions. Per-entry assumption provenance remains open.
+  No exponent is undetermined; base constants are undetermined by construction, as stated once in the schema docs.
 
 - **PR #4 review fixes (2026-10-06, four rounds).** Tied parameters shared in the TP limit; `step_constants` rejects depth ties
   and output-scaled metadata ops (softmax attention under the unit gauge) with explicit errors, keeps correlations at any size and
@@ -240,17 +234,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
-- **P0.10.2 conformance on the user's module** (2026-10-07): `validate.module_conformance` now runs rendered rules
-  on fresh instances of a frontend-traced `nn.Module` at three widths and every detected depth axis. It uses
-  `Traced.init_`, `apply_multipliers`, and `param_groups`, executes the descriptor through `EngineOptimizer`, records
-  FX tensors and stack copies, and shares `validate.conformance`'s fitting and comparison path. The former frontend
-  coordinate-check experiment is a thin CLI. Review fix-up made FX tensor correspondence structural across repeated
-  blocks (including function nodes after a stack), made missing tensors explicit errors, restored multi-step/device/lr
-  CLI controls, and tested depth at 4/8/16 with a 0.4 tolerance plus a deliberately wrong depth multiplier. CPU corpus
-  tests also cover a biasless MLP, a GPT depth stack, a wrong initialization exponent, and equivalence between the
-  shipped Adam executor and `torch.optim.Adam` on frontend parameter groups. The old CLI's `--param standard` mode was
-  dropped because this entry point validates the engine's rendered rules rather than maintaining a second baseline
-  implementation; ordinary PyTorch Adam equivalence is covered directly by the executor test.
+- **P0.10.2:** Added `validate.module_conformance` and a CLI wrapper for width/depth checks on frontend modules.
+  Tests: `tests/test_module_conformance.py`.
 
 - **Cloud wave 2, engine results** (2026-10-04/05):
   - **T8:** the desiderata solver (`desiderata.enforce` / `split`, accepted only if exact, else the pure order is kept and

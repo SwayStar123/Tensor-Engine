@@ -44,9 +44,9 @@ from tensor_engine import ADAM, derive, export_rules, format_table, parameterize
 class MLP(nn.Module):
     def __init__(self, width):
         super().__init__()
-        self.fc1 = nn.Linear(8, width)
-        self.fc2 = nn.Linear(width, width)
-        self.head = nn.Linear(width, 2)
+        self.fc1 = nn.Linear(8, width, bias=False)
+        self.fc2 = nn.Linear(width, width, bias=False)
+        self.head = nn.Linear(width, 2, bias=False)
 
     def forward(self, x):
         return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
@@ -100,14 +100,15 @@ from tensor_engine import validate
 
 model = MLP(16)
 traced.init_(model, rules, width=16)
-groups = traced.param_groups(model, rules, 16, base_lr=3e-3, base_eps=1e-8)
+groups = traced.param_groups(model, rules, 16, base_lr=3e-3, base_eps=1e-8, base_weight_decay=0.01)
 traced.apply_multipliers(model, rules, width=16, factors=derivation.factors)
 optimizer = torch.optim.AdamW(groups)
 checks = validate.module_conformance(
     MLP, example, traced, derivation, rules, ADAM,
-    ratios=(1, 2, 4), seeds=1, device="cpu",
+    ratios=(4, 8, 16), seeds=8, device="cpu",
 )
-assert "width" in checks
+failures = [check for axis_checks in checks.values() for check in axis_checks if check.exceeds(0.4)]
+assert not failures, "\n".join(map(str, failures))
 ```
 
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
@@ -123,13 +124,15 @@ hand-built `Graph` and `GraphModel`.
 ### 3. Tune small, then transfer
 
 ```python
-torch.manual_seed(0)
 train_x, train_y = torch.randn(8, 8), torch.randn(8, 2)
+base_weight_decay = 0.01
 
 def fit(width, base_lr):
+    torch.manual_seed(0)  # every candidate starts from the same initialization
     candidate = MLP(width)
     traced.init_(candidate, rules, width)
-    groups = traced.param_groups(candidate, rules, width, base_lr=base_lr, base_eps=1e-8)
+    groups = traced.param_groups(candidate, rules, width, base_lr=base_lr, base_eps=1e-8,
+                                 base_weight_decay=base_weight_decay)
     traced.apply_multipliers(candidate, rules, width, factors=derivation.factors)
     candidate_optimizer = torch.optim.AdamW(groups)
     for _ in range(3):
@@ -137,7 +140,9 @@ def fit(width, base_lr):
         loss = (candidate(train_x) - train_y).square().mean()
         loss.backward()
         candidate_optimizer.step()
-    return float(loss.detach()), candidate
+    with torch.no_grad():
+        objective = (candidate(train_x) - train_y).square().mean()
+    return float(objective), candidate
 
 # Tune only O(1) constants on the proxy.
 base_lrs = (1e-3, 3e-3)
@@ -168,9 +173,8 @@ The presets are data: `mup`, `unit`, `hyperp`, `ngpt`, `synthesis`. `EngineOptim
 and with `lr_free=True, anytime=True` it trains with no learning rate and no planned training length:
 
 ```python
-from tensor_engine import derive_for
+from tensor_engine import EngineOptimizer, derive_for
 from tensor_engine.geometry import PRESETS
-from tensor_engine.torch_optim import EngineOptimizer
 
 geometry = PRESETS["hyperp"]
 rules = parameterize(derive_for(traced.graph, geometry.optimizer), geometry.optimizer, geometry.gauge)

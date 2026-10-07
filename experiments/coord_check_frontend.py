@@ -5,7 +5,7 @@
 import argparse
 import torch
 
-from experiments.lr_transfer import TASKS
+from experiments.frontend_probes import PROBES
 from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.frontend import trace
 from tensor_engine.validate import module_conformance
@@ -26,7 +26,7 @@ def main():
     widths = [int(width) for width in args.widths.split(",")]
     if len(widths) < 3:
         parser.error("--widths must contain at least three widths")
-    task = TASKS[args.arch](1)
+    task = PROBES[args.arch]
     traced = trace(task.build, task.example, (widths[0], widths[1]), task.layouts)
     derivation = derive_for(traced.graph, ADAM)
     rules = parameterize(derivation, ADAM)

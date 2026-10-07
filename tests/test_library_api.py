@@ -8,6 +8,8 @@ from pathlib import Path
 def test_public_api_is_deliberate():
     import tensor_engine
 
+    required = {"Rule", "ParamResult", "FrontendError", "EngineOptimizer"}
+    assert required <= set(tensor_engine.__all__)
     for name in tensor_engine.__all__:
         assert getattr(tensor_engine, name) is not None
 

@@ -6,10 +6,13 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.frontend import trace
+from tensor_engine.frontend import _MULTIPLIERS, multiplier, trace
 from tensor_engine.torch_optim import EngineOptimizer
-from tensor_engine.validate import module_conformance
+from tensor_engine.validate import (UnsupportedMeasurementError, expected_quantities, measured,
+                                    module_conformance)
 from tests.torch_models import GPT
+
+torch.fx.wrap("multiplier")
 
 
 class BiaslessMLP(nn.Module):
@@ -61,26 +64,69 @@ def test_user_module_conformance_small_frontend_model():
     traced, derivation, rules = _case()
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=8)
     assert checks["width"]
+    assert expected_quantities(traced.graph) <= measured(checks["width"])
     assert not [str(check) for check in checks["width"] if check.exceeds(0.4)]
 
 
 @pytest.mark.slow
-def test_user_module_conformance_measures_depth_stacks():
+def test_user_module_conformance_reports_unobservable_attention_intermediates():
     build, traced, derivation, rules = _gpt_case()
-    checks = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
-                                ratios=(4, 8, 16), seeds=4)
-    assert checks["depth"]
-    assert not [str(check) for check in checks["depth"] if check.exceeds(0.4)]
+    with pytest.raises(UnsupportedMeasurementError, match="scaled_dot_product_attention_(scores|probs)"):
+        module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM,
+                           ratios=(4, 8, 16), seeds=1)
 
 
 @pytest.mark.slow
-def test_user_module_conformance_detects_wrong_depth_multiplier():
+def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules():
     build, traced, derivation, wrong = _gpt_case()
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
              if name.endswith("proj.weight") else rule for name, rule in wrong.items()}
-    checks = module_conformance(build, GPT_EXAMPLE, traced, derivation, wrong, ADAM,
-                                ratios=(4, 8, 16), seeds=4)
-    assert any(check.exceeds(0.4) for check in checks["depth"])
+    with pytest.raises(UnsupportedMeasurementError, match="module measurement missing"):
+        module_conformance(build, GPT_EXAMPLE, traced, derivation, wrong, ADAM,
+                           ratios=(4, 8, 16), seeds=1)
+
+
+@pytest.mark.parametrize("seeds", [0, -1, 1.5, True])
+def test_user_module_conformance_requires_positive_integer_seeds(seeds):
+    traced, derivation, rules = _case()
+    with pytest.raises(ValueError, match="positive integer seed"):
+        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=seeds)
+
+
+def test_user_module_conformance_rejects_fractional_dimensions():
+    traced, derivation, rules = _case()
+    with pytest.raises(ValueError, match="fractional dimensions"):
+        module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
+                           ratios=(1, 1.1, 2))
+
+
+def test_coord_check_cli_smoke(monkeypatch, capsys):
+    import experiments.coord_check_frontend as cli
+
+    monkeypatch.setitem(cli.PROBES, "mlp", type("Spec", (), {
+        "build": staticmethod(BiaslessMLP), "example": staticmethod(EXAMPLE), "layouts": {"x": "BF"}})())
+    monkeypatch.setattr("sys.argv", ["coord_check_frontend", "--arch", "mlp",
+                                    "--widths", "7,29,56", "--seeds", "1", "--device", "cpu"])
+    cli.main()
+    output = capsys.readouterr().out
+    assert "PASS: all 0 checks" not in output
+    assert "PASS: all " in output
+
+
+def test_user_module_conformance_sets_and_restores_marker_factors():
+    class MarkedMLP(BiaslessMLP):
+        def forward(self, x):
+            return multiplier(super().forward(x), "branch")
+
+    traced = trace(MarkedMLP, EXAMPLE, (16, 32), {"x": "BF"})
+    derivation = derive(traced.graph)
+    changed = replace(derivation, factors={"branch": Mono.of(width=1)})
+    _MULTIPLIERS["branch"] = 17
+    checks = module_conformance(MarkedMLP, EXAMPLE, traced, changed,
+                                parameterize(derivation, ADAM), ADAM, seeds=1)
+    assert any(check.exceeds(0.4) for check in checks["width"])
+    assert _MULTIPLIERS["branch"] == 17
+    _MULTIPLIERS.clear()
 
 
 @pytest.mark.slow
@@ -176,14 +222,20 @@ def test_user_module_conformance_rejects_unequal_stack_blocks():
 
 
 @pytest.mark.slow
-def test_user_module_conformance_maps_post_stack_function_structurally():
+def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multiplier():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)})
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
-    checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM, seeds=3)
-    assert checks["depth"]
-    assert not [str(check) for check in checks["depth"] if check.exceeds(0.4)]
+    checks = module_conformance(ReluStack, example, traced, derivation, rules, ADAM,
+                                ratios=(4, 8, 16), seeds=8)
+    assert expected_quantities(traced.graph) <= measured(checks["depth"])
+    assert not [check for check in checks["depth"] if check.exceeds(0.4)]
+    wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
+             if name.endswith("proj.weight") else rule for name, rule in rules.items()}
+    wrong_checks = module_conformance(ReluStack, example, traced, derivation, wrong, ADAM,
+                                      ratios=(4, 8, 16), seeds=8)
+    assert any(check.quantity == "delta" and check.exceeds(0.4) for check in wrong_checks["depth"])
 
 
 def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
@@ -202,3 +254,17 @@ def test_engine_optimizer_matches_torch_adam_on_frontend_groups():
     torch.optim.Adam(groups[1]).step()
     for left, right in zip(models[0].parameters(), models[1].parameters()):
         torch.testing.assert_close(left, right)
+
+
+def test_user_module_conformance_executes_rounded_integer_widths():
+    traced = trace(BiaslessMLP, EXAMPLE, (7, 14), {"x": "BF"})
+    derivation = derive(traced.graph)
+    built = []
+
+    def build(width):
+        built.append(width)
+        return BiaslessMLP(width)
+
+    module_conformance(build, EXAMPLE, traced, derivation, parameterize(derivation, ADAM), ADAM,
+                       ratios=(1, 61 / 7, 16), seeds=1)
+    assert sorted(set(built)) == [7, 61, 112]
