@@ -143,13 +143,16 @@ class Norm(Primitive):
         _feature_statistics(op)
         ctx, x = sc.ctx, xs[0]
         n, eps = ctx.numel(op.attrs["over"]), op.attrs["eps"]
-        ms = x.rms ** 2
+        # LayerNorm centres n iid coordinates, so its expected centred second
+        # moment is E[x^2](1 - 1/n); RMSNorm uses the uncentred moment.
+        ms = x.rms ** 2 * (1 - 1 / n) if kind == "layer" else x.rms ** 2
         r = ms / (ms + eps)
         gain = y[0]
         if op.param is not None and ctx.multiplier(op) != 1.0:
             raise NotImplementedError(f"first-step coefficients of {op.output.name}: a gain with a forward multiplier")
-        # claims.RMS_NORM_BACKWARD: mean(dx^2) = mean(u^2) / (ms + eps) - T^2 (2 - r) / (n^2 (ms + eps)^2), u = gain dy,
-        # E T^2 = n mean(u^2) ms for a gradient independent of x
+        # RMSNorm removes r(2-r)/n of an independent gradient's energy.  LayerNorm
+        # additionally projects out the constant direction, giving
+        # (1 + r(2-r))/n.  Here r = ms/(ms+eps), with centred ms for LayerNorm.
 
         def backward(g):
             removed = (1 + r * (2 - r)) / n if kind == "layer" else r * (2 - r) / n

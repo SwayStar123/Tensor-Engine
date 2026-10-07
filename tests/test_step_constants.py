@@ -9,6 +9,7 @@ import math
 
 import numpy as np
 import pytest
+import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.geometry import HYPERP
@@ -219,6 +220,28 @@ def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
     g.loss(g.linear(centred, vocab, "out"))
     result = predict(g, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
     assert result.params[("layer", 0)].gain > 0
+
+
+@pytest.mark.parametrize("width", [32, 128, 512])
+def test_layer_norm_backward_centring_constant_matches_torch(width):
+    torch.manual_seed(7)
+    x = torch.randn(12000, width, requires_grad=True)
+    upstream = torch.randn_like(x)
+    eps = 4.0
+    torch.nn.functional.layer_norm(x, (width,), eps=eps).backward(upstream)
+    measured = x.grad.square().mean().item() / upstream.square().mean().item()
+    from types import SimpleNamespace
+    from tensor_engine.primitives.norm import Norm
+    from tensor_engine.step_constants import Stat
+
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    output = graph.norm(graph.input("x", d), "ln", kind="layer", gain=False, eps=eps)
+    sc = SimpleNamespace(ctx=SimpleNamespace(numel=lambda dims: width))
+    rule = Norm().first_step(output.producer, [Stat(x.detach().square().mean().sqrt().item())], (1.0,), sc)
+    predicted = rule.backward(Stat(1.0))[0].rms ** 2
+    # Finite-width fluctuations in the sample variance are outside this moment approximation.
+    assert measured == pytest.approx(predicted, rel=0.02)
 
 
 def _dropout_graph():

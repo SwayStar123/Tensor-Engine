@@ -66,16 +66,70 @@ def test_graph_check_detects_a_wrong_executor_output(monkeypatch):
 
 def test_graph_check_compares_every_returned_tensor_and_gradient():
     class MultipleOutputs(nn.Module):
+        def __init__(self, width, returns="multiple"):
+            super().__init__()
+            self.fc = nn.Linear(8, width, bias=False)
+            self.o = nn.Linear(width, 4, bias=False)
+            self.returns = returns
+
+        def forward(self, x):
+            h = torch.sigmoid(self.fc(x))
+            o = self.o(h)
+            if self.returns == "single":
+                return o
+            return (h, o) if self.returns == "reversed" else (o, h)
+
+    example = lambda m: (torch.randn(2, 8),)
+    traced = trace(MultipleOutputs, example, (16, 32), {"x": "BF"})
+    assert len(traced.graph.return_inputs) == 2
+    assert len(traced.graph.loss_inputs) == 1
+    rules = parameterize(derive(traced.graph), ADAM)
+    single = trace(lambda width: MultipleOutputs(width, "single"), example, (16, 32), {"x": "BF"})
+    assert rules == parameterize(derive(single.graph), ADAM)
+    assert rules["o.weight"].init_std == n(-1)
+    assert rules["fc.weight"].eps == n(-1)
+    reversed_trace = trace(lambda width: MultipleOutputs(width, "reversed"), example, (16, 32), {"x": "BF"})
+    assert derive(reversed_trace.graph).issues == ["parameter o.weight does not affect the loss"]
+
+
+def test_graph_check_preserves_rng_training_flags_and_gradients():
+    built = []
+
+    class State(nn.Module):
         def __init__(self, width):
             super().__init__()
             self.fc = nn.Linear(8, width)
+            self.dropout = nn.Dropout()
+            self.dropout.eval()
+            self.fc.weight.grad = torch.ones_like(self.fc.weight)
+            built.append(self)
 
         def forward(self, x):
-            h = self.fc(x)
-            return h, torch.sigmoid(h)
+            return self.dropout(self.fc(x))
 
-    traced = trace(MultipleOutputs, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
-    assert len(traced.graph.return_inputs) == 2
+    torch.manual_seed(41)
+    trace(State, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"}, check=False)
+    unchecked_state = torch.random.get_rng_state().clone()
+    built.clear()
+    torch.manual_seed(41)
+    trace(State, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    assert torch.equal(torch.random.get_rng_state(), unchecked_state)
+    assert built[0].training and not built[0].dropout.training
+    assert torch.equal(built[0].fc.weight.grad, torch.ones_like(built[0].fc.weight))
+
+
+def test_graph_check_maps_multiple_integer_placeholders():
+    class TwoIds(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a = nn.Embedding(11, width)
+            self.b = nn.Embedding(13, width)
+
+        def forward(self, left, right):
+            return self.a(left) + self.b(right)
+
+    trace(TwoIds, lambda m: (torch.randint(0, 11, (2, 3)), torch.randint(0, 13, (2, 3))),
+          (16, 32), {"left": "BT", "right": "BT"})
 
 
 def test_graph_check_can_be_explicitly_disabled(monkeypatch):
@@ -872,6 +926,26 @@ def test_a_single_scaled_use_is_fused_into_its_producer():
     rule = rules["fc.weight"]
     assert derivation.issues == []
     assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (n(1), n(1), n(-1), n(-1))
+
+
+@pytest.mark.parametrize("form", ["view", "chain"])
+def test_scalar_fusion_uses_the_complete_alias_closure(form):
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(8, width, bias=False)
+
+        def forward(self, x):
+            h = self.fc(x)
+            if form == "view":
+                return h.view(2, -1) * (32 / self.fc.out_features)
+            return (h * (32 / self.fc.out_features)) * (32 / self.fc.out_features)
+
+    _, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    assert derivation.issues == []
+    expected = (n(1), n(1), n(-1), n(-1)) if form == "view" else (n(2), n(2), n(-2), n(-2))
+    rule = rules["fc.weight"]
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == expected
 
 
 def test_real_fp16_map_overflow_is_rejected():
