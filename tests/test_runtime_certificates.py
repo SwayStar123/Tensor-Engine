@@ -1,0 +1,90 @@
+"""Every derivation checks the exact certificate of the LP result it returns."""
+from fractions import Fraction
+
+import pytest
+
+from tensor_engine import ADAM, Graph, Mono, derive, derive_for
+from tensor_engine.errors import DerivationError
+from tensor_engine.lp import rational_point, verify
+import tensor_engine.solve as solver
+
+from .models import mlp
+
+
+def mlp_with_positions():
+    graph = Graph(positions=Mono.of(positions=1))
+    d_in, hidden, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
+    value = graph.act(graph.linear(graph.input("x", d_in), hidden, "W_in"), "relu")
+    value = graph.act(graph.linear(value, hidden, "W_h"), "relu")
+    graph.loss(graph.linear(value, d_out, "W_out"))
+    return graph
+
+
+def test_derivation_exposes_exact_certificates():
+    derivation = derive(mlp(depth=1))
+
+    assert derivation.certificates
+    assert all(verify(certificate) == [] for certificate in derivation.certificates)
+    assert all(isinstance(value, Fraction)
+               for certificate in derivation.certificates for value in certificate.point)
+    assert derivation.certification[0].startswith("solves=")
+
+
+def test_corrupted_solver_exponent_is_rejected(monkeypatch):
+    original = solver._lexicographic_max
+
+    def corrupted(*args, **kwargs):
+        solution = original(*args, **kwargs)
+        target = next(variable for variable in args[2] if variable in solution and variable not in args[4])
+        solution[target] += Fraction(1, 4)
+        return solution
+
+    monkeypatch.setattr(solver, "_lexicographic_max", corrupted)
+    with pytest.raises(DerivationError, match="solver result differs from certified primal"):
+        derive(mlp(depth=1))
+
+
+@pytest.mark.parametrize("corruption", ["primal", "dual_sign", "dual_coefficient", "stage", "coverage"])
+def test_certificate_corruption_before_verification_is_rejected(monkeypatch, corruption):
+    original = solver.verify_certificate
+
+    def corrupt(certificate, **request):
+        target, dual = certificate.steps[0]
+        if corruption == "primal":
+            certificate.point[target] += 1
+        elif corruption == "dual_sign":
+            row = next(iter(dual))
+            dual[row] = -dual[row]
+        elif corruption == "dual_coefficient":
+            row = next(iter(dual))
+            dual[row] += 1
+        elif corruption == "stage":
+            certificate.steps[0] = ((target + 1) % len(certificate.names), dual)
+        else:
+            certificate.steps.clear()
+        return original(certificate, **request)
+
+    monkeypatch.setattr(solver, "verify_certificate", corrupt)
+    with pytest.raises(DerivationError, match="invalid solve certificate"):
+        derive(mlp(depth=1))
+
+
+def test_corrupted_returned_envelope_is_rejected(monkeypatch):
+    original = solver._couplings
+
+    def corrupt(*args, **kwargs):
+        envelopes, notes = original(*args, **kwargs)
+        key = next(iter(envelopes))
+        envelope = envelopes[key]
+        envelopes[key] = type(envelope)(envelope.kind, tuple(term + solver.Mono.of(width=1)
+                                                              for term in envelope.terms))
+        return envelopes, notes
+
+    monkeypatch.setattr(solver, "_couplings", corrupt)
+    with pytest.raises(DerivationError, match="envelope"):
+        derive_for(mlp_with_positions(), ADAM)
+
+
+def test_rational_point_reconstructs_fixed_and_free_coordinates():
+    rows = [({1: Fraction(1)}, Fraction(1, 1001))]
+    assert rational_point(rows, {0: Fraction(7)}, [7.0, 0.001]) == [Fraction(7), Fraction(0)]

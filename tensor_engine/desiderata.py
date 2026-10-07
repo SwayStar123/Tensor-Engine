@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .exponents import ONE, Affine, Mono, Var
+from .errors import CaseSplitLimitError
 
 
 @dataclass(frozen=True)
@@ -125,7 +126,7 @@ def split(rows, variables, order, axis, pinned, pending: list[Desideratum], budg
     choices = [d for d in pending if len(d.alternatives) > 1]
     budget[0] -= 1
     if budget[0] < 0:
-        raise solve.DerivationError("the case split over the desiderata's alternatives is too large")
+        raise CaseSplitLimitError("the case split over the desiderata's alternatives is too large")
     point: list = []
     try:
         solution = solve._lexicographic_max(rows + plain, variables, order, axis, pinned, point,

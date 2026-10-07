@@ -64,9 +64,11 @@ from . import primitives, rules
 from .desiderata import Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
 from .claims.core import claims_used
 from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, GradientScale, Propagation, Stated, Structure
-from .errors import DerivationError
+from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
+from .lp import Certificate as SolveCertificate
+from .lp import exact_dual, rational_point, verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
 from .rules import Assumptions, Channel, ParamScales
 
@@ -161,6 +163,8 @@ class Derivation(DesiderataReport):
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
+    certificates: tuple[SolveCertificate, ...] = field(default=(), repr=False, compare=False)
+    certification: tuple[str, ...] = ()
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -482,6 +486,7 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
 
 
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
+_solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -497,9 +502,33 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     `derive`, nothing is remembered.
     """
     def run() -> dict[Var, Fraction]:
+        certificates = _solve_certificates.get()
+        before = len(certificates) if certificates is not None else 0
         if desiderata:
-            return _enforce(rows, variables, order, axis, pinned, desiderata)
-        return _lexicographic_max(rows, variables, order, axis, pinned)
+            result = _enforce(rows, variables, order, axis, pinned, desiderata)
+        else:
+            result = _lexicographic_max(rows, variables, order, axis, pinned)
+        if certificates is not None:
+            emitted = certificates[before:]
+            variable_index = {variable: i for i, variable in enumerate(variables)}
+            weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
+            for certificate in emitted:
+                certificate.disjunctions = [
+                    [({variable_index[variable]: Fraction(coefficient) for variable, coefficient in alternative.coeffs},
+                      -sum(weight * alternative.const.get(name) for name, weight in weights.items()))
+                     for alternative in item.alternatives]
+                    for item in desiderata if len(item.alternatives) > 1
+                ]
+                certificate.disjunction_whys = [item.why for item in desiderata if len(item.alternatives) > 1]
+                certificate.levels = [Fraction(0) for _ in desiderata]
+            expected = {index: result[var] for index, var in enumerate(variables) if var in result and var in order}
+            if expected and not any(all(certificate.point[i] == value for i, value in expected.items())
+                                    for certificate in emitted):
+                wrong = next((variables[i] for i, value in expected.items()
+                              if not any(certificate.point[i] == value for certificate in emitted)), order[0])
+                raise CertificateValidationError(
+                    f"[{axis}] certificate stage {wrong}: solver result differs from certified primal")
+        return result
 
     memo = _solve_memo.get()
     if memo is None:
@@ -525,6 +554,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
+    exact_rows = [({index[v]: Fraction(c) for v, c in expr.coeffs},
+                   -sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in rows]
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
@@ -548,6 +579,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
     model.passModel(lp)
 
     solution = dict(pinned)
+    certifying = _solve_certificates.get() is not None
+    fixed_indices = {index[v]: value for v, value in pinned.items() if v in index}
+    steps = []
     previous = None
     for v in order:
         if v in pinned:
@@ -567,9 +601,42 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
                              axis=axis)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
+        if certifying:
+            try:
+                dual = exact_dual(exact_rows, len(variables), set(fixed_indices), i,
+                                  np.maximum(-np.array(model.getSolution().row_dual), 0.0))
+            except ValueError as error:
+                raise CertificateValidationError(f"[{axis}] certificate stage {v}: {error}") from error
+            steps.append((i, dual))
+        fixed_indices[i] = value
         if point is not None:
             point[:] = list(model.getSolution().col_value)
         model.changeColBounds(i, float(value), float(value))
+    certificates = _solve_certificates.get()
+    if certificates is not None:
+        try:
+            primal = rational_point(exact_rows, fixed_indices, model.getSolution().col_value)
+        except ValueError as error:
+            raise CertificateValidationError(f"[{axis}] certificate primal: {error}") from error
+        certificate = SolveCertificate(
+            label=str(axis),
+            names=[f"{v.kind}[{v.owner}]" for v in variables],
+            whys=[str(why) for _, why in rows],
+            rows=exact_rows,
+            pins=[index[v] for v in pinned if v in index],
+            point=primal,
+            steps=steps,
+            objectives=[index[v] for v in order if v not in pinned],
+            pin_values=fixed_indices | {},
+            weights=dict(weights),
+        )
+        requested_pins = {index[v]: value for v, value in pinned.items() if v in index}
+        certificate.pin_values = requested_pins
+        problems = verify_certificate(certificate, rows=exact_rows,
+                                      objectives=certificate.objectives, pins=requested_pins)
+        if problems:
+            raise CertificateValidationError(f"[{axis}] invalid solve certificate: {'; '.join(problems)}")
+        certificates.append(certificate)
     return solution
 
 
@@ -670,10 +737,45 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     parameter (`Graph.freeze(pretrained=...)`) takes its init from its pretraining derivation unless given here.
     """
     token = _solve_memo.set({})
+    certificate_token = _solve_certificates.set([])
     try:
-        return _derive(graph, assumptions, init_independent_of, init)
+        derivation = _derive(graph, assumptions, init_independent_of, init)
+        certificates = tuple(_solve_certificates.get() or ())
+        _verify_returned_envelopes(derivation, certificates)
+        derivation.certificates = certificates
+        derivation.certification = (
+            f"solves={len(certificates)}",
+            f"stages={sum(len(c.steps) for c in certificates)}",
+            f"envelope_samples={sum(bool(c.weights) for c in certificates)}",
+        )
+        return derivation
     finally:
+        _solve_certificates.reset(certificate_token)
         _solve_memo.reset(token)
+
+
+def _verify_returned_envelopes(derivation: Derivation, certificates: tuple[SolveCertificate, ...]) -> None:
+    """Check every rendered envelope at every certified solve that maximised its variable."""
+    rules = [(f"mu[{name}]", rule.mu) for name, rule in derivation.params.items()]
+    rules += [(f"grad[{name}]", rule.grad_out + rule.activation)
+              for name, rule in derivation.params.items() if rule.grad_out is not None]
+    rules += [(f"alpha[{name}]", rule) for name, rule in derivation.factors.items()]
+    for name, rule in rules:
+        if not isinstance(rule, Envelope):
+            continue
+        for certificate in certificates:
+            if name not in certificate.names:
+                continue
+            target = certificate.names.index(name)
+            if target not in certificate.order:
+                continue
+            values = [sum(weight * term.get(axis) for axis, weight in certificate.weights.items())
+                      for term in rule.terms]
+            rendered = min(values) if rule.kind == "min" else max(values)
+            if rendered != certificate.point[target]:
+                raise CertificateValidationError(
+                    f"[{certificate.label}] envelope {name}: rendered {rendered}, "
+                    f"certified {certificate.point[target]}")
 
 
 def _derive(graph: Graph, assumptions: Assumptions, init_independent_of: tuple[str, ...],
@@ -912,7 +1014,9 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     def attempt(axis) -> dict[Var, Fraction]:
         try:
             return _solve_axis(rows, variables, order, axis, pins(axis), desiderata() if mode[axis] == "enforced" else ())
-        except DerivationError:
+        except CertificateValidationError:
+            raise
+        except (CaseSplitLimitError, Infeasible, Unbounded):
             if mode[axis] != "enforced":
                 raise
             mode[axis] = "rejected"
@@ -1016,7 +1120,9 @@ def _couplings(graph, rows, variables, order, axes, values, pins, evaluate_at, d
                     solution, d = enforced, e
                 else:
                     fallback = "enforced solution still violates the requested desiderata"
-            except DerivationError as error:
+            except CertificateValidationError:
+                raise
+            except (CaseSplitLimitError, Infeasible, Unbounded) as error:
                 fallback = getattr(error, "reason", str(error))
             if fallback is not None and unmet is not None:
                 ray = ", ".join(f"{axis}={rate}" for axis, rate in sorted(w.items()))

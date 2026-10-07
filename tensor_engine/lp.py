@@ -8,7 +8,7 @@ callers rationalise and repair what they certify (`claims.solver_certificates`).
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from typing import TYPE_CHECKING
 
@@ -18,9 +18,161 @@ if TYPE_CHECKING:
 import highspy
 import numpy as np
 
-from .solve import _run
-
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
+DENOMINATOR = 1000
+TOL = 1e-7
+
+
+@dataclass
+class Certificate:
+    """Exact certificate for one lexicographic LP, in the solver-certificate format."""
+
+    label: str
+    names: list[str]
+    whys: list[str]
+    rows: list[Row]
+    pins: list[int]
+    point: list[Fraction]
+    steps: list[tuple[int, dict[int, Fraction]]]
+    disjunctions: list[list[Row]] = field(default_factory=list)
+    levels: list[Fraction] = field(default_factory=list)
+    disjunction_whys: list[str] = field(default_factory=list)
+    frozen: list[int] = field(default_factory=list)
+    loss: list[int] = field(default_factory=list)
+    branched: bool = False
+    objectives: list[int] = field(default_factory=list)
+    pin_values: dict[int, Fraction] = field(default_factory=dict)
+    weights: dict[str, Fraction] = field(default_factory=dict)
+
+    @property
+    def order(self) -> list[int]:
+        return [target for target, _ in self.steps]
+
+
+def _solve_exact(equations: list[tuple[dict[int, Fraction], Fraction]], unknowns: list[int]) -> dict[int, Fraction] | None:
+    """Solve sparse rational equations, setting free unknowns to zero."""
+    column = {unknown: i for i, unknown in enumerate(unknowns)}
+    matrix = [[Fraction(0)] * (len(unknowns) + 1) for _ in equations]
+    for r, (form, rhs) in enumerate(equations):
+        for unknown, coefficient in form.items():
+            matrix[r][column[unknown]] += coefficient
+        matrix[r][-1] = rhs
+    pivots = []
+    row = 0
+    for col in range(len(unknowns)):
+        pivot = next((r for r in range(row, len(matrix)) if matrix[r][col]), None)
+        if pivot is None:
+            continue
+        matrix[row], matrix[pivot] = matrix[pivot], matrix[row]
+        scale = matrix[row][col]
+        matrix[row] = [value / scale for value in matrix[row]]
+        for r in range(len(matrix)):
+            if r != row and matrix[r][col]:
+                scale = matrix[r][col]
+                matrix[r] = [a - scale * b for a, b in zip(matrix[r], matrix[row])]
+        pivots.append(col)
+        row += 1
+    if any(values[-1] and not any(values[:-1]) for values in matrix):
+        return None
+    solution = {unknown: Fraction(0) for unknown in unknowns}
+    for r, col in enumerate(pivots):
+        solution[unknowns[col]] = matrix[r][-1]
+    return solution
+
+
+def _combination(rows: Sequence[Row], dual: dict[int, Fraction]) -> dict[int, Fraction]:
+    result: dict[int, Fraction] = {}
+    for r, multiplier in dual.items():
+        for i, coefficient in rows[r][0].items():
+            result[i] = result.get(i, Fraction(0)) + multiplier * coefficient
+    return result
+
+
+def exact_dual(rows: Sequence[Row], n: int, fixed: set[int], target: int,
+               multipliers: Sequence[float]) -> dict[int, Fraction]:
+    """Rationalise a HiGHS dual, repairing its support by exact elimination."""
+    dual = {r: Fraction(float(value)).limit_denominator(DENOMINATOR)
+            for r, value in enumerate(multipliers) if value > TOL}
+
+    def residual(candidate):
+        combined = _combination(rows, candidate)
+        combined[target] = combined.get(target, Fraction(0)) - 1
+        return {i: value for i, value in combined.items() if i not in fixed and value}
+
+    if not residual(dual) and all(value >= 0 for value in dual.values()):
+        return dual
+    support = sorted(dual)
+    equations = []
+    for i in range(n):
+        if i in fixed:
+            continue
+        equation = {r: rows[r][0][i] for r in support if i in rows[r][0]}
+        rhs = Fraction(1) if i == target else Fraction(0)
+        if equation or rhs:
+            equations.append((equation, rhs))
+    repaired = _solve_exact(equations, support)
+    if repaired is None or any(value < 0 for value in repaired.values()):
+        raise ValueError("could not repair dual multipliers")
+    return {r: value for r, value in repaired.items() if value}
+
+
+def rational_point(rows: Sequence[Row], fixed: dict[int, Fraction], values: Sequence[float]) -> list[Fraction]:
+    """Rationalise a solver point and repair its free coordinates exactly when rounding breaks feasibility."""
+    n = len(values)
+    point = [fixed[i] if i in fixed else Fraction(float(values[i])).limit_denominator(DENOMINATOR) for i in range(n)]
+    if all(sum(c * point[i] for i, c in form.items()) <= bound for form, bound in rows):
+        return point
+    slack = [float(bound) - sum(float(c) * values[i] for i, c in form.items()) for form, bound in rows]
+    free = [i for i in range(n) if i not in fixed]
+    equations = [({i: c for i, c in form.items() if i in free},
+                  bound - sum(c * fixed[i] for i, c in form.items() if i in fixed))
+                 for (form, bound), gap in zip(rows, slack) if abs(gap) < TOL]
+    repaired = _solve_exact(equations, free)
+    if repaired is None:
+        raise ValueError("could not reconstruct exact primal point")
+    point = [fixed[i] if i in fixed else repaired[i] for i in range(n)]
+    if any(sum(c * point[i] for i, c in form.items()) > bound for form, bound in rows):
+        raise ValueError("reconstructed primal point is infeasible")
+    return point
+
+
+def verify(certificate: Certificate, *, rows: Sequence[Row] | None = None,
+           objectives: Sequence[int] | None = None, pins: dict[int, Fraction] | None = None) -> list[str]:
+    """Check primal feasibility, dual feasibility, and strong duality in exact rationals."""
+    problems = []
+    point = certificate.point
+    expected_rows = list(rows) if rows is not None else certificate.rows
+    expected_objectives = list(objectives) if objectives is not None else certificate.objectives
+    expected_pins = pins if pins is not None else certificate.pin_values
+    if certificate.rows != expected_rows:
+        problems.append("certificate rows differ from the solve request")
+    if expected_objectives and certificate.order != expected_objectives:
+        problems.append(f"objective stages {certificate.order} != requested {expected_objectives}")
+    if pins is not None or certificate.pin_values:
+        if set(certificate.pins) != set(expected_pins):
+            problems.append("certificate pins differ from the solve request")
+        for i, value in expected_pins.items():
+            if i >= len(point) or point[i] != value:
+                problems.append(f"pin {i}: certificate value differs from requested {value}")
+    for r, (form, bound) in enumerate(certificate.rows):
+        if sum(c * point[i] for i, c in form.items()) > bound:
+            problems.append(f"row {r} ({certificate.whys[r]}) violated")
+    fixed = set(certificate.pins)
+    for target, dual in ([] if certificate.branched else certificate.steps):
+        name = certificate.names[target]
+        if any(value < 0 for value in dual.values()):
+            problems.append(f"stage {name}: negative dual multiplier")
+        combined = _combination(certificate.rows, dual)
+        combined[target] = combined.get(target, Fraction(0)) - 1
+        residual = {i: value for i, value in combined.items() if i not in fixed and value}
+        if residual:
+            problems.append(f"stage {name}: dual leaves free coefficients {residual}")
+        dual_value = sum(value * certificate.rows[r][1] for r, value in dual.items())
+        dual_value -= sum(value * point[i] for i, value in combined.items())
+        if dual_value != point[target]:
+            problems.append(f"stage {name}: primal {point[target]} != dual {dual_value}")
+        fixed.add(target)
+    return problems
 
 
 def _sparse():
@@ -102,3 +254,17 @@ class Polyhedron:
         inequalities = len(self.rows) + len(extra)
         dual[:inequalities] = np.maximum(dual[:inequalities], 0.0)
         return Result("optimal", -float(model.getInfo().objective_function_value), np.array(solution.col_value), dual)
+
+
+def _run(model: highspy.Highs) -> highspy.HighsModelStatus:
+    """Run HiGHS, distinguishing an unbounded model from an infeasible one."""
+    model.run()
+    status = model.getModelStatus()
+    if status != highspy.HighsModelStatus.kUnboundedOrInfeasible:
+        return status
+    objective = model.getLp().col_cost_
+    model.changeColsCost(len(objective), np.arange(len(objective), dtype=np.int32), np.zeros(len(objective)))
+    model.run()
+    feasible = model.getModelStatus() == highspy.HighsModelStatus.kOptimal
+    model.changeColsCost(len(objective), np.arange(len(objective), dtype=np.int32), np.array(objective))
+    return highspy.HighsModelStatus.kUnbounded if feasible else highspy.HighsModelStatus.kInfeasible

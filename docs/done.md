@@ -14,6 +14,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **P0.9 / P0.7.5 Python follow-ups (2026-10-07).** Ported nondegeneracy dual selection to `lp.Polyhedron`; clarified infeasibility messages. UD10 is deferred during the frontend rewrite.
 
 - **P0.11.4 Router rule (2026-10-07).** Added fixed/growing-expert derivation tests and paper references; see findings 2026-10-07. MSSP Regime III remains open.
+- **P0.8.6:** Runtime certificates check exact lexicographic optima, desiderata branches and envelope samples before return. Lean uses the same format. Measured overhead: 8–20%.
 
 - **P0.10.5:** declared public exports, deferred heavy imports, and added a tested library workflow. Import median:
   0.957 → 0.348 s on Python 3.14. PyPI release remains open.
