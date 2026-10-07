@@ -4,6 +4,39 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-07 — A norm gain's aligned Adam step is large in one direction, not in output RMS
+
+**Theory.** Let $z=W(\gamma\odot\hat x)$, with $n$ input and output coordinates, $W_{ij}=O(n^{-1/2})$, and a
+diffuse output cotangent $\delta$ with $\|\delta\|=O(\sqrt n)$. On the first epsilon-inactive Adam step,
+$\Delta\gamma_j=-\eta\,\mathrm{sign}(\hat x_j(W^T\delta)_j)$. The part of
+$\Delta z=W(\Delta\gamma\odot\hat x)$ parallel to the unit vector $\delta/\|\delta\|$ adds by LLN and has norm
+$O(\eta\sqrt n)$. It is only one output direction, however, so it contributes $O(\eta)$ to entrywise output RMS.
+The orthogonal part adds by CLT and also has entrywise RMS $O(\eta)$. Thus a gain LR $\eta=O(1)$ is maximal.
+For a fixed-dimensional readout the contraction is LLN, but its maximal-init entries are $O(1/n)$ rather than
+$O(n^{-1/2})$, again giving an $O(1)$ output change.
+
+The deciding assumption is therefore not "aligned or independent" alone: it is alignment together with the rank /
+spread of the downstream cotangent in the output metric. Treating the coherent $O(\sqrt n)$ projection as though it
+occurred independently in every output coordinate incorrectly demands $\eta=O(n^{-1/2})$. The engine does not make
+that assumption. `Norm.delta` exposes the gain update as an entrywise change, and generic `Linear.delta` propagates
+it using the derived share built through that linear map; stability is entrywise RMS. The gain's maximal update is
+$\mu=1$. Its training gradient is $n^{-1}$ in the pre-norm transformer, so generic optimizer calculus gives SGD LR
+$n$; entrywise gradient-normalising transforms give LR $1$ (Adam, Lion, and the vector rules used by Muon, Shampoo,
+SOAP and Adafactor). Adam epsilon follows the gradient scale ($n^{-1}$ for a block norm; sharing or graph position can
+change epsilon without changing the LR). No gain-specific rule is needed or changed.
+
+**Measured.** `tests/test_gain_lr.py` performs one real CPU `torch.optim.Adam` step on the RMSNorm gain only, at widths
+64--1024. Across four deterministic draws, the log-log slope of the next square $n\times n$ linear map's output RMS
+is constrained near 0, while its projection onto the loss cotangent is constrained near $1/2$. This directly sees
+the simultaneous CLT (RMS) and LLN (one aligned direction) scalings.
+
+**Conclusion.** The engine's width-independent Adam gain LR is right under its stated entrywise-RMS / diffuse-output
+assumption, so Lingle's non-transfer does not establish another exponent. Epsilon is already inactive. Candidates
+left for the gain-only GPU sweep are finite-width constants, correlations accumulated over multiple Adam steps,
+and coupling the gain LR to the single base LR used by every parameter; bf16 and the paper's statistically marginal
+grid choices can obscure these effects. Whether trainable gains improve loss is a separate modelling question.
+
+
 ## 2026-10-07 — Pure-noise walk predictions are functions of shape, not cache history
 
 **Finding.** Confirmed that pure-noise walks are bitwise invariant under shape order and intervening map refinement.

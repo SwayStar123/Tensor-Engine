@@ -476,6 +476,18 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `formal/` comments, `docs/research/`, `docs/findings*.md`, `docs/formalization.md`, `docs/todo.md` and
        CLAUDE.md, checked against `docs/papers/`. Papers cited without a reference file (e.g. the frontier notes'
        sources, McCandlish's noise scale, nanoGPT-mup code) get one or an explicit "not checked".
+    2. **Notes the references contradict** (each 9b gives file:line). `docs/research/completep.md` (written from v2:
+       emb/unemb ε, λ = Θ(1) misread, "PyTorch coupled"), `complete_mue.md` (v1; router as a hidden layer; expert ε
+       "not discussed"), `preconditioned_transfer.md` (v1; AdaMuon ε has no 1/L; "Shampoo 1.3×"), `prodigy.md`
+       (claims not in the TeX; "half-life"), `scion_lmo.md:212` (Prodigy's D is one global scalar),
+       `complete_d_p.md:105` and `lr_large_scale.md:25` (Bjorck: no fit is 0.5; 0.32 for ≥ 760M),
+       `findings_log.md:2297` (LoRA+ ratio n: exponent level, mup gauge only), `findings_log.md:4098, 4257`
+       (schedule-free's running-max weighting is the code's, not the paper's), `mup_tp4.md:126` (widths not in the
+       TeX). Fix each or mark it as interpretation.
+    3. **Gain learning rate.** Theory and a one-step CPU check support the engine's width-independent Adam gain LR
+       (findings 2026-10-07). Open: run the GPU transfer sweep on the gain LR alone to distinguish finite-width /
+       multi-step effects from coupling to the shared base LR in Lingle's result.
+
     3. **Gain learning rate.** Lingle (`docs/papers/mup_lr_empirical.md` 9b) finds a width-independent RMSNorm gain
        lr does not transfer; `tests/references.py:57-59` and CompleteP's table record it width-independent, and
        Lingle's ε = 1e-9 is inactive, so ε does not explain it. Settle it in theory (what the gain's update does to

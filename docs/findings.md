@@ -9,6 +9,7 @@ verbatim. When code, docs or todo items cite "findings <date> '<title>'", that t
 2. Add one line to the index here.
 3. Update "Current beliefs" if the finding changes what is believed.
 
+- [A norm gain's aligned Adam step is large in one direction, not in output RMS](findings_log.md#2026-10-07--a-norm-gains-aligned-adam-step-is-large-in-one-direction-not-in-output-rms)
 - [Pure-noise walk predictions are functions of shape, not cache history](findings_log.md#2026-10-07--pure-noise-walk-predictions-are-functions-of-shape-not-cache-history)
 - [Router scaling is a fan geometry question; fixed and growing expert counts select different rules](findings_log.md#2026-10-07--router-scaling-is-a-fan-geometry-question-fixed-and-growing-expert-counts-select-different-rules)
 - [Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum](findings_log.md#2026-10-06--weight-decay-equilibrium-with-momentum-the-per-step-reading-undercounts-the-radius-by-the-steps-correlation-sum)
