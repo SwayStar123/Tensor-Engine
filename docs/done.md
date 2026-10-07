@@ -331,6 +331,20 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.1 Graph equals model** (2026-10-07): `frontend.trace` now executes `GraphModel` at the base build with
+  copied parameters and the same inputs, and compares outputs plus parameter gradients of a deterministic projection.
+  It uses matched RNG seeds, unit trace-time multipliers, maps tied/transposed/stack parameters, and reports the first
+  differing output or parameter. `check=False` is the explicit escape hatch for executor-unsupported operations.
+  The check exposed and fixed three executor/frontend constant errors: LayerNorm was executed as RMSNorm, SDPA's base
+  `1/sqrt(head_dim)` factor was discarded, and a constant functional RMSNorm gain was discarded. The fix-up also
+  selects the returned (last) loss input rather than a primitive's auxiliary loss, maps repeated-block copies by their
+  layer index, and keeps parameters whose traced use is detached frozen and out of optimizer rules; this deliberately
+  changes trace output for models that detach a parameter before using it.
+  Round 3 made scalar fusion respect engine-tensor sharing through transparent views; compares every returned tensor
+  and its projected gradient contribution; records returns explicitly; checks in eval mode so functional and module
+  dropout are identities; maps the sole integer placeholder explicitly; removes derivation from the execution check;
+  and rejects forgiving parameter/gradient reshapes and unsupported comparison dtypes.
+
 - **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
   cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
 - **P1.11 Older lr-free variants superseded** (2026-10-04): schedule-free on the sphere, curvature feedback and

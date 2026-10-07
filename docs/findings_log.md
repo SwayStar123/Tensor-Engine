@@ -3,6 +3,22 @@
 The full dated entries, newest first; kept verbatim. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-10-07 — A scalar on one use of a shared tensor must not be fused into its producer
+
+**Finding.** The frontend fused a width-dependent scalar into a bias-free linear or matmul by counting users of the
+immediate FX operand.  Reshape and view nodes are separate in FX but transparent in the engine, so two views of one
+producer could make the scaled view appear single-use.  The fusion then changed the producer's factor for both paths
+and produced wrong rules.  The same bug affected a direct shared output, including `h * (32 / width) + sigmoid(h)`.
+For the regression toy the incorrect weight rule was init `n`, lr `n`, eps `n^-2`, wd `n^-1`; retaining a separate
+scale gives init `1`, lr `1`, eps `1`, wd `1`: the sigmoid branch supplies an O(1) gradient to this fixed-input
+linear, so Adam epsilon follows that dominant gradient rather than the smaller scaled branch.
+
+**Fix and scope.** Fusion now requires the scalar operand to be the FX node that originally produced the engine
+tensor and that node to have exactly one user.  Tests cover direct sharing, sharing through two views, and genuine
+single-use fusion, and assert the derived rule rather than only graph shape.  A master-versus-branch comparison of
+the traced GPT, ViT, ResNet, HDiT and LoRA fixtures and `experiments.models` found no derived-rule changes: their
+width-dependent constants are O(1), so the bug did not affect those tables.
+
 
 ## 2026-10-06 — Weight-decay equilibrium with momentum: the per-step reading undercounts the radius by the steps' correlation sum
 

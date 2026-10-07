@@ -212,6 +212,15 @@ def _offset_graph():
     return g
 
 
+def test_layer_norm_first_step_uses_centring_and_recorded_epsilon():
+    g = Graph()
+    vocab, d, h = _head(g)
+    centred = g.norm(h, "layer", kind="layer", eps=0.25)
+    g.loss(g.linear(centred, vocab, "out"))
+    result = predict(g, ADAM, {"vocab": 16, "d": 8}, {"width": 1.0}, 2, 4)
+    assert result.params[("layer", 0)].gain > 0
+
+
 def _dropout_graph():
     g = Graph()
     vocab, d, h = _head(g)

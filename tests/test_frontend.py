@@ -44,10 +44,45 @@ class ParameterMath(nn.Module):
         return self.fc(x) * gain
 
 
-def rules_for(build, example, layouts, free=None):
-    t = trace(build, example, (32, 64), layouts, free)
+def rules_for(build, example, layouts, free=None, check=True):
+    t = trace(build, example, (32, 64), layouts, free, check=check)
     d = derive(t.graph)
     return t, d, parameterize(d, ADAM)
+
+
+def test_graph_check_detects_a_wrong_executor_output(monkeypatch):
+    from tensor_engine.torch_model import GraphModel
+
+    original = GraphModel.forward
+
+    def wrong(self, *args, **kwargs):
+        outputs, recorded = original(self, *args, **kwargs)
+        return [outputs[0] * 2], recorded
+
+    monkeypatch.setattr(GraphModel, "forward", wrong)
+    with pytest.raises(FrontendError, match="graph check output differs"):
+        trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"})
+
+
+def test_graph_check_compares_every_returned_tensor_and_gradient():
+    class MultipleOutputs(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(8, width)
+
+        def forward(self, x):
+            h = self.fc(x)
+            return h, torch.sigmoid(h)
+
+    traced = trace(MultipleOutputs, lambda m: (torch.randn(2, 8),), (16, 32), {"x": "BF"})
+    assert len(traced.graph.return_inputs) == 2
+
+
+def test_graph_check_can_be_explicitly_disabled(monkeypatch):
+    from tensor_engine.torch_model import GraphModel
+
+    monkeypatch.setattr(GraphModel, "forward", lambda self, *args, **kwargs: (_ for _ in ()).throw(RuntimeError()))
+    trace(MLP, lambda m: (torch.randn(2, 32),), (16, 32), {"x": "BF"}, check=False)
 
 
 def test_parameter_only_math_is_explicit():
@@ -118,7 +153,7 @@ class ParameterOperation(nn.Module):
 def test_parameter_operations_are_classified_structurally(operation):
     traced = trace(lambda width: ParameterOperation(width, operation),
                    lambda m: (torch.randn(2, m.weight.shape[1]),),
-                   (16, 32), {"x": "BF"})
+                   (16, 32), {"x": "BF"}, check=False)  # direct indexing is not retained for GraphModel loading
     if operation in {"neg", "mul", "abs", "exp", "sigmoid", "softplus"}:
         assert traced.constant_parameter_maps == {"weight"}
         rules = parameterize(derive(traced.graph), ADAM, gauge=UnitInit())
@@ -133,7 +168,7 @@ def test_parameter_operations_are_classified_structurally(operation):
 @pytest.mark.parametrize("noncontiguous", [False, True])
 def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous):
     traced = trace(lambda width: ParameterOperation(width, operation, noncontiguous=noncontiguous),
-                   lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+                   lambda m: (torch.randn(2, m.weight.shape[1]),), (16, 32), {"x": "BF"}, check=False)
     assert traced.constant_parameter_maps == {"weight"}
 
 
@@ -141,7 +176,7 @@ def test_value_maps_after_noncontiguous_parameter_views(operation, noncontiguous
 @pytest.mark.parametrize("operation", ["sigmoid", "sqrt", "softplus"])
 def test_low_precision_regular_parameter_maps_are_probed_robustly(dtype, operation):
     traced = trace(lambda width: ParameterOperation(width, operation, dtype=dtype),
-                   lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"})
+                   lambda m: (torch.ones(2, m.weight.shape[1], dtype=dtype),), (16, 32), {"x": "BF"}, check=False)
     assert traced.constant_parameter_maps == {"weight"}
 
 
@@ -154,7 +189,7 @@ def test_random_low_precision_parameter_casts_pass_through(dtype, operation):
             model.weight.normal_()
         return model
 
-    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"})
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.shape[1]),), (16, 32), {"x": "BF"}, check=False)
     assert not traced.constant_parameter_maps
     assert set(traced.graph.params) == {"weight"}
 
@@ -218,7 +253,8 @@ def test_cast_probing_preserves_buffers_and_recorded_values(dtype, monkeypatch):
         return model
 
     monkeypatch.setattr(_Recorder, "run", record_run)
-    traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"})
+    # The buffer copy is a trace-probing fixture; the IR intentionally models the parameter use, not mutation.
+    traced = trace(build, lambda m: (torch.ones(2, m.weight.numel()),), (16, 32), {"x": "BF"}, check=False)
     assert not traced.constant_parameter_maps
     assert len(records) == 2
     for model, before in models:
@@ -284,7 +320,10 @@ def test_gpt_heads_scaling_is_mup():
 
 
 def test_cnn_is_mup():
-    _, d, r = rules_for(CNN, lambda m: (torch.randn(2, 3, 8, 8),), {"x": "BCHW"})
+    # GraphModel does not execute spatial convolution windows.
+    t = trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=False)
+    d = derive(t.graph)
+    r = parameterize(d, ADAM)
     assert d.issues == [] and d.lazy() == {}
     assert r["conv1.weight"].lr == Mono()                  # fixed fan-in (3 channels x 3x3)
     assert (r["conv2.weight"].init_std, r["conv2.weight"].lr) == (n("-1/2"), n(-1))
@@ -295,7 +334,8 @@ def test_batchnorm_is_a_norm_with_batch_statistics():
     """BatchNorm2d: the feature norm's scale rules, recorded as normalising each channel over the batch and
     positions; in eval mode (running statistics) it is not a normalisation and is refused."""
     images = lambda m: (torch.randn(2, 3, 8, 8),)  # noqa: E731
-    t = trace(CNN, images, (32, 64), {"x": "BCHW"})
+    # GraphModel does not execute spatial convolution or BatchNorm's batch/position statistics.
+    t = trace(CNN, images, (32, 64), {"x": "BCHW"}, check=False)
     assert [op.attrs.get("stats") for op in t.graph.ops if op.kind == "norm"] == ["batch_positions"] * 2
     with pytest.raises(FrontendError, match="eval mode"):
         trace(lambda w: CNN(w).eval(), images, (32, 64), {"x": "BCHW"})
@@ -316,7 +356,8 @@ def test_pooling_needs_a_fixed_number_of_pooled_positions():
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(CNN, lambda m: (torch.randn(2, 3, m.conv1.out_channels // 4, m.conv1.out_channels // 4),), (32, 64),
               {"x": "BCHW"})
-    trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"})
+    # Position means are exponent-only: the fixed pooled count is not retained for execution.
+    trace(MeanPooled, lambda m: (torch.randn(2, 8, 3),), (32, 64), {"x": "BTF"}, check=False)
     with pytest.raises(FrontendError, match="differs between builds"):
         trace(MeanPooled, lambda m: (torch.randn(2, m.fc.out_features, 3),), (32, 64), {"x": "BTF"})
 
@@ -325,7 +366,9 @@ IMAGES = lambda m: (torch.randn(2, 3, 32, 32),)  # noqa: E731
 
 
 def vit_rules(build):
-    t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"})
+    # Patch embedding uses a spatial convolution, which GraphModel does not execute.
+    t = trace(lambda w: build(w, n_layer=1), IMAGES, (64, 128), {"x": "BCHW"}, stacks={"blocks": "depth"},
+              check=False)
     d = derive(t.graph)
     assert d.issues == []
     return t, parameterize(d, ADAM)
@@ -471,7 +514,8 @@ def test_llama_with_fixed_gqa_ratio_is_mup():
     repetition factor: every projection gets the hidden rules. (GQA-muP's (1+sqrt r)/2 lr factor
     for K/V is a constant, below the engine's exponent resolution.)"""
     from .torch_models import Llama
-    _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"})
+    # Fixed tables are erased (exponent-level identity), including rotate_half's sign, and slices carry no indices.
+    _, d, r = rules_for(lambda w: Llama(w, kv_heads=max(1, w // 32)), LLAMA_TOKENS, {"idx": "BT"}, check=False)
     assert d.issues == [] and d.lazy() == {}
     for name in ("wq", "wk", "wv", "wo", "w1", "w2", "w3"):
         rule = r[f"blocks.0.{name}.weight"]
@@ -483,7 +527,8 @@ def test_llama_with_fixed_kv_heads_treats_k_and_v_like_readouts():
     to a fixed size, so they get readout rules (init and lr 1/width). GQA-muP's formula with r ~ n
     would give n^-1/2 for both; see KNOWN_DISAGREEMENTS."""
     from .torch_models import Llama
-    _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"})
+    # Fixed tables are erased (exponent-level identity), including rotate_half's sign, and slices carry no indices.
+    _, d, r = rules_for(Llama, LLAMA_TOKENS, {"idx": "BT"}, check=False)
     assert d.issues == [] and d.lazy() == {}
     for name in ("wk", "wv"):
         rule = r[f"blocks.0.{name}.weight"]
@@ -534,7 +579,8 @@ def test_inputs_carry_their_encoding():
     t = trace(GPT, TOKENS, (32, 64), {"idx": "BT"})
     inputs = sorted(x.encoding for x in t.graph.tensors.values() if x.producer is None)
     assert inputs == ["one_hot", "position_index"]                     # wte(idx), wpe(torch.arange)
-    images = trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"})
+    # GraphModel has no spatial convolution executor; this test checks only the input encoding metadata.
+    images = trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=False)
     assert [x.encoding for x in images.graph.tensors.values() if x.producer is None] == ["dense"]
 
 
@@ -577,7 +623,8 @@ def test_sdpa_softmax_mask_follows_is_causal():
     masks = lambda t: {op.attrs["mask"] for op in t.graph.ops if op.kind == "softmax"}   # noqa: E731
     assert masks(trace(GPT, TOKENS, (32, 64), {"idx": "BT"})) == {"causal"}               # is_causal=True
     images = lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1))                      # noqa: E731
-    assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"})) == {"none"}
+    # HDiT builds rotary tables with a feature concat, which GraphModel does not execute.
+    assert masks(trace(HDiT, images, (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)) == {"none"}
     with pytest.raises(FrontendError, match="attn_mask"):
         trace(MaskedAttention, TOKENS, (32, 64), {"idx": "BT"})
 
@@ -718,7 +765,8 @@ class AddsConstants(nn.Module):
 def test_constants_added_are_offsets_whatever_their_magnitude():
     """No magnitude threshold: a fixed nonzero constant (an eps too) is an offset, recording its value; zero is
     a no-op; a fixed table (buffer) is an offset recording its node; a build-dependent constant is refused."""
-    t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"})
+    # A fixed table is intentionally retained by name only, so GraphModel cannot execute this exponent-only offset.
+    t = trace(AddsConstants, lambda m: (torch.randn(4, 32),), (32, 64), {"x": "BF"}, check=False)
     offsets = [op for op in t.graph.ops if op.kind == "offset"]
     assert [op.attrs for op in offsets] == [{"value": 1e-6}, {"table": "table"}]
     assert derive(t.graph).issues == []
@@ -790,6 +838,40 @@ def test_a_constant_times_the_residual_stream_is_refused():
 
     with pytest.raises(FrontendError, match="residual stream"):
         trace(Net, lambda m: (torch.randn(2, 8),), (32, 64), {"x": "BF"}, stacks={"blocks": "depth"})
+
+
+@pytest.mark.parametrize("through_views", [False, True])
+def test_a_scaled_use_does_not_mutate_another_use_of_the_same_output(through_views):
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(8, width, bias=False)
+
+        def forward(self, x):
+            h = self.fc(x)
+            a, b = (h.view(2, -1), h.view(2, -1)) if through_views else (h, h)
+            return a * (32 / self.fc.out_features) + torch.sigmoid(b)
+
+    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    rule = rules["fc.weight"]
+    assert derivation.issues == []
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (Mono(), Mono(), Mono(), Mono())
+
+
+def test_a_single_scaled_use_is_fused_into_its_producer():
+    class Net(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.fc = nn.Linear(8, width, bias=False)
+
+        def forward(self, x):
+            return self.fc(x) * (32 / self.fc.out_features)
+
+    traced, derivation, rules = rules_for(Net, lambda m: (torch.randn(2, 8),), {"x": "BF"})
+    assert not any(op.kind == "scale" for op in traced.graph.ops)
+    rule = rules["fc.weight"]
+    assert derivation.issues == []
+    assert (rule.init_std, rule.lr, rule.eps, rule.weight_decay) == (n(1), n(1), n(-1), n(-1))
 
 
 def test_real_fp16_map_overflow_is_rejected():
