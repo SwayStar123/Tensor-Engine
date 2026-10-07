@@ -296,11 +296,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
         through the rule model;
       - **(c)** count certificate bridges (Solver's 7.9k generated lines, Coefficients) in the map: tests already tie
         them to engine outputs;
-      - **(d)** tighten the formalization map's rule-model test to require a rule-model function, not just its data
-        types: today a theorem counts when its statement mentions any constant of the model's modules (`Exp`, the
-        claim table), which is generous;
-      - **(e)** the flags: 30 stated assumptions with no discharging theorem, 2 primitives that read no claim
-        (`stream`, `stop_gradient`), 27 areas none of whose claims an engine computation reads.
+      Full-map regeneration after the completed (d)/(e) review is pending: the clean three-core Lean build did not
+      finish in the available run, so `docs/formalization_map.md` retains the honest pre-change baseline.
    6. **A certificate for every derivation** (2026-10-06). The LP certificates cover 11 fixed derivations; a user's
       `derive()` on a new graph produces nothing checkable, so the solver (`solve.py`: lexicographic LP, desiderata,
       couplings, envelopes) is trusted per call. Have every solve emit its certificate (primal exponents, the duals

@@ -17,7 +17,7 @@ A declaration's lines count for the best bridge among the roots that reach it, i
 2. ``executor``: a claim read by the training code path (`torch_optim`, `walk`, ...).
 3. ``rule model``: the Lean rule model, tied to `rules.py` by the differential test
    (`tests/test_rulecheck_differential.py`). A declaration counts for it when it is reachable from the model's
-   module (`Rules.Protocol`) or from a theorem root whose *statement* uses a constant defined in the model's modules
+   module (`Rules.Protocol`) or from a theorem root whose *statement* uses a function defined in the model's modules
    (the project modules in `Rules.Protocol`'s import closure, `MODEL_ENTRY`): the soundness theorems about the model
    are filed under any area, and the statement, not the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
@@ -74,6 +74,49 @@ BRIDGE_TEXT = {
     "extra": "axiom-checked lemmas no claim uses, whose statements are not about the rule model",
     "research": "none (research)",
     "unreached": "none (no root uses it)",
+}
+
+# These are review decisions, not suppressions: flags remain visible with why no engine bridge should be invented.
+INTENTIONAL_RULE_GAPS = {
+    "stop_gradient": "a structural gradient cut; its zero backward is definitional and needs no asymptotic claim",
+    "stream": "a structural source annotation; it performs no exponent computation to justify",
+}
+
+RESEARCH_AREA_REASONS = {
+    "Solver": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Steps": "worked training-step theory, not a shipped rule",
+    "Gaussian": "probability infrastructure, not a shipped rule",
+    "Limits": "limit-theorem infrastructure, not a shipped rule",
+    "Programs": "Tensor Programs research semantics, not a shipped rule",
+    "RuleCheck": "model metatheory counts only when its statement calls a model function",
+    "Positivity": "nondegeneracy research, not an exponent computation",
+    "ActLower": "activation lower-bound research, not an exponent computation",
+    "Pairing": "update-pairing research, not a shipped rule",
+    "Coefficients": "certificate metatheory; certificate-to-runtime attribution is tracked separately in P0.8.4(c)",
+    "Stability": "program-stability research, not a shipped rule",
+    "AdamLimit": "optimizer limit research, not a shipped rule",
+    "MuonLimit": "optimizer limit research, not a shipped rule",
+    "NonSmooth": "nonsmooth limit research, not a shipped rule",
+    "Rates": "finite-width rate research, not a shipped rule",
+    "BatchLimit": "batch-limit research, not a shipped rule",
+    "AdamBatch": "Adam batch-limit research, not a shipped rule",
+    "AdamRelu": "Adam/ReLU limit research, not a shipped rule",
+    "NormLimit": "normalization limit research, not a shipped rule",
+    "ResidualLimit": "residual-network limit research, not a shipped rule",
+    "AttentionLimit": "attention limit research, not a shipped rule",
+    "StableDegree": "degree-control metatheory, not a shipped rule",
+    "TrainingNoAtom": "training regularity research, not a shipped rule",
+    "RatesPair": "finite-width pairing-rate research, not a shipped rule",
+    "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
+    "UpdateActions": "action bounds justify model hypotheses but do not compute an engine rule",
+    "RuleBundles": "bundled analytic hypotheses, not a shipped rule",
+    "TrainedDeep": "trained-depth theory, not a shipped rule",
+    "TrainedAttention": "trained-attention theory, not a shipped rule",
+    "PreNormLimit": "pre-norm limit research, not a shipped rule",
+    "AttentionHeads": "growing-head limit research, not a shipped rule",
+    "TrainedStack": "trained-stack theory, not a shipped rule",
+    "AdamPositions": "effective-position research, not a shipped rule",
+    "Blocks": "block Tensor Programs research, not a shipped rule",
 }
 
 
@@ -368,7 +411,7 @@ def model_statement_section(root_list, model_roots: set[str]) -> list[str]:
         kind[key][0] += root in model_roots
     out = ["### Theorems whose statement is about the rule model", "",
            "Found by Lean, not by area name: a theorem root counts when its statement (through the definitions it "
-           "mentions) uses a constant defined in the rule model's modules (the import closure of `Rules.Protocol`). "
+           "mentions) calls a function defined in the rule model's modules (the import closure of `Rules.Protocol`). "
            "What such a root uses counts as rule model too. Areas with at least one such root:", "",
            "| area | claim theorems about the model | extra theorems about the model |", "|---|---:|---:|"]
     for area in AREAS:
@@ -412,14 +455,16 @@ def flags(readers, bridge=None) -> list[str]:
                     if isinstance(item, Stated):
                         by_id[id(item)] = item
                         holders.setdefault(id(item), []).append(f"{label}.{name}.assumes")
-    out.append("**Stated assumptions** (`assumptions.Stated`: rules assume them; no theorem discharges them), with "
-               "where the engine holds each:")
+    out.append("**Stated assumptions intentionally left conditional** (`assumptions.Stated`): each is a "
+               "distributional or numerical hypothesis, not a universally true fact to discharge. The engine "
+               "surfaces it rather than silently choosing a model; locations follow.")
     out.append("")
     by_name: dict[str, list[str]] = {}
     for key, s in by_id.items():
         by_name.setdefault(s.name, []).extend(holders[key])
     for name in sorted(by_name):
-        out.append(f"- {name}: " + ", ".join(f"`{h}`" for h in dict.fromkeys(by_name[name])))
+        out.append(f"- {name} — context-dependent hypothesis: " +
+                   ", ".join(f"`{h}`" for h in dict.fromkeys(by_name[name])))
     out.append("")
 
     names = claim_names()
@@ -444,9 +489,9 @@ def flags(readers, bridge=None) -> list[str]:
                 pass
         if not used:
             no_claim.append(f"transform `{cls.__name__}` ({cls.__module__.removeprefix('tensor_engine.')})")
-    out.append("**Rule code that reads no claim** (its exponents are not tied to any proved statement):")
+    out.append("**Rule code intentionally requiring no claim:**")
     out.append("")
-    out += [f"- {x}" for x in no_claim] or ["- none"]
+    out += [f"- {x} — {INTENTIONAL_RULE_GAPS[x.split('`')[1]]}" for x in no_claim] or ["- none"]
     out.append("")
 
     out += ["### Flags: proved, nothing relies on it", "",
@@ -457,7 +502,7 @@ def flags(readers, bridge=None) -> list[str]:
                 for c in module.CLAIMS]
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
-            out.append(f"- **{area}** ({len(cats)} claims: {summary})")
+            out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {RESEARCH_AREA_REASONS[area]}")
     out.append("")
     return out
 

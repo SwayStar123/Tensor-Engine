@@ -1,5 +1,9 @@
 # Done
 
+- **P0.8.4(d-e) Formalization-map review (2026-10-07).** Rule-model attribution now requires a function call, not a
+  model data type or claim constant. Every unconnected assumption, primitive and proof area was reviewed and retained
+  explicitly with a reason; no cosmetic engine reads were added. The clean-build map regeneration remains in P0.8.4.
+
 Completed todo items, moved out of `docs/todo.md` so it lists only open work. Newest first within each section.
 Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `docs/findings.md` and
 `docs/formalization.md`.

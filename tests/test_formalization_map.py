@@ -68,3 +68,12 @@ def test_model_roots_are_read_from_the_dump():
     assert fm.read_model_roots(dump) == {"TensorEngine.Proofs.A.t"}
     assert fm.read_deps(dump) == [("TensorEngine.Rules.Model", 1, 5, ["rule model"])]
     dump.unlink()
+
+
+def test_every_intentionally_unconnected_flag_has_a_reason():
+    text = "\n".join(fm.flags(fm.claim_readers()))
+    assert "primitive `stop_gradient`" in text and fm.INTENTIONAL_RULE_GAPS["stop_gradient"] in text
+    assert "primitive `stream`" in text and fm.INTENTIONAL_RULE_GAPS["stream"] in text
+    for area, reason in fm.RESEARCH_AREA_REASONS.items():
+        if f"- **{area}**" in text:
+            assert reason in text
