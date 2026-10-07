@@ -170,6 +170,11 @@ NORM_EPS_DOMINANCE = Stated(
     "scale is shrunk by ms / (ms + eps); "
     "exactly zero inputs are handled structurally (`Primitive.eps_dominated`). eps is not carried in the IR")
 
+LAYER_NORM_IID = Stated(
+    "LayerNorm iid coordinates",
+    "a LayerNorm input has iid, zero-mean feature coordinates, so centring multiplies its expected second moment "
+    "by 1 - 1/n; nonzero means and correlations, including those created by an earlier LayerNorm, violate this law")
+
 
 @dataclass(frozen=True)
 class DataLaw:

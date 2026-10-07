@@ -40,7 +40,7 @@ from dataclasses import dataclass, field, replace
 
 from .assumptions import Propagation, Structure
 from .exponents import ONE, Mono, mono_max
-from .graph import Graph, Param
+from .graph import Graph, Param, Tensor
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
 
