@@ -6,10 +6,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
-- **P0.11.3 Gain learning-rate theory (2026-10-07).** Derived the norm-gain update through its next contraction:
-  Adam's coherent projection is $n^{1/2}$, but occupies one unit direction among $n$ output coordinates, while the
-  orthogonal CLT bulk is entrywise $O(1)$; hence output RMS and the maximal gain update are width-independent. A CPU
-  one-step Adam test measures both exponents. The gain-only GPU transfer sweep remains open; see findings 2026-10-07.
+- **P0.11.3 Gain learning-rate theory (2026-10-07).** Under explicit iid Gaussian initialization and nondegeneracy,
+  derived the first Adam gain step through a square linear and fixed readout: hidden RMS and loss/logit change are
+  $\Theta(1)$ at constant LR. A shipped-path CPU test measures aligned and orthogonal changes against an independent
+  null. Trained-weight theory and the gain-only transfer sweep remain open; see findings 2026-10-07.
 
 - **P0.8.5 Rule-model drift.** Already closed by T14 E (f27eefb): the grown-part term is in `Rules.forward` with its
   soundness and a branch-coverage gate; the stale todo / checklist entries were removed (2026-10-07).

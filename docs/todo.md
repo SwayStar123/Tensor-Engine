@@ -484,14 +484,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        `findings_log.md:2297` (LoRA+ ratio n: exponent level, mup gauge only), `findings_log.md:4098, 4257`
        (schedule-free's running-max weighting is the code's, not the paper's), `mup_tp4.md:126` (widths not in the
        TeX). Fix each or mark it as interpretation.
-    3. **Gain learning rate.** Theory and a one-step CPU check support the engine's width-independent Adam gain LR
-       (findings 2026-10-07). Open: run the GPU transfer sweep on the gain LR alone to distinguish finite-width /
-       multi-step effects from coupling to the shared base LR in Lingle's result.
-
-    3. **Gain learning rate.** Lingle (`docs/papers/mup_lr_empirical.md` 9b) finds a width-independent RMSNorm gain
-       lr does not transfer; `tests/references.py:57-59` and CompleteP's table record it width-independent, and
-       Lingle's ε = 1e-9 is inactive, so ε does not explain it. Settle it in theory (what the gain's update does to
-       the output at growing width), then a transfer sweep on the gain lr alone.
+    3. **Gain learning rate.** First-step iid theory and a shipped-path CPU check support constant Adam gain LR for
+       hidden RMS and loss/logit change (findings 2026-10-07). Open: trained-weight theory and a gain-only GPU
+       transfer sweep to distinguish finite-width / multi-step effects from Lingle's shared-base-LR result.
     4. **Router rule follow-up.** The graph-derived fixed- and growing-expert rules and paper comparisons are done
        (`docs/done.md`, findings 2026-10-07). Open: resolve MSSP Regime III's SGD LR and Adam ε disagreements; its
        jointly growing $M,K,N,N_e$ regime is not the test's $M,N,N_e$ growing with fixed top-k, so first represent
