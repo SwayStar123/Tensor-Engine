@@ -62,14 +62,24 @@ class Rule:
 def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree(),
                  training: TrainingScale | None = None,
                  decay_radius: DecayRadius | str = DecayRadius.UPDATE) -> dict[str, Rule]:
-    """Hyperparameter exponents per parameter.
+    """Render a derivation as optimizer hyperparameter rules.
+
+    Args:
+        d: Derived parameter scales and their stated assumptions.
+        optimizer: Optimizer descriptor whose update calculus determines lr and damping.
+        gauge: Placement of scale between stored weights and forward multipliers.
+        training: Optional SDE-matching batch/duration factors for lr, eps, weight decay,
+            and 1 - beta.
+        decay_radius: Scale maintained by coupled weight decay.
+
+    Returns:
+        A rule for each parameter name. The result assumes the graph, optimizer,
+        gauge, and every item in ``d.stated`` describe the executed model.
 
     Weight decay (PyTorch-coupled) holds each weight's equilibrium norm at a scale (claim
     `weight_decay_equilibrium`, `Optimizer.weight_decay`): ``decay_radius`` "update" (default) puts it at the
     step scale, so ratio = 1 and the claim's arithmetic reproduces the old per-step lr * wd invariant; only "init"
     carries the equilibrium-radius principle's content. A zero-init weight under "init" falls back to "update".
-    Experiments validate a prediction, never choose a constant. With ``training``, batch-size and duration factors from the
-    SDE-matching principle (sde.py) multiply lr, eps, weight decay and 1 - beta.
     A frozen parameter keeps its multiplier and init and gets no optimizer hyperparameters (all None).
     """
     rules = {}
@@ -98,6 +108,7 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
 
 
 def format_table(rules: dict[str, Rule]) -> str:
+    """Display symbolic coefficients from :func:`parameterize` as a plain-text table."""
     header = ("param", "shape", "multiplier", "init std", "lr", "eps", "wd", "1-beta")
     def cell(m) -> str:
         return "-" if m is None else str(m)

@@ -59,7 +59,6 @@ from math import gcd
 
 import highspy
 import numpy as np
-from scipy import sparse
 
 from . import primitives, rules
 from .desiderata import Desideratum, DesiderataReport, enforce as _enforce, split as _split, violates as _violates
@@ -521,6 +520,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
     bounds are fixed, so each solve restarts from the previous basis. (Through scipy's `linprog` / `milp` every solve
     re-marshals the whole model, which was most of the time.) ``point``: a list that receives the last solve's
     values of all variables (the bound variables included), for the checks of `desiderata.enforce`."""
+    from scipy import sparse
+
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
@@ -596,9 +597,22 @@ def _run(model: highspy.Highs) -> highspy.HighsModelStatus:
 
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
-    """`derive` with the matrix-update structure of ``optimizer`` (e.g. flat for Muon), per parameter (and its
-    geometry, `param_geometry`). ``Derivation.stated`` gains the assumptions of the transforms the
-    trained parameters run (`calculus.Transform.assumes`)."""
+    """Derive scales using an optimizer's per-parameter update structure.
+
+    Args:
+        graph: Structural computation graph to analyze.
+        optimizer: Optimizer descriptor supplying transforms, geometry, and noise powers.
+        assumptions: Explicit alignment, propagation, and gradient-scale assumptions.
+        init_independent_of: Axes forbidden from changing effective initialization.
+        init: Optional effective initialization overrides, or ``"zero"`` by parameter.
+
+    Returns:
+        The maximal stable :class:`Derivation`, including every assumption read.
+
+    Assumptions:
+        Besides ``assumptions``, the result records assumptions declared by each
+        transform selected from parameter geometry; no role or name selects a rule.
+    """
     d = derive(graph, _for(graph, optimizer, assumptions), init_independent_of, init)
     geometry = param_geometry(graph)
     if d.assumptions.gradient_scale == GradientScale.TRAINING and any(
@@ -627,17 +641,29 @@ def _for(graph: Graph, optimizer, assumptions: Assumptions) -> Assumptions:
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None) -> Derivation:
-    """Derive the maximal stable parameterization.
+    """Derive the maximal stable parameterization of a structural graph.
 
-    ``init_independent_of``: axes along which no effective init scale (sigma) may vary,
-    e.g. ``("depth",)`` for "init variance does not depend on depth" (CompleteP's
-    convention). This is a design choice, not a consequence of the desiderata: with it,
+    Args:
+        graph: Graph whose primitive constraints are solved.
+        assumptions: Explicit alignment, coherence, propagation, and desiderata choices.
+        init_independent_of: Axes along which effective initialization cannot vary,
+            e.g. ("depth",) to keep init variance independent of depth.
+        init: Optional effective initialization overrides, or ``"zero"`` by parameter.
+
+    Returns:
+        A :class:`Derivation` with exact exponents, evaluated scales, and the
+        complete set of stated assumptions on which they rest.
+
+    Assumptions:
+        Primitive rules plus ``assumptions`` define the result. The solver reports
+        undetermined or infeasible quantities rather than fitting or silently skipping them.
+
+    Initialization independence is a design choice, not a consequence of the desiderata: with it,
     an imposed residual scale L^-1/2 gives Depth-muP / alpha=1/2; without it, the
     engine may move depth scaling into the branch's last weight instead.
 
-    ``init``: chosen init scales instead of the maximal ones, per parameter: a Mono (the
-    effective init scale, e.g. to ask which learning rates follow from an init you already
-    use) or "zero". Parameters declared ``zero_init`` in the graph are zero-initialised. A pretrained frozen
+    Initialization overrides let you ask which learning rates follow from an existing init.
+    Parameters declared ``zero_init`` in the graph are zero-initialised. A pretrained frozen
     parameter (`Graph.freeze(pretrained=...)`) takes its init from its pretraining derivation unless given here.
     """
     token = _solve_memo.set({})

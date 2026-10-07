@@ -475,14 +475,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        derive per-entry assumption provenance by ablation: re-derive with each `Assumptions` knob / desideratum
        flipped and diff the per-parameter exponents. Op-level `Primitive.stated` items have no toggle and remain
        global.
-    5. **Library hygiene.**
-       - A deliberate public API: `__all__`, the frontend entry points (`trace`, `Traced`, `codegen.generate`)
-         documented as public, everything else private by convention.
-       - API docs for that surface, and a README whose first path is the library: trace, coefficients, transfer.
-         lr-free training and research results come second.
-       - Lazy imports: `import tensor_engine` takes ~0.8 s, mostly `scipy.optimize` pulled in by `calculus` /
-         `gradient_spectrum`.
-       - A versioned PyPI release with optional extras (`torch`).
+    5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
+       done (2026-10-07; `docs/done.md`). Open: a versioned PyPI release with optional extras (`torch`).
     6. **Public transfer evidence.** One GPT run at ≥ 2k width transferred from a small proxy with the engine's
        coefficients, base constants tuned on the proxy. Batch and duration transfer are the weakest axes (P1.7's
        γ ≈ 0.36 vs ½), so state them as such in the docs until validated.

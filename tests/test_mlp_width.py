@@ -1,7 +1,8 @@
 """Width rules for MLPs: the engine must reproduce muP from first principles."""
 import pytest
 
-from tensor_engine import ADAM, MUON, SGD, Mono, UnitInit, derive, derive_for, evaluate, parameterize
+from tensor_engine import ADAM, MUON, SGD, Mono, UnitInit, derive, derive_for, parameterize
+from tensor_engine.solve import evaluate
 from tensor_engine.rules import ParamScales
 
 from . import references as ref

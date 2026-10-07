@@ -52,6 +52,11 @@ DEEPSEEK_V41 = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitR
 
 @dataclass(frozen=True)
 class Geometry:
+    """Named optimizer/manifold assignment and rendering gauge.
+
+    ``optimizer`` supplies per-parameter transforms and manifolds; ``gauge`` chooses
+    stored-weight versus multiplier scaling.
+    """
     name: str
     optimizer: Optimizer
     stream: str = "prenorm"

@@ -1,5 +1,6 @@
 """Geometry: update spectral structure and fixed-radius (hypersphere) optimizers (HyperP / MuonH)."""
-from tensor_engine import ADAM, MUON, Mono, Sphere, derive_for, evaluate, parameterize
+from tensor_engine import ADAM, MUON, Mono, Sphere, derive_for, parameterize
+from tensor_engine.solve import evaluate
 from tensor_engine.rules import ParamScales
 
 from .models import deep_transformer

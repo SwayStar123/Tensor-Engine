@@ -7,7 +7,8 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, evaluate, solve
+from tensor_engine import ADAM, SGD, Assumptions, Graph, Mono, derive_for, solve
+from tensor_engine.solve import evaluate
 from tensor_engine.assumptions import DESIDERATA, STATED_DESIDERATA, Coherence
 from tensor_engine.exponents import Affine, Var
 from tensor_engine.rules import ParamScales

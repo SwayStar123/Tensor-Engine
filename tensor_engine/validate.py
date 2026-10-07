@@ -220,7 +220,24 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
 
 def conformance(graph, optimizer, axis: str, ratios=(1, 2, 4), base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING, **kwargs) -> list[Check]:
-    """Engine exponent vs measured slope along ``axis`` for every tensor and parameter.
+    """Compare engine exponents with measured GraphModel slopes along one axis.
+
+    Args:
+        graph: Hand-built structural graph to execute.
+        optimizer: Descriptor used for derivation and executed updates.
+        axis: Scaling axis varied by ``ratios``.
+        ratios: At least three scale ratios used for slope fitting.
+        base: Base sizes for width-like dimensions.
+        base_depth: Base sizes for depth axes.
+        gradient_scale: Init-independent or training-correlated gradient assumption.
+        **kwargs: CPU measurement options accepted by :func:`measure`.
+
+    Returns:
+        A check for every measured tensor and parameter quantity.
+
+    Assumptions:
+        Measurements execute :class:`torch_model.GraphModel`; comparison uses the
+        graph's primitive rules and the explicitly selected gradient-scale assumption.
 
     Gradients are measured at init. ``gradient_scale="init"`` compares them with the engine's init-scale
     gradients (sums over independent terms, CLT); the default "training" scale assumes training has
@@ -426,6 +443,28 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                        gradient_scale: GradientScale | str = GradientScale.TRAINING
                        ) -> dict[str, list[Check]]:
     """Validate rendered rules on fresh instances of the user's module.
+
+    Args:
+        build: Width/axis-parameterized module factory used for the trace.
+        example: Callable returning inputs for each fresh module.
+        traced: :class:`frontend.Traced` result for ``build``.
+        derivation: Derivation corresponding to ``traced.graph``.
+        rules: Rendered rules to apply and measure.
+        optimizer: Descriptor executed during update measurements.
+        ratios: At least three ratios for each traced axis.
+        base_lr: O(1) learning-rate constant used in coordinate checks.
+        base_eps: O(1) optimizer damping constant.
+        seeds: Independent measurements per ratio.
+        steps: Optimizer steps before cumulative-delta measurement.
+        device: Torch device; ``"cpu"`` is supported without optional accelerators.
+        gradient_scale: Gradient-correlation assumption used for comparison.
+
+    Returns:
+        Mapping from each width/depth axis to its list of :class:`Check` records.
+
+    Assumptions:
+        ``build``, ``example``, ``derivation``, and ``rules`` describe the same trace.
+        Any mismatch or unsupported measurement is reported rather than skipped.
 
     Three or more sizes are measured independently along every traced width axis and, when the trace found repeated
     stacks, every depth axis. Inputs are supplied solely by ``example(model)`` and the same probe batch is used

@@ -303,6 +303,12 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
 
     Parameters with requires_grad=False are frozen; ``pretrained`` (True, or the optimizer they were trained with)
     declares them frozen after training (`Graph.freeze`), e.g. a LoRA base loaded from a checkpoint.
+
+    Returns:
+        A :class:`Traced` bridge containing the structural graph, base sizes, and
+        methods that apply rendered rules. The trace assumes the two builds differ
+        only along the declared axes; unsupported or inconsistent operations raise
+        :class:`FrontendError` rather than being skipped.
     """
     if axes is None:
         axes = {"width": tuple(widths)}

@@ -180,8 +180,25 @@ def generate(traced, model: nn.Module, rules: Mapping[str, Rule], width: float |
     modules. ``base_weight_decay``: also give each group a weight decay, the base value times the rule's
     (`Rule.weight_decay`; PyTorch-coupled, as torch.optim.AdamW uses it).
 
-    Raises ValueError for rules of an optimizer a torch optimizer's param groups cannot express: any trainable
-    parameter whose rule is not a ``plain_step`` (a sphere or a matrix transform)."""
+    Args:
+        traced: :class:`frontend.Traced` bridge for ``model``.
+        model: Module built at the requested width and depths.
+        rules: Rendered rules corresponding to ``traced.graph``.
+        width: Target width, or values for all width-like axes.
+        base_lr: User-chosen O(1) learning-rate constant.
+        base_eps: Optional O(1) optimizer damping constant.
+        depths: Optional target block counts keyed by depth axis.
+        factors: Derived free and marker multipliers.
+        base_weight_decay: Optional O(1) coupled-decay constant.
+
+    Returns:
+        A :class:`Generated` standalone source artifact.
+
+    Assumptions:
+        The model matches the trace and the rules; generated optimizer groups express
+        only plain entrywise steps. A sphere or matrix transform raises ``ValueError``
+        rather than being approximated or skipped.
+    """
     unsupported = [name for name, rule in rules.items() if rule.lr is not None and not rule.plain_step]
     if unsupported:
         raise ValueError(f"codegen supports only plain per-group lr/eps/weight_decay optimizers, but {unsupported} "

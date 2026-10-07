@@ -10,14 +10,23 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from scipy.sparse import csr_matrix
 
 import highspy
 import numpy as np
-from scipy import sparse
 
 from .solve import _run
 
 Row = tuple[dict[int, Fraction], Fraction]       # form . x <= bound
+
+
+def _sparse():
+    from scipy import sparse
+
+    return sparse
 
 
 @dataclass
@@ -42,7 +51,8 @@ class Polyhedron:
         self._upper = np.array([float(bound) for _, bound in self.rows])
 
     @staticmethod
-    def _csr(rows: Sequence[Row], n: int) -> sparse.csr_matrix:
+    def _csr(rows: Sequence[Row], n: int) -> csr_matrix:
+        sparse = _sparse()
         indptr, indices, data = [0], [], []
         for form, _ in rows:
             for i, c in form.items():
@@ -57,6 +67,8 @@ class Polyhedron:
         n = self.n
         matrix, upper = self._matrix, self._upper
         if extra:
+            sparse = _sparse()
+
             matrix = sparse.vstack([matrix, self._csr(extra, n)], format="csr")
             upper = np.concatenate([upper, [float(bound) for _, bound in extra]])
         inf = highspy.kHighsInf

@@ -53,7 +53,6 @@ import math
 from fractions import Fraction
 
 import numpy as np
-from scipy.optimize import brentq
 
 from .assumptions import Stated
 
@@ -137,6 +136,8 @@ def sample_overlaps(lam: np.ndarray, weights: np.ndarray, points: int | None = N
         def deficit(u):
             y = math.exp(u)
             return float(np.sum(y * lam / (1 + y * lam))) - count
+        from scipy.optimize import brentq
+
         y = math.exp(brentq(deficit, -60, 60, xtol=1e-13))
         energy = float(np.sum(lam / (1 + y * lam)))
         total, squares = total + energy, squares + energy ** 2 / (n - count)

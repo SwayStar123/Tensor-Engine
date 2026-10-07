@@ -1,9 +1,48 @@
-"""Tensor Engine: derive hyperparameter scaling rules from a network's structure."""
-from .exponents import Envelope, Mono
-from .graph import Graph
-from .calculus import ADAM, LION, MUON, SGD, Sphere
-from .parameterize import MultiplierFree, UnitInit, format_table, parameterize
+"""Tensor Engine's supported library interface.
+
+Only names in :data:`__all__` are public and covered by compatibility promises.
+Other modules (tensor_engine.solve and so on) are importable by path for the repository's
+tests, tools and experiments, but are private by convention.  Torch-backed public
+entry points are loaded on first access so importing :mod:`tensor_engine` stays light.
+"""
+from importlib import import_module
+
 from .assumptions import Assumptions, Beta, Coherence, GradientScale, Propagation, Structure
-from .sde import TrainingScale
-from .solve import Derivation, DerivationError, derive, derive_for, evaluate
+from .graph import Graph
+from .calculus import (ADAFACTOR, ADAM, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Assignment, Chain,
+                       DecayRadius, Elementwise, Grafted, Identity, Kronecker, Manifold, Optimizer, Orthogonal, Rotated,
+                       Sphere, Transform)
+from .geometry import DEEPSEEK_V41, HYPERP, MOONLIGHT, NGPT, PRESETS, SYNTHESIS, Geometry
+from .parameterize import Gauge, MultiplierFree, UnitInit, format_table, parameterize
 from .rules_data import LoadedRules, export_rules, load_rules
+from .exponents import Envelope, Mono
+from .sde import TrainingScale
+from .solve import Derivation, DerivationError, derive, derive_for
+
+__all__ = [
+    "derive", "derive_for", "parameterize", "format_table",
+    "Optimizer", "Chain", "Assignment", "Sphere", "Transform", "Identity", "Elementwise",
+    "Orthogonal", "Kronecker", "Rotated", "Grafted", "Manifold", "DecayRadius",
+    "Gauge", "MultiplierFree", "UnitInit", "TrainingScale",
+    "SGD", "ADAM", "LION", "ADAFACTOR", "MUON", "SHAMPOO", "SHAMPOO2", "SOAP",
+    "Geometry", "PRESETS", "HYPERP", "NGPT", "SYNTHESIS", "MOONLIGHT", "DEEPSEEK_V41",
+    "Assumptions", "Beta", "Coherence", "GradientScale", "Propagation", "Structure",
+    "Derivation", "DerivationError", "LoadedRules", "Envelope", "Mono",
+    "Graph", "export_rules", "load_rules",
+    "trace", "Traced", "codegen", "validate",
+]
+
+_LAZY = {"trace": ("frontend", "trace"), "Traced": ("frontend", "Traced")}
+
+
+def __getattr__(name):
+    """Load optional torch-facing public modules and names on first access."""
+    if name in ("codegen", "validate"):
+        value = import_module(f".{name}", __name__)
+    elif name in _LAZY:
+        module, attribute = _LAZY[name]
+        value = getattr(import_module(f".{module}", __name__), attribute)
+    else:
+        raise AttributeError(name)
+    globals()[name] = value
+    return value

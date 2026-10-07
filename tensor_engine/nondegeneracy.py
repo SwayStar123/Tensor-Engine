@@ -32,7 +32,6 @@ from fractions import Fraction
 from unittest import mock
 
 import numpy as np
-from scipy.optimize import linprog
 
 from . import primitives, rules, solve
 from .activations import at_zero as activation_at_zero  # noqa: F401  (tests read it here)
@@ -445,6 +444,8 @@ def _preferred_dual(cert: sc.Certificate, fixed: dict[int, Fraction], target: in
     b_eq = np.zeros(len(free))
     b_eq[col[target]] = 1.0
     c = np.array([float(x) for x in cost])
+    from scipy.optimize import linprog
+
     first = linprog(c, A_eq=a_eq, b_eq=b_eq, bounds=[(0, None)] * len(rows), method="highs")
     if first.status != 0:
         return None

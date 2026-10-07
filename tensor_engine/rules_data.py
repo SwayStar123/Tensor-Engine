@@ -64,7 +64,19 @@ def _axes(value: Mono | Envelope | None) -> set[str]:
 
 def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *,
                  base_sizes: Mapping[str, int | float]) -> dict:
-    """Export rules as JSON values, retaining only quantities derived by the engine.
+    """Export derived rules as a versioned JSON-safe coefficient document.
+
+    Args:
+        derivation: Source derivation, including its stated assumptions.
+        rules: Rendered rules for the same derivation.
+        base_sizes: Reference value for every axis used by a coefficient.
+
+    Returns:
+        A mapping containing schema version, bases, assumptions, and exact coefficients.
+
+    Assumptions:
+        ``rules`` must correspond to ``derivation``. The caller records the optimizer
+        and gauge alongside the result; they cannot be inferred from exponents.
 
     O(1) base constants are deliberately absent: they are user inputs and are always
     undetermined by construction. The exponents are those of the optimizer and gauge the rules
@@ -97,7 +109,15 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *,
 
 
 def load_rules(data: Mapping) -> LoadedRules:
-    """Load the rules and reference sizes produced by :func:`export_rules`."""
+    """Load a versioned coefficient document produced by :func:`export_rules`.
+
+    Args:
+        data: JSON-decoded mapping in the current schema.
+
+    Returns:
+        Rules and their reference axis sizes. The caller must retain the optimizer,
+        gauge, and exported assumptions because the schema deliberately does not infer them.
+    """
     if data.get("schema_version") != SCHEMA_VERSION:
         raise ValueError(f"unsupported rules schema version {data.get('schema_version')!r}")
     result = {}

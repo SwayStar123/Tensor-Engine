@@ -6,6 +6,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.10.5 Library hygiene (except release; 2026-10-07).** The package declares its supported surface in
+  `tensor_engine.__all__` while preserving private repository imports. Torch-facing entry points and SciPy optimizer /
+  sparse helpers load only when used. On this machine (Python 3.14), median import-only time over five fresh
+  subprocess runs per revision fell from 0.957 s on master to 0.348 s on this branch, and a subprocess regression test proves `scipy.optimize` is absent. The README now leads with an executable
+  CPU workflow from tracing through export, application, module conformance, and small-proxy transfer; public functions
+  document inputs, outputs, and assumptions. The PyPI release remains open in P0.10.5.
+
 - **P0.10.4 Rules as data (2026-10-07).** `export_rules` emits a versioned, JSON-safe coefficient document with
   exact rational monomials and min/max envelopes, required axis base sizes, explicit exponent / zero-init /
   not-applicable states, and the derivation's stated assumptions once at the root. O(1) base constants are user data

@@ -26,21 +26,61 @@ The end goal is **learning-rate-free training**. Once the engine fixes every *re
 parameter-free method only has to estimate one width-independent O(1) quantity, instead of one global scale
 for tensors whose natural scales differ by powers of the width.
 
-## Example
+## Library workflow
+
+The primary path is **trace → inspect/export coefficients → apply them → validate → transfer**. The engine derives
+relative scaling laws; tune the remaining O(1) base constants on a small model, then reuse those constants at scale.
+
+Only names in `tensor_engine.__all__` are public API.
+
+### 1. Trace a model and derive coefficients
 
 ```python
-from tensor_engine import Graph, derive, parameterize, ADAM, format_table
+import json
+import torch
+from torch import nn
+from tensor_engine import ADAM, derive, export_rules, format_table, parameterize, trace
 
-g = Graph()
-d_in, n, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("out")
-h = g.act(g.linear(g.input("x", d_in), n, "W_in"), "relu")
-h = g.act(g.linear(h, n, "W_h"), "relu")
-g.loss(g.linear(h, d_out, "W_out"))
+class MLP(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc1 = nn.Linear(8, width)
+        self.fc2 = nn.Linear(width, width)
+        self.head = nn.Linear(width, 2)
 
-print(format_table(parameterize(derive(g), ADAM)))
+    def forward(self, x):
+        return self.head(torch.tanh(self.fc2(torch.tanh(self.fc1(x)))))
+
+example = lambda model: (torch.randn(2, 8),)
+traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"})
+derivation = derive(traced.graph)
+rules = parameterize(derivation, ADAM)
+print(format_table(rules))
+rule_document = export_rules(derivation, rules, base_sizes=traced.bases)
+json.dumps(rule_document)  # versioned, JSON-safe coefficients for another trainer
 ```
 
+Every coefficient is an exact rational monomial or min/max envelope, zero initialization, or not applicable.
+The document contains the derivation's stated assumptions once at its root. It intentionally omits O(1) constants
+such as the base learning rate: theory does not determine them. Record the optimizer and gauge beside the document.
+`load_rules` reconstructs the rules and their reference sizes.
+
+For a hand-built IR, the same path starts with a `Graph`:
+
+```python
+from tensor_engine import ADAM, Graph, derive, format_table, parameterize
+
+graph = Graph()
+d_in, width, d_out = graph.dim("in"), graph.dim("hidden", width=1), graph.dim("out")
+hidden = graph.act(graph.linear(graph.input("x", d_in), width, "W_in"), "relu")
+hidden = graph.act(graph.linear(hidden, width, "W_h"), "relu")
+graph.loss(graph.linear(hidden, d_out, "W_out"))
+print(format_table(parameterize(derive(graph), ADAM)))
 ```
+
+For this three-layer graph the table is:
+
+```text
 param  shape            multiplier  init std  lr    eps   wd  1-beta
 -----  ---------------  ----------  --------  ----  ----  --  ------
 W_in   hidden x in      1           1         1     n^-1  1   1
@@ -48,73 +88,72 @@ W_h    hidden x hidden  1           n^(-1/2)  n^-1  n^-1  n   1
 W_out  out x hidden     1           n^-1      n^-1  1     n   1
 ```
 
-This is μP for Adam, derived rather than looked up, including where ε must sit. Swap `ADAM` for `MUON`,
-`SGD` or `LION` (all exported by `tensor_engine`), or for any other optimizer of `tensor_engine.calculus`
-(`SOAP`, `SHAMPOO`, `ADAFACTOR`, …), and the table changes the way the theory says it should.
+This is μP for Adam, derived rather than looked up, including where ε must sit.
 
-`evaluate(graph, scales)` audits a hand-written parameterization, such as a paper's table, against the same
-stability and maximal-update checks.
+Swap ADAM for MUON, SGD or LION to change the update geometry, or SOAP, SHAMPOO, ADAFACTOR
+for preconditioning, and the table changes the way the theory says it should.
 
-### On a PyTorch model
-
-The frontend builds the module at two widths, traces both with `torch.fx`, and reads off which axes grow:
+### 2. Apply and validate the rules
 
 ```python
-import torch
-from torch import nn
-from tensor_engine import ADAM, derive, parameterize
-from tensor_engine.frontend import trace
+from tensor_engine import validate
 
-class MLP(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.fc1, self.fc2, self.head = nn.Linear(32, width), nn.Linear(width, width), nn.Linear(width, 10)
-
-    def forward(self, x):
-        return self.head(torch.relu(self.fc2(torch.relu(self.fc1(x)))))
-
-traced = trace(MLP, lambda m: (torch.randn(4, 32),), widths=(32, 64), layouts={"x": "BF"})
-rules = parameterize(derive(traced.graph), ADAM)
-
-model = MLP(1024)
-traced.init_(model, rules, width=1024)                                   # engine-scaled init
-groups = traced.param_groups(model, rules, 1024, base_lr=3e-3, base_eps=1e-8)
-traced.apply_multipliers(model, rules, width=1024)                        # gauge multipliers in every forward use
-opt = torch.optim.AdamW(groups)
+model = MLP(16)
+traced.init_(model, rules, width=16)
+groups = traced.param_groups(model, rules, 16, base_lr=3e-3, base_eps=1e-8)
+traced.apply_multipliers(model, rules, width=16, factors=derivation.factors)
+optimizer = torch.optim.AdamW(groups)
+checks = validate.module_conformance(
+    MLP, example, traced, derivation, rules, ADAM,
+    ratios=(1, 2, 4), seeds=1, device="cpu",
+)
+assert "width" in checks
 ```
-
-Rules can also be handed to a trainer that does not use the PyTorch bridge, as versioned plain data:
-
-```python
-import json
-from tensor_engine import export_rules, load_rules
-
-d = derive(traced.graph)
-rules = parameterize(d, ADAM)
-text = json.dumps(export_rules(d, rules, base_sizes=traced.bases))
-loaded = load_rules(json.loads(text))          # loaded.rules == rules, loaded.base_sizes == traced.bases
-```
-
-Every coefficient is explicitly an exponent expression (an exact rational monomial or a min/max envelope), zero
-initialization, or not applicable. The exponents are for the optimizer and gauge given to `parameterize`, which the
-document does not name: record them alongside. O(1) base constants such as the base learning rate are user inputs,
-always undetermined by the theory, so they are not part of the schema. The stated assumptions on which the derivation
-rests occur once at the root.
 
 `init_`, `param_groups`, and `apply_multipliers` may be called in any order, but multipliers may be applied only
-once. PyTorch parametrization renames state-dict keys (for example, `fc.weight` becomes
-`fc.parametrizations.weight.original`), so save and load checkpoints with the model in the same parametrization
-state. A pretrained checkpoint parameter cannot receive a non-unit gauge multiplier: checkpoint tensors already
-store effective values in their own gauge.
+once. PyTorch parametrization changes state-dict keys (for example, `fc.weight` becomes
+`fc.parametrizations.weight.original`), so save and load checkpoints in the same parametrization state. A pretrained
+checkpoint parameter cannot receive a non-unit gauge multiplier. Unsupported operations and parameter applications
+fail explicitly with the operation or parameter name; there are no silent skips.
 
-- **Transformers, ViTs, ResNets, U-Nets and LoRA** trace the same way.
-- **Depth axes:** pass `axes={"width": (32, 64), "depth": (1, 2)}` and the frontend finds the repeated
-  residual stacks.
-- **Unsupported ops:** anything the frontend can't map raises an error naming the op.
-- **Frozen parameters:** `requires_grad=False` marks a parameter frozen. `pretrained=...` declares a frozen
-  base that was trained first, such as a LoRA checkpoint.
-- **Codegen:** `tensor_engine.codegen.generate(traced, model, rules, ...)` writes the same init, derived
-  multipliers and param groups as a standalone Python file that imports only torch.
+`tensor_engine.codegen.generate(traced, model, rules, ...)` emits the same initialization, multipliers, and parameter
+groups as standalone Python importing only torch. `validate.conformance` performs the corresponding checks on a
+hand-built `Graph` and `GraphModel`.
+
+### 3. Tune small, then transfer
+
+```python
+torch.manual_seed(0)
+train_x, train_y = torch.randn(8, 8), torch.randn(8, 2)
+
+def fit(width, base_lr):
+    candidate = MLP(width)
+    traced.init_(candidate, rules, width)
+    groups = traced.param_groups(candidate, rules, width, base_lr=base_lr, base_eps=1e-8)
+    traced.apply_multipliers(candidate, rules, width, factors=derivation.factors)
+    candidate_optimizer = torch.optim.AdamW(groups)
+    for _ in range(3):
+        candidate_optimizer.zero_grad()
+        loss = (candidate(train_x) - train_y).square().mean()
+        loss.backward()
+        candidate_optimizer.step()
+    return float(loss.detach()), candidate
+
+# Tune only O(1) constants on the proxy.
+base_lrs = (1e-3, 3e-3)
+selected_base_lr = min(base_lrs, key=lambda lr: fit(8, lr)[0])
+# Reuse that constant; the engine changes every width-dependent coefficient.
+target_loss, target = fit(16, selected_base_lr)
+assert target_loss >= 0
+```
+
+The search objective and data belong to the user; training runs never feed the derivation. The width-dependent
+coefficients transfer automatically. Batch and duration transfer are less strongly validated than width transfer and
+should be checked for the target workload.
+
+Transformers, ViTs, ResNets, U-Nets, and LoRA use this same interface when composed of supported primitives. Pass
+`axes={"width": (32, 64), "depth": (1, 2)}` for multiple axes; repeated residual stacks are discovered structurally.
+Frozen parameters use `requires_grad=False`; `pretrained=...` declares a frozen base trained previously.
 
 ### Geometry and lr-free training
 
