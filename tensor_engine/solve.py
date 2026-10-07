@@ -67,6 +67,8 @@ from .assumptions import DESIDERATA, STATED_DESIDERATA, Beta, Coherence, Gradien
 from .errors import DerivationError
 from .exponents import ONE, Affine, Envelope, Mono, Var, mono_max
 from .graph import Graph, Op, Param, Tensor, along_scale
+from .lp import Certificate as SolveCertificate
+from .lp import exact_dual, rational_point, verify as verify_certificate
 from .param_geometry import ParamGeometry, param_geometry
 from .rules import Assumptions, Channel, ParamScales
 
@@ -161,6 +163,8 @@ class Derivation(DesiderataReport):
     desiderata_builder: Callable[[], tuple] | None = field(default=None, repr=False, compare=False)
     desiderata_built: tuple[Desideratum, ...] | None = field(default=None, repr=False, compare=False)
     uniqueness_report: object = field(default=None, repr=False, compare=False)
+    certificates: tuple[SolveCertificate, ...] = field(default=(), repr=False, compare=False)
+    certification: tuple[str, ...] = ()
 
     def trained(self, name: str) -> Mono:
         """A tensor's scale in training: its init scale or its change per step, whichever is larger."""
@@ -482,6 +486,7 @@ def _upstream_params(tensors: list[Tensor], within: set[int] | None = None) -> s
 
 
 _solve_memo: ContextVar[dict | None] = ContextVar("_solve_memo", default=None)
+_solve_certificates: ContextVar[list[SolveCertificate] | None] = ContextVar("_solve_certificates", default=None)
 
 
 def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[str, Fraction],
@@ -497,9 +502,24 @@ def _solve_axis(rows, variables: list[Var], order: list[Var], axis: str | dict[s
     `derive`, nothing is remembered.
     """
     def run() -> dict[Var, Fraction]:
+        certificates = _solve_certificates.get()
+        before = len(certificates) if certificates is not None else 0
         if desiderata:
-            return _enforce(rows, variables, order, axis, pinned, desiderata)
-        return _lexicographic_max(rows, variables, order, axis, pinned)
+            result = _enforce(rows, variables, order, axis, pinned, desiderata)
+        else:
+            result = _lexicographic_max(rows, variables, order, axis, pinned)
+        if certificates is not None:
+            report = [f"{item.family}: {item.why}" for item in desiderata]
+            emitted = certificates[before:]
+            for certificate in emitted:
+                certificate.desiderata = report
+            expected = {index: result[var] for index, var in enumerate(variables) if var in result and var in order}
+            if expected and not any(all(certificate.point[i] == value for i, value in expected.items())
+                                    for certificate in emitted):
+                wrong = next((variables[i] for i, value in expected.items()
+                              if not any(certificate.point[i] == value for certificate in emitted)), order[0])
+                raise DerivationError(f"[{axis}] certificate stage {wrong}: solver result differs from certified primal")
+        return result
 
     memo = _solve_memo.get()
     if memo is None:
@@ -524,6 +544,8 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
 
     weights = {axis: Fraction(1)} if isinstance(axis, str) else axis
     index = {v: i for i, v in enumerate(variables)}
+    exact_rows = [({index[v]: Fraction(c) for v, c in expr.coeffs},
+                   -sum(w * expr.const.get(a) for a, w in weights.items())) for expr, _ in rows]
     columns = [{index[v]: float(c) for v, c in expr.coeffs} for expr, _ in rows]
     A = sparse.csc_matrix(sparse.csr_matrix(([x for row in columns for x in row.values()],
                                              [j for row in columns for j in row],
@@ -547,6 +569,9 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
     model.passModel(lp)
 
     solution = dict(pinned)
+    certifying = _solve_certificates.get() is not None
+    fixed_indices = {index[v]: value for v, value in pinned.items() if v in index}
+    steps = []
     previous = None
     for v in order:
         if v in pinned:
@@ -564,9 +589,36 @@ def _lexicographic_max(rows, variables: list[Var], order: list[Var], axis: str |
             raise Infeasible(f"no stable parameterization exists: {model.modelStatusToString(status)}", axis=axis)
         value = Fraction(float(model.getSolution().col_value[i])).limit_denominator(1000)
         solution[v] = value
+        if certifying:
+            try:
+                dual = exact_dual(exact_rows, len(variables), set(fixed_indices), i,
+                                  np.maximum(-np.array(model.getSolution().row_dual), 0.0))
+            except ValueError as error:
+                raise DerivationError(f"[{axis}] certificate stage {v}: {error}") from error
+            steps.append((i, dual))
+        fixed_indices[i] = value
         if point is not None:
             point[:] = list(model.getSolution().col_value)
         model.changeColBounds(i, float(value), float(value))
+    certificates = _solve_certificates.get()
+    if certificates is not None:
+        try:
+            primal = rational_point(exact_rows, fixed_indices, model.getSolution().col_value)
+        except ValueError as error:
+            raise DerivationError(f"[{axis}] certificate primal: {error}") from error
+        certificate = SolveCertificate(
+            label=str(axis),
+            names=[f"{v.kind}[{v.owner}]" for v in variables],
+            whys=[str(why) for _, why in rows],
+            rows=exact_rows,
+            pins=[index[v] for v in pinned if v in index],
+            point=primal,
+            steps=steps,
+        )
+        problems = verify_certificate(certificate)
+        if problems:
+            raise DerivationError(f"[{axis}] invalid solve certificate: {'; '.join(problems)}")
+        certificates.append(certificate)
     return solution
 
 
@@ -667,9 +719,19 @@ def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
     parameter (`Graph.freeze(pretrained=...)`) takes its init from its pretraining derivation unless given here.
     """
     token = _solve_memo.set({})
+    certificate_token = _solve_certificates.set([])
     try:
-        return _derive(graph, assumptions, init_independent_of, init)
+        derivation = _derive(graph, assumptions, init_independent_of, init)
+        derivation.certificates = tuple(_solve_certificates.get() or ())
+        derivation.certification = (
+            "Every lexicographic LP stage, including desiderata branches and coupling rays, has an exact rational "
+            "primal/dual certificate.",
+            "Desiderata are certified branch-by-branch by their LP rows and reported by Derivation.unmet().",
+            "Envelopes are algebraic summaries of the certified coupling-ray optima; no non-LP optimizer is used.",
+        )
+        return derivation
     finally:
+        _solve_certificates.reset(certificate_token)
         _solve_memo.reset(token)
 
 

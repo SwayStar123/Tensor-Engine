@@ -308,12 +308,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
       dumped graph that exercises it (the differential test will then fail), then add the term to the model
       (`ParamScales.mu = none && grown.isSome && sigma.isSome` adds `delta` of `⟨none, grown, none⟩` with no input change),
       restate the three theorems with the extra hypothesis, and add a pretrained-head graph to the differential set.
-   6. **A certificate for every derivation** (2026-10-06). The LP certificates cover 11 fixed derivations; a user's
-      `derive()` on a new graph produces nothing checkable, so the solver (`solve.py`: lexicographic LP, desiderata,
-      couplings, envelopes) is trusted per call. Have every solve emit its certificate (primal exponents, the duals
-      of each lexicographic stage, the desiderata report) and check it in exact rationals before returning, so a
-      wrong solve raises instead of rendering. The Lean checker verifies the same certificate format on the
-      certified corpus, so the runtime checker and the Lean one cannot drift apart.
+   6. **A certificate for every derivation: done.** See `docs/done.md`; no remainder.
 9. **Maintenance pass: deferred items** (the pass itself is done, 2026-10-04: `docs/done.md`). Each item says why it
    was not done.
    - Waits for cloud T13 / T14 (they own those files):

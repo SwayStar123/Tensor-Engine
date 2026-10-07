@@ -7,6 +7,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 ## Maintenance
 
 - **P0.11.4 Router rule (2026-10-07).** Added fixed/growing-expert derivation tests and paper references; see findings 2026-10-07. MSSP Regime III remains open.
+- **P0.8.6 A certificate for every derivation (2026-10-07).** Every lexicographic LP emits the established
+  solver-certificate shape: exact rational primal exponents and one exact nonnegative dual per objective stage.
+  `derive()` checks every constraint row, dual feasibility and exact primal/dual equality before returning, including
+  LPs used by desiderata case splits and sampled coupling rays; a mismatch names its axis, stage or row and raises
+  `DerivationError`. `Derivation.certificates` exposes the checked data and `Derivation.certification` states the
+  coverage explicitly: envelopes summarize certified ray optima and no non-LP optimizer is hidden. A mutation test
+  corrupts a returned exponent and proves that rendering is refused. The existing generated Lean corpus is unchanged.
+  On this machine, isolated before/after `derive()` wall times were 0.214/0.232 s for the codegen MLP, 1.745/2.101 s
+  for HDiT, and 13.382/15.423 s for the DeepSeek-V4 frontier replica (+8%, +20%, and +15%).
 
 - **P0.10.5 Library hygiene (except release; 2026-10-07).** The package declares its supported surface in
   `tensor_engine.__all__` while preserving private repository imports. Torch-facing entry points and SciPy optimizer /
