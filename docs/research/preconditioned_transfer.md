@@ -12,7 +12,7 @@ algebraic equation: choose η (and ε) so that Q(G)x' = Θ(1), with G = δxᵀ r
 xᵀx' = Θ(d_in). Empirically μP improves transfer for all optimizers but can show finite-width drift (high stable
 rank of preconditioned updates late in training; SOAP's dense eigenbasis updates); blocking and explicit spectral
 normalization fix this. For compute-optimal runs, independent WD should scale as 1/width. With μP + 1/width WD,
-Muon and Shampoo give consistent 1.4× / 1.3× speedups over AdamW from 190M to 1.4B; with SP the speedup vanishes.
+The TeX reports near-1.4× speedups over AdamW for all three optimizers from 190M to 1.4B (`docs/papers/precond_transfer.md:243`); with SP the speedup vanishes.
 
 ## Setup / notation
 - MLP: h_ℓ = W_ℓ x_{ℓ−1}, x_ℓ = φ(h_ℓ), f = w_Lᵀ x_{L−1}; W_ℓ ∈ R^{d_out × d_in}. d = width.

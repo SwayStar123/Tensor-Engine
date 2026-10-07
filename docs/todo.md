@@ -476,10 +476,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        no `docs/papers/` reference, including `tensor_engine/claims/update_norms.py`,
        `tensor_engine/update_norms.py` and `tensor_engine/torch_precond.py`. Unavailable McCandlish, DeepSeek-V4
        and V4.1-Flash sources are labelled unchecked; these paths remain in the outstanding audit scope.
-    3. **Gain learning rate.** Lingle (`docs/papers/mup_lr_empirical.md` 9b) finds a width-independent RMSNorm gain
-       lr does not transfer; `tests/references.py:57-59` and CompleteP's table record it width-independent, and
-       Lingle's ε = 1e-9 is inactive, so ε does not explain it. Settle it in theory (what the gain's update does to
-       the output at growing width), then a transfer sweep on the gain lr alone.
+    3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
+       initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
     4. **Router rule follow-up.** The graph-derived fixed- and growing-expert rules and paper comparisons are done
        (`docs/done.md`, findings 2026-10-07). Open: resolve MSSP Regime III's SGD LR and Adam ε disagreements; its
        jointly growing $M,K,N,N_e$ regime is not the test's $M,N,N_e$ growing with fixed top-k, so first represent

@@ -6,6 +6,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.11.3 Gain learning-rate theory (2026-10-07).** Independent-cotangent first-step gain theory and a robust
+  shipped-path exponent check added; see findings 2026-10-07. Initialization-dependent losses, trained-weight theory,
+  and transfer remain open.
+
 - **P0.11.1 Reverse-audit fix-up (2026-10-07).** Labelled unavailable McCandlish and DeepSeek-V4.1-Flash sources
   unchecked and made the nGPT row-sphere and normalized-stream wording consistently an engine interpretation.
 
