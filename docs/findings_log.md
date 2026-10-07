@@ -4,6 +4,16 @@ The full dated entries, newest first; kept verbatim. The summary of current beli
 [`findings.md`](findings.md). Add new entries at the top.
 
 
+## 2026-10-07 — Depthwise convolution is vector-like along channel width
+
+**Finding.** A grouped convolution is a stack of independent maps. Each output channel contracts only
+`in_channels / groups` input channels and the fixed kernel area, rather than all input channels. Therefore a
+depthwise convolution whose channel count grows has fixed fan-in and fixed fan-out per group. Its weight is
+vector-like along the width axis: the engine predicts width-independent initialization and Adam learning-rate
+exponents for that parameter. This differs from a dense convolution between growing channel dimensions, whose
+fan-in and fan-out both grow. The result follows from the primitive's block-diagonal contraction, not from a
+MobileNet or layer-role special case; the frontend test checks the fixed fan-in and derived initialization.
+
 ## 2026-10-07 — Pure-noise walk predictions are functions of shape, not cache history
 
 **Finding.** Confirmed that pure-noise walks are bitwise invariant under shape order and intervening map refinement.

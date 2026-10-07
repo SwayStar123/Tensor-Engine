@@ -213,6 +213,13 @@ theorem act_sigmoid_forward_identity_holds : act_sigmoid_forward_identity := by
     have h1 := Real.sigmoid_le_one (x i)
     nlinarith
 
+theorem act_hardsigmoid_forward_identity_holds : act_hardsigmoid_forward_identity := by
+  norm_num
+
+theorem act_hardsigmoid_forward_scaling_holds : act_hardsigmoid_forward_scaling := by
+  intro N hN
+  simp
+
 /-! ### ReLU -/
 
 theorem integral_sq_gaussianReal_zero (v : NNReal) : ∫ z, z ^ 2 ∂(gaussianReal 0 v) = v := by

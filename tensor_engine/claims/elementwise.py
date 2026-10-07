@@ -128,6 +128,21 @@ ACT_SIGMOID_FORWARD = Claim(
 """,
 )
 
+ACT_HARDSIGMOID_FORWARD = Claim(
+    name="act_hardsigmoid_forward",
+    used_by="rules.forward (act, hardsigmoid: a nonzero bounded output has exponent zero)",
+    statement=("Hard-sigmoid is clamp(x / 6 + 1/2, 0, 1). For an input that shrinks to zero its output tends "
+               "to 1/2, rather than shrinking with the input, so its forward exponent is zero. The scaling "
+               "identity records that exponent reading."),
+    terms=((),),
+    lean_identity="""
+(0 : ℝ) ≤ 1 / 2 ∧ (1 / 2 : ℝ) ≤ 1
+""",
+    lean_scaling="""
+∀ (N : ℝ), 0 < N → (N ^ (0 : ℝ)) ^ 2 = 1
+""",
+)
+
 ACT_BACKWARD_ADJOINT = Claim(
     name="act_backward_adjoint",
     used_by="rules.backward (act: the executed backward maps are the vector-Jacobian products of the activations)",
@@ -902,7 +917,8 @@ EXPAND_FORWARD = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
+    ACT_GELU_EXACT, ACT_RELU_FORWARD, ACT_BOUNDED_FORWARD, ACT_SIGMOID_FORWARD, ACT_HARDSIGMOID_FORWARD,
+    ACT_GAUSSIAN_MOMENTS, ACT_LIPSCHITZ,
     ACT_BACKWARD_ADJOINT, ACT_BACKWARD,
     MUL_FORWARD, MUL_BACKWARD_ADJOINT, MUL_BACKWARD, MUL_DELTA,
     ADD_FORWARD, ADD_BOUND, ADD_BACKWARD,

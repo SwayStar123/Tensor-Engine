@@ -51,6 +51,10 @@ def ACT_GELU_EXACT : Claim :=
 def ACT_GELU_LOWER : Claim :=
   { name := "act_gelu_lower", terms := [[("x", (1 : Rat))]], constants := [("lower_coef", (1 / 4 : Rat)), ("upper_coef", (1 / 2 : Rat))] }
 
+/-- `act_hardsigmoid_forward` -/
+def ACT_HARDSIGMOID_FORWARD : Claim :=
+  { name := "act_hardsigmoid_forward", terms := [[]], constants := [] }
+
 /-- `act_kernel_pos` -/
 def ACT_KERNEL_POS : Claim :=
   { name := "act_kernel_pos", terms := [], constants := [] }
@@ -2040,6 +2044,6 @@ def ZERO_GRADIENT_FIXED_POINT : Claim :=
   { name := "zero_gradient_fixed_point", terms := [], constants := [] }
 
 /-- `graph.BOUNDED_INPUT`: the activations that need an O(1) input. -/
-def BOUNDED_INPUT : List String := ["bounded_decay", "gelu", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]
+def BOUNDED_INPUT : List String := ["bounded_decay", "gelu", "hardsigmoid", "hardswish", "relu6", "sigmoid", "silu", "sin", "softplus", "sqrt_softplus", "tanh"]
 
 end TensorEngine.Rules.Claims

@@ -69,6 +69,18 @@ def _softplus(x):
     return np.logaddexp(0.0, x)
 
 
+def _relu6(x):
+    return np.minimum(np.maximum(x, 0.0), 6.0)
+
+
+def _hardsigmoid(x):
+    return np.minimum(np.maximum(x / 6.0 + 0.5, 0.0), 1.0)
+
+
+def _hardswish(x):
+    return x * _hardsigmoid(x)
+
+
 @dataclass(frozen=True)
 class Activation:
     scale: str
@@ -84,6 +96,7 @@ class Activation:
     second_moment_claim: str | None = None
     lipschitz_claim: str | None = None      # None: the shared ACT_LIPSCHITZ
     backward_claim: str | None = None       # None: the shared ACT_BACKWARD
+    breakpoints: tuple[float, ...] = ()      # non-smooth input locations, for Gaussian quadrature
 
 
 ACTIVATIONS: dict[str, Activation] = {
@@ -92,6 +105,15 @@ ACTIVATIONS: dict[str, Activation] = {
                        modules=("torch.nn.ReLU",), functions=("torch.nn.functional.relu", "torch.relu"),
                        methods=("relu",), forward_claim="ACT_RELU_FORWARD", flat_at_zero=True,
                        second_moment_claim="ACT_RELU_FORWARD"),
+    "relu6": Activation("bounded_input", "torch.nn.functional.relu6", _relu6,
+                        modules=("torch.nn.ReLU6",), functions=("torch.nn.functional.relu6",),
+                        forward_claim="ACT_BOUNDED_FORWARD", flat_at_zero=True, breakpoints=(0.0, 6.0)),
+    "hardsigmoid": Activation("bounded_input", "torch.nn.functional.hardsigmoid", _hardsigmoid,
+                              modules=("torch.nn.Hardsigmoid",), functions=("torch.nn.functional.hardsigmoid",),
+                              forward_claim="ACT_HARDSIGMOID_FORWARD", zero_at_zero=False, breakpoints=(-3.0, 3.0)),
+    "hardswish": Activation("bounded_input", "torch.nn.functional.hardswish", _hardswish,
+                            modules=("torch.nn.Hardswish",), functions=("torch.nn.functional.hardswish",),
+                            forward_claim="ACT_BOUNDED_FORWARD", breakpoints=(-3.0, 3.0)),
     "tanh": Activation("bounded_input", "torch.tanh", np.tanh, modules=("torch.nn.Tanh",),
                        functions=("torch.tanh", "torch.nn.functional.tanh"), methods=("tanh",), odd=True,
                        forward_claim="ACT_BOUNDED_FORWARD"),

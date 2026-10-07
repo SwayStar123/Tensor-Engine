@@ -168,6 +168,8 @@ Schedule-free on the sphere and `CurvatureFeedback` were superseded by the anyti
 
 ## Index of entries (newest first; full text in `findings_log.md`)
 
+- [Depthwise convolution is vector-like along channel width](findings_log.md#2026-10-07--depthwise-convolution-is-vector-like-along-channel-width)
+
 **2026-10-06**
 
 - [GPU validation: anytime level, frontier replicas, LoRA gap, larger GPT, noise scale](findings_log.md#2026-10-06--gpu-validation-anytime-level-frontier-replicas-lora-gap-larger-gpt-noise-scale)

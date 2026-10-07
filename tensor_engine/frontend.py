@@ -127,6 +127,7 @@ RANDOM_OPS = {torch.rand, torch.rand_like, torch.bernoulli, torch.randn, torch.r
 TOKEN_MIXING = ("{} (a learned map over positions, e.g. MLP-Mixer token mixing) needs a primitive the engine does "
                 "not have")
 POOL_MODULES = (nn.AdaptiveAvgPool2d, nn.AvgPool2d, nn.MaxPool2d, nn.AdaptiveMaxPool2d)
+POOL_FUNCTIONS = (F.avg_pool2d, F.max_pool2d, F.adaptive_avg_pool2d, F.adaptive_max_pool2d)
 
 
 class _Recorder(fx.Interpreter):
@@ -155,6 +156,7 @@ class Traced:
     base_sizes: dict[str, int] = field(default_factory=dict)   # dim name -> its size in the base build
     constant_parameter_maps: set[str] = field(default_factory=set)
     tensor_nodes: dict[str, str] = field(default_factory=dict)  # engine tensor -> base-build FX node
+    storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
 
     def engine_name(self, torch_name: str) -> str:
@@ -177,9 +179,17 @@ class Traced:
         """`torch_bridge.param_groups` for the traced module: one group per torch parameter, with its
         engine-scaled lr (and eps, and weight decay if ``base_weight_decay``); with an engine ``optimizer``
         descriptor (e.g. a `Sphere`), also how it is updated, for `torch_optim.EngineOptimizer`."""
-        groups = param_groups(dict(model.named_parameters()), rules, self.ratios(width, depths), base_lr, base_eps,
+        ratios = self.ratios(width, depths)
+        member_shapes = {}
+        params = dict(model.named_parameters())
+        for name, (members_dim, rows_dim) in self.storage_member_dims.items():
+            members = round(self.base_sizes[members_dim.name] * members_dim.size.value(ratios))
+            rows = round(self.base_sizes[rows_dim.name] * rows_dim.size.value(ratios))
+            member_shapes[name] = (members, rows)
+        groups = param_groups(params, rules, ratios, base_lr, base_eps,
                               optimizer=optimizer, graph=self.graph, engine_name=self.engine_name,
-                              transposed=self.transposed, base_weight_decay=base_weight_decay)
+                              transposed=self.transposed, base_weight_decay=base_weight_decay,
+                              member_shapes=member_shapes)
         for group in groups:
             group["name"] = original_parameter_name(group["name"])
         return groups
@@ -783,14 +793,21 @@ class _Builder:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
             return Value(y, x.axes[:-1] + [Axis("feat", out)])
         if isinstance(mod, nn.Conv2d):
-            if mod.groups != 1:
-                raise FrontendError(f"{path}: grouped convolutions are not supported")
             out = self.dim(*self.sizes(n, 1))
             k = int(math.prod(mod.kernel_size))
             kernel = self.dim(*([k] * len(self.records)))
             name = f"{path}.weight"
             self.record_param(name, mod.weight)
-            y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
+            if mod.groups == 1:
+                y = self.g.conv(x.tensor, out, kernel, name, zero_init=self.is_zero(name))
+            else:
+                groups = self.dim(*(m[n.target].groups for m in self.modules))
+                inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
+                out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
+                grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, name,
+                                              zero_init=self.is_zero(name))
+                self.traced.storage_member_dims[name] = (groups, out_per_group)
+                y = self.g.reshape(grouped, (out,), n.name + "_merge_groups")
             if mod.bias is not None:
                 y = self.param_bias(y, f"{path}.bias", mod.bias)
             axes = [x.axes[0], Axis("feat", out)] + [Axis("pos") for _ in s1[2:]]
@@ -825,12 +842,7 @@ class _Builder:
             return PRIMITIVES["dropout"].dropped(self, n, x, rates, [m[path].training for m in self.modules],
                                                  "coordinate")
         if isinstance(mod, POOL_MODULES):
-            if [a.role for a in x.axes[1:]].count("feat") != 1 or x.axes[1].role != "feat":
-                raise FrontendError(f"{path}: pooling an input whose channel axis is not its one feature axis")
-            spatial = range(2, len(s1))
-            self.fixed_count(n.args[0], spatial, path)
-            self.fixed_count(n, spatial, path)
-            return Value(x.tensor, x.axes[:2] + [Axis("pos") for _ in s1[2:]])   # positions only
+            return self.pooling(n, x, path)
         if isinstance(mod, nn.Flatten):
             return self.flatten(n, x, mod.start_dim, mod.end_dim)
         raise FrontendError(f"unsupported module {type(mod).__name__} at {path}")
@@ -878,6 +890,8 @@ class _Builder:
             return Value(self.g.act(args[0].tensor, ACTIVATION_METHODS[t], n1.name), args[0].axes)
         if n1.op == "call_method" and t in IDENTITY_METHODS:
             return args[0]
+        if t in POOL_FUNCTIONS:
+            return self.pooling(n1, args[0], n1.name)
         if (n1.op == "call_method" and t == "detach") or t is torch.detach:
             return Value(self.g.stop_gradient(args[0].tensor, n1.name), list(args[0].axes))   # no gradient through it
         shifted = SHIFTED_FUNCTIONS.get(t) if n1.op == "call_function" else SHIFTED_METHODS.get(t)
@@ -1315,6 +1329,15 @@ class _Builder:
         if len(sizes) > 1:
             raise FrontendError(f"{what}: pools over positions whose number differs between builds {sorted(sizes)}; "
                                 "a pooled count that grows with a scaling axis is not modelled")
+
+    def pooling(self, node, x: Value, what: str) -> Value:
+        """Validate and represent a module or functional spatial pool."""
+        if [a.role for a in x.axes[1:]].count("feat") != 1 or x.axes[1].role != "feat":
+            raise FrontendError(f"{what}: pooling an input whose channel axis is not its one feature axis")
+        spatial = range(2, len(self.shapes(node)[0]))
+        self.fixed_count(node.args[0], spatial, what)
+        self.fixed_count(node, spatial, what)
+        return Value(x.tensor, x.axes[:2] + [Axis("pos") for _ in spatial])
 
     def concat(self, n, nodes, dim: int) -> Value:
         """torch.cat. Along features: a concat op over new feature dims. Along positions (implicit): every part

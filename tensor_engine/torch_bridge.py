@@ -19,7 +19,8 @@ from .roles import stream_sides
 def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], ratios: Mapping[str, float],
                  base_lr: float, base_eps: float | None = None, *, optimizer=None, graph: Graph | None = None,
                  engine_name: Callable[[str], str] | None = None, transposed: Collection[str] = (),
-                 base_weight_decay: float | None = None) -> list[dict]:
+                 base_weight_decay: float | None = None,
+                 member_shapes: Mapping[str, tuple[int, int]] | None = None) -> list[dict]:
     """One optimizer param group per trainable parameter (frozen ones, requires_grad=False or a frozen engine
     parameter, `Param.trainable`, get none), with its engine-scaled lr (and eps, for Adam-like
     optimizers). With an engine ``optimizer`` descriptor, also how the parameter is updated
@@ -61,6 +62,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             extra = p.dim() - len(graph.params[name].shape)
             if extra > 0 and all(size == 1 for size in p.shape[:extra]):
                 group["group_ndim" if group["group_ndim"] else "out_ndim"] += extra
+            if member_shapes and name in member_shapes:
+                group["member_shape"] = member_shapes[name]
         groups.append(group)
     return groups
 
