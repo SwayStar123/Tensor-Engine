@@ -313,6 +313,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## The lr-free recipe and validation
 
+- **P0.10.1 Graph equals model** (2026-10-07): `frontend.trace` now executes `GraphModel` at the base build with
+  copied parameters and the same inputs, and compares outputs plus parameter gradients of a deterministic projection.
+  It uses matched RNG seeds, unit trace-time multipliers, maps tied/transposed/stack parameters, and reports the first
+  differing output or parameter. `check=False` is the explicit escape hatch for executor-unsupported operations.
+  The check exposed and fixed three executor/frontend constant errors: LayerNorm was executed as RMSNorm, SDPA's base
+  `1/sqrt(head_dim)` factor was discarded, and a constant functional RMSNorm gain was discarded.
+
 - **P2.17c "Current beliefs" refreshed** (2026-10-04): covers formalization rounds 4-6, the uniqueness certificates,
   cloud wave 1, the frontier work, the cross-architecture reruns and the maintenance pass.
 - **P1.11 Older lr-free variants superseded** (2026-10-04): schedule-free on the sphere, curvature feedback and

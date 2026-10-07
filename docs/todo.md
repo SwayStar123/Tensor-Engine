@@ -462,9 +462,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     graph equal the model?) and the application (do `init_` / `param_groups` / `apply_multipliers` realise the rules
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
-    1. **Graph equals model.** At trace time, run the traced graph (`GraphModel`) and the user's module at the base
-       width with the same parameters and inputs; require equal outputs and parameter gradients (float tolerance).
-       A misread op then fails at `trace`, not as a silently wrong coefficient. Ops the executor cannot run say so.
+    1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
+       execute spatial convolutions, BatchNorm statistics, and fixed position pooling in `GraphModel`; callers using
+       those exponent-only operations must currently opt out explicitly with `check=False`.
     2. **Conformance on the user's module.** A library entry point (and a test over the corpus below): apply the
        rules to the user's module at three widths (and depths), measure forward / backward / update scales per
        tensor as `validate.measure` does, and compare with the engine's exponents. Promote

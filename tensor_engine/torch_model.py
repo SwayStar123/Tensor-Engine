@@ -218,8 +218,10 @@ class GraphModel(torch.nn.Module):
         value (`Primitive.base_factor`)."""
         fixed = op.factor
         if fixed is not None:
-            return fixed.value(self.shape.ratios)
-        return of(op).base_factor(op, self.factors[op.output.name], self.ctx)
+            value = fixed.value(self.shape.ratios)
+        else:
+            value = of(op).base_factor(op, self.factors[op.output.name], self.ctx)
+        return op.attrs.get("base_factor", 1.0) * value
 
     # ----- execution ----------------------------------------------------------------------------
     def _walk(self, run, values: dict) -> None:
