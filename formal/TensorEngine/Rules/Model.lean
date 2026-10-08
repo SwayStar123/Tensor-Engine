@@ -64,6 +64,7 @@ structure OpInfo where
   keys : Option Exp := none          -- attrs["keys"]
   depth : Option Exp := none         -- attrs["depth"]
   dilution : Option Exp := none      -- attrs.get("dilution", ONE)
+  block : Option Exp := none         -- attrs["block"].size (pool)
   normalized : Bool := false         -- attrs.get("normalized")
   sameInputs : Bool := false         -- op.inputs[0] is op.inputs[1]
   inputSizes : List Exp := []        -- [t.size for t in op.inputs]
@@ -365,6 +366,19 @@ def forwardPrim (op : OpInfo) (xs : List Exp) (p : Option ParamScales) (ctx : Ct
   if kind == "dropout" then    -- the mask's mean is the input (claims.DROPOUT_FORWARD), the noise ratio r the factor
     return ← DROPOUT_FORWARD.exponent [("x", x), ("ratio", ← ctxFactor ctx)]
   if kind == "depth_stack" then return [x]
+  if kind == "stop_gradient" then return [x]
+  if kind == "keymask" then return ← KEYMASK_RESTRICTION.exponent [("x", x)]
+  if kind == "pool" then
+    let z ← nth xs 1 "xs[1]"
+    bounded z
+    if let some p := p then
+      let bias ← match p.sigma with
+        | some s => pure s
+        | none => need p.grown "the pool bias's grown scale"
+      bounded bias
+    let size ← need op.block "attrs[block].size"
+    let common := (← effectiveCount size ctx.assumptions.valueIndependence).neg.smul (1 / 2)
+    return prune (← CONVEX_MEAN_PLUS_NOISE.exponent [("size", size), ("mean", x.add common), ("noise", x)])
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.delta`: terms for the change of the output in channel `ctx.channel` (`dxs[i] = none`: input i has no
@@ -462,6 +476,23 @@ def delta (op : OpInfo) (xs : List Exp) (dxs : List (Option Exp)) (p : Option Pa
     let weight ← DEPTHMIX_UNIFORM_WEIGHTS.exponent [("sources", ← need op.depth "attrs[depth]")]
     let w ← nth weight 0 "weight"
     return keep [dx.map fun d => d.add w]
+  if kind == "stop_gradient" then return keep [dx]
+  if kind == "keymask" then return ← KEYMASK_RESTRICTION.present [("x", dx)]
+  if kind == "pool" then
+    let dz ← nth dxs 1 "dxs[1]"
+    let db := p.bind (·.mu)
+    for change in [dz, db] do
+      if let some d := change then bounded d
+    let size ← need op.block "attrs[block].size"
+    let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"
+    let gain ← alignedGain size ctx.assumptions.activationAlignment
+    let mut moved := []
+    for change in [dz, db] do
+      if let some d := change then moved := moved ++ (← BLOCK_SOFTMAX_DERIVATIVE.exponent [("v", d), ("size", size)])
+    let movedOpts : List (Option Exp) := if moved.isEmpty then [none] else moved.map some
+    let mut out := []
+    for dw in movedOpts do out := out ++ (← productDelta (some weight) dw (some x) dx gain)
+    return out
   throw s!"NotImplementedError {kind}"
 
 /-- A pretrained frozen weight (`Param.pretrained`) with a random part: `ParamScales(sigma, None, grown)`, a random part,
@@ -587,6 +618,14 @@ def backward (op : OpInfo) (xs : List Exp) (g : Exp) (p : Option ParamScales) (f
   if kind == "dropout" then    -- m g / q: the same identity as the forward
     return [some (← maxOf (← DROPOUT_FORWARD.exponent [("x", g), ("ratio", ← need factor "factor")]))]
   if kind == "depth_stack" then return [some g]
+  if kind == "stop_gradient" then return []
+  if kind == "keymask" then return somes (← KEYMASK_RESTRICTION.exponent [("x", g)])
+  if kind == "pool" then
+    let size ← need op.block "attrs[block].size"
+    let weight ← nth (← BLOCK_SOFTMAX_WEIGHTS.exponent [("size", size)]) 0 "weight"
+    let dLogits ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
+      [("v", g.add (← nth xs 0 "xs[0]")), ("size", size)]) 0 "d_logits"
+    return [some (g.add weight), some dLogits]
   throw s!"NotImplementedError {kind}"
 
 /-- `rules.param_activation`: gradient entries of the effective parameter are (output grad) + this. -/
@@ -606,6 +645,9 @@ def paramActivation (op : OpInfo) (xs : List Exp) (a : Assumptions) (factor : Ex
   if op.kind == "lerp" || op.kind == "residual" then
     let x := (← nth xs 0 "xs[0]").max (← nth xs 1 "xs[1]")
     return ← pick (← GAIN_PARAM_GRADIENT.exponent [("copies", copies), ("x", x), ("mean", one), ("noise", one)]) a
+  if op.kind == "pool" then
+    return ← nth (← BLOCK_SOFTMAX_DERIVATIVE.exponent
+      [("v", ← nth xs 0 "xs[0]"), ("size", ← need op.block "attrs[block].size")]) 0 "d_bias"
   throw s!"NotImplementedError {op.kind}"
 
 end TensorEngine.Rules
