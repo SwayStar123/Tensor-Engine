@@ -8,6 +8,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Maintenance
 
+- **P0.2 T14 E grown-delta completion (2026-10-08).** The rule model's normalized residual step now carries its
+  grown-part bound through the shared depth sum; concat's parameter-independent delta is proved to contribute zero.
+
 - **P0.5 Init coherence under unit scaling (2026-10-08).** `provenance.init_coherence` now reaches each forward
   contraction rule by structural tensor identity, including through axis projection. Three-width shipped-path checks
   confirm the zero forward exponent for a tied GPT head and shared-QK scores; their T9 propagation exponents remain unchanged.

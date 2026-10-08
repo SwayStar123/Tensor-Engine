@@ -33,8 +33,7 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
      computable Gram-table evaluator checked per instance;
    - link the conditional `contract_init_forward` (T14 C) into the Lean rule model: its contract link still takes
      the unconditional form, so it cannot be instantiated for the self score;
-   - rule model (T14 E): `GrownDelta` for the normalized residual step and concat; lower bounds for pretrained
-     weights; a witness with a trained, non-aligned grown part;
+   - rule model (T14 E): lower bounds for pretrained weights; a witness with a trained, non-aligned grown part;
    - the trained-stack leftovers of round 6 (HDEPTH for gradient-based histories, the attention sublayer's own bounds,
      mixed optimizers, a nonzero Muon-history witness): P0.7.4;
    - pinned multipliers and per-parameter structures of a pretrained derivation (`derive`'s overrides) are

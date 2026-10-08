@@ -362,6 +362,9 @@ namespace TensorEngine
 #print axioms Rules.grownDelta_gain
 #print axioms Rules.grownDelta_lerp
 #print axioms Rules.grownDelta_norm
+#print axioms Rules.grownDelta_residual_normalized
+#print axioms Rules.filterMap_zip_map_none
+#print axioms Rules.grownDelta_concat
 #print axioms Rules.GrownWitness.head_forward_terms
 #print axioms Rules.GrownWitness.head_prim_terms
 #print axioms Rules.GrownWitness.head_forward_exponent

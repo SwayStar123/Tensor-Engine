@@ -148,10 +148,11 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
         "E ms((W0 + G) x) <= 2 (E ms(W0 x) + E ms(G x))); the node theorem unions the two parts' terms "
         "(`forwardNode_localSound`; the first part's checks are a prefix of the whole run's, `kr_delta`). "
         "`GrownDelta` is DERIVED from the per-op delta theorems for the kinds that read their weight in their delta "
-        "rule (GrownBridge.lean: linear with any update structure, bias, gain, lerp, norm: the grown part acts as a "
-        "live update of its size, so the update structure's action is the hypothesis, as for a trained weight); the "
-        "kinds that do not (add, act, reshape, ...) contribute no term. Not covered: the grown part of a normalized "
-        "residual's step (its `GrownDelta` is a hypothesis); a concatenation (the model's terms may be empty); the "
+        "rule (GrownBridge.lean: linear with any update structure, bias, gain, lerp, norm, normalized residual step: "
+        "the grown part acts as a live update of its size, so the update structure's action is the hypothesis, "
+        "as for a trained weight); the "
+        "kinds that do not (add, act, reshape, ...) contribute no term; concat has a local zero grown contribution "
+        "when all input changes are absent. Not covered: concat in the graph via `FwdHyp.grown`; the "
         "lower-bound propagation (Lower.lean) excludes a pretrained weight (`lowerOK`: no claim says the grown part "
         "does not cancel the random part's action). The contraction link still uses the unconditional form of "
         "contract_init_forward, so it does not instantiate the self score covered by the Python rule; that needs "
@@ -458,7 +459,8 @@ EXTRA_THEOREMS: tuple[str, ...] = tuple(f"Rules.{name}" for name in (
     # derived per kind (GrownBridge.lean), and the pretrained head witness (WitnessGrown.lean)
     "kr_delta", "get_maxList_le_of", "forward_of_noGrown", "fwdHypPrim_sound", "upper_of_le_add",
     "forwardNode_localSound", "map_none_cons", "grownDelta_linear", "grownDelta_bias", "grownDelta_gain",
-    "grownDelta_lerp", "grownDelta_norm", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
+    "grownDelta_lerp", "grownDelta_norm", "grownDelta_residual_normalized", "filterMap_zip_map_none",
+    "grownDelta_concat", "GrownWitness.head_forward_terms", "GrownWitness.head_prim_terms",
     "GrownWitness.head_forward_exponent", "GrownWitness.X_ms", "GrownWitness.qg_eq", "GrownWitness.n_upper_sq",
     "GrownWitness.ms_add2_le", "GrownWitness.head_claims", "GrownWitness.headFwdHyp",
     "GrownWitness.head_logits_upper", "GrownWitness.head_logits_lower", "GrownWitness.head_random_part_small",

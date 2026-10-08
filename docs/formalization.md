@@ -961,7 +961,8 @@ Width-only limits as in round 4 (Gaussian init, executed ops, initial-weight law
   - `Assumptions.positionsRank`;
   - `lowerOK` excludes pretrained weights;
   - the branch-level coverage gate (`tests/branch_coverage.py`).
-  - [ ] `GrownDelta` for the normalized residual and concat.
+  - [x] `GrownDelta` for the normalized residual step (grown step times the unchanged stream/branch over the shared
+    depth sum) and concat (parameter-independent, hence zero).
 
 ## L4 — round 6 (cloud wave 1, PR #2, 2026-10-03): depth α on both sides, the attention witness, limits with fixed-dimension fluctuations
 Lean: only propext / Classical.choice / Quot.sound, no sorry, no native_decide; claims regenerated. T3's and T4's items are in the sections they

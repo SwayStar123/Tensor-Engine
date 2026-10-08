@@ -1,5 +1,6 @@
 /- A pretrained weight's grown part in the forward rule: the delta rule's soundness for it (`GrownDelta`, Bridge.lean),
-   derived from the per-op delta theorems of the weight-reading ops (linear, bias, gain, lerp, norm).
+   derived from the per-op delta theorems of the weight-reading ops (linear, bias, gain, lerp, norm, and a normalized
+   residual's learned step). Concat ignores parameters, so its grown contribution is identically zero.
 
    `rules.forward` adds, for a weight with a random part, a grown part and no update (`Param.pretrained`), the
    primitive's change rule for a live update of the grown part's size with no input changing. The grown part G is an
@@ -110,5 +111,60 @@ theorem grownDelta_norm (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {σ g : Exp} {ctx 
       (fun _ => 0) qmu qgn (fun _ => 0) qx hgn (fun _ _ => rfl) hx hmu
       ⟨h0.1, fun _ _ => le_refl 0, fun _ _ => le_refl 0, h0.2⟩ 0 0 (fun N _ => by simp) (fun N _ => by simp)
       (fun N hN => by simpa using hid N hN)
+
+/-- **The grown part of a normalized residual's learned step**: with both inputs unchanged, the rule retains only
+    the step update acting on the stream and branch, summed with the shared-channel depth gains. Thus
+    `qg ≤ K qmu D (qx + qy)`. -/
+theorem grownDelta_residual_normalized {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "residual")
+    (hn : op.normalized = true) {k d : Exp} (hf : ctx.factor = some k) (hd : op.depth = some d) {ods : List Exp}
+    (hsg : sumGains d ctx.assumptions.depthAlignment (op.dilution.getD one) = pure ods)
+    {qx qy : ℝ → ℝ} {qmu kk qa D qg : ℝ → ℝ} (hmu : Upper A r qmu g) (hkk : Upper A r kk k)
+    (hqa : Upper A r qa σ) (hD : UpperSum A r D ods)
+    (h0 : Nonneg qx ∧ Nonneg qy ∧ Nonneg qmu ∧ Nonneg kk ∧ Nonneg qa ∧ Nonneg D) (K : ℝ)
+    (hid : ∀ N : ℝ, 1 ≤ N → qg N ≤ K * (qmu N * D N * (qx N + qy N))) :
+    GrownDelta A r op σ g ctx [qx, qy] qg := by
+  intro es hes s ts s' h
+  cases hes with
+  | @cons _ x _ xr hx hes' =>
+    cases hes' with
+    | @cons _ y _ yr hy hes'' =>
+      cases hes''
+      rw [map_none_cons, map_none_cons] at h
+      obtain ⟨nx, ny, nmu, nkk, nqa, nD⟩ := h0
+      exact delta_residual_normalized_sound op hk hn { ctx with channel := "shared" } k d σ hf hd
+        ctx.assumptions.depthAlignment (Or.inl ⟨rfl, rfl⟩) ods hsg x y none none (some g) none [] s ts s' h qg
+        (fun _ => 0) (fun _ => 0) qx qy qmu kk qa D (fun _ _ => rfl) (fun _ _ => rfl) hx hy hmu hkk hqa hD
+        ⟨fun _ _ => le_rfl, fun _ _ => le_rfl, nx, ny, nmu, nkk, nqa, nD⟩ K (fun N hN => by simpa using hid N hN)
+
+theorem filterMap_zip_map_none {α β : Type} (xs : List α) (ys : List β) :
+    List.filterMap (fun x : Option Exp × β => x.1.map fun _ => (x.2 : β))
+      ((xs.map fun _ => (none : Option Exp)).zip ys) = ([] : List β) := by
+  induction xs generalizing ys with
+  | nil => rfl
+  | cons _ xs ih =>
+    cases ys with
+    | nil => rfl
+    | cons _ ys =>
+      simp only [List.map_cons, List.zip_cons_cons, List.filterMap_cons]
+      exact ih ys
+
+/-- Concat ignores parameters; absent input changes give a zero grown contribution. -/
+theorem grownDelta_concat {op : OpInfo} {σ g : Exp} {ctx : Ctx} (hk : op.kind = "concat") (q : ℝ → ℝ)
+    (qIn : List (ℝ → ℝ)) : GrownDelta A r op σ g ctx (q :: qIn) (fun _ => 0) := by
+  intro es hes s ts s' h
+  cases hes with
+  | @cons _ x _ xr _ _ =>
+    rw [map_none_cons, delta_concat_run op hk] at h
+    have hc : concat op (none :: xr.map fun _ => none) = pure [] := by
+      unfold concat
+      rw [show List.filterMap (fun x : Option Exp × Exp => x.1.map fun a => (a, x.2))
+        ((none :: xr.map fun _ => none).zip op.inputSizes) = [] by
+          cases op.inputSizes with
+          | nil => rfl
+          | cons _ sizes => simpa using filterMap_zip_map_none xr sizes]
+      rfl
+    rw [hc] at h
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (ok_pure_inj h)
+    exact upperSum_nil fun _ _ => by norm_num
 
 end TensorEngine.Rules
