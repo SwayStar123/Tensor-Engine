@@ -7,6 +7,8 @@ so an attention row can put weight on "nothing" and shrink its output (Streaming
 DeepSeek-V4's ``attn_sink``, "off-by-one" softmax with b fixed). It is the block softmax over the keys and one more
 slot whose weight is discarded.
 
+DeepSeek-V4, StreamingLLM, GPT-OSS: unchecked; sources absent.
+
 Theory (claims.SINK_SOFTMAX_NORMALISATION, claims.BLOCK_SOFTMAX_DERIVATIVE): with a bounded sink logit every weight is
 ~ 1/(keys + 1), so the forward reading is softmax's, -keys; the scores' gradient and the weights' change from a score
 change are the softmax derivative (v - keys); a sink change moves each weight by -p_k p_sink db (db - 2 keys). The sink

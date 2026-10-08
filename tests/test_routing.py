@@ -1,5 +1,7 @@
 """Mixture of experts as general primitives: `grouped` (a stack of independent matrices) and `route` (top-k routing).
 
+DeepSeek attributions are unchecked; paper sources absent.
+
 * rules on tiny graphs: a group's fans are a member's; a broadcast group's backward sums over its members (G / 2 at
   init, (active + G) / 2 for an aligned grown part); routing carries each member's exposure k / N into the values'
   gradient, the members' parameter gradients and Adam's eps; the derived route scale (aligned vs independent changes);

@@ -1,5 +1,7 @@
 """Routing: stacked independent matrices (`grouped`), top-k routing over a group (`route`) and the router scores.
 
+DeepSeek-V4 attributions are unchecked; paper sources absent.
+
 A *group* is a stack of independent members (experts, a block-diagonal projection's blocks, per-head blocks). Top-k
 routing selects, per position, the k members with the largest biased scores and returns c * sum_{e in T} w_e v_e
 with w_e = s_e / sum_{j in T} s_j (normalised) or s_e, over the members' outputs v_e (computed densely, one per

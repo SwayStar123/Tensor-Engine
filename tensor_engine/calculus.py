@@ -996,7 +996,7 @@ SOAP = Chain(Rotated(True, True), "soap")
 class Manifold:
     """A matrix kept at a fixed radius (its init norm) and retracted after every step: the hypersphere.
 
-    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, nGPT). Same exponents; it only
+    ``per``: "matrix" (Frobenius sphere, HyperP) or "row" (every row a sphere, engine nGPT interpretation). Same exponents; it only
     changes how the retraction is done (`torch_optim.EngineOptimizer`).
     ``step``: "normalized" (the step is rescaled to lr * ||W||, so lr is a relative step, an angle:
     lr = mu - sigma, HyperP) or "raw" (the transform's own step, then retraction: lr keeps its semantics, nGPT).

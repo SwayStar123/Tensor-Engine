@@ -1,6 +1,8 @@
 """The recurrence primitives: the gated delta-rule scan (`primitives.delta_rule`), the short causal convolution
 (`primitives.shortconv`) and the bounded decay gate (`activations.bounded_decay`).
 
+Kimi K3 attributions are unchecked; paper sources absent.
+
 * executors against independent references: a per-step matrix recurrence and the unrolled sum over positions (the
   claims' closed form) for the scan; a loop over taps for the convolution; the one-step gradients against autograd;
 * rules on small graphs: the read's scale, the memory as an axis, the stability requirement on beta ||k||^2;

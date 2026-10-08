@@ -1,6 +1,8 @@
 """StreamMix: weighted sums over a fixed dim (`mix`), Sinkhorn projections (`sinkhorn`) and multi-stream residuals
 (`hyper_residual`, mHC's X' = M X + c (x) b with a doubly-stochastic M).
 
+DeepSeek mHC attributions are unchecked; paper sources absent.
+
 Three groups of exact finite-size identities:
 
 * weighted sums y = s sum_i w_i x_i (mix's forward, a stream read; the branch gradient of a multi-stream write) and
@@ -211,7 +213,7 @@ DOUBLY_STOCHASTIC_CONTRACTION = Claim(
     statement=("A mixing P with nonnegative entries, row sums <= 1 and column sums <= 1 (a doubly-stochastic "
                "matrix, e.g. a Sinkhorn projection) is an l2 contraction over streams, applied per feature "
                "coordinate to X in R^(n x d): sum_ir (sum_j P_ij X_jr)^2 <= sum_jr X_jr^2, and so is its transpose "
-               "(the backward map, and DeepSeek's [source, target] orientation). Proof (Schur test): "
+               "(the backward map, and DeepSeek [source, target] orientation (unchecked; source absent)). Proof (Schur test): "
                "(sum_j P_ij X_jr)^2 <= (sum_j P_ij)(sum_j P_ij X_jr^2) <= sum_j P_ij X_jr^2, then sum over i with "
                "the column sums. Deterministic. Exponent reading: the output's (and the gradient's) scale is at "
                "most the input's, x (an upper bound: the stream-mean component is preserved exactly, "

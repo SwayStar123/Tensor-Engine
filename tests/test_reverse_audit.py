@@ -5,149 +5,126 @@ import pytest
 
 
 ROOT = Path(__file__).parents[1]
+# None means the attribution is unchecked: every mention needs a file notice.
+SOURCES = {
+    "DeepSeek": None, "DeepSeek-V3.2": None, "DeepSeek-V4": None,
+    "DeepSeek-V4.1-Flash": None, "V4.1": None, "V4.1-Flash": None,
+    "Kimi": None, "Kimi K2": None, "Kimi K3": None, "AttnRes": None,
+    "StreamingLLM": None, "GPT-OSS": None, "McCandlish": None,
+    "nGPT": "ngpt.md", "Moonlight": "muon_scalable.md",
+}
+AUDITED = (
+    'formal/TensorEngine/Generated/DepthMix.lean',
+    'formal/TensorEngine/Generated/StreamMix.lean',
+    'formal/TensorEngine/Generated/UpdateNorms.lean',
+    'tensor_engine/activations.py',
+    'tensor_engine/claims/compression.py',
+    'tensor_engine/claims/depthmix.py',
+    'tensor_engine/claims/recurrence.py',
+    'tensor_engine/claims/routing.py',
+    'tensor_engine/claims/streammix.py',
+    'tensor_engine/claims/update_norms.py',
+    'tensor_engine/geometry.py',
+    'tensor_engine/primitives/delta_rule.py',
+    'tensor_engine/primitives/depth_read.py',
+    'tensor_engine/primitives/hyper_residual.py',
+    'tensor_engine/primitives/keymask.py',
+    'tensor_engine/primitives/pool.py',
+    'tensor_engine/primitives/sink_softmax.py',
+    'tensor_engine/primitives/sinkhorn.py',
+    'tensor_engine/score_clip.py',
+    'tensor_engine/torch_precond.py',
+    'tensor_engine/update_norms.py',
+    'tests/test_compression.py',
+    'tests/test_depthmix.py',
+    'tests/test_frontier_replicas.py',
+    'tests/test_gradient_peak.py',
+    'tests/test_recurrence.py',
+    'tests/test_routing.py',
+    'tests/test_streammix.py',
+    'tests/test_tp_primitives.py',
+    'tests/test_update_norms.py',
+    'tests/tp_models.py',
+    'tensor_engine/claims/schedules.py',
+    'formal/TensorEngine/Generated/Schedules.lean',
+    'formal/TensorEngine/Proofs/SchedulesNoise.lean',
+    'formal/TensorEngine/Generated/Recurrence.lean',
+    'tensor_engine/calculus.py',
+    'tensor_engine/roles.py',
+    'tests/test_param_groups.py',
+)
 
 
-def _read(path: str) -> str:
-    return (ROOT / path).read_text(encoding="utf-8")
+def _mentions(source, text):
+    return re.search(r"(?<![\w-])" + re.escape(source) + r"(?![\w-]|\.\d)", text)
 
 
-def _provenance_violations(files: dict[str, str]) -> set[str]:
+def _provenance_violations(files):
     violations = set()
-    schedules = files["schedules"]
-    generated = files["generated"]
-    proof = files["proof"]
-    geometry = files["geometry"]
-    update_norms = files["update_norms"]
-    todo = files["todo"]
-
-    # Check every McCandlish occurrence, so a qualification elsewhere cannot mask
-    # an appended or reintroduced assertion in another attribution passage.
-    for key, allowed, violation in (
-        ("schedules", ("Unchecked attribution (paper reference unavailable): McCandlish",
-                       "continuum reading attributed to McCandlish is unchecked"), "McCandlish claim"),
-        ("generated", ("Unchecked attribution (paper reference unavailable): McCandlish",
-                       "continuum reading attributed to McCandlish is unchecked"), "McCandlish generated claim"),
-        ("proof", ("McCandlish et al. is unchecked because the paper reference is unavailable",),
-         "McCandlish formal comment"),
-    ):
-        remaining = files[key]
-        for passage in allowed:
-            remaining = remaining.replace(passage, "")
-        if "McCandlish" in remaining:
-            violations.add(violation)
-    for passage in re.split(r"[\n.]", geometry.replace("per row (engine nGPT interpretation)", "")):
-        if "nGPT" in passage and ("per row" in passage or "every matrix row" in passage):
-            violations.add("nGPT engine interpretation")
-    if "per row (engine nGPT interpretation)" not in geometry:
-        violations.add("nGPT row docstring")
-
-    if "Unchecked attribution (paper reference unavailable): McCandlish" not in schedules:
-        violations.add("McCandlish claim")
-    if "continuum reading attributed to McCandlish is unchecked" not in schedules:
-        violations.add("McCandlish continuum claim")
-    if "Unchecked attribution (paper reference unavailable): McCandlish" not in generated:
-        violations.add("McCandlish generated claim")
-    if "McCandlish et al. is unchecked because the paper reference is unavailable" not in proof:
-        violations.add("McCandlish formal comment")
-    if "nGPT's normalized stream and row sphere" in geometry or "(nGPT: the stream stays" in geometry:
-        violations.add("nGPT engine interpretation")
-    if "Unchecked DeepSeek-V4 and V4.1-Flash attributions" not in geometry:
-        violations.add("DeepSeek preset")
-    if "DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable." not in update_norms:
-        violations.add("DeepSeek transforms")
-    for key in ("claim_update_norms", "torch_precond"):
-        if "DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable." not in files[key]:
-            violations.add(key)
-    for key in ("claim_update_norms", "generated_update_norms"):
-        if "unchecked DeepSeek-V4 attribution (paper reference unavailable): gamma" not in files[key]:
-            violations.add(key + " emitted attribution")
-    for path in ("tensor_engine/claims/update_norms.py", "tensor_engine/update_norms.py",
-                 "tensor_engine/torch_precond.py"):
-        if path not in todo:
-            violations.add("open frontier audit")
-    if "Reverse audit (in progress)" not in todo or "Abbreviated names and author-only" not in todo:
-        violations.add("open reverse audit")
-    if "those files are excluded from this fix-up" in todo:
-        violations.add("obsolete exclusion")
+    for path, text in files.items():
+        notices = [line for line in text.splitlines() if "unchecked" in line.lower()
+                   and re.search(r"absent|unavailable", line, re.I)]
+        for source, paper in SOURCES.items():
+            if paper is None and _mentions(source, text):
+                if not any(_mentions(source, notice) for notice in notices):
+                    violations.add((path, source))
+        for line in text.splitlines():
+            if _mentions("nGPT", line) and re.search(r"per row|every matrix row|fan-in|fan-out", line):
+                if "engine" not in line.lower():
+                    violations.add((path, "nGPT orientation"))
     return violations
 
 
-def _audited_files() -> dict[str, str]:
-    return {
-        "schedules": _read("tensor_engine/claims/schedules.py"),
-        "generated": _read("formal/TensorEngine/Generated/Schedules.lean"),
-        "proof": _read("formal/TensorEngine/Proofs/SchedulesNoise.lean"),
-        "geometry": _read("tensor_engine/geometry.py"),
-        "update_norms": _read("tensor_engine/update_norms.py"),
-        "claim_update_norms": _read("tensor_engine/claims/update_norms.py"),
-        "generated_update_norms": _read("formal/TensorEngine/Generated/UpdateNorms.lean"),
-        "torch_precond": _read("tensor_engine/torch_precond.py"),
-        "todo": _read("docs/todo.md"),
-    }
+def _audited_files():
+    return {path: (ROOT / path).read_text(encoding="utf-8") for path in AUDITED}
 
 
 def test_reviewed_paper_attributions_stay_qualified():
-    files = _audited_files()
-    assert not _provenance_violations(files)
-
-    ngpt = _read("docs/research/ngpt.md")
-    findings = _read("docs/findings_log.md")
+    assert not _provenance_violations(_audited_files())
+    for paper in SOURCES.values():
+        if paper is not None:
+            assert (ROOT / "docs/papers" / paper).is_file()
+    ngpt = (ROOT / "docs/research/ngpt.md").read_text(encoding="utf-8")
     assert "making all scales scalar costs +0.62%" in ngpt
     assert "does not establish whether this" in ngpt
     assert "normalization is applied before or after RoPE" in ngpt
     assert "does not establish its direction" in ngpt
-    assert "extending them to other s is our derivation" in findings
+    assert "extending them to other s is our derivation" in (ROOT / "docs/findings_log.md").read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize(
-    ("file", "qualified", "defect", "violation"),
-    [
-        ("schedules", "Unchecked attribution (paper reference unavailable): McCandlish", "McCandlish", "McCandlish claim"),
-        ("schedules", "continuum reading attributed to McCandlish is unchecked", "continuum reading McCandlish uses", "McCandlish continuum claim"),
-        ("generated", "Unchecked attribution (paper reference unavailable): McCandlish", "McCandlish", "McCandlish generated claim"),
-        ("proof", "McCandlish et al. is unchecked because the paper reference is unavailable", "McCandlish et al.'s", "McCandlish formal comment"),
-        ("geometry", "per row (engine nGPT interpretation)", "per row (nGPT)", "nGPT row docstring"),
-        ("geometry", "Engine nGPT interpretation; normalized stream.", "nGPT's normalized stream and row sphere", "nGPT engine interpretation"),
-        ("geometry", "Unchecked DeepSeek-V4 and V4.1-Flash attributions", "DeepSeek-V4.1-Flash", "DeepSeek preset"),
-        ("update_norms", "DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable.", "DeepSeek-V4.1-Flash prescriptions", "DeepSeek transforms"),
-        ("todo", "including engine attributions to frontier sources that have\n       no `docs/papers/` reference", "those files are excluded from this fix-up", "obsolete exclusion"),
-    ],
-)
-def test_reverse_audit_gate_rejects_regressions(file, qualified, defect, violation):
-    """Negative controls: each formerly surviving defect must make the audit gate fail."""
-    files = _audited_files()
-    assert qualified in files[file]
-    files[file] = files[file].replace(qualified, defect, 1)
-    assert violation in _provenance_violations(files)
+@pytest.mark.parametrize("source", [s for s, paper in SOURCES.items() if paper is None])
+def test_notice_must_name_each_unchecked_source(source):
+    assertion = f"{source} requires an unreviewed rule."
+    assert ("probe", source) in _provenance_violations({"probe": assertion})
+    notice = f"{source}: unchecked; source absent."
+    assert not _provenance_violations({"probe": notice + "\n" + assertion})
 
 
-@pytest.mark.parametrize(
-    ("file", "defect", "violation"),
-    [
-        ("schedules", "the continuum reading McCandlish uses", "McCandlish claim"),
-        ("generated", "the continuum reading McCandlish uses", "McCandlish generated claim"),
-        ("proof", "McCandlish et al.'s quadratic model", "McCandlish formal comment"),
-        ("geometry", "nGPT: every matrix row on the unit sphere", "nGPT engine interpretation"),
-        ("geometry", "per row (nGPT)", "nGPT engine interpretation"),
-    ],
-)
-def test_reverse_audit_gate_rejects_appended_assertions(file, defect, violation):
-    files = _audited_files()
-    files[file] += "\n" + defect + "\n"
-    assert violation in _provenance_violations(files)
+@pytest.mark.parametrize("assertion, source", [
+    ("Executed exactly as DeepSeek's mHC kernel: a softmax along the columns' dim (each row) "
+     "plus eps, then normalising UNREVIEWED RULE.", "DeepSeek"),
+    ("StreamingLLM uses a learned sink logit per head.", "StreamingLLM"),
+    ("GPT-OSS uses a learned sink logit per head.", "GPT-OSS"),
+])
+def test_reported_bypasses_require_matching_notice(assertion, source):
+    assert ("probe", source) in _provenance_violations({"probe": "Kimi K3: unchecked; source absent.\n" + assertion})
 
 
-@pytest.mark.parametrize("file", ["claim_update_norms", "torch_precond"])
-def test_reverse_audit_gate_requires_frontier_module_notice(file):
-    files = _audited_files()
-    files[file] = files[file].replace(
-        "DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable.", "")
-    assert file in _provenance_violations(files)
+@pytest.mark.parametrize("text", ["NotStreamingLLM", "StreamingLLM_extra", "GPT-OSS-derived", "AttnResGPT"])
+def test_source_boundaries(text):
+    assert not _provenance_violations({"probe": text})
 
 
-@pytest.mark.parametrize("file", ["claim_update_norms", "generated_update_norms"])
-def test_reverse_audit_gate_requires_emitted_frontier_qualification(file):
-    files = _audited_files()
-    files[file] = files[file].replace(
-        "unchecked DeepSeek-V4 attribution (paper reference unavailable): gamma", "DeepSeek-V4's gamma")
-    assert file + " emitted attribution" in _provenance_violations(files)
+@pytest.mark.parametrize("path", AUDITED)
+def test_removing_notices_exposes_unchecked_mentions(path):
+    text = _audited_files()[path]
+    sources = [s for s, paper in SOURCES.items() if paper is None and _mentions(s, text)]
+    stripped = "\n".join(line for line in text.splitlines() if "unchecked" not in line.lower())
+    stripped += "\n" + " / ".join(sources)
+    for source in sources:
+        assert (path, source) in _provenance_violations({path: stripped})
+
+
+@pytest.mark.parametrize("assertion", ["nGPT: every matrix row on the unit sphere", "per row (nGPT)"])
+def test_ngpt_orientation_requires_engine_qualification(assertion):
+    assert ("probe", "nGPT orientation") in _provenance_violations({"probe": assertion})

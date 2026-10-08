@@ -1,6 +1,6 @@
 """Update normalisations of the frontier models' optimizers (`tensor_engine/update_norms.py`, `score_clip.py`).
 
-DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable.
+DeepSeek-V4.1-Flash, DeepSeek-V4, V4.1-Flash, Kimi K2 attributions are unchecked; paper sources absent.
 
 * Update-RMS matching (Moonlight / Kimi K2 / DeepSeek-V4: Muon's step rescaled so its entries have RMS gamma, the
   same as a typical AdamW step): `UnitRMS`. The published rule divides by the RMS a *full-rank* orthogonalised
@@ -64,7 +64,7 @@ UNIT_RMS_RESCALE = Claim(
 ORTHOGONAL_FULL_RANK_RMS = Claim(
     name="orthogonal_full_rank_rms",
     used_by=("calculus.Orthogonal.full_rank_rms (what the published update-RMS matching divides by: Moonlight's "
-             "0.2 sqrt(max(n, m)), unchecked DeepSeek-V4 attribution (paper reference unavailable): gamma sqrt(max(n, m)), `UnitRMS(by='shape')`)"),
+             "0.2 sqrt(max(n, m)), DeepSeek-V4: gamma sqrt(max(n, m)) (unchecked; source absent), `UnitRMS(by='shape')`)"),
     statement=("A matrix Q = U V^T with U (m x r) and V (n x r) having orthonormal columns (Muon's orthogonalised "
                "update of a rank-r gradient, unit singular values) has ||Q||_F^2 = r exactly (constant "
                "frobenius_per_rank = 1), so its mean square entry is r / (m n); at full rank r = min(m, n) it is "
@@ -179,7 +179,7 @@ QK_CLIP = Claim(
     name="qk_clip",
     used_by=("update_norms.clip_factor (the clip's factor on a bilinear score, from the score's trained scale) and "
              "score_clip.ScoreClip (the executed rescaling)"),
-    statement=("QK-Clip (Kimi K2): a score s = c <u, v> bilinear in the two factors u = W_u x, v = W_v y. (1) Scaling "
+    statement=("QK-Clip (Kimi K2 attribution unchecked; source absent): a score s = c <u, v> bilinear in the two factors u = W_u x, v = W_v y. (1) Scaling "
                "u by eta^alpha and v by eta^(1 - alpha) (eta > 0, any alpha) scales s by eta exactly; with "
                "decoupled parts s = c (<u_c, v_c> + <u_r, v_r>), scaling u_c, v_c by sqrt(eta) and u_r by eta (v_r, "
                "e.g. a rope key shared by all heads, untouched) also scales s by eta exactly. (2) If every score of "

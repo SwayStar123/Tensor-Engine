@@ -13,7 +13,7 @@ from .models import deep_transformer, mlp
 from .torch_models import GPT, Llama
 
 TOKENS = lambda m: (torch.randint(0, 64, (2, 16)),)  # noqa: E731
-ROW_SPHERE = Sphere(ADAM, per="row", step="raw")     # nGPT's optimizer on a prenorm model
+ROW_SPHERE = Sphere(ADAM, per="row", step="raw")     # engine nGPT optimizer interpretation on a prenorm model
 
 
 def traced_gpt(optimizer):
@@ -75,7 +75,7 @@ def test_frozen_parameters_get_no_group():
 
 def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():
     """nn.Embedding stores (vocab, d) while the engine's weight is (d, vocab): a per-row sphere on the
-    stream side (fan-out vectors, nGPT) must normalise each token's d-vector, i.e. torch rows."""
+    stream side (fan-out vectors, engine nGPT interpretation) must normalise each token's d-vector, i.e. torch rows."""
     t, rules = traced_gpt(ROW_SPHERE)
     assert "wte.weight" in t.transposed and "h.0.c_fc.weight" not in t.transposed
     model = GPT(64, n_layer=2)
@@ -85,7 +85,7 @@ def test_embedding_stored_transposed_keeps_each_token_vector_on_the_sphere():
     assert groups["h.0.c_out.weight"]["side"] == "out"           # writes the stream: fan-out vectors
 
 
-# nGPT's sides: the residual-stream vectors are the fan-in of weights that read the stream (q / k / v,
+# Engine nGPT interpretation of the sides: the residual-stream vectors are the fan-in of weights that read the stream (q / k / v,
 # up / gate, head) and the fan-out of weights that write it (embeddings, attention output, down)
 GPT_SIDES = {"wte.weight": "out", "wpe.weight": "out", "h.0.c_attn.weight": "in", "h.0.c_proj.weight": "out",
              "h.0.c_fc.weight": "in", "h.0.c_out.weight": "out", "lm_head.weight": "in"}

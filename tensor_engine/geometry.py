@@ -1,5 +1,7 @@
 """Geometry presets: unit scaling, hypersphere optimizers (HyperP), nGPT, and their synthesis.
 
+DeepSeek-V4, V4.1-Flash, Kimi K3, Kimi K2 attributions are unchecked; paper sources absent.
+
 The three are independent choices, and any combination is derived by the engine:
 
 * ``stream``: "prenorm" (residual stream grows freely, blocks read it through a norm) or
@@ -43,7 +45,7 @@ SYNTHESIS = Assignment([(is_vector, ADAM, None), (both_fans_grow, MUON, SPHERE),
 # one lr for all: Moonlight / Kimi K2 (Kimi K3 adds per-head blocks for Q, K, V: a stacked-matrix transform)
 MOONLIGHT = Assignment([(is_vector, ADAM, None), (both_fans_grow, Chain(UnitRMS(gamma=0.2)), None),
                         (is_matrix, ADAM, None)], "moonlight")
-# Unchecked DeepSeek-V4 and V4.1-Flash attributions (paper reference unavailable; `docs/research/frontier_deepseek_v41_flash.md:4`):
+# V4.1-Flash engine preset (see docs/research/frontier_deepseek_v41_flash.md):
 # RMS-matched Muon (gamma 0.18) for the matrices whose fans both grow, the Sinkhorn-balanced
 # update (`update_norms.Balanced`) for the tables with a fixed fan (token embedding: unit-RMS per-token columns; head:
 # unit-RMS per-vocabulary rows), AdamW for vectors. (DeepSeek-V4 runs AdamW on the embedding and head instead.)

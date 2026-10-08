@@ -475,12 +475,8 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
 
 11. **Paper-reference follow-ups** (2026-10-06). `docs/papers/` (56 source-anchored paper files) was built by
     comparing each paper with the files that cite it. Its 9b sections list where our files disagree; open items:
-    1. **Reverse audit (in progress).** Exact-title and arXiv-ID searches covered all 56 paper references: 17 papers
-       have 28 exact-match attribution lines in the required scope, all checked. Abbreviated names and author-only
-       attributions remain to be enumerated and checked, including engine attributions to frontier sources that have
-       no `docs/papers/` reference, including `tensor_engine/claims/update_norms.py`,
-       `tensor_engine/update_norms.py` and `tensor_engine/torch_precond.py`. Unavailable McCandlish, DeepSeek-V4
-       and V4.1-Flash sources are labelled unchecked; these paths remain in the outstanding audit scope.
+    1. **Reverse audit: unchecked sources.** Add `docs/papers/` files for DeepSeek-V3.2 / V4 / V4.1-Flash, Kimi K2 / K3,
+       AttnRes, StreamingLLM, GPT-OSS and McCandlish, then check the attributions carrying an "unchecked" notice.
     3. **Gain learning rate.** Independent-cotangent first-step theory checked (findings 2026-10-07). Open:
        initialization-dependent losses (cross-entropy), trained weights, and a gain-only GPU transfer sweep.
     4. **Router rule follow-up.** The graph-derived fixed- and growing-expert rules and paper comparisons are done

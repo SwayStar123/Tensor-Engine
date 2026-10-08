@@ -1,6 +1,6 @@
 """Update normalisations of the frontier models' optimizers, as optimizer-calculus transforms (`calculus.Transform`).
 
-DeepSeek-V4 and V4.1-Flash attributions unchecked; paper references unavailable.
+DeepSeek-V4.1-Flash, DeepSeek-V4, V4.1-Flash, Kimi K2 attributions are unchecked; paper sources absent.
 
 * `UnitRMS(inner, gamma)`: update-RMS matching, Q'(G) = gamma Q(G) / rho. Moonlight / Kimi K2's Muon
   (0.2 sqrt(max(n, m)) NS(M)) and DeepSeek-V4's (gamma = 0.18) are ``UnitRMS(Orthogonal(), gamma)`` with the

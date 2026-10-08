@@ -223,8 +223,8 @@ graph's geometry, never from names.
 
 ### MoE and frontier architectures
 
-DeepSeek-V4, DeepSeek-V4.1-Flash and Kimi K3 needed no architecture-specific code. Each mechanism is a general
-primitive or transform with its own proved claim area:
+DeepSeek-V4, DeepSeek-V4.1-Flash and Kimi K3 needed no architecture-specific code (attributions unchecked:
+no source in `docs/papers/`). Each mechanism is a general primitive or transform with its own proved claim area:
 
 | Mechanism | Primitives / transforms |
 |---|---|

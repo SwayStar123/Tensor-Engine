@@ -119,7 +119,7 @@ def stream_tensors(graph: Graph) -> set[int]:
 
 def stream_sides(graph: Graph) -> dict[str, str]:
     """For each weight matrix, which of its vectors run along the residual stream: "in" (fan-in vectors)
-    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. nGPT normalises
+    for a weight that reads the stream, "out" (fan-out vectors) for one that writes it. The engine interprets nGPT embedding-axis normalization as normalising
     these (the fan-in of W_q / W_up / the head, the fan-out of W_o / W_down / the input embedding), so
     they are a per-row sphere's side.
 

@@ -1,6 +1,8 @@
 """The elementwise activations: one registry, read by the IR, the rules, the executor, the unit-scaling
 constants and the frontend.
 
+DeepSeek-V4, Kimi K3 attributions are unchecked; paper sources absent.
+
 Each `Activation` says, for one activation name (what `Graph.act` records as ``fn``):
 
 * ``scale``: its scale class (`primitives.act`). "homogeneous" activations pass any input scale through

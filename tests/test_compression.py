@@ -1,7 +1,10 @@
 """Compressed / sparse attention primitives: pool (softmax pooling over blocks), keymask (window / block-causal / top-k
 key restriction), sink_softmax (a learned sink slot) and stop_gradient; their rules on tiny graphs, their torch
 computations against closed forms, the executor (joint softmax over concatenated key sets, auxiliary objectives), and a
-DeepSeek-V4-style compressed-attention block traced from plain PyTorch."""
+DeepSeek-V4-style compressed-attention block traced from plain PyTorch.
+
+DeepSeek-V4 attributions are unchecked; paper sources absent.
+"""
 from tensor_engine.primitives.attend import attend_moments
 
 import math

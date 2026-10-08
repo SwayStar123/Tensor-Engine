@@ -1,5 +1,7 @@
 """The Tensor Programs limits of the frontier primitives (`Primitive.limit`) against finite-width execution.
 
+Kimi K3, AttnRes attributions are unchecked; paper sources absent.
+
 Each case trains a graph that uses the primitives in the width limit (`tp.program.LimitModel`) and at finite widths
 (`tp.finite`), under the engine's rules, and compares every tensor's RMS at every step (`tests/tp_checks.py`: converged
 series only, tolerance from the number of independent entries). The limit of an op is a composition of series

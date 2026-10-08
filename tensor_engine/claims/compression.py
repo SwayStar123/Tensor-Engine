@@ -1,6 +1,8 @@
 """Compression: softmax pooling over blocks of positions, key restriction (window / block-causal / top-k) and the
 softmax with a learned sink slot (DeepSeek-V4's compressed attention, StreamingLLM / GPT-OSS sinks).
 
+DeepSeek-V4, StreamingLLM, GPT-OSS attributions are unchecked; paper sources absent.
+
 Every claim here is about a softmax over a finite set of slots and what it is applied to:
 
 * a block softmax over n entries (``block_softmax_weights``, ``block_softmax_derivative``): the per-channel weights of

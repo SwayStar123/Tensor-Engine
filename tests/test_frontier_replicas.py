@@ -1,6 +1,9 @@
 """The frontier replicas (DeepSeek-V4, DeepSeek-V4.1-Flash, Kimi K3; `experiments/models/`) trace through the frontend
 along width, depth and experts and derive with no issues under every optimizer, and the rules the findings quote
-(docs/findings.md, 2026-10-03 "Frontier architectures") hold."""
+(docs/findings.md, 2026-10-03 "Frontier architectures") hold.
+
+DeepSeek-V4.1-Flash, DeepSeek, DeepSeek-V4, V4.1-Flash, Kimi K3 attributions are unchecked; paper sources absent.
+"""
 import functools
 
 import pytest
