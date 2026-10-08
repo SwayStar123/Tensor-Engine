@@ -1,4 +1,4 @@
-"""linear: y = factor * W x, contracting all of x's dims with a weight matrix (also convolutions and tied uses)."""
+"""linear: y = factor * W x, contracting trailing feature dims with a weight matrix (also convolutions and tied uses)."""
 from __future__ import annotations
 
 import math
@@ -50,8 +50,8 @@ class Linear(Primitive):
     @staticmethod
     def linear(graph: Graph, x: Tensor, out: Dim | tuple[Dim, ...], name: str, shared: str | None = None,
                scale: Mono | None = ONE, free_axes: tuple[str, ...] | None = None, zero_init: bool = False,
-               positions: Mono | None = None) -> Tensor:
-        """Contract all of x's dims with a weight matrix of shape ``out + x.dims``.
+               positions: Mono | None = None, over: tuple[Dim, ...] | None = None) -> Tensor:
+        """Contract trailing feature dims with a weight matrix of shape ``out + over`` (default: all feature dims).
 
         ``shared`` reuses an existing parameter (weight sharing / tying) instead of creating
         one; it may be used as declared or transposed (e.g. tied input/output embeddings).
@@ -62,18 +62,24 @@ class Linear(Primitive):
         """
         out = as_dims(out)
         positions = graph.positions if positions is None else positions
+        over = x.dims if over is None else over
+        if not over or x.dims[-len(over):] != over:
+            raise ValueError(f"{name}: linear contraction must use trailing feature dims, got {over}")
+        prefix = x.dims[:-len(over)]
+        for dim in prefix:
+            positions += dim.size
         if shared is None:
-            p = graph._param(name, out, x.dims, zero_init=zero_init)
-            return graph._op(Linear.kind, (x,), p.out_dims, name, param=p, transpose=False,
+            p = graph._param(name, out, over, zero_init=zero_init)
+            return graph._op(Linear.kind, (x,), prefix + p.out_dims, name, param=p, transpose=False,
                              factor=scale, free_axes=free_axes, positions=positions)
         p = graph.params[shared]
-        if (p.out_dims, p.in_dims) == (out, x.dims):
+        if (p.out_dims, p.in_dims) == (out, over):
             transpose = False
-        elif (p.in_dims, p.out_dims) == (out, x.dims):
+        elif (p.in_dims, p.out_dims) == (out, over):
             transpose = True
         else:
-            raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {x.dims} -> {out}")
-        return graph._op(Linear.kind, (x,), out, name, param=p, transpose=transpose,
+            raise ValueError(f"shared parameter {shared} has shape {p.shape}, not usable as {over} -> {out}")
+        return graph._op(Linear.kind, (x,), prefix + out, name, param=p, transpose=transpose,
                          factor=scale, free_axes=free_axes, positions=positions)
 
     @staticmethod
@@ -206,8 +212,13 @@ class Linear(Primitive):
     def run(self, op, xs, w, ctx):
         from .. import torch_ops
         if op.attrs.get("kernel") is not None:
-            # the executor has no spatial layout: the kernel window would be read off the positions axis
-            raise NotImplementedError(f"convolution {op.output.name} is not executed")
+            spatial = op.attrs.get("spatial")
+            if spatial is None:
+                raise NotImplementedError(f"convolution {op.output.name}: spatial attributes were not recorded")
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
+        if "embedding" in op.attrs:
+            return torch_ops.embedding(xs[0], w, ctx.factor(op), transpose=bool(op.attrs.get("transpose")),
+                                       **op.attrs.get("embedding", {}))
         return torch_ops.linear(xs[0], w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op),
                                 transpose=bool(op.attrs.get("transpose")))
 

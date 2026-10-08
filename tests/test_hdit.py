@@ -3,7 +3,7 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, Envelope, Mono, derive, parameterize
-from tensor_engine.frontend import trace
+from tensor_engine.frontend import FrontendError, trace
 
 from .hdit import HDiT
 from .models import hdit_graph
@@ -24,12 +24,12 @@ def hdit_half_derivation():
     return derive(hdit_graph(Mono.of(depth_outer="-1/2"), Mono.of(depth_mid="-1/2")), init_independent_of=DEPTHS)
 
 
+@pytest.mark.slow
 def test_hdit_traces_and_gets_consistent_width_rules():
     """Token merge/split, AdaRMSNorm from a mapping network, cosine attention with per-head
     scales, lerp skips, GEGLU, zero-init projections: traced from ordinary PyTorch code.
 
-    GraphModel cannot execute the imprecisely retained AdaRMSNorm feature slices, so these rule-only HDiT traces opt
-    out of the differential check explicitly.
+    Full execution still rejects the scalar skip parameter and physical QKV slices; their diagnostics are tested below.
     """
     t = trace(HDiT, lambda m: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)), (32, 64), {"x": "BCHW", "c_noise": "BF"}, check=False)
     d = derive(t.graph)
@@ -74,6 +74,7 @@ def test_shared_conditioning_couples_stack_depths(hdit_half_derivation):
     assert r["merge"].lr == r["split"].lr == n(-1)
 
 
+@pytest.mark.slow
 def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
     """From ordinary code with the stacks declared: each stack's zero-initialised output projections
     get lr ~ 1/L of that stack's own depth; nothing else carries a depth factor in its lr."""
@@ -90,6 +91,7 @@ def test_hdit_depth_from_code_gives_each_stack_its_own_axis():
         assert r[name].lr == n(-1), name
 
 
+@pytest.mark.slow
 def test_hdit_stacks_found_by_building_two_depths():
     """Building at depth_outer 1 and 2 adds down.1 and up.1 (two stacks on one axis), depth_mid adds mid.1:
     the stacks found are the ones declared above, with the same rules."""
@@ -97,7 +99,6 @@ def test_hdit_stacks_found_by_building_two_depths():
     layouts = {"x": "BCHW", "c_noise": "BF"}
     declared = trace(HDiT, images, (32, 64), layouts,
                      stacks={"down": "depth_outer", "up": "depth_outer", "mid": "depth_mid"}, check=False)
-    # AdaRMSNorm slices a mapping output; the precise slice is not retained by GraphModel's reshape executor.
     found = trace(lambda width, depth_outer, depth_mid: HDiT(width, depth_outer=depth_outer, depth_mid=depth_mid),
                   images, None, layouts, axes={"width": (32, 64), "depth_outer": (1, 2), "depth_mid": (1, 2)},
                   check=False)
@@ -122,6 +123,7 @@ def test_couplings_only_where_a_quantity_feeds_several_stacks(hdit_derivation, h
     assert grads and all("max(depth_outer^(1/2) n^-1, depth_mid^(1/2) n^-1)" in c for c in grads)
 
 
+@pytest.mark.slow
 def test_independent_level_widths_derive_cross_level_rules():
     """width_outer and width_mid as separate axes: merge (outer -> middle) is a readout along the
     outer axis and an input layer along the middle axis, so init and lr ~ 1/width_outer; split is the
@@ -137,3 +139,46 @@ def test_independent_level_widths_derive_cross_level_rules():
     assert (r["split.proj.weight"].init_std, r["split.proj.weight"].lr) == (m(-1), m(-1))
     assert r["down.0.attn.qkv_proj.weight"].lr == o(-1) and r["mid.0.attn.qkv_proj.weight"].lr == m(-1)
     assert r["mid.0.attn.norm.linear.weight"].lr == o(-1)       # fan-in: the (outer-width) conditioning
+
+
+@pytest.mark.slow
+def test_hdit_remaining_execution_diagnostic_names_parameter():
+    with pytest.raises(FrontendError, match=r"parameter 'split\.fac' has shapes \[\(1,\)\], but the graph stores \(\)"):
+        trace(HDiT, lambda _: (torch.randn(2, 3, 32, 32), torch.randn(2, 1)),
+              (32, 64), {"x": "BCHW", "c_noise": "BF"})
+
+
+@pytest.mark.slow
+def test_hdit_rotary_executes_after_zero_projection_is_perturbed():
+    from .hdit import SelfAttentionBlock
+
+    class RotaryProjection(SelfAttentionBlock):
+        def forward(self, x):
+            return self.out_proj(self.rope(x))
+
+    def build(width):
+        block = RotaryProjection(16, 16, 16, 2)
+        block.out_proj = torch.nn.Linear(16, width, bias=False)
+        with torch.no_grad():
+            torch.nn.init.normal_(block.out_proj.weight, std=0.1)
+        return block
+
+    traced = trace(build, lambda block: (torch.randn(2, 4, block.d_model),),
+                   (32, 64), {"x": "BTF"})
+    assert any(op.kind == "scale" and op.attrs.get("base_factor") == -1 for op in traced.graph.ops)
+
+
+@pytest.mark.slow
+def test_hdit_attention_remaining_slice_diagnostic_names_op():
+    from .hdit import SelfAttentionBlock
+
+    def build(width):
+        block = SelfAttentionBlock(width, 16, width, 2)
+        with torch.no_grad():
+            torch.nn.init.normal_(block.out_proj.weight, std=0.1)
+            torch.nn.init.normal_(block.norm.linear.weight, std=0.1)
+        return block
+
+    with pytest.raises(FrontendError, match=r"slice getitem_5 changes the number of features \(192 -> 32\): not executed"):
+        trace(build, lambda block: (torch.randn(2, 2, 2, block.d_model), torch.randn(2, block.d_model)),
+              (32, 64), {"x": "BHWF", "cond": "BF"})

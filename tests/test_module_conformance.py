@@ -6,7 +6,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, Mono, derive, parameterize
-from tensor_engine.frontend import _MULTIPLIERS, multiplier, trace
+from tensor_engine.frontend import FrontendError, _MULTIPLIERS, multiplier, trace
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.validate import (UnsupportedMeasurementError, expected_quantities, measured,
                                     module_conformance)
@@ -233,12 +233,9 @@ class UnequalReluStack(nn.Module):
 
 def test_user_module_conformance_rejects_unequal_stack_blocks():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
-    traced = trace(UnequalReluStack, example, None, {"x": "BTF"},
-                   axes={"width": (8, 16), "depth": (1, 2)})
-    derivation = derive(traced.graph)
-    with pytest.raises(ValueError, match="blocks differ in node count or op sequence"):
-        module_conformance(UnequalReluStack, example, traced, derivation,
-                           parameterize(derivation, ADAM), ADAM, seeds=1)
+    with pytest.raises(FrontendError, match="added blocks do not execute the same operations as the base block"):
+        trace(UnequalReluStack, example, None, {"x": "BTF"},
+              axes={"width": (8, 16), "depth": (1, 2)})
 
 
 @pytest.mark.slow

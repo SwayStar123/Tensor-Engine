@@ -17,19 +17,20 @@ class Reshape(Primitive):
     builders = ("reshape", "slice")
 
     @staticmethod
-    def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str) -> Tensor:
+    def reshape(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, order=None) -> Tensor:
         """Regroup feature dims, e.g. ``(heads, head_dim) -> (d_model,)``; sizes must match."""
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
-        return graph._op(Reshape.kind, (x,), dims, name)
+        attrs = {} if order is None else {"order": tuple(order)}
+        return graph._op(Reshape.kind, (x,), dims, name, **attrs)
 
     @staticmethod
-    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None) -> Tensor:
-        """A part of x's features (e.g. q out of a fused qkv projection), or x's features regrouped with folded
-        positions (e.g. a token merge): same entry scale, new dims, whose size may differ from x's. ``select`` (executed
-        slices): {index of one of x's feature dims: (start, stop) as fractions of that dim's size}, the contiguous part of
-        those dims the slice keeps (the others whole), then regrouped into ``dims``."""
+    def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,
+              position_index=None) -> Tensor:
+        """Select fractional feature ranges or positions, then regroup into the output dimensions."""
         attrs = {} if select is None else {"select": dict(select)}
+        if position_index is not None:
+            attrs["position_index"] = position_index
         return graph._op(Reshape.kind, (x,), dims, name, slice=True, **attrs)
 
     # ----- theory: the same entries, regrouped -----------------------------------------------------------------------
@@ -70,12 +71,31 @@ class Reshape(Primitive):
         return xs[0]
 
     def run(self, op, xs, w, ctx):
+        if op.attrs.get("physical_identity"):
+            return xs[0]
         sizes = [ctx.size(d) for d in op.output.dims]
+        if "order" in op.attrs:
+            return xs[0].permute(op.attrs["order"])
+        if "physical_shape" in op.attrs:
+            shape = [ctx.size(value) if isinstance(value, Dim) else value for value in op.attrs["physical_shape"]]
+            batch = shape.index("batch")
+            shape[batch] = xs[0].shape[op.attrs["source_batch_axis"]]
+            return xs[0].reshape(*shape)
+        value = xs[0]
         select = op.attrs.get("select")
         if select:
+            # Feature indices are recorded in the original executor layout; slice them before an integer
+            # position selector can remove an axis and shift those indices.
             kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
-                    for k, n in enumerate(xs[0].shape[2:])]
-            return xs[0][(slice(None), slice(None), *kept)].reshape(*xs[0].shape[:2], *sizes)
+                    for k, n in enumerate(value.shape[2:])]
+            value = value[(slice(None), slice(None), *kept)]
+        if "position_index" in op.attrs:
+            axis, index = op.attrs["position_index"]
+            kept = [slice(None)] * value.ndim
+            kept[axis] = index
+            value = value[tuple(kept)]
+        if "position_index" in op.attrs or select:
+            return value.reshape(*value.shape[:-len(sizes)], *sizes)
         if op.attrs.get("slice") and math.prod(sizes) != math.prod(xs[0].shape[2:]):
             # which features it keeps (or which positions it folds in) is not recorded
             raise NotImplementedError(f"slice {op.output.name} changes the number of features "

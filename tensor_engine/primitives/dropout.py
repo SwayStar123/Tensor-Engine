@@ -118,7 +118,12 @@ class Dropout(Primitive):
         from .. import torch_ops
         if not ctx.training:
             return xs[0]
-        return torch_ops.dropout(xs[0], rate(op, ctx), per_example=op.attrs["per"] == "example")
+        x = xs[0]
+        if op.attrs.get("attention_layout") and x.ndim >= 4:
+            order = (0, *range(3, x.ndim), 1, 2)
+            inverse = tuple(order.index(i) for i in range(x.ndim))
+            return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
+        return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
 
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:

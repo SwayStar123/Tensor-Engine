@@ -279,8 +279,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Engine
 
-- **P0.10.3:** grouped/depthwise conv, hard activations, and functional pooling; fan, optimizer, pooling-equivalence,
-  and Gaussian hard-sigmoid checks.
+- **P0.10.3 (2026-10-09):** grouped/depthwise conv, hard activations and functional pooling; Conv2d, fixed tables,
+  physical layouts, rotary signs and `F.linear` / `F.embedding` / `F.layer_norm` execute in `GraphModel`;
+  `nn.MultiheadAttention` (self-attention), indexed repeated blocks and the `torch.export` path; torchvision ViT
+  checks at two widths and depth 3. What would give a wrong graph is rejected before graph return.
 
 - **P0.10.2:** module conformance checks width/depth coefficients and detects incorrect init and depth factors. Tests:
   `tests/test_module_conformance.py`.

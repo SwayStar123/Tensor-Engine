@@ -88,7 +88,13 @@ class Grouped(Linear):
     # ----- execution -----------------------------------------------------------------------------------------------
     def run(self, op, xs, w, ctx):
         if "kernel" in op.attrs:
-            raise NotImplementedError(f"{op.output.name}: grouped convolution execution is not implemented")
+            from .. import torch_ops
+            spatial = op.attrs.get("spatial")
+            if spatial is None:
+                raise NotImplementedError(f"grouped convolution {op.output.name}: spatial attributes were not recorded")
+            spatial = {key: ctx.size(value) if isinstance(value, Dim) else value
+                       for key, value in spatial.items()}
+            return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial)
         from .. import torch_ops
         p = op.param
         return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),

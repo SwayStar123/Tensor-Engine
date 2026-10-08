@@ -23,6 +23,7 @@ Without --update the dump is written to stdout.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sys
@@ -305,6 +306,8 @@ def _attr(v) -> str:
 
 
 def graph_lines(graph) -> list[str]:
+    import torch
+
     from tensor_engine.torch_bridge import stream_sides
     out = [f"  axes seq={graph.seq} positions={graph.positions} depth_dilution={graph.depth_dilution}"]
     out += [f"  dim {d.name}: {d.size}" for d in graph.dims.values()]
@@ -313,7 +316,12 @@ def graph_lines(graph) -> list[str]:
     out += [f"  input {t.name}: ({','.join(d.name for d in t.dims)}) {t.encoding}"
             for t in graph.tensors.values() if t.producer is None]
     for op in graph.ops:
-        attrs = " ".join(f"{k}={_attr(v)}" for k, v in sorted(op.attrs.items()))
+        attributes = dict(op.attrs)
+        if "table_value" in attributes:
+            table = torch.tensor(attributes.pop("table_value"), dtype=getattr(torch, attributes.pop("table_dtype")))
+            digest = hashlib.sha256(table.reshape(-1).view(torch.uint8).numpy().tobytes()).hexdigest()[:16]
+            attributes["table_contents"] = f"{tuple(table.shape)}:{table.dtype}:{digest}"
+        attrs = " ".join(f"{k}={_attr(v)}" for k, v in sorted(attributes.items()))
         out.append(f"  op {op.kind} ({', '.join(t.name for t in op.inputs)}) -> {op.output.name}"
                    f"[{','.join(d.name for d in op.output.dims)}] param={op.param.name if op.param else None} {attrs}")
     out.append(f"  loss {[t.name for t in graph.loss_inputs]} unit {[t.name for t in graph.unit_tensors]}")
@@ -339,9 +347,9 @@ def traced_section() -> list[str]:
         "gpt_tied_free": lambda: trace(lambda w: GPT(w, tied=True), tokens, (32, 64), {"idx": "BT"},
                                        {"lm_head": ("width",)}),
         "gpt_stack": lambda: trace(lambda w: GPT(w, n_layer=1), tokens, (32, 64), {"idx": "BT"}, stacks={"h": "depth"}),
-        # GraphModel does not execute spatial convolution windows.
+        # BatchNorm and pooling lack execution.
         "cnn": lambda: trace(CNN, lambda m: (torch.randn(2, 3, 8, 8),), (32, 64), {"x": "BCHW"}, check=False),
-        # RoPE fixed tables are erased (exponent-level identity), and feature slices carry no indices.
+        # RoPE slicing remains incomplete.
         "llama_gqa": lambda: trace(lambda w: Llama(w, kv_heads=max(1, w // 32)), llama_tokens, (32, 64),
                                     {"idx": "BT"}, check=False),
         "llama": lambda: trace(Llama, llama_tokens, (32, 64), {"idx": "BT"}, check=False),
@@ -351,7 +359,7 @@ def traced_section() -> list[str]:
         "hdit_axes": lambda: trace(HDiT, images, None, {"x": "BCHW", "c_noise": "BF"},
                                    axes={"width_outer": (32, 64), "width_mid": (64, 128)}, check=False),
         # the cross-architecture suite's models (experiments/models), one block per stack
-        # ViT patch embedding and ResNet use spatial convolutions, which GraphModel does not execute.
+        # ViT position-input generation remains incomplete; ResNet requires BatchNorm execution.
         "vit": lambda: trace(lambda w: ViT(w, n_layer=1), cifar, (64, 128), {"x": "BCHW"},
                              stacks={"blocks": "depth"}, check=False),
         "resnet": lambda: trace(lambda w: ResNet(w, n_layer=1), cifar, (16, 32), {"x": "BCHW"},

@@ -43,3 +43,17 @@ def test_frozen_rules_round_trip_plain_step(monkeypatch, tmp_path, plain):
     loaded = behaviour_dump._load_frozen()
     assert loaded["model/opt/mup"][1]["w"] == rule
     assert loaded["model/opt/unit"][1]["w"] == rule
+
+
+def test_table_dump_distinguishes_executed_contents():
+    from tensor_engine import Graph
+
+    graph = Graph()
+    x = graph.input("x", graph.dim("features"), encoding="dense")
+    y = graph.offset(x, "shift", table="fixed")
+    y.producer.attrs.update(table_value=[[1.0, 2.0]], table_dtype="float32")
+    first = behaviour_dump.graph_lines(graph)
+    assert first == behaviour_dump.graph_lines(graph)
+    assert "(1, 2):torch.float32:" in "\n".join(first)
+    y.producer.attrs["table_value"] = [[1.0, 3.0]]
+    assert first != behaviour_dump.graph_lines(graph)

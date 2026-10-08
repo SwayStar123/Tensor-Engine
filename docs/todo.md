@@ -441,9 +441,9 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
     on the user's module?). `validate.conformance` measures the engine's own `GraphModel`, not the user's module, and
     the coordinate checks on traced models are scripts (`experiments/coord_check_frontend.py`), not library code.
     1. **Graph equals model.** The default trace-time differential check is done (P0.10.1; `docs/done.md`). Open:
-       execute spatial convolutions, BatchNorm statistics, fixed position pooling/tables, imprecisely retained feature slices, and direct indexed views of parameters
-       in `GraphModel`; callers using those exponent-only operations must currently opt out explicitly with `check=False`.
-       Retain table values, slice indices and rotary signs; derive covariance constants for correlated permutations.
+       BatchNorm statistics, spatial pooling, exact feature slices, and indexed parameter views. Unsupported physical
+       operations reject regardless of `check`; supported exponent-only channel operations require `check=False` until executable.
+       Derive covariance constants for correlated permutations and table multipliers.
        Remove opt-outs after exact execution is supported.
        Claims task: distinguish LayerNorm from L2 in coefficient-certificate diagnostics.
        Moment propagation (means / covariances) through primitives is open; consecutive LayerNorms and nonzero-mean inputs violate the stated iid-coordinate assumption.
@@ -451,18 +451,17 @@ predicts, a `findings.md` entry. Items should *replace* special cases, not add t
        solution (e.g. unfused width-scaled GELU inputs entering the linear regime) is currently accepted silently.
     2. **Conformance on the user's module: done.** See `docs/done.md`; fused attention intermediates remain
        unobservable, while depth is numerically covered by an observable residual stack.
-    3. **Frontend reach.** Grouped/depthwise convolution, ReLU6 / hard-swish / hard-sigmoid, and functional 2-D
-       pooling, including grouped optimizer and module/functional pool equivalence coverage, are done (2026-10-07;
-       `docs/done.md`). The surveyed open op/control-flow list, in stable order, is:
-       1. `F.layer_norm` (weight, bias and eps) through the norm primitive;
-       2. position-axis selection (including negative and list indices) without mistaking positions for features;
-       3. `nn.MultiheadAttention` (in/out projections, SDPA and tuple output), with an explicit `FrontendError` until
-          supported rather than treating every tuple as a split;
-       4. repeated-block names containing an index (torchvision ViT's `encoder_layer_<i>`);
-       5. shape-assert control flow, via `torch.export` or concrete shape-condition evaluation.
-       Then add the `torch.export` (dynamo) path and a corpus test of real community models (nanoGPT, HF GPT-2 /
-       Llama, timm ViT, torchvision ResNet, a diffusers UNet) that records, per model, traced / unsupported op /
-       frontend error. Each failure is a primitive or frontend item, never a model-specific branch.
+    3. **Frontend reach.** Corpus test of HF GPT-2 / Llama, timm ViT, torchvision ResNet and a diffusers UNet; each
+       failure is a primitive or frontend item, never a model-specific branch. Rejected with a `FrontendError` today
+       (each an open item): width-dependent fixed tables, unsupported physical-layout transitions (including
+       physical QKV slices), reordered feature axes, broadcast expansion, scalar skip-parameter storage,
+       reciprocal table division, nonsequential or unequal repeated blocks, varying spatial options or position selectors, non-feature trailing norms,
+       nonzero Conv2d padding modes, embedding `max_norm` / sparse gradients, and MultiheadAttention
+       cross-attention, returned weights, key-padding and nonstandard masks, and bias-key / bias-value / zero-attention.
+       - Implement broadcast expansion; test dimensions, downstream fans, outputs, and gradients.
+       - Record Llama/GQA feature-slice selectors in executor order.
+       - Register generated position inputs for ViT position embeddings.
+       - Execute singleton-axis insertion before fixed-table multiplication.
     4. **Rules as data and single-toggle provenance: done.** See `docs/done.md`.
     5. **Library hygiene.** Public API, lazy heavy imports, executable library-first README, and inline API docs are
        done (2026-10-07; `docs/done.md`). Open: a versioned PyPI release with optional extras (`torch`).
